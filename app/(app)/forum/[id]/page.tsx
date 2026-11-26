@@ -26,6 +26,9 @@ export default async function ForumPostDetailPage({
     notFound();
   }
 
+  // The board finds a post by its number; an address by database id (an older link) moves to it.
+  if (post.scope === "platform" && id !== post.id) redirect(scopedForumPostPath("platform", post.id));
+
   // If the post belongs to a project, redirect to canonical scoped project URL
   if (post.scope === "project" && post.organisationSlug && post.projectSlug) {
     redirect(scopedForumPostPath("project", post.id, post.organisationSlug, post.projectSlug));

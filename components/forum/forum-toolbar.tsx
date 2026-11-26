@@ -187,7 +187,7 @@ export function ForumToolbar({
           >
             <span>Discoveries</span>
             <span className="ml-1.5 font-mono text-[11px] opacity-75">
-              {messages.filter((m) => m.kind === "report").length}
+              {messages.filter((m) => m.kind === "report" && m.sourceType !== "cluster").length}
             </span>
           </button>
           {clustersHref ? (

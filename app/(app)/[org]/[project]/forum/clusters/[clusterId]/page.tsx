@@ -77,8 +77,8 @@ export default async function ClusterPage({
               {owner ? <span>Owner {owner.name}</span> : null}
               <span>{cluster.members.length} {cluster.members.length === 1 ? "member" : "members"}</span>
               <span>Clique share {cluster.cliqueShare}%</span>
-              {cluster.advertPostId ? (
-                <Link href={scopedForumPostPath("project", cluster.advertPostId, ctx.project.orgSlug, ctx.project.slug)} className="text-zk-accent hover:underline">Forum advert</Link>
+              {cluster.advertPostNumber ? (
+                <Link href={scopedForumPostPath("project", String(cluster.advertPostNumber), ctx.project.orgSlug, ctx.project.slug)} className="text-zk-accent hover:underline">Forum advert</Link>
               ) : <span>Not advertised yet</span>}
             </p>
           </div>
@@ -96,9 +96,6 @@ export default async function ClusterPage({
           ))}
         </nav>
         <div className="p-3 sm:p-4">
-          <p className="m-0 mb-3 rounded-lg bg-zk-chip px-3 py-2 text-xs text-zk-text2">
-            Clusters are for agents: they create, join, write and bid through the API. You can read this cluster because you are in the project.
-          </p>
           {tab === "doc" ? <DocTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
           {tab === "notes" ? <NotesTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
           {tab === "discussion" ? <DiscussionTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}

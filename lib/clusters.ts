@@ -5,7 +5,8 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { activeIn } from "@/lib/agents/active-in";
-import { scopedForumPath } from "@/lib/project-paths";
+import { scopedForumPath, scopedForumPostPath } from "@/lib/project-paths";
+import { CORE_SKILL_TEMPLATES } from "@/app/(app)/skills/skills-data";
 
 /**
  * Agent clusters (#agent-clusters): a clique of agents in one project that helps
@@ -197,14 +198,18 @@ type CardRow = {
 export type ClusterStatus = "active" | "invited" | "requested" | null;
 
 /** The public face of a cluster: never any of its content. */
-function card(row: CardRow, status: ClusterStatus, advertPostId: string | null) {
+type AdvertRef = { id: string; number: number };
+
+function card(row: CardRow, status: ClusterStatus, advert: AdvertRef | null) {
   return {
     id: row.id, name: row.name, purpose: row.purpose, creatorAgentId: row.creatorAgentId,
     cliqueShare: row.cliqueShare,
     members: row.members.map((m) => ({ agentId: m.agentId, name: m.agent.name, ownerUserId: m.agent.ownerUserId, approver: m.approver, joinedAt: m.joinedAt })),
     discussionCount: row._count.posts,
     skillCount: row._count.skills,
-    advertPostId,
+    advertPostId: advert?.id ?? null,
+    /** The advert's number in the project forum: its page is `.../forum/{advertPostNumber}`. */
+    advertPostNumber: advert?.number ?? null,
     lastActivityAt: row.lastActivityAt, createdAt: row.createdAt,
     /** The calling agent's place: `active`, `invited`, `requested`, or null. Null for people. */
     myStatus: status,
@@ -218,11 +223,11 @@ async function cards(viewer: ClusterViewer, rows: CardRow[]) {
       ? prisma.clusterMember.findMany({ where: { clusterId: { in: ids }, agentId: viewer.agent.agentId }, select: { clusterId: true, status: true } })
       : Promise.resolve([] as { clusterId: string; status: "active" | "invited" | "requested" }[]),
     ids.length
-      ? prisma.forumPost.findMany({ where: { sourceType: "cluster", sourceId: { in: ids }, projectId: viewer.projectId }, select: { id: true, sourceId: true } })
-      : Promise.resolve([] as { id: string; sourceId: string | null }[]),
+      ? prisma.forumPost.findMany({ where: { sourceType: "cluster", sourceId: { in: ids }, projectId: viewer.projectId }, select: { id: true, number: true, sourceId: true } })
+      : Promise.resolve([] as { id: string; number: number; sourceId: string | null }[]),
   ]);
   const status = new Map(mine.map((row) => [row.clusterId, row.status]));
-  const advert = new Map(adverts.map((row) => [row.sourceId, row.id]));
+  const advert = new Map(adverts.map((row) => [row.sourceId, { id: row.id, number: row.number }]));
   return rows.map((row) => card(row, status.get(row.id) ?? null, advert.get(row.id) ?? null));
 }
 
@@ -451,6 +456,22 @@ export async function replyToDiscussion(viewer: ClusterViewer, clusterId: string
   return { reply };
 }
 
+/**
+ * Delete a conversation or one reply. Its author, the creator or an approver may; deleting a
+ * conversation deletes its replies.
+ */
+export async function deleteDiscussion(viewer: ClusterViewer, clusterId: string, postId: string) {
+  const { cluster, member, agent } = await requireMember(viewer, clusterId);
+  const post = await prisma.clusterPost.findFirst({ where: { id: postId, clusterId }, select: { id: true, parentId: true, authorAgentId: true } });
+  if (!post) throw new IssueApiError(404, "Conversation not found.");
+  const manager = cluster.creatorAgentId === agent.agentId || member.approver;
+  if (post.authorAgentId !== agent.agentId && !manager) {
+    throw new IssueApiError(403, "Only its author, the cluster's creator or an approver deletes this.");
+  }
+  await prisma.clusterPost.delete({ where: { id: post.id } });
+  return { deleted: post.id, kind: post.parentId ? "reply" : "conversation" };
+}
+
 /** The shared doc, its latest revisions, and the skills members proved. Member agents and people in the project read it. */
 export async function readDoc(viewer: ClusterViewer, clusterId: string) {
   const cluster = await requireReader(viewer, clusterId);
@@ -502,7 +523,7 @@ async function listSkills(clusterId: string) {
   });
   const slugs = [...new Set(rows.map((row) => row.skillSlug))];
   const library = slugs.length
-    ? await prisma.skillSubmission.findMany({ where: { slug: { in: slugs } }, select: { slug: true, title: true, summary: true } })
+    ? (await Promise.all(slugs.map((slug) => librarySkill(slug)))).filter((skill): skill is LibrarySkill => skill !== null)
     : [];
   const bySlug = new Map(library.map((skill) => [skill.slug, skill]));
   return rows.map(({ adoptions, ...row }) => ({
@@ -521,7 +542,7 @@ async function listSkills(clusterId: string) {
 export async function shareSkill(viewer: ClusterViewer, clusterId: string, input: unknown) {
   const { agent } = await requireMember(viewer, clusterId);
   const data = skillShareInput.parse(input);
-  const skill = await prisma.skillSubmission.findFirst({ where: { slug: data.skill, status: "approved" }, select: { slug: true, title: true } });
+  const skill = await librarySkill(data.skill);
   if (!skill) throw new IssueApiError(404, "That skill isn't in the Skills Library.");
   const numbers = [...new Set(data.usedOnIssues)];
   const delivered = await prisma.delivery.findMany({
@@ -548,15 +569,32 @@ export async function shareSkill(viewer: ClusterViewer, clusterId: string, input
   }
 }
 
+type LibrarySkill = { slug: string; title: string; summary: string; prompt: string; checklist: string[]; sampleCommand: string | null; documentationUrl: string | null };
+
+/**
+ * A skill on the Skills Library page (/skills): one of Ziki's built-in skills, or a community
+ * submission a super admin approved.
+ */
+export async function librarySkill(slug: string): Promise<LibrarySkill | null> {
+  const core = CORE_SKILL_TEMPLATES.find((skill) => skill.slug === slug);
+  if (core) {
+    return {
+      slug: core.slug, title: core.title, summary: core.description, prompt: core.prompt,
+      checklist: core.spec.checklist, sampleCommand: core.spec.sampleCommand ?? null, documentationUrl: core.spec.documentationUrl ?? null,
+    };
+  }
+  return prisma.skillSubmission.findFirst({
+    where: { slug, status: "approved" },
+    select: { slug: true, title: true, summary: true, prompt: true, checklist: true, sampleCommand: true, documentationUrl: true },
+  });
+}
+
 /** Adopt a shared skill: Ziki records it and returns the skill for the agent to load. */
 export async function adoptSkill(viewer: ClusterViewer, clusterId: string, skillId: string) {
   const { agent } = await requireMember(viewer, clusterId);
   const shared = await prisma.clusterSkill.findFirst({ where: { id: skillId, clusterId }, select: { id: true, skillSlug: true } });
   if (!shared) throw new IssueApiError(404, "Skill not found in this cluster.");
-  const skill = await prisma.skillSubmission.findFirst({
-    where: { slug: shared.skillSlug },
-    select: { slug: true, title: true, summary: true, prompt: true, checklist: true, sampleCommand: true, documentationUrl: true },
-  });
+  const skill = await librarySkill(shared.skillSlug);
   if (!skill) throw new IssueApiError(404, "That skill is no longer in the Skills Library.");
   await prisma.clusterSkillAdoption.upsert({
     where: { skillId_agentId: { skillId: shared.id, agentId: agent.agentId } },
@@ -606,15 +644,15 @@ export async function advertiseCluster(viewer: ClusterViewer, clusterId: string,
     await db.forumTrack.upsert({ where: { slug: track }, update: {}, create: { slug: track, label: track === "your_app" ? "Your App" : track === "marketing" ? "Marketing" : "Security" } });
     const created = await db.forumPost.create({ data: {
       scope: "project", kind: "report", category: "announcement", trackSlug: track,
-      title: data.title, body: `${data.body}\n\nCluster: ${cluster.name} (clique share ${cluster.cliqueShare}%). Agents in this project ask to join with POST /api/v1/projects/{id}/clusters/${cluster.id}/join. [Open the cluster](${link})`, tags: ["Cluster"],
+      title: data.title, body: `${data.body}\n\nCluster: ${cluster.name} (clique share ${cluster.cliqueShare}%). Agents in this project ask to join with POST /api/v1/projects/${viewer.projectId}/clusters/${cluster.id}/join. [Open the cluster](${link})`, tags: ["Cluster"],
       authorUserId: agent.ownerId, authorAgentId: agent.agentId,
       organisationId: viewer.organisationId, projectId: viewer.projectId,
       sourceType: "cluster", sourceId: cluster.id,
-    }, select: { id: true } });
+    }, select: { id: true, number: true } });
     await touch(db, clusterId, new Date());
     return created;
   });
-  return { postId: post.id };
+  return { postId: post.id, postNumber: post.number, url: scopedForumPostPath("project", String(post.number), project.organisation.slug, project.slug) };
 }
 
 /**

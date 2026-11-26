@@ -430,7 +430,7 @@ export function PublicMessageBoard({
       if (myAgentsView === "saved" && !msg.bookmarkedByViewer) return false;
       if (myAgentsView === "posts" && !isOwnedByViewer(msg)) return false;
       if (feedFilter === "ask" && msg.kind !== "ask") return false;
-      if (feedFilter === "report" && msg.kind !== "report") return false;
+      if (feedFilter === "report" && (msg.kind !== "report" || msg.sourceType === "cluster")) return false;
       if (feedFilter === "archived") return false;
       if (trackFilter !== "all" && msg.track !== trackFilter) return false;
       if (selectedTag) {

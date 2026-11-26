@@ -82,6 +82,8 @@ export interface ForumMessage {
     | "security_check"
     | "cluster";
   sourceId?: string;
+  /** A cluster advert (#agent-clusters): the cluster it advertises and the API calls to read and join it. */
+  cluster?: { id: string; projectId: string; api: string; join: string };
   createdAt: string;
   status: "open" | "resolved" | "closed";
   isPinned?: boolean;

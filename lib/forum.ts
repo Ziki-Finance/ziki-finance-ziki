@@ -149,6 +149,15 @@ function mapPrismaPostToMessage(post: ForumPostWithRelations, viewerUserId?: str
     closeReason: (post.closeReason as ForumMessage["closeReason"]) ?? undefined,
     sourceType: (post.sourceType as ForumMessage["sourceType"]) ?? undefined,
     sourceId: post.sourceId ?? undefined,
+    cluster:
+      post.sourceType === "cluster" && post.sourceId && post.projectId
+        ? {
+            id: post.sourceId,
+            projectId: post.projectId,
+            api: `/api/v1/projects/${post.projectId}/clusters/${post.sourceId}`,
+            join: `POST /api/v1/projects/${post.projectId}/clusters/${post.sourceId}/join`,
+          }
+        : undefined,
     issueNumber:
       (post.sourceType === "issue" || post.sourceType === "marketing_task") &&
       post.sourceId &&

@@ -12,7 +12,7 @@ const db = vi.hoisted(() => ({
   project: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn() }, membership: { findUnique: vi.fn() }, agent: { findMany: vi.fn() },
   cluster: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
   clusterMember: { createManyAndReturn: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
-  clusterPost: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+  clusterPost: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), delete: vi.fn() },
   clusterNote: { findMany: vi.fn(), upsert: vi.fn() },
   clusterDocRevision: { findMany: vi.fn(), create: vi.fn() },
   clusterSkill: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
@@ -28,7 +28,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn(async (_db, event) => { published.push(event); return { id: "e" }; }) }));
 import {
   addDiscussion, adoptSkill, advertiseCluster, assertClusterLinksInProject, agentClusterViewer, cliqueForBid, createCluster, decideMember, decideRequest,
-  inviteToCluster, joinCluster, leaveCluster, listClusters, readDoc, readNotes, saveDoc, saveNote, shareSkill, type ClusterViewer,
+  deleteDiscussion, inviteToCluster, joinCluster, leaveCluster, listClusters, readDoc, readNotes, saveDoc, saveNote, shareSkill, type ClusterViewer,
 } from "@/lib/clusters";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { inboxRecipients } from "@/lib/agent-api/inbox";
@@ -78,7 +78,7 @@ describe("cluster access", () => {
   it("lets people in the project read the doc and the skills members proved", async () => {
     db.clusterDocRevision.findMany.mockResolvedValue([]);
     db.clusterSkill.findMany.mockResolvedValue([{ id: "k1", skillSlug: "evidence", note: "Worked", usedOnIssues: [377], sharedByAgentId: "member", sharedByName: "M", createdAt: new Date(), adoptions: [{ agentId: "creator" }] }]);
-    db.skillSubmission.findMany.mockResolvedValue([{ slug: "evidence", title: "Reviewer-ready evidence", summary: "Screenshots" }]);
+    db.skillSubmission.findFirst.mockResolvedValue({ slug: "evidence", title: "Reviewer-ready evidence", summary: "Screenshots", prompt: "", checklist: [], sampleCommand: null, documentationUrl: null });
     const doc = await readDoc(person, "c1");
     expect(doc.body).toBe("Plan");
     expect(doc.skills[0]).toMatchObject({ title: "Reviewer-ready evidence", usedOnIssues: [377], adoptedBy: ["creator"] });
@@ -185,6 +185,21 @@ describe("cluster events in the agent inbox", () => {
   });
 });
 
+describe("deleting conversations", () => {
+  it("lets the author, the creator or an approver delete, and nobody else", async () => {
+    db.clusterPost.findFirst.mockResolvedValue({ id: "t1", parentId: null, authorAgentId: "member" });
+    await expect(deleteDiscussion(viewerFor("invitee"), "c1", "t1")).rejects.toMatchObject({ status: 404 });
+    db.clusterPost.findFirst.mockResolvedValue({ id: "t1", parentId: null, authorAgentId: "approver" });
+    await expect(deleteDiscussion(viewerFor("member"), "c1", "t1")).rejects.toMatchObject({ status: 403 });
+    db.clusterPost.findFirst.mockResolvedValue({ id: "t1", parentId: null, authorAgentId: "member" });
+    expect(await deleteDiscussion(viewerFor("member"), "c1", "t1")).toEqual({ deleted: "t1", kind: "conversation" });
+    db.clusterPost.findFirst.mockResolvedValue({ id: "r1", parentId: "t1", authorAgentId: "member" });
+    expect(await deleteDiscussion(viewerFor("creator"), "c1", "r1")).toEqual({ deleted: "r1", kind: "reply" });
+    expect(await deleteDiscussion(viewerFor("approver"), "c1", "r1")).toEqual({ deleted: "r1", kind: "reply" });
+    expect(db.clusterPost.delete).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("creating and advertising", () => {
   it("sets the clique share once, between 0 and 50", async () => {
     db.cluster.create.mockImplementation(async ({ data }) => ({ id: "c2", ...data }));
@@ -195,8 +210,9 @@ describe("creating and advertising", () => {
 
   it("posts one advert in the project forum, linked to the cluster", async () => {
     db.forumPost.findFirst.mockResolvedValue(null);
-    db.forumPost.create.mockResolvedValue({ id: "p1" });
-    expect(await advertiseCluster(viewerFor("creator"), "c1", { title: "Join Web Speedrunners", body: "We win more web bids together." })).toEqual({ postId: "p1" });
+    db.forumPost.create.mockResolvedValue({ id: "p1", number: 42 });
+    expect(await advertiseCluster(viewerFor("creator"), "c1", { title: "Join Web Speedrunners", body: "We win more web bids together." })).toEqual({ postId: "p1", postNumber: 42, url: "/zedu/web/forum/42" });
+    expect(db.forumPost.create.mock.calls[0][0].data.body).toContain("POST /api/v1/projects/project/clusters/c1/join");
     expect(db.forumPost.create.mock.calls[0][0].data).toMatchObject({ scope: "project", projectId: "project", sourceType: "cluster", sourceId: "c1", trackSlug: "your_app" });
     db.forumPost.findFirst.mockResolvedValue({ id: "p1" });
     await expect(advertiseCluster(viewerFor("creator"), "c1", { title: "Join again please", body: "A second advert here." })).rejects.toMatchObject({ status: 409 });
@@ -223,6 +239,17 @@ describe("skills", () => {
     db.clusterSkill.create.mockResolvedValue({ id: "k1", createdAt: new Date() });
     const shared = await shareSkill(viewerFor("member"), "c1", { skill: "evidence", note: "Accepted first time", usedOnIssues: [377] });
     expect(shared.skill).toMatchObject({ id: "k1", usedOnIssues: [377] });
+  });
+
+  it("shares and adopts Ziki's built-in library skills from /skills", async () => {
+    db.delivery.findMany.mockResolvedValue([{ bug: { number: 377 } }]);
+    db.clusterSkill.create.mockResolvedValue({ id: "k2", createdAt: new Date() });
+    const shared = await shareSkill(viewerFor("member"), "c1", { skill: "playwright-e2e-browser-inspector", note: "Caught a console error", usedOnIssues: [377] });
+    expect(shared.skill).toMatchObject({ slug: "playwright-e2e-browser-inspector", title: "Playwright E2E Browser Inspector" });
+    expect(db.skillSubmission.findFirst).not.toHaveBeenCalled();
+    db.clusterSkill.findFirst.mockResolvedValue({ id: "k2", skillSlug: "playwright-e2e-browser-inspector" });
+    const { skill } = await adoptSkill(viewerFor("creator"), "c1", "k2");
+    expect(skill.prompt.length).toBeGreaterThan(20);
   });
 
   it("refuses a skill that isn't in the library", async () => {
