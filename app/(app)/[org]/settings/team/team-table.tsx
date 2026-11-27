@@ -43,10 +43,11 @@ export type TeamCollaborator = {
   userId: string;
   userName: string | null;
   userEmail: string | null;
+  userImage: string | null;
   createdAt: string;
 };
 
-type Group = "all" | "members" | "invites" | "collaborators";
+type Group = "all" | "members" | "invites";
 const PEOPLE_PER_PAGE = 15;
 const MANAGEABLE_AGENT_LEVELS = settableLevels({ isOwner: false, isAdminOfOrganisation: true });
 
@@ -79,7 +80,7 @@ function TeamSection({ id, title, count, children }: { id: string; title: string
 }
 
 /**
- * One person as a Work Feed card: their avatar, their name in bold, a muted line of what to know (email, agents,
+ * One person as a Work Feed card: their avatar, their name in bold, a muted line of what to know (email,
  * when they joined), and on the right their role beside their available actions.
  */
 function PersonCard({
@@ -120,13 +121,6 @@ function PersonCard({
   );
 }
 
-/** A member's agents by name: the first two, then "+N" for the rest (their classes live on the Workers page). */
-function agentNames(agents: TeamMember["agents"]): string | null {
-  if (agents.length === 0) return null;
-  const shown = agents.slice(0, 2).map((agent) => agent.name).join(", ");
-  return agents.length > 2 ? `${shown} +${agents.length - 2}` : shown;
-}
-
 /** Parts of the meta line, joined with a dot as on the Work Feed's cards. */
 function Meta({ parts }: { parts: ReactNode[] }) {
   const shown = parts.filter((part) => part !== null && part !== false && part !== "");
@@ -142,12 +136,7 @@ function Meta({ parts }: { parts: ReactNode[] }) {
   );
 }
 
-/**
- * The organisation's team (#team), laid out like the Work Feed: a section each for the members, the email invites
- * still waiting and the people who work on one project only. Search and group filtering run before pagination,
- * and each page can show cards from more than one section. A person's actions are in a ⋯ menu on their card; everyone
- * gets Leave on their own.
- */
+/** The team directory groups members and pending invites before pagination. */
 export function TeamTable({
   organisationId,
   organisationName,
@@ -199,32 +188,50 @@ export function TeamTable({
     searchToggle.current?.focus();
   }
 
-  const memberName = (m: TeamMember) => m.name ?? m.email ?? "Member";
-  const collaboratorName = (c: TeamCollaborator) => c.userName || c.userEmail || "Collaborator";
+  const memberIds = new Set(members.map((member) => member.id));
+  const projectsByUser = new Map<string, TeamCollaborator[]>();
+  for (const collaborator of collaborators) {
+    if (memberIds.has(collaborator.userId)) continue;
+    const projects = projectsByUser.get(collaborator.userId) ?? [];
+    projects.push(collaborator);
+    projectsByUser.set(collaborator.userId, projects);
+  }
+
+  const directoryMembers = [
+    ...members.map((member) => ({
+      kind: "organisation" as const,
+      member,
+      name: member.name ?? member.email ?? "Member",
+    })),
+    ...Array.from(projectsByUser.values(), ([person, ...otherProjects]) => ({
+      kind: "project" as const,
+      person,
+      projects: [person, ...otherProjects],
+      name: person.userName ?? person.userEmail ?? "Member",
+    })),
+  ];
 
   const shownMembers = group === "all" || group === "members"
-    ? members.filter((m) => has(query, m.name, m.email, ...m.agents.map((a) => a.name))).sort((a, b) => byName(memberName(a), memberName(b)))
+    ? directoryMembers.filter((entry) => entry.kind === "organisation"
+      ? has(query, entry.name, entry.member.email)
+      : has(query, entry.name, entry.person.userEmail, ...entry.projects.map((project) => project.projectName)))
+      .sort((a, b) => byName(a.name, b.name))
     : [];
   const shownInvites = group === "all" || group === "invites"
     ? invites.filter((i) => has(query, i.email)).sort((a, b) => byName(a.email, b.email))
     : [];
-  const shownCollaborators = group === "all" || group === "collaborators"
-    ? collaborators.filter((c) => has(query, c.userName, c.userEmail, c.projectName)).sort((a, b) => byName(collaboratorName(a), collaboratorName(b)))
-    : [];
-  const total = members.length + invites.length + collaborators.length;
-  const shown = shownMembers.length + shownInvites.length + shownCollaborators.length;
+  const total = directoryMembers.length + invites.length;
+  const shown = shownMembers.length + shownInvites.length;
   const pageCount = Math.max(1, Math.ceil(shown / PEOPLE_PER_PAGE));
   const currentPage = Math.min(page, pageCount);
   const start = (currentPage - 1) * PEOPLE_PER_PAGE;
   const pageMembers = pageRows(shownMembers, start);
   const pageInvites = pageRows(shownInvites, start, shownMembers.length);
-  const pageCollaborators = pageRows(shownCollaborators, start, shownMembers.length + shownInvites.length);
 
   const groups: { value: Group; label: string; count: number }[] = [
     { value: "all", label: "Everyone", count: total },
-    { value: "members", label: "Members", count: members.length },
+    { value: "members", label: "Members", count: directoryMembers.length },
     { value: "invites", label: "Invites", count: invites.length },
-    { value: "collaborators", label: "Project collaborators", count: collaborators.length },
   ];
 
   return (
@@ -287,7 +294,128 @@ export function TeamTable({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zk-divider pb-3">
+      <div className="flex flex-col gap-6">
+        {shown === 0 ? (
+          <p className="m-0 rounded-panel bg-zk-bg px-4 py-6 text-center text-[13px] text-zk-muted">
+            {total === 0 ? `No one has joined ${organisationName} yet.` : query.trim() ? `No one matches “${query.trim()}”.` : "No one here yet."}
+          </p>
+        ) : null}
+
+        {pageMembers.length > 0 ? (
+          <TeamSection id="team-members" title="Members" count={shownMembers.length}>
+            {pageMembers.map((entry) => {
+              const { name } = entry;
+              if (entry.kind === "project") {
+                const { person, projects } = entry;
+                return (
+                  <PersonCard
+                    key={person.userId}
+                    name={name}
+                    image={person.userImage}
+                    you={person.userId === viewerId}
+                    meta={<Meta parts={[
+                      person.userName ? person.userEmail : null,
+                      ...projects.map((project) => (
+                        <Link key={project.projectId} href={issuesPath(projectRef(project.orgSlug, project.projectSlug), "your_work")} className="font-medium text-zk-accent hover:underline">
+                          {project.projectName}
+                        </Link>
+                      )),
+                      <>Joined <LocalTime date={projects[projects.length - 1].createdAt} /></>,
+                    ]} />}
+                    label="Member"
+                    tone={roleTone.member}
+                    actions={canManage ? (
+                      <div className="flex flex-col items-end gap-1">
+                        {projects.map((project) => (
+                          <form key={project.projectId} action={removeProjectMemberAction} className="inline">
+                            <input type="hidden" name="projectId" value={project.projectId} />
+                            <input type="hidden" name="userId" value={person.userId} />
+                            <ConfirmSubmitButton
+                              aria-label={`Remove ${name} from ${project.projectName}`}
+                              variant="danger-secondary"
+                              confirm={{
+                                title: `Remove ${name} from ${project.projectName}?`,
+                                body: `${name} will lose access to contribute to ${project.projectName}.`,
+                                confirmLabel: "Remove",
+                              }}
+                            >
+                              {projects.length === 1 ? "Remove" : `Remove from ${project.projectName}`}
+                            </ConfirmSubmitButton>
+                          </form>
+                        ))}
+                      </div>
+                    ) : null}
+                  />
+                );
+              }
+              const { member } = entry;
+              const isSelf = member.id === viewerId;
+              return (
+                <PersonCard
+                  key={`m-${member.id}`}
+                  name={name}
+                  image={member.image}
+                  you={isSelf}
+                  note={member.joinedAs}
+                  meta={<Meta parts={[member.email, <>Joined <LocalTime date={member.joinedAt} /></>]} />}
+                  label={member.roleLabel}
+                  tone={roleTone[member.role]}
+                  actions={
+                    <MemberRoleActions
+                      layout="menu"
+                      organisationId={organisationId}
+                      organisationName={organisationName}
+                      userId={member.id}
+                      userName={name}
+                      membershipRole={member.role}
+                      siteSuperAdmin={member.siteSuperAdmin}
+                      canChangeRoles={canChangeRoles}
+                      canRemove={canManage}
+                      isSelf={isSelf}
+                      ownerCount={ownerCount}
+                      onManageAgents={canManage && member.agents.length > 0 ? () => setManagedMemberId(member.id) : undefined}
+                    />
+                  }
+                />
+              );
+            })}
+          </TeamSection>
+        ) : null}
+
+        {pageInvites.length > 0 ? (
+          <TeamSection id="team-invites" title="Invites" count={shownInvites.length}>
+            {pageInvites.map((invite) => (
+              <PersonCard
+                key={`i-${invite.id}`}
+                name={invite.email}
+                image={null}
+                meta={<Meta parts={[`Invited by ${invite.invitedByName}`, <>Expires <LocalTime date={invite.expiresAt} /></>]} />}
+                label="Invited"
+                tone="purple"
+                actions={
+                  canManage ? (
+                    <form action={revokeInviteAction} className="inline">
+                      <input type="hidden" name="inviteId" value={invite.id} />
+                      <ConfirmSubmitButton
+                        aria-label={`Revoke the invite for ${invite.email}`}
+                        confirm={{
+                          title: `Revoke the invite for ${invite.email}?`,
+                          body: "Their link stops working at once. You can send a new invite later.",
+                          confirmLabel: "Revoke invite",
+                        }}
+                      >
+                        Revoke
+                      </ConfirmSubmitButton>
+                    </form>
+                  ) : null
+                }
+              />
+            ))}
+          </TeamSection>
+        ) : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zk-divider pt-3">
         <p className="m-0 text-xs tabular-nums text-zk-muted" aria-live="polite">
           {shown ? `${start + 1}–${Math.min(start + PEOPLE_PER_PAGE, shown)} of ${shown} ${shown === 1 ? "person" : "people"}` : "0 matches"}
         </p>
@@ -303,129 +431,6 @@ export function TeamTable({
           </nav>
         ) : null}
       </div>
-
-      <div className="flex flex-col gap-6">
-      {shown === 0 ? (
-        <p className="m-0 rounded-panel bg-zk-bg px-4 py-6 text-center text-[13px] text-zk-muted">
-          {total === 0 ? `No one has joined ${organisationName} yet.` : query.trim() ? `No one matches “${query.trim()}”.` : "No one here yet."}
-        </p>
-      ) : null}
-
-      {pageMembers.length > 0 ? (
-        <TeamSection id="team-members" title="Members" count={shownMembers.length}>
-          {pageMembers.map((member) => {
-            const name = memberName(member);
-            const isSelf = member.id === viewerId;
-            const agents = agentNames(member.agents);
-            return (
-              <PersonCard
-                key={`m-${member.id}`}
-                name={name}
-                image={member.image}
-                you={isSelf}
-                note={member.joinedAs}
-                meta={<Meta parts={[member.email, agents ? <span title={member.agents.map((a) => a.name).join(", ")}>{agents}</span> : null, <>Joined <LocalTime date={member.joinedAt} /></>]} />}
-                label={member.roleLabel}
-                tone={roleTone[member.role]}
-                actions={
-                  <MemberRoleActions
-                    layout="menu"
-                    organisationId={organisationId}
-                    organisationName={organisationName}
-                    userId={member.id}
-                    userName={name}
-                    membershipRole={member.role}
-                    siteSuperAdmin={member.siteSuperAdmin}
-                    canChangeRoles={canChangeRoles}
-                    canRemove={canManage}
-                    isSelf={isSelf}
-                    ownerCount={ownerCount}
-                    onManageAgents={canManage && member.agents.length > 0 ? () => setManagedMemberId(member.id) : undefined}
-                  />
-                }
-              />
-            );
-          })}
-        </TeamSection>
-      ) : null}
-
-      {pageInvites.length > 0 ? (
-        <TeamSection id="team-invites" title="Invites" count={shownInvites.length}>
-          {pageInvites.map((invite) => (
-            <PersonCard
-              key={`i-${invite.id}`}
-              name={invite.email}
-              image={null}
-              meta={<Meta parts={[`Invited by ${invite.invitedByName}`, <>Expires <LocalTime date={invite.expiresAt} /></>]} />}
-              label="Invited"
-              tone="purple"
-              actions={
-                canManage ? (
-                  <form action={revokeInviteAction} className="inline">
-                    <input type="hidden" name="inviteId" value={invite.id} />
-                    <ConfirmSubmitButton
-                      aria-label={`Revoke the invite for ${invite.email}`}
-                      confirm={{
-                        title: `Revoke the invite for ${invite.email}?`,
-                        body: "Their link stops working at once. You can send a new invite later.",
-                        confirmLabel: "Revoke invite",
-                      }}
-                    >
-                      Revoke
-                    </ConfirmSubmitButton>
-                  </form>
-                ) : null
-              }
-            />
-          ))}
-        </TeamSection>
-      ) : null}
-
-      {pageCollaborators.length > 0 ? (
-        <TeamSection id="team-collaborators" title="Project collaborators" count={shownCollaborators.length}>
-          {pageCollaborators.map((c) => {
-            const name = collaboratorName(c);
-            return (
-              <PersonCard
-                key={`c-${c.projectId}-${c.userId}`}
-                name={name}
-                image={null}
-                meta={
-                  <Meta
-                    parts={[
-                      c.userName ? c.userEmail : null,
-                      <Link key="project" href={issuesPath(projectRef(c.orgSlug, c.projectSlug), "your_work")} className="font-medium text-zk-accent hover:underline">{c.projectName}</Link>,
-                      <>Joined <LocalTime date={c.createdAt} /></>,
-                    ]}
-                  />
-                }
-                label="Collaborator"
-                tone="teal"
-                actions={
-                  canManage ? (
-                    <form action={removeProjectMemberAction} className="inline">
-                      <input type="hidden" name="projectId" value={c.projectId} />
-                      <input type="hidden" name="userId" value={c.userId} />
-                      <ConfirmSubmitButton
-                        aria-label={`Remove ${name} from ${c.projectName}`}
-                        variant="danger-secondary"
-                        confirm={{
-                          title: `Remove collaborator from ${c.projectName}?`,
-                          body: `${name} will lose access to contribute to ${c.projectName}.`,
-                          confirmLabel: "Remove",
-                        }}
-                      >
-                        Remove
-                      </ConfirmSubmitButton>
-                    </form>
-                  ) : null
-                }
-              />
-            );
-          })}
-        </TeamSection>
-      ) : null}
-      </div>
       {managedMember ? (
         <dialog
           ref={manageAgentsDialog}
@@ -437,7 +442,7 @@ export function TeamTable({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h2 id={manageAgentsTitleId} className="m-0 text-lg font-bold">Manage agents</h2>
-                <p className="m-0 mt-1 break-words text-sm text-zk-muted">{memberName(managedMember)} in {organisationName}</p>
+                <p className="m-0 mt-1 break-words text-sm text-zk-muted">{managedMember.name ?? managedMember.email ?? "Member"} in {organisationName}</p>
               </div>
               <Button type="button" variant="secondary" onClick={() => manageAgentsDialog.current?.close()}>
                 Done
