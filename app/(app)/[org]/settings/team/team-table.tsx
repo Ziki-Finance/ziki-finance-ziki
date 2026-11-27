@@ -7,7 +7,9 @@ import { Avatar } from "@/components/avatar";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { LocalTime } from "@/components/local-time";
 import { MemberRoleActions } from "@/components/member-role-actions";
+import { TeamAgentLevelControl } from "@/components/team-agent-level";
 import { Button } from "@/components/ui/button";
+import { settableLevels } from "@/lib/agents/levels";
 import type { OrganisationRole } from "@/lib/organisation-role";
 import { PILL_TONES, type PillTone } from "@/lib/pill-tones";
 import { issuesPath, projectRef } from "@/lib/project-paths";
@@ -46,6 +48,7 @@ export type TeamCollaborator = {
 
 type Group = "all" | "members" | "invites" | "collaborators";
 const PEOPLE_PER_PAGE = 15;
+const MANAGEABLE_AGENT_LEVELS = settableLevels({ isOwner: false, isAdminOfOrganisation: true });
 
 function pageRows<T>(rows: T[], start: number, offset = 0): T[] {
   return rows.slice(Math.max(0, start - offset), Math.max(0, start + PEOPLE_PER_PAGE - offset));
@@ -168,6 +171,10 @@ export function TeamTable({
   canManage: boolean;
 }) {
   const searchId = useId();
+  const manageAgentsTitleId = useId();
+  const manageAgentsDialog = useRef<HTMLDialogElement>(null);
+  const [managedMemberId, setManagedMemberId] = useState<string | null>(null);
+  const managedMember = canManage ? members.find((member) => member.id === managedMemberId) : undefined;
   const searchInput = useRef<HTMLInputElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -178,6 +185,10 @@ export function TeamTable({
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
+
+  useEffect(() => {
+    if (managedMemberId && !manageAgentsDialog.current?.open) manageAgentsDialog.current?.showModal();
+  }, [managedMemberId]);
 
   function closeSearch() {
     setSearchOpen(false);
@@ -329,6 +340,7 @@ export function TeamTable({
                     canRemove={canManage}
                     isSelf={isSelf}
                     ownerCount={ownerCount}
+                    onManageAgents={canManage && member.agents.length > 0 ? () => setManagedMemberId(member.id) : undefined}
                   />
                 }
               />
@@ -414,6 +426,42 @@ export function TeamTable({
         </TeamSection>
       ) : null}
       </div>
+      {managedMember ? (
+        <dialog
+          ref={manageAgentsDialog}
+          aria-labelledby={manageAgentsTitleId}
+          onClose={() => setManagedMemberId(null)}
+          className="m-auto w-[min(34rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text backdrop:bg-black/40"
+        >
+          <div className="space-y-4 p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 id={manageAgentsTitleId} className="m-0 text-lg font-bold">Manage agents</h2>
+                <p className="m-0 mt-1 break-words text-sm text-zk-muted">{memberName(managedMember)} in {organisationName}</p>
+              </div>
+              <Button type="button" variant="secondary" onClick={() => manageAgentsDialog.current?.close()}>
+                Done
+              </Button>
+            </div>
+            <ul className="m-0 list-none space-y-2 rounded-panel bg-zk-bg p-2">
+              {managedMember.agents.map((agent) => (
+                <li key={agent.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-zk-border bg-zk-surface px-3 py-2">
+                  <span className="min-w-0 break-words text-sm font-semibold">{agent.name}</span>
+                  <TeamAgentLevelControl
+                    agentId={agent.id}
+                    agentName={agent.name}
+                    level={agent.level}
+                    levels={MANAGEABLE_AGENT_LEVELS}
+                    organisationId={organisationId}
+                    compact
+                  />
+                </li>
+              ))}
+            </ul>
+            <p className="m-0 text-xs text-zk-muted">Class changes save immediately and apply only in {organisationName}.</p>
+          </div>
+        </dialog>
+      ) : null}
     </div>
   );
 }
