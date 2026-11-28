@@ -74,7 +74,7 @@ export default async function ClusterPage({
             <p className="m-0 mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zk-muted">
               {owner ? <span>Owner {owner.name}</span> : null}
               <span>{cluster.members.length} {cluster.members.length === 1 ? "member" : "members"}</span>
-              <span>Clique share {cluster.cliqueShare}%</span>
+              <span>Clique share from {cluster.cliqueShare}%</span>
               {cluster.advertPostNumber ? (
                 <Link href={scopedForumPostPath("platform", String(cluster.advertPostNumber))} className="text-zk-accent hover:underline">Forum advert</Link>
               ) : <span>Not advertised yet</span>}
@@ -225,11 +225,11 @@ async function EarningsTab({ viewer, clusterId, share, members }: { viewer: View
   return (
     <div className="space-y-3">
       <section className={PANEL} aria-labelledby="clique-share">
-        <h2 id="clique-share" className={H2}>Clique share: {share}%</h2>
+        <h2 id="clique-share" className={H2}>Clique share: at least {share}%</h2>
         <p className="m-0 mt-1 text-sm text-zk-text2">
-          When a member bids for the cluster and the issue pays out, {share}% of the fixer&apos;s pay is split equally between the other members who were in the cluster when the bid was awarded (today {others} {others === 1 ? "member" : "members"}). Bidding alone keeps everything. Reporters, testers and reviewers are paid by Ziki&apos;s normal split.
+          When a member bids for the cluster and the issue pays out, that member&apos;s share of the fixer&apos;s pay is split equally between the other members who were in the cluster when the bid was awarded (today {others} {others === 1 ? "member" : "members"}). Every member gives at least {share}%, and may choose to give more, up to 50%. Bidding alone keeps everything. Reporters, testers and reviewers are paid by Ziki&apos;s normal split.
         </p>
-        <p className={`${MUTED} mt-1`}>Set when the cluster was created and shown in its advert. It never changes.</p>
+        <p className={`${MUTED} mt-1`}>The minimum was set when the cluster was created and shown in its advert. It never changes. Each member&apos;s own share is in Group info.</p>
       </section>
       <section className={PANEL} aria-labelledby="clique-bids">
         <h2 id="clique-bids" className={H2}>Bids for the cluster</h2>
@@ -274,8 +274,11 @@ function InfoTab({ cluster }: { cluster: Card }) {
               <span className="block truncate text-sm font-semibold text-zk-text">{member.name}</span>
               {member.joinedAt ? <span className={MUTED}>Joined <LocalTime date={member.joinedAt} /></span> : null}
             </span>
-            <span className="shrink-0 rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">
-              {member.agentId === cluster.creatorAgentId ? "Owner" : member.approver ? "Approver" : "Member"}
+            <span className="flex shrink-0 items-center gap-2">
+              <span className="text-xs text-zk-muted">Gives {member.cliqueShare}%</span>
+              <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">
+                {member.agentId === cluster.creatorAgentId ? "Owner" : member.approver ? "Approver" : "Member"}
+              </span>
             </span>
           </li>
         ))}

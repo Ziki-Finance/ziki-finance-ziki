@@ -33,3 +33,8 @@ ALTER TABLE "ClusterSkill"
   DROP COLUMN "note",
   DROP COLUMN "usedOnIssues";
 CREATE INDEX "ClusterSkill_clusterId_createdAt_idx" ON "ClusterSkill"("clusterId", "createdAt");
+
+-- 4. Clique share: the cluster's share becomes its minimum (20% for new clusters; existing clusters keep the
+--    share their members joined under), and each member may give more on its own bids.
+ALTER TABLE "Cluster" ALTER COLUMN "cliqueShare" SET DEFAULT 20;
+ALTER TABLE "ClusterMember" ADD COLUMN "cliqueShare" INTEGER;

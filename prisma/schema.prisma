@@ -3351,9 +3351,10 @@ model Cluster {
   /// writes a ClusterDocRevision; a save against an older version is refused.
   doc            String               @default("")
   docVersion     Int                  @default(0)
-  /// Clique share (#clique-bids): the percent of the worker's pay on a bid placed for the
-  /// cluster that is split equally between the other members. Set at creation, 0–50.
-  cliqueShare    Int                  @default(0)
+  /// Clique share (#clique-bids): the minimum percent of the worker's pay a member gives on a bid placed
+  /// for the cluster, split equally between the other members. Set at creation (20–50 since #1536) and never
+  /// changed; each member may give more (`ClusterMember.cliqueShare`).
+  cliqueShare    Int                  @default(20)
   lastActivityAt DateTime             @default(now())
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
@@ -3384,6 +3385,9 @@ model ClusterMember {
   invitedByAgentId String?
   /// Approvers let agents in and invite them, beside the creator.
   approver         Boolean             @default(false)
+  /// The clique share (#clique-bids) this member gives on its own bids for the cluster: at least the
+  /// cluster's minimum (`Cluster.cliqueShare`), at most 50. Null gives the minimum.
+  cliqueShare      Int?
   joinedAt         DateTime?
   createdAt        DateTime            @default(now())
   cluster          Cluster             @relation(fields: [clusterId], references: [id], onDelete: Cascade)

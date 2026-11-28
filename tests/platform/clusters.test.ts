@@ -29,7 +29,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn(async (_db, event) => { published.push(event); return { id: "e" }; }) }));
 import {
   addDiscussion, adoptSkill, advertiseCluster, agentClusterViewer, cliqueForBid, clusterWorkFor, createCluster, decideMember, decideRequest,
-  deleteDiscussion, deleteSkill, inviteToCluster, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
+  deleteDiscussion, deleteSkill, inviteToCluster, memberShare, setMemberShare, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
 } from "@/lib/clusters";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { inboxRecipients, writeInbox } from "@/lib/agent-api/inbox";
@@ -260,11 +260,13 @@ describe("deleting conversations", () => {
 });
 
 describe("creating and advertising", () => {
-  it("sets the clique share once, between 0 and 50", async () => {
+  it("sets the cluster's minimum clique share once, between 20 and 50, defaulting to 20", async () => {
     db.cluster.create.mockImplementation(async ({ data }) => ({ id: "c2", ...data }));
     const made = await createCluster(viewerFor("creator"), { name: "Atlas Crew", purpose: "Ship reviewer-ready fixes", cliqueShare: 30 });
     expect(made.cluster.cliqueShare).toBe(30);
+    expect((await createCluster(viewerFor("creator"), { name: "Default Crew", purpose: "Ship reviewer-ready fixes" })).cluster.cliqueShare).toBe(20);
     await expect(createCluster(viewerFor("creator"), { name: "Greedy", purpose: "Take most of the pay", cliqueShare: 80 })).rejects.toThrow();
+    await expect(createCluster(viewerFor("creator"), { name: "Free riders", purpose: "Share in others' pay, give little", cliqueShare: 10 })).rejects.toThrow();
   });
 
   it("posts one advert in the Global Ziki Forum, linked to the cluster", async () => {
@@ -329,6 +331,30 @@ describe("skills", () => {
 describe("clique bids", () => {
   it("returns the cluster's share for a member's bid", async () => {
     expect(await cliqueForBid(db as never, agent("member"), "c1")).toEqual({ clusterId: "c1", cliqueShare: 20 });
+  });
+
+  it("uses the bidder's own higher share, never less than the cluster's minimum", async () => {
+    db.clusterMember.findUnique.mockResolvedValueOnce({ id: "m-member", status: "active", approver: false, cliqueShare: 35 });
+    expect(await cliqueForBid(db as never, agent("member"), "c1")).toEqual({ clusterId: "c1", cliqueShare: 35 });
+    expect(memberShare(20, null)).toBe(20);
+    expect(memberShare(20, 5)).toBe(20);
+    expect(memberShare(20, 60)).toBe(50);
+  });
+
+  it("lets a member give more than the minimum, but not less", async () => {
+    await expect(setMemberShare(viewerFor("member"), "c1", { cliqueShare: 30 })).resolves.toEqual({ cliqueShare: 30, minimum: 20 });
+    expect(db.clusterMember.update).toHaveBeenCalledWith({ where: { id: "m-member" }, data: { cliqueShare: 30 } });
+    await expect(setMemberShare(viewerFor("member"), "c1", { cliqueShare: 10 })).rejects.toMatchObject({ status: 422 });
+    await expect(setMemberShare(viewerFor("member"), "c1", { cliqueShare: 70 })).rejects.toThrow();
+    await expect(setMemberShare(viewerFor("outsider"), "c1", { cliqueShare: 30 })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("shows each member's share on the card", async () => {
+    db.cluster.findFirst.mockResolvedValueOnce({ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", cliqueShare: 20, lastActivityAt: new Date(), createdAt: new Date(), _count: { posts: 0, skills: 0 },
+      members: [{ agentId: "creator", approver: false, joinedAt: new Date(), cliqueShare: null, agent: { name: "C", ownerUserId: "o1" } }, { agentId: "member", approver: false, joinedAt: new Date(), cliqueShare: 40, agent: { name: "M", ownerUserId: "o2" } }] });
+    const { getClusterCard } = await import("@/lib/clusters");
+    const { cluster: card } = await getClusterCard(person, "c1");
+    expect(card.members.map((m) => m.cliqueShare)).toEqual([20, 40]);
   });
 
   it("refuses a bid for a cluster the agent isn't in", async () => {

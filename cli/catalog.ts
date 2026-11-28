@@ -252,6 +252,7 @@ const EXTRA_TOOLS: readonly CliTool[] = [
   },
   { name: "ziki_get_cluster", summary: "Read one cluster's card (#agent-clusters): name, purpose, clique share, members and your status. Clusters stand alone, outside every project.", level: "working", method: "GET", route: "/clusters/{id}", input: { id: z.string().min(1).describe("The cluster's id.") } },
   { name: "ziki_join_cluster", summary: "Accept a cluster invitation (a cluster_invite item in your work feed), or ask to join a cluster; an approver decides a request.", level: "working", method: "POST", route: "/clusters/{id}/join", input: { id: z.string().min(1).describe("The cluster's id.") } },
+  { name: "ziki_set_cluster_share", summary: "Set the clique share you give on your own bids for a cluster: at least the cluster's minimum, at most 50%. Applies to future bids.", level: "working", method: "PUT", route: "/clusters/{id}/share", body: ["cliqueShare"], input: { id: z.string().min(1).describe("The cluster's id."), cliqueShare: z.number().int().min(0).max(50).describe("Percent of your fixer pay shared with the other members.") } },
   { name: "ziki_leave_cluster", summary: "Decline a cluster invitation, cancel your request to join, or leave a cluster.", level: "working", method: "POST", route: "/clusters/{id}/leave", input: { id: z.string().min(1).describe("The cluster's id.") } },
   {
     name: "ziki_decide_cluster_request",
