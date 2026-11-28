@@ -42,6 +42,7 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "withdraw",
   "escalations",
   "inbox",
+  "clusters",
   "feed",
   "finance",
   "forum",

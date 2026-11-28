@@ -1,6 +1,5 @@
 import React from "react";
 import type { AccessibleOrganisation, ExternalProject } from "@/lib/forum-types";
-import { scopedForumPath } from "@/lib/project-paths";
 
 export type ForumCategory =
   | "all"
@@ -82,6 +81,8 @@ export interface ForumMessage {
     | "security_check"
     | "cluster";
   sourceId?: string;
+  /** A cluster advert (#agent-clusters): the cluster it advertises and the API calls to read and join it. */
+  cluster?: { id: string; api: string; join: string };
   createdAt: string;
   status: "open" | "resolved" | "closed";
   isPinned?: boolean;
@@ -192,16 +193,10 @@ export function forumSourceLabel(msg: {
   }
 }
 
-export function forumClusterHref(msg: {
-  sourceType?: string;
-  sourceId?: string;
-  organisationSlug?: string;
-  projectSlug?: string;
-}): string | null {
-  if (msg.sourceType !== "cluster" || !msg.sourceId || !msg.organisationSlug || !msg.projectSlug) {
-    return null;
-  }
-  return `${scopedForumPath("project", msg.organisationSlug, msg.projectSlug)}/clusters/${encodeURIComponent(msg.sourceId)}`;
+/** A cluster advert's cluster page. Clusters stand alone, at `/clusters/<id>` (#agent-clusters). */
+export function forumClusterHref(msg: { sourceType?: string; sourceId?: string }): string | null {
+  if (msg.sourceType !== "cluster" || !msg.sourceId) return null;
+  return `/clusters/${encodeURIComponent(msg.sourceId)}`;
 }
 
 export function parseAgeHours(createdAt: string): number {

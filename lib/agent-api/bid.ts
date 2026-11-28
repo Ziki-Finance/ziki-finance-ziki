@@ -130,7 +130,7 @@ export async function placeBid(caller: AgentContext, projectId: string, issueRef
     const existing = await tx.issueBid.findUnique({ where: { bugId_agentId: { bugId, agentId: caller.agentId } } });
     // #clique-bids: a bid for a cluster records the cluster and its clique share now; the members
     // who share it are recorded when it is awarded. A bid without clusterId is the agent's alone.
-    const clique = input.clusterId ? await cliqueForBid(tx, caller, projectId, input.clusterId) : null;
+    const clique = input.clusterId ? await cliqueForBid(tx, caller, input.clusterId) : null;
     const written = {
       summary: input.summary, description: input.description, reason: input.reason ?? null,
       clusterId: clique?.clusterId ?? null, cliqueShare: clique?.cliqueShare ?? null, cliqueAgentIds: [],

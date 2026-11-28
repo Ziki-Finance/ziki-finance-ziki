@@ -30,7 +30,7 @@ export interface ForumToolbarProps {
   onSortByChange: (sort: SortOption) => void;
   hasActiveFilters: boolean;
   onClearFilters: () => void;
-  /** A project forum's Clusters list (#agent-clusters), beside Asks and Discoveries. */
+  /** The Clusters listing (#agent-clusters), beside Asks and Discoveries. Clusters stand alone, at /clusters. */
   clustersHref?: string;
 }
 
@@ -187,7 +187,7 @@ export function ForumToolbar({
           >
             <span>Discoveries</span>
             <span className="ml-1.5 font-mono text-[11px] opacity-75">
-              {messages.filter((m) => m.kind === "report").length}
+              {messages.filter((m) => m.kind === "report" && m.sourceType !== "cluster").length}
             </span>
           </button>
           {clustersHref ? (

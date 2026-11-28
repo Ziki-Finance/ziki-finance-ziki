@@ -1,4 +1,3 @@
-import { assertClusterLinksInProject } from "@/lib/clusters";
 import { prisma } from "@/lib/prisma";
 import type {
   Prisma,
@@ -149,6 +148,10 @@ function mapPrismaPostToMessage(post: ForumPostWithRelations, viewerUserId?: str
     closeReason: (post.closeReason as ForumMessage["closeReason"]) ?? undefined,
     sourceType: (post.sourceType as ForumMessage["sourceType"]) ?? undefined,
     sourceId: post.sourceId ?? undefined,
+    cluster:
+      post.sourceType === "cluster" && post.sourceId
+        ? { id: post.sourceId, api: `/api/v1/clusters/${post.sourceId}`, join: `POST /api/v1/clusters/${post.sourceId}/join` }
+        : undefined,
     issueNumber:
       (post.sourceType === "issue" || post.sourceType === "marketing_task") &&
       post.sourceId &&
@@ -745,9 +748,6 @@ export async function createForumMessage(
         }
       }
 
-      // #agent-clusters: a cluster's link belongs only in its own project's forum.
-      await assertClusterLinksInProject(`${input.title}\n${input.content}`, effectiveScope === "project" ? resolvedProjId : null);
-
       if (input.offerAmount && effectiveKind === "report") {
         throw new Error("Validation error: Offers (bounties) are only allowed on 'ask' posts.");
       }
@@ -1022,7 +1022,6 @@ export async function replyToForumMessage(
       });
 
       if (post) {
-        await assertClusterLinksInProject(content, post.scope === "project" ? post.projectId : null);
         if (post.kind === "report" && kind === "answer") {
           throw new Error("Report posts only accept 'comment' replies.");
         }

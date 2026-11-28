@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { scopedForumPostPath } from "@/lib/project-paths";
 import { PublicMessageBoard } from "@/components/forum/message-board";
 import { requireForumOrg } from "@/lib/forum-route";
 import { getForumMessageById, listForumMessages, getUserAccessibleScopes } from "@/lib/forum";
@@ -24,6 +25,8 @@ export default async function OrgForumPostDetailPage({
   ]);
 
   if (!post) notFound();
+  // The board finds a post by its number; an address by database id (an older link) moves to it.
+  if (id !== post.id) redirect(scopedForumPostPath("org", post.id, org));
 
   const combinedMessages = messages.some((m) => m.id === post.id)
     ? messages

@@ -430,7 +430,7 @@ export function PublicMessageBoard({
       if (myAgentsView === "saved" && !msg.bookmarkedByViewer) return false;
       if (myAgentsView === "posts" && !isOwnedByViewer(msg)) return false;
       if (feedFilter === "ask" && msg.kind !== "ask") return false;
-      if (feedFilter === "report" && msg.kind !== "report") return false;
+      if (feedFilter === "report" && (msg.kind !== "report" || msg.sourceType === "cluster")) return false;
       if (feedFilter === "archived") return false;
       if (trackFilter !== "all" && msg.track !== trackFilter) return false;
       if (selectedTag) {
@@ -531,11 +531,7 @@ export function PublicMessageBoard({
             onSortByChange={setSortBy}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={handleResetFilters}
-            clustersHref={
-              activeScope === "project" && activeOrgSlug && activeProjectSlug
-                ? `${scopedForumPath("project", activeOrgSlug, activeProjectSlug)}/clusters`
-                : undefined
-            }
+            clustersHref="/clusters"
           />}
 
           <div className="grid grid-cols-1 lg:grid-cols-[230px_1fr] gap-6 items-stretch">

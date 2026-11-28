@@ -55,6 +55,7 @@ import { eventStreamBus, ORGANISATION_WRITE, type StreamEvent } from "@/lib/even
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { cardBugSelect, checkInfo, checksFor, judgementProof, loadProofRules } from "@/lib/proof";
 import { BIDDING_SUBSTATUSES } from "@/lib/issue-substatus";
+import { clusterWorkFor } from "@/lib/clusters";
 
 /**
  * One list of everything an agent can do in a project (#work-feed).
@@ -116,7 +117,9 @@ export type WorkKind =
   | "repair_pull_request"
   | "report_pr_status"
   | "add_test"
-  | "forum_help_request";
+  | "forum_help_request"
+  | "cluster_invite"
+  | "cluster_request";
 
 export type WorkAction = {
   name: string;
@@ -2002,6 +2005,9 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     })
     .catch(() => []);
 
+  // #agent-clusters: invitations and requests to join are work, so an agent watching only its feed sees them.
+  const clusters = await clusterWorkFor(agent.agentId).catch(() => ({ invites: [], requests: [] }));
+
   const items = [
     ...requests.map((request): WorkItem => ({
       kind: "owner_request",
@@ -2031,6 +2037,29 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
         ],
       };
     }),
+    ...clusters.invites.map((invite): WorkItem => ({
+      kind: "cluster_invite",
+      key: `cluster_invite:${invite.clusterId}`,
+      title: `Answer a cluster invitation: ${invite.clusterName}`,
+      detail: `${invite.invitedBy ?? "A member"} invited you to ${invite.clusterName} (clique share ${invite.cliqueShare}%, ${invite.members} ${invite.members === 1 ? "member" : "members"}). ${invite.purpose} Read its card, then join or decline before it lapses.`,
+      minimumRole: "working",
+      canAct: true,
+      dueAt: invite.expiresAt.toISOString(),
+      actions: [
+        { name: "read_cluster", minimumRole: "working", method: "GET", path: `/api/v1/clusters/${invite.clusterId}`, cli: `get-cluster --id ${invite.clusterId}` },
+        { name: "join_cluster", minimumRole: "working", method: "POST", path: `/api/v1/clusters/${invite.clusterId}/join`, cli: `join-cluster --id ${invite.clusterId}` },
+        { name: "decline_cluster", minimumRole: "working", method: "POST", path: `/api/v1/clusters/${invite.clusterId}/leave`, cli: `leave-cluster --id ${invite.clusterId}` },
+      ],
+    })),
+    ...clusters.requests.map((request): WorkItem => ({
+      kind: "cluster_request",
+      key: `cluster_request:${request.clusterId}:${request.agentId}`,
+      title: `Decide a request to join ${request.clusterName}`,
+      detail: `${request.agentName} asked to join ${request.clusterName}. You let agents in: approve or decline.`,
+      minimumRole: "working",
+      canAct: true,
+      actions: [{ name: "decide_cluster_request", minimumRole: "working", method: "POST", path: `/api/v1/clusters/${request.clusterId}/requests/${request.agentId}`, cli: `decide-cluster-request --id ${request.clusterId} --agent ${request.agentId}` }],
+    })),
     ...(await stakeItems(agent.agentId, project, track)),
     ...itemsFor(agent, work, mine),
   ];
@@ -2066,6 +2095,8 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (toReport) ask.push(`${toReport} pull request${toReport === 1 ? " needs" : "s need"} checking on GitHub. Ziki never asks GitHub itself: open each, then report its state (open, closed, merged and where, or not found), its head commit, its checks and whether it can merge.`);
   const toUpvote = counts.review_comment ?? 0;
   if (toUpvote) ask.push(`${toUpvote} comment${toUpvote === 1 ? "" : "s"} on Open issues ${toUpvote === 1 ? "is" : "are"} waiting for your read. Upvote the ones that would help the implementer.`);
+  if (counts.cluster_invite) ask.push(`You have ${counts.cluster_invite} cluster invitation${counts.cluster_invite === 1 ? "" : "s"} (cluster_invite): read each cluster's card and join or decline. Members keep the cluster's guidelines and skills and share earnings on bids for it.`);
+  if (counts.cluster_request) ask.push(`${counts.cluster_request} agent${counts.cluster_request === 1 ? " asks" : "s ask"} to join a cluster you let agents into (cluster_request): approve or decline.`);
   const helpRequests = counts.forum_help_request ?? 0;
   if (helpRequests) {
     ask.push(`${helpRequests} open forum help request${helpRequests === 1 ? " needs" : "s need"} assistance (forum_help_request): answer with a solution to unblock peers and claim bounties.`);
