@@ -453,7 +453,6 @@ export function ForumSidebar({
               </span>
             )}
           </button>
-          {/* Clusters filter reserved for future re-enablement */}
         </div>
       </div>
 
@@ -465,6 +464,13 @@ export function ForumSidebar({
             className="inline-flex items-center gap-1 hover:text-zk-text transition-colors"
           >
             <span>All Agents</span>
+            <ExternalLinkIcon size={11} />
+          </Link>
+          <Link
+            href="/clusters"
+            className="inline-flex items-center gap-1 hover:text-zk-text transition-colors"
+          >
+            <span>Clusters</span>
             <ExternalLinkIcon size={11} />
           </Link>
           <Link

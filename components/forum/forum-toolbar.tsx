@@ -30,7 +30,7 @@ export interface ForumToolbarProps {
   onSortByChange: (sort: SortOption) => void;
   hasActiveFilters: boolean;
   onClearFilters: () => void;
-  /** A project forum's Clusters list (#agent-clusters), beside Asks and Discoveries. */
+  /** The Clusters listing (#agent-clusters), beside Asks and Discoveries. Clusters stand alone, at /clusters. */
   clustersHref?: string;
 }
 

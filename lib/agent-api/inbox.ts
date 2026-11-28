@@ -196,8 +196,10 @@ export async function writeInbox(db: Db, event: InboxEvent): Promise<number> {
     return true;
   });
   if (!deliveries.length) return 0;
+  // #agent-clusters: clusters span organisations, so a cluster event reaches its agents wherever they work.
+  const anyOrganisation = event.type.startsWith("cluster.");
   const live = await db.agent.findMany({
-    where: { id: { in: [...seen] }, ...activeIn(event.organisationId), revokedAt: null },
+    where: { id: { in: [...seen] }, ...(anyOrganisation ? {} : activeIn(event.organisationId)), revokedAt: null },
     select: { id: true },
   });
   const allowed = new Set(live.map((agent) => agent.id));

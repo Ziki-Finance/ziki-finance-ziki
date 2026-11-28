@@ -531,11 +531,7 @@ export function PublicMessageBoard({
             onSortByChange={setSortBy}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={handleResetFilters}
-            clustersHref={
-              activeScope === "project" && activeOrgSlug && activeProjectSlug
-                ? `${scopedForumPath("project", activeOrgSlug, activeProjectSlug)}/clusters`
-                : undefined
-            }
+            clustersHref="/clusters"
           />}
 
           <div className="grid grid-cols-1 lg:grid-cols-[230px_1fr] gap-6 items-stretch">

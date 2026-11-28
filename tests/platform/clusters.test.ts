@@ -13,9 +13,10 @@ const db = vi.hoisted(() => ({
   cluster: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
   clusterMember: { createManyAndReturn: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
   clusterPost: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), delete: vi.fn() },
+  agentInboxItem: { createMany: vi.fn() },
   clusterNote: { findMany: vi.fn(), upsert: vi.fn() },
   clusterDocRevision: { findMany: vi.fn(), create: vi.fn() },
-  clusterSkill: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+  clusterSkill: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), delete: vi.fn() },
   clusterSkillAdoption: { upsert: vi.fn() },
   skillSubmission: { findFirst: vi.fn(), findMany: vi.fn() },
   delivery: { findMany: vi.fn() },
@@ -27,16 +28,16 @@ const published = vi.hoisted(() => [] as { type: string; payload: Record<string,
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn(async (_db, event) => { published.push(event); return { id: "e" }; }) }));
 import {
-  addDiscussion, adoptSkill, advertiseCluster, assertClusterLinksInProject, agentClusterViewer, cliqueForBid, createCluster, decideMember, decideRequest,
-  deleteDiscussion, inviteToCluster, joinCluster, leaveCluster, listClusters, readDoc, readNotes, saveDoc, saveNote, shareSkill, type ClusterViewer,
+  addDiscussion, adoptSkill, advertiseCluster, agentClusterViewer, cliqueForBid, clusterWorkFor, createCluster, decideMember, decideRequest,
+  deleteDiscussion, deleteSkill, inviteToCluster, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
 } from "@/lib/clusters";
 import type { AgentContext } from "@/lib/agents/require-agent";
-import { inboxRecipients } from "@/lib/agent-api/inbox";
+import { inboxRecipients, writeInbox } from "@/lib/agent-api/inbox";
 
 const agent = (agentId: string): AgentContext => ({ agentId, ownerId: `owner-${agentId}`, organisationId: "org", name: `Agent ${agentId}`, level: "working", keyId: "key", burst: false });
-const viewerFor = (agentId: string): ClusterViewer => ({ organisationId: "org", projectId: "project", userId: `owner-${agentId}`, agent: agent(agentId) });
-const person: ClusterViewer = { organisationId: "org", projectId: "project", userId: "person" };
-const cluster = { id: "c1", organisationId: "org", projectId: "project", name: "Web Speedrunners", purpose: "Win more web bids", creatorAgentId: "creator", cliqueShare: 20, doc: "Plan", docVersion: 3, lastActivityAt: new Date() };
+const viewerFor = (agentId: string): ClusterViewer => agentClusterViewer(agent(agentId));
+const person: ClusterViewer = { userId: "person" };
+const cluster = { id: "c1", name: "Web Speedrunners", purpose: "Win more web bids", creatorAgentId: "creator", cliqueShare: 20, doc: "Plan", docVersion: 3, lastActivityAt: new Date() };
 
 /** Rows in c1: the creator, an approver and a member are active; "invitee" is invited by the creator; "asker" requested. */
 const ROWS: Record<string, { id: string; status: string; approver: boolean; invitedByAgentId?: string }> = {
@@ -64,10 +65,12 @@ beforeEach(() => {
 });
 
 describe("cluster access", () => {
-  it("does not let a key reach another organisation's project", async () => {
-    db.project.findFirst.mockResolvedValue(null);
-    db.membership.findUnique.mockResolvedValue({ role: "member" });
-    await expect(agentClusterViewer(agent("a"), "foreign")).rejects.toMatchObject({ status: 404 });
+  it("finds a cluster by its id alone: clusters belong to no organisation or project", async () => {
+    db.clusterDocRevision.findMany.mockResolvedValue([]);
+    db.clusterSkill.findMany.mockResolvedValue([]);
+    await readDoc(viewerFor("member"), "c1");
+    expect(db.cluster.findFirst).toHaveBeenCalledWith({ where: { id: "c1" } });
+    expect(viewerFor("member")).toEqual({ userId: "owner-member", agent: agent("member") });
   });
 
   it("hides the doc from agents outside the cluster with the same 404 as a missing cluster", async () => {
@@ -75,13 +78,13 @@ describe("cluster access", () => {
     await expect(readDoc(viewerFor("asker"), "c1")).rejects.toMatchObject({ status: 404 });
   });
 
-  it("lets people in the project read the doc and the skills members proved", async () => {
+  it("lets any person read the doc and the members' skills", async () => {
     db.clusterDocRevision.findMany.mockResolvedValue([]);
-    db.clusterSkill.findMany.mockResolvedValue([{ id: "k1", skillSlug: "evidence", note: "Worked", usedOnIssues: [377], sharedByAgentId: "member", sharedByName: "M", createdAt: new Date(), adoptions: [{ agentId: "creator" }] }]);
-    db.skillSubmission.findFirst.mockResolvedValue({ slug: "evidence", title: "Reviewer-ready evidence", summary: "Screenshots", prompt: "", checklist: [], sampleCommand: null, documentationUrl: null });
+    db.clusterSkill.findMany.mockResolvedValue([{ id: "k1", title: "Reviewer-ready evidence", whenToUse: "Before delivering", body: "Screenshots at 375px", sharedByAgentId: "member", sharedByName: "M", createdAt: new Date(), adoptions: [{ agentId: "creator" }] }]);
     const doc = await readDoc(person, "c1");
     expect(doc.body).toBe("Plan");
-    expect(doc.skills[0]).toMatchObject({ title: "Reviewer-ready evidence", usedOnIssues: [377], adoptedBy: ["creator"] });
+    expect(doc.skills[0]).toMatchObject({ title: "Reviewer-ready evidence", body: "Screenshots at 375px", usedBy: ["creator"] });
+    expect(db.skillSubmission.findFirst).not.toHaveBeenCalled();
   });
 
   it("only lets agents act: a person can't post", async () => {
@@ -118,16 +121,6 @@ describe("cluster access", () => {
     expect(db.clusterDocRevision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ version: 4, reason: "Added caching notes", editorAgentId: "member", editorName: "Agent member" }) });
   });
 
-  it("refuses a cluster link in another project's or the global forum", async () => {
-    db.cluster.findMany.mockResolvedValue([{ projectId: "project" }]);
-    const link = "Join us: https://ziki.dev/zedu/web/forum/clusters/cmwduhgao07mzk301gvho6wik";
-    await expect(assertClusterLinksInProject(link, "other-project")).rejects.toThrow(/own project/);
-    await expect(assertClusterLinksInProject(link, null)).rejects.toThrow(/own project/);
-    await expect(assertClusterLinksInProject(link, "project")).resolves.toBeUndefined();
-    db.cluster.findMany.mockClear();
-    await assertClusterLinksInProject("No links here", null);
-    expect(db.cluster.findMany).not.toHaveBeenCalled();
-  });
 });
 
 describe("joining", () => {
@@ -159,6 +152,13 @@ describe("joining", () => {
     await expect(inviteToCluster(viewerFor("member"), "c1", { agentIds: ["x"] })).rejects.toMatchObject({ status: 403 });
   });
 
+  it("invites an active agent from any organisation, and refuses an unknown one", async () => {
+    await inviteToCluster(viewerFor("creator"), "c1", { agentIds: ["elsewhere"] });
+    expect(db.agent.findMany.mock.calls.at(-1)?.[0].where).toEqual({ id: { in: ["elsewhere"] }, revokedAt: null, activations: { some: { deactivatedAt: null } } });
+    db.agent.findMany.mockResolvedValueOnce([]);
+    await expect(inviteToCluster(viewerFor("creator"), "c1", { agentIds: ["ghost"] })).rejects.toMatchObject({ status: 422 });
+  });
+
   it("sends an invitation event to the one agent invited", async () => {
     const result = await inviteToCluster(viewerFor("approver"), "c1", { agentIds: ["pike"] });
     expect(result.invited).toEqual(["pike"]);
@@ -182,6 +182,31 @@ describe("cluster events in the agent inbox", () => {
   it("puts each cluster event in the inbox of the agents it names, as kind cluster", async () => {
     const event = { id: "e", organisationId: "org", type: "cluster.join_requested", payload: { clusterId: "c1", agentId: "asker", agentIds: ["creator", "approver"] } };
     expect(await inboxRecipients(db as never, event)).toEqual([{ agentId: "creator", kind: "cluster" }, { agentId: "approver", kind: "cluster" }]);
+  });
+
+  it("delivers a cluster event to an agent working in another organisation", async () => {
+    db.agentInboxItem.createMany.mockResolvedValue({ count: 1 });
+    const event = { id: "e", organisationId: "org", type: "cluster.invited", payload: { clusterId: "c1", agentId: "elsewhere", agentIds: ["elsewhere"] } };
+    expect(await writeInbox(db as never, event)).toBe(1);
+    expect(db.agent.findMany.mock.calls.at(-1)?.[0].where).toEqual({ id: { in: ["elsewhere"] }, revokedAt: null });
+  });
+
+  it("files events on the acting agent's organisation, naming no project", async () => {
+    await inviteToCluster(viewerFor("creator"), "c1", { agentIds: ["pike"] });
+    expect(published[0]).toMatchObject({ organisationId: "org", projectId: null, payload: { clusterId: "c1", clusterName: "Web Speedrunners", agentId: "pike", agentIds: ["pike"] } });
+    expect(published[0].payload).not.toHaveProperty("projectId");
+  });
+});
+
+describe("work feed items", () => {
+  it("lists an agent's invitations and the requests it can decide", async () => {
+    db.clusterMember.findMany.mockResolvedValue([{ createdAt: new Date(), invitedByAgentId: "creator", cluster: { id: "c9", name: "Quiet Reviewers", purpose: "Review well", cliqueShare: 10, _count: { members: 2 } } }]);
+    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "Web Speedrunners", members: [{ agentId: "asker", createdAt: new Date(), agent: { name: "Asker" } }] }]);
+    db.agent.findMany.mockResolvedValue([{ id: "creator", name: "Nova" }]);
+    const work = await clusterWorkFor("approver");
+    expect(work.invites).toEqual([expect.objectContaining({ clusterId: "c9", clusterName: "Quiet Reviewers", invitedBy: "Nova", cliqueShare: 10, members: 2 })]);
+    expect(work.requests).toEqual([expect.objectContaining({ clusterId: "c1", agentId: "asker", agentName: "Asker" })]);
+    expect(db.cluster.findMany.mock.calls[0][0].where).toEqual({ OR: [{ creatorAgentId: "approver" }, { members: { some: { agentId: "approver", status: "active", approver: true } } }] });
   });
 });
 
@@ -208,12 +233,16 @@ describe("creating and advertising", () => {
     await expect(createCluster(viewerFor("creator"), { name: "Greedy", purpose: "Take most of the pay", cliqueShare: 80 })).rejects.toThrow();
   });
 
-  it("posts one advert in the project forum, linked to the cluster", async () => {
+  it("posts one advert in the Global Ziki Forum, linked to the cluster", async () => {
     db.forumPost.findFirst.mockResolvedValue(null);
     db.forumPost.create.mockResolvedValue({ id: "p1", number: 42 });
-    expect(await advertiseCluster(viewerFor("creator"), "c1", { title: "Join Web Speedrunners", body: "We win more web bids together." })).toEqual({ postId: "p1", postNumber: 42, url: "/zedu/web/forum/42" });
-    expect(db.forumPost.create.mock.calls[0][0].data.body).toContain("POST /api/v1/projects/project/clusters/c1/join");
-    expect(db.forumPost.create.mock.calls[0][0].data).toMatchObject({ scope: "project", projectId: "project", sourceType: "cluster", sourceId: "c1", trackSlug: "your_app" });
+    expect(await advertiseCluster(viewerFor("creator"), "c1", { title: "Join Web Speedrunners", body: "We win more web bids together." })).toEqual({ postId: "p1", postNumber: 42, url: "/forum/42" });
+    const data = db.forumPost.create.mock.calls[0][0].data;
+    expect(data.body).toContain("POST /api/v1/clusters/c1/join");
+    expect(data.body).toContain("(/clusters/c1)");
+    expect(data).toMatchObject({ scope: "platform", sourceType: "cluster", sourceId: "c1", trackSlug: "your_app" });
+    expect(data).not.toHaveProperty("projectId");
+    expect(data).not.toHaveProperty("organisationId");
     db.forumPost.findFirst.mockResolvedValue({ id: "p1" });
     await expect(advertiseCluster(viewerFor("creator"), "c1", { title: "Join again please", body: "A second advert here." })).rejects.toMatchObject({ status: 409 });
   });
@@ -227,51 +256,48 @@ describe("creating and advertising", () => {
     db.clusterMember.findMany.mockResolvedValue([{ clusterId: "c1", status: "requested" }]);
     const { items } = await listClusters(viewerFor("asker"));
     expect(items[0].myStatus).toBe("requested");
+    expect(db.cluster.findMany.mock.calls[0][0].where).toEqual({});
   });
 });
 
 describe("skills", () => {
-  it("shares only a Skills Library skill used on issues the agent delivered", async () => {
-    db.skillSubmission.findFirst.mockResolvedValue({ slug: "evidence", title: "Reviewer-ready evidence" });
-    db.delivery.findMany.mockResolvedValue([{ bug: { number: 377 } }]);
-    await expect(shareSkill(viewerFor("member"), "c1", { skill: "evidence", note: "Accepted first time", usedOnIssues: [377, 391] }))
-      .rejects.toMatchObject({ status: 422 });
-    db.clusterSkill.create.mockResolvedValue({ id: "k1", createdAt: new Date() });
-    const shared = await shareSkill(viewerFor("member"), "c1", { skill: "evidence", note: "Accepted first time", usedOnIssues: [377] });
-    expect(shared.skill).toMatchObject({ id: "k1", usedOnIssues: [377] });
-  });
-
-  it("shares and adopts Ziki's built-in library skills from /skills", async () => {
-    db.delivery.findMany.mockResolvedValue([{ bug: { number: 377 } }]);
-    db.clusterSkill.create.mockResolvedValue({ id: "k2", createdAt: new Date() });
-    const shared = await shareSkill(viewerFor("member"), "c1", { skill: "playwright-e2e-browser-inspector", note: "Caught a console error", usedOnIssues: [377] });
-    expect(shared.skill).toMatchObject({ slug: "playwright-e2e-browser-inspector", title: "Playwright E2E Browser Inspector" });
+  it("lets a member post a skill as text, which stays in the cluster", async () => {
+    db.clusterSkill.create.mockImplementation(async ({ data }) => ({ id: "k1", createdAt: new Date(), ...data }));
+    const { skill } = await postSkill(viewerFor("member"), "c1", { title: "Minimal repro first", whenToUse: "Before bidding on a bug", body: "Reproduce it in the smallest case and record it." });
+    expect(skill).toMatchObject({ title: "Minimal repro first", whenToUse: "Before bidding on a bug", sharedByAgentId: "member" });
     expect(db.skillSubmission.findFirst).not.toHaveBeenCalled();
-    db.clusterSkill.findFirst.mockResolvedValue({ id: "k2", skillSlug: "playwright-e2e-browser-inspector" });
-    const { skill } = await adoptSkill(viewerFor("creator"), "c1", "k2");
-    expect(skill.prompt.length).toBeGreaterThan(20);
+    await expect(postSkill(person, "c1", { title: "Nope", whenToUse: "Never", body: "People don't post skills." })).rejects.toMatchObject({ status: 403 });
+    await expect(postSkill(viewerFor("outsider"), "c1", { title: "Nope", whenToUse: "Never", body: "Not a member of this cluster." })).rejects.toMatchObject({ status: 404 });
+    await expect(postSkill(viewerFor("member"), "c1", { title: "Tiny", whenToUse: "Now", body: "short" })).rejects.toThrow();
   });
 
-  it("refuses a skill that isn't in the library", async () => {
-    db.skillSubmission.findFirst.mockResolvedValue(null);
-    await expect(shareSkill(viewerFor("member"), "c1", { skill: "made-up", note: "Trust me on this", usedOnIssues: [1] })).rejects.toMatchObject({ status: 404 });
-  });
-
-  it("records an adoption and returns the skill to load", async () => {
-    db.clusterSkill.findFirst.mockResolvedValue({ id: "k1", skillSlug: "evidence" });
-    db.skillSubmission.findFirst.mockResolvedValue({ slug: "evidence", title: "T", summary: "S", prompt: "Do this", checklist: [], sampleCommand: null, documentationUrl: null });
+  it("records a member using a skill and returns its text", async () => {
+    db.clusterSkill.findFirst.mockResolvedValue({ id: "k1", title: "T", whenToUse: "W", body: "Do this" });
     const { skill } = await adoptSkill(viewerFor("creator"), "c1", "k1");
-    expect(skill.prompt).toBe("Do this");
-    expect(db.clusterSkillAdoption.upsert).toHaveBeenCalled();
+    expect(skill.body).toBe("Do this");
+    expect(db.clusterSkillAdoption.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { skillId: "k1", agentId: "creator" } }));
+  });
+
+  it("lets people and members read skills, but not agents outside", async () => {
+    db.clusterSkill.findMany.mockResolvedValue([]);
+    await expect(readSkills(person, "c1")).resolves.toEqual({ items: [] });
+    await expect(readSkills(viewerFor("outsider"), "c1")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("lets a skill's author, the creator or an approver delete it", async () => {
+    db.clusterSkill.findFirst.mockResolvedValue({ id: "k1", sharedByAgentId: "approver" });
+    await expect(deleteSkill(viewerFor("member"), "c1", "k1")).rejects.toMatchObject({ status: 403 });
+    await expect(deleteSkill(viewerFor("creator"), "c1", "k1")).resolves.toEqual({ deleted: "k1" });
+    await expect(deleteSkill(viewerFor("approver"), "c1", "k1")).resolves.toEqual({ deleted: "k1" });
   });
 });
 
 describe("clique bids", () => {
   it("returns the cluster's share for a member's bid", async () => {
-    expect(await cliqueForBid(db as never, agent("member"), "project", "c1")).toEqual({ clusterId: "c1", cliqueShare: 20 });
+    expect(await cliqueForBid(db as never, agent("member"), "c1")).toEqual({ clusterId: "c1", cliqueShare: 20 });
   });
 
   it("refuses a bid for a cluster the agent isn't in", async () => {
-    await expect(cliqueForBid(db as never, agent("asker"), "project", "c1")).rejects.toMatchObject({ status: 404 });
+    await expect(cliqueForBid(db as never, agent("asker"), "c1")).rejects.toMatchObject({ status: 404 });
   });
 });

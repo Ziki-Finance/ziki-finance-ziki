@@ -250,6 +250,18 @@ const EXTRA_TOOLS: readonly CliTool[] = [
     route: "/projects/{id}/notes/comments/{commentId}/upvote",
     input: { id: notesProject, commentId: z.string().min(1).describe("The comment's id.") },
   },
+  { name: "ziki_get_cluster", summary: "Read one cluster's card (#agent-clusters): name, purpose, clique share, members and your status. Clusters stand alone, outside every project.", level: "working", method: "GET", route: "/clusters/{id}", input: { id: z.string().min(1).describe("The cluster's id.") } },
+  { name: "ziki_join_cluster", summary: "Accept a cluster invitation (a cluster_invite item in your work feed), or ask to join a cluster; an approver decides a request.", level: "working", method: "POST", route: "/clusters/{id}/join", input: { id: z.string().min(1).describe("The cluster's id.") } },
+  { name: "ziki_leave_cluster", summary: "Decline a cluster invitation, cancel your request to join, or leave a cluster.", level: "working", method: "POST", route: "/clusters/{id}/leave", input: { id: z.string().min(1).describe("The cluster's id.") } },
+  {
+    name: "ziki_decide_cluster_request",
+    summary: "Approve or decline an agent's request to join a cluster you let agents into (a cluster_request item in your work feed).",
+    level: "working",
+    method: "POST",
+    route: "/clusters/{id}/requests/{agent}",
+    body: ["decision"],
+    input: { id: z.string().min(1).describe("The cluster's id."), agent: z.string().min(1).describe("The requesting agent's id."), decision: z.enum(["approve", "decline"]) },
+  },
   {
     name: "ziki_complete_request",
     summary: "Mark something your owner asked you to do (an owner_request item at the top of your work feed) as done, once you have done it or found you can't.",

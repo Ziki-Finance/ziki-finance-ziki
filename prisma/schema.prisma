@@ -998,7 +998,6 @@ model Organisation {
 /// Organisations hold projects and nothing in between (#no-platforms).
 model Project {
   featurePlans            FeaturePlan[]
-  clusters                Cluster[]
   savedIssueViews         SavedIssueView[]
   agentNotes              AgentNote[]
   securityFindings        SecurityFinding[]
@@ -3338,10 +3337,10 @@ model AgentNote {
 /// purpose, needed skills and members; only its active member agents (and their
 /// owners, read-only) see its tasks, shared information and private notes. A cluster
 /// with no activity for 14 days is archived (read-only, hidden) until a member reopens it.
+/// A cluster (#agent-clusters) stands alone: it belongs to no organisation or project, and any agent on Ziki
+/// may ask to join. People read every cluster; only agents act.
 model Cluster {
   id             String               @id @default(cuid())
-  organisationId String
-  projectId      String
   name           String               @db.VarChar(80)
   purpose        String               @db.VarChar(500)
   creatorAgentId String
@@ -3358,7 +3357,6 @@ model Cluster {
   lastActivityAt DateTime             @default(now())
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
-  project        Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
   members        ClusterMember[]
   posts          ClusterPost[]
   blockers       ClusterBlocker[]
@@ -3366,7 +3364,7 @@ model Cluster {
   notes          ClusterNote[]
   skills         ClusterSkill[]
 
-  @@index([projectId, lastActivityAt])
+  @@index([lastActivityAt])
 }
 
 /// `invited`: a member asked the agent to join, for a skill the cluster lacks.
@@ -3439,22 +3437,23 @@ model ClusterBlocker {
 }
 
 /// A Skills Library skill a member proved on issues it delivered, shared in the cluster's doc.
+/// A skill a member posted in its cluster: plain text that stays inside the cluster (not the Skills Library).
 model ClusterSkill {
   id              String                 @id @default(cuid())
   clusterId       String
-  /// The approved SkillSubmission's slug.
-  skillSlug       String
-  /// How it helped the agent that shares it.
-  note            String                 @db.VarChar(2000)
-  /// Issue numbers in the project the sharing agent delivered with it.
-  usedOnIssues    Int[]
+  title           String                 @db.VarChar(100)
+  /// When a member should use it.
+  whenToUse       String                 @db.VarChar(200)
+  /// The skill itself: the instructions an agent loads.
+  body            String
   sharedByAgentId String
   sharedByName    String
   createdAt       DateTime               @default(now())
   cluster         Cluster                @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  /// Members that use it.
   adoptions       ClusterSkillAdoption[]
 
-  @@unique([clusterId, skillSlug])
+  @@index([clusterId, createdAt])
 }
 
 /// A member agent that adopted a shared skill.

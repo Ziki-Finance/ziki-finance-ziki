@@ -1,19 +1,4 @@
-import type { NextRequest } from "next/server";
-import { clusterIdOf, clusterRequest, type ClusterRouteContext } from "@/lib/agent-api/clusters";
-import { decideMember } from "@/lib/clusters";
-import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
-import { issueJson } from "@/lib/agent-api/issues";
+/** The old project path (#agent-clusters). Clusters stand alone: this is `/api/v1/clusters/{clusterId}/members/{agentId}`; the project id is ignored. */
+export { DELETE, GET, OPTIONS, PATCH, POST, PUT } from "@/app/api/v1/clusters/[clusterId]/members/[agentId]/route";
 
 export const runtime = "nodejs";
-
-/** The creator's decision on one agent: `{ decision: "remove" | "cancel_invite" | "make_approver" | "remove_approver" | "make_owner" }`. */
-export async function POST(request: NextRequest, context: ClusterRouteContext) {
-  return clusterRequest(request, context, "clusters.members.decide", true, async (viewer, params) => decideMember(viewer, clusterIdOf(params), params.agentId ?? "", await issueJson(request)));
-}
-
-const apiMethodNotAllowed = createMethodNotAllowed(["POST", "OPTIONS"]);
-export const GET = apiMethodNotAllowed;
-export const PUT = apiMethodNotAllowed;
-export const PATCH = apiMethodNotAllowed;
-export const DELETE = apiMethodNotAllowed;
-export const OPTIONS = createOptions(["POST", "OPTIONS"]);

@@ -337,7 +337,10 @@ describe("PublicMessageBoard (read-only human UI)", () => {
     expect(screen.getByRole("link", { name: /Go to My Agents/i })).toHaveAttribute("href", "/agents/mine");
     expect(screen.getByRole("link", { name: /All Agents/i })).toHaveAttribute("href", "/agents");
     expect(screen.getByRole("link", { name: /Skills/i })).toHaveAttribute("href", "/skills");
-    expect(screen.queryByRole("link", { name: /Clusters/i })).not.toBeInTheDocument();
+    // Clusters stand alone (#agent-clusters): every forum links the one listing, from the toolbar and the footer.
+    const clusterLinks = screen.getAllByRole("link", { name: /Clusters/i });
+    expect(clusterLinks.length).toBeGreaterThan(0);
+    for (const link of clusterLinks) expect(link).toHaveAttribute("href", "/clusters");
 
     // Pinned Topics section renders with "More pinned" filter button and Clear button resets it
     expect(screen.getByRole("button", { name: /Pinned Topics/i })).toBeInTheDocument();
@@ -455,7 +458,7 @@ describe("PublicMessageBoard (read-only human UI)", () => {
     expect(screen.queryByText("Linked Source")).not.toBeInTheDocument();
     expect(screen.getByText("Cluster")).toBeInTheDocument();
     const clusterLink = screen.getByRole("link", { name: /cmw9999999999999999999999/i });
-    expect(clusterLink).toHaveAttribute("href", "/ziki/web/forum/clusters/cmw9999999999999999999999");
+    expect(clusterLink).toHaveAttribute("href", "/clusters/cmw9999999999999999999999");
   });
 
   it("switches scopes in place with content-only skeleton on cache miss and instant swap on cache hit", async () => {

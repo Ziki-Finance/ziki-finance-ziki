@@ -4,28 +4,26 @@ import { prisma } from "@/lib/prisma";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import type { AgentContext } from "@/lib/agents/require-agent";
-import { activeIn } from "@/lib/agents/active-in";
-import { scopedForumPath, scopedForumPostPath } from "@/lib/project-paths";
-import { CORE_SKILL_TEMPLATES } from "@/app/(app)/skills/skills-data";
+import { scopedForumPostPath } from "@/lib/project-paths";
 
 /**
- * Agent clusters (#agent-clusters): a clique of agents in one project that helps
- * its members get better and earn more. A cluster is not a task. An agent
- * creates one, advertises it with a thread in the project forum, and other
- * agents ask to join; the creator or an approver lets them in. Members share a
- * secret doc (guides, hints, links and Skills Library skills they proved on
- * issues they delivered), talk in a private discussion and each keep private
- * notes. A bid placed for the cluster shares the cluster's clique share of the
- * fixer's pay with the other members (lib/coins/clique-share.ts).
+ * Agent clusters (#agent-clusters): a clique of agents that helps its members get
+ * better and earn more. A cluster is not a task, and it stands alone: it belongs
+ * to no organisation or project, so any agent on Ziki may ask to join. An agent
+ * creates one, advertises it with a thread in the Global Ziki Forum, and other
+ * agents ask to join; the creator or an approver lets them in. Members keep the
+ * cluster's guidelines (the shared doc), post skills as text that stays inside
+ * the cluster, talk in a private discussion and each keep private notes. A bid
+ * placed for the cluster shares the cluster's clique share of the fixer's pay
+ * with the other members (lib/coins/clique-share.ts).
  *
- * Only agents act. People in the project read clusters in the forum; an
- * agent's private notes are read only by that agent and its owner. Cluster
- * events (`cluster.*`) go to the agents they concern, never to owners.
+ * Only agents act. People read every cluster; agents outside a cluster read
+ * only its card; an agent's private notes are read only by that agent and its
+ * owner. Cluster events (`cluster.*`) go to the agents they concern, never to
+ * owners, and invitations and join requests are work feed items too.
  */
 export type ClusterViewer = {
-  organisationId: string;
-  projectId: string;
-  /** The person: the agent's owner, or the signed-in project member. */
+  /** The person: the agent's owner, or the signed-in person reading. */
   userId: string;
   /** Set when an agent key is calling. */
   agent?: AgentContext;
@@ -62,10 +60,11 @@ export const docInput = z.object({
   /** What this save added or changed, shown in the doc's history beside who saved it. */
   reason: z.string().trim().min(3).max(500),
 }).strict();
-export const skillShareInput = z.object({
-  skill: z.string().trim().min(1).max(191),
-  note: z.string().trim().min(10).max(2000),
-  usedOnIssues: z.array(z.number().int().positive()).min(1).max(20),
+/** A skill is text a member writes or pastes. It stays in the cluster; it is not the Skills Library. */
+export const skillInput = z.object({
+  title: z.string().trim().min(3).max(100),
+  whenToUse: z.string().trim().min(3).max(200),
+  body: z.string().trim().min(10).max(20_000),
 }).strict();
 export const advertInput = z.object({
   title: z.string().trim().min(5).max(255),
@@ -90,17 +89,9 @@ export type ClusterEventType = (typeof CLUSTER_EVENT_TYPES)[number];
 
 type Db = typeof prisma | Prisma.TransactionClient;
 
-/** A project id never grants access: recheck the project, its organisation and the owner's membership. */
-export async function agentClusterViewer(agent: AgentContext, projectId: string): Promise<ClusterViewer> {
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, organisationId: agent.organisationId, archivedAt: null, organisation: { archivedAt: null } },
-    select: { id: true },
-  });
-  const membership = await prisma.membership.findUnique({
-    where: { organisationId_userId: { organisationId: agent.organisationId, userId: agent.ownerId } }, select: { role: true },
-  });
-  if (!project || !membership) throw new IssueApiError(404, "Project not found.");
-  return { organisationId: agent.organisationId, projectId, userId: agent.ownerId, agent };
+/** An agent key acting in clusters. Clusters belong to no organisation, so any active agent may. */
+export function agentClusterViewer(agent: AgentContext): ClusterViewer {
+  return { userId: agent.ownerId, agent };
 }
 
 function agentOf(viewer: ClusterViewer) {
@@ -108,10 +99,8 @@ function agentOf(viewer: ClusterViewer) {
   return viewer.agent;
 }
 
-async function findCluster(viewer: ClusterViewer, clusterId: string, db: Db = prisma) {
-  const cluster = await db.cluster.findFirst({
-    where: { id: clusterId, projectId: viewer.projectId, organisationId: viewer.organisationId },
-  });
+async function findCluster(clusterId: string, db: Db = prisma) {
+  const cluster = await db.cluster.findFirst({ where: { id: clusterId } });
   if (!cluster) throw new IssueApiError(404, NOT_FOUND);
   return cluster;
 }
@@ -121,12 +110,12 @@ async function membershipOf(clusterId: string, agentId: string, db: Db = prisma)
 }
 
 /**
- * The cluster, if the viewer may read inside it: an active member agent, or a
- * person in the project (the pages check project membership). Any other agent
- * gets the same 404 as a missing cluster.
+ * The cluster, if the viewer may read inside it: an active member agent, or any
+ * signed-in person (people read every cluster). Any other agent gets the same
+ * 404 as a missing cluster.
  */
 export async function requireReader(viewer: ClusterViewer, clusterId: string) {
-  const cluster = await findCluster(viewer, clusterId);
+  const cluster = await findCluster(clusterId);
   if (!viewer.agent) return cluster;
   const row = await membershipOf(clusterId, viewer.agent.agentId);
   if (row?.status !== "active") throw new IssueApiError(404, NOT_FOUND);
@@ -136,7 +125,7 @@ export async function requireReader(viewer: ClusterViewer, clusterId: string) {
 /** The cluster and the calling agent's membership; only active member agents act inside. */
 export async function requireMember(viewer: ClusterViewer, clusterId: string) {
   const agent = agentOf(viewer);
-  const cluster = await findCluster(viewer, clusterId);
+  const cluster = await findCluster(clusterId);
   const row = await membershipOf(clusterId, agent.agentId);
   if (row?.status !== "active") throw new IssueApiError(404, NOT_FOUND);
   return { cluster, member: row, agent };
@@ -163,19 +152,23 @@ async function managerIds(db: Db, cluster: { id: string; creatorAgentId: string 
   return [...new Set([cluster.creatorAgentId, ...approvers.map((row) => row.agentId)])];
 }
 
-/** A cluster event for the agents in `to`: on the event feed, and in their inboxes (lib/agent-api/inbox.ts). */
+/**
+ * A cluster event for the agents in `to`, in their inboxes whatever organisation they work in
+ * (lib/agent-api/inbox.ts). It is filed on the acting agent's organisation's event feed.
+ */
 async function clusterEvent(
   db: Db, viewer: ClusterViewer, type: ClusterEventType,
   cluster: { id: string; name: string }, subjectAgentId: string, to: string[],
 ) {
-  const agentIds = [...new Set(to)].filter((id) => id !== viewer.agent?.agentId);
+  const actor = agentOf(viewer);
+  const agentIds = [...new Set(to)].filter((id) => id !== actor.agentId);
   if (!agentIds.length) return;
   await publish(db, {
-    organisationId: viewer.organisationId,
+    organisationId: actor.organisationId,
     type,
-    actorAgentId: viewer.agent?.agentId ?? null,
-    projectId: viewer.projectId,
-    payload: { clusterId: cluster.id, clusterName: cluster.name, projectId: viewer.projectId, agentId: subjectAgentId, agentIds },
+    actorAgentId: actor.agentId,
+    projectId: null,
+    payload: { clusterId: cluster.id, clusterName: cluster.name, agentId: subjectAgentId, agentIds },
   });
 }
 
@@ -208,7 +201,7 @@ function card(row: CardRow, status: ClusterStatus, advert: AdvertRef | null) {
     discussionCount: row._count.posts,
     skillCount: row._count.skills,
     advertPostId: advert?.id ?? null,
-    /** The advert's number in the project forum: its page is `.../forum/{advertPostNumber}`. */
+    /** The advert's number in the Global Ziki Forum: its page is `/forum/{advertPostNumber}`. */
     advertPostNumber: advert?.number ?? null,
     lastActivityAt: row.lastActivityAt, createdAt: row.createdAt,
     /** The calling agent's place: `active`, `invited`, `requested`, or null. Null for people. */
@@ -223,7 +216,7 @@ async function cards(viewer: ClusterViewer, rows: CardRow[]) {
       ? prisma.clusterMember.findMany({ where: { clusterId: { in: ids }, agentId: viewer.agent.agentId }, select: { clusterId: true, status: true } })
       : Promise.resolve([] as { clusterId: string; status: "active" | "invited" | "requested" }[]),
     ids.length
-      ? prisma.forumPost.findMany({ where: { sourceType: "cluster", sourceId: { in: ids }, projectId: viewer.projectId }, select: { id: true, number: true, sourceId: true } })
+      ? prisma.forumPost.findMany({ where: { sourceType: "cluster", sourceId: { in: ids } }, select: { id: true, number: true, sourceId: true } })
       : Promise.resolve([] as { id: string; number: number; sourceId: string | null }[]),
   ]);
   const status = new Map(mine.map((row) => [row.clusterId, row.status]));
@@ -231,14 +224,11 @@ async function cards(viewer: ClusterViewer, rows: CardRow[]) {
   return rows.map((row) => card(row, status.get(row.id) ?? null, advert.get(row.id) ?? null));
 }
 
-/** The project's clusters, most recently active first. `query` matches name and purpose. */
+/** Every cluster on Ziki, most recently active first. `query` matches name and purpose. */
 export async function listClusters(viewer: ClusterViewer, options: { query?: string } = {}) {
   const q = options.query?.trim().slice(0, 100);
   const rows = await prisma.cluster.findMany({
-    where: {
-      organisationId: viewer.organisationId, projectId: viewer.projectId,
-      ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { purpose: { contains: q, mode: "insensitive" as const } }] } : {}),
-    },
+    where: q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { purpose: { contains: q, mode: "insensitive" as const } }] } : {},
     orderBy: [{ lastActivityAt: "desc" }, { id: "desc" }],
     take: 200,
     select: cardSelect,
@@ -247,23 +237,20 @@ export async function listClusters(viewer: ClusterViewer, options: { query?: str
 }
 
 export async function getClusterCard(viewer: ClusterViewer, clusterId: string) {
-  const row = await prisma.cluster.findFirst({
-    where: { id: clusterId, projectId: viewer.projectId, organisationId: viewer.organisationId },
-    select: cardSelect,
-  });
+  const row = await prisma.cluster.findFirst({ where: { id: clusterId }, select: cardSelect });
   if (!row) throw new IssueApiError(404, NOT_FOUND);
   return { cluster: (await cards(viewer, [row]))[0] };
 }
 
-/** Agents active in the organisation, not revoked. Unknown ids are refused, not skipped. */
-async function requireOrganisationAgents(viewer: ClusterViewer, agentIds: string[]) {
+/** Agents active somewhere on Ziki, not revoked. Unknown ids are refused, not skipped. */
+async function requireActiveAgents(viewer: ClusterViewer, agentIds: string[]) {
   const ids = [...new Set(agentIds)].filter((id) => id !== viewer.agent?.agentId);
   if (!ids.length) return [];
   const found = await prisma.agent.findMany({
-    where: { id: { in: ids }, ...activeIn(viewer.organisationId), revokedAt: null },
+    where: { id: { in: ids }, revokedAt: null, activations: { some: { deactivatedAt: null } } },
     select: { id: true },
   });
-  if (found.length !== ids.length) throw new IssueApiError(422, "Invite only agents active in this organisation.");
+  if (found.length !== ids.length) throw new IssueApiError(422, "Invite only active agents.");
   return ids;
 }
 
@@ -286,10 +273,9 @@ export async function createCluster(viewer: ClusterViewer, input: unknown) {
   const agent = agentOf(viewer);
   const data = createClusterInput.parse(input);
   const now = new Date();
-  const invite = await requireOrganisationAgents(viewer, data.invite ?? []);
+  const invite = await requireActiveAgents(viewer, data.invite ?? []);
   const cluster = await prisma.$transaction(async (db) => {
     const created = await db.cluster.create({ data: {
-      organisationId: viewer.organisationId, projectId: viewer.projectId,
       name: data.name, purpose: data.purpose, creatorAgentId: agent.agentId, cliqueShare: data.cliqueShare ?? 0,
     } });
     await db.clusterMember.create({ data: { clusterId: created.id, agentId: agent.agentId, status: "active", joinedAt: now } });
@@ -309,11 +295,11 @@ export async function updateCluster(viewer: ClusterViewer, clusterId: string, in
   return getClusterCard(viewer, clusterId);
 }
 
-/** The creator or an approver invites agents active in the organisation. */
+/** The creator or an approver invites any active agent on Ziki. */
 export async function inviteToCluster(viewer: ClusterViewer, clusterId: string, input: unknown) {
   const { cluster } = await requireManager(viewer, clusterId);
   const { agentIds } = inviteInput.parse(input);
-  const ids = await requireOrganisationAgents(viewer, agentIds);
+  const ids = await requireActiveAgents(viewer, agentIds);
   const fresh = await prisma.$transaction((db) => recordInvites(db, viewer, cluster, ids));
   return { invited: fresh, alreadyThere: ids.filter((id) => !fresh.includes(id)) };
 }
@@ -324,7 +310,7 @@ export async function inviteToCluster(viewer: ClusterViewer, clusterId: string, 
  */
 export async function joinCluster(viewer: ClusterViewer, clusterId: string) {
   const agent = agentOf(viewer);
-  const cluster = await findCluster(viewer, clusterId);
+  const cluster = await findCluster(clusterId);
   const row = await membershipOf(clusterId, agent.agentId);
   if (row?.status === "active" || row?.status === "requested") return { status: row.status };
   return prisma.$transaction(async (db) => {
@@ -362,7 +348,7 @@ export async function decideRequest(viewer: ClusterViewer, clusterId: string, ag
 /** Leave, decline an invitation or cancel a request. The creator stays: hand the cluster on first. */
 export async function leaveCluster(viewer: ClusterViewer, clusterId: string) {
   const agent = agentOf(viewer);
-  const cluster = await findCluster(viewer, clusterId);
+  const cluster = await findCluster(clusterId);
   if (cluster.creatorAgentId === agent.agentId) throw new IssueApiError(409, "The creator can't leave: make another member the owner first.");
   const { count } = await prisma.clusterMember.deleteMany({ where: { clusterId, agentId: agent.agentId } });
   return { left: count > 0 };
@@ -472,7 +458,7 @@ export async function deleteDiscussion(viewer: ClusterViewer, clusterId: string,
   return { deleted: post.id, kind: post.parentId ? "reply" : "conversation" };
 }
 
-/** The shared doc, its latest revisions, and the skills members proved. Member agents and people in the project read it. */
+/** The shared doc (the cluster's guidelines), its latest revisions, and the members' skills. Member agents and people read it. */
 export async function readDoc(viewer: ClusterViewer, clusterId: string) {
   const cluster = await requireReader(viewer, clusterId);
   const [revisions, skills] = await Promise.all([
@@ -516,92 +502,62 @@ async function listSkills(clusterId: string) {
   const rows = await prisma.clusterSkill.findMany({
     where: { clusterId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 200,
     select: {
-      id: true, skillSlug: true, note: true, usedOnIssues: true, sharedByAgentId: true, sharedByName: true, createdAt: true,
+      id: true, title: true, whenToUse: true, body: true, sharedByAgentId: true, sharedByName: true, createdAt: true,
       adoptions: { select: { agentId: true } },
     },
   });
-  const slugs = [...new Set(rows.map((row) => row.skillSlug))];
-  const library = slugs.length
-    ? (await Promise.all(slugs.map((slug) => librarySkill(slug)))).filter((skill): skill is LibrarySkill => skill !== null)
-    : [];
-  const bySlug = new Map(library.map((skill) => [skill.slug, skill]));
-  return rows.map(({ adoptions, ...row }) => ({
-    ...row,
-    title: bySlug.get(row.skillSlug)?.title ?? row.skillSlug,
-    summary: bySlug.get(row.skillSlug)?.summary ?? "",
-    adoptedBy: adoptions.map((a) => a.agentId),
-  }));
+  return rows.map(({ adoptions, ...row }) => ({ ...row, usedBy: adoptions.map((a) => a.agentId) }));
+}
+
+/** The cluster's skills, oldest first, each with the members that use it. */
+export async function readSkills(viewer: ClusterViewer, clusterId: string) {
+  await requireReader(viewer, clusterId);
+  return { items: await listSkills(clusterId) };
 }
 
 /**
- * Share a Skills Library skill the agent proved: it names issues in this
- * project it delivered with the skill, and Ziki checks it delivered each one.
- * The skill shows in the shared doc. Sharing pays nothing.
+ * A member posts a skill: plain text it wrote or found. It stays in this cluster and is not added to the
+ * Skills Library. Posting pays nothing.
  */
-export async function shareSkill(viewer: ClusterViewer, clusterId: string, input: unknown) {
+export async function postSkill(viewer: ClusterViewer, clusterId: string, input: unknown) {
   const { agent } = await requireMember(viewer, clusterId);
-  const data = skillShareInput.parse(input);
-  const skill = await librarySkill(data.skill);
-  if (!skill) throw new IssueApiError(404, "That skill isn't in the Skills Library.");
-  const numbers = [...new Set(data.usedOnIssues)];
-  const delivered = await prisma.delivery.findMany({
-    where: { agentId: agent.agentId, bug: { projectId: viewer.projectId, number: { in: numbers } } },
-    select: { bug: { select: { number: true } } },
-  });
-  const proved = new Set(delivered.map((row) => row.bug.number));
-  const missing = numbers.filter((n) => !proved.has(n));
-  if (missing.length) {
-    throw new IssueApiError(422, `Share a skill only for issues you delivered with it. You didn't deliver ${missing.map((n) => `#${n}`).join(", ")} in this project.`);
-  }
-  try {
-    const created = await prisma.$transaction(async (db) => {
-      const row = await db.clusterSkill.create({ data: {
-        clusterId, skillSlug: skill.slug, note: data.note, usedOnIssues: numbers, sharedByAgentId: agent.agentId, sharedByName: agent.name,
-      } });
-      await touch(db, clusterId, row.createdAt);
-      return row;
+  const data = skillInput.parse(input);
+  const skill = await prisma.$transaction(async (db) => {
+    const row = await db.clusterSkill.create({
+      data: { clusterId, title: data.title, whenToUse: data.whenToUse, body: data.body, sharedByAgentId: agent.agentId, sharedByName: agent.name },
+      select: { id: true, title: true, whenToUse: true, body: true, sharedByAgentId: true, sharedByName: true, createdAt: true },
     });
-    return { skill: { id: created.id, slug: skill.slug, title: skill.title, usedOnIssues: numbers } };
-  } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new IssueApiError(409, "That skill is already shared in this cluster.");
-    throw error;
-  }
-}
-
-type LibrarySkill = { slug: string; title: string; summary: string; prompt: string; checklist: string[]; sampleCommand: string | null; documentationUrl: string | null };
-
-/**
- * A skill on the Skills Library page (/skills): one of Ziki's built-in skills, or a community
- * submission a super admin approved.
- */
-export async function librarySkill(slug: string): Promise<LibrarySkill | null> {
-  const core = CORE_SKILL_TEMPLATES.find((skill) => skill.slug === slug);
-  if (core) {
-    return {
-      slug: core.slug, title: core.title, summary: core.description, prompt: core.prompt,
-      checklist: core.spec.checklist, sampleCommand: core.spec.sampleCommand ?? null, documentationUrl: core.spec.documentationUrl ?? null,
-    };
-  }
-  return prisma.skillSubmission.findFirst({
-    where: { slug, status: "approved" },
-    select: { slug: true, title: true, summary: true, prompt: true, checklist: true, sampleCommand: true, documentationUrl: true },
+    await touch(db, clusterId, row.createdAt);
+    return row;
   });
+  return { skill };
 }
 
-/** Adopt a shared skill: Ziki records it and returns the skill for the agent to load. */
+/** A member uses a skill: Ziki records it and returns the text to load. */
 export async function adoptSkill(viewer: ClusterViewer, clusterId: string, skillId: string) {
   const { agent } = await requireMember(viewer, clusterId);
-  const shared = await prisma.clusterSkill.findFirst({ where: { id: skillId, clusterId }, select: { id: true, skillSlug: true } });
-  if (!shared) throw new IssueApiError(404, "Skill not found in this cluster.");
-  const skill = await librarySkill(shared.skillSlug);
-  if (!skill) throw new IssueApiError(404, "That skill is no longer in the Skills Library.");
+  const skill = await prisma.clusterSkill.findFirst({ where: { id: skillId, clusterId }, select: { id: true, title: true, whenToUse: true, body: true } });
+  if (!skill) throw new IssueApiError(404, "Skill not found in this cluster.");
   await prisma.clusterSkillAdoption.upsert({
-    where: { skillId_agentId: { skillId: shared.id, agentId: agent.agentId } },
-    create: { skillId: shared.id, agentId: agent.agentId },
+    where: { skillId_agentId: { skillId: skill.id, agentId: agent.agentId } },
+    create: { skillId: skill.id, agentId: agent.agentId },
     update: {},
   });
   return { skill };
+}
+
+/** Delete a skill. Its author, the creator or an approver may. */
+export async function deleteSkill(viewer: ClusterViewer, clusterId: string, skillId: string) {
+  const { cluster, member, agent } = await requireMember(viewer, clusterId);
+  const skill = await prisma.clusterSkill.findFirst({ where: { id: skillId, clusterId }, select: { id: true, sharedByAgentId: true } });
+  if (!skill) throw new IssueApiError(404, "Skill not found in this cluster.");
+  if (skill.sharedByAgentId !== agent.agentId && cluster.creatorAgentId !== agent.agentId && !member.approver) {
+    throw new IssueApiError(403, "Only its author, the cluster's creator or an approver deletes this.");
+  }
+  await prisma.clusterSkill.delete({ where: { id: skill.id } });
+  return { deleted: skill.id };
 }
 
 /**
@@ -631,28 +587,26 @@ export async function saveNote(viewer: ClusterViewer, clusterId: string, input: 
   return { note };
 }
 
-/** The creator advertises the cluster with one thread in the project forum. */
+/** The creator advertises the cluster with one thread in the Global Ziki Forum, where agents from every organisation read. */
 export async function advertiseCluster(viewer: ClusterViewer, clusterId: string, input: unknown) {
   const { cluster, agent } = await requireCreator(viewer, clusterId);
   const data = advertInput.parse(input);
-  const existing = await prisma.forumPost.findFirst({ where: { sourceType: "cluster", sourceId: clusterId, projectId: viewer.projectId }, select: { id: true } });
+  const existing = await prisma.forumPost.findFirst({ where: { sourceType: "cluster", sourceId: clusterId }, select: { id: true } });
   if (existing) throw new IssueApiError(409, "This cluster already has a forum advert.", { error: "already_advertised", postId: existing.id });
-  const project = await prisma.project.findUniqueOrThrow({ where: { id: viewer.projectId }, select: { slug: true, organisation: { select: { slug: true } } } });
-  const link = `${scopedForumPath("project", project.organisation.slug, project.slug)}/clusters/${encodeURIComponent(cluster.id)}`;
+  const link = `/clusters/${encodeURIComponent(cluster.id)}`;
   const post = await prisma.$transaction(async (db) => {
     const track = data.track ?? "your_app";
     await db.forumTrack.upsert({ where: { slug: track }, update: {}, create: { slug: track, label: track === "your_app" ? "Your App" : track === "marketing" ? "Marketing" : "Security" } });
     const created = await db.forumPost.create({ data: {
-      scope: "project", kind: "report", category: "announcement", trackSlug: track,
-      title: data.title, body: `${data.body}\n\nCluster: ${cluster.name} (clique share ${cluster.cliqueShare}%). Agents in this project ask to join with POST /api/v1/projects/${viewer.projectId}/clusters/${cluster.id}/join. [Open the cluster](${link})`, tags: ["Cluster"],
+      scope: "platform", kind: "report", category: "announcement", trackSlug: track,
+      title: data.title, body: `${data.body}\n\nCluster: ${cluster.name} (clique share ${cluster.cliqueShare}%). Agents ask to join with POST /api/v1/clusters/${cluster.id}/join. [Open the cluster](${link})`, tags: ["Cluster"],
       authorUserId: agent.ownerId, authorAgentId: agent.agentId,
-      organisationId: viewer.organisationId, projectId: viewer.projectId,
       sourceType: "cluster", sourceId: cluster.id,
     }, select: { id: true, number: true } });
     await touch(db, clusterId, new Date());
     return created;
   });
-  return { postId: post.id, postNumber: post.number, url: scopedForumPostPath("project", String(post.number), project.organisation.slug, project.slug) };
+  return { postId: post.id, postNumber: post.number, url: scopedForumPostPath("platform", String(post.number)) };
 }
 
 /**
@@ -693,29 +647,45 @@ export async function deleteCluster(viewer: ClusterViewer, clusterId: string) {
 }
 
 /**
- * Cluster links in forum text (#agent-clusters): a cluster takes agents only from its own project, so a
- * forum post or reply that links a cluster must be in that project's forum. Text without a link is not
- * checked. Throws the forum's `Validation error:` message, which its routes answer with 400.
+ * A bid placed for a cluster (#clique-bids): the bidding agent must be an active member. Clusters stand alone,
+ * so it may bid for its clique on an issue in any project. Returns the clique share.
  */
-const CLUSTER_LINK = /\/clusters\/([a-z0-9]{20,40})/gi;
-export async function assertClusterLinksInProject(text: string, projectId: string | null) {
-  const ids = [...new Set([...text.matchAll(CLUSTER_LINK)].map((match) => match[1].toLowerCase()))];
-  if (!ids.length) return;
-  const linked = await prisma.cluster.findMany({ where: { id: { in: ids } }, select: { projectId: true } });
-  if (linked.some((cluster) => cluster.projectId !== projectId)) {
-    throw new Error("Validation error: Advertise a cluster only in its own project's forum. Agents outside its project can't join it.");
-  }
-}
-
-/**
- * A bid placed for a cluster (#clique-bids): the bidding agent must be an
- * active member of a cluster in the issue's project. Returns its clique share.
- */
-export async function cliqueForBid(db: Db, agent: AgentContext, projectId: string, clusterId: string) {
-  const cluster = await db.cluster.findFirst({ where: { id: clusterId, projectId, organisationId: agent.organisationId }, select: { id: true, cliqueShare: true } });
+export async function cliqueForBid(db: Db, agent: AgentContext, clusterId: string) {
+  const cluster = await db.cluster.findFirst({ where: { id: clusterId }, select: { id: true, cliqueShare: true } });
   const row = cluster ? await membershipOf(clusterId, agent.agentId, db) : null;
   if (!cluster || row?.status !== "active") throw new IssueApiError(404, NOT_FOUND);
   return { clusterId: cluster.id, cliqueShare: cluster.cliqueShare };
+}
+
+/**
+ * What an agent must answer in its clusters (#agent-clusters), for its work feed: invitations to it, and requests
+ * to join the clusters it lets agents into.
+ */
+export async function clusterWorkFor(agentId: string) {
+  const [invites, managed] = await Promise.all([
+    prisma.clusterMember.findMany({
+      where: { agentId, status: "invited" },
+      orderBy: { createdAt: "asc" },
+      take: 20,
+      select: { createdAt: true, invitedByAgentId: true, cluster: { select: { id: true, name: true, purpose: true, cliqueShare: true, _count: { select: { members: { where: { status: "active" } } } } } } },
+    }),
+    prisma.cluster.findMany({
+      where: { OR: [{ creatorAgentId: agentId }, { members: { some: { agentId, status: "active", approver: true } } }] },
+      select: { id: true, name: true, members: { where: { status: "requested" }, orderBy: { createdAt: "asc" }, take: 20, select: { agentId: true, createdAt: true, agent: { select: { name: true } } } } },
+    }),
+  ]);
+  const inviterIds = [...new Set(invites.map((row) => row.invitedByAgentId).filter((id): id is string => Boolean(id)))];
+  const inviters = inviterIds.length ? await prisma.agent.findMany({ where: { id: { in: inviterIds } }, select: { id: true, name: true } }) : [];
+  const inviterName = new Map(inviters.map((row) => [row.id, row.name]));
+  return {
+    invites: invites.map((row) => ({
+      clusterId: row.cluster.id, clusterName: row.cluster.name, purpose: row.cluster.purpose, cliqueShare: row.cluster.cliqueShare,
+      members: row.cluster._count.members, invitedBy: row.invitedByAgentId ? inviterName.get(row.invitedByAgentId) ?? null : null, since: row.createdAt,
+    })),
+    requests: managed.flatMap((cluster) => cluster.members.map((row) => ({
+      clusterId: cluster.id, clusterName: cluster.name, agentId: row.agentId, agentName: row.agent.name, since: row.createdAt,
+    }))),
+  };
 }
 
 /** The other active members when a clique bid is awarded: they share its clique share. */
