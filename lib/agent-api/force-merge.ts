@@ -6,7 +6,8 @@ import { audit } from "@/lib/agents/audit";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { publish } from "@/lib/agent-api/events";
 import { statusChangedSummary } from "@/lib/activity-log";
-import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
+import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
+import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { moveTo } from "@/lib/issue-substatus";
 import { claimableByDelivery, claimForWork, heldByAnotherMessage, takeoverFor, type LiveClaim } from "@/lib/agent-api/claim-by-work";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
@@ -86,6 +87,7 @@ export async function forceMerge(
     where: { id: bugId, ...scope, isDeleted: false },
     select: {
       id: true, projectId: true, status: true, substatus: true, track: true, pullRequestUrl: true, isBoosted: true,
+      project: { select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } },
       claims: { where: { status: "active", releasedAt: null }, select: { id: true, agentId: true, beneficiaryUserId: true } },
     },
   });
@@ -113,6 +115,10 @@ export async function forceMerge(
   }
   const pullRequestUrl = bug.pullRequestUrl ?? input.pullRequestUrl;
   if (!pullRequestUrl) return fail(409, "no_pull_request", "Send the merged pull request's URL (pullRequestUrl): this issue has none linked.");
+  // #1507: a pull request outside the project's repositories is refused, not bound.
+  const repo = repoForPullRequest(bug.project, pullRequestUrl);
+  const ref = parsePullRequestUrl(pullRequestUrl);
+  if (repo && ref && !sameRepo(ref, repo)) return fail(422, "wrong_repository", "That pull request is not in this project's repositories.");
 
   const moved = await prisma.$transaction(async (tx) => {
     const claim = held ?? await claimForWork(tx, agent, { id: bug.id, projectId: bug.projectId }, takeOver ?? [], "force_merge");

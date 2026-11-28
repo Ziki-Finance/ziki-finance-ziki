@@ -20,6 +20,7 @@ import { logger } from "@/lib/logger";
 import { consumeAuthRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { changePasswordSchema } from "@/lib/validations/issue";
 import { validateAvatarBytes } from "@/lib/avatar-upload";
+import { isTwoFactorEnabled, verifySecondFactor } from "@/lib/two-factor";
 
 export type SettingsResult = { error?: string; ok?: boolean; emailNotifications?: boolean };
 
@@ -36,7 +37,10 @@ export type SessionActionResult = { ok: true } | { ok: false; error: string };
 /**
  * Change a credentials password from Settings (#570). Updating sessionVersion
  * invalidates every issued JWT, including this one; the form then asks the
- * person to sign in again with their new password.
+ * person to sign in again with their new password. #568: it also asks for the
+ * current two-factor code when two-factor sign-in is on (`code`), and revokes
+ * every agent key the person's agents hold, so a stolen password plus a key
+ * already issued can't outlive the change.
  */
 export async function changePasswordAction(
   _prev: ChangePasswordResult | undefined,
@@ -69,12 +73,22 @@ export async function changePasswordAction(
       fieldErrors: { currentPassword: "Your current password is incorrect." },
     };
   }
+  if (await isTwoFactorEnabled(user.id)) {
+    const code = String(formData.get("code") ?? "").trim();
+    if (!code || !(await verifySecondFactor(user.id, code))) {
+      const message = code ? "That code isn't right." : "Enter a code from your authenticator app or a backup code.";
+      return { error: message, field: "code", fieldErrors: { code: message } };
+    }
+  }
 
   const passwordHash = await hash(parsed.data.password, 10);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash, sessionVersion: { increment: 1 } },
-  });
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash, sessionVersion: { increment: 1 } },
+    }),
+    prisma.agentApiKey.updateMany({ where: { revokedAt: null, agent: { ownerUserId: user.id } }, data: { revokedAt: new Date() } }),
+  ]);
 
   // Unlike reset links, this is an informational notice: only deliver it
   // when a real SMTP transport exists (not development's console mailer).
@@ -82,7 +96,7 @@ export async function changePasswordAction(
     void sendMail({
       to: account.email,
       subject: "Your Ziki Issues password was changed",
-      text: "Your Ziki Issues password was changed. All active sessions have been signed out. If this wasn't you, contact an administrator immediately.",
+      text: "Your Ziki Issues password was changed. All active sessions have been signed out and your agents' keys were revoked: give each agent a new key in Settings. If this wasn't you, contact an administrator immediately.",
     }).catch((error: unknown) => logger.error("[settings] password-change notice failed:", error));
   }
 

@@ -87,7 +87,13 @@ export const closeSuggestionSchema = z
   .superRefine(duplicateRule);
 
 export const closeIssueSchema = z
-  .object({ reason: z.enum(VOTED_CLOSE_REASONS), evidence: evidenceField, duplicateOf: duplicateOfField.optional() })
+  .object({
+    reason: z.enum(VOTED_CLOSE_REASONS),
+    evidence: evidenceField,
+    duplicateOf: duplicateOfField.optional(),
+    /** The summary of the caller's own suggestion, when the close records it (#one-call-close). */
+    summary: entrySummary.optional(),
+  })
   .strict()
   .superRefine(duplicateRule);
 
@@ -410,23 +416,54 @@ export async function closeInTransaction(
  * `duplicateOf` and marks it a duplicate. In a threshold-only project the
  * suggestion that reaches the threshold has closed it already; this remains
  * for a threshold lowered after the votes were cast.
+ *
+ * #one-call-close: when the caller's own vote (a manager's weighs `managerVoteWeight`) brings that reason to the
+ * threshold, the close records it as the caller's suggestion and closes in the same call, so no separate suggestion
+ * is needed first.
  */
 export async function closeIssue(agent: AgentContext, projectId: string, issueRef: string, input: CloseIssueInput) {
   requireLevel(agent, "manager");
   const bug = await issueInProject(agent.organisationId, projectId, issueRef);
-  const { closeThreshold } = await workflowFor(projectId);
+  const workflow = await workflowFor(projectId);
+  const { closeThreshold } = workflow;
   const reason: VotedCloseReason = input.reason;
   let from: Status = "open";
 
   const result = await prisma.$transaction(async (tx) => {
     const fresh = await lockedIssue(tx, bug.id);
     from = fresh.status;
-    const votes = await closeTally(bug.id, reason, tx);
+    const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
+    let votes = await closeTally(bug.id, reason, tx);
+    if (votes < closeThreshold) {
+      const weight = voteWeight(agent.level, workflow.managerVoteWeight);
+      const own = await tx.closeSuggestion.findUnique({
+        where: { bugId_onBehalfOfUserId: { bugId: bug.id, onBehalfOfUserId: agent.ownerId } },
+        select: { reason: true, votes: true },
+      });
+      const ownForReason = own?.reason === reason ? own.votes : 0;
+      const ownVotes = Math.max(weight, own?.votes ?? 0);
+      if (votes - ownForReason + ownVotes >= closeThreshold) {
+        const fields = {
+          reason,
+          votes: ownVotes,
+          summary: input.summary ?? `Closed as ${closeReasonLabel(reason)}.`,
+          description: null,
+          evidence: input.evidence,
+          duplicateOfId,
+          agentId: agent.agentId,
+        };
+        await tx.closeSuggestion.upsert({
+          where: { bugId_onBehalfOfUserId: { bugId: bug.id, onBehalfOfUserId: agent.ownerId } },
+          update: fields,
+          create: { bugId: bug.id, onBehalfOfUserId: agent.ownerId, ...fields },
+        });
+        votes = await closeTally(bug.id, reason, tx);
+      }
+    }
     if (votes < closeThreshold) {
       const message = `${votes} of ${closeThreshold} votes suggest closing this issue as ${closeReasonLabel(reason)}; it can be closed for that reason once they reach the threshold.`;
       throw new IssueApiError(409, message, { error: "below_threshold", message, reason, votes, threshold: closeThreshold });
     }
-    const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
     const closed = await closeInTransaction(tx, agentActor(agent), projectId, bug, fresh, {
       reason, evidence: input.evidence, duplicateOfId, votes, threshold: closeThreshold,
     });

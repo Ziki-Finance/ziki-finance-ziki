@@ -404,7 +404,8 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     typeId: input.typeId,
     track,
     // Every private finding shows the same placeholder title, so the title check would only match other findings.
-    acknowledgeSimilar: severity ? true : input.acknowledgeSimilar,
+    // #737: the body field, or ?acknowledgeSimilar=true in the query string.
+    acknowledgeSimilar: severity ? true : (input.acknowledgeSimilar ?? request.nextUrl.searchParams.get("acknowledgeSimilar") ?? undefined),
     insert: async (tx, policy) => {
       const member = await tx.membership.findUnique({
         where: { organisationId_userId: { organisationId: scope.organisationId, userId: beneficiaryUserId } },

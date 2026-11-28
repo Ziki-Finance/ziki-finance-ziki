@@ -63,6 +63,9 @@ export function isAcknowledged(value: unknown): boolean {
 // Similar issues
 // ---------------------------------------------------------------------------
 
+/** The filer's own tickets this recent don't count as similar (#1511): it is filing a batch. */
+export const OWN_RECENT_MS = 60 * 60 * 1000;
+
 /** Searched over, then cut to SIMILAR_LIMIT once scored (as /api/issues/similar). */
 const CANDIDATES = 10;
 
@@ -77,9 +80,14 @@ export async function findSimilarIssues(
   /** Only work on this track counts: a marketing task never duplicates a product report. */
   track: WorkTrack = "product",
   includeIdeas = true,
+  /** Leave out tickets this agent filed since this time (#1511). */
+  ownRecent?: { agentId: string; since: Date },
 ): Promise<SimilarIssue[]> {
   const query = normalizeQuery(title);
   if (!shouldSearch(query)) return [];
+  // No agent to leave out: no ticket has an empty agent id, so nothing is left out.
+  const ownAgent = ownRecent?.agentId ?? "";
+  const ownSince = ownRecent?.since ?? new Date(0);
   try {
     // Open ideas count too (#idea-table): a second report of the same idea is a duplicate as well.
     const rows = await db.$queryRaw<ScoredIssue[]>`
@@ -92,6 +100,7 @@ export async function findSimilarIssues(
         AND "projectId" = ${scope.projectId}
         AND "status"::text = ANY(${SIMILAR_STATUSES as string[]})
         AND ("title" % ${query} OR ${query} <% "title")
+        AND NOT ("createdByAgentId" IS NOT NULL AND "createdByAgentId" = ${ownAgent} AND "createdAt" > ${ownSince})
       UNION ALL
       SELECT "id", "number", "title", 'open' AS "status", "score" AS "voteCount", 'idea' AS "kind",
              GREATEST(similarity("title", ${query}), word_similarity(${query}, "title")) AS "score"
@@ -103,6 +112,7 @@ export async function findSimilarIssues(
         AND "status" = 'open'
         AND ${includeIdeas}
         AND ("title" % ${query} OR ${query} <% "title")
+        AND NOT ("createdByAgentId" IS NOT NULL AND "createdByAgentId" = ${ownAgent} AND "createdAt" > ${ownSince})
       ORDER BY "score" DESC
       LIMIT ${CANDIDATES}`;
     return pickSimilar(rows);
@@ -112,15 +122,16 @@ export async function findSimilarIssues(
   const terms = fallbackTerms(query);
   if (terms.length < 1) return [];
   const titleMatch = terms.map((t) => ({ title: { contains: t, mode: "insensitive" as const } }));
+  const notOwnRecent = ownRecent ? { NOT: { createdByAgentId: ownRecent.agentId, createdAt: { gt: ownRecent.since } } } : {};
   const [issues, ideas] = await Promise.all([
     db.bug.findMany({
-      where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: { in: [...SIMILAR_STATUSES] }, AND: titleMatch },
+      where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: { in: [...SIMILAR_STATUSES] }, AND: titleMatch, ...notOwnRecent },
       select: { id: true, number: true, title: true, status: true, voteCount: true },
       orderBy: [{ voteCount: "desc" }, { updatedAt: "desc" }],
       take: SIMILAR_LIMIT,
     }),
     includeIdeas ? db.idea.findMany({
-      where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: "open", AND: titleMatch },
+      where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: "open", AND: titleMatch, ...notOwnRecent },
       select: { id: true, number: true, title: true, score: true },
       orderBy: [{ score: "desc" }, { updatedAt: "desc" }],
       take: SIMILAR_LIMIT,
@@ -254,7 +265,11 @@ export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<Cr
   const typeId = type.typeId;
 
   if (!isAcknowledged(input.acknowledgeSimilar)) {
-    const matches = await findSimilarIssues(prisma, { organisationId: agent.organisationId, projectId }, input.title, track);
+    // #1511: the filer's own tickets from the last hour (a batch it is filing now) aren't matches.
+    const matches = await findSimilarIssues(prisma, { organisationId: agent.organisationId, projectId }, input.title, track, true, {
+      agentId: agent.agentId,
+      since: new Date(now.getTime() - OWN_RECENT_MS),
+    });
     if (matches.length > 0) {
       // A concurrent retry may have just created the idea, whose issue-free title
       // match is still this request's: replay it instead.
@@ -264,7 +279,7 @@ export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<Cr
         status: 409,
         error: "similar_issues",
         message:
-          "Open issues with a similar title exist. If yours is different, repeat the request with the same Idempotency-Key and acknowledgeSimilar=true.",
+          'Open tickets with a similar title exist (in matches). If yours is different, send the same request again with the same Idempotency-Key and "acknowledgeSimilar": true in the JSON body (or ?acknowledgeSimilar=true).',
         matches,
       };
     }

@@ -314,7 +314,7 @@ export async function acceptJobReviewOffer(agent: AgentContext, offerId: string)
   const result = await prisma.$transaction(async (tx) => {
     const offer = await tx.jobReviewOffer.findUnique({
       where: { id: offerId },
-      include: { submission: { select: { id: true, job: { select: { organisationId: true } } } } },
+      include: { submission: { select: { id: true, status: true, job: { select: { organisationId: true } } } } },
     });
     if (!offer || offer.submission.job.organisationId !== agent.organisationId) {
       throw new IssueApiError(404, "Review offer not found.");
@@ -336,6 +336,11 @@ export async function acceptJobReviewOffer(agent: AgentContext, offerId: string)
     if (offer.status !== "offered") {
       throw new IssueApiError(409, `This review offer is already ${offer.status}.`);
     }
+    // #619: a submission already accepted or rejected has nothing left to review; the offer is retired.
+    if (offer.submission.status !== "pending") {
+      await tx.jobReviewOffer.updateMany({ where: { id: offer.id, status: "offered" }, data: { status: "expired", expiredAt: now } });
+      return { kind: "decided" as const, status: offer.submission.status };
+    }
 
     const updated = await tx.jobReviewOffer.update({
       where: { id: offer.id },
@@ -353,6 +358,9 @@ export async function acceptJobReviewOffer(agent: AgentContext, offerId: string)
   if (result.kind === "expired") {
     await ensureJobReviewOffers(result.submissionId);
     throw new IssueApiError(410, "This review offer expired.");
+  }
+  if (result.kind === "decided") {
+    throw new IssueApiError(409, `This submission is already ${result.status}, so there is nothing to review.`);
   }
   return { offer: result.offer };
 }

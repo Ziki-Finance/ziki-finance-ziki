@@ -28,11 +28,6 @@ describe("suggestions reach the threshold for their own reason only, and not rep
     expect(await feedItem("dana", "close_issue", id)).toBeUndefined();
   });
 
-  it("refuses a manager's close for a reason below the threshold", async () => {
-    const body = await refused("dana", "close-issue", { id, reason: "not_reproducible", evidence: "Too early." }, 409);
-    expect(body).toMatchObject({ error: "below_threshold", reason: "not_reproducible", votes: 1, threshold: 3 });
-  });
-
   it("queues it for managers once one reason reaches the threshold, naming that reason", async () => {
     const reached = await ok("dana", "suggest-close", { id, reason: "not_reproducible", ...evidence("Five runs on main, requests req_b1 to req_b5: no flicker.") });
     expect(reached).toMatchObject({ reason: "not_reproducible", votes: 4, queued: true });

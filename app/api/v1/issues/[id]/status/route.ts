@@ -15,7 +15,7 @@ const bodySchema = handMoveBodySchema;
  * organisation's owner can from the Status chip (#owner-control): one of the moves listed for where the issue is now
  * (`lib/owner-moves.ts`), with a `note` (required to close). Back to Open or Closed stops whoever holds it; into Live
  * it pays out once reported deployed. A move not listed from the current step answers 409 `move_not_available` with
- * the `allowed` substatuses. Charged to the write budget.
+ * the `allowed` substatuses. Closing takes an optional `closeReason` (not planned by default). Charged to the write budget.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const parsed = bodySchema.safeParse(await issueJson(request));
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "invalid_body", message: `Send the substatus to move it to, and a note (at most ${OWNER_NOTE_MAX} characters; required to close).` },
+        { error: "invalid_body", message: `Send the substatus to move it to, and a note (at most ${OWNER_NOTE_MAX} characters; required to close), and optionally closeReason (superseded, not_reproducible, already_implemented or not_planned) when closing.` },
         { status: 400 },
       );
     }
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       select: { id: true, substatus: true },
     });
     if (!bug) return NextResponse.json({ error: "not_found", message: "Issue not found." }, { status: 404 });
-    const result = await moveIssueByHand({ userId: agent.ownerId, name: null, agent: { id: agent.agentId, name: agent.name } }, bug.id, parsed.data.substatus, parsed.data.note ?? "");
+    const result = await moveIssueByHand({ userId: agent.ownerId, name: null, agent: { id: agent.agentId, name: agent.name } }, bug.id, parsed.data.substatus, parsed.data.note ?? "", parsed.data.closeReason);
     if (!result.ok) {
       const allowed = OWNER_MOVES[bug.substatus].map((move) => move.to);
       return NextResponse.json({ error: result.error, message: result.message, ...(result.error === "move_not_available" ? { allowed } : {}) }, { status: result.status });
