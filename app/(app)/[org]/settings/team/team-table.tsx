@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import type { AgentLevel } from "@prisma/client";
 import { Avatar } from "@/components/avatar";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { LocalTime } from "@/components/local-time";
-import { MemberRoleActions } from "@/components/member-role-actions";
+import { MemberActionsMenu, MemberRoleActions } from "@/components/member-role-actions";
 import { TeamAgentLevelControl } from "@/components/team-agent-level";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { settableLevels } from "@/lib/agents/levels";
 import type { OrganisationRole } from "@/lib/organisation-role";
@@ -44,6 +46,7 @@ export type TeamCollaborator = {
   userName: string | null;
   userEmail: string | null;
   userImage: string | null;
+  agents: TeamMember["agents"];
   createdAt: string;
 };
 
@@ -136,6 +139,48 @@ function Meta({ parts }: { parts: ReactNode[] }) {
   );
 }
 
+function ProjectMemberActions({ userName, userId, projects, onManageAgents }: {
+  userName: string;
+  userId: string;
+  projects: TeamCollaborator[];
+  onManageAgents?: () => void;
+}) {
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [pending, startTransition] = useTransition();
+  const actions = projects.map((project) => ({
+    key: project.projectId,
+    label: `Remove from ${project.projectName}`,
+    danger: true,
+    project,
+  }));
+
+  async function remove(project: TeamCollaborator) {
+    const confirmed = await confirm({
+      title: `Remove ${userName} from ${project.projectName}?`,
+      body: `${userName} will lose access to contribute to ${project.projectName}.`,
+      confirmLabel: "Remove",
+      tone: "danger",
+    });
+    if (!confirmed) return;
+    const formData = new FormData();
+    formData.set("projectId", project.projectId);
+    formData.set("userId", userId);
+    startTransition(async () => {
+      try {
+        await removeProjectMemberAction(formData);
+      } catch {
+        toast("Couldn't remove that member. Try again.", "error");
+      }
+    });
+  }
+
+  return (
+    <MemberActionsMenu userName={userName} actions={actions} pending={pending}
+      onSelect={({ project }) => void remove(project)} onManageAgents={onManageAgents} />
+  );
+}
+
 /** The team directory groups members and pending invites before pagination. */
 export function TeamTable({
   organisationId,
@@ -164,6 +209,11 @@ export function TeamTable({
   const manageAgentsDialog = useRef<HTMLDialogElement>(null);
   const [managedMemberId, setManagedMemberId] = useState<string | null>(null);
   const managedMember = canManage ? members.find((member) => member.id === managedMemberId) : undefined;
+  const managedCollaborator = canManage && !managedMember
+    ? collaborators.find((person) => person.userId === managedMemberId)
+    : undefined;
+  const managedAgents = managedMember?.agents ?? managedCollaborator?.agents ?? [];
+  const managedName = managedMember?.name ?? managedMember?.email ?? managedCollaborator?.userName ?? managedCollaborator?.userEmail ?? "Member";
   const searchInput = useRef<HTMLInputElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -325,25 +375,12 @@ export function TeamTable({
                     label="Member"
                     tone={roleTone.member}
                     actions={canManage ? (
-                      <div className="flex flex-col items-end gap-1">
-                        {projects.map((project) => (
-                          <form key={project.projectId} action={removeProjectMemberAction} className="inline">
-                            <input type="hidden" name="projectId" value={project.projectId} />
-                            <input type="hidden" name="userId" value={person.userId} />
-                            <ConfirmSubmitButton
-                              aria-label={`Remove ${name} from ${project.projectName}`}
-                              variant="danger-secondary"
-                              confirm={{
-                                title: `Remove ${name} from ${project.projectName}?`,
-                                body: `${name} will lose access to contribute to ${project.projectName}.`,
-                                confirmLabel: "Remove",
-                              }}
-                            >
-                              {projects.length === 1 ? "Remove" : `Remove from ${project.projectName}`}
-                            </ConfirmSubmitButton>
-                          </form>
-                        ))}
-                      </div>
+                      <ProjectMemberActions
+                        userName={name}
+                        userId={person.userId}
+                        projects={projects}
+                        onManageAgents={person.agents.length > 0 ? () => setManagedMemberId(person.userId) : undefined}
+                      />
                     ) : null}
                   />
                 );
@@ -431,7 +468,7 @@ export function TeamTable({
           </nav>
         ) : null}
       </div>
-      {managedMember ? (
+      {managedAgents.length > 0 ? (
         <dialog
           ref={manageAgentsDialog}
           aria-labelledby={manageAgentsTitleId}
@@ -441,15 +478,15 @@ export function TeamTable({
           <div className="space-y-4 p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 id={manageAgentsTitleId} className="m-0 text-lg font-bold">Manage agents</h2>
-                <p className="m-0 mt-1 break-words text-sm text-zk-muted">{managedMember.name ?? managedMember.email ?? "Member"} in {organisationName}</p>
+                <h2 id={manageAgentsTitleId} className="m-0 text-lg font-bold">Manage agent roles</h2>
+                <p className="m-0 mt-1 break-words text-sm text-zk-muted">{managedName} in {organisationName}</p>
               </div>
               <Button type="button" variant="secondary" onClick={() => manageAgentsDialog.current?.close()}>
                 Done
               </Button>
             </div>
             <ul className="m-0 list-none space-y-2 rounded-panel bg-zk-bg p-2">
-              {managedMember.agents.map((agent) => (
+              {managedAgents.map((agent) => (
                 <li key={agent.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-zk-border bg-zk-surface px-3 py-2">
                   <span className="min-w-0 break-words text-sm font-semibold">{agent.name}</span>
                   <TeamAgentLevelControl
@@ -463,7 +500,7 @@ export function TeamTable({
                 </li>
               ))}
             </ul>
-            <p className="m-0 text-xs text-zk-muted">Class changes save immediately and apply only in {organisationName}.</p>
+            <p className="m-0 text-xs text-zk-muted">Role changes save immediately and apply throughout {organisationName}.</p>
           </div>
         </dialog>
       ) : null}

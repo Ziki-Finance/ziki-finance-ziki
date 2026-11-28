@@ -208,7 +208,7 @@ export function MemberRoleActions({
 }
 
 /** The ⋯ menu: the safe actions first, then the destructive ones in red after a line. */
-function MemberActionsMenu({
+export function MemberActionsMenu<Action extends { key: string; label: string; danger?: boolean }>({
   userName,
   actions,
   pending,
@@ -216,9 +216,9 @@ function MemberActionsMenu({
   onManageAgents,
 }: {
   userName: string;
-  actions: MemberAction[];
+  actions: Action[];
   pending: boolean;
-  onSelect: (action: MemberAction) => void;
+  onSelect: (action: Action) => void;
   onManageAgents?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -302,17 +302,17 @@ function MemberActionsMenu({
               button.current?.focus();
               onManageAgents();
             }}>
-              Manage agents
+              Manage agent roles
             </button>
           ) : null}
           {safe.map((action) => (
-            <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-text`} onClick={() => { setOpen(false); onSelect(action); }}>
+            <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-text`} onClick={() => { setOpen(false); button.current?.focus(); onSelect(action); }}>
               {action.label}
             </button>
           ))}
           {(onManageAgents || safe.length > 0) && danger.length > 0 ? <div role="separator" className="my-1 border-t border-zk-border" /> : null}
           {danger.map((action) => (
-            <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-bad-fg`} onClick={() => { setOpen(false); onSelect(action); }}>
+            <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-bad-fg`} onClick={() => { setOpen(false); button.current?.focus(); onSelect(action); }}>
               {action.label}
             </button>
           ))}

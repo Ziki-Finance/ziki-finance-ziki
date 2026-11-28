@@ -38,21 +38,11 @@ function loadMembers(organisationId: string, withJoinAnswers: boolean): Promise<
     });
     if (rows.length === 0) return [];
     const userIds = rows.map((row) => row.userId);
-    const [people, agents] = await Promise.all([
+    const [people, agentsByOwner] = await Promise.all([
       prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true, image: true, role: true } }),
-      prisma.agent.findMany({
-        where: { ...activeIn(organisationId), ownerUserId: { in: userIds }, revokedAt: null },
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-        select: { id: true, name: true, ownerUserId: true, activations: activeLevels },
-      }),
+      withJoinAnswers ? loadAgentsByOwner(organisationId, userIds) : new Map<string, TeamMember["agents"]>(),
     ]);
     const joinedAs = new Map(rows.map((row) => [row.userId, withJoinAnswers ? joinAnswersSummary(row) : null]));
-    const agentsByOwner = new Map<string, TeamMember["agents"]>();
-    for (const agent of agents) {
-      const list = agentsByOwner.get(agent.ownerUserId) ?? [];
-      list.push({ id: agent.id, name: agent.name, level: levelIn(agent, organisationId) });
-      agentsByOwner.set(agent.ownerUserId, list);
-    }
     return organisationMembersFrom(rows, people).map((member) => ({
       id: member.user.id,
       name: member.user.name,
@@ -68,7 +58,22 @@ function loadMembers(organisationId: string, withJoinAnswers: boolean): Promise<
   }, []);
 }
 
-function loadCollaborators(organisationId: string): Promise<TeamCollaborator[]> {
+async function loadAgentsByOwner(organisationId: string, userIds: string[]) {
+  const agents = await quietly("member agents", () => prisma.agent.findMany({
+    where: { ...activeIn(organisationId), ownerUserId: { in: userIds }, revokedAt: null },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, ownerUserId: true, activations: activeLevels },
+  }), []);
+  const agentsByOwner = new Map<string, TeamMember["agents"]>();
+  for (const agent of agents) {
+    const list = agentsByOwner.get(agent.ownerUserId) ?? [];
+    list.push({ id: agent.id, name: agent.name, level: levelIn(agent, organisationId) });
+    agentsByOwner.set(agent.ownerUserId, list);
+  }
+  return agentsByOwner;
+}
+
+function loadCollaborators(organisationId: string, canManage: boolean): Promise<TeamCollaborator[]> {
   return quietly("collaborators", async () => {
     const rows = await prisma.projectMembership.findMany({
       where: { project: { organisationId } },
@@ -78,6 +83,9 @@ function loadCollaborators(organisationId: string): Promise<TeamCollaborator[]> 
       },
       orderBy: { createdAt: "desc" },
     });
+    const agentsByOwner = canManage && rows.length > 0
+      ? await loadAgentsByOwner(organisationId, [...new Set(rows.map((row) => row.userId))])
+      : undefined;
     return rows.map((r) => ({
       projectId: r.projectId,
       projectName: r.project.name,
@@ -87,6 +95,7 @@ function loadCollaborators(organisationId: string): Promise<TeamCollaborator[]> 
       userName: r.user.name,
       userEmail: r.user.email,
       userImage: r.user.image,
+      agents: agentsByOwner?.get(r.userId) ?? [],
       createdAt: r.createdAt.toISOString(),
     }));
   }, []);
@@ -115,7 +124,7 @@ export default async function OrgTeamPage() {
 
   const [members, collaborators, joinRequests, invites, link] = await Promise.all([
     loadMembers(org.id, org.admin),
-    loadCollaborators(org.id),
+    loadCollaborators(org.id, org.admin),
     org.admin ? loadJoinRequests(org.id) : Promise.resolve([]),
     org.admin ? quietly("invites", () => pendingInvites(prisma, org.id), []) : Promise.resolve([]),
     org.admin ? quietly("invite link", () => currentShareLink(prisma, org.id), null) : Promise.resolve(null),
