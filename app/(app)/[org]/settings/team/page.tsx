@@ -74,7 +74,7 @@ function loadCollaborators(organisationId: string): Promise<TeamCollaborator[]> 
       where: { project: { organisationId } },
       include: {
         project: { select: { name: true, slug: true, organisation: { select: { slug: true } } } },
-        user: { select: { id: true, name: true, email: true } },
+        user: { select: { name: true, email: true, image: true } },
       },
       orderBy: { createdAt: "desc" },
     });
@@ -86,6 +86,7 @@ function loadCollaborators(organisationId: string): Promise<TeamCollaborator[]> 
       userId: r.userId,
       userName: r.user.name,
       userEmail: r.user.email,
+      userImage: r.user.image,
       createdAt: r.createdAt.toISOString(),
     }));
   }, []);

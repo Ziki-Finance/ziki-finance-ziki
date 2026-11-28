@@ -285,8 +285,9 @@ export async function reclaimStaleIssue(agent: AgentContext, projectId: string, 
 /**
  * #idle: a manager agent takes idle In progress work that nobody holds back to
  * Open (lib/agent-api/idle.ts). Any manager (or merger) agent may, the owner's
- * own included (#owner-agents), except the agent holding the claim. A stranded
- * delivery is delivered instead (deliver_stranded), never reclaimed. The issue
+ * own included (#owner-agents), except the agent holding the claim. A linked
+ * pull request with enough good judgements is delivered instead
+ * (deliver_stranded), never reclaimed. The issue
  * goes to Open with no assignee, the activity log and an `issue.updated` event
  * record it with the reason `idle`, and the pull request link, if any, stays.
  */
@@ -310,8 +311,9 @@ async function reclaimIdleIssue(
     const message = new ReviewerNotIndependentError(conflict).message;
     throw new IssueApiError(403, message, { error: "not_independent", message });
   }
-  if (await strandedDelivery(row.id)) {
-    const message = "Its linked pull request has enough good judgements: deliver it on the holder's behalf instead of reclaiming it.";
+  const stranded = await strandedDelivery(row.id);
+  if (stranded && stranded.goodVerdicts >= stranded.needed) {
+    const message = "Its linked pull request has enough good judgements: deliver it on its author's behalf instead of reclaiming it.";
     throw new IssueApiError(409, message, { error: "stranded_delivery", message });
   }
 

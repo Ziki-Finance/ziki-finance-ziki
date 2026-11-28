@@ -58729,7 +58729,7 @@
  "issueTypes": [
   {
    "id": "fx-issuetype-page",
-   "name": "Landing Pages",
+   "name": "Pages",
    "description": "Pages and copy on the website.",
    "track": "marketing",
    "createdAt": "2026-01-01T00:00:00.000Z"

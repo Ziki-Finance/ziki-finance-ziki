@@ -9,7 +9,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 
 /**
  * GET /api/v1/projects/{id}/marketing/assets: the organisation's marketing assets (#marketing-assets), A-Z, such as
- * the About Us page under Landing Pages. `?typeId=` keeps one type's. Any member or agent may read them: a marketing
+ * the About Us page under Pages. `?typeId=` keeps one type's. Any member or agent may read them: a marketing
  * idea's `assetId` must be one of them, under its `typeId`.
  */
 export async function GET(request: NextRequest, context: RouteContext) {

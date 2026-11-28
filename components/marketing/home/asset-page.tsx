@@ -16,7 +16,7 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const VIDEO_TYPE = /video/i;
 
 /**
- * One marketing asset's page (#marketing-assets): where it sits (Marketing › Landing Pages › About Us), its address,
+ * One marketing asset's page (#marketing-assets): where it sits (Marketing › Pages › About Us), its address,
  * a chat box to add work on it, and every piece of work on it as a grid, newest first, each opening its issue or
  * idea. A video's page also holds the video studio.
  */

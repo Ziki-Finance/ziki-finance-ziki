@@ -172,8 +172,8 @@ describe("reclaiming idle In progress work nobody holds (#idle)", () => {
     }
   });
 
-  it("refuses a stranded delivery, which is delivered instead", async () => {
-    mocks.strandedDelivery.mockResolvedValue({ pullRequestUrl: "https://github.com/emerjent/ziki/pull/9" });
+  it("refuses a linked pull request with enough good judgements, which is delivered instead", async () => {
+    mocks.strandedDelivery.mockResolvedValue({ pullRequestUrl: "https://github.com/emerjent/ziki/pull/9", goodVerdicts: 2, needed: 2 });
     await expect(reclaimStaleIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "stranded_delivery" }) });
     expect(db.bug.updateMany).not.toHaveBeenCalled();
   });

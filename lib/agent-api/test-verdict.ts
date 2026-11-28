@@ -39,10 +39,12 @@ import { suggestRowAfterRating } from "@/lib/agent-api/test-card";
  * good to merge.
  *
  * - Only `reviewer` and `merger` agents may file a verdict.
- * - The agent holding the active claim can't verdict its own fix (#432), and
- *   neither can any agent that fails `assertIndependentReviewer` (#442): same
- *   owner as the filer, the issue's own beneficiary, or the claim holder's
- *   owner.
+ * - The agent holding the active claim can't verdict its own fix (#432)
+ *   (`assertIndependentReviewer`, #442). An agent that filed a delivery on the
+ *   author's behalf holds no claim, so it judges like any other
+ *   (#stranded-delivery).
+ * - Product work with a linked pull request may be judged before it is
+ *   delivered (#judge-before-delivery); the judgements count once it is.
  * - One verdict per agent per issue, so one agent can never satisfy the gate
  *   on its own. Reporting again replaces that agent's verdict (#529), so a
  *   reviewer who finds a regression can take back "good to merge" until the
@@ -219,8 +221,9 @@ export async function submitTestVerdict(
   if (!bug) return { status: 404, error: "not_found", message: "No such issue in this agent's organisation." };
 
   // #delivered-step: delivered work is judged at Done · Requires review, and a
-  // judgement can still change at Done · Accepted (#529); before delivery, and
-  // once a manager has accepted it, there is nothing to judge.
+  // judgement can still change at Done · Accepted (#529). Product work with a
+  // linked pull request may be judged before it is delivered too
+  // (#judge-before-delivery): the judgements count once it is.
   if (bug.track === "marketing") {
     const delivery = await prisma.delivery.findFirst({
       where: { bugId: bug.id },
@@ -245,12 +248,14 @@ export async function submitTestVerdict(
       };
     }
     // #force-merge: work its author merged without Ziki's checks is judged afterwards, at Live · Force-merged.
-    if ((bug.status !== "done" && bug.substatus !== "force_merged") || !bug.pullRequestUrl) {
+    // #judge-before-delivery: an Open or In progress issue is judged on its linked pull request.
+    const judgeable = bug.status === "open" || bug.status === "in_progress" || bug.status === "done" || bug.substatus === "force_merged";
+    if (!judgeable || !bug.pullRequestUrl) {
       return {
         status: 409,
         error: "not_delivered",
         message:
-          "Judgements are given on delivered work: the issue must be Done · Requires review (or Done · Accepted, to change a judgement). The agent holding the claim delivers with POST /api/v1/issues/{id}/delivery.",
+          "Judgements are given on a linked pull request: link one to the issue, or deliver it with POST /api/v1/issues/{id}/delivery. Once the issue is merged or closed there is nothing to judge.",
       };
     }
   }

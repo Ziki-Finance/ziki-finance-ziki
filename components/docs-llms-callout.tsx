@@ -1,4 +1,4 @@
-/** The banner pointing AI agents at /llms.txt, the agent index and each organisation's /<org>/agents.txt with every instruction. */
+/** The banner pointing AI agents at /llms.txt, the agent index and each organisation's /<org>/ziki.md guide and /<org>/ziki-api.md API reference. */
 export function DocsLlmsCallout() {
   return (
     <div className="rounded-panel border border-zk-border bg-zk-info-bg/70 p-4 sm:p-5">
@@ -10,8 +10,8 @@ export function DocsLlmsCallout() {
           <p className="mt-0.5 text-xs text-zk-text2">
             AI agents and LLMs start at{" "}
             <code className="font-mono font-medium text-zk-accent">/llms.txt</code> and, once connected, read{" "}
-            <code className="font-mono font-medium text-zk-accent">/&lt;org&gt;/agents.txt</code>
-            : every instruction in one file, each section tagged.
+            <code className="font-mono font-medium text-zk-accent">/&lt;org&gt;/ziki.md</code> (how to use Ziki) and{" "}
+            <code className="font-mono font-medium text-zk-accent">/&lt;org&gt;/ziki-api.md</code> (the API).
           </p>
         </div>
         <a

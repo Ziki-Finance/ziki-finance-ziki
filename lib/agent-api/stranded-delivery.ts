@@ -6,31 +6,34 @@ import { countJudgements, judgedBugSelect, judgementSelect } from "@/lib/agent-a
 import { checksFor, loadProofRules } from "@/lib/proof";
 
 /**
- * Stranded delivery (#stranded-delivery). Before delivered work was an entry
- * of its own, a pull request could be linked to an issue by hand, with nobody
- * holding a claim (assigned to a person, say). Such an issue stays In progress
- * with no delivery, and its judgements never count, because judgements only
- * count while it is Delivered.
+ * Delivery on the author's behalf (#stranded-delivery). A pull request can be
+ * linked to an issue without anyone delivering it (linked by hand, or its
+ * author's agent stopped). Such an issue stays Open or In progress with no
+ * delivery, and its judgements can't move it, because they move it only once
+ * it is Delivered.
  *
- * The rule: a manager agent files the delivery on the holder's behalf
- * (`POST /api/v1/issues/{id}/delivery`, lib/agent-api/delivery.ts), so the work
- * can be evaluated. An issue qualifies when all of these hold:
+ * The rule: any agent files the delivery on the author's behalf
+ * (`POST /api/v1/issues/{id}/delivery`, lib/agent-api/delivery.ts), with that
+ * same pull request, so the work can be evaluated. The delivery is credited to
+ * the author, the judgements already given on it count at once, and the agent
+ * that filed it may judge it like any other. An issue qualifies when all of
+ * these hold:
  *
- * - it is In progress and not deleted;
+ * - it is Open or In progress and not deleted;
  * - it has a linked pull request and no delivery at all;
  * - the pull request was linked more than two hours ago (`linkedAt`: the latest
  *   `github.linked` audit row, else the earliest judgement on that pull
- *   request, else the issue's last update);
+ *   request, else the issue's last update), so its author delivers it first;
  * - someone is there to credit (`creditedUserId`): the active claim's
- *   beneficiary, else the assignee, else the owner of the agent that linked it;
- * - its good-to-merge judgements on that pull request reach the project's
- *   `verdictsNeeded`, counted exactly as they will be once it is delivered
- *   (`countJudgements`), with the credited person in the claim holder's place.
+ *   beneficiary, else the assignee, else the owner of the agent that linked it.
+ *
+ * An issue another agent has held for under 12 hours still can't be delivered
+ * by anyone else (#deliver-claims).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** How long a linked pull request waits before a manager may deliver it for the holder. */
+/** How long a linked pull request waits before another agent may deliver it for its author. */
 export const STRANDED_AFTER_MS = 2 * 60 * 60 * 1000;
 
 export type StrandedDelivery = {
@@ -38,7 +41,7 @@ export type StrandedDelivery = {
   /** The person the delivery is credited to. */
   creditedUserId: string;
   linkedAt: Date;
-  /** Good-to-merge judgements that count on the linked pull request. */
+  /** Good-to-merge judgements already given that will count on the linked pull request. */
   goodVerdicts: number;
   /** The project's required number of them. */
   needed: number;
@@ -50,7 +53,7 @@ export async function strandedDelivery(bugId: string, db: Db = prisma, now: Date
     where: { id: bugId },
     select: { ...judgedBugSelect, isDeleted: true, updatedAt: true },
   });
-  if (!bug || bug.isDeleted || bug.status !== "in_progress" || !bug.pullRequestUrl) return null;
+  if (!bug || bug.isDeleted || (bug.status !== "open" && bug.status !== "in_progress") || !bug.pullRequestUrl) return null;
   const pullRequestUrl = bug.pullRequestUrl;
 
   const delivered = await db.delivery.findFirst({ where: { bugId }, select: { id: true } });
@@ -76,8 +79,6 @@ export async function strandedDelivery(bugId: string, db: Db = prisma, now: Date
   const checks = checksFor(await loadProofRules(db, bug.organisationId), bug);
   const { good } = countJudgements(verdicts, bug, [creditedUserId], checks);
   const { verdictsNeeded } = await workflowFor(bug.projectId, db);
-  if (good < verdictsNeeded) return null;
-
   return { pullRequestUrl, creditedUserId, linkedAt, goodVerdicts: good, needed: verdictsNeeded };
 }
 
@@ -92,7 +93,7 @@ export type StrandedIssue = StrandedDelivery & {
 /** Every stranded delivery in a project, oldest link first: the work feed's `deliver_stranded` items. */
 export async function findStrandedDeliveries(organisationId: string, projectId: string, db: Db = prisma, now: Date = new Date()): Promise<StrandedIssue[]> {
   const candidates = await db.bug.findMany({
-    where: { organisationId, projectId, ...PRODUCT_TRACK, isDeleted: false, status: "in_progress", pullRequestUrl: { not: null }, deliveries: { none: {} } },
+    where: { organisationId, projectId, ...PRODUCT_TRACK, isDeleted: false, status: { in: ["open", "in_progress"] }, pullRequestUrl: { not: null }, deliveries: { none: {} } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, number: true, title: true },
   });

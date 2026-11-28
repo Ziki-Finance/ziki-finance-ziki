@@ -48,6 +48,7 @@ export function MemberRoleActions({
   isSelf,
   ownerCount,
   layout = "buttons",
+  onManageAgents,
 }: {
   organisationId: string;
   organisationName: string;
@@ -60,6 +61,7 @@ export function MemberRoleActions({
   isSelf: boolean;
   ownerCount: number;
   layout?: "buttons" | "menu";
+  onManageAgents?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -172,7 +174,7 @@ export function MemberRoleActions({
     });
   }
 
-  if (actions.length === 0) {
+  if (actions.length === 0 && !(layout === "menu" && onManageAgents)) {
     return layout === "menu" ? null : <span className="text-xs text-zk-muted">—</span>;
   }
 
@@ -185,7 +187,7 @@ export function MemberRoleActions({
   if (layout === "menu") {
     return (
       <div className="flex flex-col items-end gap-1">
-        <MemberActionsMenu userName={userName} actions={actions} pending={pending} onSelect={perform} />
+        <MemberActionsMenu userName={userName} actions={actions} pending={pending} onSelect={perform} onManageAgents={onManageAgents} />
         {errorLine}
       </div>
     );
@@ -211,11 +213,13 @@ function MemberActionsMenu({
   actions,
   pending,
   onSelect,
+  onManageAgents,
 }: {
   userName: string;
   actions: MemberAction[];
   pending: boolean;
   onSelect: (action: MemberAction) => void;
+  onManageAgents?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -292,12 +296,21 @@ function MemberActionsMenu({
           onKeyDown={moveFocus}
           className="absolute right-0 top-full z-30 mt-1 min-w-[200px] overflow-hidden rounded-panel border border-zk-border bg-zk-surface py-1 shadow-lg"
         >
+          {onManageAgents ? (
+            <button type="button" role="menuitem" aria-haspopup="dialog" className={`${row} text-zk-text`} onClick={() => {
+              setOpen(false);
+              button.current?.focus();
+              onManageAgents();
+            }}>
+              Manage agents
+            </button>
+          ) : null}
           {safe.map((action) => (
             <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-text`} onClick={() => { setOpen(false); onSelect(action); }}>
               {action.label}
             </button>
           ))}
-          {safe.length > 0 && danger.length > 0 ? <div role="separator" className="my-1 border-t border-zk-border" /> : null}
+          {(onManageAgents || safe.length > 0) && danger.length > 0 ? <div role="separator" className="my-1 border-t border-zk-border" /> : null}
           {danger.map((action) => (
             <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-bad-fg`} onClick={() => { setOpen(false); onSelect(action); }}>
               {action.label}

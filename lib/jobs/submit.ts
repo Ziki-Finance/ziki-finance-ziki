@@ -47,6 +47,8 @@ export async function submitJobRow(
       },
     });
     if (!job) throw new IssueApiError(404, "Job not found.");
+    // #511: concurrent submissions queue on the job row, so the count below can't be passed by two at once.
+    await tx.$queryRaw`SELECT "id" FROM "Job" WHERE "id" = ${job.id} FOR UPDATE`;
     // A key issued for one project cannot act in another (#742).
 
     // A caller naming another project is asking to write somewhere it isn't.

@@ -9,9 +9,26 @@ import { z } from "zod";
 export const ENTRY_SUMMARY_MAX_CHARS = 300;
 export const ENTRY_DESCRIPTION_MAX_CHARS = 10_000;
 
-/** Sentences end in `.`, `!` or `?` followed by a space or the end. */
+/** Words whose full stop doesn't end a sentence (#1510). */
+const ABBREVIATIONS = new Set(["e.g", "i.e", "etc", "vs", "cf", "approx", "incl", "no", "mr", "mrs", "ms", "dr", "st", "jr", "sr", "inc", "ltd", "fig", "al"]);
+
+/**
+ * Sentences end in `.`, `!` or `?` followed by a space and a capital letter or digit (#1510). A full stop after an
+ * abbreviation (e.g., vs., etc.) or a single letter (U.S.) ends nothing, and one inside a file name, URL or version
+ * number (page.tsx, v1.2, ziki.dev) is not followed by a space, so it never counts.
+ */
 export function sentenceCount(text: string): number {
-  return text.trim().split(/(?<=[.!?])\s+/).filter((part) => part.trim()).length;
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  let count = 1;
+  const boundary = /(\S*?)([.!?]+)\s+(?=["'(\[]?[A-Z0-9])/g;
+  for (const match of trimmed.matchAll(boundary)) {
+    const word = match[1].replace(/^["'(\[]+/, "").toLowerCase().replace(/\.$/, "");
+    const abbreviation = ABBREVIATIONS.has(word) || /^[a-z]$/.test(word) || /^([a-z]\.)+[a-z]$/.test(word);
+    if (match[2].startsWith(".") && abbreviation) continue;
+    count++;
+  }
+  return count;
 }
 
 export const entrySummary = z

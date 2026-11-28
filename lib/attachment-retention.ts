@@ -11,9 +11,6 @@ import type { PrismaClient } from "@prisma/client";
  */
 export const UNLINKED_UPLOAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Default TTL for orphaned uploads cleanup: 24 hours (#658). */
-export const ORPHANED_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
-
 /**
  * How long a deleted issue or idea keeps its attachments (#596). Deleting only
  * hides an issue and owners can restore it, so its files stay for this long and
@@ -100,7 +97,8 @@ export async function sweepOrphanedAttachments(
 ): Promise<{ unlinked: number; deletedParents: number; total: number }> {
   const {
     now = new Date(),
-    ttlMs = ORPHANED_UPLOAD_TTL_MS,
+    // #533: the week unsent drafts are promised, not a day.
+    ttlMs = UNLINKED_UPLOAD_TTL_MS,
     deletedParentTtlMs = DELETED_PARENT_ATTACHMENT_TTL_MS,
     sweep = Math.random() * SITE_SWEEP_EVERY < 1,
     batchSize = SWEEP_BATCH,

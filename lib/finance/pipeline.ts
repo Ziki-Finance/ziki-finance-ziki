@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { marketData } from "./market-data";
+import { candidateStageViewSelect } from "./stage-view";
 import {
   REQUIRED_SECTIONS,
   type FinanceDossierCaps,
@@ -62,9 +63,36 @@ export function sectionIsCapped(section: FinanceEvidenceSectionName, count: numb
   return typeof cap === "number" && count >= cap;
 }
 
-/** Enrichment is done when every required section has a tier 1–2 item. */
+function sectionItemSatisfiesRequirement(
+  section: FinanceEvidenceSectionName,
+  item: { section: FinanceEvidenceSectionName; tier: number },
+): boolean {
+  if (item.section !== section) return false;
+  // Social sources are classified as Tier 4 by design.
+  return section === "social" ? item.tier <= 4 : item.tier <= 2;
+}
+
+/** Enrichment is done when every required section has a qualifying source (tier 1–2, or tier 1–4 for social). */
 export function isEnrichmentComplete(items: readonly { section: FinanceEvidenceSectionName; tier: number }[]): boolean {
-  return REQUIRED_SECTIONS.every((section) => items.some((item) => item.section === section && item.tier <= 2));
+  return REQUIRED_SECTIONS.every((section) => items.some((item) => sectionItemSatisfiesRequirement(section, item)));
+}
+
+/**
+ * Enrichment ends when the dossier is complete, or (only when an explicit time
+ * limit is configured) once that time limit has passed since enrichment opened.
+ * By default (`timeLimitMinutes: null`), enrichment never times out early.
+ */
+export function enrichmentReadyToAdvance(input: {
+  items: readonly { section: FinanceEvidenceSectionName; tier: number }[];
+  enrichOpenedAt: Date | null;
+  timeLimitMinutes: number | null;
+  now: Date;
+}): boolean {
+  if (isEnrichmentComplete(input.items)) return true;
+  if (input.timeLimitMinutes === null || input.timeLimitMinutes <= 0) return false;
+  if (input.items.length === 0 || !input.enrichOpenedAt) return false;
+  const limitMs = input.timeLimitMinutes * 60_000;
+  return input.now.getTime() - input.enrichOpenedAt.getTime() >= limitMs;
 }
 
 export type SectionStatus = {
@@ -79,11 +107,12 @@ export function sectionStatuses(items: readonly { section: FinanceEvidenceSectio
   return sections.map((section) => {
     const inSection = items.filter((item) => item.section === section);
     const tierOneOrTwo = inSection.filter((item) => item.tier <= 2).length;
+    const satisfied = inSection.some((item) => sectionItemSatisfiesRequirement(section, item));
     return {
       section,
       items: inSection.length,
       tierOneOrTwo,
-      done: !REQUIRED_SECTIONS.includes(section) || tierOneOrTwo > 0,
+      done: !REQUIRED_SECTIONS.includes(section) || satisfied,
     };
   });
 }
@@ -354,7 +383,16 @@ export async function listPipelineJobsForAgent(
         { status: "queued", nextRunAt: { lte: now } },
         { status: "running", leaseUntil: { lt: now } },
       ],
+      candidate:
+        kind === "evaluate"
+          ? {
+              stage: "evaluate",
+              evaluations: { none: { agentId: agent.agentId } },
+              evidence: { none: { agentId: agent.agentId } },
+            }
+          : { stage: kind },
     },
+    distinct: ["candidateId"],
     orderBy: { createdAt: "asc" },
     take: limit,
     select: {
@@ -371,14 +409,7 @@ export async function listPipelineJobsForAgent(
       },
     },
   });
-  if (kind !== "evaluate") return jobs.filter((job) => job.attempts < job.maxAttempts);
-  // An agent that evaluated (or enriched) a candidate doesn't see its evaluate job again.
-  const done = await db.financeEvaluation.findMany({
-    where: { agentId: agent.agentId, candidateId: { in: jobs.map((j) => j.candidate.id) } },
-    select: { candidateId: true },
-  });
-  const skip = new Set(done.map((d) => d.candidateId));
-  return jobs.filter((job) => !skip.has(job.candidate.id) && job.attempts < job.maxAttempts);
+  return jobs.filter((job) => job.attempts < job.maxAttempts);
 }
 
 /** Atomically claim a job for this agent. A lapsed lease lets another agent retry. */
@@ -491,6 +522,7 @@ export async function candidateForTicker(db: Db, symbol: string, candidateId?: s
       run: { select: { id: true, criteriaLabel: true, criteriaVersion: true } },
       evidence: { orderBy: [{ section: "asc" }, { tier: "asc" }, { readAt: "desc" }] },
       evaluations: { orderBy: { createdAt: "asc" } },
+      ...candidateStageViewSelect,
     },
   });
   return { ticker, candidate };

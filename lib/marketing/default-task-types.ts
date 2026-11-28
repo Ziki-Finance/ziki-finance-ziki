@@ -8,7 +8,7 @@
  * migrations' lists only by adding a new migration.
  */
 export const DEFAULT_MARKETING_TASK_TYPES = [
-  { name: "Landing Pages", description: "Pages and copy on the website.", goal: "Turn more visitors into sign-ups with clear, persuasive pages that explain the value of the product in seconds." },
+  { name: "Pages", description: "Pages and copy on the website.", goal: "Turn more visitors into sign-ups with clear, persuasive pages that explain the value of the product in seconds." },
   { name: "Content Marketing", description: "Blog posts, guides, case studies and newsletters.", goal: "Grow organic traffic and build trust with helpful content that answers the questions your audience is asking." },
   { name: "Social Media", description: "Posts and threads on social networks.", goal: "Grow an engaged following and drive visits to the site with regular posts and threads where your audience already spends time." },
   { name: "Outreach", description: "Reaching out to a person, community or publication.", goal: "Earn mentions, links and partnerships by reaching the people, communities and publications your audience follows." },
