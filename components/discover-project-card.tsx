@@ -9,7 +9,7 @@ import { joinOpenProjectAction } from "@/app/actions/project-join-requests";
 import { ProjectJoinRequestButton } from "@/components/project-join-request-button";
 import type { ProjectRewardConfig } from "@/lib/rewards/config";
 import { IssueSharesList } from "@/components/issue-shares-list";
-import { issuesPath, projectRef } from "@/lib/project-paths";
+import { issuesPath, projectPath, projectRef } from "@/lib/project-paths";
 
 export type DiscoverableProject = {
   id: string;
@@ -40,6 +40,10 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
   const [joining, startJoining] = useTransition();
   const [joinError, setJoinError] = useState<string | null>(null);
   const earningGuidelines = project.rewardConfig?.guidelines ?? null;
+  const ref = projectRef(project.organisation.slug, project.slug);
+  // A member opens the project's Overview. Anyone else, signed out or not a member, opens its public page
+  // (#discover-public-links): the Overview needs a membership, so it would only send them to sign in.
+  const projectHref = currentStatus === "member" ? issuesPath(ref, "your_work") : projectPath(ref);
   // Open projects take you in straight away (#earnings): no request, no waiting, then on to its work.
   const join = () =>
     startJoining(async () => {
@@ -60,7 +64,7 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
               </span>
               <h2 className="text-lg font-bold text-zk-text">
                 <Link
-                  href={issuesPath(projectRef(project.organisation.slug, project.slug), "your_work")}
+                  href={projectHref}
                   className="hover:text-zk-accent hover:underline"
                 >
                   {project.name}
