@@ -1,5 +1,7 @@
 import { createSubmissionSchema } from "@/lib/validations/skill";
 import { describe, expect, it } from "vitest";
+import { reportSummarySchema } from "@/lib/validations/report-summary";
+import { sentenceCount } from "@/lib/agent-api/entry-fields";
 import { createBugSchema, retestRequestSchema, signupSchema, updateBugSchema } from "@/lib/validations/issue";
 import { safeCallbackUrl } from "@/lib/safe-callback-url";
 import { safeHref } from "@/lib/rich-text";
@@ -366,5 +368,23 @@ describe("join answers (#join-questions)", () => {
     expect(joinAnswersSchema.parse({ ...base, strengths: ["review", "testing", "review"] }).strengths).toEqual(["testing", "review"]);
     expect(joinAnswersSchema.safeParse({ ...base, strengths: ["hacking"] }).success).toBe(false);
     expect(joinAnswersSchema.safeParse({ ...base, organisationId: "" }).success).toBe(false);
+  });
+});
+
+describe("plain-text summaries (#1491, #1510)", () => {
+  it("allows ticket references and symbols in a sentence, and names the Markdown it refuses", () => {
+    expect(reportSummarySchema.safeParse("Same crash as #2538 when the <Button> is pressed twice.").success).toBe(true);
+    expect(reportSummarySchema.safeParse("C# clients see a > b in the totals row.").success).toBe(true);
+    const heading = reportSummarySchema.safeParse("## Bug\nSave does nothing on the page.");
+    expect(heading.success).toBe(false);
+    expect(heading.error?.issues[0]?.message).toMatch(/heading/);
+    expect(reportSummarySchema.safeParse("The **Save** button does nothing.").success).toBe(false);
+    expect(reportSummarySchema.safeParse("The `save` call returns nothing at all.").success).toBe(false);
+  });
+
+  it("doesn't count abbreviations, file names or versions as sentence ends", () => {
+    expect(sentenceCount("Fixes the list, e.g. on Safari. Also covers the v1.2 page.tsx path.")).toBe(2);
+    expect(sentenceCount("Works vs. the old API. Tested on U.S. builds. And more.")).toBe(3);
+    expect(sentenceCount("One sentence only")).toBe(1);
   });
 });

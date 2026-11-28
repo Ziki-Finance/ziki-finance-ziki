@@ -25,7 +25,7 @@ const db = vi.hoisted(() => {
       reviewOffer: { findFirst: vi.fn() },
       agentAuditEvent: { findFirst: vi.fn() },
       pullRequestReport: { findFirst: vi.fn() },
-      delivery: { findMany: vi.fn() },
+      delivery: { findMany: vi.fn(), findFirst: vi.fn(async () => null) },
       attachment: { count: vi.fn() },
       $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     },
@@ -152,8 +152,14 @@ describe("deliverWork: any agent delivers a linked pull request on its author's 
     expect(mocks.createReviewOffers).toHaveBeenCalled();
   });
 
+  it("warns before delivering a different pull request while the linked one is still open (#other-open-prs)", async () => {
+    const result = await deliverWork(agent("working"), "bug1", body("https://github.com/emerjent/ziki/pull/700"));
+    expect(result).toMatchObject({ status: 409, error: "other_open_pull_requests", otherPullRequests: [PR] });
+    expect(db.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("delivering a different pull request is the agent's own work: it claims the issue for itself (#deliver-claims)", async () => {
-    expect(await deliverWork(agent("working"), "bug1", body("https://github.com/emerjent/ziki/pull/700"))).toMatchObject({ status: 201 });
+    expect(await deliverWork(agent("working"), "bug1", { ...body("https://github.com/emerjent/ziki/pull/700"), confirmOtherPullRequests: true })).toMatchObject({ status: 201 });
     expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana", status: "active" }) }));
   });
 

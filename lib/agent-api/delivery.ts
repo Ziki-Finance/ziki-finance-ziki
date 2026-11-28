@@ -80,10 +80,12 @@ export const deliveryBodySchema = z
     deliverableUrls: z.array(z.string().trim().min(1).max(2048)).max(20).optional(),
     /** Uploaded files to attach (`POST /api/v1/attachments`). Marketing work only. */
     attachmentIds: z.array(z.string().trim().min(1).max(191)).max(MAX_ATTACHMENTS_PER_ITEM).optional(),
+    /** #other-open-prs: deliver anyway when other open pull requests already reference this issue. Product work only. */
+    confirmOtherPullRequests: z.literal(true).optional(),
   })
   .strict();
 
-const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots"] as const;
+const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests"] as const;
 const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls", "attachmentIds"] as const;
 
 /** Where work can be delivered: being worked on, or delivered again before it merges. */
@@ -180,7 +182,31 @@ export async function listDeliveries(scope: { organisationId: string; projectId?
 
 export type DeliverResult =
   | { status: 201 | 200; delivery: DeliveryEntry; replaced: boolean; issueId: string; pullRequestUrl: string | null }
-  | { status: 400 | 403 | 404 | 409 | 422; error: string; message: string; field?: string };
+  | { status: 400 | 403 | 404 | 409 | 422; error: string; message: string; field?: string; otherPullRequests?: string[] };
+
+/**
+ * #other-open-prs: the pull requests other than `delivering` that already reference the issue (its linked one and other
+ * agents' deliveries; this agent's own earlier deliveries are its to replace), leaving out those whose latest report
+ * says closed, merged or not found.
+ */
+async function otherOpenPullRequests(bugId: string, linked: string | null, delivering: string, agentId: string): Promise<string[]> {
+  const delivered = await prisma.delivery.findMany({
+    where: { bugId, pullRequestUrl: { not: null }, NOT: { agentId } },
+    select: { pullRequestUrl: true },
+  });
+  const ownLinked = linked ? await prisma.delivery.findFirst({ where: { bugId, pullRequestUrl: linked, agentId }, select: { id: true } }) : null;
+  const candidates = new Set<string>();
+  if (linked && !ownLinked) candidates.add(linked);
+  for (const row of delivered) if (row.pullRequestUrl) candidates.add(row.pullRequestUrl);
+  candidates.delete(delivering);
+  const open: string[] = [];
+  for (const url of candidates) {
+    const report = await latestPullRequestReport(bugId, url);
+    if (report && (report.state === "closed" || report.state === "merged" || report.state === "not_found")) continue;
+    open.push(url);
+  }
+  return open;
+}
 
 /**
  * POST /issues/{id}/delivery: the agent holding the claim delivers its work. Any other agent may deliver too
@@ -340,6 +366,20 @@ export async function deliverWork(
     }
     if (report?.state === "not_found") {
       return { status: 422, error: "pull_request_not_found", message: `That pull request doesn't exist on GitHub${reported}. Open one, then deliver it.` };
+    }
+
+    // #other-open-prs: other pull requests this issue already knows (its link, other agents' deliveries) that aren't
+    // reported closed, merged or missing. Delivering past them takes a confirmation, so work isn't duplicated unseen.
+    if (!body.confirmOtherPullRequests) {
+      const others = await otherOpenPullRequests(bug.id, bug.pullRequestUrl, pullRequestUrl!, agent.agentId);
+      if (others.length) {
+        return {
+          status: 409,
+          error: "other_open_pull_requests",
+          message: `Other open pull requests already reference this issue: ${others.join(", ")}. Build on one of them, or deliver again with confirmOtherPullRequests: true if yours replaces them.`,
+          otherPullRequests: others,
+        };
+      }
     }
   }
 

@@ -247,6 +247,14 @@ describe("releaseStepFor (#release-step)", () => {
     expect(releaseStepFor("force_merged", { state: "open" })).toBeNull();
     expect(releaseStepFor("published", { state: "closed" })).toBeNull();
   });
+
+  it("sends delivered or merging work back to In progress when its pull request is reported closed unmerged (#closed-pr-send-back)", () => {
+    for (const from of ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release"] as const) {
+      expect(releaseStepFor(from, { state: "closed" })).toBe("in_progress");
+    }
+    // A pull request that can't be found may only be under a renamed repository: Error, not sent back.
+    expect(releaseStepFor("ready_to_merge", { state: "not_found" })).toBe("error");
+  });
 });
 
 describe("repairPullRequestLink (#edit-pr-link)", () => {

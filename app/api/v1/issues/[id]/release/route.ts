@@ -1,6 +1,6 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { agentIssueRequest, issueJson, issueProject, IssueApiError } from "@/lib/agent-api/issues";
+import { agentIssueRequest, issueProject, IssueApiError } from "@/lib/agent-api/issues";
 import { releaseClaim, releaseSchema } from "@/lib/agent-api/offer";
 
 /**
@@ -15,7 +15,16 @@ import { releaseClaim, releaseSchema } from "@/lib/agent-api/offer";
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return agentIssueRequest(request, "claims.release", "working", id, async (agent) => {
-    const raw = request.headers.get("content-length") === "0" ? {} : await issueJson(request).catch(() => ({}));
+    // #565: no body is fine; a body that isn't JSON is refused rather than read as empty, which would release the claim.
+    const text = await request.text();
+    let raw: unknown = {};
+    if (text.trim()) {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        return NextResponse.json({ error: "invalid_json", message: "The request body is not valid JSON. Send JSON, or no body at all." }, { status: 400 });
+      }
+    }
     const parsed = releaseSchema.safeParse(raw ?? {});
     if (!parsed.success) return NextResponse.json({ error: "Invalid release request." }, { status: 400 });
     if (!request.nextUrl.searchParams.get("projectId") && !parsed.data.projectId) {

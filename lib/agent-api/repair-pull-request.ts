@@ -46,8 +46,19 @@ export const repairPullRequestSchema = z
     /** The pull request to link. Defaults to the old link's number in the project's repository. */
     pullRequestUrl: z.string().trim().min(1).max(2048).optional(),
     projectId: z.string().trim().min(1).max(191).optional(),
+    /** #clear-pr-link: a manager agent removes a wrong or dead link, with the reason. */
+    clear: z.literal(true).optional(),
+    reason: z.string().trim().min(5).max(500).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((body, ctx) => {
+    if (body.clear && body.pullRequestUrl !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["clear"], message: "Send either clear or a pullRequestUrl, not both." });
+    }
+    if (body.clear && !body.reason) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "Say why the link is cleared (reason, 5 to 500 characters)." });
+    }
+  });
 
 export type RepairPullRequestInput = z.infer<typeof repairPullRequestSchema>;
 
@@ -64,6 +75,10 @@ export type RepairError =
   | "wrong_track";
 
 export type RepairResult =
+  | {
+      status: 200;
+      body: { cleared: true; issueId: string; previousPullRequestUrl: string; substatus: string };
+    }
   | {
       status: 200;
       body: {
@@ -159,6 +174,7 @@ export async function repairPullRequestLink(
   }
 
   const previous = bug.pullRequestUrl;
+  if (input.clear) return clearPullRequestLink(agent, scope, bug, input.reason ?? "");
   // #attach-pr: an issue with no pull request is given one by naming it.
   if (!previous && !named) return fail(409, "no_pull_request", "This issue has no linked pull request. Name the one to attach (pullRequestUrl).");
 
@@ -307,4 +323,57 @@ export async function repairPullRequestLink(
       moved,
     },
   };
+}
+
+/**
+ * #clear-pr-link: a manager or merger agent removes an issue's wrong or dead pull request link (one in the wrong
+ * repository, or closed without merging), with the reason. Any standing acceptance bound to it is undone; delivered
+ * or merging work goes back to In progress, as it has nothing left to judge or merge. Live and closed work keep
+ * their link. Judgements and reviews stay on the old address.
+ */
+async function clearPullRequestLink(
+  agent: AgentContext,
+  scope: { organisationId: string; projectId: string },
+  bug: { id: string; status: string; substatus: string; pullRequestUrl: string | null },
+  reason: string,
+): Promise<RepairResult> {
+  if (!hasLevel(agent.level, "manager")) return fail(403, "insufficient_level", "Only a manager or merger agent can clear a pull request link.");
+  const previous = bug.pullRequestUrl;
+  if (!previous) return fail(409, "no_pull_request", "This issue has no linked pull request to clear.");
+  if (bug.status === "resolved" || bug.status === "closed") {
+    return fail(409, "status_changed", "Live and closed work keep their pull request link. Relink it to the right pull request instead.");
+  }
+  const backToWork = bug.status === "done" || bug.status === "merge";
+  const gate = await acceptedFixGate(bug.id, previous);
+  const cleared = await prisma.$transaction(async (tx) => {
+    const changed = await tx.bug.updateMany({
+      where: { id: bug.id, pullRequestUrl: previous },
+      data: { pullRequestUrl: null, pullRequestHeadSha: null, ...(backToWork ? moveTo("in_progress") : {}) },
+    });
+    if (changed.count !== 1) return false;
+    if (gate.acceptance) await tx.agentAuditEvent.update({ where: { id: gate.acceptance.id }, data: { undoneAt: new Date() } });
+    await tx.bugActivity.create({
+      data: {
+        bugId: bug.id,
+        actorId: agent.ownerId,
+        type: "status_changed",
+        summary: `cleared the pull request link ${previous}: ${reason}`,
+        metadata: {
+          field: "pullRequestUrl", from: previous, to: null, reason, via: "manager_agent", agentId: agent.agentId,
+          ...(backToWork ? { substatus: { from: bug.substatus, to: "in_progress" } } : {}),
+        },
+      },
+    });
+    await audit(agent, "issue.pull_request_cleared", `bug:${bug.id}`, { from: previous, reason, backToWork }, { bugId: bug.id, db: tx });
+    await publish(tx, {
+      organisationId: scope.organisationId,
+      type: "issue.updated",
+      actorAgentId: agent.agentId,
+      bugId: bug.id,
+      payload: { issueId: bug.id, projectId: scope.projectId, changed: ["pullRequestUrl"], values: { pullRequestUrl: null }, previousPullRequestUrl: previous, reason, source: "agent", agentId: agent.agentId },
+    });
+    return true;
+  });
+  if (!cleared) return fail(409, "status_changed", "The issue's linked pull request changed while the request ran. Read it again and retry.");
+  return { status: 200, body: { cleared: true, issueId: bug.id, previousPullRequestUrl: previous, substatus: backToWork ? "in_progress" : bug.substatus } };
 }

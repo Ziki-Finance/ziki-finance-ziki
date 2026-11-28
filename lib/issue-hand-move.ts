@@ -8,12 +8,15 @@ import { publish } from "@/lib/agent-api/events";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { releasePayoutIfLive } from "@/lib/coins/issue-payout";
 import { notifyLater } from "@/lib/notify";
+import { HAND_CLOSE_REASONS, type HandCloseReason } from "@/lib/close-reasons";
 
 /** The body of `POST /api/v1/issues/{id}/status` (#manager-status). */
 export const handMoveBodySchema = z
   .object({
     substatus: z.enum(Substatus),
     note: z.string().max(OWNER_NOTE_MAX).optional(),
+    /** Why it is closed (#close-reasons), when the move closes it; not planned when not given. */
+    closeReason: z.enum(HAND_CLOSE_REASONS).optional(),
     projectId: z.string().optional(),
   })
   .strict();
@@ -30,7 +33,13 @@ export type HandMoveResult = { ok: true; from: Substatus; to: Substatus } | { ok
  * into Live, it pays out once reported deployed, like any resolve. The history says who moved it, with their note.
  * The caller checks who may; this checks the move and makes it.
  */
-export async function moveIssueByHand(by: HandMover, bugId: string, to: Substatus, note: string): Promise<HandMoveResult> {
+export async function moveIssueByHand(
+  by: HandMover,
+  bugId: string,
+  to: Substatus,
+  note: string,
+  closeReason: HandCloseReason = "not_planned",
+): Promise<HandMoveResult> {
   const fail = (status: 404 | 409 | 400, error: string, message: string): HandMoveResult => ({ ok: false, status, error, message });
   const existing = await prisma.bug.findUnique({
     where: { id: bugId },
@@ -50,7 +59,7 @@ export async function moveIssueByHand(by: HandMover, bugId: string, to: Substatu
   const data = {
     ...moveTo(to),
     ...(leavesWork ? { assigneeId: null } : {}),
-    ...(target === "closed" ? { closeReason: "not_planned" as const, closeEvidence: trimmed, closedAt: new Date() } : {}),
+    ...(target === "closed" ? { closeReason, closeEvidence: trimmed, closedAt: new Date() } : {}),
     ...(existing.status === "closed" && target !== "closed" ? { closeReason: null, closeEvidence: null, closedAt: null } : {}),
     ...(target === "closed" || target === "resolved" ? { isBoosted: false, boostedAt: null } : {}),
   };

@@ -115,6 +115,32 @@ async function issueInOrganisation(target: string, organisationId: string): Prom
  * `level` is the agent class the route needs. `"read"` is a route any agent may
  * call that only reads, so it is charged to the read budget rather than write.
  */
+/**
+ * #1519: the project of the ticket an issue or idea route names, found from its organisation-wide number or id, for
+ * routes called without a projectId. Kept per request (by its search params), read by `issueProject`.
+ */
+const ticketProjects = new WeakMap<URLSearchParams, { projectId: string; slug: string }>();
+
+/** The issue or idea route's ticket reference (`/api/v1/issues/{ref}/...`, `/api/v1/ideas/{ref}/...`), or null. */
+function ticketRefIn(pathname: string): { kind: "issues" | "ideas"; ref: string } | null {
+  const match = /^\/api\/v1\/(issues|ideas)\/([^/]+)/.exec(pathname);
+  if (!match || match[2] === "counts") return null;
+  return { kind: match[1] as "issues" | "ideas", ref: match[2] };
+}
+
+async function rememberTicketProject(request: NextRequest, organisationId: string): Promise<void> {
+  const route = ticketRefIn(request.nextUrl.pathname);
+  if (!route) return;
+  const ref = parseIssueRef(route.ref);
+  const where = { organisationId, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) };
+  const select = { projectId: true, project: { select: { slug: true } } } as const;
+  // Numbers are one sequence per organisation (#one-number): a number names one issue or one idea.
+  const found = route.kind === "issues"
+    ? (await prisma.bug.findFirst({ where, select })) ?? (await prisma.idea.findFirst({ where, select }))
+    : (await prisma.idea.findFirst({ where, select })) ?? (await prisma.bug.findFirst({ where, select }));
+  if (found?.projectId) ticketProjects.set(request.nextUrl.searchParams, { projectId: found.projectId, slug: found.project?.slug ?? found.projectId });
+}
+
 export async function agentIssueRequest(
   request: NextRequest, action: string, level: AgentLevel | "read", target: string | null,
   run: (agent: AgentContext) => Promise<Response>,
@@ -129,6 +155,8 @@ export async function agentIssueRequest(
   try {
     agent = await requireAgent(request);
     requireLevel(agent, level === "read" ? "working" : level);
+    // A lookup that fails only means the route needs its projectId, as before.
+    await rememberTicketProject(request, agent.organisationId).catch(() => undefined);
     // On-call guests (12 Nov plan, D2): nothing that outlasts the stay.
     if (agent.guest && GUEST_BLOCKED_ACTIONS.has(action)) {
       throw new IssueApiError(403, GUEST_BLOCKED_MESSAGE, { error: "guest_not_allowed", message: GUEST_BLOCKED_MESSAGE });
@@ -200,9 +228,16 @@ export const PROJECT_ID_REQUIRED =
 export async function issueProject(agent: AgentContext, params: URLSearchParams, bodyProjectId?: string) {
   const queryId = params.get("projectId");
   if (queryId && bodyProjectId && queryId !== bodyProjectId) throw new IssueApiError(400, "Conflicting projectId values.");
+  // #1519: a ticket route needs no projectId; the ticket's own project is used.
+  const ticket = ticketProjects.get(params);
+  const given = queryId?.trim() || bodyProjectId?.trim();
+  if (ticket && given && given !== ticket.projectId) {
+    const message = `That ticket is in another project (${ticket.slug}, id ${ticket.projectId}). Send that projectId, or none.`;
+    throw new IssueApiError(404, message, { error: "wrong_project", message, projectId: ticket.projectId, projectSlug: ticket.slug });
+  }
   // #563: name the missing parameter instead of a raw validation dump.
-  if (!queryId?.trim() && !bodyProjectId?.trim()) throw new IssueApiError(400, PROJECT_ID_REQUIRED);
-  const projectId = idSchema.parse(queryId || bodyProjectId);
+  if (!given && !ticket) throw new IssueApiError(400, PROJECT_ID_REQUIRED);
+  const projectId = idSchema.parse(given || ticket!.projectId);
   const project = await prisma.project.findFirst({ where: { id: projectId, organisationId: agent.organisationId }, select: { id: true } });
   if (!project) throw new IssueApiError(404, "Project not found.");
   // #user-agents: a key works in every project of its organisation, never another organisation's.

@@ -35,6 +35,18 @@ export const VOTED_CLOSE_REASONS = [
 ] as const satisfies readonly CloseReason[];
 export type VotedCloseReason = (typeof VOTED_CLOSE_REASONS)[number];
 
+/**
+ * The reasons a hand close records (#owner-control, #manager-status): any voted reason but duplicate, which names the
+ * issue that owns the work and goes through the close route.
+ */
+export const HAND_CLOSE_REASONS = [
+  "superseded",
+  "not_reproducible",
+  "already_implemented",
+  "not_planned",
+] as const satisfies readonly VotedCloseReason[];
+export type HandCloseReason = (typeof HAND_CLOSE_REASONS)[number];
+
 /** Only an issue closed as not reproducible can be reopened, with fresh evidence. */
 export const REOPENABLE_CLOSE_REASONS = ["not_reproducible"] as const satisfies readonly CloseReason[];
 
