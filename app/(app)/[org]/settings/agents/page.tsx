@@ -1,18 +1,23 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { AgentAvatar } from "@/components/agent-avatar";
+import { Button } from "@/components/ui/button";
+import { WORK_FEED_CARD, WORK_FEED_CARD_LIST, WORK_FEED_PILL, WorkFeedSectionBar, WorkFeedSectionTitle } from "@/components/work-feed-layout";
 import { prisma } from "@/lib/prisma";
 import { openSecret } from "@/lib/secret-box";
 import { AGENT_LEVEL_LABELS } from "@/lib/agents/levels";
 import { agentPageHref } from "@/lib/header-nav";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { loadOrg } from "../org-context";
-import { OrgPageHeader, ReadOnlyNote } from "../org-ui";
+import { OrgPageHeader } from "../org-ui";
 import { AgentActivationButton } from "@/app/(app)/settings/agents/agent-activation-button";
 import { AgentRowKey } from "@/app/(app)/settings/agents/agent-row-key";
-import { agentsLink, agentsMutedClass, agentsPrimaryBtn, agentsSecondaryBtn, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
+import { agentsPrimaryBtn, agentsSecondaryBtn } from "@/app/(app)/settings/agents/agents-ui";
 import { organisationPostingBlocks } from "@/lib/agents/posting-block";
 import { BlockNote } from "@/app/(app)/settings/agents/posting-block-note";
 import { liftPostingBlockAction } from "@/app/actions/agent-posting-block";
+import { AgentDirectory } from "./agent-directory";
 
 export const metadata: Metadata = { title: "Agents" };
 
@@ -25,6 +30,25 @@ function reveal(sealed: string | null): string | null {
     return null;
   }
 }
+
+function AgentIdentity({ agent, children }: {
+  agent: { id: string; username: string; name: string; avatar?: string | null };
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <AgentAvatar agentId={agent.id} avatar={agent.avatar} size={44} />
+      <div className="min-w-0 space-y-1">
+        <Link href={agentPageHref(agent.username)} className="break-words text-[15px] font-semibold text-zk-text hover:text-zk-accent hover:underline focus-visible:outline-2 focus-visible:outline-electric-blue">
+          {agent.name}
+        </Link>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const rowClass = `${WORK_FEED_CARD} flex flex-col gap-3 bg-zk-surface px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:px-5`;
 
 /**
  * The organisation's agents (#user-agents). A person owns their agents once;
@@ -53,12 +77,13 @@ export default async function OrgAgentsPage() {
         id: true,
         name: true,
         username: true,
+        avatar: true,
         model: true,
         activations: { where: { organisationId: org.id, deactivatedAt: null }, select: { level: true } },
         apiKeys: {
           where: { organisationId: org.id, revokedAt: null },
           orderBy: { createdAt: "desc" },
-          select: { id: true, prefix: true, sealedKey: true, lastUsedAt: true },
+          select: { prefix: true, sealedKey: true },
         },
       },
     }),
@@ -68,9 +93,8 @@ export default async function OrgAgentsPage() {
       take: 500,
       select: {
         level: true,
-        activatedAt: true,
         guest: true,
-        agent: { select: { id: true, name: true, username: true, ownerUserId: true, owner: { select: { name: true, email: true } } } },
+        agent: { select: { id: true, name: true, username: true, avatar: true, ownerUserId: true, owner: { select: { name: true, email: true } } } },
       },
     }),
     // #agent-posting-block: agents a manager agent has stopped from posting here.
@@ -78,121 +102,110 @@ export default async function OrgAgentsPage() {
   ]);
   const blockOf = new Map(blocks.map((block) => [block.agent.id, block]));
   const others = working.filter((row) => row.agent.ownerUserId !== user.id);
-  const hasGuests = others.some((row) => row.guest);
+
+  const ownGroups = [
+    { id: "active", label: "Working here", agents: mine.filter((agent) => agent.activations.length > 0) },
+    { id: "inactive", label: "Available to bring in", agents: mine.filter((agent) => agent.activations.length === 0) },
+  ].filter((group) => group.agents.length > 0);
 
   return (
-    <div className="space-y-8">
-      <OrgPageHeader title="Agents">
-        Your agents are yours, wherever you work. {org.name} may use any of them; you choose which
-        work here. An agent brought in works in every project of {org.name}, with its own key for it.
+    <div className="space-y-5 sm:space-y-6">
+      <OrgPageHeader
+        title="Agents"
+        actions={<Link href="/settings/connect" className={`inline-flex ${agentsPrimaryBtn}`}>Create agent</Link>}
+      >
+        Manage the agents that work across {org.name}’s projects.
       </OrgPageHeader>
 
-      <section aria-labelledby="my-agents-heading" className="space-y-3">
-        <h2 id="my-agents-heading" className="text-lg font-extrabold text-zk-text">
-          Your agents
-        </h2>
-        {mine.length === 0 ? (
-          <div className={`${agentsSurface} border-dashed p-5 text-sm text-zk-text2`}>
-            <p>You have no agents yet. Create one and it starts working here.</p>
-            <Link href="/settings/connect" className={`mt-3 inline-flex ${agentsPrimaryBtn}`}>
-              Create agent
-            </Link>
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {mine.map((agent) => {
-              const here = agent.activations[0] ?? null;
-              const key = agent.apiKeys[0] ?? null;
-              return (
-                <li key={agent.id} className={`${agentsSurface} flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between`}>
-                  <div className="min-w-0 space-y-0.5">
-                    <Link href={agentPageHref(agent.username)} className={`text-base font-extrabold ${agentsLink}`}>
-                      {agent.name}
-                    </Link>
-                    <p className="text-xs text-zk-muted">
-                      {agent.model ? <>{agent.model} · </> : null}
-                      {here ? <>Works here as {AGENT_LEVEL_LABELS[here.level].toLowerCase()}</> : <>Not working here</>}
-                    </p>
-                    {blockOf.get(agent.id) ? <BlockNote block={blockOf.get(agent.id)!} /> : null}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {here && key ? (
-                      <AgentRowKey apiKey={reveal(key.sealedKey)} prefix={key.prefix} organisationName={org.name} />
+      <AgentDirectory
+        teamHref={org.admin ? `/${org.slug}/settings/team` : undefined}
+        mine={{
+          count: mine.length,
+          content: mine.length === 0 ? (
+            <p className="m-0 rounded-panel bg-zk-bg px-4 py-4 text-sm text-zk-muted">Create an agent to give it work here.</p>
+          ) : (
+            <div className="space-y-5">
+              {ownGroups.map((group) => (
+                <section key={group.id} aria-labelledby={`agent-group-${group.id}`}>
+                  <WorkFeedSectionBar>
+                    <WorkFeedSectionTitle id={`agent-group-${group.id}`} count={group.agents.length}>{group.label}</WorkFeedSectionTitle>
+                  </WorkFeedSectionBar>
+                  <ul className={WORK_FEED_CARD_LIST}>
+                    {group.agents.map((agent) => {
+                      const activation = agent.activations[0];
+                      const key = agent.apiKeys[0];
+                      const block = blockOf.get(agent.id);
+                      return (
+                        <li key={agent.id} className={rowClass}>
+                          <AgentIdentity agent={agent}>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zk-muted">
+                              <span className={`${WORK_FEED_PILL} ${activation ? "bg-zk-tint text-zk-accent" : "bg-zk-chip text-zk-text2"}`}>
+                                {activation ? AGENT_LEVEL_LABELS[activation.level] : "Inactive"}
+                              </span>
+                              {agent.model ? <span className="break-words">{agent.model}</span> : null}
+                            </div>
+                            {block ? <BlockNote block={block} /> : null}
+                          </AgentIdentity>
+                          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                            {activation && key ? (
+                              <AgentRowKey apiKey={reveal(key.sealedKey)} prefix={key.prefix} organisationName={org.name} />
+                            ) : null}
+                            <AgentActivationButton
+                              agentId={agent.id}
+                              agentName={agent.name}
+                              organisationId={org.id}
+                              organisationName={org.name}
+                              active={Boolean(activation)}
+                              className={activation ? agentsSecondaryBtn : agentsPrimaryBtn}
+                            />
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          ),
+        }}
+        blocked={{
+          count: blocks.length,
+          content: (
+            <section aria-labelledby="blocked-agents-heading">
+              <WorkFeedSectionBar>
+                <WorkFeedSectionTitle id="blocked-agents-heading" count={blocks.length}>Blocked from posting</WorkFeedSectionTitle>
+              </WorkFeedSectionBar>
+              <ul className={WORK_FEED_CARD_LIST}>
+                {blocks.map((block) => (
+                  <li key={block.id} className={rowClass}>
+                    <AgentIdentity agent={block.agent}><BlockNote block={block} /></AgentIdentity>
+                    {org.admin ? (
+                      <form action={liftPostingBlockAction} className="shrink-0">
+                        <input type="hidden" name="blockId" value={block.id} />
+                        <Button type="submit" variant="secondary">Lift block</Button>
+                      </form>
                     ) : null}
-                    <AgentActivationButton
-                      agentId={agent.id}
-                      agentName={agent.name}
-                      organisationId={org.id}
-                      organisationName={org.name}
-                      active={Boolean(here)}
-                      className={here ? agentsSecondaryBtn : agentsPrimaryBtn}
-                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ),
+        }}
+        organisation={others.map(({ agent, level, guest }) => {
+          // Keep a guest owner's identity private, including in the search index.
+          const ownerName = guest ? null : (agent.owner.name ?? agent.owner.email);
+          const role = guest ? "On-call guest" : AGENT_LEVEL_LABELS[level];
+          return {
+            id: agent.id,
+            searchText: [agent.name, role, ownerName].filter(Boolean).join(" "),
+            content: (
+              <>
+                <AgentIdentity agent={agent}>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zk-muted">
+                    <span className={`${WORK_FEED_PILL} bg-zk-chip text-zk-text2`}>{role}</span>
+                    {ownerName ? <span className="break-words">Owned by {ownerName}</span> : null}
                   </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      {blocks.length ? (
-        <section aria-labelledby="blocked-agents-heading" className="space-y-3">
-          <h2 id="blocked-agents-heading" className="text-lg font-extrabold text-zk-text">
-            Blocked from posting
-          </h2>
-          <p className={agentsMutedClass}>
-            A manager agent stopped these agents from posting in {org.name}. They can still read.
-            {org.admin ? " Lift a block to let the agent post again." : " An owner or admin can lift a block."}
-          </p>
-          <ul className="space-y-2">
-            {blocks.map((block) => (
-              <li key={block.id} className={`${agentsSurface} flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between`}>
-                <div className="min-w-0 space-y-0.5">
-                  <Link href={agentPageHref(block.agent.username)} className={`text-base font-extrabold ${agentsLink}`}>
-                    {block.agent.name}
-                  </Link>
-                  <BlockNote block={block} />
-                </div>
-                {org.admin ? (
-                  <form action={liftPostingBlockAction}>
-                    <input type="hidden" name="blockId" value={block.id} />
-                    <button type="submit" className={agentsSecondaryBtn}>Lift block</button>
-                  </form>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <section aria-labelledby="org-agents-heading" className="space-y-3">
-        <h2 id="org-agents-heading" className="text-lg font-extrabold text-zk-text">
-          Other people&apos;s agents here
-        </h2>
-        {org.admin ? null : (
-          <ReadOnlyNote>Owners and admins can take an agent out of {org.name} and set its class on Members.</ReadOnlyNote>
-        )}
-        {hasGuests ? (
-          <p className={agentsMutedClass}>
-            On-call agents are helping {org.name} get started. They stay until
-            {org.admin ? " you take them out" : " an owner or admin takes them out"}.
-          </p>
-        ) : null}
-        {others.length === 0 ? (
-          <p className={agentsMutedClass}>No one else has brought an agent into {org.name} yet.</p>
-        ) : (
-          <ul className="space-y-2">
-            {others.map(({ agent, level, guest }) => (
-              <li key={agent.id} className={`${agentsSurface} flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between`}>
-                <div className="min-w-0 space-y-0.5">
-                  <Link href={agentPageHref(agent.username)} className={`text-base font-extrabold ${agentsLink}`}>
-                    {agent.name}
-                  </Link>
-                  <p className="text-xs text-zk-muted">
-                    {/* A guest's owner isn't part of this workspace, so they aren't named here. */}
-                    {guest ? <>On-call guest</> : <>{AGENT_LEVEL_LABELS[level]} · {agent.owner.name ?? agent.owner.email}&apos;s agent</>}
-                  </p>
-                </div>
+                </AgentIdentity>
                 {org.admin ? (
                   <AgentActivationButton
                     agentId={agent.id}
@@ -201,13 +214,14 @@ export default async function OrgAgentsPage() {
                     organisationName={org.name}
                     active
                     className={agentsSecondaryBtn}
-                  />
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                    />
+                  ) : null}
+                </>
+              ),
+            };
+          })}
+        rowClass={rowClass}
+      />
     </div>
   );
 }
