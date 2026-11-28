@@ -7,16 +7,15 @@ import { Avatar } from "@/components/avatar";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { LocalTime } from "@/components/local-time";
 import { MemberActionsMenu, MemberRoleActions } from "@/components/member-role-actions";
-import { TeamAgentLevelControl } from "@/components/team-agent-level";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
-import { settableLevels } from "@/lib/agents/levels";
 import type { OrganisationRole } from "@/lib/organisation-role";
 import { PILL_TONES, type PillTone } from "@/lib/pill-tones";
 import { issuesPath, projectRef } from "@/lib/project-paths";
 import { revokeInviteAction } from "@/app/(app)/organisations/actions";
 import { removeProjectMemberAction } from "@/app/actions/project-join-requests";
+import { ManageAgentRolesDialog } from "./manage-agent-roles-dialog";
 
 export type TeamMember = {
   id: string;
@@ -52,7 +51,6 @@ export type TeamCollaborator = {
 
 type Group = "members" | "invites";
 const PEOPLE_PER_PAGE = 15;
-const MANAGEABLE_AGENT_LEVELS = settableLevels({ isOwner: false, isAdminOfOrganisation: true });
 
 /** Each kind of person's label colour, from the pills the Work Feed uses for an item's state. */
 const roleTone: Record<OrganisationRole, PillTone> = { owner: "yellow", admin: "blue", member: "grey" };
@@ -201,9 +199,6 @@ export function TeamTable({
   canManage: boolean;
 }) {
   const searchId = useId();
-  const manageAgentsTitleId = useId();
-  const manageAgentsDescriptionId = useId();
-  const manageAgentsDialog = useRef<HTMLDialogElement>(null);
   const [managedMemberId, setManagedMemberId] = useState<string | null>(null);
   const managedMember = canManage ? members.find((member) => member.id === managedMemberId) : undefined;
   const managedCollaborator = canManage && !managedMember
@@ -221,10 +216,6 @@ export function TeamTable({
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
   }, [searchOpen]);
-
-  useEffect(() => {
-    if (managedMemberId && !manageAgentsDialog.current?.open) manageAgentsDialog.current?.showModal();
-  }, [managedMemberId]);
 
   function closeSearch() {
     setSearchOpen(false);
@@ -465,51 +456,15 @@ export function TeamTable({
           </nav>
         ) : null}
       </div>
-      {managedAgents.length > 0 ? (
-        <dialog
-          ref={manageAgentsDialog}
-          aria-labelledby={manageAgentsTitleId}
-          aria-describedby={manageAgentsDescriptionId}
+      {managedMemberId && managedAgents.length > 0 ? (
+        <ManageAgentRolesDialog
+          key={managedMemberId}
+          agents={managedAgents}
+          memberName={managedName}
+          organisationId={organisationId}
+          organisationName={organisationName}
           onClose={() => setManagedMemberId(null)}
-          className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
-        >
-          <div className="flex flex-col gap-5 p-4 sm:gap-6 sm:p-6">
-            <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
-              <h2 id={manageAgentsTitleId} className="m-0 break-words py-1.5 text-lg font-bold leading-6 text-zk-text">
-                Manage agent roles
-              </h2>
-              <button
-                type="button"
-                onClick={() => manageAgentsDialog.current?.close()}
-                aria-label="Close"
-                className="inline-flex size-9 items-center justify-center rounded-full text-zk-muted hover:bg-zk-chip hover:text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M6 6l12 12M18 6L6 18" />
-                </svg>
-              </button>
-              <p className="col-span-2 m-0 break-words text-sm leading-relaxed text-zk-muted">{managedName}</p>
-            </header>
-            <ul className="m-0 list-none divide-y divide-zk-divider rounded-panel border border-zk-border p-0">
-              {managedAgents.map((agent) => (
-                <li key={agent.id} className="grid grid-cols-1 items-start gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-center sm:gap-4">
-                  <span className="min-w-0 break-words text-sm font-semibold leading-5">{agent.name}</span>
-                  <TeamAgentLevelControl
-                    agentId={agent.id}
-                    agentName={agent.name}
-                    level={agent.level}
-                    levels={MANAGEABLE_AGENT_LEVELS}
-                    organisationId={organisationId}
-                    compact
-                  />
-                </li>
-              ))}
-            </ul>
-            <p id={manageAgentsDescriptionId} className="m-0 text-sm leading-relaxed text-zk-muted">
-              Changes save immediately and apply throughout {organisationName}.
-            </p>
-          </div>
-        </dialog>
+        />
       ) : null}
     </div>
   );
