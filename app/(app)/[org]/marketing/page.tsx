@@ -9,7 +9,7 @@ import { projectRef } from "@/lib/project-paths";
 import { requireOrgMarketing, requireProject } from "@/lib/project-route";
 import { toSingleQueryParam } from "@/lib/search";
 import { queryOf } from "../[project]/issues/_list/route-page";
-import { readMarketingHome } from "./data";
+import { readMarketingHome, readMarketingTask, type MarketingTaskPanel } from "./data";
 
 export const metadata: Metadata = { title: "Marketing" };
 
@@ -31,9 +31,11 @@ export default async function OrgMarketingPage({ params, searchParams }: Props) 
   const context = await requireProject(resolved.org, resolved.project);
   const typeId = toSingleQueryParam(query.type) ?? null;
   const project = await prisma.project.findUnique({ where: { id: context.project.id }, select: { siteUrl: true, marketingUrl: true } });
+  const taskId = toSingleQueryParam(query.task) ?? null;
   let data: MarketingHomeData;
+  let task: MarketingTaskPanel | null = null;
   try {
-    data = await readMarketingHome(context, typeId);
+    [data, task] = await Promise.all([readMarketingHome(context, typeId), taskId ? readMarketingTask(context, taskId) : Promise.resolve(null)]);
   } catch (error) {
     return <LoadError title="Marketing could not be loaded" reference={logLoadFailure("[marketing home] query failed", error)} />;
   }
@@ -42,7 +44,7 @@ export default async function OrgMarketingPage({ params, searchParams }: Props) 
   return (
     <div className="mx-auto w-full max-w-[920px]">
       <MarketingChat slug={slug} projectId={context.project.id} siteUrl={project?.marketingUrl ?? project?.siteUrl ?? null} />
-      <MarketingHome slug={slug} data={data} status={toSingleQueryParam(query.status) ?? null} view={toSingleQueryParam(query.view) ?? null} />
+      <MarketingHome slug={slug} data={data} task={task} />
     </div>
   );
 }
