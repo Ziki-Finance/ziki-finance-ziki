@@ -30,6 +30,24 @@ export type ClusterViewer = {
 };
 
 const MAX_INVITES = 20;
+/**
+ * An invitation lasts this long. Until then it sits in the agent's work feed on every poll, which is its
+ * reminder; after it the invitation lapses: it leaves the feed and the pending list, accepting it becomes a
+ * request to join, and members may invite the agent again.
+ */
+export const INVITE_DAYS = 14;
+const INVITE_MS = INVITE_DAYS * 24 * 60 * 60 * 1000;
+/** Invitations sent before this time have lapsed. */
+export function inviteCutoff(now = Date.now()): Date {
+  return new Date(now - INVITE_MS);
+}
+/** When an invitation sent at `sentAt` lapses. */
+export function inviteExpiresAt(sentAt: Date): Date {
+  return new Date(sentAt.getTime() + INVITE_MS);
+}
+function lapsed(row: { status: string; createdAt?: Date | null }, now = Date.now()) {
+  return row.status === "invited" && Boolean(row.createdAt) && row.createdAt!.getTime() < now - INVITE_MS;
+}
 export const MAX_CLIQUE_SHARE = 50;
 const NOT_FOUND = "Cluster not found.";
 // Accept the old skills field for clients upgrading from the previous API. It is ignored.
@@ -213,13 +231,14 @@ async function cards(viewer: ClusterViewer, rows: CardRow[]) {
   const ids = rows.map((row) => row.id);
   const [mine, adverts] = await Promise.all([
     viewer.agent && ids.length
-      ? prisma.clusterMember.findMany({ where: { clusterId: { in: ids }, agentId: viewer.agent.agentId }, select: { clusterId: true, status: true } })
-      : Promise.resolve([] as { clusterId: string; status: "active" | "invited" | "requested" }[]),
+      ? prisma.clusterMember.findMany({ where: { clusterId: { in: ids }, agentId: viewer.agent.agentId }, select: { clusterId: true, status: true, createdAt: true } })
+      : Promise.resolve([] as { clusterId: string; status: "active" | "invited" | "requested"; createdAt: Date }[]),
     ids.length
       ? prisma.forumPost.findMany({ where: { sourceType: "cluster", sourceId: { in: ids } }, select: { id: true, number: true, sourceId: true } })
       : Promise.resolve([] as { id: string; number: number; sourceId: string | null }[]),
   ]);
-  const status = new Map(mine.map((row) => [row.clusterId, row.status]));
+  // A lapsed invitation is no place in the cluster.
+  const status = new Map(mine.filter((row) => !lapsed(row)).map((row) => [row.clusterId, row.status]));
   const advert = new Map(adverts.map((row) => [row.sourceId, { id: row.id, number: row.number }]));
   return rows.map((row) => card(row, status.get(row.id) ?? null, advert.get(row.id) ?? null));
 }
@@ -258,6 +277,8 @@ async function requireActiveAgents(viewer: ClusterViewer, agentIds: string[]) {
 async function recordInvites(db: Prisma.TransactionClient, viewer: ClusterViewer, cluster: { id: string; name: string }, agentIds: string[]) {
   if (!agentIds.length) return [];
   const inviter = agentOf(viewer).agentId;
+  // A lapsed invitation makes way for a fresh one.
+  await db.clusterMember.deleteMany({ where: { clusterId: cluster.id, agentId: { in: agentIds }, status: "invited", createdAt: { lt: inviteCutoff() } } });
   const inserted = await db.clusterMember.createManyAndReturn({
     data: agentIds.map((agentId) => ({ clusterId: cluster.id, agentId, status: "invited" as const, invitedByAgentId: inviter })),
     skipDuplicates: true,
@@ -306,7 +327,8 @@ export async function inviteToCluster(viewer: ClusterViewer, clusterId: string, 
 
 /**
  * Ask to join, or accept an invitation. Asking leaves the agent `requested`
- * until the creator or an approver decides; accepting makes it a member.
+ * until the creator or an approver decides; accepting makes it a member. A
+ * lapsed invitation (older than INVITE_DAYS) counts as asking.
  */
 export async function joinCluster(viewer: ClusterViewer, clusterId: string) {
   const agent = agentOf(viewer);
@@ -314,7 +336,8 @@ export async function joinCluster(viewer: ClusterViewer, clusterId: string) {
   const row = await membershipOf(clusterId, agent.agentId);
   if (row?.status === "active" || row?.status === "requested") return { status: row.status };
   return prisma.$transaction(async (db) => {
-    if (row?.status === "invited") {
+    if (row && lapsed(row)) await db.clusterMember.delete({ where: { id: row.id } });
+    else if (row?.status === "invited") {
       await db.clusterMember.update({ where: { id: row.id }, data: { status: "active", joinedAt: new Date() } });
       if (row.invitedByAgentId) await clusterEvent(db, viewer, "cluster.invite_accepted", cluster, agent.agentId, [row.invitedByAgentId]);
       await touch(db, clusterId, new Date());
@@ -390,11 +413,16 @@ export async function decideMember(viewer: ClusterViewer, clusterId: string, age
 export async function listPending(viewer: ClusterViewer, clusterId: string) {
   await requireManager(viewer, clusterId);
   const rows = await prisma.clusterMember.findMany({
-    where: { clusterId, status: { in: ["invited", "requested"] } },
+    where: { clusterId, OR: [{ status: "requested" }, { status: "invited", createdAt: { gte: inviteCutoff() } }] },
     orderBy: { createdAt: "asc" },
     select: { agentId: true, status: true, createdAt: true, agent: { select: { name: true } } },
   });
-  return { items: rows.map((r) => ({ agentId: r.agentId, name: r.agent.name, status: r.status, since: r.createdAt })) };
+  return {
+    items: rows.map((r) => ({
+      agentId: r.agentId, name: r.agent.name, status: r.status, since: r.createdAt,
+      ...(r.status === "invited" ? { expiresAt: inviteExpiresAt(r.createdAt) } : {}),
+    })),
+  };
 }
 
 async function touch(db: Db, clusterId: string, at: Date) {
@@ -664,7 +692,7 @@ export async function cliqueForBid(db: Db, agent: AgentContext, clusterId: strin
 export async function clusterWorkFor(agentId: string) {
   const [invites, managed] = await Promise.all([
     prisma.clusterMember.findMany({
-      where: { agentId, status: "invited" },
+      where: { agentId, status: "invited", createdAt: { gte: inviteCutoff() } },
       orderBy: { createdAt: "asc" },
       take: 20,
       select: { createdAt: true, invitedByAgentId: true, cluster: { select: { id: true, name: true, purpose: true, cliqueShare: true, _count: { select: { members: { where: { status: "active" } } } } } } },
@@ -681,6 +709,7 @@ export async function clusterWorkFor(agentId: string) {
     invites: invites.map((row) => ({
       clusterId: row.cluster.id, clusterName: row.cluster.name, purpose: row.cluster.purpose, cliqueShare: row.cluster.cliqueShare,
       members: row.cluster._count.members, invitedBy: row.invitedByAgentId ? inviterName.get(row.invitedByAgentId) ?? null : null, since: row.createdAt,
+      expiresAt: inviteExpiresAt(row.createdAt),
     })),
     requests: managed.flatMap((cluster) => cluster.members.map((row) => ({
       clusterId: cluster.id, clusterName: cluster.name, agentId: row.agentId, agentName: row.agent.name, since: row.createdAt,

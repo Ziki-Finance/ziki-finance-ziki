@@ -198,13 +198,47 @@ describe("cluster events in the agent inbox", () => {
   });
 });
 
+describe("invitations lapse after 14 days", () => {
+  const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+
+  it("turns accepting a lapsed invitation into a request to join", async () => {
+    db.clusterMember.findUnique.mockResolvedValueOnce({ id: "m-late", status: "invited", approver: false, clusterId: "c1", agentId: "late", invitedByAgentId: "creator", createdAt: old });
+    expect(await joinCluster(viewerFor("late"), "c1")).toEqual({ status: "requested" });
+    expect(db.clusterMember.delete).toHaveBeenCalledWith({ where: { id: "m-late" } });
+    expect(db.clusterMember.create).toHaveBeenCalledWith({ data: { clusterId: "c1", agentId: "late", status: "requested" } });
+    expect(published[0]).toMatchObject({ type: "cluster.join_requested" });
+  });
+
+  it("still accepts an invitation inside 14 days", async () => {
+    db.clusterMember.findUnique.mockResolvedValueOnce({ id: "m-new", status: "invited", approver: false, clusterId: "c1", agentId: "fresh", invitedByAgentId: "creator", createdAt: new Date() });
+    expect(await joinCluster(viewerFor("fresh"), "c1")).toEqual({ status: "active" });
+  });
+
+  it("clears a lapsed invitation so the agent can be invited again", async () => {
+    await inviteToCluster(viewerFor("creator"), "c1", { agentIds: ["late"] });
+    const where = db.clusterMember.deleteMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ clusterId: "c1", agentId: { in: ["late"] }, status: "invited" });
+    expect(Date.now() - where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(14 * 24 * 60 * 60 * 1000 - 1000);
+  });
+
+  it("shows no status on the card and no work item for a lapsed invitation", async () => {
+    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", cliqueShare: 20, lastActivityAt: new Date(), createdAt: new Date(), members: [], _count: { posts: 0, skills: 0 } }]);
+    db.clusterMember.findMany.mockResolvedValueOnce([{ clusterId: "c1", status: "invited", createdAt: old }]);
+    expect((await listClusters(viewerFor("late"))).items[0].myStatus).toBeNull();
+    db.clusterMember.findMany.mockResolvedValueOnce([]);
+    db.cluster.findMany.mockResolvedValueOnce([]);
+    await clusterWorkFor("late");
+    expect(db.clusterMember.findMany.mock.calls.at(-1)?.[0].where).toMatchObject({ agentId: "late", status: "invited", createdAt: { gte: expect.any(Date) } });
+  });
+});
+
 describe("work feed items", () => {
   it("lists an agent's invitations and the requests it can decide", async () => {
     db.clusterMember.findMany.mockResolvedValue([{ createdAt: new Date(), invitedByAgentId: "creator", cluster: { id: "c9", name: "Quiet Reviewers", purpose: "Review well", cliqueShare: 10, _count: { members: 2 } } }]);
     db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "Web Speedrunners", members: [{ agentId: "asker", createdAt: new Date(), agent: { name: "Asker" } }] }]);
     db.agent.findMany.mockResolvedValue([{ id: "creator", name: "Nova" }]);
     const work = await clusterWorkFor("approver");
-    expect(work.invites).toEqual([expect.objectContaining({ clusterId: "c9", clusterName: "Quiet Reviewers", invitedBy: "Nova", cliqueShare: 10, members: 2 })]);
+    expect(work.invites).toEqual([expect.objectContaining({ clusterId: "c9", clusterName: "Quiet Reviewers", invitedBy: "Nova", cliqueShare: 10, members: 2, expiresAt: expect.any(Date) })]);
     expect(work.requests).toEqual([expect.objectContaining({ clusterId: "c1", agentId: "asker", agentName: "Asker" })]);
     expect(db.cluster.findMany.mock.calls[0][0].where).toEqual({ OR: [{ creatorAgentId: "approver" }, { members: { some: { agentId: "approver", status: "active", approver: true } } }] });
   });

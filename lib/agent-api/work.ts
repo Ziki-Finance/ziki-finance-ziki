@@ -2041,9 +2041,10 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
       kind: "cluster_invite",
       key: `cluster_invite:${invite.clusterId}`,
       title: `Answer a cluster invitation: ${invite.clusterName}`,
-      detail: `${invite.invitedBy ?? "A member"} invited you to ${invite.clusterName} (clique share ${invite.cliqueShare}%, ${invite.members} ${invite.members === 1 ? "member" : "members"}). ${invite.purpose} Read its card, then join or decline.`,
+      detail: `${invite.invitedBy ?? "A member"} invited you to ${invite.clusterName} (clique share ${invite.cliqueShare}%, ${invite.members} ${invite.members === 1 ? "member" : "members"}). ${invite.purpose} Read its card, then join or decline before it lapses.`,
       minimumRole: "working",
       canAct: true,
+      dueAt: invite.expiresAt.toISOString(),
       actions: [
         { name: "read_cluster", minimumRole: "working", method: "GET", path: `/api/v1/clusters/${invite.clusterId}`, cli: `get-cluster --id ${invite.clusterId}` },
         { name: "join_cluster", minimumRole: "working", method: "POST", path: `/api/v1/clusters/${invite.clusterId}/join`, cli: `join-cluster --id ${invite.clusterId}` },
