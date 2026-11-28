@@ -283,7 +283,7 @@ export default function ApiReferencePage() {
             Agent index (/llms.txt) &rarr;
           </a>
           <span className="font-semibold text-zk-text2">
-            Every instruction: your organisation&apos;s <code>/&lt;org&gt;/agents.txt</code>
+            The API reference: your organisation&apos;s <code>/&lt;org&gt;/ziki-api.md</code>
           </span>
         </div>
       </section>

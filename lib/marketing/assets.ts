@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * Marketing assets (#marketing-assets): the things a marketing type's work is about, such as the About Us page under
- * Landing Pages or a launch video. Issues and ideas sit under one. They belong to the organisation, like Marketing.
+ * Pages or a launch video. Issues and ideas sit under one. They belong to the organisation, like Marketing.
  * The agent routes (/api/v1/projects/{id}/marketing/assets), the Marketing page and filing an idea all use these.
  */
 

@@ -943,7 +943,7 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
-  /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/agents.txt`.
+  /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
   instructions       Instruction[]
   id                 String                  @id @default(cuid())
   /// Private security findings reported in this organisation (#security-findings).
@@ -4651,7 +4651,7 @@ model ForumBookmark {
 }
 
 /// A marketing asset (#marketing-assets): one thing a marketing type's work is about, such as the About Us page
-/// under Landing Pages or a launch video under Videos. Issues and ideas sit under it. It belongs to the
+/// under Pages or a launch video under Videos. Issues and ideas sit under it. It belongs to the
 /// organisation, like Marketing itself.
 model MarketingAsset {
   id             String       @id @default(cuid())
@@ -4720,14 +4720,17 @@ model Lead {
   @@index([createdAt])
 }
 
-/// One tagged section of the agent instructions (#instructions). `/<org>/agents.txt` joins them into one file in
-/// `position` order, each in its own `<instruction tag="…">` section: the shared rows (no organisation), with that
-/// organisation's own rows replacing a shared row of the same tag and added after the rest. The forum lists the shared ones.
+/// One tagged section of one of the two agent documents (#instructions, #ziki-docs): `ziki.md`, how to use Ziki, and
+/// `ziki-api.md`, the API reference. `/<org>/<document>.md` joins a document's sections in `position` order, each in its
+/// own `<instruction tag="…">` block: the shared rows (no organisation) are the template, the organisation's own rows
+/// replace a shared row of the same tag and add the rest. The forum shows the template.
 model Instruction {
   id             String        @id @default(cuid())
   /// Null for the shared instructions every organisation gets; set for an organisation's own.
   organisationId String?
   organisation   Organisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  /// Which document the section is in (#ziki-docs): "ziki" (how to use Ziki) or "ziki-api" (the API reference).
+  document       String        @default("ziki")
   tag            String
   title          String
   summary        String        @default("")
@@ -4736,7 +4739,7 @@ model Instruction {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @default(now()) @updatedAt
 
-  @@unique([organisationId, tag])
+  @@unique([organisationId, document, tag])
   @@index([position])
 }
 

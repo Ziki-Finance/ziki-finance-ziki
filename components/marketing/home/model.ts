@@ -10,7 +10,7 @@ export type HomeTaskItem = { id: string; title: string; href: string; label: str
 export type HomeTaskGroup = { key: string; heading: string; items: HomeTaskItem[]; more: number };
 
 /** One of the picked type's assets (#marketing-assets): a landing page, a video. Its work is in the groups. */
-export type HomeAsset = { id: string; name: string; updatedAt: Date; typeId: string; typeName: string; /** How good it is now, 0-100 (#asset-score); null until rated. */ score: number | null; scoreNote: string | null };
+export type HomeAsset = { id: string; name: string; /** Where it lives, when it has an address. */ url: string | null; updatedAt: Date; typeId: string; typeName: string; /** How good it is now, 0-100 (#asset-score); null until rated. */ score: number | null; scoreNote: string | null };
 
 /**
  * `overview`: the Overview tab (#marketing-overview), the first and the default: every type's work and assets

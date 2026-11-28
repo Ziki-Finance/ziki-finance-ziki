@@ -42,7 +42,7 @@ export default async function OrgMarketingPage({ params, searchParams }: Props) 
   return (
     <div className="mx-auto w-full max-w-[920px]">
       <MarketingChat slug={slug} projectId={context.project.id} siteUrl={project?.marketingUrl ?? project?.siteUrl ?? null} />
-      <MarketingHome slug={slug} data={data} status={toSingleQueryParam(query.status) ?? null} />
+      <MarketingHome slug={slug} data={data} status={toSingleQueryParam(query.status) ?? null} view={toSingleQueryParam(query.view) ?? null} />
     </div>
   );
 }

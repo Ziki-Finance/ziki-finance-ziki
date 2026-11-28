@@ -224,7 +224,7 @@ export function ScanList({
         </div>
       ) : (
         <section aria-labelledby="security-all" className="mt-4 rounded-xl bg-zk-bg p-4">
-          {/* The table's heading, as Marketing's "All Landing Pages": the funnel and "+ New Website" on its right. */}
+          {/* The table's heading, as Marketing's asset list: the funnel and "+ New Website" on its right. */}
           <div className="mb-3 flex items-center justify-between gap-3 px-1">
             <h2 id="security-all" className={`flex items-center gap-2 ${SECTION_TITLE}`}>
               All {heading}
@@ -232,7 +232,7 @@ export function ScanList({
             </h2>
             <div className="flex shrink-0 items-center gap-2">
               <StatusFilter filter={filter} count={count} />
-              {/* A site is added in the chat box above (14 Nov plan): this takes you there, as "+ New Landing Page" adds one. */}
+              {/* A site is added in the chat box above (14 Nov plan): this takes you there, as "+ New Page" adds one. */}
               <button
                 type="button"
                 onClick={() => {
@@ -324,7 +324,7 @@ const HEAD = "h-9 border-b border-r border-zk-border px-3 text-left text-[12.5px
 const CELL = "border-b border-r border-zk-divider px-3 py-2 align-middle last:border-r-0";
 const PILL = "inline-flex max-w-full items-center truncate rounded-full px-2.5 py-0.5 text-[12px] font-semibold text-white";
 
-/** "+ New Website" and the like, as Marketing's "+ New Landing Page". */
+/** "+ New Website" and the like, as Marketing's "+ New Page". */
 const NEW_LABEL: Partial<Record<Filter, string>> = { website: "New Website", server: "New Server", repo: "New Repo" };
 
 /**

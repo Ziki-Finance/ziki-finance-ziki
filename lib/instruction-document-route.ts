@@ -1,18 +1,15 @@
 import { prisma } from "@/lib/prisma";
 import { requireAgent } from "@/lib/agents/require-agent";
 import { optionalUser } from "@/lib/auth-helpers";
-import { buildLlmsResponse, loadAgentsTxt } from "@/lib/llms-docs";
-
-export const dynamic = "force-dynamic";
+import { buildLlmsResponse, loadInstructionDocument, type InstructionDocument } from "@/lib/llms-docs";
 
 const notFound = () => new Response("Not Found\n", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 
 /**
- * `/<org>/agents.txt` (#instructions): every instruction this organisation's agents follow, in one file, each section
- * tagged: the shared instructions plus the organisation's own. Read with one of its agents' keys, or signed in as a member.
+ * `/<org>/ziki.md` and `/<org>/ziki-api.md` (#ziki-docs): one of the organisation's two documents, the template plus
+ * its own sections, as Markdown. Read with one of its agents' keys, or signed in as a member; anything else is 404.
  */
-export async function GET(request: Request, context: { params: Promise<{ org: string }> }) {
-  const { org } = await context.params;
+export async function serveInstructionDocument(request: Request, org: string, document: InstructionDocument): Promise<Response> {
   const organisation = await prisma.organisation.findFirst({
     where: { slug: decodeURIComponent(org), archivedAt: null },
     select: { id: true, name: true },
@@ -31,5 +28,5 @@ export async function GET(request: Request, context: { params: Promise<{ org: st
       if (!member) return notFound();
     }
   }
-  return buildLlmsResponse(request, await loadAgentsTxt(organisation), "text/plain; charset=utf-8");
+  return buildLlmsResponse(request, await loadInstructionDocument(document, organisation), "text/markdown; charset=utf-8");
 }

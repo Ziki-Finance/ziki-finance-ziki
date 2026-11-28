@@ -12,6 +12,7 @@
  * rerun recreates them.
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
+import { loadMarketing } from "./marketing";
 
 /**
  * What the issue is to the Demo owner, the kinds of Your Work:
@@ -153,5 +154,7 @@ ${issue.summary}
       // The bid that won it.
       await db.issueBid.create({ data: { id: `fx-ws-${ws.key}-bid-${n}`, ...bid, claimId, awardedAt: claimedAt, createdAt: new Date(claimedAt.getTime() - 30 * MINUTE) } });
     }
+    // Marketing (#marketing-assets): task types, assets, tickets and ideas, after the product issues.
+    await loadMarketing(db, { prefix: `fx-ws-${ws.key}`, organisationId, projectId, ownerId, site: `https://${ws.slug}.example`, now });
   }
 }
