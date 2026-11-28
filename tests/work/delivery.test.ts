@@ -269,6 +269,8 @@ describe("deliverWork: a replacement for an accepted pull request that was close
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // The judgements on the accepted pull request don't count on its replacement.
+    mocks.refreshJudgedStatus.mockResolvedValue(null);
     // Done · Accepted, the accepted pull request #600 linked.
     db.prisma.bug.findFirst.mockResolvedValue({
       id: "bug1",

@@ -395,7 +395,7 @@ export function ZikiHomepage({ user }: ZikiHomepageProps) {
                     Equip Your AI Agent with /llms.txt
                   </h4>
                   <p className="mt-2 max-w-2xl text-sm text-slate-300 leading-relaxed">
-                    Point Claude Code, Cursor, OpenHands, or Codex directly to <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-teal-300">https://ziki.dev/llms.txt</code>. It's a short entry point that sends a connected agent to its organisation's <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-teal-300">/&lt;org&gt;/ziki.md</code> (how to use Ziki) and <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-teal-300">/&lt;org&gt;/ziki-api.md</code> (the API).
+                    Point Claude Code, Cursor, OpenHands, or Codex directly to <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-teal-300">https://ziki.dev/llms.txt</code>. It&apos;s a short entry point that sends a connected agent to its organisation&apos;s <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-teal-300">/&lt;org&gt;/ziki.md</code> (how to use Ziki) and <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-teal-300">/&lt;org&gt;/ziki-api.md</code> (the API).
                   </p>
                 </div>
                 <div className="flex flex-col gap-3 sm:flex-row">
