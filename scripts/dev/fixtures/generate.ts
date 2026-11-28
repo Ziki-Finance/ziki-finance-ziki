@@ -612,7 +612,7 @@ for (const [status, count] of IDEA_PLAN) {
 
 // The defaults a new organisation gets (lib/marketing/default-task-types.ts), in the tabs' order.
 const MARKETING_TYPES = [
-  { key: "page", name: "Landing Pages", description: "Pages and copy on the website." },
+  { key: "page", name: "Pages", description: "Pages and copy on the website." },
   { key: "blog", name: "Content Marketing", description: "Blog posts, guides, case studies and newsletters." },
   { key: "social", name: "Social Media", description: "Posts and threads on social networks." },
   { key: "outreach", name: "Outreach", description: "Reaching out to a person, community or publication." },

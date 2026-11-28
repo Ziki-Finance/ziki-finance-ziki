@@ -88,7 +88,7 @@ export async function readMarketingHome({ organisationId }: ProjectContext, type
   const assetRows = await prisma.marketingAsset.findMany({
     where: { organisationId, ...ofType },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, updatedAt: true, typeId: true, score: true, scoreNote: true, type: { select: { name: true } } },
+    select: { id: true, name: true, url: true, updatedAt: true, typeId: true, score: true, scoreNote: true, type: { select: { name: true } } },
   });
   const assets = assetRows.map(({ type, ...asset }) => ({ ...asset, typeName: type.name }));
   return { types, selected, overview, groups: groups.filter((group) => group.items.length > 0), assets };

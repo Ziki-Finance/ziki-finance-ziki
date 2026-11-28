@@ -233,14 +233,31 @@ describe("submitTestVerdict: the body and record (#434)", () => {
 
 });
 
-describe("submitTestVerdict: judges delivered work (#526, #delivered-step)", () => {
-  it("is refused until the work is delivered", async () => {
-    db.bug.findFirst.mockResolvedValue(bugRow({ pullRequestUrl: null }));
+describe("submitTestVerdict: judges the linked pull request (#526, #delivered-step, #judge-before-delivery)", () => {
+  it("is refused while no pull request is linked", async () => {
+    db.bug.findFirst.mockResolvedValue(bugRow({ status: "in_progress", substatus: "in_progress", pullRequestUrl: null }));
     expect(await submitTestVerdict(reviewer("r1", "rob"), "bug1", good)).toMatchObject({
       status: 409,
       error: "not_delivered",
     });
     expect(db.testVerdict.create).not.toHaveBeenCalled();
+  });
+
+  it("accepts a judgement on a linked pull request before it is delivered", async () => {
+    db.bug.findFirst.mockResolvedValue(bugRow({ status: "in_progress", substatus: "in_progress" }));
+    expect(await submitTestVerdict(reviewer("r1", "rob"), "bug1", good)).toMatchObject({ status: 201 });
+    expect(state.verdicts).toHaveLength(1);
+  });
+
+  it("refuses it once the issue is closed", async () => {
+    db.bug.findFirst.mockResolvedValue(bugRow({ status: "closed", substatus: "closed" }));
+    expect(await submitTestVerdict(reviewer("r1", "rob"), "bug1", good)).toMatchObject({ status: 409, error: "not_delivered" });
+  });
+
+  it("lets the agent that delivered on the author's behalf judge it: it holds no claim (#stranded-delivery)", async () => {
+    // Delivered by r1 for Ada, with no claim behind it.
+    db.bug.findFirst.mockResolvedValue(bugRow({ claims: [] }));
+    expect(await submitTestVerdict(reviewer("r1", "rob"), "bug1", good)).toMatchObject({ status: 201 });
   });
 
   it("refuses a new good-to-merge once the work is Done, and reads no pull request report (#727)", async () => {

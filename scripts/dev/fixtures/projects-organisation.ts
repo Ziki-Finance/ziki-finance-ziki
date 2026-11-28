@@ -8,6 +8,7 @@
  * `fx-op-*`) and a rerun recreates it.
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
+import { loadMarketing } from "./marketing";
 
 const MINUTE = 60_000;
 const ORGANISATION_ID = "fx-op-organisation";
@@ -122,4 +123,7 @@ export async function loadProjectsOrganisation(db: PrismaClient, ownerId: string
       },
     });
   }
+
+  // Marketing (#marketing-assets) belongs to the organisation; its work is filed in the Web project.
+  await loadMarketing(db, { prefix: "fx-op", organisationId: ORGANISATION_ID, projectId: "fx-op-web-project", ownerId, site: "https://org-with-projects.example", now });
 }

@@ -13,10 +13,15 @@ import {
 } from "@/components/forum/forum-shared";
 
 /** A sidebar entry that shows a page on the right instead of topics (#forum-instructions). */
-export type ForumSidebarEntry = { type: "llms" } | { type: "workstream"; orgSlug: string };
+/** The forum's Instructions entries (#forum-instructions, #ziki-docs): the global llms.txt, and the templates of ziki.md and ziki-api.md. */
+export type ForumInstructionDoc = "llms" | "ziki" | "ziki-api";
+export type ForumSidebarEntry = { type: "doc"; doc: ForumInstructionDoc } | { type: "workstream"; orgSlug: string };
 
-/** The forum's llms.txt entry (#forum-instructions). */
-export const FORUM_LLMS_PATH = "/forum/llms";
+const INSTRUCTION_ENTRIES: { doc: ForumInstructionDoc; label: string; href: string }[] = [
+  { doc: "llms", label: "llms.txt", href: "/forum/llms" },
+  { doc: "ziki", label: "ziki.md", href: "/forum/ziki" },
+  { doc: "ziki-api", label: "ziki-api.md", href: "/forum/ziki-api" },
+];
 
 export interface ForumSidebarProps {
   selectedScope: SelectedScope;
@@ -124,23 +129,28 @@ export function ForumSidebar({
             <path d="m9 18 6-6-6-6" />
           </ForumIcon>
         </button>
-        {expandedSections.instructions && (
-          <Link
-            href={FORUM_LLMS_PATH}
-            aria-current={activeEntry?.type === "llms" ? "page" : undefined}
-            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-control text-[13px] transition-colors ${
-              activeEntry?.type === "llms"
-                ? "bg-zk-tint text-zk-accent font-semibold border border-zk-accent/25"
-                : "text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
-            }`}
-          >
-            <ForumIcon size={14} className={activeEntry?.type === "llms" ? "text-zk-accent shrink-0" : "text-zk-muted shrink-0"}>
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <path d="M14 2v6h6M8 13h8M8 17h5" />
-            </ForumIcon>
-            <span className="truncate">LLMs.txt</span>
-          </Link>
-        )}
+        {expandedSections.instructions &&
+          INSTRUCTION_ENTRIES.map((entry) => {
+            const current = activeEntry?.type === "doc" && activeEntry.doc === entry.doc;
+            return (
+              <Link
+                key={entry.doc}
+                href={entry.href}
+                aria-current={current ? "page" : undefined}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-control text-[13px] transition-colors ${
+                  current
+                    ? "bg-zk-tint text-zk-accent font-semibold border border-zk-accent/25"
+                    : "text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
+                }`}
+              >
+                <ForumIcon size={14} className={current ? "text-zk-accent shrink-0" : "text-zk-muted shrink-0"}>
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 2v6h6M8 13h8M8 17h5" />
+                </ForumIcon>
+                <span className="truncate font-mono text-[12.5px]">{entry.label}</span>
+              </Link>
+            );
+          })}
       </div>
 
       {/* Section 2: Pinned Topics (Collapsible, capped at 5 + More filter) */}

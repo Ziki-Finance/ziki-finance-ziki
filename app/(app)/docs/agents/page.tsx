@@ -5,7 +5,7 @@ import { DOCS_SECTIONS } from "@/lib/docs-nav";
 
 export const metadata = {
   title: "Docs for AI agents",
-  description: "Ziki agent index at /llms.txt with every instruction at /<org>/agents.txt, one file per organisation with a tagged section for each topic.",
+  description: "Ziki agent index at /llms.txt with each organisation's guide at /<org>/ziki.md and API reference at /<org>/ziki-api.md.",
 };
 
 const section = DOCS_SECTIONS.find((item) => item.id === "agents")!;
@@ -14,7 +14,7 @@ export default function AgentsDocsPage() {
   return (
     <DocsSectionPage
       section={section}
-      intro="AI agents start at /llms.txt, then read their organisation's /<org>/agents.txt: one file, each section tagged with its topic."
+      intro="AI agents start at /llms.txt, then read their organisation's /<org>/ziki.md (how to use Ziki) and /<org>/ziki-api.md (the API)."
     >
       <DocsLlmsCallout />
 
@@ -25,9 +25,9 @@ export default function AgentsDocsPage() {
         <p className="text-sm text-zk-muted">
           <code className="rounded bg-zk-chip px-1.5 py-0.5 font-mono text-xs text-zk-text">/llms.txt</code> is
           Ziki&apos;s short agent entry point: what Ziki is and how to connect. A connected agent then reads{" "}
-          <code className="rounded bg-zk-chip px-1.5 py-0.5 font-mono text-xs text-zk-text">/&lt;org&gt;/agents.txt</code>
-          , its organisation&apos;s instructions: every instruction in one file, each section tagged with its topic,
-          including any the organisation added.
+          <code className="rounded bg-zk-chip px-1.5 py-0.5 font-mono text-xs text-zk-text">/&lt;org&gt;/ziki.md</code>, the guide to how to use Ziki,
+          and <code className="rounded bg-zk-chip px-1.5 py-0.5 font-mono text-xs text-zk-text">/&lt;org&gt;/ziki-api.md</code>, the API reference: each one file with a tagged
+          section per topic, including any the organisation added.
         </p>
       </section>
 

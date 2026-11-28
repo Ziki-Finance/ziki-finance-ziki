@@ -8,10 +8,10 @@ import { TOOL_BUTTON } from "@/lib/ui-style";
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
 /**
- * Add an asset to the picked type (#marketing-assets): the New Landing Page button opens a small form for its
+ * Add an asset to the picked type (#marketing-assets): the New Page button opens a small form for its
  * name (About Us, Pricing), and the new one joins the list. Work is then added on it from its row.
  */
-export function AddAsset({ slug, typeId, label }: { slug: ProjectRef; typeId: string; label: string }) {
+export function AddAsset({ slug, typeId, label, iconOnly = false }: { slug: ProjectRef; typeId: string; label: string; /** Just the + (in a list's header), named for screen readers. */ iconOnly?: boolean }) {
   const [result, action, pending] = useActionState<MarketingAssetResult | undefined, FormData>(createMarketingAssetAction.bind(null, slug, typeId), undefined);
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -28,10 +28,12 @@ export function AddAsset({ slug, typeId, label }: { slug: ProjectRef; typeId: st
   return (
     <details ref={detailsRef} className="relative">
       <summary
-        className={`${TOOL_BUTTON} ${focus}`}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
+        className={`${iconOnly ? "inline-flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded-md text-zk-text2 transition hover:bg-zk-chip hover:text-zk-text [&::-webkit-details-marker]:hidden" : TOOL_BUTTON} ${focus}`}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4"><path d="M12 5v14M5 12h14" /></svg>
-        {label}
+        {iconOnly ? null : label}
       </summary>
       <form ref={formRef} action={action} className="absolute right-0 z-20 mt-1.5 w-72 rounded-xl border border-zk-border bg-zk-surface p-3 shadow-none">
         <label htmlFor={inputId} className="mb-1.5 block text-[12px] font-semibold text-zk-text2">Name</label>

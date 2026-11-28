@@ -76,7 +76,7 @@ export type Judgement = Prisma.TestVerdictGetPayload<{ select: typeof judgementS
 
 /**
  * Count judgements as the Delivered step does. Work delivered with no claim
- * behind it (a manager agent filed it on the holder's behalf,
+ * behind it (an agent filed it on the author's behalf,
  * lib/agent-api/stranded-delivery.ts) has no claim holder to leave out, so the
  * people the delivery credits stand in that place: nothing from their agents,
  * and nothing given on their behalf, counts. Where the organisation has checks,

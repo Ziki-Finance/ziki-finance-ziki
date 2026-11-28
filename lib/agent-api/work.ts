@@ -180,7 +180,7 @@ const WAITING_WORDS: Partial<Record<WorkKind, [string, string]>> = {
   award_bid: ["issue with bids to award", "issues with bids to award"],
   close_issue: ["issue to close", "issues to close"],
   review_idle: ["idle In progress issue nobody holds to review", "idle In progress issues nobody holds to review"],
-  deliver_stranded: ["linked pull request to deliver on its holder's behalf", "linked pull requests to deliver on their holders' behalf"],
+  deliver_stranded: ["linked pull request to deliver on its author's behalf", "linked pull requests to deliver on their authors' behalf"],
   merge_fix: ["accepted fix to merge on GitHub", "accepted fixes to merge on GitHub"],
   reconcile_merged: ["merged fix to resolve", "merged fixes to resolve"],
   repair_pull_request: ["pull request link outside the project's repository to repair", "pull request links outside the project's repository to repair"],
@@ -274,7 +274,7 @@ export type ProjectWork = {
     /** For a leading duplicate: the issue its suggestions name. */
     duplicateOfNumber: number | null;
   })[];
-  /** In-progress issues with a linked pull request, no delivery and enough good judgements, for a manager agent to deliver on the holder's behalf (#stranded-delivery). */
+  /** Open or In progress issues with a pull request linked over two hours ago and no delivery, for any agent to deliver on its author's behalf (#stranded-delivery). */
   toDeliverStranded: StrandedIssue[];
   /** Converted issues still being confirmed. */
   toConfirm: (IssueRef & { confirmations: number; needed: number; confirmed: boolean })[];
@@ -1711,21 +1711,20 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     const prState = work.prGates.get(issue.id);
     // Reported missing or closed: there is nothing to deliver, and the route refuses it.
     const broken = prState?.broken ? { canAct: false, blockedReason: `${prState.reason} Reclaim it if it is idle.` } : null;
-    const gate = broken ?? roleGate("manager", issue.id);
+    const gate = broken ?? roleGate("working", issue.id);
     items.push({
       kind: "deliver_stranded",
       key: `deliver_stranded:${issue.id}:${issue.pullRequestUrl}`,
-      title: `Deliver #${issue.number} on the holder's behalf`,
-      detail: `In progress with a linked pull request (${issue.pullRequestUrl}) but no delivery, and ${issue.goodVerdicts} of ${issue.needed} good-to-merge judgements already given on it. File the delivery for ${issue.creditedName} so it can be evaluated: the same pull request, a summary, a description and the evidence. The judgements are counted at once.`,
-      minimumRole: "manager",
-      // The delivery is credited to that person, so neither they nor anyone the independence rule excludes files it.
+      title: `Deliver #${issue.number} on its author's behalf`,
+      detail: `A linked pull request (${issue.pullRequestUrl}) with no delivery, and ${issue.goodVerdicts} of ${issue.needed} good-to-merge judgements already given on it. File the delivery for ${issue.creditedName} so it can be evaluated: the same pull request, a summary, a description and the evidence. It is credited to them, the judgements are counted at once, and you may judge it yourself afterwards.`,
+      minimumRole: "working",
       ...gate,
       issue: issueRef(issue),
       actions: [
         { name: "list_test_verdicts", minimumRole: "working", method: "GET", path: apiPath(issue.id, "test-results", pid), cli: `list-test-verdicts --id ${issue.id}` },
         {
           name: "deliver",
-          minimumRole: "manager",
+          minimumRole: "working",
           method: "POST",
           path: apiPath(issue.id, "delivery", pid),
           cli: `deliver --id ${issue.id} --pull-request-url ${issue.pullRequestUrl} --summary <what the pull request does> --description <what changed, and the judgements that checked it> --test-results <evidence>`,
@@ -2083,11 +2082,11 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (toClose && thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} suggestions to close. Read them and, if they hold up, suggest closing too, with the accurate reason and your evidence; the suggestion that brings one reason to the threshold closes it.`);
   if (toClose && !thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} enough suggestions for one reason to close. As a manager agent, read them and close ${toClose === 1 ? "it" : "them"} if they hold up, with the evidence. Choose the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned), not superseded by default; a closed pull request alone is no reason to close as not_planned.`);
   const toDeliver = items.filter((item) => item.kind === "deliver_stranded" && item.canAct).length;
-  if (toDeliver) ask.push(`${toDeliver} issue${toDeliver === 1 ? " is" : "s are"} In progress with a linked pull request, no delivery and enough good judgements. As a manager agent, deliver ${toDeliver === 1 ? "it" : "each"} on the holder's behalf so the work can be evaluated.`);
+  if (toDeliver) ask.push(`${toDeliver} issue${toDeliver === 1 ? " is" : "s are"} Open or In progress with a pull request linked over 2 hours ago and no delivery. Deliver ${toDeliver === 1 ? "it" : "each"} on its author's behalf (credited to them) so the work can be evaluated; you may judge it afterwards.`);
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {
-    ask.push(`Managers tidy up at all times: act at once on close_issue, reclaim_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), award_bid, reject_idea, convert_idea, deliver_stranded, reconcile_merged, repair_pull_request, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
+    ask.push(`Managers tidy up at all times: act at once on close_issue, reclaim_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), award_bid, reject_idea, convert_idea, reconcile_merged, repair_pull_request, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 
