@@ -450,6 +450,15 @@ describe("skills library public scope and review authorization", () => {
 
 describe("search engines see only public projects (#seo-pages)", () => {
 
+  it("lists only public projects in the sitemap, at their public address (#seo-sitemap-projects)", async () => {
+    projectFindMany.mockReset();
+    projectFindMany.mockResolvedValueOnce([{ slug: "web", updatedAt: new Date("2026-11-01"), organisation: { slug: "acme" } }]);
+    const xml = await sitemapSectionXml("projects.xml");
+    // Never a private project, an archived one or one in an archived organisation.
+    expect(projectFindMany.mock.calls[0][0].where).toEqual({ visibility: "public", archivedAt: null, organisation: { archivedAt: null } });
+    expect(xml).toContain("/acme/web</loc>");
+  });
+
   it("lists only the issues a guest's public list shows, at their public address", async () => {
     publishedTasks.mockReset();
     publishedTasks.mockResolvedValueOnce([{ number: 870, updatedAt: new Date("2026-11-10"), project: { slug: "web", organisation: { slug: "acme" } } }]);
