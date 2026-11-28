@@ -127,7 +127,7 @@ export default async function OrgTeamPage() {
     <div className="space-y-4">
       <OrgPageHeader
         title="Team"
-        actions={org.admin ? <InviteModal organisationId={org.id} organisationName={org.name} inviteTtlDays={INVITE_TTL_DAYS} link={link} invites={teamInvites} /> : null}
+        actions={org.admin ? <InviteModal organisationId={org.id} organisationName={org.name} inviteTtlDays={INVITE_TTL_DAYS} link={link} /> : null}
       >
         Everyone in {org.name}, the invites still waiting, and the people who work on one project. Owners change roles;
         owners and admins invite and remove people.
