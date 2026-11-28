@@ -138,7 +138,7 @@ export default async function OrgTeamPage() {
         title="Team"
         actions={org.admin ? <InviteModal organisationId={org.id} organisationName={org.name} inviteTtlDays={INVITE_TTL_DAYS} link={link} /> : null}
       >
-        Everyone in {org.name}, the invites still waiting, and the people who work on one project. Owners change roles;
+        Manage members and pending invitations for {org.name}. Owners change roles;
         owners and admins invite and remove people.
       </OrgPageHeader>
       {org.admin && joinRequests.length > 0 ? (

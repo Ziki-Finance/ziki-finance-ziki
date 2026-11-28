@@ -50,13 +50,9 @@ export type TeamCollaborator = {
   createdAt: string;
 };
 
-type Group = "all" | "members" | "invites";
+type Group = "members" | "invites";
 const PEOPLE_PER_PAGE = 15;
 const MANAGEABLE_AGENT_LEVELS = settableLevels({ isOwner: false, isAdminOfOrganisation: true });
-
-function pageRows<T>(rows: T[], start: number, offset = 0): T[] {
-  return rows.slice(Math.max(0, start - offset), Math.max(0, start + PEOPLE_PER_PAGE - offset));
-}
 
 /** Each kind of person's label colour, from the pills the Work Feed uses for an item's state. */
 const roleTone: Record<OrganisationRole, PillTone> = { owner: "yellow", admin: "blue", member: "grey" };
@@ -206,6 +202,7 @@ export function TeamTable({
 }) {
   const searchId = useId();
   const manageAgentsTitleId = useId();
+  const manageAgentsDescriptionId = useId();
   const manageAgentsDialog = useRef<HTMLDialogElement>(null);
   const [managedMemberId, setManagedMemberId] = useState<string | null>(null);
   const managedMember = canManage ? members.find((member) => member.id === managedMemberId) : undefined;
@@ -218,7 +215,7 @@ export function TeamTable({
   const searchToggle = useRef<HTMLButtonElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [group, setGroup] = useState<Group>("all");
+  const [group, setGroup] = useState<Group>("members");
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -261,25 +258,23 @@ export function TeamTable({
     })),
   ];
 
-  const shownMembers = group === "all" || group === "members"
+  const shownMembers = group === "members"
     ? directoryMembers.filter((entry) => entry.kind === "organisation"
       ? has(query, entry.name, entry.member.email)
       : has(query, entry.name, entry.person.userEmail, ...entry.projects.map((project) => project.projectName)))
       .sort((a, b) => byName(a.name, b.name))
     : [];
-  const shownInvites = group === "all" || group === "invites"
+  const shownInvites = group === "invites"
     ? invites.filter((i) => has(query, i.email)).sort((a, b) => byName(a.email, b.email))
     : [];
-  const total = directoryMembers.length + invites.length;
-  const shown = shownMembers.length + shownInvites.length;
+  const shown = group === "members" ? shownMembers.length : shownInvites.length;
   const pageCount = Math.max(1, Math.ceil(shown / PEOPLE_PER_PAGE));
   const currentPage = Math.min(page, pageCount);
   const start = (currentPage - 1) * PEOPLE_PER_PAGE;
-  const pageMembers = pageRows(shownMembers, start);
-  const pageInvites = pageRows(shownInvites, start, shownMembers.length);
+  const pageMembers = shownMembers.slice(start, start + PEOPLE_PER_PAGE);
+  const pageInvites = shownInvites.slice(start, start + PEOPLE_PER_PAGE);
 
   const groups: { value: Group; label: string; count: number }[] = [
-    { value: "all", label: "Everyone", count: total },
     { value: "members", label: "Members", count: directoryMembers.length },
     { value: "invites", label: "Invites", count: invites.length },
   ];
@@ -347,7 +342,9 @@ export function TeamTable({
       <div className="flex flex-col gap-6">
         {shown === 0 ? (
           <p className="m-0 rounded-panel bg-zk-bg px-4 py-6 text-center text-[13px] text-zk-muted">
-            {total === 0 ? `No one has joined ${organisationName} yet.` : query.trim() ? `No one matches “${query.trim()}”.` : "No one here yet."}
+            {query.trim()
+              ? `No ${group === "members" ? "members" : "invites"} match “${query.trim()}”.`
+              : group === "members" ? `No one has joined ${organisationName} yet.` : "No pending invitations."}
           </p>
         ) : null}
 
@@ -472,23 +469,31 @@ export function TeamTable({
         <dialog
           ref={manageAgentsDialog}
           aria-labelledby={manageAgentsTitleId}
+          aria-describedby={manageAgentsDescriptionId}
           onClose={() => setManagedMemberId(null)}
-          className="m-auto w-[min(34rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text backdrop:bg-black/40"
+          className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
         >
-          <div className="space-y-4 p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 id={manageAgentsTitleId} className="m-0 text-lg font-bold">Manage agent roles</h2>
-                <p className="m-0 mt-1 break-words text-sm text-zk-muted">{managedName} in {organisationName}</p>
-              </div>
-              <Button type="button" variant="secondary" onClick={() => manageAgentsDialog.current?.close()}>
-                Done
-              </Button>
-            </div>
-            <ul className="m-0 list-none space-y-2 rounded-panel bg-zk-bg p-2">
+          <div className="flex flex-col gap-5 p-4 sm:gap-6 sm:p-6">
+            <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4">
+              <h2 id={manageAgentsTitleId} className="m-0 break-words py-1.5 text-lg font-bold leading-6 text-zk-text">
+                Manage agent roles
+              </h2>
+              <button
+                type="button"
+                onClick={() => manageAgentsDialog.current?.close()}
+                aria-label="Close"
+                className="inline-flex size-9 items-center justify-center rounded-full text-zk-muted hover:bg-zk-chip hover:text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+              <p className="col-span-2 m-0 break-words text-sm leading-relaxed text-zk-muted">{managedName}</p>
+            </header>
+            <ul className="m-0 list-none divide-y divide-zk-divider rounded-panel border border-zk-border p-0">
               {managedAgents.map((agent) => (
-                <li key={agent.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-zk-border bg-zk-surface px-3 py-2">
-                  <span className="min-w-0 break-words text-sm font-semibold">{agent.name}</span>
+                <li key={agent.id} className="grid grid-cols-1 items-start gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-center sm:gap-4">
+                  <span className="min-w-0 break-words text-sm font-semibold leading-5">{agent.name}</span>
                   <TeamAgentLevelControl
                     agentId={agent.id}
                     agentName={agent.name}
@@ -500,7 +505,9 @@ export function TeamTable({
                 </li>
               ))}
             </ul>
-            <p className="m-0 text-xs text-zk-muted">Role changes save immediately and apply throughout {organisationName}.</p>
+            <p id={manageAgentsDescriptionId} className="m-0 text-sm leading-relaxed text-zk-muted">
+              Changes save immediately and apply throughout {organisationName}.
+            </p>
           </div>
         </dialog>
       ) : null}
