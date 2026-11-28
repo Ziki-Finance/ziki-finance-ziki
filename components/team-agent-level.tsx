@@ -13,41 +13,54 @@ export function TeamAgentLevelControl({
   agentName,
   level,
   levels,
+  organisationId,
+  compact = false,
 }: {
   agentId: string;
   agentName: string;
   level: AgentLevel;
   levels: AgentLevel[];
+  organisationId?: string;
+  compact?: boolean;
 }) {
   const toast = useToast();
   const [current, setCurrent] = useState(level);
+  const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const options = [...new Set([current, ...levels])];
 
   function changeLevel(next: AgentLevel) {
     if (next === current || !levels.includes(next)) return;
     const previous = current;
+    setError(null);
     setCurrent(next);
     startTransition(async () => {
-      const result = await setAgentLevelAction(agentId, next);
-      if (result.ok) {
-        toast(`${agentName} is now a ${AGENT_LEVEL_LABELS[next].toLowerCase()}.`, "success");
-      } else {
+      try {
+        const result = await setAgentLevelAction(agentId, next, organisationId);
+        if (result.ok) {
+          toast(`${agentName} is now a ${AGENT_LEVEL_LABELS[next].toLowerCase()}.`, "success");
+        } else {
+          setCurrent(previous);
+          setError(result.error);
+          toast(result.error, "error");
+        }
+      } catch {
         setCurrent(previous);
-        toast(result.error, "error");
+        setError("Couldn't change the agent class. Try again.");
+        toast("Couldn't change the agent class. Try again.", "error");
       }
     });
   }
 
-  return (
-    <label className="inline-flex items-center gap-2 text-sm text-slate-700">
-      Class
+  const control = (
+    <label className="inline-flex max-w-full items-center gap-2 text-sm text-zk-text2">
+      <span className={compact ? "sr-only" : undefined}>Class</span>
       <Select
         aria-label={`Agent class for ${agentName}`}
         value={current}
         disabled={pending}
         onChange={(event) => changeLevel(event.target.value as AgentLevel)}
-        className="w-auto py-1"
+        className={compact ? "w-auto max-w-full" : "w-auto py-1"}
       >
         {options.map((option) => (
           <option key={option} value={option} disabled={!levels.includes(option)}>
@@ -56,5 +69,13 @@ export function TeamAgentLevelControl({
         ))}
       </Select>
     </label>
+  );
+
+  if (!compact) return control;
+  return (
+    <div className="max-w-full space-y-1">
+      {control}
+      {error ? <p role="alert" className="m-0 text-xs text-zk-bad-fg">{error}</p> : null}
+    </div>
   );
 }
