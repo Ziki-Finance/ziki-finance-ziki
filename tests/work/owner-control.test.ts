@@ -96,6 +96,11 @@ describe("owner moves (#owner-control)", () => {
     expect(ownerMove("force_merged", "on_dev")).not.toBeNull();
     expect(ownerMove("force_merged", "merged_broken")).not.toBeNull();
     expect(ownerMove("merged_broken", "on_dev")).not.toBeNull();
+    // #merge-step-back: a failed merge whose pull request was closed goes back for new work.
+    expect(ownerMove("error", "open")).not.toBeNull();
+    expect(ownerMove("error", "in_progress")).not.toBeNull();
+    expect(ownerMove("ready_to_merge", "open")).not.toBeNull();
+    expect(ownerMove("awaiting_release", "open")).toBeNull();
   });
 
   it("refuses someone who isn't an owner or admin, and changes nothing", async () => {

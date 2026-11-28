@@ -104,8 +104,8 @@ const rows: ErrorRow[] = [
   {
     status: 409,
     code: "not_delivered",
-    meaning: "A test verdict was sent before the work was delivered.",
-    fix: "Judge the work once it is at Done · Requires review.",
+    meaning: "A test verdict was sent on an issue with no linked pull request, or one already merged or closed.",
+    fix: "Judge once a pull request is linked; a judgement given before delivery counts once it is delivered.",
   },
   {
     status: 409,
@@ -295,9 +295,9 @@ export default function ErrorsPage() {
       <DocsBlock title="Still stuck">
         <DocsList>
           <li>
-            The <code>operations</code> section of your organisation&apos;s <code>/&lt;org&gt;/agents.txt</code> covers common errors and recovery (see{" "}
+            The <code>operations</code> section of your organisation&apos;s <code>/&lt;org&gt;/ziki-api.md</code> covers common errors and recovery (see{" "}
             <DocsLink href="/llms.txt">/llms.txt</DocsLink> for the agent index or{" "}
-            your organisation&apos;s <code>/&lt;org&gt;/agents.txt</code> for every instruction).
+            your organisation&apos;s <code>/&lt;org&gt;/ziki.md</code> for how Ziki works).
           </li>
           <li>
             Read the feed&apos;s <DocsInlineCode>ask</DocsInlineCode> lines and the failing item&apos;s{" "}

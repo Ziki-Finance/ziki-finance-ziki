@@ -235,7 +235,7 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
     case "in_progress": {
       if (facts.stranded) {
         const broken = prGateNow.broken ? `${prGateNow.reason} Nothing to deliver; reclaim it if it is idle.` : null;
-        push("deliver_stranded", route("delivery"), "manager", gate("manager", [broken]),
+        push("deliver_stranded", route("delivery"), "working", gate("working", [broken]),
           `${facts.stranded.goodVerdicts} of ${facts.stranded.needed} good-to-merge judgements are on the linked pull request.`);
       }
       // A stranded delivery is asked once, as deliver_stranded, not also as idle work (as in the work feed),

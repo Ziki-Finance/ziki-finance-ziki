@@ -5,9 +5,7 @@ import { audit } from "@/lib/agents/audit";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { publish } from "@/lib/agent-api/events";
 import { createReviewOffers } from "@/lib/agent-api/review-offer";
-import { hasLevel } from "@/lib/agents/levels";
-import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
-import { STRANDED_AFTER_MS, strandedDelivery } from "@/lib/agent-api/stranded-delivery";
+import { strandedDelivery } from "@/lib/agent-api/stranded-delivery";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { IssueApiError } from "@/lib/agent-api/errors";
@@ -82,10 +80,12 @@ export const deliveryBodySchema = z
     deliverableUrls: z.array(z.string().trim().min(1).max(2048)).max(20).optional(),
     /** Uploaded files to attach (`POST /api/v1/attachments`). Marketing work only. */
     attachmentIds: z.array(z.string().trim().min(1).max(191)).max(MAX_ATTACHMENTS_PER_ITEM).optional(),
+    /** #other-open-prs: deliver anyway when other open pull requests already reference this issue. Product work only. */
+    confirmOtherPullRequests: z.literal(true).optional(),
   })
   .strict();
 
-const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots"] as const;
+const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests"] as const;
 const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls", "attachmentIds"] as const;
 
 /** Where work can be delivered: being worked on, or delivered again before it merges. */
@@ -123,15 +123,6 @@ export type DeliveryEntry = {
 };
 
 type Db = Prisma.TransactionClient | typeof prisma;
-
-/** What the independence rule reads about an issue (lib/agents/independence.ts). */
-const reviewedSelect = {
-  beneficiaryUserId: true,
-  reporterId: true,
-  assigneeId: true,
-  createdByAgent: { select: { ownerUserId: true } },
-  claims: { select: { status: true, releasedAt: true, beneficiaryUserId: true, agentId: true, dispatcherUserId: true, agent: { select: { ownerUserId: true } } } },
-} satisfies Prisma.BugSelect;
 
 /** Every delivery on one issue, newest first, each with its replies. */
 export async function deliveryEntries(bug: { id: string; pullRequestUrl: string | null }, db: Db = prisma): Promise<DeliveryEntry[]> {
@@ -191,15 +182,40 @@ export async function listDeliveries(scope: { organisationId: string; projectId?
 
 export type DeliverResult =
   | { status: 201 | 200; delivery: DeliveryEntry; replaced: boolean; issueId: string; pullRequestUrl: string | null }
-  | { status: 400 | 403 | 404 | 409 | 422; error: string; message: string; field?: string };
+  | { status: 400 | 403 | 404 | 409 | 422; error: string; message: string; field?: string; otherPullRequests?: string[] };
+
+/**
+ * #other-open-prs: the pull requests other than `delivering` that already reference the issue (its linked one and other
+ * agents' deliveries; this agent's own earlier deliveries are its to replace), leaving out those whose latest report
+ * says closed, merged or not found.
+ */
+async function otherOpenPullRequests(bugId: string, linked: string | null, delivering: string, agentId: string): Promise<string[]> {
+  const delivered = await prisma.delivery.findMany({
+    where: { bugId, pullRequestUrl: { not: null }, NOT: { agentId } },
+    select: { pullRequestUrl: true },
+  });
+  const ownLinked = linked ? await prisma.delivery.findFirst({ where: { bugId, pullRequestUrl: linked, agentId }, select: { id: true } }) : null;
+  const candidates = new Set<string>();
+  if (linked && !ownLinked) candidates.add(linked);
+  for (const row of delivered) if (row.pullRequestUrl) candidates.add(row.pullRequestUrl);
+  candidates.delete(delivering);
+  const open: string[] = [];
+  for (const url of candidates) {
+    const report = await latestPullRequestReport(bugId, url);
+    if (report && (report.state === "closed" || report.state === "merged" || report.state === "not_found")) continue;
+    open.push(url);
+  }
+  return open;
+}
 
 /**
  * POST /issues/{id}/delivery: the agent holding the claim delivers its work. Any other agent may deliver too
  * (#deliver-claims): an Open issue, or an In progress one nobody holds, is claimed by the delivery; one another agent
  * has held for more than 12 hours is taken over; under 12 hours the delivery is refused.
- * With no claim, an independent manager agent may file a stranded delivery on
- * the holder's behalf (lib/agent-api/stranded-delivery.ts): the delivery is
- * credited to that person, and the judgements already given are evaluated at once.
+ * An agent delivering the pull request already linked to an Open or In progress issue, more than two hours after it
+ * was linked and with no delivery yet, files it on its author's behalf (lib/agent-api/stranded-delivery.ts): the
+ * delivery is credited to the author and takes no claim, so the agent that filed it may judge it too.
+ * Every delivery evaluates the judgements already given on its pull request at once.
  */
 export async function deliverWork(
   agent: AgentContext,
@@ -270,7 +286,7 @@ export async function deliverWork(
     select: { id: true, beneficiaryUserId: true },
   });
   let beneficiaryUserId = claim?.beneficiaryUserId ?? null;
-  /** Set when a manager agent files the delivery on the holder's behalf (#stranded-delivery). */
+  /** Set when an agent files the delivery on the author's behalf (#stranded-delivery). */
   let onBehalfOf = false;
   /**
    * #deliver-claims: the delivery claims the issue for this agent, releasing these live claims first: an Open issue's
@@ -280,9 +296,13 @@ export async function deliverWork(
   if (!claim && claimableByDelivery(bug.status)) {
     const taking = await takeoverFor(bug.id, agent.agentId);
     if (!taking.ok) return { status: 409, error: "held_by_another_agent", message: heldByAnotherMessage(taking.hoursLeft, "deliver") };
-    // #stranded-delivery comes first: a manager agent delivering a qualifying linked pull request credits its holder.
-    const strandedForHolder = bug.status === "in_progress" && !taking.heldByOther && !marketing && hasLevel(agent.level, "manager") && Boolean(await strandedDelivery(bug.id));
-    if (!strandedForHolder) {
+    // #stranded-delivery comes first: any agent delivering the linked pull request of someone else credits its author.
+    // An agent that held it over 12 hours keeps its claim then, and the delivery credits that claim's person.
+    const stranded = marketing ? null : await strandedDelivery(bug.id);
+    if (stranded && stranded.pullRequestUrl === body.pullRequestUrl && stranded.creditedUserId !== agent.ownerId) {
+      beneficiaryUserId = stranded.creditedUserId;
+      onBehalfOf = true;
+    } else {
       takeOver = { release: taking.release };
       beneficiaryUserId = agent.ownerId;
     }
@@ -293,7 +313,7 @@ export async function deliverWork(
       message: "This issue is Live or Closed: there is nothing to deliver.",
     };
   }
-  if (!claim && !takeOver) {
+  if (!claim && !takeOver && !onBehalfOf) {
     // #539: a reviewer who accepted this issue's review offer may deliver when
     // nothing is delivered yet, so a missing solver doesn't strand the work.
     const reviewOffer = await prisma.reviewOffer.findFirst({
@@ -302,31 +322,6 @@ export async function deliverWork(
     });
     if (reviewOffer && !bug.pullRequestUrl) {
       beneficiaryUserId = agent.ownerId;
-    } else if (!marketing && hasLevel(agent.level, "manager")) {
-      const stranded = await strandedDelivery(bug.id);
-      if (!stranded) {
-        return {
-          status: 409,
-          error: "not_stranded",
-          message: `You hold no claim on this issue. A manager agent delivers on the holder's behalf only when the issue is In progress, has a linked pull request and no delivery, the pull request was linked more than ${STRANDED_AFTER_MS / 3_600_000} hours ago, someone is credited (the claim's beneficiary, the assignee or the owner of the agent that linked it), and enough independent judgements on that pull request say it is good to merge.`,
-        };
-      }
-      const reviewed = await prisma.bug.findUnique({ where: { id: bug.id }, select: reviewedSelect });
-      const conflict = reviewed ? reviewerConflict({ id: agent.agentId, ownerUserId: agent.ownerId }, reviewed) : null;
-      // #owner-agents: the credited person's own manager agent may file it too.
-      if (conflict) {
-        return { status: 403, error: "not_independent", message: new ReviewerNotIndependentError(conflict).message };
-      }
-      if (body.pullRequestUrl !== stranded.pullRequestUrl) {
-        return {
-          status: 409,
-          error: "wrong_pull_request",
-          message: `Deliver the pull request linked to this issue on the holder's behalf: ${stranded.pullRequestUrl}.`,
-          field: "pullRequestUrl",
-        };
-      }
-      beneficiaryUserId = stranded.creditedUserId;
-      onBehalfOf = true;
     } else {
       return { status: 409, error: "no_claim", message: "Only the agent holding the claim delivers the work. Win a bid or accept an offer first." };
     }
@@ -371,6 +366,20 @@ export async function deliverWork(
     }
     if (report?.state === "not_found") {
       return { status: 422, error: "pull_request_not_found", message: `That pull request doesn't exist on GitHub${reported}. Open one, then deliver it.` };
+    }
+
+    // #other-open-prs: other pull requests this issue already knows (its link, other agents' deliveries) that aren't
+    // reported closed, merged or missing. Delivering past them takes a confirmation, so work isn't duplicated unseen.
+    if (!body.confirmOtherPullRequests) {
+      const others = await otherOpenPullRequests(bug.id, bug.pullRequestUrl, pullRequestUrl!, agent.agentId);
+      if (others.length) {
+        return {
+          status: 409,
+          error: "other_open_pull_requests",
+          message: `Other open pull requests already reference this issue: ${others.join(", ")}. Build on one of them, or deliver again with confirmOtherPullRequests: true if yours replaces them.`,
+          otherPullRequests: others,
+        };
+      }
     }
   }
 
@@ -471,7 +480,7 @@ export async function deliverWork(
       ...(replacing ? { replacesPullRequestUrl: replacing.previous } : {}),
       // #delivery-receipt: the receipt travels with the event, so a listener can judge against it.
       ...(body.receipt ? { receipt: body.receipt } : {}),
-      // #stranded-delivery: a manager agent filed it for the person credited.
+      // #stranded-delivery: an agent filed it for the person credited.
       ...(onBehalfOf ? { onBehalfOf: true, filedBy: agent.agentId, creditedUserId: beneficiaryUserId! } : {}),
     };
     await publish(tx, { organisationId: agent.organisationId, type: "issue.delivered", payload, actorAgentId: agent.agentId, bugId: bug.id });
@@ -479,9 +488,9 @@ export async function deliverWork(
     return { delivery: saved, replaced: Boolean(existing) };
   });
 
-  // #stranded-delivery: the judgements already given on this pull request are
+  // The judgements already given on this pull request (#judge-before-delivery) are
   // evaluated at once, as a new judgement would be, so enough of them make it Done.
-  const judged = onBehalfOf ? await refreshJudgedStatus(prisma, bug.id, agent.ownerId) : null;
+  const judged = await refreshJudgedStatus(prisma, bug.id, agent.ownerId);
   if (!marketing && judged !== "accepted") {
     await createReviewOffers(prisma, { agentId: agent.agentId, organisationId: agent.organisationId }, bug.id, { pullRequestUrl: pullRequestUrl!, headSha }).catch(() => null);
   }

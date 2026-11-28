@@ -95,8 +95,11 @@ export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
       hint: "It's merged. It goes Live, on dev.",
       confirm: "Mark this as merged and live on dev?",
     },
+    sendBack,
+    takeBack,
     close,
   ],
+  // #merge-step-back: a merge that failed because its pull request was closed unmerged goes back for new work.
   error: [
     {
       to: "on_dev",
@@ -104,6 +107,8 @@ export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
       hint: "It's merged anyway. It goes Live, on dev.",
       confirm: "Mark this as merged and live on dev?",
     },
+    sendBack,
+    takeBack,
     close,
   ],
   awaiting_release: [

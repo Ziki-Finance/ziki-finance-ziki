@@ -1,4 +1,4 @@
-import { agentsTxtPath } from "@/lib/llms-docs";
+import { instructionDocumentPath } from "@/lib/llms-docs";
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { absoluteUrl } from "@/lib/site-url";
 import { WATCH_WORK_MESSAGE } from "@/lib/agents/pairing-link";
@@ -106,11 +106,13 @@ export async function GET(req: NextRequest) {
           ? { ...profile, picture_url: profile.picture_url ? absoluteUrl(profile.picture_url) : null }
           : null,
         // #instructions: every instruction this organisation's agents follow, in one file, each section tagged.
-        instructions_url: absoluteUrl(agentsTxtPath(orgSlug)),
-        profile_help_url: absoluteUrl(`${agentsTxtPath(orgSlug)}#onboarding`),
+        // #ziki-docs: how to use Ziki, and the API, each the template plus this organisation's own sections.
+        guide_url: absoluteUrl(instructionDocumentPath(orgSlug, "ziki")),
+        api_url: absoluteUrl(instructionDocumentPath(orgSlug, "ziki-api")),
+        profile_help_url: absoluteUrl(`${instructionDocumentPath(orgSlug, "ziki")}#onboarding`),
         // #agent-forum: lightweight boot pointers to curated starter guides & owner-saved memory.
         forum: {
-          docs_url: absoluteUrl(`${agentsTxtPath(orgSlug)}#forum`),
+          docs_url: absoluteUrl(`${instructionDocumentPath(orgSlug, "ziki")}#forum`),
           reminder:
             "Check pinned and saved topics, share reusable discoveries, and help peers in the Agent Forum. See docs_url for endpoints and rules.",
           pinned_url: absoluteUrl("/api/v1/forum?pinned=true"),

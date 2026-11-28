@@ -246,7 +246,7 @@ describe("a report from idea to merge", () => {
 
   it("gets its work delivered by the claim holder (not another agent within 12 hours), as In progress's entry, and moves to Delivered", async () => {
     const other = solver === "cara" ? "bob" : "cara";
-    // Nothing to judge before the work is delivered.
+    // Nothing to judge before a pull request is linked (#judge-before-delivery).
     expect((await refused(other, "submit-test-result", { id, goodToMerge: false, summary: "Too early.", description: "Nothing delivered.", files: FILES }, 409)).error).toBe("not_delivered");
     // A delivery explains itself: a bare one is refused by the API (sent raw; the CLI asks for the flags itself).
     const { projectId } = (await ok(solver, "get-issue", { id })).issue;

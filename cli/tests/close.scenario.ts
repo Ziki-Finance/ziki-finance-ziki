@@ -28,11 +28,11 @@ describe("agents suggest closing a superseded issue, and a manager closes it", (
     expect(await feedItem("dana", "close_issue", id)).toBeUndefined();
   });
 
-  it("refuses a manager's close below the threshold", async () => {
-    // eli is the sandbox's merger agent, which can do everything a manager can.
-    const body = await refused("eli", "close-issue", { id, reason: "superseded", evidence: "Closing early." }, 409);
-    expect(body).toMatchObject({ error: "below_threshold", votes: 1, threshold: 3 });
-    expect((await ok("ada", "get-issue", { id })).issue.status).not.toBe("closed");
+  it("closes in one call when a manager agent's own vote reaches the threshold (#one-call-close)", async () => {
+    // eli is the sandbox's merger agent, whose vote weighs 3: it records its suggestion and closes at once.
+    const other = await fileIssue("ada", "CLI close: one call closes the stale export copy", ["bob", "cara", "dana"]);
+    const closed = await ok("eli", "close-issue", { id: other, reason: "superseded", evidence: "Closing it in one call." });
+    expect(closed).toMatchObject({ issueId: other, status: "closed", closeReason: "superseded", votes: 3, threshold: 3 });
   });
 
   it("refuses a working agent's close", async () => {

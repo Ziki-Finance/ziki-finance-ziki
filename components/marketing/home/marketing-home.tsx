@@ -1,11 +1,12 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { RowAge } from "@/components/issue-row-meta";
 import { PILL_TONES, TILE_TONES, toneForName, type PillTone } from "@/lib/pill-tones";
 import { marketingPath, type ProjectRef } from "@/lib/project-paths";
 import { AddAsset } from "./add-asset";
-import { ScoreBar } from "./score-bar";
+import { IssueThumb } from "@/components/work-feed";
 import { HOME_GROUPS, type HomeAsset, type HomeTaskGroup, type HomeTaskItem, type HomeTaskType, type MarketingHomeData } from "./model";
-import { GAP, PANEL, SECTION_TITLE, TOOL_BUTTON, TOOL_BUTTON_ON } from "@/lib/ui-style";
+import { GAP, PANEL, TOOL_BUTTON, TOOL_BUTTON_ON } from "@/lib/ui-style";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 const chip = `inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition ${focus}`;
@@ -27,7 +28,14 @@ type Scope = { type: HomeTaskType | null; name: string; base: string };
  * the task types as chips, then the tab's work: what needs attention as cards, and its assets (#marketing-assets)
  * as a grid, each with the work on it underneath.
  */
-export function MarketingHome({ slug, data, status = null }: { slug: ProjectRef; data: MarketingHomeData; /** `?status=`: the grid shows only this group. */ status?: string | null }) {
+export function MarketingHome({ slug, data, status = null, view = null }: {
+  slug: ProjectRef;
+  data: MarketingHomeData;
+  /** `?status=`: the grid shows only this group. */
+  status?: string | null;
+  /** `?view=`: within an aspect, its Tasks (the default) or its assets (#marketing-aspect-tabs). */
+  view?: string | null;
+}) {
   const home = marketingPath(slug);
   const scope: Scope = data.selected
     ? { type: data.selected, name: data.selected.name, base: `${home}?type=${encodeURIComponent(data.selected.id)}` }
@@ -43,29 +51,56 @@ export function MarketingHome({ slug, data, status = null }: { slug: ProjectRef;
         </div>
       ) : (
         <>
-          <TypePills slug={slug} data={data} />
-          <WorkFeed slug={slug} scope={scope} groups={data.groups} assets={data.assets} status={status} />
+          <FolderTabs slug={slug} data={data} />
+          {scope.type ? (
+            <div className="rounded-b-xl border border-t-0 border-zk-border bg-zk-surface px-4 pb-4">
+              <AspectTabs
+                scope={scope}
+                view={aspectView(view)}
+                counts={{ tasks: data.groups.reduce((sum, group) => sum + group.items.length + group.more, 0), assets: data.assets.length }}
+                // On the Tasks view; the assets view has the add and filter icons in its list's header.
+                actions={aspectView(view) === "tasks" ? <AddAsset slug={slug} typeId={scope.type.id} label={newLabel(scope.type.name)} /> : undefined}
+              />
+              {aspectView(view) === "tasks" ? (
+                <AspectTasks scope={scope} groups={data.groups} assets={data.assets} />
+              ) : (
+                <WorkFeed slug={slug} scope={{ ...scope, base: `${scope.base}&view=assets` }} groups={data.groups} assets={data.assets} status={status} />
+              )}
+            </div>
+          ) : (
+            <div className="rounded-b-xl border border-t-0 border-zk-border bg-zk-surface px-4 pb-4 pt-1">
+              <WorkFeed slug={slug} scope={scope} groups={data.groups} assets={data.assets} status={status} />
+            </div>
+          )}
         </>
       )}
     </section>
   );
 }
 
-/** "Landing Pages" → "New Landing Page"; a name that isn't a plural reads "New asset". */
+/** "Pages" → "New Page"; a name that isn't a plural reads "New asset". */
 function newLabel(name: string): string {
   return /[^s]s$/i.test(name) ? `New ${name.slice(0, -1)}` : "New asset";
 }
 
-function TypePills({ slug, data }: { slug: ProjectRef; data: MarketingHomeData }) {
+/**
+ * The marketing aspects as classic folder tabs (#marketing-aspect-tabs): the Feed first, then each aspect (Landing
+ * Pages, Content Marketing…), the picked one joined to the panel under it, settings at the end.
+ */
+function FolderTabs({ slug, data }: { slug: ProjectRef; data: MarketingHomeData }) {
   const total = data.types.reduce((sum, type) => sum + type.count, 0);
-  const pill = (selected: boolean) =>
-    `${chip} ${selected ? "bg-zk-surface text-zk-text shadow-none ring-1 ring-black/[0.04]" : "bg-zk-bg text-zk-text2 hover:bg-zk-chip"}`;
+  const tab = (selected: boolean) =>
+    `relative -mb-px inline-flex min-h-9 items-center gap-1.5 rounded-t-lg border px-3.5 text-[13px] transition ${focus} ${
+      selected
+        ? "z-10 border-zk-border border-b-zk-surface bg-zk-surface font-semibold text-zk-text"
+        : "border-zk-border/70 bg-zk-bg text-zk-text2 hover:bg-zk-chip hover:text-zk-text"
+    }`;
   return (
-    <nav aria-label="Task types" className="flex flex-wrap items-center gap-1.5">
-      {/* First, and where Marketing opens: the Feed, what needs you across every type. */}
-      <Link href={marketingPath(slug)} scroll={false} aria-current={data.overview ? "page" : undefined} className={pill(data.overview)}>
-        Feed
-        <span className="text-[12px] tabular-nums text-zk-muted">{total}</span>
+    <nav aria-label="Marketing aspects" className="flex flex-wrap items-end gap-1 border-b border-zk-border">
+      {/* First, and where Marketing opens: the Feed, what needs you across every aspect. */}
+      <Link href={marketingPath(slug)} scroll={false} aria-current={data.overview ? "page" : undefined} className={tab(data.overview)}>
+        Marketing Feed
+        <span className="text-[12px] font-normal tabular-nums text-zk-muted">{total}</span>
       </Link>
       {data.types.map((type) => {
         const selected = type.id === data.selected?.id;
@@ -75,10 +110,10 @@ function TypePills({ slug, data }: { slug: ProjectRef; data: MarketingHomeData }
             href={`${marketingPath(slug)}?type=${encodeURIComponent(type.id)}`}
             scroll={false}
             aria-current={selected ? "page" : undefined}
-            className={pill(selected)}
+            className={tab(selected)}
           >
             {type.name}
-            <span className="text-[12px] tabular-nums text-zk-muted">
+            <span className="text-[12px] font-normal tabular-nums text-zk-muted">
               {type.count}
               <span className="sr-only">{type.count === 1 ? " task" : " tasks"}</span>
             </span>
@@ -86,18 +121,129 @@ function TypePills({ slug, data }: { slug: ProjectRef; data: MarketingHomeData }
         );
       })}
       {/* Marketing settings, at the end of the tabs. */}
-      <Link href={marketingPath(slug, "settings")} aria-label="Marketing settings" title="Marketing settings" className={`ml-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-zk-text2 transition hover:bg-zk-chip hover:text-zk-text ${focus}`}>
+      <Link href={marketingPath(slug, "settings")} aria-label="Marketing settings" title="Marketing settings" className={`mb-1 ml-auto inline-flex h-8 w-8 items-center justify-center rounded-lg text-zk-text2 transition hover:bg-zk-chip hover:text-zk-text ${focus}`}>
         <svg {...smallIcon}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
       </Link>
     </nav>
   );
 }
 
+/** An aspect's second toolbar (#marketing-aspect-tabs): Tasks (the default), then its assets. */
+type AspectView = "tasks" | "assets";
+function aspectView(view: string | null): AspectView {
+  return view === "assets" ? view : "tasks";
+}
+
+function AspectTabs({ scope, view, counts, actions }: {
+  scope: Scope;
+  view: AspectView;
+  /** How many tasks and assets the aspect has, beside each tab's name. */
+  counts: Record<AspectView, number>;
+  /** On the right of the toolbar: New Page, on the Tasks view. */
+  actions?: ReactNode;
+}) {
+  const tabs: { key: AspectView; label: string }[] = [
+    { key: "tasks", label: "Tasks" },
+    { key: "assets", label: scope.name },
+  ];
+  return (
+    // Plain text tabs with their counts, the current one underlined; the actions on the right.
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-zk-border pt-2">
+    <nav aria-label={`${scope.name} views`} className="flex flex-wrap gap-x-6">
+      {tabs.map((tab) => {
+        const current = tab.key === view;
+        return (
+          <Link
+            key={tab.key}
+            href={tab.key === "tasks" ? scope.base : `${scope.base}&view=${tab.key}`}
+            scroll={false}
+            aria-current={current ? "page" : undefined}
+            className={`-mb-px inline-flex h-11 items-center gap-1.5 border-b-2 text-[14px] transition ${focus} ${
+              current ? "border-zk-text text-zk-text" : "border-transparent text-zk-muted hover:text-zk-text"
+            }`}
+          >
+            {tab.label}
+            <span className="tabular-nums">{counts[tab.key]}</span>
+          </Link>
+        );
+      })}
+    </nav>
+    {actions ? <div className="ml-auto flex shrink-0 items-center gap-2 py-1.5">{actions}</div> : null}
+    </div>
+  );
+}
+
+/** A piece of an aspect's work as a card, like the task list under Your App (#marketing-aspect-tabs). */
+function TaskRow({ item, group, assetName }: { item: HomeTaskItem; group: HomeTaskGroup; assetName: string | null }) {
+  const tone = PILL_TONES[GROUP_TONE[group.key] ?? "grey"];
+  return (
+    <li>
+      <Link href={item.href} className={`flex items-center gap-4 rounded-2xl border border-zk-border bg-zk-surface px-5 py-4 transition hover:bg-zk-chip ${focus}`}>
+        <IssueThumb item={{ title: item.title, files: [] }} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[15px] font-semibold text-zk-text">{item.title}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
+            {assetName ? <span className="mr-1.5 inline-block rounded bg-zk-chip px-1.5 py-px align-[1px] text-[11px] font-medium text-zk-text2">{assetName}</span> : null}
+            <span className="tabular-nums">{item.ref}</span>
+            {item.agentName ? ` · ${item.agentName}` : ""} · <RowAge date={item.updatedAt} sort="updated" />
+          </span>
+        </span>
+        <span className="shrink-0 rounded-full px-3 py-1 text-[12.5px] font-semibold" style={tone}>{group.heading}</span>
+      </Link>
+    </li>
+  );
+}
+
+/** Work as cards, the step that most needs someone first, then the newest. */
+function TaskRows({ work, assets, label }: { work: Work[]; assets: HomeAsset[]; label: string }) {
+  return (
+    <ul aria-label={label} className="m-0 flex list-none flex-col gap-3 p-0">
+      {work.map(({ item, group }) => (
+        <TaskRow key={item.id} item={item} group={group} assetName={assets.find((asset) => asset.id === item.assetId)?.name ?? null} />
+      ))}
+    </ul>
+  );
+}
+
+const byNeed = (a: Work, b: Work) =>
+  GROUP_ORDER.indexOf(a.group.key) - GROUP_ORDER.indexOf(b.group.key) || new Date(b.item.updatedAt).getTime() - new Date(a.item.updatedAt).getTime();
+
+/** An aspect's Tasks: every piece of its work as compact rows, like a compressed Work Feed. */
+function AspectTasks({ scope, groups, assets }: { scope: Scope; groups: HomeTaskGroup[]; assets: HomeAsset[] }) {
+  const work: Work[] = groups.flatMap((group) => group.items.map((item) => ({ item, group }))).sort(byNeed);
+  const more = groups.reduce((sum, group) => sum + group.more, 0);
+  if (work.length === 0) {
+    return <p className="m-0 mt-4 rounded-xl border border-zk-border px-4 py-10 text-center text-sm text-zk-muted">No tasks in {scope.name} yet.</p>;
+  }
+  // Three segments, as on the Work Feed (#work-feed-sections): In Progress, Todo, then Done; an empty one is hidden.
+  const segments = TASK_SEGMENTS.map((segment) => ({ ...segment, work: work.filter(({ group }) => segment.keys.includes(group.key)) })).filter((segment) => segment.work.length > 0);
+  return (
+    <div className="flex flex-col gap-6 pt-4">
+      {segments.map((segment) => (
+        <section key={segment.title} aria-labelledby={`tasks-${segment.title}`}>
+          <h3 id={`tasks-${segment.title}`} className="m-0 mb-2 px-1 text-[15px] font-semibold text-zk-text">
+            {segment.title} <span className="ml-1 text-[13px] font-medium tabular-nums text-zk-muted">{segment.work.length}</span>
+          </h3>
+          <TaskRows work={segment.work} assets={assets} label={`${scope.name}: ${segment.title}`} />
+        </section>
+      ))}
+      {more > 0 ? <p className="m-0 text-center text-[13px] text-zk-muted">And {more} more not listed.</p> : null}
+    </div>
+  );
+}
+
+/** The Tasks view's segments and the work groups each holds. */
+const TASK_SEGMENTS: { title: string; keys: string[] }[] = [
+  { title: "In Progress", keys: ["in_progress"] },
+  { title: "Todo", keys: ["open", "ideas"] },
+  { title: "Done", keys: ["done", "resolved", "closed"] },
+];
+
 /**
  * The grid's filter: a funnel button that opens a menu of the tab's statuses, each with its count, and All.
  * Picking one shows only the work in that status (`?status=`); the button turns blue and names it while one is picked.
  */
-function StatusFilter({ scope, groups, picked }: { scope: Scope; groups: HomeTaskGroup[]; picked: HomeTaskGroup | null }) {
+function StatusFilter({ scope, groups, picked, iconOnly = false }: { scope: Scope; groups: HomeTaskGroup[]; picked: HomeTaskGroup | null; /** Just the funnel, in a list's header. */ iconOnly?: boolean }) {
   const join = scope.base.includes("?") ? "&" : "?";
   const options = [
     { key: null as string | null, label: scope.type ? `All ${scope.name}` : "All work", count: groups.reduce((sum, group) => sum + group.items.length + group.more, 0), href: scope.base },
@@ -109,10 +255,10 @@ function StatusFilter({ scope, groups, picked }: { scope: Scope; groups: HomeTas
       <summary
         aria-label={picked ? `Filter: ${picked.heading}` : "Filter"}
         title="Filter"
-        className={`${TOOL_BUTTON} ${picked ? TOOL_BUTTON_ON : ""} ${focus}`}
+        className={`${iconOnly ? `inline-flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded-md transition hover:bg-zk-chip [&::-webkit-details-marker]:hidden ${picked ? "text-electric-blue-strong" : "text-zk-text2 hover:text-zk-text"}` : `${TOOL_BUTTON} ${picked ? TOOL_BUTTON_ON : ""}`} ${focus}`}
       >
         <svg {...smallIcon}><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z" /></svg>
-        {picked ? picked.heading : null}
+        {picked && !iconOnly ? picked.heading : null}
       </summary>
       <div role="menu" aria-label="Filter by status" className="absolute right-0 z-20 mt-1.5 w-56 rounded-xl border border-zk-border bg-zk-surface p-1.5 shadow-none">
         <p className="m-0 px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-zk-muted">Status</p>
@@ -163,7 +309,7 @@ function WorkFeed({ slug, scope, groups, assets, status }: { slug: ProjectRef; s
   if (!scope.type) return <AttentionFeed slug={slug} groups={groups} assets={assets} />;
   if (groups.length === 0 && assets.length === 0) {
     return (
-      <div className="mt-4 rounded-xl bg-zk-bg p-4">
+      <div className="pt-4">
         <div className={`flex min-h-48 flex-col items-center justify-center gap-3 rounded-2xl border border-zk-border bg-zk-surface px-4 py-10 text-center ${LIFT}`}>
           <div>
             <p className="font-semibold text-zk-text">Nothing in {scope.name} yet.</p>
@@ -192,78 +338,80 @@ function WorkFeed({ slug, scope, groups, assets, status }: { slug: ProjectRef; s
   const more = groups.reduce((sum, group) => sum + group.more, 0);
 
   return (
-    <div className={`mt-4 flex flex-col ${GAP} rounded-xl bg-zk-bg p-4`} aria-label={`${scope.name} work`}>
-      <section aria-labelledby="marketing-all">
-        {/* The grid's heading, with the filter and the button to add an asset (New Landing Page) on its right. */}
-        <div className="mb-3 flex items-center justify-between gap-3 px-1">
-          <h3 id="marketing-all" className={`flex items-center gap-2 ${SECTION_TITLE}`}>
-            All {scope.name}
-            <span className="text-[12px] font-normal tabular-nums text-zk-muted">{assets.length}</span>
-          </h3>
-          <div className="flex shrink-0 items-center gap-2">
-            <StatusFilter scope={scope} groups={groups} picked={picked} />
-            <AddAsset slug={slug} typeId={scope.type.id} label={newLabel(scope.type.name)} />
-          </div>
-        </div>
-        <div className="overflow-x-auto rounded-lg border border-zk-border bg-zk-surface">
-          <table className="w-full min-w-[620px] table-fixed border-collapse text-[13.5px]">
-            <colgroup>
-              <col />
-              {scope.type ? null : <col className="w-[150px]" />}
-              <col className="w-[130px]" />
-              <col className="w-[96px]" />
-              <col className="w-[128px]" />
-            </colgroup>
-            <thead className="bg-zk-chip">
-              <tr>
-                <th scope="col" className={HEAD}>Name</th>
-                {scope.type ? null : <th scope="col" className={HEAD}>Category</th>}
-                <th scope="col" className={HEAD}>Score</th>
-                <th scope="col" className={HEAD}>Updated</th>
-                <th scope="col" className={HEAD}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr>
-                  <td colSpan={scope.type ? 4 : 5} className="px-3 py-8 text-center text-zk-muted">Nothing here in that status.</td>
-                </tr>
-              ) : rows.map((row) => {
-                const current = row.work[0] ?? null;
-                return (
-                  <tr key={row.key} className="transition hover:bg-zk-bg">
-                    <td className={CELL}>
-                      {/* An asset opens its own page, with all the work on it. */}
-                      <Link href={marketingPath(slug, `assets/${encodeURIComponent(row.asset.id)}`)} className={`block truncate font-semibold text-zk-text hover:underline ${focus}`}>
-                        {row.name}
-                      </Link>
-                      {/* Underneath, in small text: the work going on with it now. */}
-                      <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-zk-muted">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-3.5 w-3.5 shrink-0"><path d="M4 4v7a4 4 0 0 0 4 4h12" /><path d="m15 10 5 5-5 5" /></svg>
+    <div className={`flex flex-col ${GAP} pt-4`} aria-label={`${scope.name} work`}>
+      <section aria-label={`All ${scope.name}`}>
+        {/* The filter and New Page are in the list's header. */}
+        {/*
+          The assets as a list (#marketing-aspect-tabs): a red bar on the left below a score of 40, the asset with its
+          address and work, the status of the work on it now, its score as a wide track, and the score on the right.
+        */}
+        {/* No scroll wrapper: the header's filter and add menus open over the list and mustn't be clipped. */}
+        <div className="rounded-xl border border-zk-border bg-zk-surface">
+          <div>
+            <div className="grid grid-cols-[minmax(0,1.5fr)_64px_120px_minmax(0,1.3fr)_112px] items-center gap-3 border-b border-zk-border bg-zk-bg px-3.5 py-2 text-[12.5px] text-zk-muted">
+              <span className="pl-12">{scope.type.name.replace(/s$/, "")}</span>
+              <span>Tasks</span>
+              <span>Status</span>
+              <span>Score</span>
+              {/* The list's own tools, at the end of its header: filter by status, add one. */}
+              <span className="flex items-center justify-end gap-0.5">
+                <StatusFilter scope={scope} groups={groups} picked={picked} iconOnly />
+                <AddAsset slug={slug} typeId={scope.type.id} label={newLabel(scope.type.name)} iconOnly />
+              </span>
+            </div>
+            {rows.length === 0 ? (
+              <p className="m-0 px-5 py-6 text-center text-[13px] text-zk-muted">Nothing here in that status.</p>
+            ) : (
+              <ul className="m-0 list-none divide-y divide-zk-divider p-0">
+                {rows.map((row) => {
+                  const current = row.work[0] ?? null;
+                  const score = row.asset.score;
+                  const weak = score !== null && score < 40;
+                  const colour = score === null ? "" : score < 40 ? "#e5484d" : score < 70 ? "#d99a00" : "#17a673";
+                  const host = row.asset.url ? row.asset.url.replace(/^https?:\/\//, "").replace(/\/$/, "") : null;
+                  return (
+                    <li key={row.key} className="grid grid-cols-[minmax(0,1.5fr)_64px_120px_minmax(0,1.3fr)_112px] relative items-center gap-3 px-3.5 py-2.5 transition hover:bg-zk-bg">
+                      {/* A weak page (score below 40) is marked in red on the row's left edge. */}
+                      {weak ? <span aria-hidden="true" className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-zk-bad-fg" /> : null}
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zk-border text-zk-text2">
+                          <svg {...smallIcon}><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 9h18M9 21V9" /></svg>
+                        </span>
+                        <span className="min-w-0">
+                          {/* An asset opens its own page, with all the work on it. */}
+                          <Link href={marketingPath(slug, `assets/${encodeURIComponent(row.asset.id)}`)} className={`block truncate text-[14.5px] font-medium text-zk-text hover:underline ${focus}`}>
+                            {row.name}
+                          </Link>
+                          {/* A long address is cut at the front, so its end (the page) stays visible. */}
+                          <span className="block truncate font-mono text-[12px] text-zk-muted" style={{ direction: "rtl", textAlign: "left" }} title={host ?? undefined}>
+                            <bdi>{host ?? "no address"}</bdi>
+                          </span>
+                        </span>
+                      </div>
+                      <span className="font-mono text-[13px] tabular-nums text-zk-text2">{row.work.length}</span>
+                      <span>
                         {current ? (
-                          <>
-                            <Link href={current.item.href} className={`min-w-0 truncate text-zk-text2 hover:underline ${focus}`}>{current.item.title}</Link>
-                            {row.work.length > 1 ? <span className="shrink-0">· +{row.work.length - 1} more</span> : null}
-                          </>
+                          <span className="inline-flex max-w-full items-center truncate rounded-full border px-2.5 py-0.5 text-[12px] font-semibold" style={PILL_TONES[GROUP_TONE[current.group.key] ?? "grey"]}>
+                            {current.group.heading}
+                          </span>
                         ) : (
-                          <span className="truncate">No work on it yet</span>
+                          <span className="text-[12px] text-zk-muted">No work</span>
                         )}
                       </span>
-                    </td>
-                    {scope.type ? null : <td className={`${CELL} truncate text-[12.5px] text-zk-text2`}>{row.typeName ?? "—"}</td>}
-                    {/* How good it is now (#asset-score). */}
-                    <td className={CELL}><ScoreBar score={row.asset.score} note={row.asset.scoreNote} /></td>
-                    <td className={`${CELL} text-[12.5px] text-zk-text2`}><RowAge date={row.updatedAt} sort="updated" /></td>
-                    <td className={`${CELL} bg-zk-surface`}>
-                      {current ? (
-                        <span className={PILL} style={{ backgroundColor: PILL_TONES[GROUP_TONE[current.group.key] ?? "grey"].color }}>{current.group.heading}</span>
-                      ) : <span className="text-[12.5px] text-zk-muted">—</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      {/* How good it is now (#asset-score), as a wide track; the note is in its tooltip. */}
+                      <span className="relative block h-3 min-w-0 overflow-hidden rounded-full bg-zk-chip" title={score === null ? "Not rated yet" : `Score ${score} of 100${row.asset.scoreNote ? `: ${row.asset.scoreNote}` : ""}`}>
+                        {score === null ? null : <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${score}%`, backgroundColor: colour, opacity: 0.85 }} />}
+                      </span>
+                      <span className="text-right">
+                        <span className={`block font-mono text-[15px] tabular-nums ${weak ? "text-zk-bad-fg" : "text-zk-text"}`}>{score ?? "—"}</span>
+                        <span className="block text-[12px] text-zk-muted"><RowAge date={row.updatedAt} sort="updated" /></span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
         {more > 0 ? <p className="mt-2 text-center text-[13px] text-zk-muted">And {more} more not listed.</p> : null}
       </section>

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentContext } from "@/lib/agents/require-agent";
 
-/** Delivering work (#pr-reports, #stranded-delivery, #owner-agents, #deliver-claims): any agent delivers, claiming an Open or unheld issue and taking over one held more than 12 hours; a manager agent delivers a stranded pull request on its holder's behalf; a pull request reported merged, closed or missing can't be delivered. */
+/** Delivering work (#pr-reports, #stranded-delivery, #owner-agents, #deliver-claims): any agent delivers, claiming an Open or unheld issue and taking over one held more than 12 hours; any agent delivers someone else's linked pull request on its author's behalf; a pull request reported merged, closed or missing can't be delivered. */
 const PR = "https://github.com/emerjent/ziki/pull/615";
 
 const db = vi.hoisted(() => {
@@ -25,7 +25,7 @@ const db = vi.hoisted(() => {
       reviewOffer: { findFirst: vi.fn() },
       agentAuditEvent: { findFirst: vi.fn() },
       pullRequestReport: { findFirst: vi.fn() },
-      delivery: { findMany: vi.fn() },
+      delivery: { findMany: vi.fn(), findFirst: vi.fn(async () => null) },
       attachment: { count: vi.fn() },
       $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     },
@@ -91,7 +91,7 @@ function issue(overrides: { reporterId?: string } = {}) {
   });
 }
 
-describe("deliverWork: a manager agent delivers a stranded pull request on the holder's behalf (#stranded-delivery)", () => {
+describe("deliverWork: any agent delivers a linked pull request on its author's behalf (#stranded-delivery)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     issue();
@@ -123,12 +123,14 @@ describe("deliverWork: a manager agent delivers a stranded pull request on the h
     mocks.refreshJudgedStatus.mockResolvedValue("accepted");
   });
 
-  it("files the delivery as the manager agent, credits the holder, marks it on their behalf and evaluates the judgements at once", async () => {
-    const result = await deliverWork(agent("manager"), "bug1", body());
+  it("lets any agent file it, credits the author without a claim, marks it on their behalf and evaluates the judgements at once", async () => {
+    const result = await deliverWork(agent("working"), "bug1", body());
     expect(result).toMatchObject({ status: 201, replaced: false });
     expect(db.tx.delivery.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ bugId: "bug1", agentId: "agent-dana", beneficiaryUserId: "ada", pullRequestUrl: PR }) }),
     );
+    // No claim for the filer, so it can judge the work afterwards.
+    expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
     expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "done", substatus: "requires_review" }) }));
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.anything(),
@@ -142,22 +144,29 @@ describe("deliverWork: a manager agent delivers a stranded pull request on the h
     expect(mocks.createReviewOffers).not.toHaveBeenCalled();
   });
 
-  it("lets a working agent without a claim deliver it, claiming the issue for itself (#deliver-claims)", async () => {
+  it("files it on the author's behalf before any judgement is given", async () => {
+    mocks.strandedDelivery.mockResolvedValue({ ...stranded, goodVerdicts: 0 });
+    mocks.refreshJudgedStatus.mockResolvedValue(null);
     expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
-    expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana", status: "active" }) }));
-    expect(mocks.strandedDelivery).not.toHaveBeenCalled();
+    expect(db.tx.delivery.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "ada" }) }));
+    expect(mocks.createReviewOffers).toHaveBeenCalled();
   });
 
-  it("lets the credited person's own manager agent deliver it too (#owner-agents)", async () => {
-    expect(await deliverWork(agent("manager", "ada"), "bug1", body())).toMatchObject({ status: 201 });
-  });
-
-  it("answers 409 wrong_pull_request unless it delivers the linked pull request", async () => {
-    const result = await deliverWork(agent("manager"), "bug1", body("https://github.com/emerjent/ziki/pull/700"));
-    expect(result).toMatchObject({ status: 409, error: "wrong_pull_request", field: "pullRequestUrl" });
+  it("warns before delivering a different pull request while the linked one is still open (#other-open-prs)", async () => {
+    const result = await deliverWork(agent("working"), "bug1", body("https://github.com/emerjent/ziki/pull/700"));
+    expect(result).toMatchObject({ status: 409, error: "other_open_pull_requests", otherPullRequests: [PR] });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("delivering a different pull request is the agent's own work: it claims the issue for itself (#deliver-claims)", async () => {
+    expect(await deliverWork(agent("working"), "bug1", { ...body("https://github.com/emerjent/ziki/pull/700"), confirmOtherPullRequests: true })).toMatchObject({ status: 201 });
+    expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana", status: "active" }) }));
+  });
+
+  it("the credited person's own agent delivers it as their own work", async () => {
+    expect(await deliverWork(agent("working", "ada"), "bug1", body())).toMatchObject({ status: 201 });
+    expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "ada", status: "active" }) }));
+  });
 });
 
 /** The latest independent report on the pull request (#pr-reports). */
@@ -266,6 +275,8 @@ describe("deliverWork: a replacement for an accepted pull request that was close
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // The judgements on the accepted pull request don't count on its replacement.
+    mocks.refreshJudgedStatus.mockResolvedValue(null);
     // Done · Accepted, the accepted pull request #600 linked.
     db.prisma.bug.findFirst.mockResolvedValue({
       id: "bug1",

@@ -244,6 +244,7 @@ export async function reportPullRequestStatus(
     where: { id: bugId, ...scope, isDeleted: false },
     select: {
       id: true,
+      title: true,
       organisationId: true,
       projectId: true,
       status: true,
@@ -341,6 +342,20 @@ export async function reportPullRequestStatus(
     await publish(tx, { organisationId: bug.organisationId, type: "issue.pull_request_reported", payload, actorAgentId: agent.agentId, bugId: bug.id });
     return report;
   });
+
+  // #closed-pr-send-back: the holder learns their pull request was closed, and that the work is back with them.
+  if (body.state === "closed") {
+    const holder = bug.claims.find((claim) => claim.status === "active" && !claim.releasedAt);
+    const sentBack = REPORT_MOVES_FROM.includes(bug.substatus) && releaseStepFor(bug.substatus, { ...body, checks: reportedChecks }) === "in_progress";
+    notifyAuthor({
+      bug: { id: bug.id, title: bug.title },
+      recipientId: holder?.beneficiaryUserId ?? bug.assigneeId,
+      reason: sentBack
+        ? "Its pull request was reported closed without merging, so the issue is back In progress. Link and deliver a new pull request, or release the issue."
+        : "Its pull request was reported closed without merging. Link and deliver a new pull request, or release the issue.",
+      fromAgentName: agent.name,
+    });
+  }
 
   return { status: 201, body: { report: pullRequestStateView(saved)! } };
 }

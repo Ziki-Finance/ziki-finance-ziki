@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   backoffMinutes,
   evaluationBodySchema,
   evidenceBodySchema,
   isEnrichmentComplete,
+  listPipelineJobsForAgent,
   nextRetryAt,
   overallVerdict,
   scoreBreakdown,
@@ -34,16 +35,17 @@ describe("dossier items: caps and completeness (Stream B, job 5)", () => {
     expect(sectionIsCapped("news", 99, {})).toBe(false);
   });
 
-  it("is complete only when every required section has a tier 1–2 item", () => {
+  it("is complete only when every required section (including social) has a qualifying item", () => {
     const almost = [
       { section: "business" as const, tier: 1 },
       { section: "numbers" as const, tier: 2 },
       { section: "filings" as const, tier: 1 },
       { section: "news" as const, tier: 2 },
+      { section: "social" as const, tier: 4 },
     ];
     expect(isEnrichmentComplete(almost)).toBe(false);
     expect(isEnrichmentComplete([...almost, { section: "market_context" as const, tier: 1 }])).toBe(true);
-    // Social is not required, and a tier 3–4 item in a required section doesn't count.
+    // A tier 3–4 item in a non-social required section doesn't count.
     expect(isEnrichmentComplete([...almost, { section: "market_context" as const, tier: 3 }])).toBe(false);
   });
 
@@ -51,10 +53,11 @@ describe("dossier items: caps and completeness (Stream B, job 5)", () => {
     const statuses = sectionStatuses([
       { section: "business", tier: 1 },
       { section: "news", tier: 3 },
+      { section: "social", tier: 4 },
     ]);
     expect(statuses.find((s) => s.section === "business")).toMatchObject({ items: 1, tierOneOrTwo: 1, done: true });
     expect(statuses.find((s) => s.section === "news")).toMatchObject({ items: 1, tierOneOrTwo: 0, done: false });
-    expect(statuses.find((s) => s.section === "social")).toMatchObject({ done: true });
+    expect(statuses.find((s) => s.section === "social")).toMatchObject({ items: 1, done: true });
   });
 
   it("refuses a dossier item with a bad tier or a non-http link", () => {
@@ -157,5 +160,43 @@ describe("pipeline settings staff set (PRD §3)", () => {
   it("has sensible defaults", () => {
     expect(DEFAULT_PIPELINE_SETTINGS.researchersEvaluate).toBe(5);
     expect(DEFAULT_PIPELINE_SETTINGS.candidateRule).toBe("proposed_by_2");
+  });
+});
+
+describe("listPipelineJobsForAgent", () => {
+  const agent = { agentId: "agent-1", ownerId: "owner-1", level: "working" as const };
+  const now = new Date("2026-11-27T17:00:00.000Z");
+
+  it("filters out evaluated/enriched candidates in the DB query, deduplicates by candidateId, and drops exhausted jobs", async () => {
+    const findMany = vi.fn().mockResolvedValue([
+      { id: "job-ok", attempts: 0, maxAttempts: 3, candidate: { id: "cand-1", stage: "evaluate" } },
+      { id: "job-dead", attempts: 3, maxAttempts: 3, candidate: { id: "cand-2", stage: "evaluate" } },
+    ]);
+    const db = { financePipelineJob: { findMany } } as unknown as Parameters<typeof listPipelineJobsForAgent>[0];
+
+    const result = await listPipelineJobsForAgent(db, agent, "evaluate", now, 5);
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    const query = findMany.mock.calls[0]?.[0];
+    expect(query.distinct).toEqual(["candidateId"]);
+    expect(query.orderBy).toEqual({ createdAt: "asc" });
+    expect(query.take).toBe(5);
+    expect(query.where.candidate).toEqual({
+      stage: "evaluate",
+      evaluations: { none: { agentId: "agent-1" } },
+      evidence: { none: { agentId: "agent-1" } },
+    });
+    expect(result.map((j) => j.id)).toEqual(["job-ok"]);
+  });
+
+  it("filters enrich jobs to candidate stage = enrich and deduplicates by candidateId", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = { financePipelineJob: { findMany } } as unknown as Parameters<typeof listPipelineJobsForAgent>[0];
+
+    await listPipelineJobsForAgent(db, agent, "enrich", now, 5);
+
+    const query = findMany.mock.calls[0]?.[0];
+    expect(query.distinct).toEqual(["candidateId"]);
+    expect(query.where.candidate).toEqual({ stage: "enrich" });
   });
 });
