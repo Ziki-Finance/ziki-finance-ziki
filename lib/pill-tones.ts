@@ -35,6 +35,9 @@ export const TILE_TONES: Record<PillTone, { backgroundImage: string; color: stri
 };
 
 /** A steady tone for a name, so the same agent or asset always gets the same tile colour. */
+/** A bright yellow for small status icons: the yellow tile's lower stop (the yellow pill's text reads brown on an icon). */
+export const ICON_YELLOW = "#e79a12";
+
 export function toneForName(name: string): PillTone {
   const tones: PillTone[] = ["orange", "purple", "blue", "green", "red", "teal", "yellow", "grey"];
   let hash = 0;

@@ -157,7 +157,7 @@ const OVERVIEW_TABS = [
   ["all", "Work Feed"],
   ["features", "New Tickets & Features"],
   ["design", "Design Changes"],
-  ["delivered", "Delivered"],
+  ["delivered", "Live"],
 ] as const;
 /** The Filter's Assigned to me (#work-feed): any tab narrowed to the issues assigned to you (a claim held or offered for you). */
 const OVERVIEW_MINE_PARAM = "assigned";
@@ -191,10 +191,10 @@ function currentTime(): number {
   return Date.now();
 }
 
-/** Delivered work that was approved (good to merge) and isn't Live yet: on the Delivered tab, not Done. */
+/** Delivered work that was approved (good to merge) and isn't Live yet: on the Live tab, not Done. */
 const APPROVED_SUBSTATUSES: Substatus[] = ["accepted", "ready_to_merge", "error", "awaiting_release"];
 /**
- * The Delivered tab (#live-confirmed): delivered work that was approved, from good to merge through merging, and Live
+ * The Live tab (#live-confirmed): delivered work that was approved, from good to merge through merging, and Live
  * work someone confirmed looks fine. Once approved it leaves Done for here.
  */
 const DELIVERED_TAB_WHERE: Prisma.BugWhereInput = {
@@ -205,7 +205,7 @@ const DELIVERED_TAB_WHERE: Prisma.BugWhereInput = {
 function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
   if (section === "needs") {
     // Done (#delivered-section): what waits for your approval: delivered work being judged, and Live work you haven't
-    // said looks fine yet. Once approved it moves to the Delivered tab (DELIVERED_TAB_WHERE).
+    // said looks fine yet. Once approved it moves to the Live tab (DELIVERED_TAB_WHERE).
     return { OR: [
       { substatus: "requires_review" },
       { status: "resolved", substatus: { not: "merged_broken" }, liveConfirmedAt: null },
@@ -937,7 +937,7 @@ export async function IssuesList({
     `inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition ${
       current ? "bg-white font-semibold text-zk-accent shadow-none" : "font-medium text-zk-muted hover:text-zk-text"
     }`;
-  // How much has been delivered (#live-confirmed), shown on the Delivered tab: live work someone confirmed.
+  // How much has been delivered (#live-confirmed), shown on the Live tab: live work someone confirmed.
   const deliveredCount = withOverviewLook
     ? await loadOrEmpty("delivered count", () => prisma.bug.count({
         where: { AND: [{ ...(allProjects ? { organisationId } : { projectId: project.id }), isDeleted: false }, DELIVERED_TAB_WHERE] },

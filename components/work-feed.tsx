@@ -16,7 +16,7 @@ import { BASE_PATH } from "@/lib/base-path";
 import { formatIssueNumber } from "@/lib/issue-number";
 import { cleanTitle } from "@/lib/issue-title";
 import type { Substatus } from "@prisma/client";
-import { PILL_TONES, TILE_TONES, toneForName, type PillTone } from "@/lib/pill-tones";
+import { ICON_YELLOW, PILL_TONES, TILE_TONES, toneForName, type PillTone } from "@/lib/pill-tones";
 import { STATUS_BADGE } from "@/lib/status-badge";
 
 /** What a section of the feed holds, and what it asks of you (#work-feed). */
@@ -214,31 +214,60 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
     };
   }, []);
 
-  // One Work Feed section: its title and count, its actions, a few cards and a link to all of them.
-  const groupSection = (group: NonNullable<typeof groups>[number]) => (
+  // Sections folded shut with their arrow, by key.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const toggle = (key: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  // One Work Feed section: a grey bar with its arrow, status circle, title and count, its actions and a link to all of
+  // it on the right, then a few cards.
+  const groupSection = (group: NonNullable<typeof groups>[number]) => {
+    const open = !collapsed.has(group.key);
+    return (
             <section key={group.key} aria-labelledby={`work-feed-${group.key}`}>
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-1">
+              <div className="mb-2 flex h-[26px] items-center gap-x-2 rounded-md bg-zk-bg px-1.5">
+                <button
+                  type="button"
+                  onClick={() => toggle(group.key)}
+                  aria-expanded={open}
+                  aria-controls={`work-feed-${group.key}-cards`}
+                  aria-label={open ? `Collapse ${group.title}` : `Expand ${group.title}`}
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-zk-muted transition hover:text-zk-text ${focus}`}
+                >
+                  <svg viewBox="0 0 10 10" aria-hidden="true" className={`h-2 w-2 transition-transform ${open ? "" : "-rotate-90"}`}><path d="M1 3h8L5 8z" fill="currentColor" /></svg>
+                </button>
+                <SectionGlyph sectionKey={group.key} />
                 <div className="flex min-w-0 items-center gap-1.5">
-                  <h2 id={`work-feed-${group.key}`} className="m-0 inline text-[15px] font-semibold text-zk-text">
-                    {group.title} <span className="ml-1 text-[13px] font-medium tabular-nums text-zk-muted">{group.count}</span>
+                  <h2 id={`work-feed-${group.key}`} className="m-0 inline text-[12px] font-medium leading-none text-zk-muted">
+                    {group.title}
+                    <span aria-hidden="true" className="mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-zk-muted align-middle" />
+                    <span className="text-[11px] font-medium tabular-nums text-zk-muted">{group.count}</span>
                   </h2>
                   {groupActions[group.key] ?? null}
                 </div>
-                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                  {group.moreHref ? (
-                    <Link href={group.moreHref} className={`shrink-0 text-[13px] font-medium text-zk-accent hover:underline ${focus}`}>
-                      Show all {group.count} →
-                    </Link>
-                  ) : null}
-                </div>
+                {group.moreHref ? (
+                  <Link href={group.moreHref} className={`ml-auto shrink-0 text-[11.5px] leading-none text-zk-muted hover:text-zk-text ${focus}`}>
+                    Show all {group.count} →
+                  </Link>
+                ) : null}
               </div>
-              {group.items.length > 0
-                ? cards(group.items, group.title, null)
-                : (
-                <p className="m-0 rounded-xl bg-zk-bg px-4 py-4 text-[13px] text-zk-muted">Nothing here right now.</p>
-              )}
+              {open ? (
+                <div id={`work-feed-${group.key}-cards`}>
+                  {group.items.length > 0
+                    ? cards(group.items, group.title, null)
+                    : (
+                    <p className="m-0 rounded-xl bg-zk-bg px-4 py-4 text-[13px] text-zk-muted">Nothing here right now.</p>
+                  )}
+                </div>
+              ) : null}
             </section>
-  );
+    );
+  };
 
 
   // A list of cards straight on the page, no gray inset behind them.
@@ -344,6 +373,26 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
       )}
       {footer ? <div className="mt-3">{footer}</div> : null}
     </section>
+  );
+}
+
+/**
+ * A section's status circle in its bar (#work-feed-sections): In Progress half full in yellow, Todo an empty ring,
+ * Done ticked in green.
+ */
+function SectionGlyph({ sectionKey }: { sectionKey: string }) {
+  const tone = sectionKey === "active" ? ICON_YELLOW : sectionKey === "needs" ? PILL_TONES.green.color : undefined;
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${tone ? "" : "text-zk-muted"}`} style={tone ? { color: tone } : undefined}>
+      <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      {sectionKey === "active" ? <path d="M8 4a4 4 0 0 1 0 8z" fill="currentColor" /> : null}
+      {sectionKey === "needs" ? (
+        <>
+          <circle cx="8" cy="8" r="4.2" fill="currentColor" />
+          <path d="M6.2 8.1l1.3 1.3 2.4-2.6" fill="none" stroke="#fff" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : null}
+    </svg>
   );
 }
 
