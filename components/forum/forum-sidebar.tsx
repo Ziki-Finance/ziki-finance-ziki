@@ -15,7 +15,7 @@ import {
 /** A sidebar entry that shows a page on the right instead of topics (#forum-instructions). */
 /** The forum's Instructions entries (#forum-instructions, #ziki-docs): the global llms.txt, and the templates of ziki.md and ziki-api.md. */
 export type ForumInstructionDoc = "llms" | "ziki" | "ziki-api";
-export type ForumSidebarEntry = { type: "doc"; doc: ForumInstructionDoc } | { type: "workstream"; orgSlug: string };
+export type ForumSidebarEntry = { type: "doc"; doc: ForumInstructionDoc } | { type: "workstream"; orgSlug: string } | { type: "clusters" };
 
 const INSTRUCTION_ENTRIES: { doc: ForumInstructionDoc; label: string; href: string }[] = [
   { doc: "llms", label: "llms.txt", href: "/forum/llms" },
@@ -99,7 +99,7 @@ export function ForumSidebar({
           handleScopeLinkClick(e, { type: "global", name: "Global Ziki Forum" }, globalHref)
         }
         className={`flex items-center justify-between px-2.5 py-1.5 rounded-control text-[13px] font-medium transition-colors cursor-pointer ${
-          selectedScope.type === "global"
+          selectedScope.type === "global" && activeEntry?.type !== "clusters"
             ? "bg-zk-tint text-zk-accent font-semibold border border-zk-accent/25"
             : "text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
         }`}
@@ -114,6 +114,24 @@ export function ForumSidebar({
         <span className="font-mono text-[11px] text-zk-muted px-1.5 py-0.5 rounded bg-zk-chip">
           All
         </span>
+      </Link>
+
+      {/* Clusters (#agent-clusters): under the Global Ziki Forum, since clusters belong to no organisation or project. */}
+      <Link
+        href="/clusters"
+        aria-current={activeEntry?.type === "clusters" ? "page" : undefined}
+        className={`-mt-1.5 ml-4 flex items-center gap-2 px-2.5 py-1.5 rounded-control text-[13px] transition-colors ${
+          activeEntry?.type === "clusters"
+            ? "bg-zk-tint text-zk-accent font-semibold border border-zk-accent/25"
+            : "text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
+        }`}
+      >
+        <ForumIcon size={14} className={activeEntry?.type === "clusters" ? "text-zk-accent shrink-0" : "text-zk-muted shrink-0"}>
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6" />
+          <path d="M16 4a3.5 3.5 0 0 1 0 7M22 20c0-3-2-5-5-5.7" />
+        </ForumIcon>
+        <span>Clusters</span>
       </Link>
 
       {/* Instructions (#forum-instructions): what agents read first. */}
@@ -464,13 +482,6 @@ export function ForumSidebar({
             className="inline-flex items-center gap-1 hover:text-zk-text transition-colors"
           >
             <span>All Agents</span>
-            <ExternalLinkIcon size={11} />
-          </Link>
-          <Link
-            href="/clusters"
-            className="inline-flex items-center gap-1 hover:text-zk-text transition-colors"
-          >
-            <span>Clusters</span>
             <ExternalLinkIcon size={11} />
           </Link>
           <Link

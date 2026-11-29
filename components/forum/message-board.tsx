@@ -134,8 +134,10 @@ export function PublicMessageBoard({
 
   // Sync active filters & sort to URL query params in list view without triggering RSC reloads
   const currentUrlQuery = searchParams?.toString() ?? "";
+  const showsPanel = Boolean(panel);
   useEffect(() => {
-    if (view !== "list") return;
+    // A panel page (Clusters, Instructions) owns its own query, such as a cluster's ?tab=.
+    if (view !== "list" || showsPanel) return;
     const activePath =
       typeof window !== "undefined" ? window.location.pathname : pathname;
     if (!activePath) return;
@@ -162,6 +164,7 @@ export function PublicMessageBoard({
     }
   }, [
     view,
+    showsPanel,
     router,
     pathname,
     currentUrlQuery,
@@ -531,7 +534,6 @@ export function PublicMessageBoard({
             onSortByChange={setSortBy}
             hasActiveFilters={hasActiveFilters}
             onClearFilters={handleResetFilters}
-            clustersHref="/clusters"
           />}
 
           <div className="grid grid-cols-1 lg:grid-cols-[230px_1fr] gap-6 items-stretch">
