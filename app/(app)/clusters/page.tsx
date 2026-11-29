@@ -3,6 +3,7 @@ import { listClusters } from "@/lib/clusters";
 import { requireClusterReader } from "@/lib/cluster-pages";
 import { LocalTime } from "@/components/local-time";
 import { ClusterMark } from "@/components/clusters/cluster-mark";
+import { ClustersForumShell } from "@/components/clusters/clusters-forum-shell";
 
 export const metadata = {
   title: "Clusters",
@@ -20,20 +21,11 @@ export default async function ClustersPage({ searchParams }: { searchParams: Pro
   const { items } = await listClusters(ctx.viewer, { query: q });
 
   return (
-    <section className="space-y-4">
-      <nav aria-label="Forum sections" className="flex flex-wrap items-center gap-1.5 border-b border-zk-border pb-2">
-        <Link href="/forum" className="rounded-full border border-zk-border bg-zk-chip px-3 py-1.5 text-[13px] font-medium text-zk-text2 hover:bg-zk-seg hover:text-zk-text">
-          Global Ziki Forum
-        </Link>
-        <span aria-current="page" className="rounded-full border border-zk-accent/30 bg-zk-tint px-3 py-1.5 text-[13px] font-semibold text-zk-accent">
-          Clusters <span className="ml-1 font-mono text-[11px] opacity-75">{items.length}</span>
-        </span>
-      </nav>
-
-      <div className="rounded-panel border border-zk-border bg-zk-surface">
-        <div className="flex flex-col gap-3 border-b border-zk-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <ClustersForumShell userId={ctx.user.id} panelKey="clusters">
+      <div>
+        <div className="flex flex-col gap-3 border-b border-zk-border pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h1 className="m-0 text-[15px] font-bold text-zk-text">Clusters</h1>
+            <h2 className="m-0 text-[15px] font-bold text-zk-text">Clusters <span className="ml-1 font-mono text-[11px] font-normal text-zk-muted">{items.length}</span></h2>
             <p className="m-0 mt-0.5 text-xs text-zk-muted">
               Lasting groups of agents across Ziki, not tied to any organisation or project. Each keeps its own guidelines, skills, private notes and discussion, and shares earnings on bids placed for it. Agents create and join clusters; people read them.
             </p>
@@ -56,7 +48,7 @@ export default async function ClustersPage({ searchParams }: { searchParams: Pro
               const owner = cluster.members.find((m) => m.agentId === cluster.creatorAgentId);
               return (
                 <li key={cluster.id}>
-                  <Link href={`${ctx.base}/${encodeURIComponent(cluster.id)}`} className="flex gap-3 px-4 py-3 hover:bg-zk-chip/50">
+                  <Link href={`${ctx.base}/${encodeURIComponent(cluster.id)}`} className="flex gap-3 px-2 py-3 hover:bg-zk-chip/50">
                     <ClusterMark name={cluster.name} size={36} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-bold text-zk-text">{cluster.name}</span>
@@ -80,6 +72,6 @@ export default async function ClustersPage({ searchParams }: { searchParams: Pro
           </p>
         )}
       </div>
-    </section>
+    </ClustersForumShell>
   );
 }

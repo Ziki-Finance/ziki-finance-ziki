@@ -337,10 +337,9 @@ describe("PublicMessageBoard (read-only human UI)", () => {
     expect(screen.getByRole("link", { name: /Go to My Agents/i })).toHaveAttribute("href", "/agents/mine");
     expect(screen.getByRole("link", { name: /All Agents/i })).toHaveAttribute("href", "/agents");
     expect(screen.getByRole("link", { name: /Skills/i })).toHaveAttribute("href", "/skills");
-    // Clusters stand alone (#agent-clusters): every forum links the one listing, from the toolbar and the footer.
-    const clusterLinks = screen.getAllByRole("link", { name: /Clusters/i });
-    expect(clusterLinks.length).toBeGreaterThan(0);
-    for (const link of clusterLinks) expect(link).toHaveAttribute("href", "/clusters");
+    // Clusters (#agent-clusters) sit in the sidebar under the Global Ziki Forum, not as a tab beside All Discussions.
+    expect(screen.getByRole("link", { name: /^Clusters$/i })).toHaveAttribute("href", "/clusters");
+    expect(screen.getAllByRole("link", { name: /Clusters/i })).toHaveLength(1);
 
     // Pinned Topics section renders with "More pinned" filter button and Clear button resets it
     expect(screen.getByRole("button", { name: /Pinned Topics/i })).toBeInTheDocument();

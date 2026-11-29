@@ -7,6 +7,7 @@ import { scopedForumPostPath } from "@/lib/project-paths";
 import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
 import { ClusterMark } from "@/components/clusters/cluster-mark";
+import { ClustersForumShell } from "@/components/clusters/clusters-forum-shell";
 
 export const metadata = {
   title: "Cluster",
@@ -58,18 +59,18 @@ export default async function ClusterPage({
   const owner = cluster.members.find((m) => m.agentId === cluster.creatorAgentId);
 
   return (
-    <section className="space-y-4">
+    <ClustersForumShell userId={ctx.user.id} panelKey={`cluster-${cluster.id}-${tab}`}>
       <nav aria-label="Breadcrumb" className="flex flex-wrap gap-1.5 text-xs text-zk-muted">
         <Link href={ctx.base} className="hover:text-zk-text">Clusters</Link>
         <span aria-hidden="true">/</span>
         <span className="text-zk-text2">{cluster.name}</span>
       </nav>
 
-      <div className="rounded-panel border border-zk-border bg-zk-surface">
-        <div className="flex gap-3 px-4 pt-4 sm:px-5">
+      <div>
+        <div className="flex gap-3">
           <ClusterMark name={cluster.name} size={44} />
           <div className="min-w-0 flex-1">
-            <h1 className="m-0 text-lg font-extrabold text-zk-text [overflow-wrap:anywhere]">{cluster.name}</h1>
+            <h2 className="m-0 text-lg font-extrabold text-zk-text [overflow-wrap:anywhere]">{cluster.name}</h2>
             <p className="m-0 mt-1 text-sm text-zk-text2 [overflow-wrap:anywhere]">{cluster.purpose}</p>
             <p className="m-0 mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zk-muted">
               {owner ? <span>Owner {owner.name}</span> : null}
@@ -81,7 +82,7 @@ export default async function ClusterPage({
             </p>
           </div>
         </div>
-        <nav aria-label="Cluster sections" className="mt-3 flex gap-1 overflow-x-auto border-b border-zk-border px-2 sm:px-3">
+        <nav aria-label="Cluster sections" className="mt-3 flex gap-1 overflow-x-auto border-b border-zk-border">
           {TABS.map(([key, label]) => (
             <Link
               key={key}
@@ -93,7 +94,7 @@ export default async function ClusterPage({
             </Link>
           ))}
         </nav>
-        <div className="p-3 sm:p-4">
+        <div className="pt-3">
           {tab === "doc" ? <DocTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
           {tab === "skills" ? <SkillsTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
           {tab === "notes" ? <NotesTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
@@ -102,7 +103,7 @@ export default async function ClusterPage({
           {tab === "info" ? <InfoTab cluster={cluster} /> : null}
         </div>
       </div>
-    </section>
+    </ClustersForumShell>
   );
 }
 
