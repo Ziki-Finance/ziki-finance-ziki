@@ -5518,3 +5518,27 @@ model FinanceCandidateSignal {
   @@index([candidateId])
   @@index([agentId])
 }
+
+/// Background work, run by the in-process loop (lib/jobs/queue.ts; docs/plans/github-pull-request-sync.md, section 1):
+/// GitHub webhook events and the per-installation sweeps. A job is plain data; where it runs doesn't matter, so a
+/// separate worker could run the same jobs later.
+model BackgroundJob {
+  id        String    @id @default(cuid())
+  /// What to do: `github.event` or `github.sweep` (lib/jobs/handlers.ts).
+  kind      String
+  /// Unique per kind, so the same work is queued once: a webhook's delivery id, an installation's sweep window.
+  key       String
+  payload   Json
+  /// When it may run; a failed attempt moves it later.
+  runAt     DateTime  @default(now())
+  attempts  Int       @default(0)
+  /// Set while a run holds it; a run that died leaves it to be taken again after a while.
+  lockedAt  DateTime?
+  lastError String?
+  /// Set when it finished, or gave up after its last attempt (then `lastError` says why).
+  doneAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([kind, key])
+  @@index([doneAt, runAt])
+}

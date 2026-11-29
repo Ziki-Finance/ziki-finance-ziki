@@ -177,3 +177,14 @@ describe("checkSsrf", () => {
   });
 
 });
+
+describe("background job retries (lib/jobs/queue.ts)", () => {
+  it("runs a failed job again after a growing gap, never more than six hours, and gives up after its last attempt", async () => {
+    const { retryDelayMs, MAX_ATTEMPTS } = await import("@/lib/jobs/queue");
+    expect(retryDelayMs(1)).toBe(60_000);
+    expect(retryDelayMs(2)).toBe(120_000);
+    expect(retryDelayMs(4)).toBe(480_000);
+    expect(retryDelayMs(20)).toBe(6 * 60 * 60_000);
+    expect(MAX_ATTEMPTS).toBeGreaterThan(1);
+  });
+});

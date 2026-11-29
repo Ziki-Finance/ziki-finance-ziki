@@ -9,7 +9,7 @@ import { statusChangedSummary } from "@/lib/activity-log";
 import { moveTo } from "@/lib/issue-substatus";
 import { REPORT_MOVES_FROM, releaseStepFor } from "@/lib/agent-api/release-step";
 import { GitHubError, githubClientFor, type GitHubClient } from "@/lib/github/client";
-import { applyClosedPullRequest, CLEAR_ON_CLOSE_FROM, closedPullRequestMove } from "@/lib/github/apply";
+import { applyClosedPullRequest, closedPullRequestMove } from "@/lib/github/apply";
 import { closeReasonText, readCloseReason } from "@/lib/github/close-reason";
 import { diagnose, diagnosisNote, type Diagnosis } from "@/lib/github/merge-blockers";
 import { readPullRequest } from "@/lib/github/pull-request-snapshot";
@@ -31,8 +31,8 @@ import { sameCommit } from "@/lib/github/commit-sha";
  * rereading every minute doesn't pile up rows.
  *
  * Reads come from the issue page (on open and on "Check GitHub"), GitHub's
- * webhooks (app/api/github/webhook/route.ts), the cron sweep
- * (`refreshMergeQueue`) and agents (`GET /api/v1/issues/{id}/github`).
+ * webhooks (lib/github/events.ts), the sweep (lib/github/sweep.ts), delivery
+ * and agents (`GET /api/v1/issues/{id}/github`).
  */
 
 /** A read younger than this is reused rather than asking GitHub again. */
@@ -316,66 +316,6 @@ async function previewsAfterRead(
     console.error("[previews] after GitHub read", error);
   }
 }
-
-/**
- * The cron sweep (lib/cron/runner.ts): re-read the pull requests of issues
- * waiting to merge (Done · Accepted and Merge), oldest read first, a few per
- * run so a big queue stays inside GitHub's rate limit. Webhooks keep them
- * current between sweeps when GitHub is set up to send them.
- */
-export async function refreshMergeQueue(options: { limit?: number; staleMs?: number } = {}): Promise<{ checked: number; moved: number; failed: number }> {
-  const limit = options.limit ?? 10;
-  const staleMs = options.staleMs ?? 5 * 60_000;
-  const bugs = await prisma.bug.findMany({
-    where: {
-      isDeleted: false,
-      pullRequestUrl: { not: null },
-      OR: [{ status: "merge" }, { substatus: "accepted" }],
-    },
-    select: { id: true, pullRequestUrl: true },
-    take: 200,
-  });
-  const reads = await prisma.pullRequestReport.groupBy({
-    by: ["bugId"],
-    where: { bugId: { in: bugs.map((bug) => bug.id) }, source: "ziki" },
-    _max: { checkedAt: true },
-  });
-  const lastRead = new Map(reads.map((row) => [row.bugId, row._max.checkedAt?.getTime() ?? 0]));
-  const due = bugs
-    .map((bug) => ({ id: bug.id, at: lastRead.get(bug.id) ?? 0 }))
-    .filter((bug) => Date.now() - bug.at >= staleMs)
-    .sort((a, b) => a.at - b.at)
-    .slice(0, limit);
-
-  // Until the per-installation sweep (docs/plans/github-pull-request-sync.md, phase 2): work not yet delivered whose
-  // link may have gone dead (closed on GitHub), each read at most every 8 hours, a few per run.
-  const linked = await prisma.bug.findMany({
-    where: { isDeleted: false, pullRequestUrl: { not: null }, substatus: { in: [...CLEAR_ON_CLOSE_FROM] } },
-    select: { id: true },
-    take: 500,
-  });
-  const linkedReads = linked.length
-    ? await prisma.pullRequestReport.groupBy({ by: ["bugId"], where: { bugId: { in: linked.map((bug) => bug.id) }, source: "ziki" }, _max: { checkedAt: true } })
-    : [];
-  const linkedLastRead = new Map(linkedReads.map((row) => [row.bugId, row._max.checkedAt?.getTime() ?? 0]));
-  const linkedDue = linked
-    .map((bug) => ({ id: bug.id, at: linkedLastRead.get(bug.id) ?? 0 }))
-    .filter((bug) => Date.now() - bug.at >= LINKED_STALE_MS)
-    .sort((a, b) => a.at - b.at)
-    .slice(0, limit);
-
-  let moved = 0;
-  let failed = 0;
-  for (const bug of [...due, ...linkedDue]) {
-    const result = await syncPullRequestStatus(bug.id);
-    if (!result.ok) failed++;
-    else if (result.moved) moved++;
-  }
-  return { checked: due.length + linkedDue.length, moved, failed };
-}
-
-/** How often work not yet delivered has its linked pull request read, until the sweep replaces this. */
-const LINKED_STALE_MS = 8 * 60 * 60_000;
 
 /** Issues whose linked pull request is `owner/repo#number`, for webhooks. */
 export async function issuesForPullRequest(owner: string, repo: string, number: number): Promise<string[]> {

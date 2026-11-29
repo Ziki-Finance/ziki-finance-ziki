@@ -13,7 +13,9 @@ import { sweepOrphanedIssues } from "@/lib/orphaned-issues";
 import { sweepPipelineCleanup, type PipelineSweepResult } from "@/lib/pipeline-cleanup";
 import { sweepUndraftedIdeas } from "@/lib/cron/draft-structuring";
 import { processSearchOutbox, pruneProcessedSearchOutbox } from "@/lib/search-index";
-import { refreshMergeQueue } from "@/lib/github/sync";
+import { scheduleGitHubSweeps } from "@/lib/github/sweep";
+import { drainJobs, pruneDoneJobs } from "@/lib/jobs/queue";
+import { JOB_HANDLERS } from "@/lib/jobs/handlers";
 import { followPreviewBuilds } from "@/lib/previews/builds";
 import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { retryPendingWithdrawals } from "@/lib/coins/withdraw";
@@ -90,7 +92,7 @@ export type PlatformSweepsResult = {
       failed?: number;
       error?: string;
     };
-    githubStatus: { status: "ok" | "error"; checked?: number; moved?: number; failed?: number; error?: string };
+    githubStatus: { status: "ok" | "error"; sweepsQueued?: number; ran?: number; failed?: number; pruned?: number; error?: string };
     previews: { status: "ok" | "error"; checked?: number; failed?: number; error?: string };
     withdrawals: { status: "ok" | "error"; checked?: number; sent?: number; waiting?: number; returned?: number; error?: string };
     projectBudgets: { status: "ok" | "error"; checked?: number; returned?: number; locked?: number; error?: string };
@@ -307,9 +309,13 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       };
     }
 
-    // 3. GitHub status (#github-status): re-read the pull requests waiting to merge.
+    // 3. Background jobs (lib/jobs/queue.ts): queue each GitHub installation's sweep once per 8-hour window, run the
+    // jobs that are due (webhook events, sweeps), and delete finished ones after two weeks.
     try {
-      const res = await refreshMergeQueue();
+      const sweepsQueued = await scheduleGitHubSweeps();
+      const jobs = await drainJobs(JOB_HANDLERS, { budgetMs: 40_000 });
+      const pruned = await pruneDoneJobs();
+      const res = { sweepsQueued, ...jobs, pruned };
       recordSweepSuccess("githubStatus");
       result.sweeps.githubStatus = { status: "ok", ...res };
     } catch (err) {

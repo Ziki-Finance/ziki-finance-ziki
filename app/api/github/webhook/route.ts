@@ -1,61 +1,20 @@
+import { createHash } from "node:crypto";
 import { after, NextResponse, type NextRequest } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { issuesForPullRequest, syncPullRequestStatus } from "@/lib/github/sync";
-import { relinkReopenedPullRequest } from "@/lib/github/apply";
 import { signatureMatches } from "@/lib/github/webhook-signature";
+import { GITHUB_EVENTS, trimEventPayload } from "@/lib/github/events";
+import { drainJobs, enqueue } from "@/lib/jobs/queue";
+import { JOB_HANDLERS } from "@/lib/jobs/handlers";
 
 export const runtime = "nodejs";
 
 /**
- * POST /api/github/webhook (#github-status): GitHub tells Ziki the moment a
- * linked pull request changes, so the issue page and the merge gate don't
- * wait for the next sweep. Point the project's GitHub App (or a repository
- * webhook) here with the secret in GITHUB_WEBHOOK_SECRET, for the events
- * `pull_request`, `pull_request_review`, `check_run`, `check_suite` and
- * `status`. Ziki then reads the pull request itself; it never trusts the
- * payload's state.
+ * POST /api/github/webhook (docs/plans/github-pull-request-sync.md, section 4): GitHub tells Ziki the moment a pull
+ * request changes, through Ziki's GitHub App (one URL for every installation; secret in GITHUB_WEBHOOK_SECRET).
+ *
+ * The request only checks the signature and stores the event as a `github.event` job, keyed by GitHub's delivery id
+ * so a repeated delivery counts once, then answers 202. Right after answering, it drains that job, so the update lands
+ * within seconds; if the server restarts first, the background loop runs it within a minute. Nothing is lost.
  */
-
-const EVENTS = new Set(["pull_request", "pull_request_review", "check_run", "check_suite", "status", "ping"]);
-/** One delivery never re-reads more than this many issues. */
-const MAX_ISSUES = 20;
-
-type Payload = {
-  repository?: { name?: string; owner?: { login?: string } };
-  action?: string;
-  pull_request?: { number?: number; html_url?: string; head?: { sha?: string } };
-  check_run?: { head_sha?: string; pull_requests?: { number: number }[] };
-  check_suite?: { head_sha?: string; pull_requests?: { number: number }[] };
-  sha?: string;
-};
-
-async function issuesFor(event: string, payload: Payload): Promise<string[]> {
-  const owner = payload.repository?.owner?.login;
-  const repo = payload.repository?.name;
-  if (!owner || !repo) return [];
-  const numbers = new Set<number>();
-  const shas = new Set<string>();
-  if (payload.pull_request?.number) numbers.add(payload.pull_request.number);
-  for (const run of [payload.check_run, payload.check_suite]) {
-    for (const pr of run?.pull_requests ?? []) numbers.add(pr.number);
-    if (run?.head_sha) shas.add(run.head_sha);
-  }
-  if (event === "status" && payload.sha) shas.add(payload.sha);
-
-  const ids = new Set<string>();
-  for (const number of numbers) for (const id of await issuesForPullRequest(owner, repo, number)) ids.add(id);
-  // Pull requests from forks don't appear in check payloads: match the head commit.
-  if (shas.size) {
-    const rows = await prisma.bug.findMany({
-      where: { isDeleted: false, pullRequestHeadSha: { in: [...shas] }, pullRequestUrl: { startsWith: `https://github.com/${owner}/${repo}/pull/`, mode: "insensitive" } },
-      select: { id: true },
-      take: MAX_ISSUES,
-    });
-    for (const row of rows) ids.add(row.id);
-  }
-  return [...ids].slice(0, MAX_ISSUES);
-}
-
 export async function POST(request: NextRequest) {
   const secret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
   if (!secret) return NextResponse.json({ error: "GitHub webhooks are not configured (GITHUB_WEBHOOK_SECRET)." }, { status: 503 });
@@ -64,24 +23,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Bad signature." }, { status: 401 });
   }
   const event = request.headers.get("x-github-event") ?? "";
-  if (!EVENTS.has(event) || event === "ping") return NextResponse.json({ ok: true, ignored: event === "ping" ? undefined : event });
+  if (!GITHUB_EVENTS.has(event)) return NextResponse.json({ ok: true, ignored: event === "ping" ? undefined : event });
 
-  let payload: Payload;
+  let raw: Record<string, unknown>;
   try {
-    payload = JSON.parse(body) as Payload;
+    raw = JSON.parse(body) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Body is not JSON." }, { status: 400 });
   }
-  // A reopened pull request comes back to the issues Ziki cleared it from when it closed (lib/github/apply.ts).
-  const reopenedUrl = event === "pull_request" && payload.action === "reopened" ? payload.pull_request?.html_url : undefined;
-  const relinked = reopenedUrl ? await relinkReopenedPullRequest(reopenedUrl) : [];
-  const ids = [...new Set([...relinked, ...(await issuesFor(event, payload))])];
-  // Answer GitHub at once (it waits ten seconds at most); read after.
+  const delivery = request.headers.get("x-github-delivery")?.trim() || createHash("sha256").update(body).digest("hex");
+  await enqueue("github.event", delivery, { event, data: trimEventPayload(raw) });
   after(async () => {
-    for (const id of ids) {
-      const result = await syncPullRequestStatus(id);
-      if (!result.ok && result.error === "github") console.warn("[github-webhook] read failed", id, result.message);
-    }
+    await drainJobs(JOB_HANDLERS, { budgetMs: 25_000, kinds: ["github.event"] });
   });
-  return NextResponse.json({ ok: true, issues: ids.length }, { status: 202 });
+  return NextResponse.json({ ok: true, queued: delivery }, { status: 202 });
 }
