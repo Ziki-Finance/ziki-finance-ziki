@@ -18,7 +18,7 @@ import { cleanTitle } from "@/lib/issue-title";
 import type { Substatus } from "@prisma/client";
 import { ICON_YELLOW, PILL_TONES, TILE_TONES, toneForName, type PillTone } from "@/lib/pill-tones";
 import { STATUS_BADGE } from "@/lib/status-badge";
-import { WORK_FEED_CARD, WORK_FEED_CARD_LIST, WORK_FEED_PILL, WorkFeedSectionBar, WorkFeedSectionTitle } from "@/components/work-feed-layout";
+import { WORK_FEED_PILL, WorkFeedSectionBar, WorkFeedSectionTitle } from "@/components/work-feed-layout";
 
 /** What a section of the feed holds, and what it asks of you (#work-feed). */
 export type WorkFeedKind = "design" | "delivered" | "live" | "working" | "waiting";
@@ -267,10 +267,9 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   };
 
 
-  // A list of cards straight on the page, no gray inset behind them.
-  // `lead`: cards that go first (the new ideas in Needs your OK).
+  // The tickets as rows divided by a single thin line, no cards (`lead` goes first: the new ideas in Needs your OK).
   const cards = (list: WorkFeedItem[], label: string, lead?: React.ReactNode) => (
-        <ul className={WORK_FEED_CARD_LIST} aria-label={label}>
+        <ul className="m-0 flex list-none flex-col divide-y divide-zk-border p-0" aria-label={label}>
           {lead}
           {list.map((item) => {
             // Who is on it; nothing when nobody has claimed it.
@@ -284,7 +283,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                   <div className={item.justDelivered ? "relative overflow-hidden rounded-2xl border border-zk-warn-bd/60 bg-zk-surface shadow-none" : ""}>
                   {/* The newest delivery (#just-delivered): who delivered it, with a dancing agent and fireworks. */}
                   {item.justDelivered ? <JustDelivered by={item.deliveredBy} /> : null}
-                  <div className={`flex items-center gap-4 bg-zk-surface px-5 py-4 transition hover:bg-zk-chip ${item.justDelivered ? "" : WORK_FEED_CARD}`}>
+                  <div className="flex items-center gap-4 bg-zk-surface px-3 py-3.5 transition hover:bg-zk-chip">
                     <button
                       type="button"
                       aria-expanded={false}
