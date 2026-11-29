@@ -27,6 +27,7 @@ import { YourCall } from "@/components/your-call";
 import { LightOnly } from "@/components/light-only";
 import { StatusFilterChips } from "@/components/status-filter-chips";
 import { ToolbarFilterMenu, type ToolbarFilterGroup, type ToolbarFilterOption } from "@/components/toolbar-filter-menu";
+import { ProjectSwitcher } from "@/components/project-switcher";
 import { IdeasMoreFilters } from "@/components/ideas-more-filters";
 import { IDEA_AUTHOR_PARAM, parseIdeaAuthorFilter } from "@/lib/idea-filters";
 import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackFilter, trackWhere, yourOpenBidsWhere, yourWorkWhere } from "@/lib/my-work-filter";
@@ -1059,23 +1060,22 @@ export async function IssuesList({
           <StatusStepper steps={sectionSteps} />
         </div>
       ) : null}
-      {/* Projects picks the project only (#project-filter): every project, or one, keeping the tab. The tabs and
-          sections already say what kind of work and where it is, so it doesn't repeat them. */}
-      {isOrgMember && orgProjects.length > 1 ? (
-        <ToolbarFilterMenu
-          label="Projects"
-          summary={filterProject ? filterProject.name : ""}
-          groups={[{
-            label: "Project",
-            options: [
-              { label: "All projects", href: overviewProjectHref(orgRefOf(ref)), selected: !filterProject },
-              ...orgProjects.map((item) => ({ label: item.name, href: overviewProjectHref(refOf(item)), selected: filterProject?.id === item.id })),
-            ],
-          }]}
-        />
-      ) : null}
     </>
   ) : null;
+  // The project the Overview shows (#project-filter): every project, or one, keeping the tab. Picked from the switcher
+  // beside the app's name in the card at the top.
+  // With one project there's nothing to switch: the menu says where projects will show, with Manage projects.
+  const projectSwitchOptions = isOrgMember && orgProjects.length > 1
+    ? [
+        { label: "All projects", href: overviewProjectHref(orgRefOf(ref)), selected: !filterProject },
+        ...orgProjects.map((item) => ({
+          label: item.name,
+          href: overviewProjectHref(refOf(item)),
+          selected: filterProject?.id === item.id,
+          settingsHref: isOrgAdmin ? `/projects/${encodeURIComponent(item.slug)}/settings` : undefined,
+        })),
+      ]
+    : [];
   // The Overview shows the cards above, not the list: the list's count, rows and confirmations are skipped, which with
   // thousands of issues are most of the page's work (the Work Feed's filter matches every issue in the organisation).
   if (feedView) where.id = { in: [] };
@@ -2280,9 +2280,15 @@ export async function IssuesList({
           <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-[16px] font-semibold shadow-none" style={TILE_TONES[toneForName(appName)]}>
             {appName.charAt(0).toUpperCase()}
           </span>
-          <div className="min-w-0">
+          {isOrgMember ? (
+            <ProjectSwitcher name={appName} options={projectSwitchOptions} manageHref={isOrgAdmin ? orgPath(ref, "projects") : undefined} />
+          ) : (
             <p className="m-0 truncate text-[15px] font-semibold text-zk-text">{appName}</p>
-            {/* Where it runs, with a pencil to edit it in place. The code's repository is in each project's settings. */}
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {/* Where it runs, with a pencil to edit it in place. The code's repository is in each project's settings. */}
+          <div className="mr-1">
             <AppInfoLinks
               slug={slug}
               showRepo={false}
@@ -2295,8 +2301,6 @@ export async function IssuesList({
               canEdit={canEditProjectLinks}
             />
           </div>
-        </div>
-        <div className="flex items-center gap-2">
           {fundingButton}
           {canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null}
           <ProjectIconLinks
