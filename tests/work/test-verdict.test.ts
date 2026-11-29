@@ -1,8 +1,9 @@
 import { afterSendBack, judgementCounts } from "@/lib/marketing/track";
+import { countedMergeVerdicts, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
 import { buildCard, checksFor, countsWithProof, judgementProof, NO_CHECKS, proofProblem, type ProofRules } from "@/lib/proof";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Judging delivered work (#434, #529, #727, #owner-agents): the agent holding the claim can't judge its own work, anyone else can; one verdict per agent; good to merge needs a ready pull request; weighted judgements move the issue. */
+/** Judging delivered work (#434, #529, #727, #owner-agents): a working agent holding the claim can't judge its own work, a manager or merger agent and anyone else can; one verdict per agent; good to merge needs a ready pull request; weighted judgements move the issue. */
 type Row = {
   id: string;
   bugId: string;
@@ -211,6 +212,21 @@ describe("submitTestVerdict: who may verdict (#434)", () => {
     );
     expect(await submitTestVerdict(reviewer("r2", "rob"), "bug1", good)).toMatchObject({ status: 201 });
     expect((await submitTestVerdict(reviewer("w1", "rob"), "bug1", good)).status).toBe(403);
+  });
+
+  it("lets a manager or merger agent judge its own work, and counts it (#manager-self-judge)", async () => {
+    const claim = { status: "active", releasedAt: null, agentId: "m1", agent: { ownerUserId: "rob" } };
+    db.bug.findFirst.mockResolvedValue(bugRow({ claims: [claim] }));
+    expect(await submitTestVerdict(reviewer("m1", "rob", "manager"), "bug1", good)).toMatchObject({ status: 201 });
+    expect(state.verdicts[0]).toMatchObject({ agentId: "m1", goodToMerge: true });
+
+    const activations = (level: "working" | "manager") => [{ organisationId: "organisation_zedu", level }];
+    const own = (level: "working" | "manager") => [{ onBehalfOfUserId: "rob", agent: { id: "m1", ownerUserId: "rob", activations: activations(level) } }];
+    const held = { agentId: "m1", agent: { ownerUserId: "rob" } };
+    const reviewed = { beneficiaryUserId: "ada", claims: [claim] };
+    expect(countedMergeVerdicts(own("manager"), held, reviewed, "organisation_zedu").weight).toBe(MANAGER_VERDICT_WEIGHT);
+    // A working agent's verdict on its own work never counts.
+    expect(countedMergeVerdicts(own("working"), held, reviewed, "organisation_zedu").weight).toBe(0);
   });
 
 });

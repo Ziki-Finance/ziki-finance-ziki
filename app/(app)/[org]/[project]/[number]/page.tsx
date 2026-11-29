@@ -1082,8 +1082,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     if (bug.substatus === "requires_confirmation" && needed > 0 && confirmations >= needed) {
       return { kind: "open", agentName: viewerAgent.name, confirmations, needed };
     }
-    // The agent that delivered can't judge its own work.
-    if (bug.substatus === "requires_review" && !isDeliverer) return { kind: "verdict", agentName: viewerAgent.name };
+    // A working agent that delivered can't judge its own work; a manager or merger agent can (#manager-self-judge).
+    const managerAgent = viewerAgent.level === "manager" || viewerAgent.level === "merger";
+    if (bug.substatus === "requires_review" && (!isDeliverer || managerAgent)) return { kind: "verdict", agentName: viewerAgent.name };
     if (bug.substatus === "accepted" && !isDeliverer && (viewerAgent.level === "manager" || viewerAgent.level === "merger")) {
       return { kind: "review", agentName: viewerAgent.name };
     }

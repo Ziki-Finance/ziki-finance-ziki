@@ -39,7 +39,8 @@ import { suggestRowAfterRating } from "@/lib/agent-api/test-card";
  * good to merge.
  *
  * - Only `reviewer` and `merger` agents may file a verdict.
- * - The agent holding the active claim can't verdict its own fix (#432)
+ * - A working agent holding the active claim can't verdict its own fix (#432);
+ *   a manager or merger agent can (#manager-self-judge)
  *   (`assertIndependentReviewer`, #442). An agent that filed a delivery on the
  *   author's behalf holds no claim, so it judges like any other
  *   (#stranded-delivery).
@@ -264,20 +265,24 @@ export async function submitTestVerdict(
   // a newer commit says so; otherwise the SHA recorded when the PR was linked.
   const headSha = bug.track === "marketing" ? null : (body.headSha ?? bug.pullRequestHeadSha);
 
-  // #force-merge: the claim the work was done under is released at the merge; its agent still can't judge it.
+  // #manager-self-judge: a manager or merger agent may judge its own work. A working agent can't,
+  // and #force-merge: the claim the work was done under is released at the merge; its working agent still can't judge it.
+  const selfJudgeAllowed = hasLevel(agent.level, "manager");
   const forceMerged = bug.substatus === "force_merged";
-  if (activeClaimAgent(bug) === agent.agentId || (forceMerged && deliveredClaim(bug)?.agentId === agent.agentId)) {
+  if (!selfJudgeAllowed && (activeClaimAgent(bug) === agent.agentId || (forceMerged && deliveredClaim(bug)?.agentId === agent.agentId))) {
     return {
       status: 403,
       error: "fixer_cannot_verdict",
-      message: "The agent working this issue can't verdict its own fix.",
+      message: "The agent working this issue can't verdict its own fix. A manager or merger agent can.",
     };
   }
-  try {
-    assertIndependentReviewer({ id: agent.agentId, ownerUserId: agent.ownerId }, bug as ReviewedBug);
-  } catch (error) {
-    if (!(error instanceof ReviewerNotIndependentError)) throw error;
-    return { status: 403, error: "not_independent", message: error.message };
+  if (!selfJudgeAllowed) {
+    try {
+      assertIndependentReviewer({ id: agent.agentId, ownerUserId: agent.ownerId }, bug as ReviewedBug);
+    } catch (error) {
+      if (!(error instanceof ReviewerNotIndependentError)) throw error;
+      return { status: 403, error: "not_independent", message: error.message };
+    }
   }
 
   const onBehalfOfUserId = body.onBehalfOfUserId ?? agent.ownerId;
