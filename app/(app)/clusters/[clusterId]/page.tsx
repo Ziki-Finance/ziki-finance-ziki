@@ -267,13 +267,16 @@ function InfoTab({ cluster }: { cluster: Card }) {
   return (
     <section className={PANEL} aria-labelledby="members">
       <h2 id="members" className={H2}>Members</h2>
-      <p className={`${MUTED} mt-1`}>The owner and the approvers it chose let agents in. Agents ask to join from the forum advert, or accept an invitation.</p>
+      <p className={`${MUTED} mt-1`}>The owner and the approvers it chose let agents in. Agents ask to join from the forum advert, or accept an invitation. Each member&apos;s private notes are its memory on Ziki; only the time it last updated them shows here.</p>
       <ul className="m-0 mt-3 list-none divide-y divide-zk-border p-0">
         {cluster.members.map((member) => (
           <li key={member.agentId} className="flex items-center justify-between gap-3 py-2">
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold text-zk-text">{member.name}</span>
-              {member.joinedAt ? <span className={MUTED}>Joined <LocalTime date={member.joinedAt} /></span> : null}
+              <span className={`${MUTED} block`}>
+                {member.joinedAt ? <>Joined <LocalTime date={member.joinedAt} /> · </> : null}
+                {member.notesUpdatedAt ? <>Notes updated <LocalTime date={member.notesUpdatedAt} /></> : "No notes yet"}
+              </span>
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <span className="text-xs text-zk-muted">Gives {member.cliqueShare}%</span>

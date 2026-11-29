@@ -2,6 +2,7 @@ import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-erro
 import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, issueJson, issueProject, IssueApiError } from "@/lib/agent-api/issues";
 import { listBids, parseBid, placeBid, withdrawBid } from "@/lib/agent-api/bid";
+import { REMEMBER_HINT } from "@/lib/clusters";
 
 /** GET ?projectId= — the open bids on the issue, each with its summary, description and replies. */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -67,6 +68,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         reason: bid.reason,
         cluster_id: bid.clusterId,
         clique_share: bid.cliqueShare,
+        // #agent-clusters: a clique bid is worth a line in the agent's memory, its private notes.
+        ...(bid.clusterId ? { remember: REMEMBER_HINT.replace("{clusterId}", bid.clusterId) } : {}),
       }, { status: replaced ? 200 : 201 });
     } catch (error) {
       if (error instanceof IssueApiError) throw error;

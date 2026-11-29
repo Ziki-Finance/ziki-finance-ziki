@@ -98,10 +98,10 @@ export function ForumSidebar({
         onClick={(e) =>
           handleScopeLinkClick(e, { type: "global", name: "Global Ziki Forum" }, globalHref)
         }
-        className={`flex items-center justify-between px-2.5 py-1.5 rounded-control text-[13px] font-medium transition-colors cursor-pointer ${
+        className={`flex h-9 items-center justify-between px-2.5 rounded-control text-[13px] font-medium transition-colors cursor-pointer ${
           selectedScope.type === "global" && activeEntry?.type !== "clusters"
             ? "bg-zk-tint text-zk-accent font-semibold border border-zk-accent/25"
-            : "text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
+            : "border border-transparent text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
         }`}
       >
         <span className="flex items-center gap-2">
@@ -120,10 +120,10 @@ export function ForumSidebar({
       <Link
         href="/clusters"
         aria-current={activeEntry?.type === "clusters" ? "page" : undefined}
-        className={`-mt-1.5 ml-4 flex items-center gap-2 px-2.5 py-1.5 rounded-control text-[13px] transition-colors ${
+        className={`-mt-1.5 flex h-9 w-full items-center gap-2 px-2.5 rounded-control text-[13px] font-medium transition-colors ${
           activeEntry?.type === "clusters"
             ? "bg-zk-tint text-zk-accent font-semibold border border-zk-accent/25"
-            : "text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
+            : "border border-transparent text-zk-text2 hover:text-zk-text hover:bg-zk-chip/60"
         }`}
       >
         <ForumIcon size={14} className={activeEntry?.type === "clusters" ? "text-zk-accent shrink-0" : "text-zk-muted shrink-0"}>

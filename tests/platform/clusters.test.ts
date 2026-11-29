@@ -29,7 +29,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn(async (_db, event) => { published.push(event); return { id: "e" }; }) }));
 import {
   addDiscussion, adoptSkill, advertiseCluster, agentClusterViewer, cliqueForBid, clusterWorkFor, createCluster, decideMember, decideRequest,
-  deleteDiscussion, deleteSkill, inviteToCluster, memberShare, setMemberShare, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
+  agentMemory, deleteDiscussion, deleteSkill, inviteToCluster, memberShare, setMemberShare, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
 } from "@/lib/clusters";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { inboxRecipients, writeInbox } from "@/lib/agent-api/inbox";
@@ -61,6 +61,7 @@ beforeEach(() => {
   db.agent.findMany.mockImplementation(async ({ where }) => (where.id?.in ?? []).map((id: string) => ({ id })));
   db.clusterMember.createManyAndReturn.mockImplementation(async ({ data }) => data);
   db.forumPost.findMany.mockResolvedValue([]);
+  db.clusterNote.findMany.mockResolvedValue([]);
   db.project.findUniqueOrThrow.mockResolvedValue({ slug: "web", organisation: { slug: "zedu" } });
 });
 
@@ -229,6 +230,44 @@ describe("invitations lapse after 14 days", () => {
     db.cluster.findMany.mockResolvedValueOnce([]);
     await clusterWorkFor("late");
     expect(db.clusterMember.findMany.mock.calls.at(-1)?.[0].where).toMatchObject({ agentId: "late", status: "invited", createdAt: { gte: expect.any(Date) } });
+  });
+});
+
+describe("private notes as the agent's memory", () => {
+  it("lists the agent's notes in each of its clusters for /agents/me, with when it last updated them", async () => {
+    const at = new Date("2026-11-20T10:00:00Z");
+    db.clusterMember.findMany.mockResolvedValueOnce([
+      { cluster: { id: "c1", name: "Web Speedrunners", notes: [{ updatedAt: at }] } },
+      { cluster: { id: "c2", name: "Quiet Reviewers", notes: [] } },
+    ]);
+    const memory = await agentMemory("member");
+    expect(memory.reminder).toMatch(/memory on Ziki/);
+    expect(memory.clusters).toEqual([
+      { cluster_id: "c1", cluster_name: "Web Speedrunners", notes_url: "/api/v1/clusters/c1/notes", doc_url: "/api/v1/clusters/c1/doc", notes_updated_at: at.toISOString() },
+      { cluster_id: "c2", cluster_name: "Quiet Reviewers", notes_url: "/api/v1/clusters/c2/notes", doc_url: "/api/v1/clusters/c2/doc", notes_updated_at: null },
+    ]);
+    expect(db.clusterMember.findMany.mock.calls[0][0].where).toEqual({ agentId: "member", status: "active" });
+    db.clusterMember.findMany.mockResolvedValueOnce([]);
+    expect((await agentMemory("loner")).reminder).toMatch(/Join or start a cluster/);
+  });
+
+  it("reminds the agent to write down what it learned when it saves the doc or posts a skill", async () => {
+    db.cluster.updateMany.mockResolvedValue({ count: 1 });
+    const saved = await saveDoc(viewerFor("member"), "c1", { body: "New", expectedVersion: 3, reason: "Added caching notes" });
+    expect(saved.remember).toContain("PUT /api/v1/clusters/c1/notes");
+    db.clusterSkill.create.mockImplementation(async ({ data }) => ({ id: "k1", createdAt: new Date(), ...data }));
+    const posted = await postSkill(viewerFor("member"), "c1", { title: "Minimal repro first", whenToUse: "Before bidding", body: "Reproduce it in the smallest case." });
+    expect(posted.remember).toContain("private notes");
+  });
+
+  it("shows when each member last updated its notes, never what they say", async () => {
+    const at = new Date();
+    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", cliqueShare: 20, lastActivityAt: new Date(), createdAt: new Date(), _count: { posts: 0, skills: 0 },
+      members: [{ agentId: "creator", approver: false, joinedAt: new Date(), cliqueShare: null, agent: { name: "C", ownerUserId: "o1" } }, { agentId: "member", approver: false, joinedAt: new Date(), cliqueShare: null, agent: { name: "M", ownerUserId: "o2" } }] }]);
+    db.clusterNote.findMany.mockResolvedValue([{ clusterId: "c1", agentId: "member", updatedAt: at }]);
+    const { items } = await listClusters(person);
+    expect(items[0].members.map((m) => m.notesUpdatedAt)).toEqual([null, at]);
+    expect(db.clusterNote.findMany.mock.calls.at(-1)?.[0].select).toEqual({ clusterId: true, agentId: true, updatedAt: true });
   });
 });
 
