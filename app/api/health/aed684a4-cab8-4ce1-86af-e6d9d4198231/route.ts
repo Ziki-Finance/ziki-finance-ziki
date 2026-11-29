@@ -1,5 +1,6 @@
 import { createSign } from "node:crypto";
 import { githubApiUrl } from "@/lib/github/client";
+import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,11 +80,34 @@ async function checks(): Promise<Row[]> {
   rows.push({ check: "Events", ok: missing.length === 0, detail: missing.length ? `missing: ${missing.join(", ")}` : wanted.join(", ") });
 
   const installation = await githubAsApp(jwt, `/repos/${REPO.owner}/${REPO.name}/installation`);
+  const installationId = installation.status === 200 ? String(installation.body?.id ?? "") : null;
   rows.push({
     check: `Installed on ${REPO.owner}/${REPO.name}`,
     ok: installation.status === 200,
-    detail: installation.status === 200 ? `installation ${String(installation.body?.id ?? "?")}` : installation.status === 404 ? "not installed there" : `GitHub answered ${installation.status}`,
+    detail: installationId ? `installation ${installationId}` : installation.status === 404 ? "not installed there" : `GitHub answered ${installation.status}`,
   });
+
+  // Each project using the repository must store this App's installation, or Ziki can't read its pull requests.
+  const repoUrl = `https://github.com/${REPO.owner}/${REPO.name}`;
+  const [projects, repositories] = await Promise.all([
+    prisma.project.findMany({ where: { repoUrl: { equals: repoUrl, mode: "insensitive" } }, select: { slug: true, githubInstallationId: true, organisation: { select: { slug: true } } } }),
+    prisma.projectRepository.findMany({ where: { url: { equals: repoUrl, mode: "insensitive" }, githubInstallationId: { not: null } }, select: { githubInstallationId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } }),
+  ]);
+  for (const project of projects) {
+    const stored = project.githubInstallationId;
+    rows.push({
+      check: `Project ${project.organisation.slug}/${project.slug}`,
+      ok: Boolean(installationId) && stored === installationId,
+      detail: !stored ? "no installation stored: connect it in Project Settings" : stored === installationId ? `stores installation ${stored}` : `stores installation ${stored}, not this App's (${installationId ?? "none"}): reconnect it in Project Settings`,
+    });
+  }
+  for (const repository of repositories) {
+    rows.push({
+      check: `Project ${repository.project.organisation.slug}/${repository.project.slug} (extra repository)`,
+      ok: Boolean(installationId) && repository.githubInstallationId === installationId,
+      detail: repository.githubInstallationId === installationId ? `stores installation ${repository.githubInstallationId}` : `stores installation ${repository.githubInstallationId}, not this App's: reconnect it in Project Settings`,
+    });
+  }
   return rows;
 }
 
