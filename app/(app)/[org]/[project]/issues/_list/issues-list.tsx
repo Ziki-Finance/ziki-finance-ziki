@@ -20,6 +20,8 @@ import { prisma } from "@/lib/prisma";
 import { getIssueTypes } from "@/lib/lookups";
 
 import { PipelineSteps } from "@/components/pipeline-steps";
+import { substatusLabel } from "@/lib/labels";
+import { StatusStepper } from "@/components/status-stepper";
 import { loadYourCall } from "@/lib/your-call";
 import { YourCall } from "@/components/your-call";
 import { LightOnly } from "@/components/light-only";
@@ -179,6 +181,13 @@ const FEED_SECTIONS = [
   { key: "needs", title: "Done" },
 ] as const;
 type FeedSection = (typeof FEED_SECTIONS)[number]["key"];
+/** One section's statuses in full (`?step=`), in pipeline order: its steps bar under the breadcrumbs filters by one. */
+const FEED_SECTION_STEPS: Record<FeedSection, readonly Substatus[]> = {
+  waiting: ["requires_confirmation", "open"],
+  active: ["plan_review", "in_progress", "merged_broken"],
+  needs: ["requires_review", "on_dev", "on_staging", "on_prod", "published", "force_merged"],
+};
+const OVERVIEW_STEP_PARAM = "step";
 /** How many new tickets the New Tickets & Features tab shows before its Show all link. */
 const NEW_TICKETS_SHOWN = 30;
 /** How many cards each section shows before its Show all link. */
@@ -681,8 +690,10 @@ export async function IssuesList({
   const feedView = isYourWorkView && !qParam;
   const sectionParam = toSingleQueryParam(params[OVERVIEW_SECTION_PARAM]);
   const overviewSection: FeedSection | null = overviewTab === "all" ? FEED_SECTIONS.find(({ key }) => key === sectionParam)?.key ?? null : null;
+  const stepParam = toSingleQueryParam(params[OVERVIEW_STEP_PARAM]);
+  const overviewStep: Substatus | null = overviewSection ? FEED_SECTION_STEPS[overviewSection].find((step) => step === stepParam) ?? null : null;
   type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[] };
-  const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>() };
+  const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>() };
   // New Tickets & Features (#ideas-section): everything still at the idea stage, this project's open ideas newest first,
   // each with Approve Idea (your good verdict; marked once you gave it). The one the chat just filed flashes there.
   // On the organisation-wide list (every project), every project's ideas.
@@ -890,19 +901,41 @@ export async function IssuesList({
               if (key === "needs" && items[0]) items[0] = { ...items[0], justDelivered: true };
               return { key, title, count, items };
             }));
-            return { items: [], groups, total: 0, page: 1, counts };
+            return { items: [], groups, total: 0, page: 1, counts, steps: new Map<Substatus, number>() };
           }
-          const sectionWhere: Prisma.BugWhereInput = { AND: [where, feedSectionWhere(overviewSection)] };
-          const [rows, total, ...sectionCounts] = await Promise.all([
-            sectionRows(overviewSection, sectionWhere, (page - 1) * FEED_PAGE_SIZE, FEED_PAGE_SIZE),
-            prisma.bug.count({ where: sectionWhere }),
+          const wholeSection: Prisma.BugWhereInput = { AND: [where, feedSectionWhere(overviewSection)] };
+          // The steps bar (`?step=`): the section narrowed to one status, with every status's count.
+          const sectionWhere: Prisma.BugWhereInput = overviewStep ? { AND: [wholeSection, { substatus: overviewStep }] } : wholeSection;
+          const [bySubstatus, ...sectionCounts] = await Promise.all([
+            prisma.bug.groupBy({ by: ["substatus"], where: wholeSection, _count: { _all: true } }),
             ...FEED_SECTIONS.map(({ key }) => prisma.bug.count({ where: { AND: [where, feedSectionWhere(key)] } })),
           ]);
           FEED_SECTIONS.forEach(({ key }, index) => counts.set(key, sectionCounts[index]));
+          const steps = new Map<Substatus, number>(bySubstatus.map((row) => [row.substatus, row._count._all]));
+          const total = overviewStep ? steps.get(overviewStep) ?? 0 : [...steps.values()].reduce((sum, n) => sum + n, 0);
+          // The whole section lists its statuses in the stepper's order, the first status's issues on top; each status
+          // keeps the section's own order. A page may span two statuses, so it takes what it needs from each in turn.
+          const skip = (page - 1) * FEED_PAGE_SIZE;
+          const rows = overviewStep
+            ? await sectionRows(overviewSection, sectionWhere, skip, FEED_PAGE_SIZE)
+            : await (async () => {
+                const out: Awaited<ReturnType<typeof sectionRows>> = [];
+                let before = 0;
+                for (const step of FEED_SECTION_STEPS[overviewSection]) {
+                  const count = steps.get(step) ?? 0;
+                  const from = Math.max(0, skip + out.length - before);
+                  const want = FEED_PAGE_SIZE - out.length;
+                  if (want > 0 && from < count) {
+                    out.push(...(await sectionRows(overviewSection, { AND: [wholeSection, { substatus: step }] }, from, Math.min(want, count - from))));
+                  }
+                  before += count;
+                }
+                return out;
+              })();
           const times = await timesFor(rows);
           const items = rows.map((row) => toItem(row, overviewSection, times));
           if (overviewSection === "needs" && page === 1 && items[0]) items[0] = { ...items[0], justDelivered: true };
-          return { items, groups: null, total, page, counts };
+          return { items, groups: null, total, page, counts, steps };
         }
         // New Tickets & Features lists ideas only (above), no issues.
         if (overviewTab === "features") return emptyFeed;
@@ -915,12 +948,12 @@ export async function IssuesList({
         ]);
         const counts = new Map(byStatus.map((group) => [group.status as string, group._count._all]));
         const times = await timesFor(rows);
-        return { items: rows.map((row) => toItem(row, null, times)), groups: null, total, page, counts };
+        return { items: rows.map((row) => toItem(row, null, times)), groups: null, total, page, counts, steps: new Map<Substatus, number>() };
       }, emptyFeed)
     : emptyFeed;
   // An Overview tab's address, with the Status filter when one is picked.
-  const overviewHref = (tab: OverviewTab, state: string | null, mine: boolean = isMyWorkTab, section: FeedSection | null = null) =>
-    listHref(new URLSearchParams({ status: YOUR_WORK_STATUS, ...(tab === "all" ? {} : { [OVERVIEW_TAB_PARAM]: tab }), ...(state ? { [OVERVIEW_STATE_PARAM]: state } : {}), ...(mine ? { [OVERVIEW_MINE_PARAM]: "1" } : {}), ...(section ? { [OVERVIEW_SECTION_PARAM]: section } : {}) }));
+  const overviewHref = (tab: OverviewTab, state: string | null, mine: boolean = isMyWorkTab, section: FeedSection | null = null, step: Substatus | null = null) =>
+    listHref(new URLSearchParams({ status: YOUR_WORK_STATUS, ...(tab === "all" ? {} : { [OVERVIEW_TAB_PARAM]: tab }), ...(state ? { [OVERVIEW_STATE_PARAM]: state } : {}), ...(mine ? { [OVERVIEW_MINE_PARAM]: "1" } : {}), ...(section ? { [OVERVIEW_SECTION_PARAM]: section } : {}), ...(section && step ? { [OVERVIEW_STEP_PARAM]: step } : {}) }));
   // The same Overview tab in another project, or every project.
   const overviewProjectHref = (target: ProjectRef) =>
     listHrefIn(target, new URLSearchParams({ status: YOUR_WORK_STATUS, ...(overviewTab === "all" ? {} : { [OVERVIEW_TAB_PARAM]: overviewTab }), ...(overviewState ? { [OVERVIEW_STATE_PARAM]: overviewState } : {}), ...(isMyWorkTab ? { [OVERVIEW_MINE_PARAM]: "1" } : {}) }));
@@ -985,9 +1018,47 @@ export async function IssuesList({
     </nav>
   ) : null;
   // The Work Feed's top: its tabs on the left, the Status filter on the right.
+  // One section in full (Show all, `?section=`): a back button and breadcrumbs back to the Work Feed, in place of the tabs.
+  const sectionFocus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
+  const sectionCrumbs = overviewSection ? (
+    <div className="flex min-h-10 items-center gap-2.5">
+      <Link
+        href={sectionHref(null)}
+        aria-label="Back to the Work Feed"
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-full border border-zk-border bg-zk-surface text-zk-text2 transition hover:bg-zk-bg hover:text-zk-text ${sectionFocus}`}
+      >
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </Link>
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[14px]">
+        <Link href={sectionHref(null)} className={`text-zk-muted hover:text-zk-text hover:underline ${sectionFocus}`}>Work Feed</Link>
+        <span aria-hidden="true" className="text-zk-muted">›</span>
+        <span aria-current="page" className="font-medium text-zk-text">{FEED_SECTIONS.find(({ key }) => key === overviewSection)?.title}</span>
+        <span className="ml-1 text-[12px] tabular-nums text-zk-muted">{feed.counts.get(overviewSection) ?? feed.total}</span>
+      </nav>
+    </div>
+  ) : null;
+  // The section's statuses under the breadcrumbs (#work-feed-sections): click one to see only it, again to see them all.
+  // Every status of the section, empty ones too, so each section has the same bar.
+  const sectionSteps = overviewSection
+    ? FEED_SECTION_STEPS[overviewSection]
+        .map((step) => ({
+          label: substatusLabel[step],
+          count: feed.steps.get(step) ?? 0,
+          href: overviewHref("all", null, isMyWorkTab, overviewSection, step === overviewStep ? null : step),
+          selected: step === overviewStep,
+          // Broken force-merged work waits for a fix: not a step on the way, so it stands apart.
+          apart: step === "merged_broken",
+        }))
+    : [];
   const overviewToolbar = isYourWorkView ? (
     <>
-      {overviewTabs}
+      {sectionCrumbs ?? overviewTabs}
+      {/* The statuses get a row of their own under the breadcrumbs and Projects, centred across the card. */}
+      {sectionCrumbs ? (
+        <div className="order-last mt-2 basis-full">
+          <StatusStepper steps={sectionSteps} />
+        </div>
+      ) : null}
       {/* Projects picks the project only (#project-filter): every project, or one, keeping the tab. The tabs and
           sections already say what kind of work and where it is, so it doesn't repeat them. */}
       {isOrgMember && orgProjects.length > 1 ? (
@@ -1885,8 +1956,8 @@ export async function IssuesList({
             }
             footer={feed.total > FEED_PAGE_SIZE ? (
               <PaginationControls
-                basePath={overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection).split("?")[0]}
-                queryParams={Object.fromEntries(new URLSearchParams(overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection).split("?")[1] ?? ""))}
+                basePath={overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep).split("?")[0]}
+                queryParams={Object.fromEntries(new URLSearchParams(overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep).split("?")[1] ?? ""))}
                 page={feed.page}
                 totalPages={Math.ceil(feed.total / FEED_PAGE_SIZE)}
                 totalCount={feed.total}
