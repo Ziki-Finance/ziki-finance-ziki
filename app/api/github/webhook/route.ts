@@ -1,6 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { issuesForPullRequest, syncPullRequestStatus } from "@/lib/github/sync";
+import { relinkReopenedPullRequest } from "@/lib/github/apply";
 import { signatureMatches } from "@/lib/github/webhook-signature";
 
 export const runtime = "nodejs";
@@ -21,7 +22,8 @@ const MAX_ISSUES = 20;
 
 type Payload = {
   repository?: { name?: string; owner?: { login?: string } };
-  pull_request?: { number?: number; head?: { sha?: string } };
+  action?: string;
+  pull_request?: { number?: number; html_url?: string; head?: { sha?: string } };
   check_run?: { head_sha?: string; pull_requests?: { number: number }[] };
   check_suite?: { head_sha?: string; pull_requests?: { number: number }[] };
   sha?: string;
@@ -70,7 +72,10 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Body is not JSON." }, { status: 400 });
   }
-  const ids = await issuesFor(event, payload);
+  // A reopened pull request comes back to the issues Ziki cleared it from when it closed (lib/github/apply.ts).
+  const reopenedUrl = event === "pull_request" && payload.action === "reopened" ? payload.pull_request?.html_url : undefined;
+  const relinked = reopenedUrl ? await relinkReopenedPullRequest(reopenedUrl) : [];
+  const ids = [...new Set([...relinked, ...(await issuesFor(event, payload))])];
   // Answer GitHub at once (it waits ten seconds at most); read after.
   after(async () => {
     for (const id of ids) {

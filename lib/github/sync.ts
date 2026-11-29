@@ -8,7 +8,9 @@ import { linkStateFromUrl } from "@/lib/agent-api/pr-gate";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { moveTo } from "@/lib/issue-substatus";
 import { REPORT_MOVES_FROM, releaseStepFor } from "@/lib/agent-api/release-step";
-import { GitHubError, githubClientFor } from "@/lib/github/client";
+import { GitHubError, githubClientFor, type GitHubClient } from "@/lib/github/client";
+import { applyClosedPullRequest, CLEAR_ON_CLOSE_FROM, closedPullRequestMove } from "@/lib/github/apply";
+import { closeReasonText, readCloseReason } from "@/lib/github/close-reason";
 import { diagnose, diagnosisNote, type Diagnosis } from "@/lib/github/merge-blockers";
 import { readPullRequest } from "@/lib/github/pull-request-snapshot";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
@@ -156,9 +158,10 @@ export async function syncPullRequestStatus(
   }
 
   let snapshot: PullRequestSnapshot;
+  let client: GitHubClient;
   try {
     // The installation of the repository the pull request is in (#2), else the project's.
-    const client = await githubClientFor({ githubInstallationId: installationIdForPullRequest(bug.project, pullRequestUrl) });
+    client = await githubClientFor({ githubInstallationId: installationIdForPullRequest(bug.project, pullRequestUrl) });
     snapshot = await readPullRequest(client, ref);
   } catch (error) {
     const message = error instanceof GitHubError ? error.message : "Ziki couldn't read the pull request on GitHub.";
@@ -252,6 +255,11 @@ export async function syncPullRequestStatus(
   // #previews: build the new commit, and follow the builds already started.
   await previewsAfterRead(bug, pullRequestUrl, snapshot);
 
+  // The one rule (lib/github/apply.ts): a closed, unmerged pull request clears the link on work not yet delivered,
+  // with the closer's reason. Delivered and merging work was already sent back above (`releaseStepFor`).
+  // Only for issues that were before delivery when this read started: delivered work it just sent back keeps its link.
+  if (snapshot.state === "closed" && closedPullRequestMove(bug.substatus)) await closedAfterRead(bug.id, pullRequestUrl, client, ref, options.actorUserId);
+
   // Tell the person the fix is for, once, when it stops being mergeable.
   if (outcome.moved?.to === "error") {
     const claim = bug.claims[0];
@@ -269,6 +277,22 @@ export async function syncPullRequestStatus(
     moved: outcome.moved,
     cached: false,
   };
+}
+
+/** Reading the closer's reason or clearing the link never fails the read itself. */
+async function closedAfterRead(
+  bugId: string,
+  pullRequestUrl: string,
+  client: GitHubClient,
+  ref: NonNullable<ReturnType<typeof parsePullRequestUrl>>,
+  actorUserId: string | undefined,
+): Promise<void> {
+  try {
+    const reason = await readCloseReason(client, ref).catch(() => ({ closedBy: null, closedAt: null, comment: null }));
+    await applyClosedPullRequest(bugId, { pullRequestUrl, reason: closeReasonText(reason), source: "ziki", actorUserId });
+  } catch (error) {
+    console.error("[github-sync] closed pull request", error);
+  }
 }
 
 /** Previews never hold up or fail a GitHub read. */
@@ -311,7 +335,6 @@ export async function refreshMergeQueue(options: { limit?: number; staleMs?: num
     select: { id: true, pullRequestUrl: true },
     take: 200,
   });
-  if (!bugs.length) return { checked: 0, moved: 0, failed: 0 };
   const reads = await prisma.pullRequestReport.groupBy({
     by: ["bugId"],
     where: { bugId: { in: bugs.map((bug) => bug.id) }, source: "ziki" },
@@ -324,15 +347,35 @@ export async function refreshMergeQueue(options: { limit?: number; staleMs?: num
     .sort((a, b) => a.at - b.at)
     .slice(0, limit);
 
+  // Until the per-installation sweep (docs/plans/github-pull-request-sync.md, phase 2): work not yet delivered whose
+  // link may have gone dead (closed on GitHub), each read at most every 8 hours, a few per run.
+  const linked = await prisma.bug.findMany({
+    where: { isDeleted: false, pullRequestUrl: { not: null }, substatus: { in: [...CLEAR_ON_CLOSE_FROM] } },
+    select: { id: true },
+    take: 500,
+  });
+  const linkedReads = linked.length
+    ? await prisma.pullRequestReport.groupBy({ by: ["bugId"], where: { bugId: { in: linked.map((bug) => bug.id) }, source: "ziki" }, _max: { checkedAt: true } })
+    : [];
+  const linkedLastRead = new Map(linkedReads.map((row) => [row.bugId, row._max.checkedAt?.getTime() ?? 0]));
+  const linkedDue = linked
+    .map((bug) => ({ id: bug.id, at: linkedLastRead.get(bug.id) ?? 0 }))
+    .filter((bug) => Date.now() - bug.at >= LINKED_STALE_MS)
+    .sort((a, b) => a.at - b.at)
+    .slice(0, limit);
+
   let moved = 0;
   let failed = 0;
-  for (const bug of due) {
+  for (const bug of [...due, ...linkedDue]) {
     const result = await syncPullRequestStatus(bug.id);
     if (!result.ok) failed++;
     else if (result.moved) moved++;
   }
-  return { checked: due.length, moved, failed };
+  return { checked: due.length + linkedDue.length, moved, failed };
 }
+
+/** How often work not yet delivered has its linked pull request read, until the sweep replaces this. */
+const LINKED_STALE_MS = 8 * 60 * 60_000;
 
 /** Issues whose linked pull request is `owner/repo#number`, for webhooks. */
 export async function issuesForPullRequest(owner: string, repo: string, number: number): Promise<string[]> {

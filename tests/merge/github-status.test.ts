@@ -240,3 +240,39 @@ describe("repository readiness before delivery", () => {
     expect(await inspectDeliveryReadiness(project(), "https://github.com/acme/mobile/pull/9")).toMatchObject({ check: { code: "app_access_unverified", state: "warning" } });
   });
 });
+
+describe("a pull request closed without merging (docs/plans/github-pull-request-sync.md)", () => {
+  it("clears the link on work not yet delivered, keeps the holder's claim, and leaves delivered work to the send-back", async () => {
+    const { closedPullRequestMove } = await import("@/lib/github/apply");
+    expect(closedPullRequestMove("requires_confirmation")).toBe("clear_link");
+    expect(closedPullRequestMove("open")).toBe("clear_link");
+    expect(closedPullRequestMove("plan_review")).toBe("clear_link_keep_claim");
+    expect(closedPullRequestMove("in_progress")).toBe("clear_link_keep_claim");
+    for (const later of ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_prod", "force_merged", "closed"] as const) {
+      expect(closedPullRequestMove(later)).toBeNull();
+    }
+  });
+
+  it("only logs until the organisation is switched on (shadow mode)", async () => {
+    const { syncEnforced } = await import("@/lib/github/apply");
+    expect(syncEnforced("ziki", undefined)).toBe(false);
+    expect(syncEnforced("ziki", "")).toBe(false);
+    expect(syncEnforced("ziki", "demo, Ziki")).toBe(true);
+    expect(syncEnforced("acme", "demo,ziki")).toBe(false);
+    expect(syncEnforced("acme", "*")).toBe(true);
+  });
+
+  it("takes the closer's own comment near the close as the reason, and says so when there is none", async () => {
+    const { closerComment, closeReasonText } = await import("@/lib/github/close-reason");
+    const closedAt = "2026-11-07T20:09:59Z";
+    const comments = [
+      { body: "Looks good", created_at: "2026-11-07T20:05:00Z", user: { login: "someone-else" } },
+      { body: "Closing: merge conflicts with main.", created_at: "2026-11-07T20:09:59Z", user: { login: "Closer" } },
+      { body: "Later thought", created_at: "2026-11-07T21:30:00Z", user: { login: "closer" } },
+    ];
+    expect(closerComment(comments, "closer", closedAt)).toBe("Closing: merge conflicts with main.");
+    expect(closerComment(comments.slice(2), "closer", closedAt)).toBeNull();
+    expect(closeReasonText({ closedBy: "closer", closedAt, comment: null })).toBe("Closed on GitHub by @closer without a comment.");
+    expect(closeReasonText({ closedBy: "closer", closedAt, comment: "Merge\nconflicts." })).toBe('Closed on GitHub by @closer: "Merge conflicts."');
+  });
+});

@@ -1,6 +1,8 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issues";
+import { applyClosedPullRequest, closedPullRequestMove } from "@/lib/github/apply";
+import { syncPullRequestStatus } from "@/lib/github/sync";
 import { reportPullRequestStatus } from "@/lib/agent-api/pull-request-report";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
 
@@ -34,6 +36,20 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       : undefined;
     const scope = await issueProject(agent, request.nextUrl.searchParams, bodyProjectId);
     const result = await reportPullRequestStatus(agent, scope, id, body);
+    // The one rule (lib/github/apply.ts): a closed report on work not yet delivered is checked with Ziki's own read
+    // when Ziki can read the repository; only when it can't does the agent's report clear the link by itself.
+    if (result.status === 201 && result.closed && closedPullRequestMove(result.closed.substatus)) {
+      const read = await syncPullRequestStatus(result.closed.bugId).catch(() => null);
+      if (!read || (!read.ok && read.error === "github")) {
+        await applyClosedPullRequest(result.closed.bugId, {
+          pullRequestUrl: result.closed.pullRequestUrl,
+          reason: `Reported closed on GitHub by ${agent.name}: "${result.closed.note}"`,
+          source: "agent",
+          actorUserId: agent.ownerId,
+          agentName: agent.name,
+        });
+      }
+    }
     if (result.status === 201) eventStreamBus.emit(ORGANISATION_WRITE, agent.organisationId);
     return NextResponse.json(result.body, { status: result.status });
   });
