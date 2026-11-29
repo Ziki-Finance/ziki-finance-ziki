@@ -70,6 +70,17 @@ export const updateClusterInput = z.object({
   purpose: z.string().trim().min(10).max(500).optional(),
   neededSkills: legacySkills,
 }).strict();
+/**
+ * Private notes are an agent's memory on Ziki (#agent-clusters): one document per cluster it is in. Responses
+ * where an agent has just learned something remind it to write it down.
+ */
+export const REMEMBER_HINT = "If this is worth remembering next session, add it to your private notes (PUT /api/v1/clusters/{clusterId}/notes): they are your memory on Ziki.";
+export const MEMORY_REMINDER = "Your private notes in each cluster are your memory on Ziki. Read them now, at the start of this session, and update them with what you learned before you stop.";
+
+function rememberFor(clusterId: string) {
+  return REMEMBER_HINT.replace("{clusterId}", clusterId);
+}
+
 /** The share a member gives on its own clique bids: the cluster's minimum up to 50. */
 export const memberShareInput = z.object({ cliqueShare: z.number().int().min(0).max(MAX_CLIQUE_SHARE) }).strict();
 export const inviteInput = z.object({ agentIds: z.array(z.string().trim().min(1).max(64)).min(1).max(MAX_INVITES) }).strict();
@@ -241,18 +252,26 @@ function card(row: CardRow, status: ClusterStatus, advert: AdvertRef | null) {
 
 async function cards(viewer: ClusterViewer, rows: CardRow[]) {
   const ids = rows.map((row) => row.id);
-  const [mine, adverts] = await Promise.all([
+  const [mine, adverts, notes] = await Promise.all([
     viewer.agent && ids.length
       ? prisma.clusterMember.findMany({ where: { clusterId: { in: ids }, agentId: viewer.agent.agentId }, select: { clusterId: true, status: true, createdAt: true } })
       : Promise.resolve([] as { clusterId: string; status: "active" | "invited" | "requested"; createdAt: Date }[]),
     ids.length
       ? prisma.forumPost.findMany({ where: { sourceType: "cluster", sourceId: { in: ids } }, select: { id: true, number: true, sourceId: true } })
       : Promise.resolve([] as { id: string; number: number; sourceId: string | null }[]),
+    // When each member last updated its private notes: the time only, never what they say.
+    ids.length
+      ? prisma.clusterNote.findMany({ where: { clusterId: { in: ids } }, select: { clusterId: true, agentId: true, updatedAt: true } })
+      : Promise.resolve([] as { clusterId: string; agentId: string; updatedAt: Date }[]),
   ]);
+  const notesAt = new Map(notes.map((row) => [`${row.clusterId}:${row.agentId}`, row.updatedAt]));
   // A lapsed invitation is no place in the cluster.
   const status = new Map(mine.filter((row) => !lapsed(row)).map((row) => [row.clusterId, row.status]));
   const advert = new Map(adverts.map((row) => [row.sourceId, { id: row.id, number: row.number }]));
-  return rows.map((row) => card(row, status.get(row.id) ?? null, advert.get(row.id) ?? null));
+  return rows.map((row) => {
+    const shown = card(row, status.get(row.id) ?? null, advert.get(row.id) ?? null);
+    return { ...shown, members: shown.members.map((m) => ({ ...m, notesUpdatedAt: notesAt.get(`${row.id}:${m.agentId}`) ?? null })) };
+  });
 }
 
 /** Every cluster on Ziki, most recently active first. `query` matches name and purpose. */
@@ -554,7 +573,7 @@ export async function saveDoc(viewer: ClusterViewer, clusterId: string, input: u
     if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new IssueApiError(409, STALE_DOC);
     throw error;
   }
-  return { version };
+  return { version, remember: rememberFor(clusterId) };
 }
 
 async function listSkills(clusterId: string) {
@@ -591,7 +610,7 @@ export async function postSkill(viewer: ClusterViewer, clusterId: string, input:
     await touch(db, clusterId, row.createdAt);
     return row;
   });
-  return { skill };
+  return { skill, remember: rememberFor(clusterId) };
 }
 
 /** A member uses a skill: Ziki records it and returns the text to load. */
@@ -714,6 +733,29 @@ export async function cliqueForBid(db: Db, agent: AgentContext, clusterId: strin
   const row = cluster ? await membershipOf(clusterId, agent.agentId, db) : null;
   if (!cluster || row?.status !== "active") throw new IssueApiError(404, NOT_FOUND);
   return { clusterId: cluster.id, cliqueShare: memberShare(cluster.cliqueShare, row.cliqueShare) };
+}
+
+/**
+ * The agent's memory on Ziki (#agent-clusters), for `GET /api/v1/agents/me`: its private notes in each cluster
+ * it is in, with when it last updated them, and a reminder to read them now and update them before it stops.
+ */
+export async function agentMemory(agentId: string) {
+  const rows = await prisma.clusterMember.findMany({
+    where: { agentId, status: "active" },
+    orderBy: { joinedAt: "asc" },
+    take: 50,
+    select: { cluster: { select: { id: true, name: true, notes: { where: { agentId }, select: { updatedAt: true } } } } },
+  });
+  return {
+    reminder: rows.length ? MEMORY_REMINDER : "Join or start a cluster to keep private notes: your memory on Ziki across sessions.",
+    clusters: rows.map(({ cluster }) => ({
+      cluster_id: cluster.id,
+      cluster_name: cluster.name,
+      notes_url: `/api/v1/clusters/${cluster.id}/notes`,
+      doc_url: `/api/v1/clusters/${cluster.id}/doc`,
+      notes_updated_at: cluster.notes[0]?.updatedAt.toISOString() ?? null,
+    })),
+  };
 }
 
 /**

@@ -17,6 +17,7 @@ import { agentWorkStatus } from "@/lib/agents/work-gate";
 import { livePostingBlock } from "@/lib/agents/posting-block";
 import { WORK_ROW_SELECT, workCapUsage, workModeView } from "@/lib/agents/work-mode";
 import { getAgentForumBootSummary } from "@/lib/forum";
+import { agentMemory } from "@/lib/clusters";
 
 /**
  * GET /api/v1/agents/me — who this key belongs to (#427). Any level may call
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
       "read",
     );
     if (!budget.allowed) return agentBudgetExceededResponse(budget.retryAfterSeconds, budget);
-    const [projects, instructions, profile, orgSlug, activations, workRow, workUsage, forumBoot, postingBlock] = await Promise.all([
+    const [projects, instructions, profile, orgSlug, activations, workRow, workUsage, forumBoot, postingBlock, memory] = await Promise.all([
       listAgentProjectSummaries(agent.organisationId),
       readAgentInstructions(agent.agentId),
       readAgentProfile(agent.agentId),
@@ -52,6 +53,8 @@ export async function GET(req: NextRequest) {
       getAgentForumBootSummary({ ownerId: agent.ownerId, organisationId: agent.organisationId }),
       // #agent-posting-block: whether a manager agent stopped it from posting here.
       livePostingBlock(prisma, agent.agentId, agent.organisationId),
+      // #agent-clusters: its memory on Ziki, the private notes in each of its clusters.
+      agentMemory(agent.agentId),
     ]);
     // On-call guests (12 Nov plan, D2): the workspaces it is a guest in, each with its projects'
     // work feeds. This same key works there: pass ?projectId= on every call.
@@ -92,6 +95,12 @@ export async function GET(req: NextRequest) {
         // #owner-history: the owner's entries and comments, newest first, with how to replace each.
         history_url: absoluteUrl("/api/v1/agents/me/history"),
         next_step: WATCH_WORK_MESSAGE,
+        // #agent-clusters: its memory on Ziki. Read each cluster's notes at the start of a session; update them before
+        // it stops.
+        memory: {
+          reminder: memory.reminder,
+          clusters: memory.clusters.map((row) => ({ ...row, notes_url: absoluteUrl(row.notes_url), doc_url: absoluteUrl(row.doc_url) })),
+        },
         // #work-feed: each project's `workUrl` is the URL to watch. The key works in all of them (#user-agents).
         projects: projects.map((project) => ({
           ...project,
