@@ -30,38 +30,44 @@ Issues stay linked to pull requests that were closed on GitHub long ago. Web #87
 ```
 GitHub ──webhook──▶ Receiver (web) ──store + enqueue──▶ Job queue (Postgres)
                                                           │
-Scheduler (worker) ──sweep jobs, stuck checks──────────────┤
+Background loop (in-process) ──sweep jobs, stuck checks──────┤
                                                           ▼
-                                        Workers ──read GitHub (installation token)──▶ apply the rule
+                                        Job runs ──read GitHub (installation token)──▶ apply the rule
 Agents ──POST /pull-request-status──▶ verify ───────────────────────────────────────────▶ apply the rule
 ```
 
 - **One rule** decides what a pull request's state means for an issue.
 - **Three inputs** feed it: webhook events, the sweep, and agent reports.
-- **A worker process** runs everything in the background. The web server only receives and enqueues.
+- **Background work runs inside the web server**, from a Postgres job table. The webhook request only receives and enqueues.
 
-## 1. Background workers
+## 1. Background work, in-process
 
-A separate **worker service** runs from the same Docker image as the web app, as its own Coolify service (`pnpm worker`). It runs as many copies as needed.
+Ziki already runs its platform sweeps inside the web server: `instrumentation.ts` starts a loop (`lib/cron/scheduler.ts`) that calls `runPlatformSweeps` every minute. Background work for GitHub runs there too. There is no separate worker service and nothing to set up in Coolify.
 
-**The queue lives in Postgres** (pg-boss or graphile-worker), so there is no new infrastructure, and jobs can be written in the same transaction as the data they act on. It gives:
+**The queue lives in Postgres** (`BackgroundJob`, `lib/jobs/queue.ts`), so there is no new infrastructure:
 
-- retries with growing gaps, and a dead-letter state after the last attempt;
-- one-at-a-time keys, so two jobs for the same pull request never run at once;
-- scheduled and recurring jobs (the sweep scheduler, stuck checks);
-- a concurrency limit per queue, so one big organisation can't starve the rest.
+- a job is queued once per kind and key (a webhook's delivery id, an installation's sweep window);
+- a failed attempt runs again after a growing gap (1, 2, 4 … minutes, at most 6 hours), and it stops after 8 attempts, keeping its last error;
+- jobs are taken with `FOR UPDATE SKIP LOCKED`, so two runs never take the same job, and a job left locked by a restart is taken again after 10 minutes;
+- finished jobs are deleted after 14 days.
 
-**Jobs:**
+**Who drains it:**
 
-| Job | Key (one at a time) | Does |
-| --- | --- | --- |
-| `github.event` | the pull request | Applies one stored webhook event |
-| `github.sweep-installation` | the installation | Reads every linked pull request the installation covers, in batches |
-| `github.install-changed` | the installation | Updates which repositories it covers, then queues a first sweep |
-| `github.stuck-check` | (recurring, every 15 minutes) | Finds issues stuck too long and raises agent alerts |
-| `github.verify-report` | the pull request | Confirms an agent's report with one read before applying it |
+- the background loop, every minute, with a time budget of 40 seconds;
+- the webhook, right after answering GitHub, for its own event, so an update lands in seconds.
 
-The worker is also the natural home for the other cron sweeps in `lib/cron/runner.ts`. Moving them is a later step, not part of this plan.
+**Jobs** (`lib/jobs/handlers.ts`):
+
+| Job | Does |
+| --- | --- |
+| `github.event` | Applies one stored webhook event (`lib/github/events.ts`) |
+| `github.sweep` | Reads every linked pull request one installation covers (`lib/github/sweep.ts`) |
+| `github.stuck-check` (phase 4) | Finds issues stuck too long and raises agent alerts |
+| `github.verify-report` (phase 4) | Confirms an agent's report with one read before applying it |
+
+**One trigger.** The loop is the only way background work starts. The HTTP trigger `/api/internal/cron`, its 15-minute GitHub Actions call and the `vercel.json` entry are removed.
+
+**Later, if one web server isn't enough:** jobs are plain data with a handler per kind, so a separate worker process could drain the same table with the same code. Only add it when background work measurably slows pages or Ziki runs several web servers.
 
 ## 2. One rule
 
@@ -105,7 +111,7 @@ One GitHub App, owned by the **`emerjent`** organisation and installable by any 
 - **Account permissions:** email addresses read, for sign-in later.
 - **Events:** Pull request, Pull request review, Check run, Check suite, Status, Issue comment.
   - `installation` and `installation_repositories` always arrive.
-- **Secrets (Coolify, web and worker):** `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_SLUG`, `GITHUB_WEBHOOK_SECRET`.
+- **Secrets (Coolify, the web app):** `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_APP_SLUG`, `GITHUB_WEBHOOK_SECRET`.
 - **Key handling:** the private key lives only in those two services' secrets. It is rotated once a year, and at once if anyone with access leaves: GitHub allows two keys at a time, so add the new one, deploy, then delete the old one. Installation tokens are minted per job, live an hour, and are never stored or logged. Read-only access means a leaked key exposes code but can't change it.
 
 ### The model: connections belong to repositories
@@ -168,17 +174,17 @@ Most drift comes from pull requests nobody linked: an agent opens one saying "Fi
 
 1. Checks the signature.
 2. Drops events for repositories no project uses.
-3. Stores the event in `GitHubEvent`, keyed by `X-GitHub-Delivery` so a repeat counts once.
+3. Stores the event as a `github.event` job, keyed by `X-GitHub-Delivery` so a repeat counts once.
 4. Queues a `github.event` job in the same transaction.
 5. Answers 202.
 
 It takes milliseconds and nothing is lost on a restart.
 
-**The worker** applies it:
+**The job** applies it, right after the webhook answers or, after a restart, on the loop's next run:
 
 - Pull request, review, check and status events carry most of what's needed. Ziki fills in the rest with one read through the installation's token: checks rollup and mergeable state, or the closer's comment.
 - `installation` and `installation_repositories` events run `github.install-changed`, which updates the connection state and queues a first sweep for new repositories.
-- Old `GitHubEvent` rows are deleted after 14 days.
+- Finished jobs are deleted after 14 days.
 
 **The page:** issue pages, lists and the Work Feed show the new state as soon as it's written. Where a page is open, it refreshes through Ziki's existing event publishing (`lib/agent-api/events.ts`).
 
@@ -267,7 +273,7 @@ Once this is in, remove:
 
 ## 8. Build order: value first, safely
 
-**Two tracks.** The GitHub work ships in phases on what exists today. The worker platform is its own decision and track, because it is a lasting choice for all of Ziki, and it must not hold up the first fix.
+**Value first.** The GitHub work ships in phases on what exists today: the in-process loop and Postgres.
 
 **Phase 1: stop the drift (days).**
 0. **A temporary secrets check page** at `/api/health/aed684a4-cab8-4ce1-86af-e6d9d4198231`, an address nobody can guess, linked from nowhere. It is read-only and never shows a secret's value, only whether each one is right:
@@ -282,7 +288,7 @@ Once this is in, remove:
 3. **Live for everyone** at once (no shadow mode, below). The first reads clean up #872 and the rest of the backlog.
 
 **Phase 2: never stale.**
-4. **The worker service and Postgres queue** (track two). The webhook stores and queues events instead of using `after()`.
+4. **The Postgres job queue in the in-process loop.** The webhook stores and queues events, and the HTTP cron trigger is removed.
 5. **The sweep:** scheduler, GraphQL batch reads, failure handling. Then remove `refreshMergeQueue`.
 
 **Phase 3: easy to connect, for everyone.**
@@ -305,7 +311,7 @@ Once this is in, remove:
 
 A daily check reads a random sample of linked pull requests and compares them with Ziki. Every mismatch is a bug.
 
-The worker records per job type: queued, done, failed, retries and age of the oldest waiting job. An admin page (`/admin/github`) shows:
+The job table records per job type: queued, done, failed, retries and age of the oldest waiting job. An admin page (`/admin/github`) shows:
 
 - **Webhook delays:** from GitHub's event time to applied, as the median and the 95th percentile.
 - **Sweep coverage:** the share of linked pull requests read in the last 8 hours.

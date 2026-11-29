@@ -128,7 +128,7 @@ Google redirect URI: `{AUTH_URL}/api/auth/callback/google`
 - Set variables from `.env.example` in Coolify.
 - GitHub secrets: `COOLIFY_WEBHOOK_URL` (and optionally `COOLIFY_TOKEN`).
 - `Deploy (Coolify)` runs only after `Malware Scan (CI Gate)` passes on `main`.
-- Background sweeps: `vercel.json` crons do not run on Coolify. Set `CRON_SECRET` and schedule a request every minute (a Coolify scheduled task or any external cron) to `POST {base}/api/internal/cron` with `Authorization: Bearer $CRON_SECRET`, where `{base}` is `AUTH_URL` without its trailing `/api/auth`, keeping any sub-path (e.g. `https://ziki.dev/api/internal/cron`, or `https://contributors.zedu.chat/bug-tracker/api/internal/cron` on the legacy sub-path). It runs offer expiry, stale-claim release, orphaned-issue recovery, webhook dispatch and attachment pruning. No session is needed (#571).
+- Background sweeps run inside the web server every minute (`lib/cron/scheduler.ts`, on by default in production; `ENABLE_IN_PROCESS_CRON=0` turns it off): offer expiry, stale-claim release, orphaned-issue recovery, webhook dispatch, the GitHub sweeps and background jobs (`lib/jobs/queue.ts`), and attachment pruning. There is no HTTP trigger for them.
 - Orphaned-issue recovery (#623) reopens up to 100 oldest `in_progress` issues per run when they have no assignee, no unreleased active/offered claim, and no linked PR. Deleted issues are excluded. Each repair rechecks eligibility under the issue lock and records an `issue.updated` system event with reason `orphaned_in_progress`; cron results expose `sweeps.orphanedIssues.reopened`. This also repairs preexisting orphans after deployment without an admin manually editing each issue.
 
 ## Scripts

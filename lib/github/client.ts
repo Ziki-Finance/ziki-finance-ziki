@@ -162,6 +162,8 @@ export type GitHubClient = {
   /** Like `get`, but a 404 is null instead of an error. */
   getOrNull<T>(path: string): Promise<T | null>;
   send<T>(method: "POST" | "PUT" | "PATCH", path: string, body?: unknown): Promise<T>;
+  /** A GraphQL query (a read; GitHub takes GraphQL as POST). Needs an installation token. */
+  graphql<T>(query: string, variables?: Record<string, unknown>): Promise<T>;
 };
 
 /** A client for one project's repository calls. */
@@ -193,6 +195,14 @@ export async function githubClientFor(project: { githubInstallationId: string | 
       if (response.status === 404) return null;
       if (!response.ok) throw await errorFrom(response);
       return json<T>(response);
+    },
+    async graphql<T>(query: string, variables: Record<string, unknown> = {}) {
+      if (!token) throw new GitHubError(401, "Ziki needs the project's GitHub App connection to read GitHub in bulk.");
+      const response = await request("POST", "/graphql", { query, variables });
+      if (!response.ok) throw await errorFrom(response);
+      const body = await json<{ data?: T; errors?: { message?: string }[] }>(response);
+      if (body?.errors?.length && !body.data) throw new GitHubError(502, body.errors.map((error) => error.message ?? "GraphQL error").join("; "));
+      return body!.data as T;
     },
     async send<T>(method: "POST" | "PUT" | "PATCH", path: string, body?: unknown) {
       if (!token) throw new GitHubError(401, "Ziki has no GitHub access that can change this repository. Connect the project's GitHub App, or set GITHUB_TOKEN.");

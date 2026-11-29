@@ -110,7 +110,7 @@ describe("repository readiness before delivery", () => {
     githubInstallationId: "17", repositories: [], bugs: [], ...over,
   });
   const get = vi.fn();
-  const client = (auth: GitHubClient["auth"] = "app"): GitHubClient => ({ auth, canWrite: auth !== "none", get, getOrNull: get, send: vi.fn() });
+  const client = (auth: GitHubClient["auth"] = "app"): GitHubClient => ({ auth, canWrite: auth !== "none", get, getOrNull: get, send: vi.fn(), graphql: vi.fn() });
   const checks = async (over: Partial<ReadinessProjectInput> = {}) => (await inspectProjectReadiness(project(over))).repositories[0].checks;
   beforeEach(() => {
     vi.clearAllMocks();
@@ -265,5 +265,69 @@ describe("a pull request closed without merging (docs/plans/github-pull-request-
     expect(closerComment(comments.slice(2), "closer", closedAt)).toBeNull();
     expect(closeReasonText({ closedBy: "closer", closedAt, comment: null })).toBe("Closed on GitHub by @closer without a comment.");
     expect(closeReasonText({ closedBy: "closer", closedAt, comment: "Merge\nconflicts." })).toBe('Closed on GitHub by @closer: "Merge conflicts."');
+  });
+});
+
+describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => {
+  it("reads a pull request in full only when it changed since Ziki's last read", async () => {
+    const { pullRequestChanged } = await import("@/lib/github/sweep");
+    const open = { state: "open" as const, headSha: "a1", mergeable: true, checks: "passing" as const };
+    const stored = { state: "open", headSha: "a1", mergeable: true, checks: "passing" };
+    expect(pullRequestChanged(null, open)).toBe(true);
+    expect(pullRequestChanged(stored, open)).toBe(false);
+    expect(pullRequestChanged(stored, { ...open, state: "closed" })).toBe(true);
+    expect(pullRequestChanged(stored, { ...open, headSha: "b2" })).toBe(true);
+    expect(pullRequestChanged(stored, { ...open, checks: "failing" })).toBe(true);
+    expect(pullRequestChanged(stored, { ...open, mergeable: false })).toBe(true);
+    // GitHub hasn't worked out mergeability yet: not a change.
+    expect(pullRequestChanged(stored, { ...open, mergeable: null })).toBe(false);
+    // A merged pull request stays merged; its head or checks no longer matter.
+    expect(pullRequestChanged({ ...stored, state: "merged" }, { state: "merged", headSha: "zz", mergeable: null, checks: "none" })).toBe(false);
+  });
+
+  it("maps GitHub's answer to Ziki's states, and a missing pull request to not found", async () => {
+    const { livePullRequest } = await import("@/lib/github/sweep");
+    const node = (state: "OPEN" | "CLOSED" | "MERGED", rollup: string | null, mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" = "MERGEABLE") =>
+      ({ state, headRefOid: "a1", mergeable, commits: { nodes: [{ commit: { statusCheckRollup: rollup ? { state: rollup } : null } }] } });
+    expect(livePullRequest(node("OPEN", "SUCCESS"))).toEqual({ state: "open", headSha: "a1", mergeable: true, checks: "passing" });
+    expect(livePullRequest(node("OPEN", "FAILURE", "CONFLICTING"))).toMatchObject({ checks: "failing", mergeable: false });
+    expect(livePullRequest(node("OPEN", "PENDING", "UNKNOWN"))).toMatchObject({ checks: "pending", mergeable: null });
+    expect(livePullRequest(node("MERGED", null))).toMatchObject({ state: "merged", checks: "none" });
+    expect(livePullRequest(node("CLOSED", null)).state).toBe("closed");
+    expect(livePullRequest(null).state).toBe("not_found");
+  });
+
+  it("gives each installation one sweep per 8 hours, at its own offset", async () => {
+    const { sweepWindow, SWEEP_EVERY_MS } = await import("@/lib/github/sweep");
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    expect(sweepWindow("187096295", now)).toBe(sweepWindow("187096295", now));
+    expect(sweepWindow("187096295", now + SWEEP_EVERY_MS)).toBe(sweepWindow("187096295", now) + 1);
+    // When each installation's next sweep falls due, to the minute: installations don't all sweep at once.
+    const nextSweep = (id: string) => {
+      const start = sweepWindow(id, now);
+      for (let minute = 1; minute <= SWEEP_EVERY_MS / 60_000; minute++) if (sweepWindow(id, now + minute * 60_000) !== start) return minute;
+      return -1;
+    };
+    const due = ["176291897", "187096295", "190000001", "201234567"].map(nextSweep);
+    expect(due.every((minute) => minute > 0)).toBe(true);
+    expect(new Set(due).size).toBeGreaterThan(1);
+  });
+
+  it("keeps only what finds the issues from a webhook payload", async () => {
+    const { trimEventPayload } = await import("@/lib/github/events");
+    const trimmed = trimEventPayload({
+      action: "closed",
+      repository: { name: "ziki", owner: { login: "emerjent", id: 9 }, private: true },
+      pull_request: { number: 564, html_url: "https://github.com/emerjent/ziki/pull/564", head: { sha: "a1", repo: {} }, body: "long text" },
+      sender: { login: "someone" },
+    });
+    expect(trimmed).toEqual({
+      action: "closed",
+      repository: { name: "ziki", owner: { login: "emerjent" } },
+      pull_request: { number: 564, html_url: "https://github.com/emerjent/ziki/pull/564", head: { sha: "a1" } },
+      check_run: undefined,
+      check_suite: undefined,
+      sha: undefined,
+    });
   });
 });
