@@ -64,11 +64,12 @@ export function ProjectSwitcher({ name, options, manageHref }: {
       type="button"
       aria-haspopup="menu"
       aria-expanded={open}
-      aria-label={options.length ? `Project: ${picked?.label ?? all?.label ?? ""}. Switch project` : "Projects"}
       onClick={() => setOpen(!open)}
       className={`-mx-1.5 inline-flex items-center gap-1.5 rounded-control px-1.5 py-0.5 text-left transition hover:bg-zk-text/[0.06] ${open ? "bg-zk-text/[0.06]" : ""} ${focus}`}
     >
+      {/* The accessible name starts with the visible text (WCAG label-in-name). */}
       <span className={`${NAME} text-zk-text`}>{picked ? picked.label : name}</span>
+      <span className="sr-only">, switch project</span>
       {caret}
     </button>
   );
