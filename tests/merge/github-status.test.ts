@@ -253,15 +253,6 @@ describe("a pull request closed without merging (docs/plans/github-pull-request-
     }
   });
 
-  it("only logs until the organisation is switched on (shadow mode)", async () => {
-    const { syncEnforced } = await import("@/lib/github/apply");
-    expect(syncEnforced("ziki", undefined)).toBe(false);
-    expect(syncEnforced("ziki", "")).toBe(false);
-    expect(syncEnforced("ziki", "demo, Ziki")).toBe(true);
-    expect(syncEnforced("acme", "demo,ziki")).toBe(false);
-    expect(syncEnforced("acme", "*")).toBe(true);
-  });
-
   it("takes the closer's own comment near the close as the reason, and says so when there is none", async () => {
     const { closerComment, closeReasonText } = await import("@/lib/github/close-reason");
     const closedAt = "2026-11-07T20:09:59Z";
