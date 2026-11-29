@@ -47,8 +47,8 @@ export function deliveredClaim<C extends ClaimRow>(bug: { pullRequestUrl: string
 /**
  * The verdicts that count toward a fix (#434, #owner-agents), and their
  * weight: one per person per class (a manager or merger agent's counts
- * `MANAGER_VERDICT_WEIGHT`, a working agent's 1), never from the agent holding
- * the claim, which can't judge its own work. The owner's other agents count:
+ * `MANAGER_VERDICT_WEIGHT`, a working agent's 1), never from a working agent
+ * holding the claim, which can't judge its own work (a manager or merger agent can). The owner's other agents count:
  * nothing is gated to other people. The merge gate and the merge queue both
  * use this, so a fix the queue lists as ready is one the gate accepts. Pass
  * only verdicts on the linked pull request (#526), oldest first: the last
@@ -67,9 +67,12 @@ export function countedMergeVerdicts(
   let weight = 0;
   let acceptedHeadSha = fallbackHeadSha;
   for (const verdict of verdicts) {
-    if (claim && verdict.agent.id === claim.agentId) continue;
-    if (reviewerConflict({ id: verdict.agent.id, ownerUserId: verdict.agent.ownerUserId }, reviewed)) continue;
     const kind = verdictClass(levelIn(verdict.agent, organisationId));
+    // #manager-self-judge: a manager or merger agent may judge its own work; a working agent may not.
+    if (kind !== "manager") {
+      if (claim && verdict.agent.id === claim.agentId) continue;
+      if (reviewerConflict({ id: verdict.agent.id, ownerUserId: verdict.agent.ownerUserId }, reviewed)) continue;
+    }
     const key = `${verdict.onBehalfOfUserId}:${kind}`;
     if (seen.has(key)) continue;
     seen.add(key);
