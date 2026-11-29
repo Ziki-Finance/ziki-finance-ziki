@@ -1,10 +1,13 @@
 /* Scoped to the Issues list: the approved shell and Overview stay unchanged. */
 .issues-page {
   --issues-rule: var(--zk-divider);
-  /* A white panel on the gray page. */
+  /* A white panel on the gray page, set in a soft gray frame with its own thin edge: a double border. The frame is
+     drawn with shadows, so it follows the corners and takes no room. */
+  --issues-frame: color-mix(in srgb, var(--zk-text) 4%, var(--zk-bg));
   border-radius: var(--radius-panel);
   border: 1px solid var(--zk-border);
   background: var(--zk-surface);
+  box-shadow: 0 0 0 6px var(--issues-frame), 0 0 0 7px var(--zk-border);
   padding: 0 20px 20px;
   color: var(--zk-text);
 }
@@ -85,7 +88,7 @@
   .issues-row, .issues-table-heading { gap: 14px; padding-left: 16px; padding-right: 16px; }
 }
 @media (max-width: 767px) {
-  .issues-page { padding: 0 10px 12px; border-radius: var(--radius-control); }
+  .issues-page { padding: 0 10px 12px; border-radius: var(--radius-control); box-shadow: 0 0 0 4px var(--issues-frame), 0 0 0 5px var(--zk-border); }
   .issues-page .issues-heading { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-inline: -10px; margin-bottom: 12px; padding: 8px 12px; }
   .issues-heading > div:first-child > div { grid-column: 1; grid-row: 1; }
   .issues-heading > .issues-filters > div:first-child { grid-column: 1 / -1; grid-row: 2; }
@@ -111,7 +114,7 @@
   /* Status tabs, compact like a mobile segmented bar: text only, the selected one a white pill. */
 }
 @media print {
-  .issues-page { padding: 0; }
+  .issues-page { padding: 0; box-shadow: none; }
   .issues-actions { display: none; }
 }
 
