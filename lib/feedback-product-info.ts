@@ -25,17 +25,12 @@ export function feedbackProductSummary(description: string, limit = 170): string
   return `${short}…`;
 }
 
-/** Legacy platform records are parts of a product, not public-facing products. */
-export function isFeedbackPlatform(record: { name: string; slug: string }): boolean {
-  return FEEDBACK_PLATFORMS.some(platform => platform.slug === record.name.trim().toLowerCase() || platform.slug === record.slug.trim().toLowerCase());
+/** The external portal represents the product, never an underlying codebase. */
+export function feedbackProductName(project: { name?: string; organisation?: { name: string } | null }): string {
+  return project.organisation?.name ?? project.name ?? "";
 }
 
-export function feedbackProductCards<T extends { id: string; slug: string; name: string; description: string }>(records: readonly T[], organisationName: string): T[] {
-  let platformProductAdded = false;
-  return records.flatMap(record => {
-    if (!isFeedbackPlatform(record)) return [record];
-    if (platformProductAdded) return [];
-    platformProductAdded = true;
-    return [{ ...record, name: organisationName, description: `Share your experience and help improve ${organisationName}.` }];
-  });
+export function feedbackProductCards<T extends { id: string; slug: string; name: string; description: string }>(records: readonly T[], productName: string): T[] {
+  const first = records[0];
+  return first ? [{ ...first, name: productName, description: `Share your experience and help improve ${productName}.` }] : [];
 }

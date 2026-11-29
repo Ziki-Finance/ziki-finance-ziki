@@ -20,27 +20,33 @@ vi.mock("@/components/local-time", () => ({ LocalTime: () => <span>Today</span> 
 vi.mock("@/components/rich-text", () => ({ RichText: ({ content }: { content: string }) => <p>{content}</p> }));
 
 import FeedbackPage from "@/app/(feedback)/[org]/[project]/feedback/page";
+import { PublicProductFeedback } from "@/components/public-product-feedback";
 import { PublicReportProgress } from "@/components/public-report-progress";
 
 describe("external feedback flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.project.mockResolvedValue({ name: "Desktop", slug: "desktop", organisation: { slug: "team", name: "Team" } });
+    mocks.project.mockResolvedValue({ name: "Team", slug: "desktop", organisation: { slug: "team", name: "Team" } });
     mocks.user.mockResolvedValue(null);
     mocks.ideas.mockResolvedValue([]);
     mocks.count.mockResolvedValue(0);
   });
 
-  it.each(["web", "mobile", "desktop"])("opens the %s product information before the report form", async project => {
-    mocks.project.mockResolvedValue({ name: project, slug: project, organisation: { slug: "team", name: "Team" } });
+  it.each(["web", "mobile", "desktop"])("opens the %s product feedback directly without another product-selection click", async project => {
+    const product = { name: "Team", slug: project, organisation: { slug: "team", name: "Team" } };
+    mocks.project.mockResolvedValue(product);
     const page = await FeedbackPage({ params: Promise.resolve({ org: "team", project }), searchParams: Promise.resolve({}) });
-    expect(renderToStaticMarkup(page)).toContain(`About ${project}`);
-    expect(mocks.ideas).toHaveBeenCalledWith("team", { projectSlug: project, query: undefined, status: undefined, skip: 0, take: 30 });
+    expect(page.type).toBe(PublicProductFeedback);
+    const rendered = await PublicProductFeedback({ product: product as never });
+    expect(renderToStaticMarkup(rendered)).toContain("About Team");
+    expect(mocks.ideas).toHaveBeenCalledWith("team", { skip: 0, take: 30 });
   });
 
-  it("scopes inline feedback search to the selected product", async () => {
-    await FeedbackPage({ params: Promise.resolve({ org: "team", project: "desktop" }), searchParams: Promise.resolve({ q: "save", status: "open" }) });
-    expect(mocks.ideas).toHaveBeenCalledWith("team", { projectSlug: "desktop", query: "save", status: "open", skip: 0, take: 30 });
+  it("groups product feedback across codebases without filters", async () => {
+    const product = { name: "Team", slug: "desktop", organisation: { slug: "team", name: "Team" } };
+    await PublicProductFeedback({ product: product as never, page: "2" });
+    expect(mocks.count).toHaveBeenCalledWith("team", {});
+    expect(mocks.ideas).toHaveBeenCalledWith("team", { skip: 0, take: 30 });
   });
 
   it.each(["problem", "improvement"])("keeps guest %s reporting linked to its selected project", async type => {

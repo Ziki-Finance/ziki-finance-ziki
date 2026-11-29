@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import type { PublicProjectRef } from "@/lib/public-project-paths";
-import { feedbackProductPlatforms, feedbackProductSummary, isFeedbackPlatform } from "@/lib/feedback-product-info";
+import { feedbackProductPlatforms, feedbackProductName } from "@/lib/feedback-product-info";
 
 export function publicTrackingTokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -116,9 +116,9 @@ export async function findFeedbackProject(
   if (!project) return null;
   return {
     ...project,
-    name: isFeedbackPlatform(project) ? project.organisation.name : project.name,
-    // Never expose internal goal text for a private project on external feedback pages.
-    goal: project.visibility === "public" && !isFeedbackPlatform(project) ? project.goal : null,
+    name: feedbackProductName(project),
+    // Codebase goals are internal, regardless of repository visibility.
+    goal: null,
   };
 }
 
@@ -149,10 +149,8 @@ export async function listOrgFeedbackProjects(orgSlug: string) {
   const projects = sortAndFilterFeedbackProjects(organisation.projects).map((project) => ({
     id: project.id,
     slug: project.slug,
-    name: project.name,
-    description: project.visibility === "public" && project.goal?.trim()
-      ? feedbackProductSummary(project.goal)
-      : feedbackProjectDescription(project),
+    name: feedbackProductName({ ...project, organisation }),
+    description: `Share your experience and help improve ${organisation.name}.`,
     platforms: feedbackProductPlatforms(project),
     visibility: project.visibility,
   }));

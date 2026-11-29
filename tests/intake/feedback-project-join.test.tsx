@@ -11,7 +11,7 @@ vi.mock("@/components/feedback-open-project-join", () => ({ FeedbackOpenProjectJ
 import { FeedbackProjectJoin } from "@/components/feedback-project-join";
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.project.mockResolvedValue({ id: "web-id", name: "Web", organisationId: "org-id", isOpenForContributors: false, contributorGuidelines: null });
+  mocks.project.mockResolvedValue({ id: "web-id", name: "Web", slug: "web", organisation: { name: "Team" }, organisationId: "org-id", isOpenForContributors: false, contributorGuidelines: null });
   mocks.user.mockResolvedValue({ id: "user-id", role: "user" });
   mocks.member.mockResolvedValue(false);
   mocks.request.mockResolvedValue({ status: "pending" });

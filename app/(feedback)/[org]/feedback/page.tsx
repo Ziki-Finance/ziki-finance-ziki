@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { OrgFeedbackPortal } from "@/components/org-feedback-portal";
-import { listOrgFeedbackProjects } from "@/lib/public-projects";
+import { PublicProductFeedback } from "@/components/public-product-feedback";
+import { findFeedbackProject, listOrgFeedbackProjects } from "@/lib/public-projects";
 import { feedbackProductCards } from "@/lib/feedback-product-info";
 import { publicFeedbackPath, publicOrgFeedbackPath } from "@/lib/public-project-paths";
 import { NOINDEX } from "@/lib/seo/site";
@@ -11,6 +12,11 @@ export default async function OrganisationFeedbackPage({ params, searchParams }:
   const [{ org }, query] = await Promise.all([params, searchParams]);
   const data = await listOrgFeedbackProjects(org);
   if (!data) notFound();
+  const products = feedbackProductCards(data.projects, data.organisation.name);
+  if (products.length === 1) {
+    const product = await findFeedbackProject({ orgSlug: data.organisation.slug, projectSlug: products[0].slug });
+    if (product) return <PublicProductFeedback product={product} page={query.page} />;
+  }
   // Keep old bookmarks working without retaining a second feedback-list screen.
   if (query.view === "ideas") {
     const products = feedbackProductCards(data.projects, data.organisation.name);
