@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { cleanEnv } from "@/lib/env-clean";
 import { deployedCommit } from "@/lib/deployed-version";
+import { githubSyncDetails, githubSyncHealth } from "@/lib/github/sync-health";
 import { calculateVoteChange } from "@/lib/voting";
 import { createdSummary } from "@/lib/activity-log";
 import {
@@ -57,12 +58,14 @@ async function isSuperAdminRequest(): Promise<boolean> {
 }
 
 
-/** Public: minimal `{status:"ok"}` (or 503 `{status:"degraded"}` if DB down), plus the deployed commit when known. Super admin: full diagnostics and `?test=crud` self-test. */
+/** Public: minimal `{status:"ok"}` (or 503 `{status:"degraded"}` if DB down), plus the deployed commit when known and `github` (last webhook event, last finished sweep). Super admin: full diagnostics and `?test=crud` self-test. */
 export async function GET(request: NextRequest) {
   if (!(await isSuperAdminRequest())) {
     try {
       await prisma.$queryRaw`SELECT 1`;
-      return NextResponse.json({ status: "ok", commit: deployedCommit() });
+      // GitHub sync: when GitHub last sent an event and when a sweep last finished, so an outage shows here.
+      const github = await githubSyncHealth().catch(() => null);
+      return NextResponse.json({ status: "ok", commit: deployedCommit(), ...(github ? { github } : {}) });
     } catch {
       return NextResponse.json({ status: "degraded" }, { status: 503 });
     }
@@ -235,6 +238,7 @@ export async function GET(request: NextRequest) {
     {
       status: isHealthy ? "healthy" : "degraded",
       commit: deployedCommit(),
+      github: await githubSyncDetails().catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) })),
       uptime: process.uptime(),
       db: dbOk,
       schemaSynced: allColumnsPresent,
