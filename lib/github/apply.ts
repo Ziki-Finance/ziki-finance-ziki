@@ -19,9 +19,6 @@ import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
  * - A pull request reopened on GitHub comes back to the issues it was cleared from, while they have no other link.
  *
  * Every change records the closer's reason in the issue's history.
- *
- * Shadow mode: until an organisation is switched on (`GITHUB_SYNC_ENFORCE`, a comma-separated list of organisation
- * slugs, or `*` for all), the rule only logs what it would do.
  */
 
 /** The steps where a closed, unmerged pull request clears the issue's link. */
@@ -30,12 +27,6 @@ export const CLEAR_ON_CLOSE_FROM: readonly Substatus[] = ["requires_confirmation
 /** How a cleared link is marked in the issue's history, so a reopened pull request can find its way back. */
 export const CLEARED_VIA = "github_closed";
 
-/** Whether the rule acts for this organisation, or only logs (shadow mode). Pure: tested on its own. */
-export function syncEnforced(organisationSlug: string, setting: string | undefined = process.env.GITHUB_SYNC_ENFORCE): boolean {
-  const slugs = (setting ?? "").split(",").map((slug) => slug.trim().toLowerCase()).filter(Boolean);
-  return slugs.includes("*") || slugs.includes(organisationSlug.toLowerCase());
-}
-
 /** What a closed, unmerged pull request does to an issue at this step. Pure: tested on its own. */
 export function closedPullRequestMove(substatus: Substatus): "clear_link" | "clear_link_keep_claim" | null {
   if (substatus === "requires_confirmation" || substatus === "open") return "clear_link";
@@ -43,11 +34,7 @@ export function closedPullRequestMove(substatus: Substatus): "clear_link" | "cle
   return null;
 }
 
-type Outcome = "cleared" | "shadow" | null;
-
-function shadowLog(action: string, details: Record<string, unknown>): void {
-  console.info(`[github-sync:shadow] ${JSON.stringify({ action, ...details })}`);
-}
+type Outcome = "cleared" | null;
 
 /**
  * A pull request linked to `bugId` is closed without merging: clear the link on an issue that isn't delivered yet.
@@ -69,17 +56,12 @@ export async function applyClosedPullRequest(
       isDeleted: true,
       reporterId: true,
       assigneeId: true,
-      organisation: { select: { slug: true } },
       claims: { where: { status: "active", releasedAt: null }, select: { beneficiaryUserId: true }, take: 1 },
     },
   });
   if (!bug || bug.isDeleted || bug.pullRequestUrl !== input.pullRequestUrl) return null;
   const move = closedPullRequestMove(bug.substatus);
   if (!move) return null;
-  if (!syncEnforced(bug.organisation.slug)) {
-    shadowLog("clear_link", { issueId: bug.id, organisation: bug.organisation.slug, substatus: bug.substatus, pullRequestUrl: input.pullRequestUrl, reason: input.reason, source: input.source });
-    return "shadow";
-  }
 
   const cleared = await prisma.$transaction(async (tx) => {
     const changed = await tx.bug.updateMany({
@@ -143,13 +125,9 @@ export async function relinkReopenedPullRequest(pullRequestUrl: string): Promise
   for (const bugId of bugIds) {
     const bug = await prisma.bug.findUnique({
       where: { id: bugId },
-      select: { id: true, organisationId: true, projectId: true, substatus: true, pullRequestUrl: true, isDeleted: true, reporterId: true, organisation: { select: { slug: true } } },
+      select: { id: true, organisationId: true, projectId: true, substatus: true, pullRequestUrl: true, isDeleted: true, reporterId: true },
     });
     if (!bug || bug.isDeleted || bug.pullRequestUrl || !CLEAR_ON_CLOSE_FROM.includes(bug.substatus)) continue;
-    if (!syncEnforced(bug.organisation.slug)) {
-      shadowLog("relink", { issueId: bug.id, organisation: bug.organisation.slug, pullRequestUrl });
-      continue;
-    }
     const done = await prisma.$transaction(async (tx) => {
       const changed = await tx.bug.updateMany({ where: { id: bug.id, pullRequestUrl: null, substatus: bug.substatus }, data: { pullRequestUrl } });
       if (changed.count !== 1) return false;

@@ -276,10 +276,10 @@ Once this is in, remove:
    - whether the App is read-only (it lists any write permission it has);
    - whether it is installed on `emerjent/ziki`.
 
-   It is removed in the PR after the secrets are confirmed.
+   Done: it confirmed the ZikiSync App (read-only, installed on `emerjent/ziki`, web project connected) and was removed.
 1. **The rule** (`lib/github/apply.ts`), with `IssuePullRequestLink` and the closer's reason. The webhook, delivery and agent reports call it. Tests in `tests/merge/github-status.test.ts` and `tests/merge/pr-report-gate.test.ts`, one case per table row.
 2. **The new read-only App** set up and installed on `emerjent/ziki` (owner), with the webhook delivering to today's receiver.
-3. **Shadow mode** (below) on Ziki's own projects, then switched on. The first run cleans up #872 and the rest of the backlog.
+3. **Live for everyone** at once (no shadow mode, below). The first reads clean up #872 and the rest of the backlog.
 
 **Phase 2: never stale.**
 4. **The worker service and Postgres queue** (track two). The webhook stores and queues events instead of using `after()`.
@@ -293,10 +293,7 @@ Once this is in, remove:
 8. **Agents:** stuck checks with judgement questions, verification, credit, and the docs migration.
 9. **Remove the rest** (section 7), including every write to GitHub. The App is read-only from the start, so a forgotten write fails instead of acting.
 
-**Shadow mode.** Every step that moves issues by itself (the rule, linking by itself, recording outside merges, stuck alerts) runs first in shadow:
-- it logs what it would do, without doing it, on Ziki's own projects;
-- the log is compared with what actually happened, aiming for no wrong moves;
-- then it is switched on, organisation by organisation, with a per-organisation switch.
+**No shadow mode.** Ziki has no outside users yet, so every rule acts as soon as it ships, for every organisation. Phase 1 started in shadow mode and it was removed: one path, tested on Ziki's own projects. Add a staged rollout only once outside organisations depend on Ziki.
 
 **Owner steps (outside the code):** finish the new App's setup on GitHub (read-only), add the secrets to both Coolify services, install the App on `emerjent/ziki`, uninstall the old `ziki-app`, and promote the "Ziki never changes code" comment into the web project's notes.
 
