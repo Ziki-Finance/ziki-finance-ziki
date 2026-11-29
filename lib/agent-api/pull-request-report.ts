@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient, Substatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
 import { audit } from "@/lib/agents/audit";
@@ -198,7 +198,12 @@ export function notifyAuthor(input: {
 }
 
 export type ReportResult =
-  | { status: 201; body: { report: PullRequestStateView } }
+  | {
+      status: 201;
+      body: { report: PullRequestStateView };
+      /** A closed report on work not yet delivered: the route verifies it with Ziki's own read (lib/github/apply.ts). */
+      closed?: { bugId: string; pullRequestUrl: string; substatus: Substatus; note: string };
+    }
   | { status: 400 | 403 | 404 | 409; body: { error: string; message: string; field?: string } };
 
 const fail = (status: 400 | 403 | 404 | 409, error: string, message: string, field?: string): ReportResult =>
@@ -357,5 +362,9 @@ export async function reportPullRequestStatus(
     });
   }
 
-  return { status: 201, body: { report: pullRequestStateView(saved)! } };
+  return {
+    status: 201,
+    body: { report: pullRequestStateView(saved)! },
+    ...(body.state === "closed" ? { closed: { bugId: bug.id, pullRequestUrl, substatus: bug.substatus, note: body.note } } : {}),
+  };
 }
