@@ -3,7 +3,8 @@
  * issue list's Your Work and Live stages, which show only when they hold
  * issues:
  *
- *   Demo Work  (slug demo-work)  every kind of the Demo owner's work, nothing live yet
+ *   Demo Work  (slug demo-work)  every kind of the Demo owner's work, plus enough Todo, In Progress, Done and Live
+ *                                issues (BULK) that every Work Feed section and the Live tab paginate
  *   Demo Live  (slug demo-live)  the same, and some live
  *
  * Each has the Demo owner as owner, one project, one set-up agent of theirs
@@ -21,7 +22,7 @@ import { loadMarketing } from "./marketing";
  * theirs through the claim.
  */
 type You = "bid" | "offered" | "assigned" | "overdue" | null;
-type IssueSpec = { title: string; summary: string; status: Status; substatus: Substatus; you: You };
+type IssueSpec = { title: string; summary: string; status: Status; substatus: Substatus; you: You; liveConfirmed?: boolean };
 
 type OrganisationSpec = { key: string; slug: string; name: string; issues: IssueSpec[] };
 
@@ -41,6 +42,36 @@ const WORK_ISSUES: IssueSpec[] = [
   { title: "[Bug] Tooltip clipped at the screen edge", summary: "Tooltips near the right edge are cut off.", status: "open", substatus: "requires_confirmation", you: null },
 ];
 
+/**
+ * Enough issues in each Work Feed section, and on the Live tab, that they paginate: Todo (open, nobody on it), In
+ * Progress (claimed, checking in), Done (delivered, waiting for review) and Live (on production, approved).
+ * Deterministic titles from a few word lists.
+ */
+const BULK_AREAS = ["search", "the issue list", "notifications", "the settings page", "file uploads", "the dashboard", "comments", "sign-in", "the API keys page", "exports", "the project switcher", "the activity feed"];
+const BULK_PROBLEMS: [string, string][] = [
+  ["[Bug] {a} shows stale data after saving", "Changes saved in {a} only appear after a full reload."],
+  ["[Bug] {a} breaks on narrow screens", "On a phone {a} overflows the screen and needs sideways scrolling."],
+  ["[Improvement] Faster loading for {a}", "{A} takes several seconds to load for larger organisations."],
+  ["[Feature] Keyboard navigation in {a}", "{A} can't be used with the keyboard alone."],
+  ["[Bug] {a} loses the selected filter", "The filter chosen in {a} resets when you come back to it."],
+  ["[Improvement] Clearer empty state for {a}", "An empty {a} gives no hint of what to do next."],
+];
+function bulk(count: number, offset: number, spec: Omit<IssueSpec, "title" | "summary">): IssueSpec[] {
+  return Array.from({ length: count }, (_, i) => {
+    const k = offset + i;
+    const area = BULK_AREAS[k % BULK_AREAS.length];
+    const [title, summary] = BULK_PROBLEMS[Math.floor(k / BULK_AREAS.length) % BULK_PROBLEMS.length];
+    const fill = (text: string) => text.replace("{a}", area).replace("{A}", area[0].toUpperCase() + area.slice(1));
+    return { ...spec, title: `${fill(title)} (${k + 1})`, summary: fill(summary) };
+  });
+}
+const BULK: IssueSpec[] = [
+  ...bulk(50, 0, { status: "open", substatus: "open", you: null }),
+  ...bulk(20, 50, { status: "in_progress", substatus: "in_progress", you: "assigned" }),
+  ...bulk(30, 70, { status: "done", substatus: "requires_review", you: "assigned" }),
+  ...bulk(500, 100, { status: "resolved", substatus: "on_prod", you: "assigned", liveConfirmed: true }),
+];
+
 const LIVE_ISSUES: IssueSpec[] = [
   ...WORK_ISSUES,
   { title: "[Bug] Dark mode flashes white on load", summary: "The page renders light for a moment before switching to dark.", status: "resolved", substatus: "on_dev", you: "assigned" },
@@ -49,7 +80,7 @@ const LIVE_ISSUES: IssueSpec[] = [
 ];
 
 const ORGANISATIONS: OrganisationSpec[] = [
-  { key: "work", slug: "demo-work", name: "Demo Work", issues: WORK_ISSUES },
+  { key: "work", slug: "demo-work", name: "Demo Work", issues: [...WORK_ISSUES, ...BULK] },
   { key: "live", slug: "demo-live", name: "Demo Live", issues: LIVE_ISSUES },
 ];
 
@@ -120,6 +151,7 @@ ${issue.summary}
           beneficiaryUserId: ownerId,
           assigneeId: assigned ? ownerId : null,
           createdAt: new Date(now - ago * MINUTE),
+          ...(issue.liveConfirmed ? { liveConfirmedAt: new Date(now - 30 * MINUTE) } : {}),
         },
       });
       if (!issue.you) continue;
