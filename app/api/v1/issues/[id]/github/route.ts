@@ -22,7 +22,7 @@ export const runtime = "nodejs";
  *         sendBackNote,            // what to tell the fixer, or null
  *         pullRequest: { …snapshot: state, draft, mergeable, headSha, baseRef, behindBy, checks[], reviews[] } }
  *
- * 409 `no_pull_request` / `other_repository`; 502 `github` when GitHub
+ * 409 `no_pull_request` / `other_repository`; 424 `github` when GitHub
  * couldn't be read (the last stored read, if any, comes back in `stored`).
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -41,7 +41,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       const stored = result.error === "github" ? await storedGitHubStatus(bug) : null;
       return NextResponse.json(
         { error: result.error, message: result.message, ...(stored ? { stored: view(stored, true) } : {}) },
-        { status: result.error === "github" ? 502 : 409 },
+        // 424, not 502: the proxy in front of Ziki replaces a 502 with its own page, hiding why GitHub couldn't be read.
+        { status: result.error === "github" ? 424 : 409 },
       );
     }
     return NextResponse.json(view(result.status, result.cached));
