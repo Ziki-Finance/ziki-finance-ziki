@@ -172,7 +172,7 @@ export function StatusBadge({ substatus, className = "" }: { substatus: Substatu
 /** Work Feed sections shown above New ideas (#work-feed-sections): In Progress. */
 const FIRST_GROUPS = new Set(["active"]);
 
-export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasMoreHref = null, groupActions = {} }: {
+export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {} }: {
   items: WorkFeedItem[];
   /** A control at the right of a section's title, by section key. */
   groupActions?: Record<string, React.ReactNode>;
@@ -180,8 +180,11 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   justAdded?: JustAddedIdea[];
   /** How many there are in all, counted into Needs your OK. */
   justAddedCount?: number;
-  /** All the new ideas (`?section=ideas`), when there are more than the section shows. */
-  ideasMoreHref?: string | null;
+  /**
+   * The New Tickets & Features tab's tools, at the right of its heading: the Fixes / Features filter and Autotest. Set
+   * only on that tab, which then always shows its heading, even with nothing to list.
+   */
+  ideasTools?: React.ReactNode;
   /**
    * The Work Feed's sections (#work-feed-sections), top to bottom: each its title, a line on what it holds, how many,
    * a few cards, and a link to all of it. Given instead of `items`.
@@ -330,20 +333,21 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
         </ul>
   );
 
-  // New tickets (#ideas-section): the new ideas waiting for your OK, at the top of the New Tickets & Features tab.
-  const ideasSection = justAdded.length > 0 ? (
+  // New tickets (#ideas-section): the suggestions (Fixes and Features) waiting for your OK, a page at a time, with the
+  // filter and Autotest at the right of the heading.
+  const ideasSection = justAdded.length > 0 || ideasTools ? (
     <section aria-labelledby="work-feed-ideas">
-      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-1">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
         <h2 id="work-feed-ideas" className="m-0 inline text-[15px] font-semibold text-zk-text">
           New Tickets <span className="ml-1 text-[13px] font-medium tabular-nums text-zk-muted">{justAddedCount}</span>
         </h2>
-        {ideasMoreHref ? (
-          <Link href={ideasMoreHref} className={`shrink-0 text-[13px] font-medium text-zk-accent hover:underline ${focus}`}>
-            Show all {justAddedCount} →
-          </Link>
-        ) : null}
+        {ideasTools ? <div className="flex items-center gap-2">{ideasTools}</div> : null}
       </div>
-      {cards([], "New Tickets", <IdeaOkCards ideas={justAdded} flash={flash} />)}
+      {justAdded.length > 0 ? (
+        cards([], "New Tickets", <IdeaOkCards ideas={justAdded} flash={flash} />)
+      ) : (
+        <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
+      )}
     </section>
   ) : null;
 
@@ -358,7 +362,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
           {groups.filter((group) => FIRST_GROUPS.has(group.key) && group.count > 0).map(groupSection)}
           {groups.filter((group) => !FIRST_GROUPS.has(group.key)).map(groupSection)}
         </div>
-      ) : items.length === 0 && justAdded.length === 0 ? (
+      ) : items.length === 0 && justAdded.length === 0 && !ideasTools ? (
         <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
       ) : (
         // A tab's list, or one section in full; on New Tickets & Features the new tickets come first.
@@ -1066,7 +1070,19 @@ function DeliveredActions({ item, className = "" }: { item: WorkFeedItem; classN
 
 /** A new idea that needs your OK (#just-added): open, and you haven't given it a verdict yet. */
 /** A new idea for the New Tickets & Features tab; `files` holds its first image, shown as the card's picture (#idea-screenshot). */
-export type JustAddedIdea = { id: string; number: number; title: string; at: Date; by: string | null; href: string; projectName: string | null; files: WorkFeedItem["files"]; approved: boolean };
+export type JustAddedIdea = {
+  id: string;
+  number: number;
+  title: string;
+  at: Date;
+  by: string | null;
+  href: string;
+  projectName: string | null;
+  files: WorkFeedItem["files"];
+  approved: boolean;
+  /** What the suggestion is (lib/work-category.ts `ideaKindOf`): a Fix or a Feature, not yet accepted. */
+  kind: "fix" | "feature";
+};
 
 /** Which project a row belongs to (Desktop, Web, …), as a small tag, on the organisation-wide feed. */
 function ProjectTag({ name }: { name: string | null }) {
@@ -1124,7 +1140,7 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
             <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
               <ProjectTag name={idea.projectName} />
               {flashing ? <span className="font-medium text-zk-text2">Just added · </span> : null}
-              <span className="tabular-nums">Idea #{idea.number}</span>
+              <span className="tabular-nums">{idea.kind === "fix" ? "Fix" : "Feature"} #{idea.number}</span>
               {idea.by ? ` · ${idea.by}` : ""} · <LocalTime date={idea.at} />
             </span>
           </span>
@@ -1132,15 +1148,19 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
         <div className="flex shrink-0 flex-col items-end gap-1">
           {/* Where it is, above Approve, as on delivered work. */}
           <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold leading-none" style={{ color: PILL_TONES.blue.color }}>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" /></svg>
-            Idea
+            {idea.kind === "fix" ? (
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg>
+            ) : (
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0"><path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6l-5 3.6 1.9-5.8L4 8.8h6.1z" /></svg>
+            )}
+            {idea.kind === "fix" ? "Fix" : "Feature"}
           </span>
           {approved ? (
             <span className={PILL} style={PILL_TONES.green}>✓ Approved</span>
           ) : (
-            <button type="button" onClick={approve} disabled={pending} aria-label={`Approve idea #${idea.number}: give it your good verdict`} className={IDEA_RAISED}>
+            <button type="button" onClick={approve} disabled={pending} aria-label={`Approve ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number}: give it your good verdict`} className={IDEA_RAISED}>
               <LightBulb />
-              Approve Idea
+              Approve
             </button>
           )}
           {error ? <p role="alert" className="m-0 max-w-[220px] text-[12px] text-zk-bad-fg">{error}</p> : null}

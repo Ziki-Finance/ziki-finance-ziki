@@ -6,6 +6,7 @@ import { reportSummarySchema } from "@/lib/validations/report-summary";
 import { z } from "zod";
 import type { IdeaStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { typeForCategory } from "@/lib/work-category";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { audit } from "@/lib/agents/audit";
 import { convertSoloIdeas } from "@/lib/projects/solo";
@@ -56,6 +57,11 @@ export const createIdeaSchema = createBugSchema
     // #494: no beneficiaryUserId. The reporter is always the agent's owner.
     projectId: idSchema.optional(),
     typeId: z.unknown().optional(),
+    /**
+     * What the suggestion is: a `fix` or a `feature` (#idea-kind). Ziki files it under the organisation's matching type.
+     * Send it on every product idea; `typeId` wins when both are sent.
+     */
+    kind: z.enum(["fix", "feature"]).optional(),
     /** #marketing-assets: the marketing asset it is about (the About Us page), under its typeId. Marketing ideas only. */
     assetId: idSchema.optional(),
     // Product (the default) or marketing, and why a marketing idea is worth doing (parseIdeaTrack).
@@ -372,6 +378,8 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   }
   const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
   const beneficiaryUserId = agent.ownerId;
+  // #idea-kind: a Fix or a Feature is filed under the organisation's type for it.
+  const typeId = input.typeId ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined);
   let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active" | "planning"; deliverBy: string | null } | null = null;
   const requestHash = hashCreateRequest({
     projectId: scope.projectId,
@@ -380,7 +388,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     summary: input.summary,
     description: input.description,
     proofLinks: input.proofLinks,
-    typeId: input.typeId ?? null,
+    typeId: typeId ?? null,
     acknowledgeSimilar: input.acknowledgeSimilar ?? null,
     // Product requests hash as they always did, so their keys keep replaying.
     ...(track === "marketing" ? { track, rationale } : {}),
@@ -401,7 +409,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     idempotencyKey: request.headers.get("Idempotency-Key"),
     requestHash,
     title: input.title,
-    typeId: input.typeId,
+    typeId,
     track,
     // Every private finding shows the same placeholder title, so the title check would only match other findings.
     // #737: the body field, or ?acknowledgeSimilar=true in the query string.
@@ -494,4 +502,10 @@ export function assertVettedFields(input: { alreadyVetted?: boolean; vettedNote?
     const message = "vettedNote is only for an idea sent with alreadyVetted: true.";
     throw new IssueApiError(400, message, { error: "invalid_request", message, field: "alreadyVetted" });
   }
+}
+
+/** The organisation's type for a Fix or a Feature (lib/work-category.ts `typeForCategory`), or undefined when it has none. */
+async function typeIdForKind(organisationId: string, kind: "fix" | "feature"): Promise<string | undefined> {
+  const types = await prisma.issueType.findMany({ where: { organisationId }, select: { id: true, name: true } });
+  return typeForCategory(kind, types)?.id;
 }

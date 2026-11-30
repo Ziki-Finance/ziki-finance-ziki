@@ -850,3 +850,27 @@ describe("already vetted ideas", () => {
     expect(createIdeaSchema.safeParse({ ...idea, alreadyVetted: true, vettedNote: "ok" }).success).toBe(false);
   });
 });
+
+describe("a suggestion is a Fix or a Feature (#idea-kind)", () => {
+  it("reads the kind from the type, then the title's tag, and counts design as a Feature", async () => {
+    const { ideaKindOf, workCategoryOf, typeForCategory } = await import("@/lib/work-category");
+    const types = { design: ["t-design"], feature: ["t-feature"] };
+    expect(ideaKindOf({ typeId: "t-feature", title: "Export to CSV" }, types)).toBe("feature");
+    expect(ideaKindOf({ typeId: "t-design", title: "Tidy the footer" }, types)).toBe("feature");
+    expect(workCategoryOf({ typeId: "t-design", title: "Tidy the footer" }, types)).toBe("design");
+    expect(ideaKindOf({ typeId: null, title: "[Feature] Dark mode" }, types)).toBe("feature");
+    expect(ideaKindOf({ typeId: null, title: "Search loses the filter" }, types)).toBe("fix");
+    expect(ideaKindOf({ typeId: "t-bug", title: "Login fails" }, types)).toBe("fix");
+    // `kind` on POST /ideas picks the organisation's type for it.
+    const orgTypes = [{ id: "a", name: "Bug" }, { id: "b", name: "Feature" }, { id: "c", name: "Design" }];
+    expect(typeForCategory("fix", orgTypes)?.id).toBe("a");
+    expect(typeForCategory("feature", orgTypes)?.id).toBe("b");
+  });
+
+  it("accepts only fix or feature as an idea's kind", () => {
+    const idea = { title: "Search loses the filter", summary: "The search box forgets the chosen filter after a reload.", description: "It resets to all issues." };
+    expect(createIdeaSchema.safeParse({ ...idea, kind: "fix" }).success).toBe(true);
+    expect(createIdeaSchema.safeParse({ ...idea, kind: "feature" }).success).toBe(true);
+    expect(createIdeaSchema.safeParse({ ...idea, kind: "chore" }).success).toBe(false);
+  });
+});
