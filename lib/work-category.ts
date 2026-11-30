@@ -71,3 +71,39 @@ export function workCategoryWhere(category: WorkCategory, types: CategoryTypes):
 export function ideaCategoryWhere(category: WorkCategory, types: CategoryTypes): Prisma.IdeaWhereInput {
   return workCategoryWhere(category, types) as Prisma.IdeaWhereInput;
 }
+
+/**
+ * What a suggestion (an idea, not yet accepted) is, as people and agents see it: a Fix or a Feature. A design change
+ * counts as a Feature here (the Design Changes tab lists those on their own).
+ */
+export type IdeaKind = "fix" | "feature";
+export const IDEA_KIND_PARAM = "kind";
+export const IDEA_KINDS: readonly { key: IdeaKind; label: string; plural: string }[] = [
+  { key: "fix", label: "Fix", plural: "Fixes" },
+  { key: "feature", label: "Feature", plural: "Features" },
+];
+
+export function parseIdeaKind(raw: string | string[] | undefined): IdeaKind | null {
+  const value = toSingleQueryParam(raw);
+  return value === "fix" || value === "feature" ? value : null;
+}
+
+/** The kind of one piece of work, by the same rule as `workCategoryWhere`. Pure: tested on its own. */
+export function workCategoryOf(item: { typeId: string | null; title: string }, types: CategoryTypes): WorkCategory {
+  const title = item.title.trim().toLowerCase();
+  const taggedWith = (tags: string[]) => tags.some((tag) => title.startsWith(tag.toLowerCase()));
+  if ((item.typeId && types.design.includes(item.typeId)) || taggedWith(DESIGN_TAGS)) return "design";
+  if ((item.typeId && types.feature.includes(item.typeId)) || taggedWith(FEATURE_TAGS)) return "feature";
+  return "fix";
+}
+
+/** A suggestion's kind: a Fix, or a Feature (design included). */
+export function ideaKindOf(item: { typeId: string | null; title: string }, types: CategoryTypes): IdeaKind {
+  return workCategoryOf(item, types) === "fix" ? "fix" : "feature";
+}
+
+/** The suggestions of one kind: Fixes, or Features (design included). */
+export function ideaKindWhere(kind: IdeaKind, types: CategoryTypes): Prisma.IdeaWhereInput {
+  const fix = ideaCategoryWhere("fix", types);
+  return kind === "fix" ? fix : { NOT: fix };
+}

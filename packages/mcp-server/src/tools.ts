@@ -354,7 +354,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/ideas",
     projectScoped: true,
-    body: ["title", "summary", "description", "track", "rationale", "typeId", "assetId", "areaId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "difficulty", "requiresHumanApproval", "humanApprovalReason", "security"],
+    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "areaId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "difficulty", "requiresHumanApproval", "humanApprovalReason", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
     input: {
       idempotencyKey,
@@ -385,13 +385,17 @@ export const TOOLS: readonly ToolDef[] = [
         .max(2000)
         .optional()
         .describe("Required for track=marketing, refused otherwise: why the task is worth doing, at most 2000 characters."),
+      kind: z
+        .enum(["fix", "feature"])
+        .optional()
+        .describe("What the suggestion is: 'fix' (something broken or wrong) or 'feature' (something new or better, design changes included). Send it on every product idea; Ziki files it under the organisation's matching type. typeId wins when both are sent."),
       typeId: z
         .string()
         .trim()
         .min(1)
         .max(191)
         .optional()
-        .describe("Optional issue type id. On a marketing idea it must be an active marketing task type from ziki_list_marketing_task_types (422 wrong_track otherwise)."),
+        .describe("Optional issue type id. On a marketing idea it must be an active marketing task type from ziki_list_marketing_task_types (422 wrong_track otherwise). For product ideas, prefer kind."),
       assetId: z
         .string()
         .trim()

@@ -31,7 +31,8 @@ import { ProjectSwitcher } from "@/components/project-switcher";
 import { IdeasMoreFilters } from "@/components/ideas-more-filters";
 import { IDEA_AUTHOR_PARAM, parseIdeaAuthorFilter } from "@/lib/idea-filters";
 import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackFilter, trackWhere, yourOpenBidsWhere, yourWorkWhere } from "@/lib/my-work-filter";
-import { WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
+import { IDEA_KINDS, IDEA_KIND_PARAM, WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, ideaKindOf, ideaKindWhere, parseIdeaKind, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
+import { AutotestButton } from "@/components/autotest-dialog";
 import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
 import { TILE_TONES, toneForName } from "@/lib/pill-tones";
 import { WORK_TAG_TONE, whatsNext } from "@/lib/whats-next";
@@ -189,7 +190,7 @@ const FEED_SECTION_STEPS: Record<FeedSection, readonly Substatus[]> = {
   needs: ["requires_review", "on_dev", "on_staging", "on_prod", "published", "force_merged"],
 };
 const OVERVIEW_STEP_PARAM = "step";
-/** How many new tickets the New Tickets & Features tab shows before its Show all link. */
+/** How many suggestions the New Tickets & Features tab shows on a page (pages under it). */
 const NEW_TICKETS_SHOWN = 30;
 /** How many cards each section shows before its Show all link. */
 const FEED_SECTION_SIZE = 6;
@@ -703,14 +704,19 @@ export async function IssuesList({
     source: { not: "public" },
     ...(allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id }), isDeleted: false, status: "open", track: "product",
   };
-  const [justAdded, ideasToOkCount] = feedView && overviewTab === "features"
+  // The tab shows a page at a time (`?page=`), narrowed to Fixes or Features by its filter (`?kind=`).
+  const ideaKind = parseIdeaKind(params[IDEA_KIND_PARAM]);
+  const ideasPage = Math.max(1, Number.parseInt(toSingleQueryParam(params.page) ?? "1", 10) || 1);
+  const ideasShownWhere: Prisma.IdeaWhereInput = ideaKind ? { AND: [ideasToOkWhere, ideaKindWhere(ideaKind, categoryTypes)] } : ideasToOkWhere;
+  const [justAdded, ideasToOkCount, ideasShownCount] = feedView && overviewTab === "features"
     ? await loadOrEmpty("ideas to approve", () => Promise.all([
         prisma.idea.findMany({
-          where: ideasToOkWhere,
+          where: ideasShownWhere,
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          skip: (ideasPage - 1) * NEW_TICKETS_SHOWN,
           take: NEW_TICKETS_SHOWN,
           select: {
-            id: true, number: true, title: true, createdAt: true, projectId: true, reporter: { select: { name: true } }, project: { select: { slug: true, organisation: { select: { slug: true } } } },
+            id: true, number: true, title: true, typeId: true, createdAt: true, projectId: true, reporter: { select: { name: true } }, project: { select: { slug: true, organisation: { select: { slug: true } } } },
             // #idea-screenshot: its first image (not a comment's), shown as the card's picture.
             attachments: { where: { commentId: null, contentType: { startsWith: "image/" } }, orderBy: { createdAt: "asc" }, take: 1, select: { id: true, filename: true, contentType: true, size: true } },
             // Whether you already approved it (your good verdict).
@@ -721,10 +727,12 @@ export async function IssuesList({
           projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
           files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
           approved: row.verdicts.length > 0,
+          kind: ideaKindOf(row, categoryTypes),
         }))),
         prisma.idea.count({ where: ideasToOkWhere }),
-      ]), [[], 0] as [JustAddedIdea[], number])
-    : [[] as JustAddedIdea[], 0];
+        ideaKind ? prisma.idea.count({ where: ideasShownWhere }) : Promise.resolve(-1),
+      ]).then(([rows, all, shown]) => [rows, all, shown < 0 ? all : shown] as [JustAddedIdea[], number, number]), [[], 0, 0] as [JustAddedIdea[], number, number])
+    : [[] as JustAddedIdea[], 0, 0];
   const feed = feedView
     ? await loadOrEmpty("work feed", async () => {
         const select = {
@@ -1938,8 +1946,21 @@ export async function IssuesList({
             items={feed.items}
             groups={feed.groups?.map((group) => ({ ...group, moreHref: group.count > group.items.length ? sectionHref(group.key) : null }))}
             justAdded={justAdded}
-            justAddedCount={ideasToOkCount}
-            ideasMoreHref={ideasToOkCount > justAdded.length ? ideasPath(listRef, "new") : null}
+            justAddedCount={ideasShownCount}
+            ideasTools={overviewTab === "features" ? (
+              <>
+                {/* Fixes or Features: what kind of suggestion to list. */}
+                <ToolbarFilterMenu
+                  label="Show"
+                  summary={ideaKind ? IDEA_KINDS.find((kind) => kind.key === ideaKind)?.plural ?? "" : ""}
+                  groups={[{ options: [
+                    { label: "Fixes and Features", href: overviewHref("features", null), selected: !ideaKind },
+                    ...IDEA_KINDS.map((kind) => ({ label: kind.plural, href: `${overviewHref("features", null)}&${IDEA_KIND_PARAM}=${kind.key}`, selected: ideaKind === kind.key })),
+                  ] }]}
+                />
+                <AutotestButton />
+              </>
+            ) : undefined}
             groupActions={!allProjects && canContribute ? {
               // #quick-todo: jot down something to do; Ziki writes it up, and an owner's goes straight to Todo.
               waiting: <QuickTodo projectId={project.id} canAccept={isOrgAdmin} />,
@@ -1954,7 +1975,18 @@ export async function IssuesList({
                 showCreate={false}
               />
             }
-            footer={feed.total > FEED_PAGE_SIZE ? (
+            footer={overviewTab === "features" ? (ideasShownCount > NEW_TICKETS_SHOWN ? (
+              <PaginationControls
+                basePath={overviewHref("features", null).split("?")[0]}
+                queryParams={{ ...Object.fromEntries(new URLSearchParams(overviewHref("features", null).split("?")[1] ?? "")), ...(ideaKind ? { [IDEA_KIND_PARAM]: ideaKind } : {}) }}
+                page={ideasPage}
+                totalPages={Math.ceil(ideasShownCount / NEW_TICKETS_SHOWN)}
+                totalCount={ideasShownCount}
+                from={(ideasPage - 1) * NEW_TICKETS_SHOWN + 1}
+                to={Math.min(ideasPage * NEW_TICKETS_SHOWN, ideasShownCount)}
+                itemLabel="suggestion"
+              />
+            ) : undefined) : feed.total > FEED_PAGE_SIZE ? (
               <PaginationControls
                 basePath={overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep).split("?")[0]}
                 queryParams={Object.fromEntries(new URLSearchParams(overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep).split("?")[1] ?? ""))}
