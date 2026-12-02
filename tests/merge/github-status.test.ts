@@ -285,6 +285,18 @@ describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => 
     expect(pullRequestChanged({ ...stored, state: "merged" }, { state: "merged", headSha: "zz", mergeable: null, checks: "none" })).toBe(false);
   });
 
+  it("reads in full a pull request already closed while it is still linked to work not yet delivered", async () => {
+    const { needsFullRead } = await import("@/lib/github/sweep");
+    const closed = { state: "closed" as const, headSha: "a1", mergeable: null, checks: "none" as const };
+    const storedClosed = { state: "closed", headSha: "a1", mergeable: null, checks: "none" };
+    // Closed before the rule shipped: nothing changes any more, yet the dead link must still be cleared.
+    expect(needsFullRead(storedClosed, closed, "open")).toBe(true);
+    expect(needsFullRead(storedClosed, closed, "in_progress")).toBe(true);
+    // Delivered or finished work keeps its link: nothing to do while nothing changes.
+    expect(needsFullRead(storedClosed, closed, "requires_review")).toBe(false);
+    expect(needsFullRead(storedClosed, closed, "on_staging")).toBe(false);
+  });
+
   it("maps GitHub's answer to Ziki's states, and a missing pull request to not found", async () => {
     const { livePullRequest } = await import("@/lib/github/sweep");
     const node = (state: "OPEN" | "CLOSED" | "MERGED", rollup: string | null, mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" = "MERGEABLE") =>
