@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { enqueue } from "@/lib/jobs/queue";
 import { githubClientFor } from "@/lib/github/client";
 import { syncPullRequestStatus } from "@/lib/github/sync";
+import { closedPullRequestMove } from "@/lib/github/apply";
 import { installationIdForPullRequest, PROJECT_REPOSITORIES_SELECT } from "@/lib/github/project-repositories";
 import { parsePullRequestUrl, type PullRequestRef } from "@/lib/github/pull-request-url";
 
@@ -14,8 +15,9 @@ import { parsePullRequestUrl, type PullRequestRef } from "@/lib/github/pull-requ
  * - `scheduleGitHubSweeps` (each minute, from the background loop) queues one `github.sweep` job per installation per
  *   8-hour window. Each installation's window starts at its own offset, so the load stays flat.
  * - `sweepInstallation` reads that installation's linked pull requests 100 at a time with one GraphQL query each.
- *   Only a pull request that changed since Ziki's last read is read in full (`syncPullRequestStatus`, which applies the
- *   one rule); an unchanged one just records that it was checked.
+ *   Only a pull request that changed since Ziki's last read, or that is closed while still linked to work not yet
+ *   delivered (`needsFullRead`), is read in full (`syncPullRequestStatus`, which applies the one rule); the rest just
+ *   record that they were checked.
  *
  * Projects without an installation aren't swept: Ziki can't read them, and agents check them instead.
  */
@@ -55,7 +57,16 @@ export type LivePullRequest = { state: "open" | "closed" | "merged" | "not_found
 /** What Ziki's last read recorded. */
 export type StoredPullRequest = { state: string; headSha: string | null; mergeable: boolean | null; checks: string | null } | null;
 
-/** Whether the pull request changed since Ziki's last read, so it needs a full read. Pure: tested on its own. */
+/**
+ * Whether the pull request needs a full read, which applies the one rule (lib/github/apply.ts): it changed since Ziki's
+ * last read, or it is closed while still linked to work not yet delivered. The second catches links that were already
+ * closed when the rule first shipped, which never change again. Pure: tested on its own.
+ */
+export function needsFullRead(stored: StoredPullRequest, live: LivePullRequest, substatus: Substatus): boolean {
+  return pullRequestChanged(stored, live) || (live.state === "closed" && closedPullRequestMove(substatus) !== null);
+}
+
+/** Whether the pull request changed since Ziki's last read. Pure: tested on its own. */
 export function pullRequestChanged(stored: StoredPullRequest, live: LivePullRequest): boolean {
   if (!stored) return true;
   if (stored.state !== live.state) return true;
@@ -121,11 +132,11 @@ export async function sweepInstallation(installationId: string): Promise<{ read:
       substatus: { in: [...SWEPT_SUBSTATUSES] },
       project: { OR: [{ githubInstallationId: installationId }, { repositories: { some: { githubInstallationId: installationId } } }] },
     },
-    select: { id: true, pullRequestUrl: true, project: { select: { repoUrl: true, githubInstallationId: true, ...PROJECT_REPOSITORIES_SELECT } } },
+    select: { id: true, substatus: true, pullRequestUrl: true, project: { select: { repoUrl: true, githubInstallationId: true, ...PROJECT_REPOSITORIES_SELECT } } },
   });
   const mine = bugs.flatMap((bug) => {
     const ref = parsePullRequestUrl(bug.pullRequestUrl);
-    return ref && installationIdForPullRequest(bug.project, bug.pullRequestUrl) === installationId ? [{ id: bug.id, url: bug.pullRequestUrl!, ref }] : [];
+    return ref && installationIdForPullRequest(bug.project, bug.pullRequestUrl) === installationId ? [{ id: bug.id, substatus: bug.substatus, url: bug.pullRequestUrl!, ref }] : [];
   });
   if (mine.length === 0) return { read: 0, changed: 0 };
 
@@ -148,7 +159,7 @@ export async function sweepInstallation(installationId: string): Promise<{ read:
       if (!now) continue;
       const report = stored.get(bug.id);
       const last = report && report.pullRequestUrl === bug.url ? report : null;
-      if (pullRequestChanged(last, now)) {
+      if (needsFullRead(last, now, bug.substatus)) {
         changed++;
         const result = await syncPullRequestStatus(bug.id);
         if (!result.ok && result.error === "github") throw new Error(`GitHub couldn't be read for ${bug.url}: ${result.message}`);
