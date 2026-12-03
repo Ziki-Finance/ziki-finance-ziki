@@ -1,7 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { logger } from "@/lib/logger";
-import { convertSoloIdea } from "@/lib/agent-api/idea-verdicts";
+import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
 import { invalidateWorkflow } from "@/lib/workflow";
 
 /**
@@ -67,7 +66,7 @@ export async function setSolo(projectId: string, solo: boolean): Promise<{ ok: t
   }
   await prisma.project.update({ where: { id: projectId }, data: { solo } });
   invalidateWorkflow(projectId);
-  if (solo) await convertSoloIdeas({ projectId });
+  if (solo) await convertReadyIdeas({ projectId });
   return { ok: true };
 }
 
@@ -92,34 +91,4 @@ export async function endBrokenSolo(): Promise<number> {
     }
   }
   return ended;
-}
-
-/**
- * Turns the open ideas of Solo projects into issues (#solo): when an idea is filed, when a project turns Solo, and in
- * the cron sweep as a catch-up. Each in its own transaction, so one that can't be converted (one waiting for a human
- * approval, say) doesn't hold up the rest.
- */
-export async function convertSoloIdeas(scope: { projectId?: string; ideaId?: string } = {}, limit = 50): Promise<number> {
-  const ideas = await prisma.idea.findMany({
-    where: {
-      ...(scope.ideaId ? { id: scope.ideaId } : {}),
-      ...(scope.projectId ? { projectId: scope.projectId } : {}),
-      status: "open",
-      isDeleted: false,
-      project: { solo: true },
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: limit,
-    select: { id: true, organisationId: true, projectId: true },
-  });
-  let converted = 0;
-  for (const idea of ideas) {
-    try {
-      const made = await prisma.$transaction((tx) => convertSoloIdea(tx, { organisationId: idea.organisationId, projectId: idea.projectId }, idea.id));
-      if (made) converted += 1;
-    } catch (error) {
-      logger.warn(`[solo] idea ${idea.id} was not converted: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-  return converted;
 }

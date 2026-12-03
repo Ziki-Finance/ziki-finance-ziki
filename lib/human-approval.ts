@@ -15,6 +15,12 @@ export type HumanApprovalTarget =
   | { kind: "idea"; id: string }
   | { kind: "issue"; id: string };
 
+/**
+ * `everyIdea: false` leaves out the approvals every idea needs (#workflow-gates), keeping only a flag's: for an idea a
+ * person converts as vetted themself (a client picking a finding from their security report), which is that decision.
+ */
+export type HumanApprovalOptions = { everyIdea?: boolean };
+
 export type HumanApprovalSummary = {
   required: boolean;
   reason: string | null;
@@ -26,10 +32,16 @@ export type HumanApprovalSummary = {
   rejectedByUserIds: string[];
 };
 
+/**
+ * How many human approvals the idea or issue needs (#human-approval-gate, #workflow-gates): a flagged one needs the
+ * project's `humanApprovalsNeeded` (or `needed`, when the caller has it), and every idea needs at least the project's
+ * `ideaApprovalsNeeded`, flagged or not. It is required when flagged or when that count is above zero.
+ */
 export async function getHumanApprovalSummary(
   db: Db,
   target: HumanApprovalTarget,
   needed?: number,
+  options: HumanApprovalOptions = {},
 ): Promise<HumanApprovalSummary> {
   const canQuery =
     target.kind === "idea"
@@ -58,29 +70,35 @@ export async function getHumanApprovalSummary(
           },
         });
 
-  if (!record || !record.requiresHumanApproval) {
+  const workflow = record ? await workflowFor(record.projectId, db) : null;
+  const flaggedCount = needed ?? workflow?.humanApprovalsNeeded ?? 1;
+  const requiredCount = Math.max(
+    target.kind === "idea" && options.everyIdea !== false ? (workflow?.ideaApprovalsNeeded ?? 0) : 0,
+    record?.requiresHumanApproval ? flaggedCount : 0,
+  );
+  const required = Boolean(record?.requiresHumanApproval) || requiredCount > 0;
+  if (!record || !required) {
     return {
       required: false,
       reason: null,
       approvalsCount: 0,
       rejectionsCount: 0,
-      needed: needed ?? 1,
+      needed: flaggedCount,
       satisfied: true,
       approvedByUserIds: [],
       rejectedByUserIds: [],
     };
   }
 
-  const requiredCount = needed ?? (await workflowFor(record.projectId, db)).humanApprovalsNeeded;
   const approvals = record.humanApprovals ?? [];
   const approvedByUserIds = approvals.filter((a) => a.decision === "approved").map((a) => a.userId);
   const rejectedByUserIds = approvals.filter((a) => a.decision === "rejected").map((a) => a.userId);
   const approvalsCount = approvedByUserIds.length;
   const rejectionsCount = rejectedByUserIds.length;
-  const satisfied = !record.requiresHumanApproval || approvalsCount >= requiredCount;
+  const satisfied = approvalsCount >= requiredCount;
 
   return {
-    required: record.requiresHumanApproval,
+    required,
     reason: record.humanApprovalReason ?? null,
     approvalsCount,
     rejectionsCount,
@@ -92,15 +110,16 @@ export async function getHumanApprovalSummary(
 }
 
 /**
- * Throws 409 `human_approval_required` if the idea or issue is flagged for
- * human approval and has fewer than `humanApprovalsNeeded` approvals.
+ * Throws 409 `human_approval_required` if the idea or issue needs human
+ * approvals (`getHumanApprovalSummary`) and has fewer than it needs.
  */
 export async function assertHumanApprovalSatisfied(
   db: Db,
   target: HumanApprovalTarget,
   needed?: number,
+  options: HumanApprovalOptions = {},
 ): Promise<HumanApprovalSummary> {
-  const summary = await getHumanApprovalSummary(db, target, needed);
+  const summary = await getHumanApprovalSummary(db, target, needed, options);
   if (summary.required && !summary.satisfied) {
     const noun = target.kind === "idea" ? "idea" : "issue";
     const reason = summary.reason ? ` Reason: ${summary.reason}` : "";
@@ -117,7 +136,7 @@ export async function assertHumanApprovalSatisfied(
 }
 
 /**
- * Returns whether a human user may approve/reject a flagged idea or issue:
+ * Returns whether a human user may approve/reject an idea or issue that needs it:
  * must be a member of the project (or org) and NOT the creator (`reporterId`).
  */
 export async function canUserApproveHumanGate(
@@ -144,9 +163,10 @@ export async function canUserApproveHumanGate(
 }
 
 /**
- * Records a human member's approval or rejection on a flagged idea or issue.
- * When an issue reaches `humanApprovalsNeeded`, any open `human_approval`
- * escalations on that issue are resolved so the Inbox clears automatically.
+ * Records a human member's approval or rejection on an idea or issue that needs
+ * it. When an issue has the approvals it needs, any open `human_approval`
+ * escalations on that issue are resolved so the Inbox clears automatically. An
+ * idea that waits for no votes becomes an issue once it has them (`convertReadyIdeas`).
  */
 export async function recordHumanApproval(input: {
   userId: string;
@@ -156,22 +176,22 @@ export async function recordHumanApproval(input: {
 }): Promise<HumanApprovalSummary> {
   const cleanNote = input.note?.trim() || null;
 
-  return prisma.$transaction(async (tx) => {
+  const summary = await prisma.$transaction(async (tx) => {
     const meta =
       input.target.kind === "idea"
         ? await tx.idea.findFirst({
             where: { id: input.target.id, isDeleted: false },
-            select: { id: true, organisationId: true, projectId: true, reporterId: true, requiresHumanApproval: true },
+            select: { id: true, organisationId: true, projectId: true, reporterId: true },
           })
         : await tx.bug.findFirst({
             where: { id: input.target.id, isDeleted: false },
-            select: { id: true, organisationId: true, projectId: true, reporterId: true, requiresHumanApproval: true },
+            select: { id: true, organisationId: true, projectId: true, reporterId: true },
           });
 
     if (!meta) {
       throw new IssueApiError(404, input.target.kind === "idea" ? "Idea not found." : "Issue not found.");
     }
-    if (!meta.requiresHumanApproval) {
+    if (!(await getHumanApprovalSummary(tx, input.target)).required) {
       throw new IssueApiError(409, "This item does not require human approval.");
     }
 
@@ -199,8 +219,7 @@ export async function recordHumanApproval(input: {
       });
     }
 
-    const { humanApprovalsNeeded } = await workflowFor(meta.projectId, tx);
-    const summary = await getHumanApprovalSummary(tx, input.target, humanApprovalsNeeded);
+    const summary = await getHumanApprovalSummary(tx, input.target);
 
     if (input.target.kind === "issue" && summary.satisfied) {
       await tx.agentQuestion.updateMany({
@@ -218,4 +237,10 @@ export async function recordHumanApproval(input: {
 
     return summary;
   });
+  if (input.target.kind === "idea" && input.decision === "approved" && summary.satisfied) {
+    // Loaded here: ready-ideas converts through idea-verdicts, which imports this module.
+    const { convertReadyIdeas } = await import("@/lib/projects/ready-ideas");
+    await convertReadyIdeas({ ideaId: input.target.id }).catch(() => 0);
+  }
+  return summary;
 }

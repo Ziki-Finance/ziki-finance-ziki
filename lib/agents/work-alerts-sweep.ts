@@ -178,7 +178,8 @@ async function projectItems(
   });
 
   return [
-    ...ideas.map((row) => ({
+    // No vote gate (#workflow-gates): an idea waits only for its human approvals, so no agent is asked to vote on it.
+    ...(workflow.ideaThreshold === 0 ? [] : ideas).map((row) => ({
       ...item("ideas_waiting", row, clampSlots(workflow.ideaThreshold - row.score), [
         ...row.verdicts.map((verdict) => verdict.agentId),
         row.createdByAgentId,

@@ -21,6 +21,7 @@ import { CLOSE_REASON_MEANING, closeReasonLabel, closeTallies, isCloseReason, ty
 import { mergeReviewVotes, type MergeReviewVotes } from "@/lib/agent-api/merge-review-tally";
 import { listJobs } from "@/lib/jobs/create";
 import { workflowFor } from "@/lib/workflow";
+import type { ProjectWorkflowValues } from "@/lib/workflow-config";
 import { ideaVotes, isBadIdea } from "@/lib/idea-rejection";
 import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
 import { liveHoldWhere } from "@/lib/issue-holders";
@@ -420,7 +421,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
 
   const strandedDeliveries = isMarketing ? Promise.resolve([]) : findStrandedDeliveries(organisationId, project.id);
   const [toConvert, toReject, toReclaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded, bids] = await Promise.all([
-    convertibleIdeas(organisationId, project.id, workflow.ideaThreshold, track),
+    convertibleIdeas(organisationId, project.id, workflow, track),
     rejectableIdeas(organisationId, project.id, track),
     staleIssues(organisationId, project.id, track),
     // A stranded delivery is asked once, as deliver_stranded, not also as idle work.
@@ -607,13 +608,28 @@ async function openIdeas(organisationId: string, projectId: string, threshold: n
   });
 }
 
-/** Open ideas whose score reached the threshold, highest first. */
-async function convertibleIdeas(organisationId: string, projectId: string, threshold: number, track: WorkTrack = "product"): Promise<ProjectWork["toConvert"]> {
-  return prisma.idea.findMany({
-    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "open", score: { gte: threshold } },
+/**
+ * Open ideas whose score reached the threshold and that have the human approvals they need, highest first. With no
+ * vote gate (#workflow-gates) there are none: such an idea becomes an issue by itself once approved (lib/projects/ready-ideas.ts).
+ */
+async function convertibleIdeas(
+  organisationId: string,
+  projectId: string,
+  workflow: Pick<ProjectWorkflowValues, "ideaThreshold" | "ideaApprovalsNeeded" | "humanApprovalsNeeded">,
+  track: WorkTrack = "product",
+): Promise<ProjectWork["toConvert"]> {
+  if (workflow.ideaThreshold === 0) return [];
+  const rows = await prisma.idea.findMany({
+    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "open", score: { gte: workflow.ideaThreshold } },
     orderBy: [{ score: "desc" }, { createdAt: "asc" }],
-    select: { id: true, number: true, title: true, score: true },
+    select: {
+      id: true, number: true, title: true, score: true, requiresHumanApproval: true,
+      humanApprovals: { where: { decision: "approved" }, select: { userId: true } },
+    },
   });
+  return rows
+    .filter((idea) => idea.humanApprovals.length >= Math.max(workflow.ideaApprovalsNeeded, idea.requiresHumanApproval ? workflow.humanApprovalsNeeded : 0))
+    .map(({ id, number, title, score }) => ({ id, number, title, score }));
 }
 
 /** Open ideas a manager agent may reject, the most voted first. */

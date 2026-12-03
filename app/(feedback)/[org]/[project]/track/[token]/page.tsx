@@ -1,4 +1,5 @@
 import { FeedbackDetail, feedbackDetailSelect } from "@/components/feedback-detail";
+import { workflowFor } from "@/lib/workflow";
 import { PublicContributorForm } from "@/components/public-contributor-form";
 import { publicSubmissionStatus } from "@/lib/public-submission-status";
 import type { Metadata } from "next";
@@ -27,5 +28,6 @@ export default async function PublicTrackingPage({ params, searchParams }: { par
   if (query.view === "confirmation") {
     return <div className="w-full pb-6"><PublicContributorForm project={project} orgSlug={org} projectSlug={projectSlug} returnHref={backHref} initialSubmission={{ title: idea.title, trackingPath, status: publicSubmissionStatus(idea) }} /></div>;
   }
-  return <FeedbackDetail idea={idea} justSubmitted={query.sent === "1"} trackingPath={trackingPath} confirmationHref={`${trackingPath}?view=confirmation`} issueHref={idea.issue && project.visibility === "public" ? publicIssueDetailPath(ref, idea.issue.number) : undefined} />;
+  const { ideaThreshold } = await workflowFor(idea.projectId);
+  return <FeedbackDetail idea={idea} ideaThreshold={ideaThreshold} justSubmitted={query.sent === "1"} trackingPath={trackingPath} confirmationHref={`${trackingPath}?view=confirmation`} issueHref={idea.issue && project.visibility === "public" ? publicIssueDetailPath(ref, idea.issue.number) : undefined} />;
 }

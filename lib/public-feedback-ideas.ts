@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { optionalUser } from "@/lib/auth-helpers";
+import { workflowFor } from "@/lib/workflow";
 
 const feedbackIdeaSelect = {
   number: true, title: true, summary: true, description: true,
@@ -10,12 +11,14 @@ const feedbackIdeaSelect = {
   publicSubmission: { select: { user: { select: { name: true } } } },
   type: { select: { name: true } },
   issue: { select: { status: true, substatus: true } },
-  project: { select: { name: true, slug: true, workflow: { select: { ideaThreshold: true } } } },
+  projectId: true,
+  project: { select: { name: true, slug: true } },
   verdicts: { select: { opinion: true, votes: true } },
   _count: { select: { verdicts: true } },
 } satisfies Prisma.IdeaSelect;
 
-export type FeedbackIdea = Prisma.IdeaGetPayload<{ select: typeof feedbackIdeaSelect }>;
+/** With the idea threshold its project works by (#workflow-gates), for telling a bad idea awaiting rejection. */
+export type FeedbackIdea = Prisma.IdeaGetPayload<{ select: typeof feedbackIdeaSelect }> & { ideaThreshold: number };
 
 /** Only customer-submitted feedback on public projects is listed externally.
  * Private reports remain reachable through their private tracking links.
@@ -51,13 +54,18 @@ async function feedbackWhere(orgSlug: string, options: FeedbackOptions): Promise
   };
 }
 export async function listPublicFeedbackIdeas(orgSlug: string, options: FeedbackOptions = {}): Promise<FeedbackIdea[]> {
-  return prisma.idea.findMany({
+  const ideas = await prisma.idea.findMany({
     where: await feedbackWhere(orgSlug, options),
     select: feedbackIdeaSelect,
     orderBy: [{ createdAt: "desc" }, { number: "desc" }],
     skip: options.skip ?? 0,
     take: options.take ?? 50,
   });
+  const thresholds = new Map<string, number>();
+  for (const projectId of new Set(ideas.map((idea) => idea.projectId))) {
+    thresholds.set(projectId, (await workflowFor(projectId)).ideaThreshold);
+  }
+  return ideas.map((idea) => ({ ...idea, ideaThreshold: thresholds.get(idea.projectId) ?? 0 }));
 }
 
 export async function countPublicFeedbackIdeas(orgSlug: string, options: FeedbackOptions = {}): Promise<number> {

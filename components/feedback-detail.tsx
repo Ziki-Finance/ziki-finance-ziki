@@ -12,18 +12,19 @@ import { feedbackSubmitterName } from "@/lib/public-feedback-ideas";
 import { publicSubmissionStatus } from "@/lib/public-submission-status";
 import { PILL_TONES } from "@/lib/pill-tones";
 export const feedbackDetailSelect = {
-  number: true, title: true, summary: true, description: true, status: true, score: true, createdAt: true, updatedAt: true,
+  number: true, title: true, summary: true, description: true, status: true, score: true, createdAt: true, updatedAt: true, projectId: true,
   reporter: { select: { name: true } }, publicSubmission: { select: { user: { select: { name: true } } } },
-  project: { select: { name: true, slug: true, visibility: true, organisation: { select: { name: true, slug: true } }, workflow: { select: { ideaThreshold: true } } } },
+  project: { select: { name: true, slug: true, visibility: true, organisation: { select: { name: true, slug: true } } } },
   issue: { select: { number: true, status: true, substatus: true, updatedAt: true } },
   verdicts: { select: { id: true, opinion: true, votes: true, summary: true, updatedAt: true, agent: { select: { name: true } } }, orderBy: { updatedAt: "desc" } },
 } satisfies Prisma.IdeaSelect;
 type Detail = Prisma.IdeaGetPayload<{ select: typeof feedbackDetailSelect }>;
-export function FeedbackDetail({ idea, confirmationHref, trackingPath, issueHref, justSubmitted = false }: { idea: Detail; confirmationHref?: string; trackingPath?: string; issueHref?: string; justSubmitted?: boolean }) {
+/** `ideaThreshold`: the one its project works by (`workflowFor`, #workflow-gates). */
+export function FeedbackDetail({ idea, ideaThreshold, confirmationHref, trackingPath, issueHref, justSubmitted = false }: { idea: Detail; ideaThreshold: number; confirmationHref?: string; trackingPath?: string; issueHref?: string; justSubmitted?: boolean }) {
   const productName = feedbackProductName(idea.project);
   const votes = { good: 0, bad: 0, neutral: 0 };
   for (const verdict of idea.verdicts) votes[verdict.opinion] += verdict.votes;
-  const threshold = idea.project.workflow?.ideaThreshold ?? 3;
+  const threshold = ideaThreshold;
   const awaitingRejection = idea.status === "open" && !idea.issue && isBadIdea(ideaVotes(idea.verdicts), threshold);
   const tone = idea.status === "rejected" || awaitingRejection ? "red" : idea.status === "converted" ? "green" : idea.status === "archived" ? "grey" : "teal";
   return <div className="space-y-4 pb-6">

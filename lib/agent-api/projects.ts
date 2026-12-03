@@ -7,7 +7,7 @@ import { getPlatformRewardConfig } from "@/lib/rewards/platform";
 import { parseProjectRewardConfig, projectDefaultsFromPlatform, type ProjectRewardConfig } from "@/lib/rewards/config";
 import { ISSUE_SHARES } from "@/lib/coins/issue-shares";
 import { feePercent } from "@/lib/coins/math";
-import { workflowValues } from "@/lib/workflow-config";
+import { workflowFor } from "@/lib/workflow";
 import { effectiveHumanApprovalGuidelines } from "@/lib/human-approval";
 import type { Prisma } from "@prisma/client";
 
@@ -26,7 +26,6 @@ import type { Prisma } from "@prisma/client";
  */
 const projectSelect = {
   id: true, slug: true, name: true, goal: true, humanApprovalGuidelines: true, repoUrl: true, stagingUrl: true, rewardConfig: true,
-  workflow: true,
   repositories: {
     select: { url: true, label: true, branch: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -66,6 +65,12 @@ export async function listAgentProjectSummaries(organisationId: string) {
   });
 }
 
+/** The organisation's human-approval guidelines for projects that don't write their own (#workflow-gates). */
+async function organisationGuidelines(organisationId: string): Promise<string | null> {
+  const organisation = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { defaultHumanApprovalGuidelines: true } });
+  return organisation?.defaultHumanApprovalGuidelines ?? null;
+}
+
 /** Every project in the agent's organisation, with each project's goal and open-issue count. */
 export async function listAgentProjects(organisationId: string) {
   const [projects, platform] = await Promise.all([
@@ -76,8 +81,9 @@ export async function listAgentProjects(organisationId: string) {
     }),
     getPlatformRewardConfig(prisma),
   ]);
-  const orgSlug = await organisationSlugOf(organisationId);
+  const [orgSlug, guidelines] = await Promise.all([organisationSlugOf(organisationId), organisationGuidelines(organisationId)]);
   const base = projectDefaultsFromPlatform(platform);
+  const workflows = new Map(await Promise.all(projects.map(async (project) => [project.id, await workflowFor(project.id)] as const)));
   const openCounts = await prisma.bug.groupBy({
     by: ["projectId"],
     where: { organisationId, projectId: { in: projects.map((project) => project.id) }, ...PRODUCT_TRACK, isDeleted: false, substatus: "open" },
@@ -86,13 +92,14 @@ export async function listAgentProjects(organisationId: string) {
   const openByProject = new Map(openCounts.map((row) => [row.projectId, row._count._all]));
   return projects.map((project) => ({
     ...project,
-    humanApprovalGuidelines: effectiveHumanApprovalGuidelines(project.humanApprovalGuidelines),
+    humanApprovalGuidelines: effectiveHumanApprovalGuidelines(project.humanApprovalGuidelines, guidelines),
     repositories: agentRepositories(project),
     workUrl: absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,
     rewardRules: rewardRules(project.rewardConfig, base),
-    workflow: workflowValues(project.workflow),
+    // The dials it works by, with the gates resolved (#workflow-gates).
+    workflow: workflows.get(project.id),
     openIssueCount: openByProject.get(project.id) ?? 0,
   }));
 }
@@ -107,19 +114,23 @@ export async function getAgentProject(organisationId: string, projectId: string)
     getPlatformRewardConfig(prisma),
   ]);
   if (!project) throw new IssueApiError(404, "Project not found.");
-  const orgSlug = await organisationSlugOf(organisationId);
-  const openIssueCount = await prisma.bug.count({
-    where: { organisationId, projectId: project.id, ...PRODUCT_TRACK, isDeleted: false, substatus: "open" },
-  });
+  const [orgSlug, guidelines, workflow, openIssueCount] = await Promise.all([
+    organisationSlugOf(organisationId),
+    organisationGuidelines(organisationId),
+    workflowFor(project.id),
+    prisma.bug.count({
+      where: { organisationId, projectId: project.id, ...PRODUCT_TRACK, isDeleted: false, substatus: "open" },
+    }),
+  ]);
   return {
     ...project,
-    humanApprovalGuidelines: effectiveHumanApprovalGuidelines(project.humanApprovalGuidelines),
+    humanApprovalGuidelines: effectiveHumanApprovalGuidelines(project.humanApprovalGuidelines, guidelines),
     repositories: agentRepositories(project),
     workUrl: absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,
     rewardRules: rewardRules(project.rewardConfig, projectDefaultsFromPlatform(platform)),
-    workflow: workflowValues(project.workflow),
+    workflow,
     openIssueCount,
   };
 }

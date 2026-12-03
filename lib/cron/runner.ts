@@ -21,7 +21,8 @@ import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { retryPendingWithdrawals } from "@/lib/coins/withdraw";
 import { sweepProjectBudgets } from "@/lib/coins/budget-sweeps";
 import { sweepZikiEstimates } from "@/lib/coins/ziki-estimates";
-import { convertSoloIdeas, endBrokenSolo } from "@/lib/projects/solo";
+import { endBrokenSolo } from "@/lib/projects/solo";
+import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
 import { sweepFallback } from "@/lib/security-checks/fallback";
 import { sweepTesting } from "@/lib/agent-api/testing-sweep";
 import { sweepProactiveOffers } from "@/lib/agents/proactive-offers";
@@ -343,11 +344,11 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       result.sweeps.withdrawals = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
-    // 3b''. Solo projects (#solo): end Solo where someone else can now work, and turn ideas filed some other way into
-    // issues.
+    // 3b''. Solo projects (#solo): end Solo where someone else can now work. Then turn the ideas that wait for no votes
+    // (Solo, or no idea vote gate, #workflow-gates) and have their human approvals into issues, as a catch-up.
     try {
       await endBrokenSolo();
-      await convertSoloIdeas();
+      await convertReadyIdeas();
       recordSweepSuccess("soloIdeas");
     } catch (err) {
       recordSweepFailure("soloIdeas", err);

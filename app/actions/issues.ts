@@ -96,7 +96,7 @@ import {
   RATE_LIMIT_MESSAGE,
 } from "@/lib/rate-limit";
 import { publish } from "@/lib/agent-api/events";
-import { convertSoloIdeas } from "@/lib/projects/solo";
+import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { firstPullRequestLink } from "@/lib/github/pr-mention";
 import { CommentPlacementError, placeComment, type CommentPlacement } from "@/lib/comment-placement";
@@ -428,7 +428,7 @@ export async function createBugAction(
   }
 
   // #solo: in a Solo project the idea becomes an issue at once (security reports keep their own flow).
-  if (!severity) await convertSoloIdeas({ ideaId: idea.id }).catch(() => 0);
+  if (!severity) await convertReadyIdeas({ ideaId: idea.id }).catch(() => 0);
   revalidatePath("/[org]/[project]", "layout");
   // The Marketing assistant files drafts from its chat and stays on it (#marketing-assistant).
   if (formData.get("stay") === "true") return { ok: true, href: ideaPath(refOf(targetProject), idea.number), ideaNumber: idea.number, ideaId: idea.id };

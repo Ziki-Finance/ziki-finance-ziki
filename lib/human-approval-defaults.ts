@@ -11,7 +11,10 @@ export const DEFAULT_HUMAN_APPROVAL_GUIDELINES = [
   "- Authentication, login, permissions, billing, or security-model changes",
 ].join("\n");
 
-export function effectiveHumanApprovalGuidelines(stored: string | null | undefined): string {
-  const trimmed = stored?.trim();
-  return trimmed ? trimmed : DEFAULT_HUMAN_APPROVAL_GUIDELINES;
+/** The project's own guidelines, else its organisation's (#workflow-gates), else the default. */
+export function effectiveHumanApprovalGuidelines(
+  stored: string | null | undefined,
+  organisationDefault?: string | null,
+): string {
+  return stored?.trim() || organisationDefault?.trim() || DEFAULT_HUMAN_APPROVAL_GUIDELINES;
 }

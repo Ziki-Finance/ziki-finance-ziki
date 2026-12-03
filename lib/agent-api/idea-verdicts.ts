@@ -397,17 +397,23 @@ export async function convertVettedIdea(tx: Tx, agent: AgentContext, projectId: 
 }
 
 /**
- * Solo (#solo): an idea filed in a Solo project becomes an issue at once, with no verdicts: there is nobody else to
- * give them, and an idea's owner can't vote on their own idea. It is converted as any idea is (not as vetted), so the
- * owner's own agent still checks it once at Requires confirmation (the bug is real, it isn't a duplicate) before work
- * starts. Null when the idea isn't open any more.
+ * An idea that has nothing left to wait for becomes an issue at once:
+ * - Solo (#solo): no verdicts, as there is nobody else to give them and an idea's owner can't vote on their own idea;
+ * - no vote gate (#workflow-gates, an idea threshold of 0): once its human approvals are in, and while its bad votes
+ *   don't outweigh its good ones.
+ * It is converted as any idea is (not as vetted), so it goes to Requires confirmation unless the project needs no
+ * confirmations. Null when the idea isn't open, or is still waiting (for votes or for its human approvals).
  */
-export async function convertSoloIdea(tx: Tx, scope: Scope, ideaId: string) {
+export async function convertReadyIdea(tx: Tx, scope: Scope, ideaId: string) {
   const locked = await lockedIdea(tx, scope, ideaId);
   if (locked.status !== "open") return null;
   const owner = locked.beneficiaryUserId ?? locked.reporterId ?? locked.createdByOwnerId;
   if (!owner) return null;
-  return convertLocked(tx, scope, locked, { userId: owner, agentId: null }, 1);
+  const project = await tx.project.findUnique({ where: { id: scope.projectId }, select: { solo: true } });
+  const { ideaThreshold } = await workflowFor(scope.projectId, tx);
+  if (!project?.solo && (ideaThreshold > 0 || locked.score < 0)) return null;
+  if (!(await getHumanApprovalSummary(tx, { kind: "idea", id: locked.id })).satisfied) return null;
+  return convertLocked(tx, scope, locked, { userId: owner, agentId: null }, ideaThreshold);
 }
 
 /** A client selected this finding from a posted security report. Convert it as vetted
@@ -485,7 +491,10 @@ export async function convertLocked(
   difficulty: Difficulty = "medium",
 ) {
   const { projectId } = scope;
-  await assertHumanApprovalSatisfied(tx, { kind: "idea", id: locked.id });
+  // A vetted idea a person converts themself is that person's decision; a flag's approvals still apply.
+  const personVetted = decision?.via === "already_vetted" && by.agentId === null;
+  await assertHumanApprovalSatisfied(tx, { kind: "idea", id: locked.id }, undefined, { everyIdea: !personVetted });
+  const { confirmationsNeeded } = await workflowFor(projectId, tx);
   const idea = await tx.idea.findUniqueOrThrow({
     where: { id: locked.id },
     select: {
@@ -495,6 +504,11 @@ export async function convertLocked(
   });
   const at = new Date();
   const rules = trackRules(locked.track);
+  // A vetted idea a person files starts Open (#vetted-start-now), and so does every idea in a project that needs no
+  // confirmations (#workflow-gates): there is nothing to wait for at Requires confirmation.
+  const startsOpen =
+    personVetted ||
+    (rules.convertsTo === "requires_confirmation" && confirmationsNeeded === 0);
   const issue = await tx.bug.create({
     data: {
       organisationId: scope.organisationId,
@@ -512,7 +526,7 @@ export async function convertLocked(
       createdByAgentId: idea.createdByAgentId,
       difficulty,
       track: locked.track,
-      ...moveTo(decision?.via === "already_vetted" && by.agentId === null ? "open" : rules.convertsTo),
+      ...moveTo(startsOpen ? "open" : rules.convertsTo),
       // #vetted-start-now: counts as confirmed (lib/issue-stage.ts).
       ...(decision?.via === "already_vetted" ? { vettedAt: at } : {}),
       // A guest report's synthetic reporter cannot sign in and must not become
