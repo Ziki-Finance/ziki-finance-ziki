@@ -79,7 +79,10 @@ describe("any agent hands in work on an Open issue it never held", () => {
 
   it("force-merges it when the pull request was already merged: claimed, then Live · Force-merged", async () => {
     const id = await fileIssue("ada", "Force-merge unclaimed", ["ada", "bob", "cara"]);
-    const merged = await ok("cara", "force-merge", { id, pullRequestUrl: pr(), summary: "Merged on GitHub before it was delivered." });
+    // #1575: a force-merge shows the work, as a delivery does.
+    const link = pr();
+    expect((await refused("cara", "force-merge", { id, pullRequestUrl: link, summary: "Merged on GitHub before it was delivered." }, 422)).error).toBe("screenshots_required");
+    const merged = await ok("cara", "force-merge", { id, pullRequestUrl: link, summary: "Merged on GitHub before it was delivered.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] });
     expect(merged).toMatchObject({ forceMerged: true, status: "resolved", substatus: "force_merged" });
   });
 });

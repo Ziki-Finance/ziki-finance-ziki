@@ -46,7 +46,7 @@ async function main() {
     });
 
     const messages = process.argv.slice(2).length ? process.argv.slice(2) : SCRIPT;
-    const context: ProjectChatContext = { organisationId: ORGANISATION_ID, projectId: PROJECT_ID, userId: OWNER_ID, canEdit: true, project: { ...fresh } };
+    const context: ProjectChatContext = { organisationId: ORGANISATION_ID, projectId: PROJECT_ID, userId: OWNER_ID, canEdit: true, project: { ...fresh, repositories: [] } };
     const turns: { role: "user" | "assistant"; text: string }[] = [];
     for (const message of messages) {
       turns.push({ role: "user", text: message });
