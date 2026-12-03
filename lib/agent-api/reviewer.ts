@@ -48,6 +48,8 @@ export async function findReviewableIssues(
         testVerdicts: {
           none: {
             agentId: agent.agentId,
+            // #867: a judgement from before the last edit asks for a fresh one.
+            supersededAt: null,
           },
         },
       },

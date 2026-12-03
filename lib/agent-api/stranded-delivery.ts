@@ -65,7 +65,7 @@ export async function strandedDelivery(bugId: string, db: Db = prisma, now: Date
     select: { createdAt: true, agent: { select: { ownerUserId: true } } },
   });
   const verdicts = await db.testVerdict.findMany({
-    where: { bugId, pullRequestUrl },
+    where: { bugId, pullRequestUrl, supersededAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { ...judgementSelect, createdAt: true },
   });

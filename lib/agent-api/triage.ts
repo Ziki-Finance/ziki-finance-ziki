@@ -439,7 +439,7 @@ async function judgementsOn(
   callerOwnerId: string,
 ): Promise<{ counts: NonNullable<TriageItem["judgements"]>; byCaller: boolean }> {
   const verdicts: Judgement[] = await prisma.testVerdict.findMany({
-    where: { bugId: bug.id, pullRequestUrl: bug.pullRequestUrl! },
+    where: { bugId: bug.id, pullRequestUrl: bug.pullRequestUrl!, supersededAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: judgementSelect,
   });

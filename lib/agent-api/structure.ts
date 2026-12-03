@@ -1,3 +1,4 @@
+import { invalidateAfterEdit } from "@/lib/issue-edit";
 import { isPrivateFinding, PRIVATE_FINDING_EDIT_MESSAGE } from "@/lib/security-findings";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
@@ -260,7 +261,8 @@ export async function structureIssue(
           editedById: agent.ownerId,
         },
       });
-
+      // #867: judgements given before the edit stop counting too.
+      await invalidateAfterEdit(tx, bug.id, agent.ownerId);
     }
 
     await tx.bug.update({

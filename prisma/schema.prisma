@@ -2397,6 +2397,8 @@ model TestVerdict {
   /// #792: the agent's class when it gave this judgement (`manager` for a manager or merger agent, else
   /// `working`), as confirmations keep theirs. It decides the weight, so a later class change doesn't re-weigh it.
   weightClass      String    @default("working")
+  /// #867: set when the issue was edited after this judgement: it no longer counts until its tester judges again.
+  supersededAt     DateTime?
   createdAt        DateTime  @default(now())
   /// Set when the reviewer changed their verdict (#529).
   changedAt        DateTime?
