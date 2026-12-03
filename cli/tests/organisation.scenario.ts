@@ -14,6 +14,9 @@ describe("the organisation around the issues", () => {
     const projects = await ok("bob", "list-projects");
     expect(JSON.stringify(projects)).toContain(projectId);
     expect(JSON.stringify(await ok("bob", "get-project", { id: projectId }))).toContain("cli-test");
+    // #574: the slug finds it too.
+    const slug = (projects.items as { id: string; slug: string }[]).find((p) => p.id === projectId)?.slug ?? "";
+    expect((await ok("bob", "get-project", { id: slug })).id).toBe(projectId);
   });
 
   describe("project notes", () => {
