@@ -86,14 +86,12 @@ export type Judgement = Prisma.TestVerdictGetPayload<{ select: typeof judgementS
 export function countJudgements(
   verdicts: readonly Judgement[],
   bug: JudgedBug,
-  creditedUserIds: readonly string[],
   checks: IssueChecks,
 ): { good: number; notGood: number } {
+  // #791: only the agent that did the work is left out (the claim's, in countedMergeVerdicts). A delivery filed on
+  // someone's behalf with no claim leaves nobody out: the credited person's agents and the filer may judge it.
   const claim = deliveredClaim(bug);
-  const proven = verdicts.filter((v) => countsWithProof(v, checks, bug.pullRequestHeadSha));
-  const counted = claim
-    ? proven
-    : proven.filter((v) => !creditedUserIds.includes(v.agent.ownerUserId) && !creditedUserIds.includes(v.onBehalfOfUserId));
+  const counted = verdicts.filter((v) => countsWithProof(v, checks, bug.pullRequestHeadSha));
   const reviewed = bug as unknown as ReviewedBug;
   return {
     good: countedMergeVerdicts(counted.filter((v) => v.goodToMerge), claim, reviewed, bug.organisationId).weight,
@@ -113,7 +111,6 @@ export async function countedJudgements(
   if (bug.track !== "marketing" && !bug.pullRequestUrl) return null;
 
   let verdicts: Judgement[] = [];
-  let credited: string[] = [];
   // Marketing work has no pull request to prove anything on: its judgements count as before.
   const card = bug.track === "marketing" ? null : (loaded ?? (await loadCard(db, bug)));
 
@@ -135,26 +132,15 @@ export async function countedJudgements(
       },
     });
     verdicts = allVerdicts.filter((v) => judgementCounts(bug.track, v, delivery));
-    credited = deliveredClaim(bug)
-      ? []
-      : (await db.delivery.findMany({ where: { bugId }, select: { beneficiaryUserId: true } })).map(
-          (d) => d.beneficiaryUserId,
-        );
   } else {
     verdicts = await db.testVerdict.findMany({
       where: { bugId, pullRequestUrl: bug.pullRequestUrl },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: judgementSelect,
     });
-    // With no claim, whoever the deliveries on this pull request credit can't judge it.
-    credited = deliveredClaim(bug)
-      ? []
-      : (await db.delivery.findMany({ where: { bugId, pullRequestUrl: bug.pullRequestUrl }, select: { beneficiaryUserId: true } })).map(
-          (delivery) => delivery.beneficiaryUserId,
-        );
   }
 
-  const { good, notGood } = countJudgements(verdicts, bug, credited, card?.checks ?? NO_CHECKS);
+  const { good, notGood } = countJudgements(verdicts, bug, card?.checks ?? NO_CHECKS);
   const { verdictsNeeded } = await workflowFor(bug.projectId, db);
   return { good, notGood, needed: verdictsNeeded, held: Boolean(card?.on && (card.holes > 0 || card.failed > 0)) };
 }
@@ -178,7 +164,7 @@ export async function judgementBars(db: Db, bugIds: string[]): Promise<Map<strin
   for (const bug of bugs) {
     if (!needed.has(bug.projectId)) needed.set(bug.projectId, (await workflowFor(bug.projectId, db)).verdictsNeeded);
     const verdicts = bug.testVerdicts.filter((v) => v.pullRequestUrl === bug.pullRequestUrl);
-    const { good } = countJudgements(verdicts, bug, [], checksFor(rules, bug));
+    const { good } = countJudgements(verdicts, bug, checksFor(rules, bug));
     bars.set(bug.id, { good, needed: needed.get(bug.projectId)! });
   }
   return bars;

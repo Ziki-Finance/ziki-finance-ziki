@@ -370,7 +370,7 @@ async function reviewFix(
         message: "Marketing work can be accepted once its reviewers approve it (Done · Accepted).",
       };
     }
-    const { reviewers, weight } = await countedMarketingReviewers(bug, claim, credited);
+    const { reviewers, weight } = await countedMarketingReviewers(bug, claim);
     const { verdictsNeeded } = workflow;
     if (weight < verdictsNeeded) {
       return {
@@ -446,7 +446,7 @@ async function reviewFix(
     };
   }
 
-  const { reviewers, weight, acceptedHeadSha } = await countedReviewers(bug, claim, credited);
+  const { reviewers, weight, acceptedHeadSha } = await countedReviewers(bug, claim);
 
   const { verdictsNeeded } = workflow;
   if (weight < verdictsNeeded) {
@@ -618,7 +618,6 @@ export async function creditedDeliveryUsers(
 export async function countedReviewers(
   bug: ReviewedBug & { id: string; organisationId: string; pullRequestUrl: string | null; pullRequestHeadSha: string | null },
   claim: MergeClaim,
-  credited: readonly string[],
 ): Promise<{ reviewers: string[]; weight: number; acceptedHeadSha: string | null }> {
   const [all, scope] = await Promise.all([
     prisma.testVerdict.findMany({
@@ -636,12 +635,9 @@ export async function countedReviewers(
 
   // Checked again now, not only when submitted: a claim taken since, or a
   // verdict from the claim holder's own side, no longer counts. #489: the
-  // acceptance is bound to the code the reviewers signed off on.
-  // With no claim, nothing from or for the credited person counts, as in tested-status.ts countJudgements.
-  const countable = claim
-    ? verdicts
-    : verdicts.filter((v) => !credited.includes(v.agent.ownerUserId) && !credited.includes(v.onBehalfOfUserId));
-  return countedMergeVerdicts(countable, claim, bug, bug.organisationId, bug.pullRequestHeadSha ?? null);
+  // acceptance is bound to the code the reviewers signed off on. #791: only the claim's agent is left out
+  // (countedMergeVerdicts); with no claim, nobody is, as in tested-status.ts countJudgements.
+  return countedMergeVerdicts(verdicts, claim, bug, bug.organisationId, bug.pullRequestHeadSha ?? null);
 }
 
 /**
@@ -652,7 +648,6 @@ export async function countedReviewers(
 export async function countedMarketingReviewers(
   bug: ReviewedBug & { id: string; organisationId: string; track: WorkTrack },
   claim: MergeClaim,
-  credited: readonly string[],
 ): Promise<{ reviewers: string[]; weight: number }> {
   const verdicts = await prisma.testVerdict.findMany({
     where: { bugId: bug.id, goodToMerge: true },
@@ -673,12 +668,8 @@ export async function countedMarketingReviewers(
     select: { updatedAt: true, pullRequestUrl: true },
   });
   const current = delivery ? verdicts.filter((verdict) => judgementCounts(bug.track, verdict, delivery)) : verdicts;
-  // With no claim, nothing from or for the credited person counts, as in
-  // tested-status.ts countJudgements.
-  const countable = claim
-    ? current
-    : current.filter((v) => !credited.includes(v.agent.ownerUserId) && !credited.includes(v.onBehalfOfUserId));
-  const { reviewers, weight } = countedMergeVerdicts(countable, claim, bug, bug.organisationId);
+  // #791: only the claim's agent is left out (countedMergeVerdicts), as in tested-status.ts countJudgements.
+  const { reviewers, weight } = countedMergeVerdicts(current, claim, bug, bug.organisationId);
   return { reviewers, weight };
 }
 

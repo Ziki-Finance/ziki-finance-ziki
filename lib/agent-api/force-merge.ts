@@ -271,7 +271,7 @@ export async function settleForceMerged(agent: AgentContext, bugId: string): Pro
   // Who is credited and paid: the same rules as an accept, on the claim the work was done under.
   const claim = deliveredClaim(bug);
   const credited = await creditedDeliveryUsers(bug, claim);
-  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim, credited);
+  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim);
   const solverUserId = claim?.beneficiaryUserId ?? credited[0] ?? bug.assigneeId ?? null;
   const moved = await prisma.$transaction(async (tx) => {
     const current = await tx.bug.findUnique({ where: { id: bug.id }, select: { substatus: true, pullRequestUrl: true } });
