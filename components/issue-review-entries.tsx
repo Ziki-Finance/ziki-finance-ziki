@@ -247,10 +247,13 @@ export function DeliveriesPanel({
   canReply,
   collapsed = false,
   at,
+  sentBack = false,
 }: {
   bugId: string;
   deliveries: DeliveryView[];
   canReply: boolean;
+  /** The latest delivery was sent back for another round: it no longer stands as delivered. */
+  sentBack?: boolean;
   collapsed?: boolean;
   /** When this step started, at the far right of its title (#issue-timeline). */
   at?: Date | string | null;
@@ -258,17 +261,17 @@ export function DeliveriesPanel({
   const list = (
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
       {deliveries.map((delivery) => (
-        // A light green sets the delivered work apart, as blue does bids and beige confirmations.
+        // A light green sets the delivered work apart, as blue does bids and beige confirmations; amber once sent back.
         <li
           key={delivery.id}
           id={`delivery-${delivery.id}`}
-          className="relative flex items-start gap-3 rounded-xl border border-zk-ok-fg/20 bg-zk-ok-bg/50 px-3 py-2.5"
+          className={`relative flex items-start gap-3 rounded-xl border px-3 py-2.5 ${delivery.current && sentBack ? "border-zk-warn-bd bg-zk-warn-bg/50" : "border-zk-ok-fg/20 bg-zk-ok-bg/50"}`}
         >
           <span
             data-testid="delivery-state"
-            className={`flex w-[84px] shrink-0 items-center justify-center rounded-lg px-2 py-1.5 text-xs font-bold ${delivery.current ? positive : "bg-zk-chip text-zk-text2"}`}
+            className={`flex w-[84px] shrink-0 items-center justify-center rounded-lg px-2 py-1.5 text-xs font-bold ${delivery.current ? (sentBack ? "bg-zk-warn-bg text-zk-warn-fg" : positive) : "bg-zk-chip text-zk-text2"}`}
           >
-            {delivery.current ? "Delivered" : "Earlier"}
+            {delivery.current ? (sentBack ? "Sent back" : "Delivered") : "Earlier"}
           </span>
           <div className="min-w-0 flex-1">
             <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 pr-8 text-[13px]">

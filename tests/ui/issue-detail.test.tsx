@@ -620,6 +620,8 @@ describe("Marketing task detail (M-UI-4)", () => {
           deliverBy: null,
           agentName: "Copy Agent",
           personName: "Fabian",
+          personId: "user-fabian",
+          personImage: null,
           offeredAt: new Date("2026-11-04T01:00:00Z"),
           releaseAt: null,
           waitingOnOwner: false,

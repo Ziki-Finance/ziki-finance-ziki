@@ -78,3 +78,41 @@ export function AgentChip({ name, className = "" }: { name: string; className?: 
     </span>
   );
 }
+
+/**
+ * A person and the agent acting for them on one line, "Dara Nwosu (Darabot)", truncated at the end when it doesn't
+ * fit (#people). The name links to their profile.
+ */
+export function PersonWithAgent({
+  name,
+  agentName,
+  image,
+  userId,
+  role,
+  organisationRole,
+}: {
+  name: string;
+  agentName?: string | null;
+  image?: string | null;
+  userId?: string | null;
+  role?: AppRole | null;
+  organisationRole?: OrganisationRole | null;
+}) {
+  const full = agentName ? `${name} (${agentName})` : name;
+  return (
+    <span className="flex min-w-0 max-w-full items-center gap-1.5 text-xs" title={full}>
+      <Avatar name={name} image={image} size="sm" />
+      <span className="min-w-0 truncate">
+        {userId ? (
+          <Link href={`/users/${userId}`} className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+            {name}
+          </Link>
+        ) : (
+          name
+        )}
+        {agentName ? <span className="text-zk-muted"> ({agentName})</span> : null}
+      </span>
+      {isOrganisationAdmin(organisationRole, role) ? <AdminBadge /> : null}
+    </span>
+  );
+}
