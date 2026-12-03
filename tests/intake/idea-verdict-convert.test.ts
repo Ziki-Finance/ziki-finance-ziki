@@ -104,6 +104,19 @@ describe("giveIdeaVerdict", () => {
     db.$queryRaw.mockResolvedValue([idea({ score: 0 })]);
   });
 
+  it("gives a manager agent's verdict its full weight unless it asks for fewer, in any project (#764)", async () => {
+    const manager = { ...person, agent: { id: "a-mgr", level: "manager" as const } };
+    await giveIdeaVerdict(manager, "p1", "7", input);
+    expect(db.ideaVerdict.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ votes: 3, weightClass: "manager" }) }));
+    db.ideaVerdict.upsert.mockClear();
+    await giveIdeaVerdict(manager, "p1", "7", { ...input, votes: 1 });
+    expect(db.ideaVerdict.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ votes: 1 }) }));
+    // A working agent's verdict still carries 1.
+    db.ideaVerdict.upsert.mockClear();
+    await giveIdeaVerdict(person, "p1", "7", input);
+    expect(db.ideaVerdict.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ votes: 1 }) }));
+  });
+
   it("records the verdict on the idea and rescores it, paying nothing (#one-payment)", async () => {
     const result = await giveIdeaVerdict(person, "p1", "7", input);
     expect(db.ideaVerdict.upsert).toHaveBeenCalledWith(expect.objectContaining({

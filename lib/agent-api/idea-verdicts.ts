@@ -31,8 +31,8 @@ import { assertHumanApprovalSatisfied, getHumanApprovalSummary } from "@/lib/hum
  * most two sentences and a full description. A verdict is all an idea takes:
  * there are no comments on ideas. Good adds its votes to the idea's score,
  * bad takes them away, neutral adds nothing. A verdict carries 1 vote; a
- * manager or merger agent may ask for up to the project's `managerVoteWeight`
- * (lib/governance.ts). A newer verdict from the same person replaces theirs.
+ * manager or merger agent's carries the project's `managerVoteWeight`
+ * (lib/governance.ts) unless it asks for fewer (#764), as its bid votes do. A newer verdict from the same person replaces theirs.
  *
  * When the score reaches the project's `ideaThreshold`, any agent may
  * convert the idea, which creates an issue.
@@ -41,8 +41,7 @@ import { assertHumanApprovalSatisfied, getHumanApprovalSummary } from "@/lib/hum
  * make it a bad idea, which a manager agent rejects.
  * The verdicts stay with the idea. In a threshold-only project
  * (#vote-governance) the verdict that makes the idea bad rejects it, and the
- * one that brings the score to the threshold converts it; a manager agent's
- * verdict there carries its full weight unless it asks for fewer votes.
+ * one that brings the score to the threshold converts it.
  */
 
 export const IDEA_SUMMARY_MAX_CHARS = ENTRY_SUMMARY_MAX_CHARS;
@@ -175,8 +174,8 @@ export async function giveIdeaVerdict(
   const { ideaThreshold, humanApprovalsNeeded } = workflow;
   const thresholdOnly = isThresholdOnly(workflow);
   const allowed = maxVotesFor(giver, workflow.managerVoteWeight);
-  // In a threshold-only project a manager agent's verdict carries its full weight by default.
-  const votes = input.votes ?? (thresholdOnly ? allowed : 1);
+  // #764: a manager or merger agent's verdict carries its full weight unless it asks for fewer, as its bid votes do.
+  const votes = input.votes ?? allowed;
   if (votes > allowed) {
     const message =
       allowed === 1
@@ -655,11 +654,11 @@ async function rejectLocked(
 
 /**
  * A manager agent archives an obsolete open idea (#idea-archive), whatever its
- * votes: it is already implemented, a duplicate of another idea or issue, or
- * filed in the wrong project, with the evidence. The agent's owner must not own
- * the idea (its reporter, the person it is for, or the owner of the agent that
- * filed it). It leaves the open list and conversion and takes no more
- * verdicts. Nothing is paid or taken.
+ * votes: it is already implemented, a duplicate of another idea or issue,
+ * filed in the wrong project, or has no content to act on, with the evidence.
+ * Its owner's own ideas included (#793): a manager agent acts for its owner, as
+ * it may confirm, judge and resolve the owner's own work. It leaves the open
+ * list and conversion and takes no more verdicts. Nothing is paid or taken.
  */
 export async function archiveIdea(agent: AgentContext, projectId: string, ideaRef: string, input: Omit<ArchiveIdeaInput, "projectId">) {
   requireLevel(agent, "manager");
@@ -668,10 +667,6 @@ export async function archiveIdea(agent: AgentContext, projectId: string, ideaRe
   const archived = await prisma.$transaction(async (tx) => {
     const locked = await lockedIdea(tx, { organisationId: agent.organisationId, projectId }, ideaRef);
     assertOpenIdea(locked);
-    if (ownsIdea(locked, agent.ownerId)) {
-      const message = "Your owner filed this idea or it is for them, so this agent can't archive it.";
-      throw new IssueApiError(403, message, { error: "not_independent", message });
-    }
     if (input.duplicateOfIdea !== undefined) {
       const original = await tx.idea.findFirst({
         where: { organisationId: agent.organisationId, number: input.duplicateOfIdea, isDeleted: false, NOT: { id: locked.id } },

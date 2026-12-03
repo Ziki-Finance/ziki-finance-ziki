@@ -874,3 +874,19 @@ describe("a suggestion is a Fix or a Feature (#idea-kind)", () => {
     expect(createIdeaSchema.safeParse({ ...idea, kind: "chore" }).success).toBe(false);
   });
 });
+
+describe("titles say what is wrong or wanted, not its area or kind (#clean-titles, #1499)", () => {
+  it("takes leading area and kind labels off, along with bracketed tags, and leaves other colons alone", async () => {
+    const { cleanTitle } = await import("@/lib/issue-title");
+    expect(cleanTitle("Backend: Export fails")).toBe("Export fails");
+    expect(cleanTitle("Web: [Bug] Login loops")).toBe("Login loops");
+    expect(cleanTitle("[Bug] Save loses data")).toBe("Save loses data");
+    expect(cleanTitle("UI/UX: Tidy the footer")).toBe("Tidy the footer");
+    expect(cleanTitle("[API] - Backend: paging stops at 50")).toBe("paging stops at 50");
+    // Not a label: kept as written.
+    expect(cleanTitle("Webhooks: retries never stop")).toBe("Webhooks: retries never stop");
+    expect(cleanTitle("Note: the export fails")).toBe("Note: the export fails");
+    // Nothing left after the label: the title stays as it was.
+    expect(cleanTitle("Fix:")).toBe("Fix:");
+  });
+});

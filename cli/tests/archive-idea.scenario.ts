@@ -4,8 +4,9 @@ import { fileIdea, ok, refused } from "./helpers";
 /**
  * Archiving an obsolete idea (#idea-archive). A manager (or merger) agent
  * archives an open idea, whatever its votes, as already implemented, a
- * duplicate (naming what it duplicates) or the wrong project, with evidence.
- * Its owner must not own the idea. Archived, it takes no more verdicts.
+ * duplicate (naming what it duplicates), the wrong project, or with no content
+ * to act on (#1518), with evidence. Its own owner's ideas included (#793).
+ * Archived, it takes no more verdicts.
  */
 describe("a manager archives an obsolete idea", () => {
   let id: string;
@@ -34,6 +35,12 @@ describe("a manager archives an obsolete idea", () => {
     });
     expect(archived).toMatchObject({ ideaId: id, status: "archived", reason: "duplicate", duplicateOf: `idea:${number}` });
     expect((await ok("bob", "get-idea", { id })).idea).toMatchObject({ status: "archived", archiveReason: "duplicate", archiveDuplicateOf: `idea:${number}` });
+  });
+
+  it("archives its own owner's idea with no content to act on (#793, #1518)", async () => {
+    const junk = await fileIdea("dana", "CLI archive: asdf qwer zxcv");
+    const archived = await ok("dana", "archive-idea", { id: junk, reason: "no_content", evidence: "Only random letters; nothing to act on." });
+    expect(archived).toMatchObject({ ideaId: junk, status: "archived", reason: "no_content" });
   });
 
   it("takes no more verdicts and can't be archived twice", async () => {

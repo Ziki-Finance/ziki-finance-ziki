@@ -82,8 +82,8 @@ pnpm test:cli lifecycle   # one file, by name (extra arguments go to Vitest)
 
 The runner (`scripts/cli-tests.mjs`) handles the server:
 
-- **Reuse.** If this checkout's `pnpm dev` answers on the CLI URL (`ZIKI_CLI_URL`, default `http://localhost:3001`) and started after `.env` and the Prisma client last changed, it is reused. A server on that port from another checkout is not used; stop it, or name a server with `--server-url` to use it as is.
-- **Start once.** Otherwise it starts `next dev` and waits at most 90 seconds (`--ready-timeout <s>`) for `/api/health`. On timeout, or if the server exits, it prints what the health check saw and the end of the server log, and stops the server.
+- **Reuse.** If this checkout's `pnpm dev` is running, on whatever port, and started after `.env` and the Prisma client last changed, it is reused. With no dev server running, the CLI URL is `ZIKI_CLI_URL`, default `http://localhost:3001`. A server on that port from another checkout is not used; stop it, or name a server with `--server-url` to use it as is.
+- **Start once.** Otherwise it starts `next dev` and waits at most 300 seconds (`--ready-timeout <s>`) for `/api/health`. On timeout, or if the server exits, it prints what the health check saw and the end of the server log, and stops the server.
 - **Clean up.** It stops only a server it started. Logs go to `node_modules/.cache/cli-tests/` (or `CLI_TEST_LOG_DIR`).
 - **Exit codes.** `0` passed, `1` scenarios failed, `3` no usable server (nothing ran, or it went away mid-run).
 

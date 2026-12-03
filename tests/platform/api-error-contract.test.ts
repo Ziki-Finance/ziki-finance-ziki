@@ -254,3 +254,23 @@ describe("MCP tools match the route body schemas", () => {
     ]);
   });
 });
+
+describe("a refused request names the field (#1598, #1517)", () => {
+  it("says which field is missing or wrong, in plain words, and keeps Zod's details", async () => {
+    const { invalidInputBody } = await import("@/lib/agent-api/errors");
+    const schema = z.object({ summary: z.string(), body: z.string().min(1), files: z.array(z.object({ path: z.string() })).optional() });
+
+    const missing = schema.safeParse({ body: "Text." });
+    expect(missing.success).toBe(false);
+    expect(invalidInputBody(missing.error!.issues)).toMatchObject({ error: "Invalid input.", field: "summary", message: "summary is required." });
+
+    const wrong = schema.safeParse({ summary: "A note.", body: "" });
+    const body = invalidInputBody(wrong.error!.issues);
+    expect(body).toMatchObject({ field: "body" });
+    expect(body.message.startsWith("body: ")).toBe(true);
+    expect(body.details).toHaveLength(1);
+
+    const nested = schema.safeParse({ summary: "A note.", body: "Text.", files: [{}] });
+    expect(invalidInputBody(nested.error!.issues)).toMatchObject({ field: "files.0.path", message: "files.0.path is required." });
+  });
+});

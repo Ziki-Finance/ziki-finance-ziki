@@ -3,14 +3,15 @@
  * `pnpm test:cli`: the CLI scenarios (cli/tests) against a local server, with
  * the server handled for you (AGENTS.md, "CLI tests"; docs/cli.md).
  *
- * 1. Reuse a healthy, compatible server at ZIKI_CLI_URL (default
- *    http://localhost:3001): this checkout's own `next dev` (its
- *    .next/dev/lock names that port and a live process) started after the
- *    Prisma client and .env last changed. With --server-url, any healthy
- *    local server you name is used as is.
+ * 1. Reuse a healthy, compatible server: this checkout's own `next dev` on
+ *    whatever port it runs (its .next/dev/lock names the port and a live
+ *    process, #1597), else ZIKI_CLI_URL, else http://localhost:3001, as long
+ *    as it started after the Prisma client and .env last changed. With
+ *    --server-url, any healthy local server you name is used as is.
  * 2. Otherwise start `next dev` once, and wait for /api/health at most
- *    --ready-timeout seconds (90). On timeout, print what the health check
- *    saw and the end of the server log, stop the server, exit 3.
+ *    --ready-timeout seconds (300: a cold first compile can take minutes,
+ *    #765). On timeout, print what the health check saw and the end of the
+ *    server log, stop the server, exit 3.
  * 3. Run the scenarios (extra arguments go to Vitest, e.g. `lifecycle`).
  * 4. Stop the server only if this run started it.
  *
@@ -36,11 +37,13 @@ const takeOption = (name, fallback) => {
   return value;
 };
 const explicitUrl = takeOption("server-url", undefined);
-const readyTimeout = Number(takeOption("ready-timeout", "90"));
+const readyTimeout = Number(takeOption("ready-timeout", "300"));
 const testTimeoutMinutes = Number(takeOption("timeout-minutes", "20"));
 const vitestArgs = argv;
 
-const base = new URL(explicitUrl ?? process.env.ZIKI_CLI_URL ?? "http://localhost:3001").origin;
+// #1597: this checkout's running dev server, on whatever port it runs, before the default port.
+const runningLock = devLock();
+const base = new URL(explicitUrl ?? process.env.ZIKI_CLI_URL ?? (runningLock ? `http://localhost:${runningLock.port}` : "http://localhost:3001")).origin;
 const healthUrl = `${base}/api/health`;
 const say = (text) => console.log(`[cli-tests] ${text}`);
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");

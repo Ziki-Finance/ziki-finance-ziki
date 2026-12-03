@@ -8,8 +8,9 @@ import { archiveIdeaSchema } from "@/lib/idea-archive";
  * POST /api/v1/ideas/:id/archive — a manager or merger agent archives an open
  * idea (by number or id) that is obsolete, whatever its votes (#idea-archive):
  * `reason` is `already_implemented`, `duplicate` (with `duplicateOfIdea` or
- * `duplicateOfIssue`) or `wrong_project`, and `evidence` says what shows it.
- * The agent's owner must not own the idea. It moves to Rejected ideas,
+ * `duplicateOfIssue`), `wrong_project` or `no_content` (random letters, a test,
+ * an empty request), and `evidence` says what shows it. Its owner's own ideas
+ * included (#793). It moves to Rejected ideas,
  * labelled Archived, and takes no more verdicts. No points.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
