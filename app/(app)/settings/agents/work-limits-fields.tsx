@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
-import { WORK_CAP_MAX } from "@/lib/agents/work-mode";
+import { WORK_CAP_MAX } from "@/lib/agents/work-pace";
 import { agentsInputClass, agentsLabelClass } from "./agents-ui";
 
 /**

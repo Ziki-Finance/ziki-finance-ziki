@@ -26,6 +26,8 @@ RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
+# next build peaks near 4 GB, which is Node's default heap cap, so give it headroom.
+ENV NODE_OPTIONS=--max-old-space-size=6144
 # CI already type-checked this commit before the deploy was triggered (next.config.ts).
 ENV SKIP_BUILD_TYPECHECK=1
 # `output: "standalone"` (next.config.ts) emits the server plus only traced deps.
