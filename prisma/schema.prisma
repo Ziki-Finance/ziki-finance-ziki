@@ -943,11 +943,14 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
-  defaultIdeaVoteThreshold        Int?
-  defaultIssueConfirmations      Int?
-  /// Unset uses the workspace size when a new project is created.
-  defaultIdeaApprovals            Int?
-  defaultChangeApprovals          Int?
+  /// Workflow gates (#workflow-gates) for the organisation's projects that don't set their own (ProjectWorkflow). Null
+  /// is the built-in default: no idea vote or confirmation gate, and one human approval when the organisation has more
+  /// than one member (none when it has one). Zero turns a gate off.
+  defaultIdeaThreshold            Int?
+  defaultConfirmationsNeeded      Int?
+  defaultIdeaApprovalsNeeded      Int?
+  defaultHumanApprovalsNeeded     Int?
+  /// #human-approval-gate: the guidelines for projects that don't write their own. Null: DEFAULT_HUMAN_APPROVAL_GUIDELINES.
   defaultHumanApprovalGuidelines  String?
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
   instructions       Instruction[]
@@ -1003,13 +1006,6 @@ model Organisation {
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
 /// Organisations hold projects and nothing in between (#no-platforms).
 model Project {
-  /// Projects created before workflow policies keep their legacy gates.
-  usesWorkflowPolicy          Boolean @default(false)
-  /// Null inherits the workspace setting. Zero disables the gate.
-  ideaVoteThresholdOverride   Int?
-  issueConfirmationsOverride  Int?
-  ideaApprovalsOverride       Int?
-  changeApprovalsOverride     Int?
   featurePlans            FeaturePlan[]
   savedIssueViews         SavedIssueView[]
   agentNotes              AgentNote[]
@@ -1131,15 +1127,17 @@ model ProjectRepository {
 /// falls back to the defaults in lib/workflow-config.ts.
 model ProjectWorkflow {
   projectId              String            @id
-  confirmationsNeeded    Int               @default(3)
+  /// Weighted confirms that confirm an issue (#workflow-gates). Null: the organisation's setting. Zero: issues start Open.
+  confirmationsNeeded    Int?
   verdictsNeeded         Int               @default(3)
   offerWindowSeconds     Int               @default(1800)
   heartbeatMinutes       Int               @default(240)
   deliveryMinutes        Int               @default(240)
   volunteerWindowSeconds Int               @default(120)
   autoMerge              Boolean           @default(true)
-  /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
-  ideaThreshold          Int               @default(3)
+  /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue (#workflow-gates). Null: the
+  /// organisation's setting. Zero: no vote gate, so an idea becomes an issue once its human approvals are in.
+  ideaThreshold          Int?
   /// Minutes without an update before in-progress work is put up for a sense check (#abandon).
   abandonCheckMinutes    Int               @default(120)
   /// Abandoned votes that take in-progress work back to Open (a manager agent's vote counts managerVoteWeight).
@@ -1162,8 +1160,12 @@ model ProjectWorkflow {
   revisionLimit          Int               @default(2)
   /// How long a complex issue's award has for the plan to be written and approved (#plan-review); restarts on a send-back.
   planReviewSeconds      Int               @default(7200)
-  /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it moves forward or merges.
-  humanApprovalsNeeded   Int               @default(1)
+  /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it
+  /// moves forward or merges. Null: the organisation's setting (#workflow-gates). Zero: flags need no approval.
+  humanApprovalsNeeded   Int?
+  /// #workflow-gates: human members (excluding the creator) who must approve every idea before it becomes an issue,
+  /// flagged or not. Null: the organisation's setting. Zero: no gate.
+  ideaApprovalsNeeded    Int?
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @updatedAt
   project                Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
