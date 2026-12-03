@@ -97,11 +97,11 @@ export async function listAgentProjects(organisationId: string) {
   }));
 }
 
-/** One project in the agent's organisation; foreign project ids are a 404, not a leak. */
+/** One project in the agent's organisation, by id or slug (#574); foreign projects are a 404, not a leak. */
 export async function getAgentProject(organisationId: string, projectId: string) {
   const [project, platform] = await Promise.all([
     prisma.project.findFirst({
-      where: { id: projectId, organisationId },
+      where: { organisationId, OR: [{ id: projectId }, { slug: projectId }] },
       select: projectSelect,
     }),
     getPlatformRewardConfig(prisma),
