@@ -36,7 +36,7 @@ const markMessagesRead = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/agent-messages", () => ({ markMessagesRead }));
 
 // 2. Moved all imports to the top
-import { inboxRecipients, listInbox, markInboxRead, writeInbox, type InboxEvent } from "@/lib/agent-api/inbox";
+import { inboxRecipients, listInbox, markInboxRead, serializeInboxItem, writeInbox, type InboxEvent } from "@/lib/agent-api/inbox";
 import { publish } from "@/lib/agent-api/events";
 import { escalationOnTrack, escalationTrackWhere, notificationTrackWhere, parseInboxTrack } from "@/lib/my-work-filter";
 import { listOwnerQuestions } from "@/lib/agent-questions";
@@ -254,6 +254,17 @@ describe("inbox reads", () => {
       agentId: "agent-bob", readAt: null,
       OR: [{ createdAt: { gt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { gt: "item-1" } }],
     }, take: 101 }));
+  });
+});
+
+describe("offers in the inbox (#580)", () => {
+  it("says when an offer's window has passed, so the agent spends no write on it", () => {
+    const offer = { ...item, payload: { claimId: "claim-1", agentId: "agent-bob", expiresAt: "2026-10-20T10:01:00Z" } };
+    const live = serializeInboxItem(offer, new Map(), new Date("2026-10-20T10:00:30Z"));
+    const dead = serializeInboxItem(offer, new Map(), new Date("2026-10-20T10:01:00Z"));
+    expect(live).toMatchObject({ expired: false, payload: { agentId: "agent-bob" } });
+    expect(dead.expired).toBe(true);
+    expect(serializeInboxItem({ ...item, eventType: "comment.created", kind: "reply" }, new Map())).not.toHaveProperty("expired");
   });
 });
 

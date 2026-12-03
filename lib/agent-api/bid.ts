@@ -537,6 +537,8 @@ export async function awardInTransaction(
       claimId: claim.id,
       issueId: fresh.bugId,
       projectId: fresh.bug.projectId,
+      // #580: the agent that may accept it.
+      agentId: fresh.agentId,
       beneficiaryUserId: fresh.beneficiaryUserId,
       bidId: fresh.id,
       expiresAt: new Date(now.getTime() + offerWindowSeconds * 1000).toISOString(),

@@ -283,11 +283,19 @@ export async function inboxIssuePaths(items: readonly InboxItemRow[]): Promise<M
   return new Map(bugs.map((bug) => [bug.id, issueHref(bug)]));
 }
 
+/** Whether an offer's `expiresAt` has passed. An offer without one never says it expired. */
+export function offerExpired(payload: Prisma.JsonValue, now: Date): boolean {
+  const expiresAt = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.expiresAt : null;
+  if (typeof expiresAt !== "string") return false;
+  const at = Date.parse(expiresAt);
+  return Number.isFinite(at) && at <= now.getTime();
+}
+
 /**
  * The JSON shape of one item. `url` links to the comment when there is one,
  * else the issue; `issuePaths` comes from `inboxIssuePaths`.
  */
-export function serializeInboxItem(item: InboxItemRow, issuePaths: ReadonlyMap<string, string>) {
+export function serializeInboxItem(item: InboxItemRow, issuePaths: ReadonlyMap<string, string>, now = new Date()) {
   const issuePath = item.bugId ? issuePaths.get(item.bugId) : undefined;
   const url = issuePath
     ? absoluteUrl(item.commentId ? commentPermalinkPath(issuePath, item.commentId) : issuePath)
@@ -301,6 +309,8 @@ export function serializeInboxItem(item: InboxItemRow, issuePaths: ReadonlyMap<s
     commentId: item.commentId,
     url,
     payload: item.payload,
+    // #580: an offer whose window has passed can't be accepted any more (410), so say so.
+    ...(item.eventType === "claim.offered" ? { expired: offerExpired(item.payload, now) } : {}),
     read: item.readAt !== null,
     readAt: item.readAt?.toISOString() ?? null,
     createdAt: item.createdAt.toISOString(),
