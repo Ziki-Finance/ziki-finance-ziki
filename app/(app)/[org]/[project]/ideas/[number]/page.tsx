@@ -100,6 +100,11 @@ export default async function IdeaPage({ params, searchParams }: {
       archiveReason: true,
       archiveEvidence: true,
       archiveDuplicateOf: true,
+      // #801: the last demotion of an issue made from it, and why.
+      demotedAt: true,
+      demoteSummary: true,
+      demoteDescription: true,
+      demotedIssues: { select: { number: true }, orderBy: { deletedAt: "desc" }, take: 1 },
       reporterId: true,
       beneficiaryUserId: true,
       requiresHumanApproval: true,
@@ -299,6 +304,12 @@ export default async function IdeaPage({ params, searchParams }: {
                 </>
               ) : null}
             </p>
+            {idea.demotedAt ? (
+              <p className="m-0 mt-2 text-xs text-zk-muted" title={idea.demoteDescription ?? undefined}>
+                Went back from issue{idea.demotedIssues[0] ? ` #${idea.demotedIssues[0].number}` : ""} to an idea{" "}
+                <LocalTime date={idea.demotedAt} />: {idea.demoteSummary}
+              </p>
+            ) : null}
           </section>
 
           {/* Actions (#idea-actions): approve once the score reached the threshold,

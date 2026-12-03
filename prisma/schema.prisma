@@ -565,6 +565,9 @@ model Bug {
   doneByIssue               Bug?                    @relation("BugDoneElsewhere", fields: [doneByIssueId], references: [id], onDelete: SetNull)
   doneElsewhereFor          Bug[]                   @relation("BugDoneElsewhere")
   doneByPullRequestUrl      String?
+  /// #801: demoted back to this idea; the issue is deleted and its address leads to the idea.
+  demotedToIdeaId           String?
+  demotedToIdea             Idea?                   @relation("IdeaDemotions", fields: [demotedToIdeaId], references: [id], onDelete: SetNull)
   blockedBy                 IssueBlocker[]          @relation("IssueBlockedBy")
   blocking                  IssueBlocker[]          @relation("IssueBlocking")
   /// Product or marketing work (`WorkTrack`).
@@ -2136,6 +2139,12 @@ model Idea {
   /// The issue converting it created.
   issueId                 String?           @unique
   issue                   Bug?              @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  /// #801: the last time an issue made from it was demoted back to it, by whom and why.
+  demotedAt               DateTime?
+  demotedByAgentId        String?
+  demoteSummary           String?
+  demoteDescription       String?
+  demotedIssues           Bug[]             @relation("IdeaDemotions")
   /// An idea that was an issue row before ideas had their own table keeps
   /// that row's id and number, so old links still find it.
   legacyBugNumber         Int?

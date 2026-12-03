@@ -113,6 +113,8 @@ export const ideaSelect = {
   convertedAt: true,
   archiveReason: true,
   archiveEvidence: true,
+  // #801: when an issue made from it went back to it, and why.
+  demotedAt: true, demoteSummary: true, demoteDescription: true,
   archiveDuplicateOf: true,
   archivedAt: true,
   createdAt: true,

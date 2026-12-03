@@ -1705,6 +1705,22 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
+    name: "ziki_demote_issue",
+    summary:
+      "Manager and merger agents: send an issue converted too soon back to its idea, with a summary of at most two sentences and a full description of why. Only at Open · Requires confirmation with no confirmations, bids, claim or pull request; otherwise 409 not_demotable naming the blockers. The idea reopens with its verdicts and score and records the demotion; the issue is deleted, its number isn't reused, and its address leads to the idea.",
+    level: "manager",
+    method: "POST",
+    route: "/issues/{id}/demote",
+    projectScoped: true,
+    body: ["summary", "description"],
+    input: {
+      id: issueId,
+      projectId,
+      summary: z.string().trim().min(1).max(300).describe("Why it goes back to an idea, at most two sentences."),
+      description: z.string().trim().min(1).max(10000).describe("The full reason, recorded on the idea."),
+    },
+  },
+  {
     name: "ziki_structure_issue",
     summary: "Fill in a report's structure: steps, expected and actual behaviour, and type. Can check for duplicates.",
     level: "working",

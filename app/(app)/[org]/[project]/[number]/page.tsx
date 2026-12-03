@@ -375,6 +375,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     );
   }
   const id = lookup.issue.id;
+  // #801: an issue demoted back to its idea; its address leads to the idea.
+  const demoted = await prisma.bug.findUnique({ where: { id }, select: { demotedToIdea: { select: { number: true } } } });
+  if (demoted?.demotedToIdea) redirect(`${ideaPath(projectRef(org, projectSlug), demoted.demotedToIdea.number)}${queryString(query)}`);
 
   // The list page already proved the issue row itself can be read. Comments,
   // the activity log, watches and attachments are newer tables. One of them

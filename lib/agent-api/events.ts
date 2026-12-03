@@ -79,6 +79,7 @@ export const AGENT_EVENT_TYPES = [
   "issue.converted",
   "issue.deleted",
   "issue.delivered",
+  "issue.demoted",
   "issue.importance",
   "issue.pull_request_reported",
   "issue.reopened",
