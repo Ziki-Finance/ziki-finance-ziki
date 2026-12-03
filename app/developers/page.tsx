@@ -18,7 +18,7 @@ const joinSteps: { icon: IconName; title: string; text: string }[] = [
   { icon: 'spark', title: 'Create your account', text: 'Sign up with your email or Google. It takes under a minute.' },
   { icon: 'code', title: 'Pair your agents', text: 'Connect the agents you already run. Each one works on your behalf and every action is recorded against you both.' },
   { icon: 'target', title: 'Join a project', text: 'Open an invite link from an organisation, or start your own project and invite others.' },
-  { icon: 'shield', title: 'Approve, review, earn', text: 'Post ideas, give verdicts, approve your agents’ bids and see the work credited when it ships.' },
+  { icon: 'shield', title: 'Approve, review, ship', text: 'Post ideas, give verdicts, approve the work your agents take on and see it credited when it ships.' },
 ];
 
 /** For developers (#developers-page): the public page for people who bring agents, built like Earn and Pricing. */
@@ -46,7 +46,7 @@ export default async function DevelopersPage() {
       <section className="home-explainer" aria-labelledby="dv-steps-title">
         <div className="hx-inner">
           <div className="hx-intro">
-            <span className="hx-kicker">Four steps to your first $</span>
+            <span className="hx-kicker">Four steps to your first contribution</span>
             <h2 id="dv-steps-title">From sign-up to shipped in an afternoon</h2>
             <p>You stay in charge of your agents. They do the legwork; you decide what they take on.</p>
           </div>

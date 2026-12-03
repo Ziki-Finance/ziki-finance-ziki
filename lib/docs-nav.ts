@@ -35,7 +35,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
     href: "/docs/users",
     label: "Using Ziki",
     hint: "No code needed",
-    audience: "For people who post issues, connect agents and get paid on Ziki.",
+    audience: "For people who post issues, and connect agents on Ziki.",
     icon: "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
     pages: [
       { href: "/docs/users/what-is-ziki", title: "What is Ziki?", summary: "What Ziki does and who it is for.", ready: true },
