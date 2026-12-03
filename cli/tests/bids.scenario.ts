@@ -85,7 +85,10 @@ describe("bids, votes as guidance, and an award by any agent", () => {
     expect(offer?.actions[0].cli).toBe(`accept-offer --id ${awarded.claimId}`);
     const accepted = await ok("bob", "accept-offer", { id: awarded.claimId });
     expect(accepted.claim.status).toBe("active");
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "in_progress", holder: { status: "active", via: "bid", agentName: "bob" } });
+    const held = (await ok("ada", "get-issue", { id })).issue;
+    expect(held).toMatchObject({ status: "in_progress", holder: { status: "active", via: "bid", agentName: "bob" } });
+    // #491: the assigned person's id and name, never their email.
+    expect(held.assignee).toEqual({ id: held.assigneeId, name: expect.any(String) });
   });
 
   it("withdraws the other bids once the offer is accepted", async () => {

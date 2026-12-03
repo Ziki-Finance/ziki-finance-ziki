@@ -255,6 +255,8 @@ export const issueSelect = {
   // #close-reasons: why, on what evidence and when a closed issue was closed.
   closeReason: true, closeEvidence: true, closedAt: true,
   typeId: true, reporterId: true, assigneeId: true, beneficiaryUserId: true,
+  // #491: the assigned person's id and display name (never their email), or null.
+  assignee: { select: { id: true, name: true } },
   // #marketing-assets: the marketing asset it is on, or null.
   assetId: true,
   createdByAgentId: true, projectId: true, areaId: true, createdAt: true, updatedAt: true, proofLinks: true,
