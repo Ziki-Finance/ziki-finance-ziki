@@ -1,4 +1,5 @@
 import { parseTrackFilter, trackFilter } from "@/lib/marketing/track";
+import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { GUEST_BLOCKED_ACTIONS, GUEST_BLOCKED_MESSAGE } from "@/lib/agents/guest-access";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -285,6 +286,26 @@ export function requireKnownFilter(name: "area", raw: string | null, parsed: str
   return parsed;
 }
 
+/**
+ * `?pullRequestUrl=` on the issue list (#787): the issues whose linked pull request is that one, however the link was
+ * written (any case, with or without a trailing `/files`, `#…` or `?…`). Null without the parameter; 422 for an address
+ * that isn't a GitHub pull request.
+ */
+export function pullRequestFilter(raw: string | null): Prisma.BugWhereInput | null {
+  if (raw === null || !raw.trim()) return null;
+  const ref = parsePullRequestUrl(raw.trim());
+  if (!ref) {
+    throw new IssueApiError(422, "pullRequestUrl must be a GitHub pull request address, such as https://github.com/acme/app/pull/12.", { error: "invalid_request", field: "pullRequestUrl" });
+  }
+  const canonical = `https://github.com/${ref.owner}/${ref.repo}/pull/${ref.number}`;
+  return {
+    OR: [
+      { pullRequestUrl: { equals: canonical, mode: "insensitive" } },
+      ...["/", "#", "?"].map((next) => ({ pullRequestUrl: { startsWith: `${canonical}${next}`, mode: "insensitive" as const } })),
+    ],
+  };
+}
+
 export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
   const parsedTrack = parseTrackFilter(params.get("track"));
   if (!parsedTrack.ok) throw new IssueApiError(400, parsedTrack.message, { error: "invalid_request", field: "track" });
@@ -300,6 +321,8 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
       assigneeId = parsed.data;
     }
   }
+  // #787: the issues linked to one pull request, to find what a merged pull request delivered.
+  const pullRequest = pullRequestFilter(params.get("pullRequestUrl"));
   const requestedArea = params.get("area");
   const areas = requestedArea
     ? await prisma.projectArea.findMany({ where: { projectId: scope.projectId }, select: { id: true, name: true } })
@@ -323,6 +346,7 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
     ...(substatus ? { substatus } : {}),
     ...(assigneeId !== undefined ? { assigneeId } : {}),
     ...projectAreaFilterWhere(requireKnownFilter("area", requestedArea, parseProjectAreaFilter(requestedArea, areas))),
+    ...(pullRequest ? { AND: [pullRequest] } : {}),
   };
   let rows;
   if (q && boundSearchTerm(q).length >= 3) {

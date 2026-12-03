@@ -84,5 +84,10 @@ describe("any agent hands in work on an Open issue it never held", () => {
     expect((await refused("cara", "force-merge", { id, pullRequestUrl: link, summary: "Merged on GitHub before it was delivered." }, 422)).error).toBe("screenshots_required");
     const merged = await ok("cara", "force-merge", { id, pullRequestUrl: link, summary: "Merged on GitHub before it was delivered.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] });
     expect(merged).toMatchObject({ forceMerged: true, status: "resolved", substatus: "force_merged" });
+
+    // #787: the merged pull request finds the issue it delivered, however its address is written.
+    const linked = await ok("ada", "list-issues", { pullRequestUrl: `${link}/files`, status: "resolved" });
+    expect((linked.items as { id: string }[]).map((issue) => issue.id)).toContain(id);
+    expect((await refused("ada", "list-issues", { pullRequestUrl: "https://example.com/not-a-pull-request" }, 422)).field).toBe("pullRequestUrl");
   });
 });
