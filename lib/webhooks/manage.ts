@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { invalidInputBody } from "@/lib/agent-api/errors";
+import { AGENT_EVENT_TYPES } from "@/lib/agent-api/events";
 import { Prisma, type PrismaClient } from "@prisma/client";
 
 /**
@@ -25,6 +28,31 @@ export type CreateSubscriptionResult =
   | { ok: false; status: 409; error: string };
 
 /** Trim, drop blanks and duplicate event names. `[]` means "all events". */
+
+const KNOWN_EVENT_TYPES = new Set<string>(AGENT_EVENT_TYPES);
+
+/**
+ * #500: an event type must be one the event feed publishes, so a typo is refused
+ * instead of creating a subscription that never receives anything.
+ */
+export const createWebhookSchema = z.object({
+  url: z.string().url("url must be a full https address, such as https://example.com/hook.").max(2048),
+  events: z.array(
+    z.string().trim().min(1).max(64).refine((type) => KNOWN_EVENT_TYPES.has(type), {
+      message: "Unknown event type. Use one of validTypes.",
+    }),
+  ).max(50).optional(),
+}).strict();
+
+/**
+ * #499: a refused body names the field that failed and why (`invalidInputBody`);
+ * a bad event type also lists the valid ones.
+ */
+export function createWebhookError(issues: readonly z.core.$ZodIssue[]) {
+  const body = invalidInputBody(issues);
+  return body.field?.startsWith("events.") ? { ...body, validTypes: AGENT_EVENT_TYPES } : body;
+}
+
 export function normalizeSubscriptionEvents(events: readonly string[] | undefined): string[] {
   if (!events) return [];
   return [...new Set(events.map((event) => event.trim()).filter(Boolean))];

@@ -5,7 +5,7 @@ const findFirst = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: { bug: { findFirst } } }));
 
 import { scopeEventFilters, type EventFilters } from "@/lib/agent-api/events";
-import { createSubscriptionRecord, MAX_SUBSCRIPTIONS_PER_AGENT } from "@/lib/webhooks/manage";
+import { createSubscriptionRecord, createWebhookError, createWebhookSchema, MAX_SUBSCRIPTIONS_PER_AGENT } from "@/lib/webhooks/manage";
 import { checkSsrf } from "@/lib/webhooks/ssrf";
 
 const caller = { organisationId: "organisation-a" };
@@ -115,6 +115,34 @@ describe("webhook subscription limits (#512)", () => {
 // ---------------------------------------------------------------------------
 // SSRF guard
 // ---------------------------------------------------------------------------
+
+describe("creating a webhook names what is wrong (#499, #500)", () => {
+  const refuse = (body: unknown) => {
+    const parsed = createWebhookSchema.safeParse(body);
+    if (parsed.success) throw new Error("expected a refusal");
+    return createWebhookError(parsed.error.issues);
+  };
+
+  it("accepts a good URL with known event types", () => {
+    expect(createWebhookSchema.safeParse({ url: "https://example.com/hook", events: ["issue.converted"] }).success).toBe(true);
+  });
+
+  it("refuses a misspelled event type, naming the entry and listing the valid types", () => {
+    const body = refuse({ url: "https://example.com/hook", events: ["issue.creatd"] });
+    expect(body.field).toBe("events.0");
+    expect(body).toHaveProperty("validTypes", expect.arrayContaining(["issue.converted"]));
+  });
+
+  it("tells a bad URL, an empty event and an unknown field apart", () => {
+    const url = refuse({ url: "not a url" });
+    const empty = refuse({ url: "https://example.com/hook", events: [""] });
+    const extra = refuse({ url: "https://example.com/hook", secret: "x" });
+    expect(url.field).toBe("url");
+    expect(empty.field).toBe("events.0");
+    expect(extra.message).toMatch(/secret/);
+    expect(new Set([url.message, empty.message, extra.message]).size).toBe(3);
+  });
+});
 
 describe("checkSsrf", () => {
   // Helper: override DNS resolution for tests.

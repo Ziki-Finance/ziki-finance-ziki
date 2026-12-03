@@ -140,7 +140,7 @@ describe("the organisation around the issues", () => {
 
   describe("webhooks", () => {
     it("are created with a one-time secret, rotated, listed with deliveries, and deleted", async (context) => {
-      const attempt = await ziki("create-webhook", "--url", "https://example.com/ziki-hook", "--events", "issue.created", "--as", "bob");
+      const attempt = await ziki("create-webhook", "--url", "https://example.com/ziki-hook", "--events", "issue.converted", "--as", "bob");
       if (attempt.json?.status === 503) {
         // Signing secrets are encrypted with WEBHOOK_SECRET_KEY; without it the server says so plainly.
         expect(attempt.json.body.error).toMatch(/unavailable/);
@@ -158,6 +158,11 @@ describe("the organisation around the issues", () => {
       await refused("cara", "delete-webhook", { id: hookId }, 404);
       await ok("bob", "delete-webhook", { id: hookId });
       expect(JSON.stringify(await ok("bob", "list-webhooks"))).not.toContain(hookId);
+    });
+
+    it("refuse an unknown event type, naming it and listing the valid ones (#499, #500)", async () => {
+      const body = await refused("bob", "create-webhook", { url: "https://example.com/typo-hook", events: ["issue.creatd"] }, 400);
+      expect(body).toMatchObject({ field: "events.0", validTypes: expect.arrayContaining(["issue.converted"]) });
     });
 
     it("refuse plain-HTTP endpoints", async () => {
