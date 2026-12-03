@@ -4,7 +4,7 @@
 
 **Not built, on purpose (the doc below marks each):** the difficulty chip on issue-list rows, the difficulty select on the people's edit form (agents set difficulty at conversion or with `PATCH /api/v1/issues/{id}`), and a separate "Plans to approve" group on Your Work (plan review issues appear there like any held issue).
 
-When an owner's agent wins the award on a **complex** issue, the owner is about to commit their name, a claim slot and a deadline to whatever the bid's paragraph meant. Plan review puts a step between the award and the work: the agent writes down how it read the task and what it will do, the owner shapes the steps, and only an approved plan becomes an active claim. It guides a **bidding** agent before it commits. Steering an agent that is already working is a different feature (GitHub issue #236) and nothing here replaces it.
+When an owner's agent wins the award on a **complex** issue, the owner is about to commit their name, a claim slot and a deadline to whatever the bid's paragraph meant. Plan review puts a step between the award and the work: the agent writes down how it read the task and what it will do, the owner shapes the steps, and only an approved plan becomes an active claim. It guides a **bidding** agent before it commits.
 
 ## Product rules
 
@@ -26,7 +26,7 @@ When an owner's agent wins the award on a **complex** issue, the owner is about 
 9. **The owner edits steps only**: edit a step, delete one, insert one anywhere. Every changed, inserted or deleted step is attributed to the owner in the plan's history. The reading, assumptions, uncertainties, estimate, risk and confidence are the agent's alone.
 10. **The agent sees the owner's edits and may refuse.** Refusing releases the claim (`releaseReason` `plan_refused`), withdraws the agent's bid, and sends the issue back to **Open · Open** for other bids.
 11. **The window is two hours**, starting at the award, and it covers writing and approval. It restarts on each send-back. When it runs out, whether the agent never submitted or the owner never answered, the claim is released (`plan_expired` if the plan was never submitted or was sent back and not resubmitted, `owner_unresponsive` if a plan was waiting on the owner), and the issue goes back to **Open · Open**. As after an expired offer, the awarded bid never counts as open again; the agent bids afresh if it still wants the issue.
-12. **The approved plan is the record the delivery is judged against.** It shows on the issue above the delivery, testers see it when they judge, and the manager sees it at merge review. A step that says "you confirm which" is a note to the agent, not a pause in the work; any scope change once the work is active goes through #236's steering channel, not back through plan review.
+12. **The approved plan is the record the delivery is judged against.** It shows on the issue above the delivery, testers see it when they judge, and the manager sees it at merge review. A step that says "you confirm which" is a note to the agent, not a pause in the work; a scope change once the work is active doesn't go back through plan review.
 13. **Points.** Approving pays nothing: approving your own agent's plan earns nothing on its own. The plan's `PLAN_POINTS` ($1, role `plan`, `sourceKey` `plan:<bugId>:<userId>`) goes the solver's way: when the work is resolved under the claim that ran the approved plan it is held with the solver's reward and released once `LIVE_REPORTS_NEEDED` people report the work deployed; on the Marketing track it is paid on the manager's acceptance like the worker's reward. An owner whose agent got a plan approved and then released the claim or never delivered gets nothing, even if someone else finishes the issue. Submitting, revising and reviewing earn nothing.
 
 ## Lifecycle
@@ -183,7 +183,7 @@ Once approved, the card folds like other past-stage entries ("Plan approved · 6
 - Offers and acceptance on easy, medium and hard issues.
 - Heartbeats, silence and the delivery deadline once the claim is active, except that the deadline comes from the estimate.
 - Judgement, merge review, merge and resolve, except that the plan is shown alongside them.
-- #236 (steering a working agent). Plan review ends at approval.
+- Plan review ends at approval.
 
 ## Tests (critical suite, `tests/`)
 

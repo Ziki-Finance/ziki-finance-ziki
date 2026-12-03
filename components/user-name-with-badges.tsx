@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LocalTime } from "@/components/local-time";
 import { AdminBadge } from "@/components/admin-badge";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -88,19 +89,18 @@ export function PersonWithAgent({
   agentName,
   image,
   userId,
-  role,
-  organisationRole,
+  at,
 }: {
   name: string;
+  /** When they filed it or got it, at the end of the line. */
+  at?: Date | string | null;
   agentName?: string | null;
   image?: string | null;
   userId?: string | null;
-  role?: AppRole | null;
-  organisationRole?: OrganisationRole | null;
 }) {
   const full = agentName ? `${name} (${agentName})` : name;
   return (
-    <span className="flex min-w-0 max-w-full items-center gap-1.5 text-xs" title={full}>
+    <span className="flex w-full min-w-0 items-center gap-1.5 text-xs" title={full}>
       <Avatar name={name} image={image} size="sm" />
       <span className="min-w-0 truncate">
         {userId ? (
@@ -112,7 +112,7 @@ export function PersonWithAgent({
         )}
         {agentName ? <span className="text-zk-muted"> ({agentName})</span> : null}
       </span>
-      {isOrganisationAdmin(organisationRole, role) ? <AdminBadge /> : null}
+      {at ? <LocalTime date={at} absolute yearIfOld className="ml-auto shrink-0 whitespace-nowrap pl-2 text-[11px] text-zk-muted" /> : null}
     </span>
   );
 }

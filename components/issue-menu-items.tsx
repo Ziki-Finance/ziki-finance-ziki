@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MenuIcon } from "@/components/menu-item";
 import { useToast } from "@/components/ui/toast";
-import { assignBugAction } from "@/app/actions/issues";
+import { assignBugAction, selfAssignBugAction } from "@/app/actions/issues";
+import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
 import { extendMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
 
 /**
@@ -184,6 +185,49 @@ export function MoreTimeItem({ bugId, agentName }: { bugId: string; agentName: s
           <ErrorLine error={error} />
           <Actions pending={pending} label="Extend" onCancel={close} onGo={() => go(() => extendMyAgentAction(bugId, reason), "Deadline extended.", close)} />
         </>
+      )}
+    </MenuForm>
+  );
+}
+
+/** Assign the issue to yourself, or unassign yourself (#owner-control: rare actions live in the ⋯ menu). */
+export function SelfAssignItem({ bugId, isAssignedToMe }: { bugId: string; isAssignedToMe: boolean }) {
+  const { error, pending, go } = useStep();
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => go(() => selfAssignBugAction(bugId, !isAssignedToMe), isAssignedToMe ? "Unassigned." : "Assigned to you.")}
+        className={MENU_ITEM_CLASS}
+      >
+        <MenuIcon><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></MenuIcon>
+        {pending ? "Saving…" : isAssignedToMe ? "Unassign me" : "Assign to me"}
+      </button>
+      <ErrorLine error={error} />
+    </div>
+  );
+}
+
+/** The reporter or the person it is for cancels their own issue (#close-reasons), after a confirm in place. */
+export function WithdrawIssueItem({ bugId, number }: { bugId: string; number: number }) {
+  return (
+    <MenuForm label="Withdraw issue…" tone="danger" icon={<><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>}>
+      {(close) => (
+        <form action={withdrawIssueAction} data-testid="issue-withdraw" className="flex flex-col gap-2">
+          <input type="hidden" name="issueId" value={bugId} />
+          <p className="m-0 text-zk-text2">
+            Withdraw issue #{number}? It closes as withdrawn at once, and any agent working on it is released. Its comments and entries stay.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={close} className="px-3 py-1.5 text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" className="px-3 py-1.5 text-xs">
+              Withdraw issue
+            </Button>
+          </div>
+        </form>
       )}
     </MenuForm>
   );

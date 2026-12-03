@@ -90,8 +90,9 @@ export async function giveConfirmationAction(
   };
 
   try {
-    const input = parseConfirmation(body);
-    const given = await giveConfirmation({ organisationId, userId }, { organisationId, projectId: bug.projectId }, bug.id, input);
+    // People confirm from the web without listing files (#issue-confirmations); agents must list them.
+    const input = parseConfirmation(body, { requireFiles: false });
+    const given = await giveConfirmation({ organisationId, userId }, { organisationId, projectId: bug.projectId }, bug.id, input, { requireFiles: false });
     revalidatePath("/[org]/[project]", "layout");
     revalidateIssue();
     return {

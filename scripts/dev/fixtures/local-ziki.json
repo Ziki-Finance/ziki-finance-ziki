@@ -29371,7 +29371,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1120",
    "headSha": "1fb643a463504621b3d2aeac9ed063504edcfa5d",
    "testResults": "vitest: 52 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-121",
@@ -29407,7 +29411,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1123",
    "headSha": "52d9b2b071605d270d067e41d53e1cdb6af76ca0",
    "testResults": "vitest: 40 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-124",
@@ -29443,7 +29450,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1126",
    "headSha": "658bdde08da0cbdb11ee8e94d59a33eb00fad157",
    "testResults": "vitest: 61 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-127",
@@ -29479,7 +29490,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1129",
    "headSha": "3d11cf3c9de35ed3e47d73e519ce74ef0a1b7ad0",
    "testResults": "vitest: 47 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-130",
@@ -29515,7 +29529,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1132",
    "headSha": "ff6a4bb07bf6bad5a925115cfba41f67e7f27313",
    "testResults": "vitest: 63 passed",
-   "ago": 9764
+   "ago": 9764,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-133",
@@ -29551,7 +29569,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1135",
    "headSha": "3fb76178d6618d912883fcae4847bc1966d7eef3",
    "testResults": "vitest: 51 passed",
-   "ago": 26038
+   "ago": 26038,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-136",
@@ -29587,7 +29608,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1138",
    "headSha": "e190be353daa90b6ec1c2b5a5b70c2406426807c",
    "testResults": "vitest: 65 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-139",
@@ -29623,7 +29648,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1141",
    "headSha": "bb3b31120d83814d2e12505e210f98e2c765b99a",
    "testResults": "vitest: 72 passed",
-   "ago": 7111
+   "ago": 7111,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-142",
@@ -29659,7 +29687,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1144",
    "headSha": "677cb20f02077338945ff605c53f8197be035938",
    "testResults": "vitest: 74 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-145",
@@ -29695,7 +29727,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1147",
    "headSha": "78ac4d307e3d797009142f20a109ac62195e4e95",
    "testResults": "vitest: 75 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-148",
@@ -29731,7 +29766,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1150",
    "headSha": "ee2ad2a61ff65c9a5ed074ef1c8e2995e89ff28a",
    "testResults": "vitest: 43 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-151",
@@ -29767,7 +29806,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1153",
    "headSha": "b660587fd39070fdb58c5679f0e45d2022c930e6",
    "testResults": "vitest: 30 passed",
-   "ago": 9842
+   "ago": 9842,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-154",
@@ -29803,7 +29845,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1156",
    "headSha": "42ea59a207edfb2cbe11ccf3e741cf09dc880735",
    "testResults": "vitest: 38 passed",
-   "ago": 16367
+   "ago": 16367,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-157",
@@ -29839,7 +29885,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1159",
    "headSha": "bb3e8469290983a584773ebc349b70710db21cfd",
    "testResults": "vitest: 69 passed",
-   "ago": 16035
+   "ago": 16035,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-160",
@@ -29875,7 +29924,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1162",
    "headSha": "f5d074ba1ec0ed4f7a459a7600bcc0c77618a4cc",
    "testResults": "vitest: 32 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-163",
@@ -29911,7 +29964,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1165",
    "headSha": "cadf2006519c61baeb056267508930cfff241c1e",
    "testResults": "vitest: 68 passed",
-   "ago": 31566
+   "ago": 31566,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-166",
@@ -29947,7 +30003,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1168",
    "headSha": "bda29f5d34d44e619825f6dd0e31fae24c49eb4b",
    "testResults": "vitest: 49 passed",
-   "ago": 5744
+   "ago": 5744,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-169",
@@ -29983,7 +30043,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1171",
    "headSha": "53332d788b32970c0f2b65d559db66342038a841",
    "testResults": "vitest: 65 passed",
-   "ago": 1428
+   "ago": 1428,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-172",
@@ -30019,7 +30082,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1174",
    "headSha": "950c5210e0c4ebec3929d98432637616cc4d97eb",
    "testResults": "vitest: 73 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-175",
@@ -30055,7 +30122,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1177",
    "headSha": "9daf2592ac394acc9a3f8d3fc769adb25cb68487",
    "testResults": "vitest: 44 passed",
-   "ago": 3423
+   "ago": 3423,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-178",
@@ -30091,7 +30161,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1180",
    "headSha": "3b998a1dd0f16b2efea45eb0dc069b523b7e7528",
    "testResults": "vitest: 62 passed",
-   "ago": 22839
+   "ago": 22839,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-181",
@@ -30127,7 +30201,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1183",
    "headSha": "4ee44cbf88317d6403fe125fe832117c045e8198",
    "testResults": "vitest: 64 passed",
-   "ago": 25649
+   "ago": 25649,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-184",
@@ -30163,7 +30240,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1186",
    "headSha": "360929aa6b5adcfc73f6d75afda92d5d82794516",
    "testResults": "vitest: 40 passed",
-   "ago": 10209
+   "ago": 10209,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-187",
@@ -30199,7 +30280,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1189",
    "headSha": "fbb8f3a44b372d5442bde6fe1520bf3b34ce5a8e",
    "testResults": "vitest: 64 passed",
-   "ago": 36153
+   "ago": 36153,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-190",
@@ -30235,7 +30319,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1192",
    "headSha": "3bc839e5050ac6cf90091b0b44756b6c4056b360",
    "testResults": "vitest: 41 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-193",
@@ -30271,7 +30359,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1195",
    "headSha": "21c720c1453a30843c0637edec41a5fba3fbd7ef",
    "testResults": "vitest: 31 passed",
-   "ago": 2223
+   "ago": 2223,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-196",
@@ -30307,7 +30398,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1198",
    "headSha": "6468f8abd2d98141e1034d57771fb732887289a1",
    "testResults": "vitest: 31 passed",
-   "ago": 20523
+   "ago": 20523,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-199",
@@ -30343,7 +30438,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1201",
    "headSha": "465f28505ec5a52f9efe3f3964d7afeaf41ec9ec",
    "testResults": "vitest: 69 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-202",
@@ -30379,7 +30477,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1204",
    "headSha": "f747080f84dd967ac2b702a9a7f5d733f6a90441",
    "testResults": "vitest: 38 passed",
-   "ago": 2257
+   "ago": 2257,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-205",
@@ -30415,7 +30517,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1207",
    "headSha": "1fa756543078e18cc66ae7baa6572aa15f832556",
    "testResults": "vitest: 60 passed",
-   "ago": 24332
+   "ago": 24332,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-208",
@@ -30451,7 +30556,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1210",
    "headSha": "145c29fce2a606c49367a82e53d3847c6c46eaa2",
    "testResults": "vitest: 70 passed",
-   "ago": 5
+   "ago": 5,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-211",
@@ -30487,7 +30596,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1213",
    "headSha": "a1a3dcd3a5fdee78f841407440b7141ee1f643ef",
    "testResults": "vitest: 71 passed",
-   "ago": 21121
+   "ago": 21121,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-214",
@@ -30523,7 +30635,11 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1216",
    "headSha": "a81daf879dd343564b5671d34e4611baab86ee17",
    "testResults": "vitest: 72 passed",
-   "ago": 10265
+   "ago": 10265,
+   "screenshots": [
+    "/fixtures/delivery-list.svg",
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-217",
@@ -30559,7 +30675,10 @@
    "pullRequestUrl": "https://github.com/example/demo-app/pull/1219",
    "headSha": "f2188e73857946452d732d2b7c3c1dbdd4d03f88",
    "testResults": "vitest: 45 passed",
-   "ago": 18631
+   "ago": 18631,
+   "screenshots": [
+    "/fixtures/delivery-form.svg"
+   ]
   },
   {
    "id": "fx-delivery-230",

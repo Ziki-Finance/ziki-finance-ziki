@@ -4,7 +4,7 @@ import { PRIMARY_ACTION } from "@/lib/ui-style";
 
 import { useId, useState, useTransition } from "react";
 import { giveConfirmationAction } from "@/app/actions/confirmations";
-import { evidenceFileLines, parseEvidenceFileLines, type EvidenceFile } from "@/lib/agent-api/evidence-files";
+import { evidenceFileLines, type EvidenceFile } from "@/lib/agent-api/evidence-files";
 
 export type ConfirmationVerdictName = "confirm" | "reject" | "neutral";
 
@@ -68,7 +68,6 @@ export function ConfirmationForm({
     if (!description.trim()) return setError("Add a description explaining your verdict.");
     const duplicate = duplicateOf.trim().replace(/^#/, "");
     if (verdict === "reject" && duplicate && !/^\d+$/.test(duplicate)) return setError("Give the duplicate as an issue number, like 42.");
-    if (verdict === "confirm" && parseEvidenceFileLines(files).length === 0) return setError("List the files where you found it, one per line.");
     const data = new FormData();
     data.set("verdict", verdict);
     data.set("summary", summary);
@@ -141,7 +140,7 @@ export function ConfirmationForm({
 
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-files`} className="text-[13px] font-semibold text-zk-text">
-          Files{verdict === "confirm" ? "" : " (optional)"}
+          Files (optional)
         </label>
         <textarea
           id={`${id}-files`}

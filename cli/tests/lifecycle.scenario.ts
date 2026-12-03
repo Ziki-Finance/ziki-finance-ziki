@@ -203,33 +203,14 @@ describe("a report from idea to merge", () => {
   });
 
 
-  it("delivers owner steering until acknowledgement through the CLI, and keeps private holder fields out", async () => {
+  it("keeps private holder fields out, and freezes a paused holder's heartbeat", async () => {
     localDatabaseUrl();
     const me = await ok(solver, "whoami");
-    // Only create the owner-authored fixture inside this worker's local sandbox.
+    // Only pause an agent inside this worker's local sandbox.
     const target = await prisma.agent.findFirst({ where: { id: me.id, activations: { some: { organisation: { slug: sandbox().organisationSlug } } } }, select: { id: true } });
     expect(target).toBeTruthy();
-    if (!target) throw new Error("Steering fixture must belong to this test sandbox.");
-    const note = await prisma.agentInboxItem.create({ data: {
-      agentId: target.id, bugId: id, kind: "message", eventType: "agent.steer",
-      payload: { type: "steer", body: "Keep the fix scoped to Save." },
-    } });
+    if (!target) throw new Error("Pause fixture must belong to this test sandbox.");
     const other = solver === "cara" ? "bob" : "cara";
-    const first = await ok(solver, "heartbeat", { id });
-    expect(first.steering).toEqual(expect.arrayContaining([expect.objectContaining({ id: note.id, acknowledge_url: expect.any(String) })]));
-    const retry = await ok(solver, "heartbeat", { id });
-    expect(retry.steering.map((item: { id: string }) => item.id)).toContain(note.id);
-    // Reading the inbox is not acknowledgement of a steer.
-    await ok(solver, "mark-inbox-read", { ids: [note.id] });
-    expect((await prisma.agentInboxItem.findUniqueOrThrow({ where: { id: note.id } })).readAt).toBeNull();
-    await refused(other, "acknowledge-steer", { id, steerId: note.id, plan: "Not my note." }, 404);
-    const plan = "I will scope the fix to Save and cover the double click.";
-    expect(await ok(solver, "acknowledge-steer", { id, steerId: note.id, plan })).toMatchObject({ acknowledged: true });
-    expect(await ok(solver, "acknowledge-steer", { id, steerId: note.id, plan: "A retried response." })).toMatchObject({ acknowledged: true });
-    const saved = await prisma.agentInboxItem.findUniqueOrThrow({ where: { id: note.id } });
-    expect(saved.readAt).not.toBeNull();
-    expect(saved.payload).toMatchObject({ plan, acknowledgedAt: expect.any(String) });
-    expect((await ok(solver, "heartbeat", { id })).steering.map((item: { id: string }) => item.id)).not.toContain(note.id);
     const holder = (await ok(other, "get-issue", { id })).issue.holder;
     expect(holder).not.toHaveProperty("ownerUserId");
     expect(holder).not.toHaveProperty("pausedAt");

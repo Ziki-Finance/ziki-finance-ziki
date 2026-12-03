@@ -286,20 +286,6 @@ function feedBody(description: string | null | undefined): string {
 }
 /** How much of an agent's time to delivery has gone (#work-feed), 5% to 95%; null without a due time. */
 /**
- * Why delivered work isn't merged yet (#work-feed-sections): the latest pull request report's note, when the issue is
- * accepted, ready to merge or blocked and that report says something stands in the way (it can't merge, conflicts,
- * its checks fail, or it is no longer open). Null when nothing is said to be in the way.
- */
-function mergeHold(
-  substatus: string,
-  report: { state: string; mergeable: boolean | null; checks: string | null; note: string } | null,
-): string | null {
-  if (!report || !["accepted", "ready_to_merge", "error"].includes(substatus)) return null;
-  const blocked = substatus === "error" || report.mergeable === false || report.checks === "failing" || report.state !== "open";
-  return blocked && report.note.trim() ? report.note.trim() : null;
-}
-
-/**
  * How far along work being worked on is (#work-feed-sections), when there is no due time to measure against: by its
  * step, from the plan to ready to merge.
  */
@@ -434,21 +420,6 @@ function issuesQueryError(reference: string, message?: string) {
  */
 /** How much of an issue's description an opened Overview card shows (#work-feed): all of it (descriptions are at most 5000 characters). */
 const FEED_BODY_LIMIT = 5000;
-
-/**
- * The decision an Overview card asks of you (#work-feed), and where you take it: the issue's simple view, at the
- * part where that decision is made (designs to choose, Your turn, the bids).
- */
-function feedDecision(kind: WorkFeedKind, href: string): { label: string; href: string } {
-  const work = href;
-  switch (kind) {
-    case "design": return { label: "Choose a design", href: `${work}#redesigns` };
-    case "delivered": return { label: "Review the work", href: `${work}#your-turn` };
-    case "live": return { label: "Check it works", href: `${work}#your-turn` };
-    case "working": return { label: "See progress", href: work };
-    case "waiting": return { label: "Choose an agent", href: `${work}#bids` };
-  }
-}
 
 export async function IssuesList({
   org,
@@ -725,66 +696,29 @@ export async function IssuesList({
   const feed = feedView
     ? await loadOrEmpty("work feed", async () => {
         const select = {
-          id: true, number: true, title: true, createdAt: true, updatedAt: true, projectId: true, summary: true, description: true, status: true,
+          id: true, number: true, title: true, updatedAt: true, projectId: true, status: true,
           project: { select: { slug: true, organisation: { select: { slug: true } } } },
           assignee: { select: { name: true } },
           // #last-change: the newest history entry, to say who changed it and what.
           activities: { orderBy: { createdAt: "desc" }, take: 1, select: { type: true, createdAt: true, actor: { select: { name: true } } } },
-          reporter: { select: { name: true } },
-          // What the card shows when opened (#work-feed): the files on it.
+          // The row's thumbnail: the files on it.
           attachments: { orderBy: { createdAt: "asc" }, take: 4, select: { id: true, filename: true, contentType: true, size: true } },
           claims: { where: { status: { in: ["active", "planning"] }, releasedAt: null }, select: { claimedAt: true, deliverBy: true, lastHeartbeatAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true } } }, take: 1 },
           // A design waiting for someone to choose it makes the row a design to review.
           redesigns: { where: { status: "proposed" }, take: 1, select: { id: true } },
-          // Delivered work's View (#work-feed): where it was delivered, the newest preview first, else the delivery's link,
-          // else the pull request.
-          substatus: true, pullRequestUrl: true, liveConfirmedAt: true,
+          substatus: true, liveConfirmedAt: true,
           // #price-lock: its price, for the card's Ziks amount.
           reward: true, rewardEstimateCount: true, rewardOverrideZik: true, zikiEstimateZik: true, rewardFixedAt: true, lockedPriceZik: true,
-          previewBuilds: { where: { status: "ready", url: { not: null } }, orderBy: { updatedAt: "desc" }, take: 1, select: { url: true } },
-          deliveries: { orderBy: { updatedAt: "desc" }, take: 1, select: { deliverableUrls: true, pullRequestUrl: true, screenshots: true, beforeScreenshots: true, updatedAt: true, beneficiary: { select: { name: true } } } },
-          // Why accepted work isn't merged yet (#work-feed-sections): the latest pull request report, when it says so.
-          pullRequestReports: { orderBy: { createdAt: "desc" }, take: 1, select: { state: true, mergeable: true, checks: true, note: true } },
-          // The live link (#live-link): the newest deployment report that gave one.
-          deploymentReports: { where: { url: { not: null } }, orderBy: { updatedAt: "desc" }, take: 1, select: { url: true } },
+          // The newest delivery: its screenshots (the row's thumbnail) and who it was delivered for.
+          deliveries: { orderBy: { updatedAt: "desc" }, take: 1, select: { screenshots: true, beneficiary: { select: { name: true } } } },
         } satisfies Prisma.BugSelect;
         const page = Math.max(1, Number.parseInt(toSingleQueryParam(params.page) ?? "1", 10) || 1);
         const orderBy: Prisma.BugOrderByWithRelationInput[] = [{ updatedAt: "desc" }, { id: "desc" }];
         // `section` is the Work Feed section the card is in: every card In Progress has a bar, none Stalled does.
-        // When an agent first took each issue (#work-feed-sections): its earliest claim, held or since let go.
-        const startsFor = async (rows: { id: string }[]) => {
-          if (rows.length === 0) return new Map<string, Date>();
-          const firsts = await prisma.issueClaim.groupBy({
-            by: ["bugId"],
-            where: { bugId: { in: rows.map((row) => row.id) }, claimedAt: { not: null } },
-            _min: { claimedAt: true },
-          });
-          return new Map(firsts.flatMap((first) => (first._min.claimedAt ? [[first.bugId, first._min.claimedAt] as const] : [])));
-        };
-        // When each issue's pull request was merged and by whom: the first report that says merged. Ziki's own GitHub
-        // reads carry GitHub's merge time and merger; an agent's report gives its time and the person it works for.
-        const mergesFor = async (rows: { id: string }[]) => {
-          const merges = new Map<string, { at: Date; by: string | null }>();
-          if (rows.length === 0) return merges;
-          const reports = await prisma.pullRequestReport.findMany({
-            where: { bugId: { in: rows.map((row) => row.id) }, state: "merged" },
-            orderBy: { createdAt: "asc" },
-            select: { bugId: true, createdAt: true, details: true, agent: { select: { name: true } }, onBehalfOf: { select: { name: true } } },
-          });
-          for (const report of reports) {
-            const details = (report.details ?? {}) as { mergedAt?: string | null; mergedBy?: string | null };
-            const fromGitHub = details.mergedAt ? { at: new Date(details.mergedAt), by: details.mergedBy ?? null } : null;
-            const known = merges.get(report.bugId);
-            if (fromGitHub && (!known || !known.by)) merges.set(report.bugId, { at: fromGitHub.at, by: fromGitHub.by ?? known?.by ?? null });
-            else if (!known) merges.set(report.bugId, { at: report.createdAt, by: report.onBehalfOf?.name ?? report.agent?.name ?? null });
-          }
-          return merges;
-        };
-        type Times = { starts: Map<string, Date>; merges: Map<string, { at: Date; by: string | null }>; held: Map<string, number> };
+        type Times = { held: Map<string, number> };
         const timesFor = async (rows: { id: string }[]): Promise<Times> => {
-          // With the Ziks each issue holds (#price-lock), so a card can say whether its price is funded.
-          const [starts, merges, held] = await Promise.all([startsFor(rows), mergesFor(rows), escrowByBug(prisma, rows.map((row) => row.id))]);
-          return { starts, merges, held };
+          // The Ziks each issue holds (#price-lock), so a card can say whether its price is funded.
+          return { held: await escrowByBug(prisma, rows.map((row) => row.id)) };
         };
         const toItem = (row: Prisma.BugGetPayload<{ select: typeof select }>, section: FeedSection | null, times: Times): WorkFeedItem => {
           const href = issueHref(row);
@@ -813,12 +747,6 @@ export async function IssuesList({
             substatus: row.substatus,
             progress,
             progressBy: due !== null ? "time" : "step",
-            // Opened: when it was delivered, and why it isn't merged yet when the latest pull request report says why.
-            deliveredAt: row.deliveries[0]?.updatedAt ?? null,
-            // The opened card's timeline: when it was added and when an agent started on it.
-            addedAt: row.createdAt,
-            startedAt: times.starts.get(row.id) ?? null,
-            merged: times.merges.get(row.id) ?? null,
             // Stalled (#work-feed-sections): since when it hasn't moved. Work in progress since its agent last checked
             // in; anything else since it last changed.
             stalledSince: stalled
@@ -826,29 +754,15 @@ export async function IssuesList({
                 ? claim?.lastHeartbeatAt ?? claim?.claimedAt ?? row.updatedAt
                 : row.updatedAt)
               : null,
-            held: Boolean(claim),
             // Who delivered it (#just-delivered): the person the delivering agent works for, else who solved it.
             deliveredBy: row.deliveries[0]?.beneficiary?.name ?? row.assignee?.name ?? null,
             justDelivered: false,
             stallReason: stalled ? stallReason(row.substatus, claim ? { agent: claim.agent?.name ?? null, due: claim.deliverBy, heartbeat: claim.lastHeartbeatAt } : null, currentTime()) : null,
-            mergeHold: mergeHold(row.substatus, row.pullRequestReports[0] ?? null),
             price: currentPriceZik(row),
             priceHeld: times.held.get(row.id) ?? 0,
-            // Opened (#work-feed): what it is, its files, and the decision it asks of you.
-            reporter: row.reporter?.name ?? null,
-            summary: row.summary ?? null,
-            body: row.description.length > FEED_BODY_LIMIT ? `${row.description.slice(0, FEED_BODY_LIMIT).trimEnd()}…` : row.description,
+            // The row's thumbnail: its files, else the delivery's screenshots (web links only).
             files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
-            decision: feedDecision(kind, href),
-            // Where it can be seen running (its preview, else the delivery's link), apart from its pull request.
-            // Live work: its live link from a deployment report (#live-link); before that, its preview or the delivery's link.
-            liveUrl: row.status === "resolved"
-              ? row.deploymentReports[0]?.url ?? null
-              : row.previewBuilds[0]?.url ?? row.deliveries[0]?.deliverableUrls[0] ?? null,
-            pullRequestUrl: row.deliveries[0]?.pullRequestUrl ?? row.pullRequestUrl ?? null,
-            // The opened card's preview: the delivery's screenshots, web links only.
             screenshots: webLinks(row.deliveries[0]?.screenshots),
-            beforeScreenshots: webLinks(row.deliveries[0]?.beforeScreenshots),
             // Approve is the good-to-merge judgement, given while the work waits for it.
             canApprove: row.substatus === "requires_review",
             approved: row.substatus === "accepted" || row.substatus === "ready_to_merge" || row.substatus === "error",

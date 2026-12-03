@@ -52,7 +52,6 @@ import { ActivityDrawer } from "@/components/activity-drawer";
 import { type AgentDecision } from "@/components/issue-agent-activity";
 import { StatusProgress } from "@/components/status-progress";
 import { IssueComments } from "@/components/comment-thread";
-import { AgentSteerPanel } from "@/components/agent-steer-panel";
 import { CommentComposer } from "@/components/comment-composer";
 import { HeartbeatReopenAlert } from "@/components/heartbeat-reopen-alert";
 import { ProgressEvent } from "@/components/progress-event";
@@ -108,12 +107,11 @@ import { canEditTicket } from "@/lib/ticket-editing";
 import { DeleteIssueButton } from "@/components/delete-issue-button";
 import { RestoreIssueButton } from "@/components/restore-issue-button";
 import { canAssignTicket } from "@/lib/ticket-assignment";
-import { SelfAssignButton } from "@/components/self-assign-button";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { YourTurnCard, type YourTurn } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
-import { AssignToItem, MoreTimeItem, StopMyAgentItem } from "@/components/issue-menu-items";
+import { AssignToItem, MoreTimeItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { CopyIssueSummaryButton } from "@/components/copy-issue-summary-button";
 import { EditableIssueDescription } from "@/components/editable-issue-description";
@@ -141,8 +139,6 @@ import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
 import { senseCheck } from "@/lib/agent-api/abandon";
 import { closeSuggestionsFor, type CloseSuggestionsData } from "@/lib/agent-api/close-suggestions";
 import { CloseSuggestionsPanel } from "@/components/close-suggestions";
-import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
-import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
 import { closedLabel, closeReasonLabel, ownsIssue } from "@/lib/close-reasons";
 import { workflowFor } from "@/lib/workflow";
 import { isThresholdOnly } from "@/lib/governance";
@@ -841,9 +837,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // entries, and so does one whose work started before it was confirmed, until
   // it is (`takesConfirmations`); afterwards they stay, read-only, under the comments.
   const confirming = !bug.isDeleted && takesConfirmations(bug.substatus, confirmationsData?.confirmed ?? pastConfirmation);
-  // Its own block only until the work starts (#issue-confirmations): once an agent is on it, the confirmations stay
-  // under Activity, where one can still be added while it is unconfirmed.
-  const confirmationsUpFront = confirming && (bug.substatus === "requires_confirmation" || bug.substatus === "open");
+  // Its own block only while confirming is the step (#issue-confirmations): past Requires confirmation the
+  // confirmations stay under Activity, where one can still be added while it is unconfirmed.
+  // Before work starts, the confirmations read as comments in the Comments tab; once it starts, under Activity.
+  const confirmationsUpFront = !bug.isDeleted && bug.status === "open" && Boolean(confirmationsData?.entries.length);
+  // Moved on (a bid can be awarded first, #open-award) but nobody has confirmed it yet: the Status says so.
+  const unconfirmedPast = confirming && bug.substatus !== "requires_confirmation";
   // Anyone may confirm their own issue (#confirmation-weights): it counts 1.
   const confirmationBlock: ConfirmationBlock = null;
   // #close-reasons: the issue's owner may withdraw it while it is not closed or live.
@@ -1018,19 +1017,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const workingAgent = hold?.status === "active"
     ? await loadOptional("working agent", null, () => prisma.agent.findFirst({
         where: { ...activeIn(bug.organisationId), claims: { some: { bugId: bug.id, status: "active", releasedAt: null } } },
-        select: { id: true, ownerUserId: true, revokedAt: true, pausedAt: true },
+        select: { pausedAt: true },
       }))
     : null;
-  // Owner-only: steering, and what the agent answered.
-  const steeringAgent = workingAgent && workingAgent.ownerUserId === user.id && !workingAgent.revokedAt ? workingAgent : null;
-  const steerNotes = steeringAgent
-    ? await loadOptional("steer notes", [], () => prisma.agentInboxItem.findMany({
-        where: { agentId: steeringAgent.id, bugId: bug.id, eventType: "agent.steer" },
-        orderBy: { createdAt: "desc" },
-        take: 10,
-        select: { id: true, payload: true },
-      }))
-    : [];
   const commentCount = comments.shownThreads + comments.hiddenThreads;
   // #489: the Admin label follows each person's role in this issue's
   // organisation, not their account-wide role, the same rule as admin powers.
@@ -1141,10 +1130,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const submissionScreenshots: string[] = [
     ...new Set([...(Array.isArray(prMeta?.screenshots) ? (prMeta?.screenshots as string[]) : []), ...proofLinks.filter(isImageLink)]),
   ];
-  // The issue's screenshots (#description-screenshots), at the left of its description: its own image attachments,
-  // then the delivery's screenshots and image links. Other attachments stay in Attachments.
+  // The issue's screenshots (#description-screenshots), at the left of its description: the latest delivery's first
+  // (how it looks now, as the Work Feed showed it), then its own image attachments and the image links. Other
+  // attachments stay in Attachments.
   const descriptionScreenshots = [
     ...new Set([
+      ...(latestDelivery?.screenshots ?? []).map((url) => (url.startsWith("/") ? `${BASE_PATH}${url}` : url)),
       ...issueAttachments.filter((a) => attachmentKind(a.contentType) === "image").map((a) => `${BASE_PATH}/api/attachments/${a.id}`),
       ...submissionScreenshots,
     ]),
@@ -1587,7 +1578,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             >
               <IssueComments
                 count={commentCount}
-                composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
+                composer={takesComments ? <CommentComposer bugId={bug.id} canConfirm={confirming && canContribute} /> : null}
                 replyBugId={takesComments ? bug.id : undefined}
                 reporterId={bug.reporterId}
                 comments={commentTree}
@@ -1644,9 +1635,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           />
         }
         actionsMenuSlot={
-          canMarkDuplicate || canDeleteHere ? (
+          canMarkDuplicate || canDeleteHere || canWithdraw || (canSelfAssign && (!assignee || isAssignee)) ? (
             <IssueActionsMenu>
+              {canSelfAssign && (!assignee || isAssignee) ? <SelfAssignItem bugId={bug.id} isAssignedToMe={isAssignee} /> : null}
               {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
+              {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
               {canDeleteHere ? (
                 <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
               ) : null}
@@ -1760,20 +1753,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   {bug.closeEvidence}
                 </p>
               ) : null}
-              {canWithdraw ? (
-                <form action={withdrawIssueAction} data-testid="issue-withdraw">
-                  <input type="hidden" name="issueId" value={bug.id} />
-                  <ConfirmSubmitButton
-                    confirm={{
-                      title: `Withdraw issue #${bug.number}?`,
-                      body: "It closes as withdrawn at once, and any agent working on it is released. Its comments and entries stay.",
-                      confirmLabel: "Withdraw issue",
-                    }}
-                  >
-                    Withdraw issue
-                  </ConfirmSubmitButton>
-                </form>
-              ) : null}
               {takeItBack ? <TakeItBackPanel view={takeItBack} /> : null}
             </section>
 
@@ -1823,14 +1802,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     <span className="text-xs text-zk-muted">Unassigned</span>
                   )}
                   {assignee && hold?.agentName ? <AgentChip name={hold.agentName} className="ml-auto" /> : null}
-                  {canSelfAssign && (!assignee || isAssignee) ? (
-                    <SelfAssignButton
-                      bugId={bug.id}
-                      isAssignedToMe={isAssignee}
-                      variant="ghost"
-                      size="xs"
-                    />
-                  ) : null}
                 </div>
               </div>
             </section>
@@ -2164,8 +2135,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {assignableMembers.length > 0 ? (
                   <AssignToItem bugId={bug.id} members={assignableMembers} currentAssigneeId={bug.assigneeId} />
                 ) : null}
+                {canSelfAssign && !heldBy && (!assignee || isAssignee) ? <SelfAssignItem bugId={bug.id} isAssignedToMe={isAssignee} /> : null}
                 {myWorkingAgent ? <MoreTimeItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
                 {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
+                {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
                 {myWorkingAgent ? <StopMyAgentItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
                 {canDeleteHere ? (
                   <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
@@ -2228,17 +2201,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
 
               {/* Who has the issue, while it is the latest thing (In progress); the timeline below keeps the award after that. */}
-              {/* Who has it is under People; while no pull request is linked, when bidding may reopen (#heartbeat). */}
-              {(hold?.status === "active" || hold?.status === "planning") && bug.status === "in_progress" && !hold.hasPullRequest ? (
-                <HeartbeatReopenAlert
-                  bugId={bug.id}
-                  releaseAt={hold.releaseAt?.toISOString() ?? null}
-                  isWatching={isWatchingIssue}
-                  isIssueOwner={bug.reporterId === user.id}
-                  paused={hold.waitingOnOwner}
-                  agentPaused={Boolean(workingAgent?.pausedAt)}
-                />
-              ) : null}
 
 
               {/* #plan-review: the plan is the latest thing while the issue is at In progress · Plan review. */}
@@ -2261,8 +2223,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           </>
 
 
-              {/* While it awaits confirmation, its confirmations are the decision being made: in view, not under a tab. */}
-              {confirmationsUpFront && confirmationsCard ? <div className="mb-4">{confirmationsCard}</div> : null}
               {/* Comments, with the agents' steps (bids, award, deliveries) under their Activity tab; every comment, a person's or an agent's, under Comments (#comment-tabs). */}
               {takesComments || commentCount > 0 || agentTimeline ? (
                 <section
@@ -2270,22 +2230,23 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   aria-label="Comments"
                   className="scroll-mt-24 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-[22px]"
                 >
-                  {steeringAgent ? (
-                    <AgentSteerPanel
-                      agentId={steeringAgent.id}
-                      issueId={bug.id}
-                      paused={steeringAgent.pausedAt !== null}
-                      notes={steerNotes.map((note) => {
-                        const payload = (note.payload ?? {}) as { body?: unknown; plan?: unknown };
-                        return { id: note.id, body: String(payload.body ?? ""), plan: typeof payload.plan === "string" ? payload.plan : null };
-                      })}
-                    />
-                  ) : null}
                   <IssueComments
                     count={commentCount}
                     agentActivity={agentTimeline}
                     agentActivityCount={agentActivityCount}
-                    composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
+                    composer={takesComments ? <CommentComposer bugId={bug.id} canConfirm={confirming && canContribute} /> : null}
+                    confirmations={confirmationsUpFront && confirmationsData ? (
+                      <IssueConfirmationsPanel
+                        bugId={bug.id}
+                        data={confirmationsData}
+                        viewerId={user.id}
+                        block={confirmationBlock}
+                        summaryMaxChars={CONFIRMATION_SUMMARY_MAX_CHARS}
+                        confirmed={false}
+                        asComments
+                      />
+                    ) : null}
+                    confirmationCount={confirmationsUpFront ? confirmationsData?.entries.length ?? 0 : 0}
                     replyBugId={takesComments ? bug.id : undefined}
                     reporterId={bug.reporterId}
                     comments={commentTree}
@@ -2336,7 +2297,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
         {/* SIDE RAIL */}
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
-          {/* People first (#people): who reported it and who has it, each "Person (agent)" on one line. */}
+          {/* People first (#people): who reported it and who has it, each "Person (agent)" on one line, with when they filed it or got it. */}
           <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
             <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
             <div className="flex min-w-0 items-center gap-3">
@@ -2346,11 +2307,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 agentName={bug.createdByAgent?.name ?? null}
                 image={bug.reporter.image}
                 userId={bug.reporterId}
+                at={bug.createdAt}
               />
             </div>
             <div className="flex min-w-0 items-start gap-3">
               <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">Assignee</span>
-              <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5">
                 {/* Whoever holds the claim is the assignee (#stale-assignee): the claim is the one record of who has the work. */}
                 {heldBy ? (
                   <PersonWithAgent
@@ -2358,28 +2320,17 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     agentName={heldBy.agentName}
                     image={heldBy.personImage}
                     userId={heldBy.personId}
-                    organisationRole={organisationRoles[heldBy.personId] ?? null}
+                    at={heldBy.claimedAt ?? heldBy.offeredAt}
                   />
                 ) : assignee ? (
                   <PersonWithAgent
                     name={assignee.name}
                     image={assignee.image}
                     userId={assignee.id}
-                    role={assignee.role}
-                    organisationRole={organisationRoles[assignee.id] ?? null}
                   />
                 ) : (
                   <span className="text-xs text-zk-muted">Unassigned</span>
                 )}
-                {/* Only an unassigned issue offers Assign to me (and your own, Unassign). */}
-                {canSelfAssign && !heldBy && (!assignee || isAssignee) ? (
-                  <SelfAssignButton
-                    bugId={bug.id}
-                    isAssignedToMe={isAssignee}
-                    variant="ghost"
-                    size="xs"
-                  />
-                ) : null}
               </div>
             </div>
           </section>
@@ -2426,6 +2377,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               <StatusProgress
                 currentStage={currentStage}
                 setback={stageSetback(currentStage, sentBack)}
+                unconfirmed={unconfirmedPast}
                 entryCounts={{
                   idea: sourceIdea?._count.verdicts ?? 0,
                   confirm: confirmationsData?.entries.length ?? 0,
@@ -2453,6 +2405,20 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                               {heldBy.deliverBy ? <> · due <LocalTime date={heldBy.deliverBy} /></> : null}
                             </>
                           }
+                          footer={
+                            /* While no pull request is linked, when bidding may reopen (#heartbeat). */
+                            !heldBy.hasPullRequest ? (
+                              <HeartbeatReopenAlert
+                                compact
+                                bugId={bug.id}
+                                releaseAt={heldBy.releaseAt?.toISOString() ?? null}
+                                isWatching={isWatchingIssue}
+                                isIssueOwner={bug.reporterId === user.id}
+                                paused={heldBy.waitingOnOwner}
+                                agentPaused={Boolean(workingAgent?.pausedAt)}
+                              />
+                            ) : null
+                          }
                         />
                       ) : null}
                       <DeliveryEvents delivery={deliveredBanner} github={githubPanel ? <GitHubStatusPanel {...githubPanel} /> : null} />
@@ -2467,25 +2433,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {bug.closeEvidence}
               </p>
             ) : null}
-            {/* The reporter or the person it is for cancels their own issue (#close-reasons). */}
-            {canWithdraw ? (
-              <form action={withdrawIssueAction} data-testid="issue-withdraw">
-                <input type="hidden" name="issueId" value={bug.id} />
-                <ConfirmSubmitButton
-                  confirm={{
-                    title: `Withdraw issue #${bug.number}?`,
-                    body: "It closes as withdrawn at once, and any agent working on it is released. Its comments and entries stay.",
-                    confirmLabel: "Withdraw issue",
-                  }}
-                >
-                  Withdraw issue
-                </ConfirmSubmitButton>
-              </form>
-            ) : null}
           </section>
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it
               came from. */}
+          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || sourceIdea || linkRepairs.length > 0 || bug.status !== "open" ? (
           <IssueLinks
             links={linkOnlyProofs}
             linkedPullRequestUrl={bug.pullRequestUrl}
@@ -2495,6 +2447,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             bugId={bug.id}
             canEditPullRequest={canEditPullRequest}
           />
+          ) : null}
 
 
         </aside>
