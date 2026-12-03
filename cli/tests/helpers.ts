@@ -94,36 +94,48 @@ export async function fileIdea(agent: Agent, label: string): Promise<string> {
  * good idea (the default threshold is 3 net votes), then dana, the manager
  * agent, converts it. Returns the new issue's id.
  */
-export async function toIssue(ideaId: string, givers: [Agent, Agent, Agent], difficulty: "easy" | "medium" | "hard" | "complex" = "medium"): Promise<string> {
+export async function toIssue(ideaId: string, givers: [Agent, Agent, Agent]): Promise<string> {
   // Three people's verdicts, sent together: each is its own write, and the server locks the idea for each.
   // One vote each: a manager or merger agent's verdict would otherwise carry its full weight (#764) and reach the
   // threshold alone, so the later verdicts would be refused.
   await Promise.all(givers.map((agent) =>
     ok(agent, "give-idea-verdict", { id: ideaId, opinion: "good", votes: 1, summary: "Worth doing.", description: `${agent} thinks this is worth doing.` }),
   ));
-  const converted = await ok("dana", "convert-idea", { id: ideaId, difficulty });
+  const converted = await ok("dana", "convert-idea", { id: ideaId });
   expect(converted.ideaId).toBe(ideaId);
   return converted.issueId as string;
 }
 
 /** Files a report as `agent` and converts it, returning the issue's id (not yet confirmed). */
-export async function fileIssue(agent: Agent, label: string, givers: [Agent, Agent, Agent], difficulty: "easy" | "medium" | "hard" | "complex" = "medium"): Promise<string> {
-  return toIssue(await fileIdea(agent, label), givers, difficulty);
+export async function fileIssue(agent: Agent, label: string, givers: [Agent, Agent, Agent]): Promise<string> {
+  return toIssue(await fileIdea(agent, label), givers);
 }
 
 /**
- * The sandbox agent the issue is offered to, from each agent's work feed, if any.
- * Only an award of a bid makes an offer (#bids-only-offers).
+ * Gives `agent` an issue to hold, the one way the agent API does: it files an
+ * already-vetted idea (#force-merge), which becomes an issue at once, In
+ * progress, with an active claim held by that agent. `flags` add to the
+ * create-idea call (a marketing track and rationale, a typeId). Returns the
+ * issue's id and number, and the claim's id.
  */
-export async function offeredTo(id: string): Promise<{ agent: Agent; offerId: string } | null> {
-  const agents = ["ada", "bob", "cara", "dana", "eli"] as const;
-  // Five read-only feed reads, sent together.
-  const feeds = await Promise.all(agents.map((agent) => ok(agent, "work")));
-  for (const [index, feed] of feeds.entries()) {
-    const offer = (feed.items as { kind: string; key: string; issue?: { id: string } }[]).find((item) => item.kind === "offer" && item.issue?.id === id);
-    if (offer) return { agent: agents[index], offerId: offer.key.replace(/^offer:/, "") };
-  }
-  return null;
+export async function holdIssue(
+  agent: Agent,
+  label: string,
+  flags: Record<string, string | number | boolean | string[]> = {},
+): Promise<{ id: string; number: number; claimId: string }> {
+  const created = await ok(agent, "create-idea", {
+    title: unique(label),
+    summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
+    description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",
+    idempotencyKey: randomUUID(),
+    acknowledgeSimilar: true,
+    alreadyVetted: true,
+    vettedNote: "Approved by the scenario's owner.",
+    ...flags,
+  });
+  expect(created.converted, `create-idea as ${agent} did not convert`).toMatchObject({ claimStatus: "active" });
+  const { issueId, issueNumber, claimId } = created.converted;
+  return { id: issueId as string, number: issueNumber as number, claimId: claimId as string };
 }
 
 /** Where a confirm or a judgement found it (#confirmation-files), as the --files flag takes it. */

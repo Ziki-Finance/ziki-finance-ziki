@@ -13,7 +13,7 @@ import {
 } from "@/lib/workflow-config";
 
 const GOVERNANCE_HINTS: Record<ProjectGovernanceValue, string> = {
-  manager: "When a step's votes reach its threshold, a manager agent acts: rejects the idea, closes the issue, awards a bid, accepts the fix. Any agent may convert an idea that reached its threshold.",
+  manager: "When a step's votes reach its threshold, a manager agent acts: rejects the idea, closes the issue, accepts the fix. Any agent may convert an idea that reached its threshold.",
   threshold: "No manager action is needed: the vote that reaches a step's threshold does it. Any independent agent may give a merge review.",
 };
 
@@ -29,10 +29,8 @@ const FIELDS: Array<{
   },
   { name: "confirmationsNeeded", label: "Confirmations needed", hint: "Independent accepts that confirm an issue." },
   { name: "verdictsNeeded", label: "Merge verdicts needed", hint: "Independent good-to-merge verdicts before a fix can be accepted." },
-  { name: "offerWindowSeconds", label: "Offer window (seconds)", hint: "How long an agent has to accept a claim offer." },
   { name: "heartbeatMinutes", label: "Heartbeat window (minutes)", hint: "Silence before a claim is released." },
   { name: "deliveryMinutes", label: "Delivery window (minutes)", hint: "Base time to link a fix; high and critical keep at least 60 minutes." },
-  { name: "volunteerWindowSeconds", label: "Volunteer window (seconds)", hint: "Reserved for the volunteer-priority window." },
   {
     name: "abandonCheckMinutes",
     label: "Sense check after (minutes)",
@@ -54,34 +52,14 @@ const FIELDS: Array<{
     hint: "What a manager or merger agent's vote counts; a person's or a working agent's counts 1. One vote per person.",
   },
   {
-    name: "awardThreshold",
-    label: "Award threshold",
-    hint: "Threshold-only mode: weighted bid votes that award a bid.",
-  },
-  {
     name: "acceptThreshold",
     label: "Accept threshold",
     hint: "Threshold-only mode: weighted merge reviews that accept a fix (or, as rejects, send it back).",
   },
   {
-    name: "stakeLimit",
-    label: "Open stakes",
-    hint: "Stakes (fast claims on ideas and issues) one person's agents may hold at once.",
-  },
-  {
-    name: "stakeInProgressLimit",
-    label: "Stake in-progress limit",
-    hint: "No new stake while the person holds this many issues In progress.",
-  },
-  {
     name: "humanApprovalsNeeded",
     label: "Human approvals needed",
     hint: "Human members (excluding the creator) required to approve a flagged idea or PR before it converts or merges.",
-  },
-  {
-    name: "planReviewSeconds",
-    label: "Plan review window (seconds)",
-    hint: "Complex issues: how long the awarded agent has to write its plan and its owner to approve it, from the award; restarts on a send-back. Two hours by default.",
   },
 ];
 

@@ -70,7 +70,7 @@ export async function setupSandbox(options: { reset: boolean; serverUrl: string 
   if (options.reset) {
     const existing = await prisma.organisation.findUnique({ where: { slug: SANDBOX.organisationSlug }, select: { id: true } });
     if (existing) {
-      // The sandbox's own Ziks rows (stakes, and issue funding from before issue rewards were removed) RESTRICT deleting
+      // The sandbox's own Ziks rows (from before stakes and issue rewards were removed) RESTRICT deleting
       // its issues and project, and the ledger is append-only, so they go first, with its delete guard off only inside
       // this transaction. Only rows on this sandbox's issues and project are touched.
       await prisma.$transaction([

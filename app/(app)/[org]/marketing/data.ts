@@ -68,7 +68,7 @@ export async function readMarketingHome({ organisationId }: ProjectContext, type
         select: {
           id: true, number: true, title: true, substatus: true, updatedAt: true, assetId: true, type: { select: { name: true } },
           project: { select: { slug: true, organisation: { select: { slug: true } } } },
-          claims: { where: { status: { in: ["active", "offered"] }, releasedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { agent: { select: { name: true } } } },
+          claims: { where: { status: "active", releasedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { agent: { select: { name: true } } } },
           deliveries: { orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 1, select: { agent: { select: { name: true } } } },
         },
       }),
@@ -124,7 +124,7 @@ export async function readMarketingAsset({ organisationId }: ProjectContext, ass
       select: {
         id: true, number: true, title: true, status: true, substatus: true, updatedAt: true,
         project: { select: { slug: true, organisation: { select: { slug: true } } } },
-        claims: { where: { status: { in: ["active", "offered"] }, releasedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { agent: { select: { name: true } } } },
+        claims: { where: { status: "active", releasedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { agent: { select: { name: true } } } },
         deliveries: { orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 1, select: { agent: { select: { name: true } } } },
       },
     }),
@@ -190,7 +190,7 @@ export async function readMarketingTask({ organisationId }: ProjectContext, id: 
       id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, createdAt: true, updatedAt: true,
       type: { select: { name: true } }, asset, project,
       reporter: { select: { name: true } }, createdByAgent: { select: { name: true } },
-      claims: { where: { status: { in: ["active", "offered"] }, releasedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true, agent: { select: { name: true } } } },
+      claims: { where: { status: "active", releasedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true, agent: { select: { name: true } } } },
       deliveries: { orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 1, select: { summary: true, createdAt: true, deliverableUrls: true, deliverableText: true, agent: { select: { name: true } } } },
       _count: { select: { deliveries: true } },
       activities: { orderBy: { createdAt: "desc" }, take: 50, select: { id: true, summary: true, createdAt: true, actor: { select: { name: true } } } },

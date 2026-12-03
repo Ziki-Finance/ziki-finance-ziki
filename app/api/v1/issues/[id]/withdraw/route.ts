@@ -7,7 +7,7 @@ import { withdrawIssue, withdrawIssueSchema } from "@/lib/agent-api/close-sugges
  * POST /api/v1/issues/{id}/withdraw — the issue's owner (its reporter or the
  * person it is for) withdraws it through any of their agents
  * (#close-reasons). It closes at once with reason `withdrawn` and the
- * optional `evidence`: no votes, no manager. Any live claim or offer is
+ * optional `evidence`: no votes, no manager. Any live claim is
  * released.
  *
  * 200 `{ issueId, issueNumber, status: "closed", closeReason: "withdrawn", closeEvidence, closedAt, releasedClaimIds }`.

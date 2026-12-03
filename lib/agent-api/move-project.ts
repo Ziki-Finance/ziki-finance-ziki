@@ -11,7 +11,7 @@ import type { AgentLevel } from "@prisma/client";
  * `POST /api/v1/issues/{id}/project`: any agent moves it, in any state, with the reason.
  *
  * Its number stays (numbers are organisation-wide, and the old address redirects to the new one). Its claim,
- * confirmations, bids, comments, pull request and history move with it; a pull request in the old project's repository is then fixed with POST /api/v1/issues/{id}/pull-request.
+ * confirmations, comments, pull request and history move with it; a pull request in the old project's repository is then fixed with POST /api/v1/issues/{id}/pull-request.
  * The history records the move and the reason.
  */
 

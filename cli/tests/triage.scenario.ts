@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { confirm, fileIssue, ok, refused } from "./helpers";
+import { holdIssue, ok, refused } from "./helpers";
 
 type Action = { action: string; route: string; minimumRole: string; canAct: boolean; blockedReason?: string };
 type Item = {
   issue: { id: string; number: number; status: string; url: string };
-  holder: { state: string; staleAssignee: boolean };
+  holder: { state: string; agentName: string | null };
   pullRequest: { url: string | null; linkState: string; state: string };
   judgements: { good: number; notGood: number; needed: number } | null;
-  bids: { open: number } | null;
   nextActions: Action[];
 };
 type Page = { items: Item[]; nextCursor: string | null };
@@ -31,35 +30,22 @@ describe("triage", () => {
     return { items };
   }
 
-  it("lists an Open issue with bids for a manager: a vote below the threshold, then the award", async () => {
-    const issue = await fileIssue("ada", "Triage: an issue with a bid", ["bob", "cara", "eli"]);
-    await confirm(issue, ["bob", "cara"]);
-    const bidId = (await ok("cara", "bid", { id: issue, summary: "I can fix this.", description: "I will reproduce it, fix it and add a test." })).bid_id;
-
-    // Below the threshold, the next action is a vote, not an award.
-    const before = (await allItems()).items.find((entry) => entry.issue.id === issue);
-    expect(before!.nextActions.find((action) => action.action === "award_bid")).toBeUndefined();
-    expect(before!.nextActions.find((action) => action.action === "vote_bid")).toMatchObject({ minimumRole: "working", canAct: true });
-    // dana's vote counts 3, the default awardThreshold.
-    await ok("dana", "vote-bid", { id: bidId });
+  it("lists an issue In progress for a manager, with who holds it", async () => {
+    const { id: issue } = await holdIssue("cara", "Triage: an issue in progress");
 
     const { items } = await allItems();
     const item = items.find((entry) => entry.issue.id === issue);
-    expect(item, "the Open issue with a bid is in the triage").toBeTruthy();
-    expect(item!.issue.status).toBe("open");
-    expect(item!.bids).toEqual({ open: 1 });
-    expect(item!.holder).toMatchObject({ state: "none", staleAssignee: false });
+    expect(item, "the issue In progress is in the triage").toBeTruthy();
+    expect(item!.issue.status).toBe("in_progress");
+    expect(item!.holder).toMatchObject({ state: "active_claim", agentName: "cara" });
     expect(item!.pullRequest).toMatchObject({ url: null, linkState: "missing" });
-    const award = item!.nextActions.find((action) => action.action === "award_bid");
-    expect(award).toMatchObject({ minimumRole: "working", canAct: true });
-    expect(award!.route).toMatch(/^\/api\/v1\/bids\/[^/]+\/award\?projectId=/);
 
     // Every item names its link state and says why a blocked action is blocked.
     for (const entry of items) {
       expect(LINK_STATES).toContain(entry.pullRequest.linkState);
       expect(PR_STATES).toContain(entry.pullRequest.state);
       for (const action of entry.nextActions) if (!action.canAct) expect(action.blockedReason).toBeTruthy();
-      expect(["in_progress", "done", "merge", "open"]).toContain(entry.issue.status);
+      expect(["in_progress", "done", "merge"]).toContain(entry.issue.status);
     }
   });
 

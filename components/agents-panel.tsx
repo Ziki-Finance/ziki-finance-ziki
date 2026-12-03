@@ -15,7 +15,7 @@ const STEP_BUTTON =
 function AgentRow({ agent, viewerId, online, now }: { agent: ProjectAgent; viewerId: string; online: boolean; now: Date }) {
   const { text, claim } = focusOf(agent);
   const step = stepFor(agent, viewerId);
-  const alert = agent.status === "stuck" || agent.status === "not_responding";
+  const alert = agent.status === "stuck";
   const owner = agent.ownerUserId === viewerId ? "you" : agent.ownerName;
   return (
     <li className="flex items-center gap-3 py-2.5">

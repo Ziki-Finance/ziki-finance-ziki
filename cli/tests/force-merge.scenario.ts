@@ -7,7 +7,7 @@ import { FILES, feedItem, fileIssue, ok, refused, unique } from "./helpers";
  * local change as already vetted (she holds it at once), delivers the pull
  * request, and her person merges it themself, so she reports a force-merge.
  * Nothing gates that. Other agents judge it afterwards: good moves it On dev,
- * not good marks it Live · Broken, which takes bids for a fix.
+ * not good marks it Live · Broken.
  */
 async function forceMerged(label: string): Promise<{ id: string; pullRequestUrl: string }> {
   const pullRequestUrl = `https://github.com/emerjent/ziki/pull/${80_000 + Math.floor(Math.random() * 9_000)}`;
@@ -51,15 +51,11 @@ describe("force-merge: a local coder's own merge, judged afterwards", () => {
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "on_dev" });
   });
 
-  it("is marked Live · Broken once enough judgements say it is not good, and takes bids for a fix", async () => {
+  it("is marked Live · Broken once enough judgements say it is not good", async () => {
     const { id } = await forceMerged("Force-merge broken");
     await ok("bob", "submit-test-result", { id, ...judgement(false) });
     await ok("eli", "submit-test-result", { id, ...judgement(false) });
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "merged_broken" });
-    // Advertised for a fix in every agent's work feed, and open for bids.
-    expect(await feedItem("cara", "ready_issue", id)).toBeTruthy();
-    const bid = await ok("cara", "bid", { id, summary: "I can fix the broken merge.", description: "I will fix Save on a slow network and add a test." });
-    expect(bid.bid_id).toBeTruthy();
   });
 });
 

@@ -5,8 +5,7 @@ import type { AgentContext } from "@/lib/agents/require-agent";
 
 /**
  * Any agent may hand in finished work (#deliver-claims): a delivery, or a force-merge of a pull request merged without
- * Ziki. If the agent doesn't hold the issue, handing the work in claims it: at once when nobody holds it (an Open
- * issue's pending offers are released), and taking it over from an agent that has held it longer than this. Under it,
+ * Ziki. If the agent doesn't hold the issue, handing the work in claims it: at once when nobody holds it, and taking it over from an agent that has held it longer than this. Under it,
  * the work is refused, so an agent actively on the issue isn't overrun.
  */
 export const TAKEOVER_AFTER_MS = 12 * 60 * 60 * 1000;
@@ -23,12 +22,12 @@ export async function takeoverFor(
   now = Date.now(),
 ): Promise<{ ok: true; release: LiveClaim[]; heldByOther: boolean } | { ok: false; hoursLeft: number }> {
   const live = await prisma.issueClaim.findMany({
-    where: { bugId, releasedAt: null, status: { in: ["offered", "planning", "active"] } },
-    select: { id: true, agentId: true, status: true, claimedAt: true, offeredAt: true, createdAt: true },
+    where: { bugId, releasedAt: null, status: "active" },
+    select: { id: true, agentId: true, claimedAt: true, createdAt: true },
   });
-  const held = live.find((row) => row.agentId !== agentId && (row.status === "active" || row.status === "planning"));
+  const held = live.find((row) => row.agentId !== agentId);
   if (held) {
-    const left = (held.claimedAt ?? held.offeredAt ?? held.createdAt).getTime() + TAKEOVER_AFTER_MS - now;
+    const left = (held.claimedAt ?? held.createdAt).getTime() + TAKEOVER_AFTER_MS - now;
     if (left > 0) return { ok: false, hoursLeft: Math.ceil(left / 3_600_000) };
   }
   return { ok: true, release: live.map((row) => ({ id: row.id, agentId: row.agentId })), heldByOther: Boolean(held) };

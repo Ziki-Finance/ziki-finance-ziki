@@ -8,7 +8,6 @@ const db = vi.hoisted(() => ({
   bugActivity: { create: vi.fn(), createMany: vi.fn() },
   abandonVote: { findUnique: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
   issueClaim: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), update: vi.fn() },
-  issueBid: { updateMany: vi.fn() },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
 }));
@@ -24,7 +23,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth-helpers", () => ({ requireSuperAdmin: vi.fn() }));
 vi.mock("@/lib/agent-notifications", () => ({ notifyAgentQuestion: vi.fn() }));
-vi.mock("@/lib/agent-api/offer", () => ({ expireOffer: vi.fn() }));
 vi.mock("@/lib/agent-api/stale-hold", () => ({ staleHold: mocks.staleHold }));
 vi.mock("@/lib/agent-api/idle", async (original) => ({ ...await original<typeof import("@/lib/agent-api/idle")>(), idleInProgress: mocks.idleInProgress, inProgressWork: mocks.inProgressWork }));
 vi.mock("@/lib/agent-api/stranded-delivery", () => ({ strandedDelivery: mocks.strandedDelivery }));
@@ -74,7 +72,6 @@ beforeEach(() => {
   db.issueClaim.findFirst.mockResolvedValue(null);
   db.issueClaim.count.mockResolvedValue(0);
   db.issueClaim.update.mockResolvedValue({});
-  db.issueBid.updateMany.mockResolvedValue({ count: 0 });
   db.$queryRaw.mockResolvedValue([{ id: "b8" }]);
   db.$transaction.mockImplementation((run: (tx: typeof db) => unknown) => run(db));
   mocks.staleHold.mockResolvedValue(null);
@@ -96,22 +93,11 @@ describe("revoked claim release activity (#622)", () => {
     db.issueClaim.findFirst.mockResolvedValue({ id: "claim-1", bugId: "b8", status: "active", beneficiaryUserId: "owner-cara" });
     db.bug.findUnique.mockResolvedValue({ assigneeId: "owner-cara", assignee: { name: "Cara" } });
 
-    await expect(revoke()).resolves.toEqual({ releasedClaims: 1, withdrawnBids: 0 });
+    await expect(revoke()).resolves.toEqual({ releasedClaims: 1 });
     expect(db.bugActivity.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
       expect.objectContaining({ bugId: "b8", actorId: "owner-dana", type: "assignee_changed", metadata: { field: "assignee", from: "owner-cara", to: null } }),
       expect.objectContaining({ bugId: "b8", actorId: "owner-dana", type: "status_changed", metadata: { field: "status", from: "in_progress", to: "open" } }),
     ]) });
-  });
-
-  it("logs a plan-review status change when revocation reopens the plan claim", async () => {
-    db.issueClaim.findMany.mockResolvedValue([{ id: "claim-1", bugId: "b8" }]);
-    db.issueClaim.findFirst.mockResolvedValue({ id: "claim-1", bugId: "b8", status: "planning", beneficiaryUserId: "owner-cara" });
-    db.bug.findUnique.mockResolvedValue({ assigneeId: null, assignee: null });
-
-    await expect(revoke()).resolves.toEqual({ releasedClaims: 1, withdrawnBids: 0 });
-    expect(db.bugActivity.createMany).toHaveBeenCalledWith({ data: [
-      expect.objectContaining({ bugId: "b8", actorId: "owner-dana", type: "status_changed", metadata: { field: "status", from: "plan_review", to: "open" } }),
-    ] });
   });
 
   it("does not record reopen activity when the issue update guard fails", async () => {
@@ -120,7 +106,7 @@ describe("revoked claim release activity (#622)", () => {
     db.bug.findUnique.mockResolvedValue({ assigneeId: "owner-cara", assignee: { name: "Cara" } });
     db.bug.updateMany.mockResolvedValueOnce({ count: 0 });
 
-    await expect(revoke()).resolves.toEqual({ releasedClaims: 1, withdrawnBids: 0 });
+    await expect(revoke()).resolves.toEqual({ releasedClaims: 1 });
     expect(db.bugActivity.createMany).not.toHaveBeenCalled();
   });
 });
@@ -179,15 +165,15 @@ describe("reclaiming idle In progress work nobody holds (#idle)", () => {
   });
 });
 
-describe("the orphan sweep (#623, #plan-review)", () => {
-  it("leaves an issue at Plan review alone: its planning claim holds it, with no assignee yet", async () => {
-    expect(orphanedWhere.claims.none.status.in).toContain("planning");
+describe("the orphan sweep (#623)", () => {
+  it("leaves an issue alone while an active claim holds it", async () => {
+    expect(orphanedWhere.claims.none).toEqual({ releasedAt: null, status: "active" });
     db.bug.findMany.mockResolvedValue([{ id: "b8", organisationId: "t1", projectId: "p1" }]);
-    // The write rechecks the whole predicate: a planning claim means no row matches.
+    // The write rechecks the whole predicate: an active claim means no row matches.
     db.bug.updateMany.mockResolvedValue({ count: 0 });
     await expect(sweepOrphanedIssues()).resolves.toEqual({ reopened: 0 });
     expect(db.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ claims: { none: { releasedAt: null, status: { in: ["active", "offered", "planning"] } } } }),
+      where: expect.objectContaining({ claims: { none: { releasedAt: null, status: "active" } } }),
     }));
     expect(mocks.publish).not.toHaveBeenCalled();
   });
@@ -216,7 +202,7 @@ describe("abandon votes (#abandon)", () => {
     expect(db.issueClaim.update).not.toHaveBeenCalled();
   });
 
-  it("notifies issue watchers when the vote releases the claim and reopens bidding", async () => {
+  it("notifies issue watchers when the vote releases the claim and reopens the issue", async () => {
     const heldClaim = {
       id: "claim-1",
       agentId: "agent-owner-cara",

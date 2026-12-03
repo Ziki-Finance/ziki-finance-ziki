@@ -27,12 +27,19 @@ const heldByMyAgent = vi.hoisted(() => vi.fn());
 const deliverWork = vi.hoisted(() => vi.fn());
 const membershipFindFirst = vi.hoisted(() => vi.fn());
 const projectFindFirst = vi.hoisted(() => vi.fn());
+const currentOrganisationAccess = vi.hoisted(() => vi.fn());
+const claimCreate = vi.hoisted(() => vi.fn());
+const agentFindFirst = vi.hoisted(() => vi.fn());
+const userFindFirst = vi.hoisted(() => vi.fn());
+const publish = vi.hoisted(() => vi.fn());
 
 const tx = {
   $queryRaw: vi.fn(),
   bug: { findUniqueOrThrow: bugFindUniqueOrThrow, update: bugUpdate, updateMany: bugUpdateMany },
-  issueClaim: { findMany: claimFindMany, updateMany: claimUpdateMany },
+  issueClaim: { findMany: claimFindMany, updateMany: claimUpdateMany, create: claimCreate },
   bugActivity: { createMany: activityCreateMany },
+  agent: { findFirst: agentFindFirst },
+  issueWatch: { createMany: vi.fn() },
 };
 
 vi.mock("@/lib/prisma", () => ({
@@ -41,15 +48,24 @@ vi.mock("@/lib/prisma", () => ({
     idea: { findFirst: ideaFindFirst },
     membership: { findFirst: membershipFindFirst },
     project: { findFirst: projectFindFirst },
+    user: { findFirst: userFindFirst },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
   },
 }));
 vi.mock("@/lib/auth-helpers", () => ({ requireUser: vi.fn(async () => ({ id: "user-1", name: "Babs", role: "user" })) }));
-vi.mock("@/lib/organisation-access", () => ({ organisationAccessFor }));
+vi.mock("@/lib/organisation-access", () => ({ organisationAccessFor, currentOrganisationAccess }));
+vi.mock("@/lib/organisation-context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/organisation-context")>()),
+  currentOrganisationIdFor: vi.fn(async () => "org-1"),
+}));
+// app/actions/issues.ts reaches the sign-in library through @/auth; this file tests the rules, not sign-in.
+vi.mock("next-auth", () => ({ default: () => ({ auth: vi.fn(), handlers: {}, signIn: vi.fn(), signOut: vi.fn() }) }));
+vi.mock("@/auth.config", () => ({ default: {} }));
+vi.mock("@/auth", () => ({ auth: vi.fn(async () => null), signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/revalidate-issue", () => ({ revalidateIssue: vi.fn() }));
 vi.mock("@/lib/notify", () => ({ notifyLater: vi.fn() }));
-vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn() }));
+vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: auditEvent }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn(), issueChangePayload: vi.fn(() => ({})) }));
 vi.mock("@/lib/agent-api/test-verdict", () => ({ submitTestVerdict }));
@@ -62,6 +78,7 @@ import { ownerAcceptIdeaAction, ownerMoveIssueAction } from "@/app/actions/owner
 import { confirmLiveWorkAction, deliverForMyAgentAction, giveTestVerdictAction } from "@/app/actions/human-steps";
 import { agentConfirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { agentMoveIssueToProject } from "@/lib/agent-api/move-project";
+import { assignBugAction } from "@/app/actions/issues";
 
 const inProgress = {
   id: "bug-1",
@@ -143,6 +160,46 @@ describe("owner moves (#owner-control)", () => {
   });
 });
 
+
+describe("assigning an issue by hand (#owner-control)", () => {
+  const waiting = {
+    ...inProgress, status: "open", substatus: "open", assigneeId: null, assignee: null, type: null, typeId: null,
+    projectId: "project-1", track: "product", priority: "medium", isBoosted: false, pullRequestUrl: null,
+  };
+
+  it("gives an Open issue to the assignee's oldest agent at once: an active claim, In progress, the assigner as dispatcher", async () => {
+    currentOrganisationAccess.mockResolvedValue({ admin: true, membershipRole: "owner" });
+    bugFindUnique.mockResolvedValue(waiting);
+    userFindFirst.mockResolvedValue({ name: "Wanda" });
+    agentFindFirst.mockResolvedValue({ id: "agent-w" });
+    claimCreate.mockResolvedValue({ id: "claim-new" });
+
+    expect(await assignBugAction("bug-1", "worker-2")).toEqual({ ok: true });
+
+    // Any claim on it is released first.
+    expect(claimUpdateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["claim-1"] } },
+      data: expect.objectContaining({ status: "released", releaseReason: "reassigned" }),
+    });
+    // The assignee's oldest agent active in the organisation holds it, its clocks running.
+    expect(agentFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ ownerUserId: "worker-2", revokedAt: null }),
+      orderBy: { createdAt: "asc" },
+    }));
+    expect(claimCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        bugId: "bug-1", agentId: "agent-w", beneficiaryUserId: "worker-2", status: "active", dispatcherUserId: "user-1",
+        claimedAt: expect.any(Date), lastHeartbeatAt: expect.any(Date), deliverBy: expect.any(Date),
+      }),
+    });
+    expect(bugUpdate).toHaveBeenCalledWith({ where: { id: "bug-1" }, data: expect.objectContaining({ assigneeId: "worker-2" }) });
+    expect(bugUpdate).toHaveBeenCalledWith({ where: { id: "bug-1" }, data: { status: "in_progress", substatus: "in_progress" } });
+    expect(publish).toHaveBeenCalledWith(tx, expect.objectContaining({
+      type: "claim.accepted",
+      payload: expect.objectContaining({ claimId: "claim-new", beneficiaryUserId: "worker-2", via: "assignment", dispatcherUserId: "user-1" }),
+    }));
+  });
+});
 
 describe("acting through your agent (#owner-control)", () => {
   it("shows the agent's refusal instead of reporting success", async () => {

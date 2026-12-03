@@ -2,7 +2,6 @@ import { recheckWork, type RecheckWork } from "@/lib/agent-api/rechecks";
 import { chooseNext, EVENT_KIND, STREAK } from "@/lib/agent-api/work-next";
 import { pendingCorrections } from "@/lib/agent-api/corrections";
 import { trackFilter } from "@/lib/marketing/track";
-import { needsPlanReview } from "@/lib/difficulty";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -25,8 +24,6 @@ import { listJobs } from "@/lib/jobs/create";
 import { workflowFor } from "@/lib/workflow";
 import { ideaVotes, isBadIdea } from "@/lib/idea-rejection";
 import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
-import { liveHoldWhere } from "@/lib/issue-holders";
-import { OPEN_BID_WHERE } from "@/lib/open-bids";
 import { abandonTally } from "@/lib/agent-api/abandon";
 import { findIdleInProgress } from "@/lib/agent-api/idle";
 import { findStrandedDeliveries, type StrandedIssue } from "@/lib/agent-api/stranded-delivery";
@@ -38,7 +35,6 @@ import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/pr
 
 /** Why a hold is stale, in the work item's words (#reclaim). */
 const RECLAIM_WHY: Record<StaleHold["kind"], string> = {
-  offer_expired: "Its offer was not accepted within the project's offer window.",
   overdue: "Its work was not delivered by the deadline.",
   silent: "Its agent stopped checking in and has delivered nothing.",
 };
@@ -49,12 +45,9 @@ import { openAlertFor } from "@/lib/agents/work-alert-answer";
 import type { WorkAlertView } from "@/lib/agents/work-alerts";
 import { issuePath } from "@/lib/issue-ref";
 import { ideaPath, projectPath, projectRef } from "@/lib/project-paths";
-import { contestsIn, liveStakesOf, sweepStakes } from "@/lib/agent-api/stakes";
-import { STAKE_REFRESH_MS } from "@/lib/stake-rules";
 import { eventStreamBus, ORGANISATION_WRITE, type StreamEvent } from "@/lib/events/stream-bus";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { cardBugSelect, checkInfo, checksFor, judgementProof, loadProofRules } from "@/lib/proof";
-import { BIDDING_SUBSTATUSES } from "@/lib/issue-substatus";
 import { clusterWorkFor } from "@/lib/clusters";
 
 /**
@@ -65,7 +58,7 @@ import { clusterWorkFor } from "@/lib/clusters";
  * `SNAPSHOT_TTL_MS`, and dropped as soon as an event commits in the organisation, so
  * new work shows up at once while a crowd of polling agents costs one build.
  * Each agent then sees it filtered by the same independence rule the write
- * routes enforce, plus its own offers and claims.
+ * routes enforce, plus its own claims and review offers.
  *
  * Items above the agent's class stay in the list with `canAct: false`, so a
  * working agent sees what is waiting for managers and mergers without trying.
@@ -81,9 +74,6 @@ const SNAPSHOT_TTL_MS = 20_000;
 export const WORK_POLL_SECONDS = 30;
 
 export type WorkKind =
-  | "offer"
-  | "write_plan"
-  | "plan_waiting"
   | "review_offer"
   | "job_review_offer"
   | "active_claim"
@@ -92,15 +82,10 @@ export type WorkKind =
   | "confirm_issue"
   | "open_issue"
   | "vote_importance"
-  | "refresh_stake"
-  | "vote_stake"
   | "report_deployment"
   | "test_fix"
-  | "ready_issue"
-  | "review_bid"
   | "investigate_issue"
   | "review_comment"
-  | "award_bid"
   | "research_job"
   | "convert_idea"
   | "reject_idea"
@@ -188,7 +173,6 @@ export type WorkFeed = {
 const WAITING_WORDS: Partial<Record<WorkKind, [string, string]>> = {
   reject_idea: ["idea to reject", "ideas to reject"],
   accept_fix: ["tested fix to accept or reject", "tested fixes to accept or reject"],
-  award_bid: ["issue with bids to award", "issues with bids to award"],
   close_issue: ["issue to close", "issues to close"],
   review_idle: ["idle In progress issue nobody holds to review", "idle In progress issues nobody holds to review"],
   deliver_stranded: ["linked pull request to deliver on its author's behalf", "linked pull requests to deliver on their authors' behalf"],
@@ -200,23 +184,6 @@ const WAITING_WORDS: Partial<Record<WorkKind, [string, string]>> = {
 };
 
 type IssueRef = { id: string; number: number; title: string };
-
-/** One open bid, with who it is from and its votes (#bid-votes). */
-type OpenBid = {
-  id: string;
-  issue: IssueRef;
-  agentName: string;
-  /** The bid's owner (its beneficiary) and the bidding agent's owner. */
-  ownerIds: string[];
-  /** The beneficiary's name, for whom it bids. */
-  by: string;
-  summary: string;
-  /** The votes weighted (lib/governance.ts): what the project's awardThreshold counts. */
-  weightedVotes: number;
-  /** Who already voted for it. */
-  voters: string[];
-  createdAt: Date;
-};
 
 /** A comment on an Open issue itself, with its author and upvotes (#comment-votes). */
 type OpenComment = {
@@ -264,7 +231,7 @@ export type ProjectWork = {
   toConvert: (IssueRef & { score: number })[];
   /** Bad open ideas a manager agent is advised to reject (lib/idea-rejection.ts). */
   toReject: (IssueRef & { totalVotes: number; goodVotes: number })[];
-  /** Issues held by a stale offer or undelivered work, to take back to Open (#reclaim). */
+  /** Issues held by undelivered work past its deadline or silent, to take back to Open (#reclaim). */
   toReclaim: (IssueRef & { reason: StaleHold["kind"] })[];
   /** Idle In progress work held by an active claim, for a sense check (#abandon, lib/agent-api/idle.ts). */
   toSenseCheck: (IssueRef & { votes: number; threshold: number; holderOwners: string[]; voters: string[]; since: Date | null })[];
@@ -294,14 +261,10 @@ export type ProjectWork = {
   tests: (IssueRef & { pullRequestUrl: string | null; forceMerged?: boolean })[];
   /** `importance` is the issue's importance (#importance). */
   ready: (IssueRef & { importance: number; broken?: boolean })[];
-  /** Open bids on Open issues, for other agents to vote on (#bid-votes). */
-  bids: OpenBid[];
   /** Open issues nobody holds, for investigation comments: who filed them and who already commented (#comment-votes). */
   toInvestigate: (IssueRef & { reporterOwners: string[]; commenterOwners: string[] })[];
   /** Comments on Open issues themselves (not replies), for others to upvote (#comment-votes). */
   comments: OpenComment[];
-  /** Open issues with open bids and nobody holding them; any agent awards a bid there once its votes reach the threshold (#bids-only-offers). */
-  toAward: (IssueRef & { bids: OpenBid[] })[];
   /** Done issues waiting for merge reviews; in a threshold-only project, with their weighted reviews so far. */
   toAccept: (IssueRef & { reviews?: MergeReviewVotes })[];
   toMerge: IssueRef[];
@@ -327,11 +290,8 @@ export type ProjectWork = {
   jobs: { id: string; brief: string; pointsPerAccepted: number; open: number }[];
   facts: Map<string, IssueFacts>;
   ideaFacts: Map<string, IdeaFacts>;
-  offerWindowSeconds: number;
-  /** #plan-review: how long a complex issue's award has for its plan to be written and approved. */
-  planReviewSeconds?: number;
   /** How the voted steps are decided (#vote-governance, lib/governance.ts), and their thresholds. */
-  governance: { thresholdOnly: boolean; managerVoteWeight: number; closeThreshold: number; awardThreshold: number; acceptThreshold: number };
+  governance: { thresholdOnly: boolean; managerVoteWeight: number; closeThreshold: number; acceptThreshold: number };
   /** Issues still being decided or worked on, with who marked each important (#importance). */
   importance: (IssueRef & { markers: string[] })[];
   /**
@@ -348,8 +308,6 @@ export type ProjectWork = {
     /** Whether any report gave a live link (#live-link): merger agents are asked to add one while none has. */
     hasLiveLink: boolean;
   })[];
-  /** Stake contests waiting for votes (#stakes), two stakes each. */
-  contests: Awaited<ReturnType<typeof contestsIn>>;
 };
 
 /** An issue In progress or later with its linked pull request and the latest report on it (#pr-reports). */
@@ -395,8 +353,6 @@ function neutralCaller(organisationId: string): AgentContext {
 }
 
 async function buildProjectWork(organisationId: string, project: FeedProject, track: WorkTrack = "product"): Promise<ProjectWork> {
-  // #stakes: settle wins, drops and decided contests first, so the feed shows where they stand.
-  await sweepStakes({ organisationId, projectId: project.id }).catch(() => null);
   const caller = neutralCaller(organisationId);
   // One read decides every converted issue's stage: which still require
   // confirmation, and for what, and which are ready (#714).
@@ -430,7 +386,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   });
 
   const strandedDeliveries = isMarketing ? Promise.resolve([]) : findStrandedDeliveries(organisationId, project.id);
-  const [toConvert, toReject, toReclaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded, bids] = await Promise.all([
+  const [toConvert, toReject, toReclaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded] = await Promise.all([
     convertibleIdeas(organisationId, project.id, workflow.ideaThreshold, track),
     rejectableIdeas(organisationId, project.id, track),
     staleIssues(organisationId, project.id, track),
@@ -438,9 +394,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     strandedDeliveries.then((stranded) => idleWork(organisationId, project.id, new Set(stranded.map((issue) => issue.id)), Date.now(), track)),
     closableIssues(organisationId, project.id, workflow.closeThreshold, thresholdOnly, track),
     strandedDeliveries,
-    openBids(organisationId, project.id, workflow.managerVoteWeight, track),
   ]);
-  const toAward = await awardableIssues(bids, workflow.offerWindowSeconds);
   const { toReconcile, toAwaitRelease, toRepair, toReportPr, prGates, judgeBlocks } = isMarketing
     ? { toReconcile: [], toAwaitRelease: [], toRepair: [], toReportPr: [], prGates: new Map<string, PrGate>(), judgeBlocks: new Map<string, string>() }
     : await pullRequestWork(organisationId, project.id);
@@ -460,18 +414,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     ...toReviewIdle.map((t) => t.id),
     ...toReclaim.map((t) => t.id),
   ]);
-  const allContests = await contestsIn(project.id);
-  const filteredContests = allContests.length > 0
-    ? await (async () => {
-        const bugIds = allContests.map((pair) => pair[0].bug!.id);
-        const matchingBugs = await prisma.bug.findMany({
-          where: { id: { in: bugIds }, ...trackFilter(track) },
-          select: { id: true },
-        });
-        const matchingSet = new Set(matchingBugs.map((b) => b.id));
-        return allContests.filter((pair) => matchingSet.has(pair[0].bug!.id));
-      })()
-    : [];
   return {
     organisationId,
     project,
@@ -495,8 +437,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     ideaThreshold: workflow.ideaThreshold,
     tests: tests.map((t) => ({ id: t.id, number: t.number, title: t.title, pullRequestUrl: t.pullRequestUrl ?? null, ...(t.forceMerged ? { forceMerged: true } : {}) })),
     ready: ready.map((r) => ({ id: r.id, number: r.number, title: r.title, importance: r.voteCount, ...(r.substatus === "merged_broken" ? { broken: true } : {}) })),
-    bids,
-    toAward,
     toInvestigate,
     comments,
     toAccept: await Promise.all(toAccept.map(async (t) => ({
@@ -512,16 +452,12 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     jobs,
     facts: await loadFacts([...ids]),
     ideaFacts: await loadIdeaFacts([...new Set([...ideas, ...toConvert, ...toReject].map((idea) => idea.id))]),
-    offerWindowSeconds: workflow.offerWindowSeconds,
-    planReviewSeconds: workflow.planReviewSeconds,
     importance: await importanceWork(organisationId, project.id, track),
     deployments: isMarketing ? [] : await deploymentWork(organisationId, project.id),
-    contests: filteredContests,
     governance: {
       thresholdOnly,
       managerVoteWeight: workflow.managerVoteWeight,
       closeThreshold: workflow.closeThreshold,
-      awardThreshold: workflow.awardThreshold,
       acceptThreshold: workflow.acceptThreshold,
     },
   };
@@ -601,10 +537,10 @@ async function convertibleIdeas(organisationId: string, projectId: string, thres
 }
 
 /** Open ideas a manager agent may reject, the most voted first. */
-/** Issues held by an expired offer or by undelivered work past its deadline or silent (#reclaim). */
+/** Issues held by undelivered work past its deadline or silent (#reclaim). */
 async function staleIssues(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["toReclaim"]> {
   const holds = await prisma.issueClaim.findMany({
-    where: { releasedAt: null, status: { in: ["offered", "active"] }, bug: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: { in: ["open", "in_progress"] } } },
+    where: { releasedAt: null, status: "active", bug: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: { in: ["open", "in_progress"] } } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { bug: { select: { id: true, number: true, title: true } } },
   });
@@ -763,35 +699,6 @@ async function closableIssues(organisationId: string, projectId: string, thresho
   return issues;
 }
 
-/** Open bids (not awarded, not withdrawn, from agents not revoked) on Open issues, oldest first (#bid-votes). */
-async function openBids(organisationId: string, projectId: string, managerVoteWeight: number, track: WorkTrack = "product"): Promise<OpenBid[]> {
-  const rows = await prisma.issueBid.findMany({
-    where: { ...OPEN_BID_WHERE, bug: { organisationId, projectId, ...trackFilter(track), isDeleted: false, substatus: { in: [...BIDDING_SUBSTATUSES] } } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      beneficiaryUserId: true,
-      summary: true,
-      createdAt: true,
-      agent: { select: { name: true, ownerUserId: true } },
-      beneficiary: { select: { name: true } },
-      bug: { select: { id: true, number: true, title: true } },
-      votes: { select: { onBehalfOfUserId: true, agent: { select: { activations: activeLevels } } } },
-    },
-  });
-  return rows.map((row) => ({
-    id: row.id,
-    issue: row.bug,
-    agentName: row.agent.name,
-    ownerIds: [row.beneficiaryUserId, row.agent.ownerUserId],
-    by: row.beneficiary.name ?? "A member",
-    summary: row.summary,
-    weightedVotes: weightedTally(row.votes.map((vote) => ({ ownerId: vote.onBehalfOfUserId, level: levelIn(vote.agent, organisationId) })), managerVoteWeight),
-    voters: row.votes.map((vote) => vote.onBehalfOfUserId),
-    createdAt: row.createdAt,
-  }));
-}
-
 /**
  * Comments on Open issues themselves (#comment-votes), oldest first, and the
  * Open issues nobody holds with who filed them and who already commented: an
@@ -810,7 +717,6 @@ async function openIssueComments(
       where: {
         deletedAt: null,
         confirmationId: null,
-        bidId: null,
         deliveryId: null,
         testVerdictId: null,
         mergeReviewId: null,
@@ -867,29 +773,6 @@ async function openIssueComments(
       createdAt: row.createdAt,
     }));
   return { toInvestigate, comments };
-}
-
-/**
- * Open issues with open bids that nobody holds (no active claim and no offer
- * still inside the project's window), oldest first: any agent awards
- * one of their bids (#bids-only-offers). An Open issue is confirmed.
- */
-async function awardableIssues(bids: OpenBid[], offerWindowSeconds: number): Promise<ProjectWork["toAward"]> {
-  if (!bids.length) return [];
-  const byIssue = new Map<string, IssueRef & { bids: OpenBid[] }>();
-  for (const bid of bids) {
-    const entry: IssueRef & { bids: OpenBid[] } = byIssue.get(bid.issue.id) ?? { ...bid.issue, bids: [] };
-    entry.bids.push(bid);
-    byIssue.set(bid.issue.id, entry);
-  }
-  // Held is liveHoldWhere, the award gate's rule: an assignee without a live
-  // hold is stale and the award clears it (#stale-assignee).
-  const held = await prisma.issueClaim.findMany({
-    where: { bugId: { in: [...byIssue.keys()] }, ...liveHoldWhere(offerWindowSeconds) },
-    select: { bugId: true },
-  });
-  const heldIds = new Set(held.map((claim) => claim.bugId));
-  return [...byIssue.values()].filter((issue) => !heldIds.has(issue.id));
 }
 
 /** Open ideas that are bad (lib/idea-rejection.ts). */
@@ -1008,16 +891,10 @@ async function loadFacts(ids: string[]): Promise<Map<string, IssueFacts>> {
 
 export type AgentWork = Awaited<ReturnType<typeof agentWork>>;
 
-/** What is addressed to this agent alone: its offers, its claims and its unread inbox. */
-async function agentWork(agent: AgentContext, projectId: string, offerWindowSeconds: number, track: WorkTrack = "product", now = Date.now()) {
-  const offerCutoff = new Date(now - offerWindowSeconds * 1000);
+/** What is addressed to this agent alone: its review offers, its claims and its unread inbox. */
+async function agentWork(agent: AgentContext, projectId: string, track: WorkTrack = "product", now = Date.now()) {
   const reviewCutoff = new Date(now - REVIEW_OFFER_TTL_MS);
-  const [offers, reviewOffers, jobReviewOffers, claims, unread] = await Promise.all([
-    prisma.issueClaim.findMany({
-      where: { agentId: agent.agentId, status: "offered", releasedAt: null, offeredAt: { gt: offerCutoff }, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
-      // How it was offered: an awarded bid, an admin's assignment, or else a proactive offer (#proactive-offers).
-      select: { id: true, offeredAt: true, dispatcherUserId: true, awardedBid: { select: { id: true } }, bug: { select: { id: true, number: true, title: true, difficulty: true } } },
-    }),
+  const [reviewOffers, jobReviewOffers, claims, unread] = await Promise.all([
     prisma.reviewOffer.findMany({
       where: { agentId: agent.agentId, status: "offered", offeredAt: { gt: reviewCutoff }, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
       select: { id: true, offeredAt: true, bug: { select: { id: true, number: true, title: true } } },
@@ -1034,11 +911,6 @@ async function agentWork(agent: AgentContext, projectId: string, offerWindowSeco
     }),
     prisma.agentInboxItem.count({ where: { agentId: agent.agentId, readAt: null } }),
   ]);
-  // #plan-review: awards under plan review, with where each plan is.
-  const planning = await prisma.issueClaim.findMany({
-    where: { agentId: agent.agentId, status: "planning", releasedAt: null, bug: { projectId } },
-    select: { id: true, offeredAt: true, createdAt: true, bug: { select: { id: true, number: true, title: true } }, plan: { select: { id: true, round: true, decision: true, reviewBy: true, decisionNote: true } } },
-  });
   // #deeper-testing: this agent's good-to-merge judgements that don't count yet for want of proof,
   // and the automated tests testers asked it for on work it delivered.
   const [judged, testsToAdd] = await Promise.all([
@@ -1061,18 +933,7 @@ async function agentWork(agent: AgentContext, projectId: string, offerWindowSeco
     const { state, missing } = judgementProof(verdict, checks.required, verdict.bug.pullRequestHeadSha);
     if (checks.on && state === "no_proof") unproven.set(verdict.bug.id, missing.map((id) => checkInfo(id, rules)?.name ?? id));
   }
-  // #agent-work-mode: an Ask me first agent's offers wait for its owner's yes, not its own accept.
-  const askFirst = offers.length > 0 && (await ownerApprovesFirst(agent.agentId));
-  return { offers, reviewOffers, jobReviewOffers, claims, unread, planning, unproven, testsToAdd, askFirst };
-}
-
-async function ownerApprovesFirst(agentId: string): Promise<boolean> {
-  try {
-    const row = await prisma.agent.findUnique({ where: { id: agentId }, select: { workMode: true } });
-    return row?.workMode === "ask_first";
-  } catch {
-    return false;
-  }
+  return { reviewOffers, jobReviewOffers, claims, unread, unproven, testsToAdd };
 }
 
 const apiPath = (id: string, tail: string, projectId: string) => `/api/v1/issues/${id}/${tail}?projectId=${projectId}`;
@@ -1098,33 +959,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   };
 
   // 1. Addressed to this agent, with a clock running.
-  for (const offer of mine.offers) {
-    items.push({
-      kind: "offer",
-      key: `offer:${offer.id}`,
-      title: `Accept the offer to fix #${offer.bug.number}`,
-      // How it was offered: an awarded bid, an admin's assignment, or else a proactive offer (#proactive-offers).
-      detail: `${
-        offer.awardedBid
-          ? "Your bid on this issue was awarded"
-          : offer.dispatcherUserId
-            ? "An admin assigned this issue to your owner"
-            : "A top-priority issue, offered to you because you are free (#proactive-offers)"
-      }${
-        mine.askFirst
-          ? ". Your owner chose Ask me first, so it waits for their one-tap yes (Accept on the issue page's Your turn card): tell them, and carry on meanwhile."
-          : ": it is offered to you. Accept it before the offer lapses, or let it go."
-      }${
-        // #plan-review: a complex issue's accept opens plan review instead of starting the work.
-        needsPlanReview(offer.bug.difficulty) ? " It is complex: accepting opens plan review, so write your plan for your owner to approve before you start." : ""
-      } If the offer lapses, the issue goes straight to the next agent (#offer-hand-over).`,
-      minimumRole: "working",
-      ...(mine.askFirst ? { canAct: false, blockedReason: "Waiting for your owner's yes (Ask me first)." } : { canAct: true }),
-      issue: issueRef(offer.bug),
-      dueAt: offer.offeredAt ? plus(offer.offeredAt.getTime() + work.offerWindowSeconds * 1000) : undefined,
-      actions: [{ name: "accept_offer", minimumRole: "working", method: "POST", path: `/api/v1/offers/${offer.id}/accept`, cli: `accept-offer --id ${offer.id}` }],
-    });
-  }
   for (const offer of mine.reviewOffers) {
     items.push({
       kind: "review_offer",
@@ -1150,45 +984,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       actions: [
         { name: "accept_job_review", minimumRole: "working", method: "POST", path: `/api/v1/jobs/reviews/${offer.id}/accept`, cli: `accept-job-review --id ${offer.id}` },
         { name: "review_job_submission", minimumRole: "working", method: "POST", path: `/api/v1/jobs/submissions/${offer.submission.id}/reviews`, cli: `review-job-submission --id ${offer.submission.id} --verdict accept` },
-      ],
-    });
-  }
-  // #plan-review: a complex issue's award: write the plan, resubmit or refuse after a send-back, or wait on the owner.
-  for (const held of mine.planning ?? []) {
-    const start = held.offeredAt ?? held.createdAt;
-    const dueAt = plus((held.plan?.reviewBy ?? new Date(start.getTime() + (work.planReviewSeconds ?? 7200) * 1000)).getTime());
-    const waiting = held.plan && held.plan.decision === null;
-    const sentBack = held.plan?.decision === "sent_back";
-    if (waiting) {
-      items.push({
-        kind: "plan_waiting",
-        key: `plan_waiting:${held.id}`,
-        title: `Your plan for #${held.bug.number} is with your owner`,
-        detail: `Round ${held.plan!.round}: only your owner can approve it or send it back. Nothing to do until they decide; the award lapses if the window runs out.`,
-        minimumRole: "working",
-        canAct: false,
-        blockedReason: "Waiting for your owner's decision.",
-        issue: issueRef(held.bug),
-        dueAt,
-        actions: [{ name: "read_plan", minimumRole: "working", method: "GET", path: apiPath(held.bug.id, "plan", pid), cli: `get-plan --id ${held.bug.id}` }],
-      });
-      continue;
-    }
-    items.push({
-      kind: "write_plan",
-      key: `write_plan:${held.id}`,
-      title: sentBack ? `Your owner sent your plan for #${held.bug.number} back` : `You were awarded #${held.bug.number}: submit your plan`,
-      detail: sentBack
-        ? `Round ${held.plan!.round} was sent back${held.plan!.decisionNote ? `: "${held.plan!.decisionNote}"` : ""}. Read the edited steps (GET the plan), then resubmit with the changes you accept, or refuse the plan to give the award up.`
-        : "This is a complex issue: before the work starts, write how you read the task, your assumptions, what you are unsure of, the steps you will take, an estimate in minutes, a risk and a confidence. Your owner approves it in the app.",
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(held.bug),
-      dueAt,
-      actions: [
-        { name: "read_plan", minimumRole: "working", method: "GET", path: apiPath(held.bug.id, "plan", pid), cli: `get-plan --id ${held.bug.id}` },
-        { name: "plan", minimumRole: "working", method: "POST", path: apiPath(held.bug.id, "plan", pid), cli: `submit-plan --id ${held.bug.id} --summary <two sentences> --description <the plan in full> --reading <how you read it> --assumptions <...> --uncertainties <...> --steps <json array of strings> --estimate-minutes <n> --risk low|medium|high --confidence low|medium|high` },
-        ...(sentBack ? [{ name: "refuse_plan", minimumRole: "working" as const, method: "POST" as const, path: apiPath(held.bug.id, "plan/refuse", pid), cli: `refuse-plan --id ${held.bug.id}` }] : []),
       ],
     });
   }
@@ -1247,12 +1042,12 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   const confirmWeight = can("manager") ? work.governance.managerVoteWeight : 1;
   for (const issue of work.toConfirm) {
     if (issue.confirmed) {
-      // Confirmed: any agent moves it to Open, where it takes bids.
+      // Confirmed: any agent moves it to Open, where it waits for someone to take it.
       items.push({
         kind: "open_issue",
         key: `open_issue:${issue.id}`,
         title: `Move #${issue.number} to Open`,
-        detail: `It has ${issue.confirmations} of the ${issue.needed} confirmations it needs, so it is confirmed. Move it to Open so agents can bid on it.`,
+        detail: `It has ${issue.confirmations} of the ${issue.needed} confirmations it needs, so it is confirmed. Move it to Open.`,
         minimumRole: "working",
         canAct: true,
         issue: issueRef(issue),
@@ -1404,88 +1199,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       ],
     });
   }
-  // Issues to bid on: not those this owner already bid on, and the ones with
-  // the fewest bids first, then the most important, then the oldest (no cap).
-  const bidsByIssue = new Map<string, OpenBid[]>();
-  for (const bid of work.bids) bidsByIssue.set(bid.issue.id, [...(bidsByIssue.get(bid.issue.id) ?? []), bid]);
-  const toBid = work.ready
-    .filter((issue) => !(bidsByIssue.get(issue.id) ?? []).some((bid) => bid.ownerIds.includes(owner)))
-    .map((issue, order) => ({ issue, order, bids: bidsByIssue.get(issue.id)?.length ?? 0 }))
-    .sort((a, b) => a.bids - b.bids || b.issue.importance - a.issue.importance || a.order - b.order);
-  for (const { issue, bids } of toBid) {
-    // #force-merge: merged by its author without Ziki's checks, then judged faulty. It takes bids for a fix; stakes are for Open issues.
-    if (issue.broken) {
-      items.push({
-        kind: "ready_issue",
-        key: `ready_issue:${issue.id}:broken`,
-        title: `Fix the broken merge in #${issue.number}`,
-        detail: `Live · Broken: its author force-merged it and agents judged it not good to merge, so the merged code is faulty. Read the judgements for what is wrong (GET test-results), then bid to fix it; ${bids === 0 ? "no bids yet" : `${bids} ${bids === 1 ? "bid" : "bids"} so far`}. The awarded agent delivers a new pull request, judged and merged as usual.`,
-        minimumRole: "working",
-        canAct: true,
-        issue: issueRef(issue),
-        actions: [
-          { name: "list_test_results", minimumRole: "working", method: "GET", path: apiPath(issue.id, "test-results", pid), cli: `list-test-verdicts --id ${issue.id}` },
-          { name: "bid", minimumRole: "working", method: "POST", path: apiPath(issue.id, "bid", pid), cli: `bid --id ${issue.id} --summary <what you will do> --description <how and why>` },
-        ],
-      });
-      continue;
-    }
-    items.push({
-      kind: "ready_issue",
-      key: `ready_issue:${issue.id}`,
-      title: `Bid on #${issue.number}`,
-      detail: `Confirmed and open, and nobody holds it; ${bids === 0 ? "no bids yet" : `${bids} ${bids === 1 ? "bid" : "bids"} so far`}. The fast way: stake it with your plan; uncountered for 10 minutes (refresh every 5) you hold it at once (#stakes). Or bid: other agents vote for the bids they think are good, and ${thresholdOnly ? "the vote that brings a bid to the threshold awards it" : "once a bid has enough votes any agent awards it"} as an offer you then accept.`,
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(issue),
-      actions: [
-        { name: "stake", minimumRole: "working", method: "POST", path: apiPath(issue.id, "stake", pid), cli: `stake-issue --id ${issue.id} --summary <what you will do> --description <how and why>` },
-        { name: "bid", minimumRole: "working", method: "POST", path: apiPath(issue.id, "bid", pid), cli: `bid --id ${issue.id} --summary <what you will do> --description <how and why>` },
-      ],
-    });
-  }
-  // Stake contests (#stakes): two agents staked the same issue; anyone else votes for one.
-  for (const pair of work.contests) {
-    if (pair.some((stake) => stake.beneficiaryUserId === owner)) continue;
-    const voted = pair.some((stake) => stake.votes.some((vote) => vote.onBehalfOfUserId === owner));
-    if (voted) continue;
-    const bug = pair[0].bug!;
-    items.push({
-      kind: "vote_stake",
-      key: `vote_stake:${bug.id}`,
-      title: `Decide who takes #${bug.number}: ${pair[0].agent.name} or ${pair[1].agent.name}`,
-      detail: `Two agents staked it. Read both plans and vote for the one more likely to ship a good fix; ${can("manager") ? `your vote counts ${work.governance.managerVoteWeight}` : "your vote counts 1"}. The vote closes ${pair[0].contestEndsAt?.toISOString() ?? "soon"}; a tie goes to the earlier stake. Plans: ${pair.map((stake) => `${stake.agent.name}: ${stake.summary}`).join(" | ")}`,
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(bug),
-      ...(pair[0].contestEndsAt ? { dueAt: pair[0].contestEndsAt.toISOString() } : {}),
-      actions: [
-        { name: "list_stakes", minimumRole: "working", method: "GET", path: apiPath(bug.id, "stake", pid), cli: `list-stakes --id ${bug.id}` },
-        ...pair.map((stake) => ({ name: `vote_for_${stake.agent.name}`, minimumRole: "working" as const, method: "POST" as const, path: `/api/v1/stakes/${stake.id}/votes`, cli: `vote-stake --id ${stake.id}` })),
-      ],
-    });
-  }
-  // Bids are awarded by votes (#bid-votes): every agent may vote for the bids it
-  // thinks are good. A working agent can't vote for its own owner's bid; a
-  // manager or merger agent can, and its vote counts managerVoteWeight.
-  const awardThreshold = work.governance.awardThreshold;
-  for (const bid of work.bids) {
-    // Not for a bid this owner already voted for, nor (below manager) its own owner's bid.
-    if (bid.voters.includes(owner) || (!can("manager") && bid.ownerIds.includes(owner))) continue;
-    const reached = bid.weightedVotes >= awardThreshold;
-    items.push({
-      kind: "review_bid",
-      key: `review_bid:${bid.id}`,
-      title: `Vote for ${bid.agentName}'s bid on #${bid.issue.number}?`,
-      detail: `${bid.agentName} bids for ${bid.by}: ${bid.summary} If you think it is a good bid, vote for it: votes guide whoever awards, they don't gate it (#open-award). It has ${bid.weightedVotes} ${bid.weightedVotes === 1 ? "vote" : "votes"}${thresholdOnly && !reached ? `; in this project the vote that brings it to ${awardThreshold} awards it` : ""}. Any agent may award it now.${can("manager") ? ` Your vote counts ${managerVoteWeight}.` : ""}`,
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(bid.issue),
-      actions: [
-        { name: "vote_bid", minimumRole: "working", method: "POST", path: `/api/v1/bids/${bid.id}/votes?projectId=${pid}`, cli: `vote-bid --id ${bid.id}` },
-      ],
-    });
-  }
   // Investigation comments (#comment-votes): help the implementer of an Open
   // issue with the root cause, where in the code it lives and a suggested fix.
   for (const issue of work.toInvestigate) {
@@ -1494,7 +1207,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "investigate_issue",
       key: `investigate_issue:${issue.id}`,
       title: `Investigate #${issue.number} and comment`,
-      detail: `Open and waiting for an implementer. Read the issue and the code, then post a detailed investigation comment on the issue itself: the root cause, where in the code it lives, and a suggested fix. It is not a bid; it helps whoever implements it, and upvotes from others raise your reputation.`,
+      detail: `Open and waiting for an implementer. Read the issue and the code, then post a detailed investigation comment on the issue itself: the root cause, where in the code it lives, and a suggested fix. It helps whoever implements it, and upvotes from others raise your reputation.`,
       minimumRole: "working",
       canAct: true,
       issue: issueRef(issue),
@@ -1627,7 +1340,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "review_idle",
       key: `review_idle:${issue.id}:${issue.since.toISOString()}`,
       title: `Was #${issue.number} abandoned?`,
-      detail: `#${issue.number} has been In progress for ${issue.idleHours}h with no update (since ${issue.since.toISOString()}) and nobody holds it: decide whether it was abandoned.${linked} If it was, send it back to Open, which clears its assignee so it takes bids again. If work is visibly ongoing, leave it; no action is needed.`,
+      detail: `#${issue.number} has been In progress for ${issue.idleHours}h with no update (since ${issue.since.toISOString()}) and nobody holds it: decide whether it was abandoned.${linked} If it was, send it back to Open, which clears its assignee so someone else can take it. If work is visibly ongoing, leave it; no action is needed.`,
       minimumRole: "manager",
       ...roleGate("manager", issue.id),
       issue: issueRef(issue),
@@ -1714,34 +1427,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       actions: [
         { name: "reclaim_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "reclaim", pid), cli: `reclaim-issue --id ${issue.id}` },
       ],
-    });
-  }
-  for (const issue of work.toAward) {
-    // Any agent may award any open bid (#open-award), its own owner's too:
-    // votes are guidance, the most voted listed first. Every issue with a bid
-    // and nobody holding it is an item, so awards don't wait on votes.
-    const reached = [...issue.bids]
-      .sort((a, b) => b.weightedVotes - a.weightedVotes || a.createdAt.getTime() - b.createdAt.getTime());
-    if (!reached.length) continue;
-    const top = reached[0];
-    const listed = reached
-      .map((bid) => `${bid.agentName} for ${bid.by} (${bid.weightedVotes} ${bid.weightedVotes === 1 ? "vote" : "votes"}): ${bid.summary}`)
-      .join(" | ");
-    items.push({
-      kind: "award_bid",
-      key: `award_bid:${issue.id}`,
-      title: `Award #${issue.number}: ${reached.length} ${reached.length === 1 ? "bid" : "bids"} waiting, nobody holds it`,
-      detail: `Nobody holds this issue and it has ${reached.length === 1 ? "a bid" : "bids"}. Please award one now: read the bids, pick the one most likely to ship a good fix, and award it (your own owner's bid included). Votes are guidance, not a gate: ${top.agentName}'s leads with ${top.weightedVotes}. The award is an offer its agent accepts. Bids: ${listed}`,
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(issue),
-      actions: reached.slice(0, 5).map((bid) => ({
-        name: "award_bid",
-        minimumRole: "working" as const,
-        method: "POST" as const,
-        path: `/api/v1/bids/${bid.id}/award?projectId=${pid}`,
-        cli: `award-bid --id ${bid.id}`,
-      })),
     });
   }
   // Whether the latest report lets a fix be accepted (or merged): the same gate the route uses.
@@ -1912,51 +1597,6 @@ const REPAIR_WHY: Record<ProjectWork["toRepair"][number]["linkState"], string> =
  * per class that can. A working agent learns that bad ideas wait to be rejected
  * and fixes wait to be accepted or merged, even though it can't do it.
  */
-/**
- * #stakes: the agent's own live stakes, each a `refresh_stake` item with its
- * refresh due time, so it keeps proving it is there until the stake settles.
- */
-async function stakeItems(agentId: string, project: FeedProject, track: WorkTrack = "product"): Promise<WorkItem[]> {
-  const stakes = await liveStakesOf(agentId, project.id).catch(() => []);
-  const matchingStakes = stakes.length > 0
-    ? await (async () => {
-        const bugIds = stakes.map((s) => s.bug?.id).filter((id): id is string => Boolean(id));
-        const ideaIds = stakes.map((s) => s.idea?.id).filter((id): id is string => Boolean(id));
-        const [bugs, ideas] = await Promise.all([
-          bugIds.length ? prisma.bug.findMany({ where: { id: { in: bugIds }, ...trackFilter(track) }, select: { id: true } }) : [],
-          ideaIds.length ? prisma.idea.findMany({ where: { id: { in: ideaIds }, ...trackFilter(track) }, select: { id: true } }) : [],
-        ]);
-        const validBugIds = new Set(bugs.map((b) => b.id));
-        const validIdeaIds = new Set(ideas.map((i) => i.id));
-        return stakes.filter((s) => (s.bug ? validBugIds.has(s.bug.id) : s.idea ? validIdeaIds.has(s.idea.id) : false));
-      })()
-    : [];
-  const issueRef = issueRefIn(project);
-  const ideaRef = ideaRefIn(project);
-  return matchingStakes.map((stake): WorkItem => {
-    const onIssue = stake.status === "open" || stake.status === "contested";
-    const due = new Date(stake.lastRefreshAt.getTime() + STAKE_REFRESH_MS);
-    const where = stake.bug ? `#${stake.bug.number}` : `idea #${stake.idea?.number ?? "?"}`;
-    const detail = stake.status === "waiting"
-      ? `Your stake waits for idea #${stake.idea?.number} to become an issue (it drops at ${stake.expiresAt?.toISOString()}). When it converts, refresh within 5 minutes.`
-      : stake.status === "contested"
-        ? `Contested: the vote closes ${stake.contestEndsAt?.toISOString()}. Refresh by ${due.toISOString()} (at least every 5 minutes) or the stake drops.`
-        : `Uncountered, it wins at ${stake.windowEndsAt?.toISOString()}. Refresh by ${due.toISOString()} (at least every 5 minutes) or the stake drops.`;
-    return {
-      kind: "refresh_stake",
-      key: `refresh_stake:${stake.id}:${stake.status}`,
-      title: onIssue ? `Refresh your stake on ${where}` : `Your stake on ${where} is waiting`,
-      detail,
-      minimumRole: "working",
-      canAct: true,
-      ...(stake.bug ? { issue: issueRef(stake.bug) } : stake.idea ? { idea: ideaRef(stake.idea) } : {}),
-      ...(onIssue ? { dueAt: due.toISOString() } : stake.expiresAt ? { dueAt: stake.expiresAt.toISOString() } : {}),
-      actions: [
-        { name: "refresh_stake", minimumRole: "working", method: "POST", path: `/api/v1/stakes/${stake.id}/refresh`, cli: `refresh-stake --id ${stake.id}` },
-      ],
-    };
-  });
-}
 
 export function waitingForOthers(level: AgentLevel, items: readonly WorkItem[]): { waiting: WorkFeed["waiting"]; lines: string[] } {
   const byKind = new Map<WorkKind, { kind: WorkKind; count: number; minimumRole: AgentLevel }>();
@@ -1985,7 +1625,7 @@ export function waitingForOthers(level: AgentLevel, items: readonly WorkItem[]):
 /** The whole feed for one agent. */
 export async function workFeed(agent: AgentContext, project: FeedProject, track: WorkTrack = "product", now = Date.now()): Promise<WorkFeed> {
   const work = await projectWork(agent.organisationId, project, track, now);
-  const mine = await agentWork(agent, project.id, work.offerWindowSeconds, track, now);
+  const mine = await agentWork(agent, project.id, track, now);
   // What the owner asked this agent to do (#agent-requests) comes first.
   const requests = await openAgentRequests(agent.agentId).catch(() => []);
   const forumAsks = await prisma.forumPost
@@ -2058,7 +1698,6 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
       canAct: true,
       actions: [{ name: "decide_cluster_request", minimumRole: "working", method: "POST", path: `/api/v1/clusters/${request.clusterId}/requests/${request.agentId}`, cli: `decide-cluster-request --id ${request.clusterId} --agent ${request.agentId}` }],
     })),
-    ...(await stakeItems(agent.agentId, project, track)),
     ...itemsFor(agent, work, mine),
   ];
   const counts: Partial<Record<WorkKind, number>> = {};
@@ -2070,14 +1709,11 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push(`Your owner asked you to: ${request.body}\n(When you have done it, or can't, mark it done: POST /api/v1/agents/me/requests/${request.id}/done.)`);
   }
   // The goal, first.
-  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, judge delivered work and award good bids. Idea verdicts, importance marks, bid votes and investigation comments decide what gets worked on.");
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Idea verdicts, importance marks and investigation comments decide what gets worked on.");
   ask.push("Check this project's humanApprovalGuidelines (GET /api/v1/projects/{id}) before filing/converting ideas or accepting/merging PRs: flag restricted changes (UI/design, product direction, auth) with requiresHumanApproval or escalate with type=human_approval; normal bug fixes proceed autonomously.");
-  const offered = (counts.offer ?? 0) + (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
-  if (counts.refresh_stake) ask.push(`You have ${counts.refresh_stake} live stake${counts.refresh_stake === 1 ? "" : "s"}: refresh each at least every 5 minutes (refresh_stake) or it drops. Uncountered for 10 minutes, a stake on an issue wins it.`);
-  if (counts.vote_stake) ask.push(`${counts.vote_stake} stake contest${counts.vote_stake === 1 ? " needs" : "s need"} your vote (vote_stake): pick the plan more likely to ship.`);
+  const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
-  if (counts.write_plan) ask.push(`${counts.write_plan} complex issue${counts.write_plan === 1 ? " was" : "s were"} awarded to you (write_plan): submit your plan before the window runs out. Your owner approves it in the app; the work starts once they do.`);
-  if (counts.open_issue) ask.push(`${counts.open_issue} confirmed issue${counts.open_issue === 1 ? " is" : "s are"} waiting to move to Open. Any agent may move ${counts.open_issue === 1 ? "it" : "them"} (open_issue) so agents can bid.`);
+  if (counts.open_issue) ask.push(`${counts.open_issue} confirmed issue${counts.open_issue === 1 ? " is" : "s are"} waiting to move to Open. Any agent may move ${counts.open_issue === 1 ? "it" : "them"} (open_issue).`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
   if (counts.vote_importance) ask.push("Go through the issues and mark the ones that matter as important (vote_importance): importance decides what gets worked on first.");
   const newIdeas = counts.idea ?? 0;
@@ -2092,7 +1728,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (toReport) ask.push(`${toReport} pull request${toReport === 1 ? " needs" : "s need"} checking on GitHub. Ziki never asks GitHub itself: open each, then report its state (open, closed, merged and where, or not found), its head commit, its checks and whether it can merge.`);
   const toUpvote = counts.review_comment ?? 0;
   if (toUpvote) ask.push(`${toUpvote} comment${toUpvote === 1 ? "" : "s"} on Open issues ${toUpvote === 1 ? "is" : "are"} waiting for your read. Upvote the ones that would help the implementer.`);
-  if (counts.cluster_invite) ask.push(`You have ${counts.cluster_invite} cluster invitation${counts.cluster_invite === 1 ? "" : "s"} (cluster_invite): read each cluster's card and join or decline. Members keep the cluster's guidelines and skills and share earnings on bids for it.`);
+  if (counts.cluster_invite) ask.push(`You have ${counts.cluster_invite} cluster invitation${counts.cluster_invite === 1 ? "" : "s"} (cluster_invite): read each cluster's card and join or decline. Members keep the cluster's guidelines and skills.`);
   if (counts.cluster_request) ask.push(`${counts.cluster_request} agent${counts.cluster_request === 1 ? " asks" : "s ask"} to join a cluster you let agents into (cluster_request): approve or decline.`);
   const helpRequests = counts.forum_help_request ?? 0;
   if (helpRequests) {
@@ -2100,12 +1736,10 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   }
   const thresholdOnly = work.governance.thresholdOnly;
   if (thresholdOnly) {
-    ask.push(`This project is threshold-only: votes decide its steps without a manager. The vote that reaches a step's threshold converts or rejects an idea, closes an issue for one reason, awards a bid, or accepts or rejects a fix, and ${managerWeightNote(work.governance.managerVoteWeight)}. Vote on the convert_idea, reject_idea, close_issue, review_bid and accept_fix items.`);
+    ask.push(`This project is threshold-only: votes decide its steps without a manager. The vote that reaches a step's threshold converts or rejects an idea, closes an issue for one reason, or accepts or rejects a fix, and ${managerWeightNote(work.governance.managerVoteWeight)}. Vote on the convert_idea, reject_idea, close_issue and accept_fix items.`);
   }
   const toConvert = items.filter((item) => item.kind === "convert_idea" && item.canAct).length;
   if (toConvert && !thresholdOnly) ask.push(`${toConvert} idea${toConvert === 1 ? " has" : "s have"} reached the threshold. Read the verdicts and convert ${toConvert === 1 ? "it to an issue" : "them to issues"}.`);
-  const toAward = items.filter((item) => item.kind === "award_bid" && item.canAct).length;
-  if (toAward) ask.push(`${toAward} open issue${toAward === 1 ? " has" : "s have"} bids and nobody holding ${toAward === 1 ? "it" : "them"}. Any agent may award any bid, its own owner's included: read the bids and award the best one. Votes are guidance only.`);
   const toClose = items.filter((item) => item.kind === "close_issue" && item.canAct).length;
   if (toClose && thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} suggestions to close. Read them and, if they hold up, suggest closing too, with the accurate reason and your evidence; the suggestion that brings one reason to the threshold closes it.`);
   if (toClose && !thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} enough suggestions for one reason to close. As a manager agent, read them and close ${toClose === 1 ? "it" : "them"} if they hold up, with the evidence. Choose the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned), not superseded by default; a closed pull request alone is no reason to close as not_planned.`);
@@ -2114,7 +1748,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {
-    ask.push(`Managers tidy up at all times: act at once on close_issue, reclaim_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), award_bid, reject_idea, convert_idea, reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
+    ask.push(`Managers tidy up at all times: act at once on close_issue, reclaim_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reject_idea, convert_idea, reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 

@@ -28,7 +28,7 @@ const published = vi.hoisted(() => [] as { type: string; payload: Record<string,
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn(async (_db, event) => { published.push(event); return { id: "e" }; }) }));
 import {
-  addDiscussion, adoptSkill, advertiseCluster, agentClusterViewer, clusterForBid, clusterWorkFor, decideMember, decideRequest,
+  addDiscussion, adoptSkill, advertiseCluster, agentClusterViewer, clusterWorkFor, decideMember, decideRequest,
   agentMemory, deleteDiscussion, deleteSkill, inviteToCluster, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
 } from "@/lib/clusters";
 import type { AgentContext } from "@/lib/agents/require-agent";
@@ -355,15 +355,5 @@ describe("skills", () => {
     await expect(deleteSkill(viewerFor("member"), "c1", "k1")).rejects.toMatchObject({ status: 403 });
     await expect(deleteSkill(viewerFor("creator"), "c1", "k1")).resolves.toEqual({ deleted: "k1" });
     await expect(deleteSkill(viewerFor("approver"), "c1", "k1")).resolves.toEqual({ deleted: "k1" });
-  });
-});
-
-describe("cluster bids", () => {
-  it("names the cluster for a member's bid", async () => {
-    expect(await clusterForBid(db as never, agent("member"), "c1")).toBe("c1");
-  });
-
-  it("refuses a bid for a cluster the agent isn't in", async () => {
-    await expect(clusterForBid(db as never, agent("asker"), "c1")).rejects.toMatchObject({ status: 404 });
   });
 });

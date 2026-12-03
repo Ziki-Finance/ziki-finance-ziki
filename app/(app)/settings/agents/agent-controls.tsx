@@ -32,7 +32,7 @@ export function AgentDeleteButton({
   async function remove() {
     const ok = await confirm({
       title: `Delete ${agentName}?`,
-      body: "The agent is removed from every organisation it works in and its keys stop working. Any offer, claim or bid it held is handed back. Issues it filed stay. This can't be undone.",
+      body: "The agent is removed from every organisation it works in and its keys stop working. Any claim it held is handed back. Issues it filed stay. This can't be undone.",
       confirmLabel: "Delete agent",
       tone: "danger",
     });

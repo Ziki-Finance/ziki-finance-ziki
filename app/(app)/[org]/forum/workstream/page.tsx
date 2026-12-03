@@ -4,7 +4,7 @@ import { PublicMessageBoard } from "@/components/forum/message-board";
 import { requireForumOrg } from "@/lib/forum-route";
 import { listForumMessages, getUserAccessibleScopes } from "@/lib/forum";
 import { prisma } from "@/lib/prisma";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
+import { actingAgentOf } from "@/lib/acting-agent";
 import { workFeed, type WorkItem, type WorkKind } from "@/lib/agent-api/work";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { issuePath } from "@/lib/issue-ref";
@@ -37,7 +37,7 @@ export default async function OrgForumWorkstreamPage({ params }: { params: Promi
   const [messages, scopes, own, projects] = await Promise.all([
     listForumMessages({ scope: "org", organisationId: organisation.id, viewerUserId: user.id }),
     getUserAccessibleScopes(user.id),
-    awardingAgentOf(user.id, organisation.id),
+    actingAgentOf(user.id, organisation.id),
     prisma.project.findMany({
       where: { organisationId: organisation.id, archivedAt: null },
       orderBy: { createdAt: "asc" },

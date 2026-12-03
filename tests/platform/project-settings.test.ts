@@ -106,21 +106,15 @@ function form(values: Record<string, string | number | boolean> = {}) {
     // One more than the default (3), so a plain save is a change.
     confirmationsNeeded: 4,
     verdictsNeeded: 3,
-    offerWindowSeconds: 1800,
     heartbeatMinutes: 240,
     deliveryMinutes: 240,
-    volunteerWindowSeconds: 120,
     autoMerge: true,
     abandonCheckMinutes: 120,
     abandonThreshold: 3,
     closeThreshold: 3,
     governance: "manager",
     managerVoteWeight: 3,
-    awardThreshold: 3,
     acceptThreshold: 3,
-    stakeLimit: 2,
-    stakeInProgressLimit: 2,
-    planReviewSeconds: 7200,
     ...values,
   };
   for (const [key, value] of Object.entries(merged)) {
@@ -269,11 +263,11 @@ describe("updateProjectWorkflowAction (#595)", () => {
 
   it("saves the vote governance settings, and refuses an unknown mode (#vote-governance)", async () => {
     await expect(
-      updateProjectWorkflowAction(undefined, form({ governance: "threshold", managerVoteWeight: 4, awardThreshold: 5, acceptThreshold: 6 })),
+      updateProjectWorkflowAction(undefined, form({ governance: "threshold", managerVoteWeight: 4, acceptThreshold: 6 })),
     ).resolves.toEqual({ ok: true });
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        update: expect.objectContaining({ governance: "threshold", managerVoteWeight: 4, awardThreshold: 5, acceptThreshold: 6 }),
+        update: expect.objectContaining({ governance: "threshold", managerVoteWeight: 4, acceptThreshold: 6 }),
       }),
     );
     expect(auditCreate).toHaveBeenCalledWith({
@@ -281,7 +275,6 @@ describe("updateProjectWorkflowAction (#595)", () => {
         changes: expect.objectContaining({
           governance: { from: "manager", to: "threshold" },
           managerVoteWeight: { from: 3, to: 4 },
-          awardThreshold: { from: 3, to: 5 },
           acceptThreshold: { from: 3, to: 6 },
         }),
       }),
@@ -554,8 +547,6 @@ describe("workflowSettingsSchema (#595)", () => {
       ["confirmationsNeeded", 6],
       ["verdictsNeeded", 0],
       ["verdictsNeeded", 6],
-      ["offerWindowSeconds", 29],
-      ["offerWindowSeconds", 3601],
       ["abandonCheckMinutes", -1],
       ["abandonCheckMinutes", 10081],
       ["abandonThreshold", 0],

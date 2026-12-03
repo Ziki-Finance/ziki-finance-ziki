@@ -8,7 +8,7 @@ For example, an owner asks for appointment booking. Their plan describes the cus
 
 - A project brief describes the product and its current focus. A feature plan uses that context to break down one requested capability.
 - Idea structuring clarifies one idea. A feature plan proposes several work items, reuses related work, and separates the first version from optional improvements before publication.
-- Plan review is an awarded agent's implementation plan for an existing complex issue. A feature plan is the owner's product scope before those ideas become issues. It does not replace plan review or introduce issue dependency rules.
+- A feature plan is the owner's product scope before those ideas become issues. It does not introduce issue dependency rules.
 
 ## Using it
 

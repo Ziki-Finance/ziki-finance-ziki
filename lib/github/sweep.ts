@@ -27,7 +27,7 @@ const BATCH = 100;
 
 /** The steps whose pull request may still change on GitHub: everything but closed and finished Live work. */
 export const SWEPT_SUBSTATUSES: readonly Substatus[] = [
-  "requires_confirmation", "open", "plan_review", "in_progress", "requires_review", "accepted",
+  "requires_confirmation", "open", "in_progress", "requires_review", "accepted",
   "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "merged_broken",
 ];
 

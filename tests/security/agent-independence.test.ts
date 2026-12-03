@@ -42,11 +42,9 @@ describe("reviewer independence (#owner-agents)", () => {
     expect(() => assertIndependentReviewer(aliceWorker, alicesOwnWork)).toThrow(ReviewerNotIndependentError);
   });
 
-  it("ignores claims that are released or only offered", () => {
+  it("ignores claims that are released", () => {
     const released: ReviewedBug = { ...alicesOwnWork, claims: [{ ...alicesOwnWork.claims![0], releasedAt: new Date() }] };
-    const offered: ReviewedBug = { ...alicesOwnWork, claims: [{ ...alicesOwnWork.claims![0], status: "offered" }] };
     expect(reviewerConflict(aliceWorker, released)).toBeNull();
-    expect(reviewerConflict(aliceWorker, offered)).toBeNull();
   });
 });
 

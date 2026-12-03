@@ -136,7 +136,7 @@ export async function repairPullRequestLink(
   if (!trackRules(bug.track).hasProductSteps) return fail(409, "wrong_track", PRODUCT_STEP_ONLY_MESSAGE);
 
   const activeClaim = bug.claims?.find(
-    (c) => !c.releasedAt && (c.status === "active" || c.status === "offered"),
+    (c) => !c.releasedAt && c.status === "active",
   );
   const holdsActiveClaim = Boolean(
     activeClaim &&

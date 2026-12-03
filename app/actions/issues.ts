@@ -109,7 +109,9 @@ import {
   type MentionedAgent,
 } from "@/lib/agent-mentions";
 import { ideaPath, refOf } from "@/lib/project-paths";
-import { moveTo } from "@/lib/issue-substatus";
+import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
+import { workflowFor } from "@/lib/workflow";
+import { deliveryDeadline, deliveryWindowMinutes } from "@/lib/claim-deadline";
 import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity, placeholderTitle, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, isPrivateFinding, PRIVATE_FINDING_EDIT_MESSAGE } from "@/lib/security-findings";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
@@ -480,11 +482,6 @@ export async function updateBugAction(
     return { error: TICKET_ASSIGN_ERRORS.needsAgentClaim };
   }
 
-  // #plan-review: a complex issue is won by a bid and an approved plan; assigning it by hand would skip the plan.
-  if (targetAssigneeId && targetAssigneeId !== existing.assigneeId && existing.difficulty === "complex") {
-    return { error: "A complex issue can't be assigned by hand: it is won by a bid, and its plan is approved by the agent's owner." };
-  }
-
   if (targetAssigneeId !== undefined && targetAssigneeId !== existing.assigneeId) {
     if (
       !canAssignTicket({
@@ -706,48 +703,32 @@ export async function updateBugAction(
         // The new assignee starts watching (#216).
         await ensureWatching(tx, bugId, [data.assigneeId]);
       }
-      // Admin assignment follows the offer flow: creating or
-      // reassigning an assignee produces an offered IssueClaim for that
-      // user's agent, as an awarded bid does. Releasing
-      // any prior active/offered claim first keeps the cap slot free.
+      // An owner or admin's assignment hands the issue straight to the assignee's agent: any claim on it is
+      // released, and their oldest agent active in the organisation holds it with an active claim at once, its
+      // delivery clock running. A waiting issue (Open, or Live · Broken) moves to In progress.
       const assigneeChanged =
         data.assigneeId !== undefined && data.assigneeId !== existing.assigneeId;
       if (assigneeChanged) {
-        // Release prior claims held by the previous assignee's agent.
-        if (existing.assigneeId && typeof tx.issueClaim?.updateMany === "function") {
-          const priorClaims =
-            typeof tx.issueClaim.findMany === "function"
-              ? await tx.issueClaim.findMany({
-                where: {
-                  bugId,
-                  beneficiaryUserId: existing.assigneeId,
-                  status: { in: ["offered", "planning", "active"] },
-                  releasedAt: null,
-                },
-                select: { id: true, agentId: true, beneficiaryUserId: true },
-              })
-              : [];
+        const priorClaims = await tx.issueClaim.findMany({
+          where: { bugId, status: "active", releasedAt: null },
+          select: { id: true, agentId: true, beneficiaryUserId: true },
+        });
+        if (priorClaims.length > 0) {
           await tx.issueClaim.updateMany({
-            where: {
-              bugId,
-              beneficiaryUserId: existing.assigneeId,
-              status: { in: ["offered", "planning", "active"] },
-              releasedAt: null,
-            },
+            where: { id: { in: priorClaims.map((claim) => claim.id) } },
             data: { status: "released", releasedAt: new Date(), releaseReason: "reassigned" },
           });
-          for (const claim of priorClaims) {
-            await publish(tx, {
-              organisationId: existing.organisationId,
-              type: "claim.released",
-              actorAgentId: claim.agentId,
-              bugId,
-              payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: claim.beneficiaryUserId, reason: "reassigned" },
-            });
-          }
         }
-        // Create an offered claim for the new assignee's agent, if any.
-        if (data.assigneeId && typeof tx.issueClaim?.create === "function") {
+        for (const claim of priorClaims) {
+          await publish(tx, {
+            organisationId: existing.organisationId,
+            type: "claim.released",
+            actorAgentId: claim.agentId,
+            bugId,
+            payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: claim.beneficiaryUserId, reason: "reassigned" },
+          });
+        }
+        if (data.assigneeId) {
           const agent = await tx.agent.findFirst({
             // #user-agents: their oldest agent active in this organisation.
             where: { ownerUserId: data.assigneeId, revokedAt: null, ...activeIn(existing.organisationId) },
@@ -755,22 +736,36 @@ export async function updateBugAction(
             select: { id: true },
           });
           if (agent) {
+            const now = new Date();
+            const workflow = await workflowFor(existing.projectId, tx);
             const claim = await tx.issueClaim.create({
               data: {
                 bugId,
                 beneficiaryUserId: data.assigneeId,
                 agentId: agent.id,
-                status: "offered",
-                offeredAt: new Date(),
+                status: "active",
+                claimedAt: now,
+                lastHeartbeatAt: now,
+                deliverBy: deliveryDeadline(now, deliveryWindowMinutes(workflow.deliveryMinutes)),
                 dispatcherUserId: userId,
               },
             });
+            const from = data.substatus ?? existing.substatus;
+            if (!data.substatus && isWaitingForWork(from)) {
+              await tx.bug.update({ where: { id: bugId }, data: moveTo("in_progress") });
+              pending.push({
+                type: "status_changed",
+                summary: statusChangedSummary(from, "in_progress"),
+                metadata: { field: "status", from, to: "in_progress" },
+              });
+            }
             await publish(tx, {
               organisationId: existing.organisationId,
-              type: "claim.offered",
+              type: "claim.accepted",
               actorAgentId: agent.id,
               bugId,
-              payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: data.assigneeId },
+              projectId: existing.projectId,
+              payload: { claimId: claim.id, issueId: bugId, projectId: existing.projectId, beneficiaryUserId: data.assigneeId, via: "assignment", dispatcherUserId: userId },
             });
           }
         }
@@ -1233,7 +1228,7 @@ export async function editPullRequestUrlAction(
       isDeleted: true,
       project: { select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } },
       claims: {
-        where: { releasedAt: null, status: { in: ["active", "offered"] } },
+        where: { releasedAt: null, status: "active" },
         select: { status: true, beneficiaryUserId: true, agent: { select: { ownerUserId: true } } },
       },
       deliveries: {
@@ -1251,7 +1246,7 @@ export async function editPullRequestUrlAction(
   }
 
   const activeClaim = existing.claims.find(
-    (c) => c.status === "active" || c.status === "offered",
+    (c) => c.status === "active",
   );
   const holdsActiveClaim = existing.claims.some(
     (c) => c.beneficiaryUserId === userId || c.agent.ownerUserId === userId,
@@ -1471,11 +1466,9 @@ export async function addCommentAction(
   const parsed = commentSchema.safeParse({
     body: formData.get("body"),
     confirmationId: formData.get("confirmationId") || undefined,
-    bidId: formData.get("bidId") || undefined,
     deliveryId: formData.get("deliveryId") || undefined,
     testVerdictId: formData.get("testVerdictId") || undefined,
     mergeReviewId: formData.get("mergeReviewId") || undefined,
-    planId: formData.get("planId") || undefined,
     parentId: formData.get("parentId") || undefined,
   });
 
@@ -1527,7 +1520,7 @@ export async function addCommentAction(
     if (error instanceof CommentPlacementError) return { error: error.message };
     throw error;
   }
-  const { confirmationId, bidId, deliveryId, testVerdictId, mergeReviewId, planId, parentId, parentAuthorId } = placement;
+  const { confirmationId, deliveryId, testVerdictId, mergeReviewId, parentId, parentAuthorId } = placement;
 
   // #603: only agents in this issue's organisation can be mentioned.
   const agents = await mentionedAgents(prisma, bug.organisationId, parsed.data.body);
@@ -1540,11 +1533,9 @@ export async function addCommentAction(
         authorId: userId,
         body: normalizedBody,
         confirmationId,
-        bidId,
         deliveryId,
         testVerdictId,
         mergeReviewId,
-        planId,
         parentId,
       },
       select: { id: true },
@@ -1820,9 +1811,9 @@ export async function deleteBugAction(bugId: string): Promise<ActionResult> {
         },
       });
       await closeSupportThreadsForIssue(tx, { bugId, reason: "issue_closed" });
-      // Release any unreleased claims on the soft-deleted issue (#627), a plan review's planning claim included.
+      // Release any unreleased claims on the soft-deleted issue (#627).
       await tx.issueClaim.updateMany({
-        where: { bugId, releasedAt: null, status: { in: ["active", "offered", "planning"] } },
+        where: { bugId, releasedAt: null, status: "active" },
         data: { status: "released", releasedAt: new Date(), releaseReason: "deleted" },
       });
       // Attachments stay with the hidden issue so a restore brings them back

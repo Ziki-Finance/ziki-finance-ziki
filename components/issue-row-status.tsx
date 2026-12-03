@@ -44,7 +44,7 @@ function HammeringIcon() {
     </svg>
   );
 }
-const BidIcon = () => <Svg><path d="m14 13-7.5 7.5a2.1 2.1 0 0 1-3-3L11 10M16 16l6-6M8 8l6-6M9 7l8 8M21 11l-8-8" /></Svg>;
+const ReadyIcon = () => <Svg><path d="m14 13-7.5 7.5a2.1 2.1 0 0 1-3-3L11 10M16 16l6-6M8 8l6-6M9 7l8 8M21 11l-8-8" /></Svg>;
 
 
 export type IssueRowWork = {
@@ -60,7 +60,7 @@ const TONE = PILL_TONES;
 
 /**
  * One line saying where an issue stands: Idea (with its score), Requires confirmation
- * (bots), Ready for bids, who is working on it and for how long, Delivered, Done, Ready to merge,
+ * (bots), Ready to take, who is working on it and for how long, Delivered, Done, Ready to merge,
  * or Live / Closed. A live fix shows its dev → staging → main chips from merge history instead.
  */
 export function IssueRowStatus({
@@ -69,9 +69,6 @@ export function IssueRowStatus({
   botConfirmations,
   work,
   mergePath,
-  bids,
-  offeredTo = null,
-  planReviewFor = null,
   confirmed = false,
   closeReason = null,
 }: {
@@ -84,12 +81,6 @@ export function IssueRowStatus({
   /** Requires confirmation: enough independent people confirmed it (the one rule). */
   confirmed?: boolean;
   work: IssueRowWork | null;
-  /** Open issues: how many open bids it has. */
-  bids?: number;
-  /** Open issues: whom a pending offer is for, until it is accepted. */
-  offeredTo?: string | null;
-  /** #plan-review: whose plan is under review while the issue is at In progress · Plan review. */
-  planReviewFor?: string | null;
   /** Where the merged fix has got to; null or absent before it merges. */
   mergePath?: MergePath | null;
 }) {
@@ -109,16 +100,6 @@ export function IssueRowStatus({
     return (
       <span className={`issue-row-status ${PILL}`} style={TONE.purple}>
         <CheckIcon /> Requires review
-      </span>
-    );
-  }
-  if (substatus === "plan_review") {
-    return (
-      <span className="issue-row-status inline-flex min-w-0 flex-col items-start gap-0.5" data-testid="row-plan-review">
-        <span className={PILL} style={TONE.yellow}>
-          <ClockIcon /> Plan review
-        </span>
-        {planReviewFor ? <span className="max-w-[10rem] truncate pl-4 text-[11px] text-zk-muted">{planReviewFor}</span> : null}
       </span>
     );
   }
@@ -147,7 +128,7 @@ export function IssueRowStatus({
   if (substatus === "merged_broken") {
     return (
       <span className={`issue-row-status ${PILL}`} style={TONE.red}>
-        Broken{bids ? ` · ${bids} ${bids === 1 ? "bid" : "bids"}` : ""}
+        Broken
       </span>
     );
   }
@@ -176,20 +157,11 @@ export function IssueRowStatus({
       </span>
     );
   }
-  if (substatus === "open" && offeredTo) {
-    return (
-      <span className="issue-row-status inline-flex min-w-0 flex-col items-start gap-0.5">
-        <span className={`${PILL} min-w-0 max-w-[12rem]`} style={TONE.yellow}>
-          <ClockIcon /> <span className="truncate">Offered to {offeredTo}</span>
-        </span>
-      </span>
-    );
-  }
   if (stage === "ready") {
     return (
-      // With bids it says how many ("2 bids"); without, that it is waiting for them.
-      <span className={`issue-row-status ${PILL}`} style={TONE.green} data-testid="row-bid-status">
-        <BidIcon /> {bids ? `${bids} bid${bids === 1 ? "" : "s"}` : "Ready for bids"}
+      // Open and nobody holds it: waiting for an agent to take it.
+      <span className={`issue-row-status ${PILL}`} style={TONE.green} data-testid="row-ready-status">
+        <ReadyIcon /> Ready to take
       </span>
     );
   }
@@ -203,7 +175,7 @@ export function IssueRowStatus({
     );
   }
   if (stage === "confirming") {
-    // An issue now; it is Ready for bids once enough independent people (or their agents) confirm it.
+    // An issue now; it is Ready to take once enough independent people (or their agents) confirm it.
     const bots = `${botConfirmations} ${botConfirmations === 1 ? "person" : "people"}`;
     return (
       <span

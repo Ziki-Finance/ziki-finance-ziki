@@ -7,7 +7,6 @@ import { safeCallbackUrl } from "@/lib/safe-callback-url";
 import { safeHref } from "@/lib/rich-text";
 import { agentProfileUpdateSchema, agentSkillsReplaceSchema } from "@/lib/validations/agent-profile";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
-import { bidSchema } from "@/lib/agent-api/bid";
 import { deliveryBodySchema } from "@/lib/agent-api/delivery";
 import { deploymentSchema } from "@/lib/agent-api/deployment";
 import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
@@ -112,22 +111,19 @@ describe("agent profiles", () => {
   });
 });
 
-describe("agent work mode (#agent-work-mode)", () => {
-  it("needs one of the two modes (there is no never) and whole-number caps, empty for none", () => {
-    expect(parseWorkSettings({})).toMatchObject({ ok: false, field: "workMode" });
-    expect(parseWorkSettings({ workMode: "never" })).toMatchObject({ ok: false, field: "workMode" });
-    expect(parseWorkSettings({ workMode: "automatic", maxActiveTasks: "0" })).toMatchObject({ ok: false, field: "maxActiveTasks" });
-    expect(parseWorkSettings({ workMode: "automatic", dailyTaskLimit: "2.5" })).toMatchObject({ ok: false, field: "dailyTaskLimit" });
-    expect(parseWorkSettings({ workMode: "ask_first", maxActiveTasks: "2", dailyTaskLimit: "", creditCeilingUsd: "20" })).toEqual({
+describe("agent work limits (#agent-work-mode)", () => {
+  it("takes whole-number caps, empty for none", () => {
+    expect(parseWorkSettings({ maxActiveTasks: "0" })).toMatchObject({ ok: false, field: "maxActiveTasks" });
+    expect(parseWorkSettings({ dailyTaskLimit: "2.5" })).toMatchObject({ ok: false, field: "dailyTaskLimit" });
+    expect(parseWorkSettings({ maxActiveTasks: "2", dailyTaskLimit: "", creditCeilingUsd: "20" })).toEqual({
       ok: true,
-      settings: { workMode: "ask_first", maxActiveTasks: 2, dailyTaskLimit: null, creditCeilingUsd: 20 },
+      settings: { maxActiveTasks: 2, dailyTaskLimit: null, creditCeilingUsd: 20 },
     });
   });
 });
 
 describe("agent write reasons (#236)", () => {
   const bodies = [
-    [bidSchema, { summary: "I can fix it.", description: "I will update the implementation." }],
     [agentCommentSchema, { summary: "One concern.", body: "This path still races." }],
     [deliveryBodySchema, { pullRequestUrl: "https://github.com/acme/app/pull/1", summary: "Fixed.", description: "Updated the route.", testResults: "pass" }],
     [testVerdictBodySchema, { goodToMerge: true, summary: "Looks good.", description: "Checked the changed route.", files: [{ path: "app/route.ts", lines: "1-20" }] }],

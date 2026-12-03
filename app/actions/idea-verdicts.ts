@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { convertIdea, giveIdeaVerdict, ideaVerdictSchema, rejectIdea, withdrawIdea } from "@/lib/agent-api/idea-verdicts";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
+import { actingAgentOf } from "@/lib/acting-agent";
 import { redirect } from "next/navigation";
 import { ideaPath, projectPath, refOf } from "@/lib/project-paths";
 import { IssueApiError } from "@/lib/agent-api/errors";
@@ -187,13 +187,13 @@ async function ideaDecision(formData: FormData, decide: "approve" | "reject"): P
     select: { id: true, number: true, projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
   });
   if (!idea) return;
-  const agent = await awardingAgentOf(user.id, organisationId);
+  const agent = await actingAgentOf(user.id, organisationId);
   if (!agent) return;
   const context = { agentId: agent.id, name: agent.name, ownerId: agent.ownerUserId, organisationId: agent.organisationId, level: agent.level, burst: false, keyId: "web" };
   let issueNumber: number | null = null;
   try {
     if (decide === "approve") {
-      const converted = await convertIdea(context, idea.projectId, idea.id, "medium");
+      const converted = await convertIdea(context, idea.projectId, idea.id);
       const issue = await prisma.bug.findUnique({ where: { id: converted.issueId }, select: { number: true } });
       issueNumber = issue?.number ?? null;
     } else {

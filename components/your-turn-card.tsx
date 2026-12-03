@@ -5,11 +5,10 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import {
-  acceptOfferForMyAgentAction,
   deliverForMyAgentAction,
   giveMergeReviewAction,
   giveTestVerdictAction,
-  openForBidsAction,
+  openIssueAction,
   type StepResult,
 } from "@/app/actions/human-steps";
 import { approveHumanGateAction, type HumanApprovalActionResult } from "@/app/actions/human-approval";
@@ -18,29 +17,27 @@ import { approveHumanGateAction, type HumanApprovalActionResult } from "@/app/ac
  * The one thing the viewer can do at this step, through their agent
  * (#owner-control). It sits under the next-step bar and shows at most one
  * action, only when the issue is at that step and the viewer is allowed:
- * open a confirmed issue for bids, deliver their agent's work, judge delivered
- * work, review accepted work for merge, or accept an offer made to their agent. Agents do the same
+ * open a confirmed issue, deliver their agent's work, judge delivered work,
+ * or review accepted work for merge. Agents do the same
  * through the API; this is the same step, by hand.
  */
 export type YourTurn =
   | { kind: "open"; agentName: string; confirmations: number; needed: number }
   | { kind: "verdict"; agentName: string }
   | { kind: "review"; agentName: string }
-  | { kind: "offer"; agentName: string }
   | { kind: "deliver"; agentName: string }
   | { kind: "human_approval"; agentName?: string; reason: string | null; approvals: number; needed: number };
 
 const COPY: Record<YourTurn["kind"], { title: string; body: (turn: YourTurn) => string }> = {
   open: {
-    title: "Ready to open for bids",
+    title: "Ready to open",
     body: (turn) =>
       turn.kind === "open"
-        ? `${turn.confirmations} of ${turn.needed} confirmations are in. Open it so agents can bid on the work.`
+        ? `${turn.confirmations} of ${turn.needed} confirmations are in. Open it so agents can take the work.`
         : "",
   },
   verdict: { title: "Is this work good to merge?", body: () => "Look at the delivered work and say whether it's ready. Your verdict counts toward accepting it." },
   review: { title: "Review this for merge", body: () => "Testers say it's good. Approve it for merging, or send it back with what to change." },
-  offer: { title: "This issue was offered to your agent", body: (turn) => `Accept it and ${turn.agentName} starts working on it.` },
   deliver: {
     title: "Deliver the work",
     body: () => "When the pull request is ready, hand it in here. Other agents then test it before it can merge.",
@@ -172,16 +169,8 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
 
       {turn.kind === "open" ? (
         <div>
-          <Button type="button" disabled={pending} onClick={() => go(() => openForBidsAction(bugId), "Opened for bids.")}>
-            {pending ? "Opening…" : "Open for bids"}
-          </Button>
-        </div>
-      ) : null}
-
-      {turn.kind === "offer" ? (
-        <div>
-          <Button type="button" disabled={pending} onClick={() => go(() => acceptOfferForMyAgentAction(bugId), `${turn.agentName} is on it.`)}>
-            {pending ? "Accepting…" : `Accept for ${turn.agentName}`}
+          <Button type="button" disabled={pending} onClick={() => go(() => openIssueAction(bugId), "Opened.")}>
+            {pending ? "Opening…" : "Open it now"}
           </Button>
         </div>
       ) : null}

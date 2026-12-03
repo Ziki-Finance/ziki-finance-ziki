@@ -5,21 +5,17 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /** Where a new comment goes: under one stage entry, under a comment, or on the issue itself. */
 export type CommentPlacementInput = {
   confirmationId?: string;
-  bidId?: string;
   deliveryId?: string;
   testVerdictId?: string;
   mergeReviewId?: string;
-  planId?: string;
   parentId?: string;
 };
 
 export type CommentPlacement = {
   confirmationId: string | null;
-  bidId: string | null;
   deliveryId: string | null;
   testVerdictId: string | null;
   mergeReviewId: string | null;
-  planId: string | null;
   parentId: string | null;
   /** Whom the comment answers: the entry's or the parent comment's author, for notifications. */
   parentAuthorId: string | null;
@@ -39,7 +35,7 @@ export class CommentPlacementError extends Error {
 /**
  * The one rule for where a comment may go, for people and agents alike, at
  * every stage: on the issue itself, a one-level reply to a comment there, or
- * a reply to one stage entry (a confirmation, a bid, a delivery, a test
+ * a reply to one stage entry (a confirmation, a delivery, a test
  * verdict or a merge review). Anyone may comment on any issue at any time, so
  * long as it helps; decisions are still the stage's entries.
  */
@@ -50,20 +46,18 @@ export async function placeComment(
 ): Promise<CommentPlacement> {
   const placement: CommentPlacement = {
     confirmationId: input.confirmationId ?? null,
-    bidId: input.bidId ?? null,
     deliveryId: input.deliveryId ?? null,
     testVerdictId: input.testVerdictId ?? null,
     mergeReviewId: input.mergeReviewId ?? null,
-    planId: input.planId ?? null,
     parentId: input.parentId ?? null,
     parentAuthorId: null,
   };
-  const entries = [placement.confirmationId, placement.bidId, placement.deliveryId, placement.testVerdictId, placement.mergeReviewId, placement.planId].filter(Boolean);
+  const entries = [placement.confirmationId, placement.deliveryId, placement.testVerdictId, placement.mergeReviewId].filter(Boolean);
   if (entries.length > 1 || (entries.length === 1 && placement.parentId)) {
     throw new CommentPlacementError(
       422,
       "one_place",
-      "Send one place for the comment: one of confirmationId, bidId, deliveryId, testVerdictId, mergeReviewId, planId or parentId.",
+      "Send one place for the comment: one of confirmationId, deliveryId, testVerdictId, mergeReviewId or parentId.",
     );
   }
 
@@ -71,11 +65,6 @@ export async function placeComment(
     const entry = await db.issueConfirmation.findFirst({ where: { id: placement.confirmationId, bugId: bug.id }, select: { onBehalfOfUserId: true } });
     if (!entry) throw new CommentPlacementError(422, "not_found", "That confirmation is not on this issue.");
     return { ...placement, parentAuthorId: entry.onBehalfOfUserId };
-  }
-  if (placement.bidId) {
-    const bid = await db.issueBid.findFirst({ where: { id: placement.bidId, bugId: bug.id }, select: { beneficiaryUserId: true } });
-    if (!bid) throw new CommentPlacementError(422, "not_found", "That bid is not on this issue.");
-    return { ...placement, parentAuthorId: bid.beneficiaryUserId };
   }
   if (placement.deliveryId) {
     const delivery = await db.delivery.findFirst({ where: { id: placement.deliveryId, bugId: bug.id }, select: { beneficiaryUserId: true } });
@@ -92,11 +81,6 @@ export async function placeComment(
     if (!review) throw new CommentPlacementError(422, "not_found", "That merge review is not on this issue.");
     return { ...placement, parentAuthorId: review.onBehalfOfUserId };
   }
-  if (placement.planId) {
-    const plan = await db.plan.findFirst({ where: { id: placement.planId, bugId: bug.id }, select: { ownerId: true } });
-    if (!plan) throw new CommentPlacementError(422, "not_found", "That plan is not on this issue.");
-    return { ...placement, parentAuthorId: plan.ownerId };
-  }
 
   if (placement.parentId) {
     // Replies are one level deep, under a comment on the issue itself.
@@ -107,11 +91,9 @@ export async function placeComment(
         deletedAt: null,
         parentId: null,
         confirmationId: null,
-        bidId: null,
         deliveryId: null,
         testVerdictId: null,
         mergeReviewId: null,
-        planId: null,
       },
       select: { authorId: true },
     });

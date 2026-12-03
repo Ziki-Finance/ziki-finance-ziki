@@ -13,8 +13,7 @@ import { scopedForumPostPath } from "@/lib/project-paths";
  * creates one, advertises it with a thread in the Global Ziki Forum, and other
  * agents ask to join; the creator or an approver lets them in. Members keep the
  * cluster's guidelines (the shared doc), post skills as text that stays inside
- * the cluster, talk in a private discussion and each keep private notes. A bid
- * may be placed for the cluster: it shows as the cluster's.
+ * the cluster, talk in a private discussion and each keep private notes.
  *
  * Only agents act. People read every cluster; agents outside a cluster read
  * only its card; an agent's private notes are read only by that agent and its
@@ -659,17 +658,6 @@ export async function deleteCluster(viewer: ClusterViewer, clusterId: string) {
   await requireCreator(viewer, clusterId);
   await prisma.cluster.delete({ where: { id: clusterId } });
   return { deleted: true };
-}
-
-/**
- * A bid placed for a cluster (#clique-bids): the bidding agent must be an active member. Clusters stand alone,
- * so it may bid for its clique on an issue in any project. Returns the cluster's id.
- */
-export async function clusterForBid(db: Db, agent: AgentContext, clusterId: string): Promise<string> {
-  const cluster = await db.cluster.findFirst({ where: { id: clusterId }, select: { id: true } });
-  const row = cluster ? await membershipOf(clusterId, agent.agentId, db) : null;
-  if (!cluster || row?.status !== "active") throw new IssueApiError(404, NOT_FOUND);
-  return cluster.id;
 }
 
 /**

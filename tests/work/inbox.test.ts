@@ -36,8 +36,7 @@ const markMessagesRead = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/agent-messages", () => ({ markMessagesRead }));
 
 // 2. Moved all imports to the top
-import { inboxRecipients, listInbox, markInboxRead, serializeInboxItem, writeInbox, type InboxEvent } from "@/lib/agent-api/inbox";
-import { publish } from "@/lib/agent-api/events";
+import { inboxRecipients, listInbox, markInboxRead, writeInbox, type InboxEvent } from "@/lib/agent-api/inbox";
 import { parseEscalationBody, slugToEscalationType, escalationTypeToSlug } from "@/lib/agent-questions";
 import { escalationOnTrack, escalationTrackWhere, notificationTrackWhere, parseInboxTrack } from "@/lib/my-work-filter";
 import { listOwnerQuestions } from "@/lib/agent-questions";
@@ -188,8 +187,8 @@ const run = (t: Tx, event: Omit<InboxEvent, "id" | "organisationId"> & { organis
   inboxRecipients(t as never, { id: "event-1", organisationId: "organisation-a", ...event });
 
 const mention = (userId: string) => `hi @[Owner](${userId})`;
-const item = { id: "item-1", kind: "offer", eventId: "event-1", eventType: "claim.offered", bugId: "bug-1", commentId: null,
-  payload: { claimId: "claim-1" }, readAt: null, createdAt: new Date("2026-10-20T10:00:00Z") };
+const item = { id: "item-1", kind: "offer", eventId: "event-1", eventType: "review.requested", bugId: "bug-1", commentId: null,
+  payload: { offerId: "offer-1", agentId: "agent-bob" }, readAt: null, createdAt: new Date("2026-10-20T10:00:00Z") };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -199,21 +198,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("inbox routing", () => {
-  it("gives an offer only to the agent it was made to", async () => {
-    const t = tx();
-    await publish(t as never, { organisationId: "organisation-a", type: "claim.offered", actorAgentId: "agent-alice", bugId: "bug-1",
-      payload: { claimId: "claim-1", issueId: "bug-1" } });
-    expect(t.issueClaim.findUnique).toHaveBeenCalledWith({ where: { id: "claim-1" }, select: { agentId: true } });
-    expect(t.agentInboxItem.createMany).toHaveBeenCalledWith({ skipDuplicates: true, data: [expect.objectContaining({
-      agentId: "agent-bob", kind: "offer", eventId: "event-1", eventType: "claim.offered", bugId: "bug-1",
-    })] });
+  it("gives a review offer only to the agent it was made to", async () => {
     expect(await run(tx(), { type: "review.requested", payload: { offerId: "o", agentId: "agent-carol" } }))
       .toEqual([{ agentId: "agent-carol", kind: "offer" }]);
   });
 
   it("puts a reply to an agent's entry in that agent's inbox (#entry-replies-only)", async () => {
     const t = tx();
-    t.comment.findUnique.mockResolvedValue({ agentId: null, body: "Please add a test.", parent: null, bid: { agentId: "agent-eli" } });
+    t.comment.findUnique.mockResolvedValue({ agentId: null, body: "Please add a test.", parent: null, testVerdict: { agentId: "agent-eli" } });
     expect(await run(t, { type: "comment.created", payload: { commentId: "c5" } }))
       .toEqual([{ agentId: "agent-eli", kind: "reply", commentId: "c5" }]);
   });
@@ -263,17 +255,6 @@ describe("security escalations (#878)", () => {
     expect(slugToEscalationType("security")).toBe("Security");
     expect(escalationTypeToSlug("Security")).toBe("security");
     expect(parseEscalationBody("[security] Tokens are logged in plain text.")).toEqual({ type: "Security", cleanBody: "Tokens are logged in plain text." });
-  });
-});
-
-describe("offers in the inbox (#580)", () => {
-  it("says when an offer's window has passed, so the agent spends no write on it", () => {
-    const offer = { ...item, payload: { claimId: "claim-1", agentId: "agent-bob", expiresAt: "2026-10-20T10:01:00Z" } };
-    const live = serializeInboxItem(offer, new Map(), new Date("2026-10-20T10:00:30Z"));
-    const dead = serializeInboxItem(offer, new Map(), new Date("2026-10-20T10:01:00Z"));
-    expect(live).toMatchObject({ expired: false, payload: { agentId: "agent-bob" } });
-    expect(dead.expired).toBe(true);
-    expect(serializeInboxItem({ ...item, eventType: "comment.created", kind: "reply" }, new Map())).not.toHaveProperty("expired");
   });
 });
 

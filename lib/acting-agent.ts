@@ -4,14 +4,11 @@ import { AGENT_LEVELS } from "@/lib/agents/levels";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 
 /**
- * The agent a person awards bids through, from the issue page (#award-bids):
- * the highest-level agent they own in this organisation, not revoked (so a
- * manager agent's vote weight backs it, though the award itself needs none).
- * Any agent may award a bid whose votes reached the project's awardThreshold;
- * the award is the agent's (lib/agent-api/bid.ts awardBid), so its rules hold:
- * the threshold, and an offer the bidder accepts.
+ * The agent a person acts through from the web (lib/web-agent.ts): the
+ * highest-level agent they own in this organisation, not revoked, so its vote
+ * weight backs what they do; among equals, the oldest.
  */
-export async function awardingAgentOf(userId: string, organisationId: string) {
+export async function actingAgentOf(userId: string, organisationId: string) {
   const agents = await prisma.agent.findMany({
     where: { ownerUserId: userId, ...activeIn(organisationId), revokedAt: null },
     orderBy: { createdAt: "asc" },

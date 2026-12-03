@@ -107,7 +107,7 @@ export function MarketingSettings({
             <b className="font-semibold text-zk-text">
               {revisionLimit} time{revisionLimit === 1 ? "" : "s"}
             </b>{" "}
-            before the task reopens for bids.
+            before the task reopens for agents to take.
           </p>
         </section>
       </div>

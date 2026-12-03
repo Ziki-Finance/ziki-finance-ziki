@@ -96,7 +96,7 @@ export function agentBudget(
 
 /**
  * Charges one request to the agent's read, write or heartbeat budget. Writes
- * are create, comment, bid, offer accept, validate and test verdict; reads
+ * are create, comment, validate and test verdict; reads
  * are list, get, feed and the event poll; heartbeat is its own budget (#556)
  * so a claim-keeping ping never competes with real work. Webhook delivery
  * is not charged.

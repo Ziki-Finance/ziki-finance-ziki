@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-/** Active work (#556, #593): the holder heartbeats its claim, a silent or overdue claim is released and its issue reopened for bids, and delivered work is never taken back. */
+/** Active work (#556, #593): the holder heartbeats its claim, a silent or overdue claim is released and its issue reopened, and delivered work is never taken back. */
 const db = vi.hoisted(() => ({
   // #agent-posting-block: requireAgent asks on every write; no agent here is blocked.
   agentPostingBlock: { findFirst: vi.fn(async () => null) },
@@ -35,7 +35,7 @@ import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { currentHold } from "@/lib/issue-holders";
 import { staleHold } from "@/lib/agent-api/stale-hold";
 import { classifyAgentStatus, isClaimStalled, loadOwnAgents } from "@/lib/dashboard-overview";
-import { focusOf, holdsWork, isOnlineNow, nudgeNote, projectAgentState, stepFor, NOT_RESPONDING_AFTER_MS, QUESTIONS_HREF, type HeldClaimSignal, type ProjectAgent, type ProjectAgentClaim } from "@/lib/agents/project-agents";
+import { focusOf, holdsWork, isOnlineNow, nudgeNote, projectAgentState, stepFor, QUESTIONS_HREF, type HeldClaimSignal, type ProjectAgent, type ProjectAgentClaim } from "@/lib/agents/project-agents";
 import { loadAgentStuckContext } from "@/app/(app)/agent/[username]/data";
 
 const now = new Date("2026-10-19T12:00:00Z");
@@ -48,7 +48,7 @@ function request(query = "?projectId=project", key = true) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  // setTimeout is faked so the re-offer's expiry timer is armed but never fires.
+  // setTimeout is faked so no timer armed by a release ever fires.
   vi.useFakeTimers({ toFake: ["Date", "setTimeout"] }); vi.setSystemTime(now);
   db.agentActivation.findUnique.mockResolvedValue({ level: "working", burst: false, burstUntil: null, deactivatedAt: null });
   db.agentApiKey.findUnique.mockResolvedValue({ id: "key", revokedAt: null, organisationId: "organisation", agent: { id: "agent", name: "Agent", ownerUserId: "owner", revokedAt: null, username: "agent", tagline: "Test agent", about: "A test agent.", _count: { skills: 1 }, owner: { memberships: [{ organisationId: "organisation" }] } } });
@@ -61,7 +61,7 @@ beforeEach(() => {
   db.issueClaim.findMany.mockResolvedValue([{ id: "claim", bugId: "issue", bug: { organisationId: "organisation", projectId: "project" } }]);
   db.issueClaim.update.mockResolvedValue({ ...claim, lastHeartbeatAt: now });
   db.issueClaim.count.mockResolvedValue(0);
-  db.issueClaim.create.mockResolvedValue({ id: "claim-next", bugId: "issue", offeredAt: now });
+  db.issueClaim.create.mockResolvedValue({ id: "claim-next", bugId: "issue" });
   db.issueClaim.groupBy.mockResolvedValue([]);
   db.bugActivity.createMany.mockResolvedValue({ count: 2 });
   db.agentInboxItem.findMany.mockResolvedValue([]);
@@ -91,11 +91,9 @@ describe("claim heartbeats", () => {
     expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(db.issueClaim.findFirst.mock.invocationCallOrder[0]);
     expect(db.agentAuditEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "claims.heartbeat", payload: { status: 200, request: true } }) });
   });
-  it("rejects another agent, offered claims, and absent/released claims", async () => {
+  it("rejects another agent, and absent/released claims", async () => {
     db.issueClaim.findFirst.mockResolvedValueOnce({ ...claim, agentId: "other" });
     expect((await POST(request(), context)).status).toBe(403);
-    db.issueClaim.findFirst.mockResolvedValueOnce({ ...claim, status: "offered" });
-    expect((await POST(request(), context)).status).toBe(409);
     db.issueClaim.findFirst.mockResolvedValueOnce(null);
     expect((await POST(request(), context)).status).toBe(409);
     expect(db.issueClaim.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { bugId: "issue", releasedAt: null } }));
@@ -149,9 +147,8 @@ describe("stale claim release", () => {
       bug: { pullRequestUrl: null },
     });
     expect(await releaseStaleClaims("project")).toEqual({ released: 1 });
-    // The reopened issue waits in Open for bids: nobody is offered it (#bids-only-offers).
+    // The reopened issue waits in Open: nobody is handed it.
     expect(db.issueClaim.create).not.toHaveBeenCalled();
-    expect(db.agentEvent.create).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ type: "claim.offered" }) }));
     expect(db.issueClaim.update).toHaveBeenCalledWith({
       where: { id: "claim" },
       data: { status: "released", releasedAt: now, releaseReason: "deadline" },
@@ -213,7 +210,6 @@ describe("claim release countdown", () => {
       agent: { name: "Working agent" },
       beneficiary: { name: "Issue owner" },
       dispatcher: null,
-      awardedBid: null,
       bug: { projectId: "project", pullRequestUrl: null },
     });
     await expect(currentHold("issue")).resolves.toMatchObject({ releaseAt: deliverBy });
@@ -406,12 +402,11 @@ describe("owner pause", () => {
     } });
   });
 
-  it("releases pending offers on pause, keeps active claims, and does not apply the transition twice", async () => {
+  it("keeps active claims on pause, and does not apply the transition twice", async () => {
     expect(await setAgentPaused("agent", true)).toEqual({ ok: true });
-    expect(db.issueClaim.updateMany).toHaveBeenCalledWith({ where: { agentId: "agent", status: "offered", releasedAt: null },
-      data: { status: "released", releasedAt: now, releaseReason: "paused" } });
-    expect(db.agentEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ type: "claim.released", bugId: "issue", organisationId: "organisation" }) }));
+    expect(db.agent.update).toHaveBeenCalledWith({ where: { id: "agent" }, data: { pausedAt: now } });
     expect(db.issueClaim.update).not.toHaveBeenCalled();
+    expect(db.issueClaim.updateMany).not.toHaveBeenCalled();
     db.agent.findFirst.mockResolvedValue({ id: "agent", pausedAt: now });
     db.agent.update.mockClear();
     await setAgentPaused("agent", true);
@@ -427,7 +422,7 @@ describe("owner pause", () => {
 
   it("keeps owner identity and pause metadata out of the shared holder API view", async () => {
     db.issueClaim.findFirst.mockResolvedValue({ ...claim, agent: { name: "Agent", ownerUserId: "private", pausedAt: now },
-      beneficiary: { name: "Owner" }, dispatcher: null, awardedBid: null, offeredAt: null, deliverBy: null, bug: { projectId: "project", pullRequestUrl: null } });
+      beneficiary: { name: "Owner" }, dispatcher: null, deliverBy: null, bug: { projectId: "project", pullRequestUrl: null } });
     const holder = await currentHold("issue");
     expect(holder).toMatchObject({ agentName: "Agent", status: "active" });
     expect(holder).not.toHaveProperty("ownerUserId");
@@ -436,7 +431,7 @@ describe("owner pause", () => {
   });
 
   it("does not report a paused agent's silent claim as stale", async () => {
-    const silent = { ...claim, status: "active", offeredAt: null, deliverBy: null, waitingOnOwnerSince: null, bug: { projectId: "project", pullRequestUrl: null, status: "in_progress" } };
+    const silent = { ...claim, status: "active", deliverBy: null, waitingOnOwnerSince: null, bug: { projectId: "project", pullRequestUrl: null, status: "in_progress" } };
     db.issueClaim.findFirst.mockResolvedValue({ ...silent, agent: { pausedAt: now } });
     await expect(staleHold("issue", now)).resolves.toBeNull();
     db.issueClaim.findFirst.mockResolvedValue({ ...silent, agent: { pausedAt: null } });
@@ -447,12 +442,11 @@ describe("owner pause", () => {
 describe("agents at work in a project (#online-agents)", () => {
   const minutes = (n: number) => new Date(now.getTime() - n * 60_000);
   const live: HeldClaimSignal = {
-    status: "active", issueNumber: 7, issueStatus: "in_progress", offeredAt: minutes(60), claimedAt: minutes(55),
+    issueNumber: 7, issueStatus: "in_progress", claimedAt: minutes(55),
     lastHeartbeatAt: minutes(2), deliverBy: new Date(now.getTime() + 3_600_000), waitingOnOwnerSince: null, pullRequestUrl: null,
   };
-  const offer: HeldClaimSignal = { ...live, status: "offered", issueNumber: 9, claimedAt: null, lastHeartbeatAt: null, deliverBy: null, offeredAt: minutes(10) };
   const state = (claims: HeldClaimSignal[], extra: Partial<Parameters<typeof projectAgentState>[0]> = {}) =>
-    projectAgentState({ claims, openBids: 0, paused: false, hasUnansweredQuestion: false, lastSeenAt: minutes(1), now, ...extra }).status;
+    projectAgentState({ claims, paused: false, hasUnansweredQuestion: false, lastSeenAt: minutes(1), now, ...extra }).status;
 
   it("calls quiet or overdue work stuck, ahead of everything but a pause, and live work working", () => {
     expect(state([live])).toBe("working");
@@ -464,19 +458,8 @@ describe("agents at work in a project (#online-agents)", () => {
     expect(state([{ ...live, issueStatus: "done", lastHeartbeatAt: minutes(400) }])).toBe("delivered");
   });
 
-  it("calls an offer not responding only when the agent hasn't been seen since it was made, past the window", () => {
-    expect(state([offer], { lastSeenAt: minutes(20) })).toBe("not_responding");
-    expect(state([offer], { lastSeenAt: null })).toBe("not_responding");
-    // Seen since the offer: it is deciding, not ignoring it.
-    expect(state([offer], { lastSeenAt: minutes(1) })).toBe("offered");
-    // Too soon to say.
-    const fresh = { ...offer, offeredAt: new Date(now.getTime() - NOT_RESPONDING_AFTER_MS + 1_000) };
-    expect(state([fresh], { lastSeenAt: minutes(20) })).toBe("offered");
-  });
-
-  it("falls back to bidding, then idle only while online, away within a day, then offline", () => {
-    expect(state([], { openBids: 2 })).toBe("bidding");
-    // Idle is free and online now: the agents that get offers and hand-overs.
+  it("falls back to idle only while online, away within a day, then offline", () => {
+    // Idle is free and online now.
     expect(state([], { lastSeenAt: minutes(10) })).toBe("idle");
     expect(state([], { lastSeenAt: minutes(20) })).toBe("away");
     expect(state([], { lastSeenAt: minutes(60 * 23) })).toBe("away");
@@ -485,10 +468,7 @@ describe("agents at work in a project (#online-agents)", () => {
 
   it("calls an agent clearing the queue working, claim or not, for 5 minutes after its last step (#work-alerts)", () => {
     expect(state([], { lastActedAt: minutes(2) })).toBe("working");
-    expect(state([], { openBids: 2, lastActedAt: minutes(2) })).toBe("working");
     expect(state([], { lastActedAt: minutes(6) })).toBe("idle");
-    // An offer still says so first: its owner has to know it is waiting.
-    expect(state([offer], { lastActedAt: minutes(2) })).toBe("offered");
   });
 
   it("calls an agent online when it checked in within 15 minutes and isn't paused", () => {
@@ -500,16 +480,15 @@ describe("agents at work in a project (#online-agents)", () => {
   });
 
   const held = (extra: Partial<ProjectAgentClaim> = {}): ProjectAgentClaim => ({
-    id: "c", bugId: "bug-7", status: "active", issueNumber: 7, issueTitle: "Fix login", issueStatus: "in_progress", href: "/acme/web/7", stuck: false, unanswered: false, ...extra,
+    id: "c", bugId: "bug-7", issueNumber: 7, issueTitle: "Fix login", issueStatus: "in_progress", href: "/acme/web/7", stuck: false, ...extra,
   });
   const agent = (extra: Partial<ProjectAgent> = {}): ProjectAgent => ({
     id: "a", name: "Ada's Claude", username: "ada-claude", avatar: null, ownerUserId: "ada", ownerName: "Ada",
-    status: "working", detail: "", lastSeenAt: minutes(1), openBids: 0, claims: [held()], ...extra,
+    status: "working", detail: "", lastSeenAt: minutes(1), claims: [held()], ...extra,
   });
 
-  it("holds work while it has an offer, a plan or work in progress, not when its work is only delivered", () => {
+  it("holds work while it has work in progress, not when its work is only delivered", () => {
     expect(holdsWork(agent())).toBe(true);
-    expect(holdsWork(agent({ claims: [held({ status: "offered", issueStatus: "open" })] }))).toBe(true);
     expect(holdsWork(agent({ claims: [held({ issueStatus: "done" })] }))).toBe(false);
     expect(holdsWork(agent({ claims: [] }))).toBe(false);
   });
@@ -520,21 +499,17 @@ describe("agents at work in a project (#online-agents)", () => {
     expect(focusOf(agent())).toMatchObject({ text: "Working on", claim: { issueNumber: 7 } });
     // Working with no claim: clearing the queue, with no issue to name.
     expect(focusOf(agent({ claims: [] }))).toEqual({ text: "Helping clear the queue: voting, testing and reviewing", claim: null });
-    expect(focusOf(agent({ status: "idle", claims: [] })).text).toBe("Free: it can be offered work");
-    expect(focusOf(agent({ status: "bidding", claims: [], openBids: 2 })).text).toBe("Bidding on 2 issues, waiting for an award");
+    expect(focusOf(agent({ status: "idle", claims: [] })).text).toBe("Free: it can be given work");
   });
 
   it("offers the viewer one step, only where they can take it", () => {
-    // Its owner answers its question, accepts its offer, or nudges it when it is stuck.
+    // Its owner answers its question, or nudges it when it is stuck.
     expect(stepFor(agent({ status: "waiting" }), "ada")).toEqual({ kind: "link", label: "Answer it", href: QUESTIONS_HREF });
-    const offered = agent({ status: "offered", claims: [held({ status: "offered", issueStatus: "open" })] });
-    expect(stepFor(offered, "ada")).toEqual({ kind: "link", label: "Accept the offer", href: "/acme/web/7" });
     const stuck = agent({ status: "stuck", claims: [held({ stuck: true })] });
     expect(stepFor(stuck, "ada")).toMatchObject({ kind: "nudge", label: "Nudge it", claim: { bugId: "bug-7" } });
     expect(nudgeNote(7)).toContain("#7");
-    // Someone else can't answer for it, accept for it or nudge it (only its owner nudges it)…
+    // Someone else can't answer for it or nudge it (only its owner nudges it)…
     expect(stepFor(agent({ status: "waiting" }), "bo")).toBeNull();
-    expect(stepFor(offered, "bo")).toBeNull();
     expect(stepFor(stuck, "bo")).toBeNull();
     // …but can review what it delivered; its owner can't review their own agent's work.
     const delivered = agent({ status: "delivered", claims: [held({ issueStatus: "done" })] });

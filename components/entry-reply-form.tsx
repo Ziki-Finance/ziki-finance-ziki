@@ -7,21 +7,19 @@ import { addCommentAction } from "@/app/actions/issues";
 import { COMMENT_MAX_CHARS } from "@/lib/validations/issue";
 
 /**
- * What a reply is under: a stage entry (a confirmation, a bid, a test verdict
- * or a merge review), or a comment on the issue itself.
+ * What a reply is under: a stage entry (a confirmation, a delivery, a test
+ * verdict or a merge review), or a comment on the issue itself.
  */
 export type ReplyTarget =
   | { confirmationId: string }
-  | { bidId: string }
   | { deliveryId: string }
   | { testVerdictId: string }
   | { mergeReviewId: string }
-  | { planId: string }
   | { parentId: string };
 
 /**
  * A plain reply to one stage entry: a confirmation (#issue-confirmations),
- * a bid (#issue-bids), a delivery (#delivered-step), a test verdict or a merge review (#review-entries), or
+ * a delivery (#delivered-step), a test verdict or a merge review (#review-entries), or
  * to a comment on the issue itself. Replies carry no type or verdict.
  *
  * `icon` shows the closed form as a reply icon in the entry's top-right

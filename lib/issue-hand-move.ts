@@ -75,7 +75,7 @@ export async function moveIssueByHand(
 
     if (leavesWork) {
       const claims = await tx.issueClaim.findMany({
-        where: { bugId, releasedAt: null, status: { in: ["offered", "planning", "active"] } },
+        where: { bugId, releasedAt: null, status: "active" },
         select: { id: true, agentId: true, beneficiaryUserId: true },
       });
       if (claims.length > 0) {

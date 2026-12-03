@@ -141,7 +141,7 @@ export type CreateTakeItBackResult =
 /**
  * Creates the revert issue and records the request on the original, in one
  * transaction. An owner or admin may ask once; the revert issue then follows
- * the normal lifecycle (confirmation, bids, delivery, judgements, merge review).
+ * the normal lifecycle (confirmation, assignment, delivery, judgements, merge review).
  */
 export async function createTakeItBack(input: {
   issueId: string;

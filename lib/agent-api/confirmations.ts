@@ -172,8 +172,8 @@ export type GivenConfirmation = {
 const NOT_FOUND = "No such issue in this project.";
 
 /**
- * Where an issue can be before it is confirmed. A bid can be awarded while the
- * issue awaits confirmation (#open-award), and a released claim sends it back
+ * Where an issue can be before it is confirmed. An owner can assign it while
+ * it awaits confirmation, and a released claim sends it back
  * to Open, so its work can start, be delivered and be judged first; accepting
  * it still needs the confirmation (`merge.ts`), so it must still be possible
  * to give one there.
@@ -340,7 +340,7 @@ async function moveToOpen(tx: Prisma.TransactionClient, bugId: string, actorId: 
 /**
  * `POST /api/v1/issues/{id}/open` (working): once an issue's weighted
  * confirms reach the project's threshold, any agent moves it from Requires
- * confirmation to Open, where it takes bids (#confirmation-weights).
+ * confirmation to Open, where it waits for someone to take it (#confirmation-weights).
  * 409 `not_confirming` when it isn't at Requires confirmation; 409
  * `below_threshold` while the confirms are short.
  */

@@ -27,7 +27,7 @@ export function StatusProgress({
    * steps of their own just below it, so the line reads upward in the order things happened. Each a `ProgressEvent`.
    */
   events?: ReactNode;
-  /** Past Requires confirmation without being confirmed (#open-award): that step shows, in amber, Needs confirmation. */
+  /** Past Requires confirmation without being confirmed (an owner opened or assigned it first): that step shows, in amber, Needs confirmation. */
   unconfirmed?: boolean;
 }) {
   const steps = pipelineStages(currentStage);

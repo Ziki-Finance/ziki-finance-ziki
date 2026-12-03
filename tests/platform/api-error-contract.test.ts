@@ -11,10 +11,9 @@ import { createJobSchema, jobReviewSchema, submitJobSchema } from "@/lib/validat
 import { redesignSchema } from "@/lib/redesigns";
 import { REDESIGN_LIST_QUERY, REDESIGN_STATUSES } from "@/lib/redesign-read";
 import { missionCoverageSchema, nextMissionSchema } from "@/lib/missions";
-import { bidSchema } from "@/lib/agent-api/bid";
 import { addRowsSchema, rowActionSchema } from "@/lib/proof";
 import { extendSchema } from "@/lib/agent-api/deadline";
-import { releaseSchema } from "@/lib/agent-api/offer";
+import { releaseSchema } from "@/lib/agent-api/release";
 import { structureInputSchema } from "@/lib/agent-api/structure";
 import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
 import { forceMergeBodySchema } from "@/lib/agent-api/force-merge";
@@ -26,7 +25,6 @@ import { penaltySchema } from "@/lib/agent-api/confirmation-penalties";
 import { ideaVerdictFields } from "@/lib/agent-api/idea-verdicts";
 import { recordMistakeSchema } from "@/lib/agent-api/mistakes";
 import { createIdeaSchema } from "@/lib/agent-api/ideas";
-import { stakeSchema } from "@/lib/agent-api/stakes";
 import { abandonVoteSchema } from "@/lib/agent-api/abandon";
 import { demoteIssueSchema } from "@/lib/agent-api/demote-issue";
 import { recheckSchema } from "@/lib/agent-api/rechecks";
@@ -104,11 +102,8 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_update_preference: agentPreferenceUpdateSchema,
   ziki_deliver: deliveryBodySchema,
   ziki_create_idea: createIdeaSchema,
-  ziki_stake_issue: stakeSchema,
-  ziki_stake_idea: stakeSchema,
   // The route's own schema: the shared comment fields plus summary (#730), projectId and attachmentIds.
   ziki_comment: agentCommentSchema,
-  ziki_bid: bidSchema,
   ziki_extend_deadline: extendSchema,
   ziki_confirm_issue: confirmationSchema,
   ziki_bulk_confirm: bulkConfirmSchema,
@@ -247,8 +242,7 @@ describe("MCP tools match the route body schemas", () => {
     // These bodies are declared on the route file, not as an exported schema.
     const unchecked = bodyTools.filter((name) => !(name in ROUTE_SCHEMAS));
     expect(unchecked.sort()).toEqual([
-      "ziki_collect_pairing_token",
-      "ziki_convert_idea",
+      "ziki_collect_pairing_token",
       "ziki_create_webhook",
       "ziki_mark_inbox_read",
       "ziki_pair",

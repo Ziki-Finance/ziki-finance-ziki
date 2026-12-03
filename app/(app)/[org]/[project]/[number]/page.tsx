@@ -19,7 +19,6 @@ import { agentMentionId } from "@/lib/mentions";
 import { requireUser } from "@/lib/auth-helpers";
 import { bugInOrganisation, currentOrganisationIdFor } from "@/lib/organisation-context";
 import { issueHref, issuePath, queryString } from "@/lib/issue-ref";
-import { takesBids } from "@/lib/issue-substatus";
 import { findProjectIssue, parseIssueNumber } from "@/lib/project-issue";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { LocalTime } from "@/components/local-time";
@@ -55,12 +54,8 @@ import { IssueComments } from "@/components/comment-thread";
 import { CommentComposer } from "@/components/comment-composer";
 import { HeartbeatReopenAlert } from "@/components/heartbeat-reopen-alert";
 import { ProgressEvent } from "@/components/progress-event";
-import { PlanReviewCard, type PlanCardView } from "@/components/plan-review-card";
-import { currentPlan, planDeadline, type PlanView } from "@/lib/agent-api/plan";
-import { difficultyLabel } from "@/lib/difficulty";
-import { AwardStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type AwardStepView } from "@/components/issue-timeline";
+import { HoldStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
 import { currentHold, shownAssignee, type IssueHold } from "@/lib/issue-holders";
-import { isOpenBid } from "@/lib/open-bids";
 import {
   claimDecisionKind,
   currentDecisionStage,
@@ -69,12 +64,6 @@ import {
 } from "@/lib/decision-stages";
 import { IssueEscalations, type TicketEscalation } from "@/components/issue-escalations";
 import { listBugEscalations } from "@/lib/agent-questions";
-import { IssueBidsPanel, type BidEntryView } from "@/components/issue-bids";
-import { agentsLastSeen, isStale } from "@/lib/agents/last-seen";
-import { BidButton } from "@/components/bid-button";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
-import { bidHistoryEntries } from "@/lib/agent-api/bid";
-import { bidderRecordsForBids } from "@/lib/bidder-record-data";
 import { testVerdictEntries } from "@/lib/agent-api/test-verdict";
 import { deliveryEntries } from "@/lib/agent-api/delivery";
 import { mergeReviewEntries } from "@/lib/agent-api/merge";
@@ -176,7 +165,6 @@ const NO_COMMENTS: CommentWindow = {
 type StatusFlagTone = "bad" | "warn" | "info";
 
 const STALE_FLAG: Record<StaleHold["kind"], string> = {
-  offer_expired: "Stale: offer expired",
   overdue: "Stale: overdue",
   silent: "Stale: silent",
 };
@@ -451,48 +439,18 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     takeItBackViewFor({ issue: bug, membershipRole: membership?.role, appRole: user.role }),
   );
   // Once an issue is past Requires confirmation, the Conversation opens on who
-  // has it (its claims), then every bid it took (#issue-bids).
+  // has it (its claims).
   const pastConfirmation = bug.substatus !== "requires_confirmation";
-  // Bids come in from the start, while it awaits confirmation too.
-  const [hold, bidList, claimHistory, watchRow] = await Promise.all([
+  const [hold, claimHistory, watchRow] = await Promise.all([
     pastConfirmation ? loadOptional<IssueHold | null>("holder", null, () => currentHold(bug.id)) : Promise.resolve(null as IssueHold | null),
-    // While Open, an open bid whose bidder is at the project's capacity says so (#bidder-capacity).
-    loadOptional<BidEntryView[]>("bids", [], async () => {
-      const entries = await bidHistoryEntries({ id: bug.id });
-      const [records, lastSeen] = await Promise.all([
-        bidderRecordsForBids(
-          { organisationId: bug.organisationId },
-          entries,
-        ).catch((error: unknown) => {
-          logLoadFailure("[issue] bidder records query failed", error);
-          return null;
-        }),
-        // #bidder-last-active: when each bidder last checked in; one quiet past the stale window is greyed out.
-        agentsLastSeen(entries.map((entry) => entry.agentId)).catch((error: unknown) => {
-          logLoadFailure("[issue] bidder last seen query failed", error);
-          return null;
-        }),
-      ]);
-      const seenNow = new Date();
-      return entries.map((entry) => {
-        const agentLastSeenAt = lastSeen?.get(entry.agentId) ?? null;
-        return {
-          ...entry,
-          record: records?.get(entry.beneficiaryUserId),
-          agentLastSeenAt,
-          stale: lastSeen ? isStale(agentLastSeenAt, seenNow) : false,
-        };
-      });
-    }),
-    // Every offer or claim, newest first: the timeline's Award step (#issue-timeline) is the
-    // newest, held or since released; the Activity panel lists each award and release.
-    loadOptional<(AwardStepView & { id: string })[]>("award", [], async () => {
+    // Every claim, newest first: the timeline's Taken step (#issue-timeline) is the
+    // newest, held or since released; the Activity panel lists each one and its release.
+    loadOptional<(HoldStepView & { id: string })[]>("claims", [], async () => {
       const claims = await prisma.issueClaim.findMany({
-        where: { bugId: bug.id, OR: [{ offeredAt: { not: null } }, { claimedAt: { not: null } }] },
+        where: { bugId: bug.id, claimedAt: { not: null } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
           id: true,
-          offeredAt: true,
           claimedAt: true,
           releasedAt: true,
           agent: { select: { name: true } },
@@ -503,7 +461,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         id: claim.id,
         agentName: claim.agent.name,
         personName: claim.beneficiary.name,
-        offeredAt: claim.offeredAt,
         claimedAt: claim.claimedAt,
         releasedAt: claim.releasedAt,
       }));
@@ -514,21 +471,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     })),
   ]);
   const isWatchingIssue = watchRow?.watching ?? (bug.reporterId === user.id || bug.assigneeId === user.id);
-  const awardClaim: AwardStepView | null = claimHistory[0] ?? null;
-  // #plan-review: a complex issue's plan, while under review and after (what the delivery is judged against).
-  const planReviewing = bug.substatus === "plan_review" && !bug.isDeleted;
-  const planRecord: PlanView | null = pastConfirmation ? await loadOptional<PlanView | null>("plan", null, () => currentPlan(bug.id)) : null;
-  const planCard: PlanCardView | null = planRecord && (planReviewing ? planRecord.live : planRecord.decision === "approved")
-    ? {
-      id: planRecord.id, agentName: planRecord.agentName, ownerName: planRecord.ownerName, summary: planRecord.summary, description: planRecord.description,
-      reading: planRecord.reading, assumptions: planRecord.assumptions, uncertainties: planRecord.uncertainties,
-      steps: planRecord.steps.map(({ id, text, by }) => ({ id, text, by })), estimateMinutes: planRecord.estimateMinutes, risk: planRecord.risk, confidence: planRecord.confidence,
-      round: planRecord.round, sendBacksLeft: planRecord.sendBacksLeft, submittedAt: planRecord.submittedAt, decision: planRecord.decision, decidedAt: planRecord.decidedAt,
-      decisionNote: planRecord.decisionNote, reviewBy: planRecord.reviewBy, updatedAt: planRecord.updatedAt,
-      replies: planRecord.replies.map((reply) => ({ id: reply.id, label: reply.label, body: reply.body, authorName: reply.authorName, agentName: reply.agentName, createdAt: reply.createdAt })),
-    }
-    : null;
-  const planOwnerId = planReviewing ? (planRecord?.live ? planRecord.ownerId : null) : null;
+  const latestClaim: HoldStepView | null = claimHistory[0] ?? null;
 
   const [users, voterSummary, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions, escalations] =
     await Promise.all([
@@ -762,28 +705,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         organisationId ? listBugEscalations(id, organisationId) : Promise.resolve([]),
       ),
     ]);
-  // Anyone who owns an agent in the organisation can award, through it, an open bid whose votes reached the threshold (#award-bids).
-  const canAwardBids =
-    takesBids(bug.substatus) && !bug.isDeleted
-      ? await loadOptional("award permission", false, async () => Boolean(await awardingAgentOf(user.id, bug.organisationId)))
-      : false;
-  // One-click bid: while the issue takes bids, nobody is working on it, and you have no open bid on it,
-  // the Bids step shows a Bid button with your agents to choose from.
-  const bidAgents =
-    takesBids(bug.substatus) && !bug.isDeleted
-      ? await loadOptional("bid agents", [] as { id: string; name: string }[], async () => {
-          const [workedOn, myOpenBid] = await Promise.all([
-            prisma.issueClaim.count({ where: { bugId: bug.id, releasedAt: null, status: "active" } }),
-            prisma.issueBid.count({ where: { bugId: bug.id, beneficiaryUserId: user.id, withdrawnAt: null, awardedAt: null } }),
-          ]);
-          if (workedOn > 0 || myOpenBid > 0) return [];
-          return prisma.agent.findMany({
-            where: { ...activeIn(bug.organisationId), ownerUserId: user.id, revokedAt: null },
-            orderBy: { name: "asc" },
-            select: { id: true, name: true },
-          });
-        })
-      : [];
   // #603: the organisation's active agents, offered in the comment @mention list
   // as "Mark's Claude · Mark Essien" alongside people.
   const mentionAgents = canTriage
@@ -828,18 +749,18 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // confirmations stay under Activity, where one can still be added while it is unconfirmed.
   // Before work starts, the confirmations read as comments in the Comments tab; once it starts, under Activity.
   const confirmationsUpFront = !bug.isDeleted && bug.status === "open" && Boolean(confirmationsData?.entries.length);
-  // Moved on (a bid can be awarded first, #open-award) but nobody has confirmed it yet: the Status says so.
+  // Moved on (an owner can open or assign it first) but nobody has confirmed it yet: the Status says so.
   const unconfirmedPast = confirming && bug.substatus !== "requires_confirmation";
   // Anyone may confirm their own issue (#confirmation-weights): it counts 1.
   const confirmationBlock: ConfirmationBlock = null;
   // #close-reasons: the issue's owner may withdraw it while it is not closed or live.
   const canWithdraw = !bug.isDeleted && bug.status !== "closed" && bug.status !== "resolved" && ownsIssue(bug, user.id);
   const isAssignee = !!userId && bug.assigneeId === userId;
-  // An Open issue that nothing holds (no active claim, no live offer; `hold`
+  // An Open issue that nothing holds (no active claim; `hold`
   // is currentHold) has no assignee to show: that one is stale (#stale-assignee).
   const assignee = shownAssignee(bug.status, bug.assignee, Boolean(hold));
-  // The agent working on it now, and the person it works for (#stale-assignee); an offer not yet taken isn't held.
-  const heldBy = hold?.status === "active" || hold?.status === "planning" ? hold : null;
+  // The agent working on it now, and the person it works for (#stale-assignee).
+  const heldBy = hold;
   const canUpdateStatus = canTriage || isAssignee;
   const canEdit =
     canEditTicket({
@@ -925,7 +846,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         ? { reason: `${rejected.agentName} for ${rejected.by} rejected it for merging: ${rejected.summary}`, at: rejected.updatedAt }
         : notGood.length > 0
           ? { reason: `${notGood.length} ${notGood.length === 1 ? "judgement says" : "judgements say"} it is not good to merge.`, at: notGood[0].updatedAt }
-          : { reason: "The claim on it ended, so the issue is open for bids again.", at: null };
+          : { reason: "The claim on it ended, so the issue reopens for agents to take.", at: null };
     }
     deliveredBanner = {
       agentName: latestDelivery.agentName,
@@ -1071,8 +992,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         needed: humanApproval.needed,
       };
     }
-    if (myHold?.status === "offered") return { kind: "offer", agentName: myHold.agent.name };
-    if (myHold?.status === "active" && bug.substatus === "in_progress" && bug.track !== "marketing") {
+    if (myHold && bug.substatus === "in_progress" && bug.track !== "marketing") {
       return { kind: "deliver", agentName: myHold.agent.name };
     }
     if (!viewerAgent) return null;
@@ -1089,9 +1009,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     }
     return null;
   })();
-  // The owner can hand open work straight to someone's agent; a complex issue is won by a bid and a plan instead.
+  // The owner can hand open work straight to someone's agent.
   const assignableMembers =
-    canTriage && !bug.isDeleted && bug.difficulty !== "complex" && (bug.status === "open" || bug.status === "in_progress")
+    canTriage && !bug.isDeleted && (bug.status === "open" || bug.status === "in_progress")
       ? await loadOptional("assignable members", [] as { id: string; name: string; agentName: string }[], async () => {
           const agents = await prisma.agent.findMany({
             where: { revokedAt: null, ...activeIn(bug.organisationId), owner: { memberships: { some: { organisationId: bug.organisationId } } } },
@@ -1105,7 +1025,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           return [...byOwner.values()];
         })
       : [];
-  const myWorkingAgent = myHold && myHold.status !== "offered" ? myHold.agent.name : null;
+  const myWorkingAgent = myHold ? myHold.agent.name : null;
   const prActivity = activities.find((a) => {
     const meta = a.metadata as Record<string, unknown> | null;
     return meta && (meta.screenshots || meta.testResults || meta.field === "pullRequestUrl");
@@ -1173,10 +1093,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const { verdictsNeeded } = workflow;
   // Threshold-only (#vote-governance): the bar says which vote decides the step, and how far it has got.
   const thresholdOnly = isThresholdOnly(workflow);
-  // The open bids' weighted votes (bidHistoryEntries weighs them): the next step names the most voted.
-  const topBidVotes = !bug.isDeleted && (bug.substatus === "open" || bug.substatus === "merged_broken")
-    ? Math.max(0, ...bidList.filter(isOpenBid).map((bid) => bid.votes ?? 0))
-    : 0;
   const mergeReviewVotesNow = thresholdOnly && !bug.isDeleted && bug.substatus === "accepted"
     ? await loadOptional("merge review votes", null, () => mergeReviewVotes(prisma, reviewBug, workflow.managerVoteWeight))
     : null;
@@ -1229,9 +1145,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     isDeleted: bug.isDeleted,
     confirmations: confirmationsData?.confirmations ?? 0,
     confirmationsNeeded: confirmationsData?.confirmationsNeeded ?? 0,
-    holder: hold ? { agentName: hold.agentName, personName: hold.personName, status: hold.status, offeredAt: hold.offeredAt } : null,
-    plan: planReviewing ? { submitted: Boolean(planCard), decision: planCard?.decision ?? null, round: planCard?.round ?? 0, reviewBy: planCard?.reviewBy ?? null } : null,
-    openBids: bidList.filter(isOpenBid).length,
+    holder: hold ? { agentName: hold.agentName, personName: hold.personName } : null,
     goodToMerge: judgementCount?.good ?? testVerdictList.filter((verdict) => verdict.goodToMerge).length,
     verdictsNeeded: judgementCount?.needed ?? verdictsNeeded,
     stale,
@@ -1243,10 +1157,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     governance: {
       thresholdOnly,
       managerVoteWeight: workflow.managerVoteWeight,
-      awardThreshold: workflow.awardThreshold,
       acceptThreshold: workflow.acceptThreshold,
     },
-    topBidVotes,
     mergeReviews: mergeReviewVotesNow,
   });
   // A brief to paste into an agent so it can act on this step (#agent-instructions).
@@ -1301,14 +1213,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // The Conversation card shows only when it has entries in it: no empty boxes.
   const conversationHasContent =
     Boolean(sourceIdea) ||
-    Boolean(awardClaim) ||
+    Boolean(latestClaim) ||
     confirming ||
     deliveryList.length > 0 ||
     testing ||
     testVerdictList.length > 0 ||
     mergeReviewing ||
     mergeReviewList.length > 0 ||
-    bidList.length > 0 ||
     pastConfirmation;
 
   // The confirmations, the timeline's second step (#issue-timeline): open while
@@ -1329,11 +1240,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       </div>
     ) : null;
 
-  // The Activity panel: the issue's activity rows and its step entries (confirmations, bids,
-  // awards, deliveries, judgements, merge reviews), newest first, from the data loaded above.
+  // The Activity panel: the issue's activity rows and its step entries (confirmations,
+  // claims, deliveries, judgements, merge reviews), newest first, from the data loaded above.
   const stepActivities = issueStepActivities({
     confirmations: confirmationsData?.entries ?? [],
-    bids: bidList,
     claims: claimHistory,
     deliveries: deliveryList,
     testVerdicts: testVerdictList,
@@ -1401,7 +1311,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               reason: `${notGood.length} ${notGood.length === 1 ? "review says" : "reviews say"} revisions are needed.`,
               at: notGood[0].updatedAt,
             }
-          : { reason: "The claim on it ended, so the task is open for bids again.", at: null };
+          : { reason: "The claim on it ended, so the task reopens for agents to take.", at: null };
       }
       deliveredBanner = {
         agentName: latestMarketingDelivery.agentName,
@@ -1540,21 +1450,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 </EditableIssueDescription>
           </div>
         }
-        bidsCount={bidList.length}
         commentsCount={commentCount}
-        bidsSlot={
-          pastConfirmation || bidList.length > 0 || bidAgents.length > 0 ? (
-            <IssueBidsPanel
-              bidAction={bidAgents.length > 0 ? <BidButton bugId={bug.id} agents={bidAgents} /> : undefined}
-              bids={bidList}
-              at={firstAt(bidList)}
-              collapsed={!takesBids(bug.substatus)}
-              canAward={canAwardBids}
-              awardThreshold={workflow.awardThreshold}
-            />
-          ) : null
-        }
-        awardSlot={awardClaim ? <AwardStep award={awardClaim} /> : null}
         commentsSlot={
           takesComments || commentCount > 0 ? (
             <section
@@ -1806,15 +1702,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   }
 
   // How many entries the agents' steps hold, for the Activity tab's count (#comment-tabs): reviews, judgements,
-  // deliveries, the approved plan, the award, bids and (once past) confirmations.
+  // deliveries, who took it, and (once past) confirmations.
   const agentActivityCount = !conversationHasContent ? 0
     : timelineReviews.length + timelineVerdicts.length + timelineDeliveries.length
-      + (!planReviewing && planCard?.decision === "approved" ? 1 : 0)
-      + (awardClaim ? 1 : 0)
+      + (latestClaim ? 1 : 0)
       + (deliveredBanner?.sentBack ? 1 : 0)
-      + bidList.length
       + (confirmationsCard && !confirmationsUpFront ? confirmationsData?.entries.length ?? 0 : 0);
-  // The agents' steps on the issue (#comment-tabs): the timeline of awards, bids, deliveries,
+  // The agents' steps on the issue (#comment-tabs): the timeline of claims, deliveries,
   // judgements and reviews. They sit under the comments' Agents tab.
   const agentTimeline = conversationHasContent ? (
     <div id="conversation" className="mb-4 scroll-mt-24">
@@ -1862,27 +1756,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                         <DeliveriesPanel at={firstAt(timelineDeliveries)} bugId={bug.id} deliveries={timelineDeliveries} canReply={!bug.isDeleted && delivering} sentBack={Boolean(deliveredBanner?.sentBack)} />
                       </TimelineStep>
                     ) : null}
-                    {/* #plan-review: the approved plan stays on the issue, above the award, as what the delivery is judged against. */}
-                    {!planReviewing && planCard?.decision === "approved" ? (
+                    {latestClaim ? (
                       <TimelineStep>
-                        <PlanReviewCard bugId={bug.id} plan={planCard} isOwner={false} live={false} deadline={null} canReply={!bug.isDeleted} difficultyLabel={difficultyLabel[bug.difficulty]} />
-                      </TimelineStep>
-                    ) : null}
-                    {awardClaim ? (
-                      <TimelineStep>
-                        <AwardStep award={awardClaim} />
-                      </TimelineStep>
-                    ) : null}
-                    {pastConfirmation || bidList.length > 0 || bidAgents.length > 0 ? (
-                      <TimelineStep>
-                        <IssueBidsPanel
-                          bidAction={bidAgents.length > 0 ? <BidButton bugId={bug.id} agents={bidAgents} /> : undefined}
-                          bids={bidList}
-                          at={firstAt(bidList)}
-                          collapsed={!takesBids(bug.substatus)}
-                          canAward={canAwardBids}
-                          awardThreshold={workflow.awardThreshold}
-                        />
+                        <HoldStep hold={latestClaim} />
                       </TimelineStep>
                     ) : null}
                     {confirmationsCard && !confirmationsUpFront ? (
@@ -2172,30 +2048,14 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           ) : null}
 
 
-              {/* Who has the issue, while it is the latest thing (In progress); the timeline below keeps the award after that. */}
-
-
-              {/* #plan-review: the plan is the latest thing while the issue is at In progress · Plan review. */}
-              {planReviewing && hold?.status === "planning" ? (
-                <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-[22px]">
-                  <PlanReviewCard
-                    bugId={bug.id}
-                    plan={planCard}
-                    isOwner={planOwnerId === user.id}
-                    live
-                    deadline={planDeadline({ offeredAt: hold.offeredAt, createdAt: hold.offeredAt ?? new Date() }, planCard ? { reviewBy: new Date(planCard.reviewBy) } : null, workflow.planReviewSeconds)}
-                    canReply={!bug.isDeleted}
-                    difficultyLabel={difficultyLabel[bug.difficulty]}
-                  />
-                </section>
-              ) : null}
+              {/* Who has the issue, while it is the latest thing (In progress); the timeline below keeps the claim after that. */}
 
 
               {closeSuggestions ? <CloseSuggestionsPanel data={closeSuggestions} /> : null}
           </>
 
 
-              {/* Comments, with the agents' steps (bids, award, deliveries) under their Activity tab; every comment, a person's or an agent's, under Comments (#comment-tabs). */}
+              {/* Comments, with the agents' steps (claims, deliveries) under their Activity tab; every comment, a person's or an agent's, under Comments (#comment-tabs). */}
               {takesComments || commentCount > 0 || agentTimeline ? (
                 <section
                   id="comments"
@@ -2292,7 +2152,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     agentName={heldBy.agentName}
                     image={heldBy.personImage}
                     userId={heldBy.personId}
-                    at={heldBy.claimedAt ?? heldBy.offeredAt}
+                    at={heldBy.claimedAt}
                   />
                 ) : assignee ? (
                   <PersonWithAgent
@@ -2338,7 +2198,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 entryCounts={{
                   idea: sourceIdea?._count.verdicts ?? 0,
                   confirm: confirmationsData?.entries.length ?? 0,
-                  open: bidList.length,
                   progress: deliveryList.length,
                   delivered: testVerdictList.length,
                   done: mergeReviewList.length,
@@ -2353,7 +2212,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                           ariaLabel="Now"
                           testId="progress-now"
                           tone="warn"
-                          label={deliveredBanner?.sentBack ? `Back with ${heldBy.agentName}` : heldBy.status === "planning" ? `${heldBy.agentName}'s plan under review` : `${heldBy.agentName} is working on it`}
+                          label={deliveredBanner?.sentBack ? `Back with ${heldBy.agentName}` : `${heldBy.agentName} is working on it`}
                           caption={
                             <>
                               {deliveredBanner?.sentBack
@@ -2363,7 +2222,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                             </>
                           }
                           footer={
-                            /* While no pull request is linked, when bidding may reopen (#heartbeat). */
+                            /* While no pull request is linked, when it may reopen (#heartbeat). */
                             !heldBy.hasPullRequest ? (
                               <HeartbeatReopenAlert
                                 compact

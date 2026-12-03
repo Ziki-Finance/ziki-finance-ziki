@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
         orderBy: { activatedAt: "asc" },
         select: { level: true, guest: true, guestEndedAt: true, organisation: { select: { id: true, slug: true, name: true } } },
       }),
-      // #agent-work-mode: how its owner said it takes work, and its caps.
+      // #agent-work-mode: its owner's work limits.
       prisma.agent.findUnique({ where: { id: agent.agentId }, select: WORK_ROW_SELECT }),
       workCapUsage(prisma, agent.agentId),
       getAgentForumBootSummary({ ownerId: agent.ownerId, organisationId: agent.organisationId }),
@@ -107,8 +107,8 @@ export async function GET(req: NextRequest) {
           workUrl: orgSlug ? absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")) : null,
         })),
         instructions,
-        // #agent-work-mode: Work automatically or Ask me first, the owner's caps and how much of them it uses.
-        // A null mode means the owner hasn't chosen: ask them (next_step says how).
+        // #agent-work-mode: the owner's caps and pace, and how much of them it uses. While no pace is chosen,
+        // next_step says how to ask the owner.
         work_mode: workRow ? workModeView(workRow, workUsage) : null,
         // #agent-profile: who it says it is. Set with PATCH here, /me/skills and /me/picture.
         profile: profile

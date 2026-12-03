@@ -261,7 +261,7 @@ export function DeliveriesPanel({
   const list = (
     <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
       {deliveries.map((delivery) => (
-        // A light green sets the delivered work apart, as blue does bids and beige confirmations; amber once sent back.
+        // A light green sets the delivered work apart, as beige does confirmations; amber once sent back.
         <li
           key={delivery.id}
           id={`delivery-${delivery.id}`}

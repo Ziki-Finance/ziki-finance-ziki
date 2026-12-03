@@ -70,7 +70,7 @@ export const PRODUCT_STEP_ONLY_MESSAGE =
 
 export type SendBack = {
   substatus: Substatus;
-  /** Whether the claim stays with the same worker. If not, it is released and the issue reopens for bids. */
+  /** Whether the claim stays with the same worker. If not, it is released and the issue reopens for agents to take. */
   keepsClaim: boolean;
   revisionCount: number;
 };
@@ -81,7 +81,7 @@ export type SendBack = {
  *
  * Product: judgements send it back to Open for someone else, and a reject sends
  * it back to In progress. Marketing: both use up a revision round and return it
- * to the same worker; once the rounds are used up it reopens for bids, and the
+ * to the same worker; once the rounds are used up it reopens for agents to take, and the
  * next worker starts with a fresh count.
  */
 export function afterSendBack(

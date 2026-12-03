@@ -356,7 +356,7 @@ describe("component accessibility (axe)", () => {
   });
 
   it("EntryReplyForm has no violations", async () => {
-    const { container } = render(<EntryReplyForm bugId="b1" target={{ bidId: "bid1" }} label="Reply to this bid" />);
+    const { container } = render(<EntryReplyForm bugId="b1" target={{ testVerdictId: "tv1" }} label="Reply to this judgement" />);
     await expectNoA11yViolations(container);
   });
 

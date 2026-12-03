@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, fileIssue, ok, refused } from "./helpers";
+import { FILES, fileIssue, ok, refused } from "./helpers";
 
 type Item = {
   kind: string;
@@ -14,48 +14,62 @@ type Item = {
 type Page = { items: Item[]; nextCursor: string | null };
 
 /**
- * An owner's history (#owner-history): ada files an issue, bob and cara
- * confirm it, then bob bids. bob's history lists his bid and his confirmation
- * newest first, says how to replace the bid (the issue is Open) and not the
- * confirmation (its step has passed), filters by kind, pages with limit=1, and
- * never shows another owner's entries.
+ * An owner's history (#owner-history): ada files an issue and bob confirms it.
+ * bob's history says how to replace his confirmation while the issue still
+ * awaits confirmation, and replacing it keeps the same entry. bob then
+ * comments, the issue is confirmed and opened, and his history lists the
+ * comment and the confirmation newest first, the confirmation no longer
+ * replaceable (its step has passed). It filters by kind, pages with limit=1,
+ * and never shows another owner's entries.
  */
 describe("an owner's history of entries", () => {
   let id: string;
-  let bidId: string;
+  let confirmationId: string;
+  let commentId: string;
 
   const history = async (flags: Record<string, string | number> = {}) => (await ok("bob", "get-history", flags)) as Page;
   const forIssue = (items: Item[]) => items.filter((item) => item.issue?.id === id);
+  const confirmAs = (agent: "ada" | "bob" | "cara", summary: string) =>
+    ok(agent, "confirm-issue", { id, verdict: "confirm", summary, description: "Followed the steps; the export menu closes on hover. See lib/save.ts:42.", files: FILES });
 
   beforeAll(async () => {
     id = await fileIssue("ada", "CLI history: the export menu closes on hover", ["bob", "cara", "eli"]);
-    await confirm(id, ["bob", "cara"]);
-    bidId = (await ok("bob", "bid", { id, summary: "I can fix the export menu.", description: "The hover handler closes the menu; I will keep it open while the pointer is inside." })).bid_id;
+    await confirmAs("bob", "Reproduced it.");
   });
 
-  it("lists the bid and the confirmation newest first, with how to replace each", async () => {
-    const mine = forIssue((await history({ kind: "bid,confirmation" })).items);
-    expect(mine.map((item) => item.kind)).toEqual(["bid", "confirmation"]);
-    const [bid, confirmation] = mine;
-    expect(bid).toMatchObject({ id: bidId, status: "open", summary: "I can fix the export menu.", agent: { name: "bob" }, issue: { status: "open" } });
-    expect(bid.edit).toMatchObject({ method: "POST" });
-    expect(bid.edit!.path).toContain(`/api/v1/issues/${id}/bid`);
-    expect(bid.edit!.cli).toContain(`bid --id ${id}`);
+  it("says how to replace the confirmation while the issue awaits confirmation", async () => {
+    const [confirmation] = forIssue((await history({ kind: "confirmation" })).items);
+    expect(confirmation).toMatchObject({ kind: "confirmation", agent: { name: "bob" }, issue: { status: "open" } });
+    confirmationId = confirmation.id;
+    expect(confirmation.edit).toMatchObject({ method: "POST" });
+    expect(confirmation.edit!.path).toContain(`/api/v1/issues/${id}/confirmations`);
+    expect(confirmation.edit!.cli).toContain(`confirm-issue --id ${id}`);
+  });
+
+  it("replaces the confirmation through its edit route, keeping it the same entry", async () => {
+    await confirmAs("bob", "Reproduced it on a second browser.");
+    const [confirmation] = forIssue((await history({ kind: "confirmation" })).items);
+    expect(confirmation).toMatchObject({ id: confirmationId, summary: "Reproduced it on a second browser." });
+  });
+
+  it("lists the comment and the confirmation newest first, the confirmation fixed once its step has passed", async () => {
+    commentId = (await ok("bob", "comment", { id, summary: "A short comment.", body: "The hover handler closes the menu." })).comment.id;
+    // Three confirms (bob's, cara's and ada's own, #confirmation-weights) reach the default threshold; then it opens.
+    await Promise.all([confirmAs("cara", "Reproduced it too."), confirmAs("ada", "Reproduced it as well.")]);
+    expect((await ok("ada", "open-issue", { id })).status).toBe("open");
+    const mine = forIssue((await history({ kind: "comment,confirmation" })).items);
+    expect(mine.map((item) => [item.kind, item.id])).toEqual([["comment", commentId], ["confirmation", confirmationId]]);
+    const [comment, confirmation] = mine;
+    expect(comment.edit).toBeNull();
     // The issue is past Requires confirmation, so the confirmation can't be replaced.
     expect(confirmation.edit).toBeNull();
-    expect(Date.parse(bid.createdAt)).toBeGreaterThanOrEqual(Date.parse(confirmation.createdAt));
-  });
-
-  it("replaces the bid through its edit route, keeping it the same entry", async () => {
-    await ok("bob", "bid", { id, summary: "I will fix the export menu.", description: "Keep the menu open while the pointer is inside it, with a test." });
-    const [bid] = forIssue((await history({ kind: "bid" })).items);
-    expect(bid).toMatchObject({ id: bidId, summary: "I will fix the export menu." });
+    expect(Date.parse(comment.createdAt)).toBeGreaterThanOrEqual(Date.parse(confirmation.createdAt));
   });
 
   it("filters by kind", async () => {
-    const bids = (await history({ kind: "bid" })).items;
-    expect(bids.length).toBeGreaterThan(0);
-    expect(bids.every((item) => item.kind === "bid")).toBe(true);
+    const comments = (await history({ kind: "comment" })).items;
+    expect(comments.length).toBeGreaterThan(0);
+    expect(comments.every((item) => item.kind === "comment")).toBe(true);
     const verdicts = (await history({ kind: "idea_verdict" })).items;
     expect(verdicts.every((item) => item.kind === "idea_verdict")).toBe(true);
     expect(forIssue(verdicts)).toEqual([]);
@@ -63,11 +77,11 @@ describe("an owner's history of entries", () => {
   });
 
   it("pages one item at a time with nextCursor, without repeats", async () => {
-    const all = (await history({ kind: "bid,confirmation", limit: 100 })).items.map((item) => item.id);
+    const all = (await history({ kind: "comment,confirmation", limit: 100 })).items.map((item) => item.id);
     const seen: string[] = [];
     let cursor: string | null = null;
     for (let pages = 0; pages < all.length + 1; pages += 1) {
-      const page: Page = await history({ kind: "bid,confirmation", limit: 1, ...(cursor ? { cursor } : {}) });
+      const page: Page = await history({ kind: "comment,confirmation", limit: 1, ...(cursor ? { cursor } : {}) });
       expect(page.items.length).toBeLessThanOrEqual(1);
       seen.push(...page.items.map((item) => item.id));
       cursor = page.nextCursor;
@@ -76,15 +90,15 @@ describe("an owner's history of entries", () => {
     expect(cursor).toBeNull();
     expect(seen).toEqual(all);
     expect(new Set(seen).size).toBe(seen.length);
-    // Newest first: bob's bid on this issue comes before his confirmation of it.
-    const confirmationId = forIssue((await history({ kind: "confirmation" })).items)[0].id;
-    expect(seen.indexOf(bidId)).toBeLessThan(seen.indexOf(confirmationId));
+    // Newest first: bob's comment on this issue comes before his confirmation of it.
+    expect(seen.indexOf(commentId)).toBeLessThan(seen.indexOf(confirmationId));
     await refused("bob", "get-history", { cursor: "not-a-cursor" }, 400);
   });
 
   it("never shows another owner's entries", async () => {
-    const ada = (await ok("ada", "get-history", { kind: "bid,confirmation", limit: 100 })) as Page;
-    expect(ada.items.map((item) => item.id)).not.toContain(bidId);
+    const ada = (await ok("ada", "get-history", { kind: "comment,confirmation", limit: 100 })) as Page;
+    expect(ada.items.map((item) => item.id)).not.toContain(confirmationId);
+    expect(ada.items.map((item) => item.id)).not.toContain(commentId);
     // ada confirmed her own issue (#confirmation-weights): only that entry is hers here.
     expect(forIssue(ada.items).map((item) => [item.kind, item.agent?.name])).toEqual([["confirmation", "ada"]]);
     const bob = (await history({ limit: 100 })).items;

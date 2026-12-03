@@ -15,7 +15,7 @@ import { databaseHost, migrationDatabaseUrl } from "./migration-database-url.mjs
  * missing issue reference column, scripts/sql/ensure-bug-duplicates.sql adds
  * Bug.duplicateOfId, and scripts/sql/ensure-agent-key-project-scope.sql adds
  * AgentApiKey.projectId and AgentPairing.projectId. scripts/sql/ensure-shipped-agent-schema.sql
- * adds the personal-agent columns, issue bids, and redesign preview columns.
+ * adds the personal-agent columns and redesign preview columns.
  * None of them drop anything.
  */
 
@@ -86,7 +86,6 @@ const initMigration = "20261014193427_init";
 const redesignPreviewMigration = "20261022000000_redesign_mockups_and_choice";
 const disputeRequestedRoleMigration = "20261022120000_dispute_requested_role";
 const defaultProjectKeyMigration = "20261022150000_default_project_agent_key";
-const issueBidsMigration = "20261022160000_issue_bids";
 
 function runPrisma(args) {
   try {
@@ -724,7 +723,7 @@ try {
   );
 }
 
-// Issue pages select RedesignProposal.previewUrl and IssueBid. The header
+// Issue pages select RedesignProposal.previewUrl. The header
 // creates a personal agent, which writes Agent.defaultProjectId and
 // AgentApiKey.sealedKey. A stuck earlier migration never reaches those files,
 // and the signed-in app then crashes on the missing relation.
@@ -741,13 +740,13 @@ try {
   );
 }
 try {
-  console.log("[db:migrate] Ensuring personal agent columns, bids, and redesign preview exist...");
+  console.log("[db:migrate] Ensuring personal agent columns and redesign preview exist...");
   runPrisma(
     "db execute --schema prisma/schema.prisma --file scripts/sql/ensure-shipped-agent-schema.sql",
     true,
   );
-  console.log("[db:migrate] Personal agent columns, bids, and redesign preview are present.");
-  for (const name of [redesignPreviewMigration, defaultProjectKeyMigration, issueBidsMigration]) {
+  console.log("[db:migrate] Personal agent columns and redesign preview are present.");
+  for (const name of [redesignPreviewMigration, defaultProjectKeyMigration]) {
     recordApplied(name);
   }
   try {
@@ -760,7 +759,7 @@ try {
   }
 } catch (shippedSchemaError) {
   console.error(
-    "[db:migrate] Could not add personal agent columns, bids, or redesign preview:",
+    "[db:migrate] Could not add personal agent columns or redesign preview:",
     shippedSchemaError instanceof Error ? shippedSchemaError.message : String(shippedSchemaError),
   );
 }

@@ -1,24 +1,23 @@
 "use client";
 
 import { useActionState } from "react";
-import type { AgentWorkMode } from "@prisma/client";
 import { Button } from "@/components/ui/button";
-import { setAgentWorkModeAction, type WorkModeActionResult } from "@/app/actions/agent-work-mode";
+import { setAgentWorkLimitsAction, type WorkLimitsActionResult } from "@/app/actions/agent-work-mode";
 import { agentsPrimaryBtn } from "@/app/(app)/settings/agents/agents-ui";
-import { WorkModeFields } from "@/app/(app)/settings/agents/work-mode-fields";
+import { WorkLimitsFields } from "@/app/(app)/settings/agents/work-limits-fields";
 
-export function WorkModeForm({
+export function WorkLimitsForm({
   agentId,
   initial,
 }: {
   agentId: string;
-  initial: { workMode: AgentWorkMode | null; maxActiveTasks: number | null; dailyTaskLimit: number | null; creditCeilingUsd: number | null };
+  initial: { maxActiveTasks: number | null; dailyTaskLimit: number | null; creditCeilingUsd: number | null };
 }) {
-  const [result, action, pending] = useActionState<WorkModeActionResult | undefined, FormData>(setAgentWorkModeAction, undefined);
+  const [result, action, pending] = useActionState<WorkLimitsActionResult | undefined, FormData>(setAgentWorkLimitsAction, undefined);
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="agentId" value={agentId} />
-      <WorkModeFields idPrefix="edit" initial={initial} />
+      <WorkLimitsFields idPrefix="edit" initial={initial} />
       {result && !result.ok ? (
         <p role="alert" className="text-sm font-medium text-zk-bad-fg">
           {result.error}

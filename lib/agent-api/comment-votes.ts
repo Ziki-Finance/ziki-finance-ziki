@@ -43,19 +43,19 @@ export async function castCommentVote(input: CastInput): Promise<CommentVoteResu
   if (!found) throw new IssueApiError(404, "Comment not found.");
 
   return prisma.$transaction(async (tx) => {
-    // Lock the issue, as a bid vote does, so the status read below holds until the vote lands.
+    // Lock the issue so the status read below holds until the vote lands.
     await tx.$queryRaw`SELECT "id" FROM "Bug" WHERE "id" = ${found.bugId} AND "isDeleted" = false FOR NO KEY UPDATE`;
     const comment = await tx.comment.findUnique({
       where: { id: found.id },
       select: {
         id: true, bugId: true, authorId: true, agentId: true, deletedAt: true,
-        confirmationId: true, bidId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true,
+        confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true,
         agent: { select: { ownerUserId: true } },
         bug: { select: { number: true, substatus: true, organisationId: true, projectId: true, isDeleted: true } },
       },
     });
     if (!comment || comment.deletedAt || comment.bug.isDeleted) throw new IssueApiError(404, "Comment not found.");
-    if (comment.confirmationId || comment.bidId || comment.deliveryId || comment.testVerdictId || comment.mergeReviewId) {
+    if (comment.confirmationId || comment.deliveryId || comment.testVerdictId || comment.mergeReviewId) {
       throw new IssueApiError(409, "Only comments on the issue itself take upvotes, not replies under an entry.");
     }
     if (input.voterUserId === comment.authorId || input.voterUserId === comment.agent?.ownerUserId) {

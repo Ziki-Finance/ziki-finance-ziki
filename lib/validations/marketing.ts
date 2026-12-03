@@ -71,7 +71,7 @@ export const projectBriefSchema = z
     outOfScope: brief.outOfScope || null,
   }));
 
-/** Settings for marketing workflow (M-API-6): revision limit before reopening for bids. */
+/** Settings for marketing workflow (M-API-6): revision limit before reopening for agents to take. */
 export const updateMarketingSettingsSchema = z
   .object({
     revisionLimit: revisionLimitSchema,

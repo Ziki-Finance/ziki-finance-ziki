@@ -22,7 +22,6 @@ import { settleForceMerged } from "@/lib/agent-api/force-merge";
 import { deliveredClaim, verdictClass } from "@/lib/agent-api/merge-verdicts";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { approvedPlanSummary } from "@/lib/agent-api/plan";
 import { storedReceipt, type DeliveryReceipt } from "@/lib/delivery-receipt";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
 import { canSeeEvidenceFiles, evidenceFilesSchema, evidenceFilesView, uniqueEvidenceFiles, type EvidenceFilesView } from "@/lib/agent-api/evidence-files";
@@ -646,8 +645,6 @@ export async function listTestVerdicts(scope: { organisationId: string; projectI
     issueNumber: bug.number,
     pullRequestUrl: bug.pullRequestUrl,
     headSha: bug.pullRequestHeadSha,
-    // #plan-review rule 12: on a complex issue, the approved plan the delivery is judged against.
-    plan: await approvedPlanSummary(bug.id),
     // #delivery-receipt: what the deliverer verified and left for testers; judge against it.
     receipt: await currentDeliveryReceipt(bug),
     // #deeper-testing: what a judgement must prove here and what to attach for each; none where the organisation has no checks.

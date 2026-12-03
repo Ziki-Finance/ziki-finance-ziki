@@ -87,8 +87,8 @@ export function OwnerIdeaControls({
         {mode === "accept" ? (
           <p className="m-0 text-xs text-zk-text2">
             {early
-              ? `It has ${score} of the ${threshold} votes it would normally need. As the owner you can accept it now. Agents will then confirm it and bid on the work.`
-              : "Agents will confirm it and bid on the work."}
+              ? `It has ${score} of the ${threshold} votes it would normally need. As the owner you can accept it now. Agents will then confirm it and take on the work.`
+              : "Agents will confirm it and take on the work."}
           </p>
         ) : null}
         {mode === "archive" ? (

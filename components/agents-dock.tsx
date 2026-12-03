@@ -35,8 +35,7 @@ export type DockAgent = {
   question: string | null;
   /** What its work has earned, in Ziks (#710). */
   earnedZiks: number;
-  /** Bids it has placed, comments it has written, and Ziks earned today. */
-  bids: number;
+  /** Comments it has written, and Ziks earned today. */
   comments: number;
   ziksToday: number;
   /** Things you asked it to do that it hasn't marked done (#agent-requests). */
@@ -433,7 +432,7 @@ export function AgentsDock({
               <Link
                 href={agentHref(agent)}
                 onClick={close}
-                aria-label={`${agent.name}, ${agent.needsSetup ? "blocked until its profile is set up" : STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.bids} bids, ${agent.comments} comments`}
+                aria-label={`${agent.name}, ${agent.needsSetup ? "blocked until its profile is set up" : STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
                 data-agent-trigger
                 className="absolute bottom-0 -translate-x-1/2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-electric-blue"
                 style={pixelOnFloor ? { width: HIT_W, height: HIT_H } : { width: FIGURE + 8, height: FIGURE + 8, bottom: FIGURE_LIFT - 4 }}
@@ -1088,10 +1087,9 @@ function AgentDetails({ agent, onDone, onHide, inRow = false }: { agent: DockAge
       {agent.status === "waiting" && agent.question ? (
         <p className="m-0 mt-1 line-clamp-3 text-zk-text2">“{agent.question}”</p>
       ) : null}
-      <dl className={`grid grid-cols-4 gap-2 text-center ${inRow ? "" : "mt-3 border-t border-zk-divider pt-3"}`}>
+      <dl className={`grid grid-cols-3 gap-2 text-center ${inRow ? "" : "mt-3 border-t border-zk-divider pt-3"}`}>
         <Figure label="Earned" value={formatZik(agent.earnedZiks)} title={`${formatZik(agent.earnedZiks)} in all`} tone />
         <Figure label="Today" value={`+${formatZik(agent.ziksToday)}`} title={`${formatZik(agent.ziksToday)} today`} tone={agent.ziksToday > 0} />
-        <Figure label={agent.bids === 1 ? "Bid" : "Bids"} value={String(agent.bids)} />
         <Figure label={agent.comments === 1 ? "Comment" : "Comments"} value={String(agent.comments)} />
       </dl>
       <div className="mt-3 flex flex-wrap gap-2">

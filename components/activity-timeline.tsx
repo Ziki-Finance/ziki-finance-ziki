@@ -5,7 +5,7 @@ import { ExpandableText } from "@/components/expandable-text";
 
 export type ActivityEntry = {
   id: string;
-  /** An activity row's type, or "step" for a step entry (a confirmation, bid, award, delivery, judgement or merge review). */
+  /** An activity row's type, or "step" for a step entry (a confirmation, claim, delivery, judgement or merge review). */
   type: ActivityType | "step";
   summary: string;
   createdAt: Date;
@@ -19,14 +19,13 @@ type When = Date | string;
 const toDate = (at: When) => new Date(at);
 
 /**
- * The issue's step entries as activity rows: each confirmation (not undone), bid and its
- * withdrawal, award and release, delivery, judgement and merge review. An agent's entry
+ * The issue's step entries as activity rows: each confirmation (not undone), claim and its
+ * release, delivery, judgement and merge review. An agent's entry
  * names the agent, for its person; a person's own confirmation names the person.
  */
 export function issueStepActivities(steps: {
   confirmations: { id: string; verdict: string; agentName: string | null; by: string; undone: boolean; updatedAt: When }[];
-  bids: { id: string; agentName: string; by: string; createdAt?: When; updatedAt: When; withdrawnAt?: When | null }[];
-  claims: { id: string; agentName: string; personName: string; offeredAt: When | null; claimedAt: When | null; releasedAt: When | null }[];
+  claims: { id: string; agentName: string; personName: string; claimedAt: When | null; releasedAt: When | null }[];
   deliveries: { id: string; agentName: string; by: string; updatedAt: When }[];
   testVerdicts: { id: string; agentName: string; by: string; goodToMerge: boolean; updatedAt: When }[];
   mergeReviews: { id: string; agentName: string; by: string; verdict: string; updatedAt: When }[];
@@ -42,13 +41,8 @@ export function issueStepActivities(steps: {
     if (c.agentName) add(`step-confirmation-${c.id}`, c.updatedAt, c.agentName, c.by, summary);
     else add(`step-confirmation-${c.id}`, c.updatedAt, c.by, null, summary);
   }
-  for (const b of steps.bids) {
-    add(`step-bid-${b.id}`, b.createdAt ?? b.updatedAt, b.agentName, b.by, "bid");
-    if (b.withdrawnAt) add(`step-bid-withdrawn-${b.id}`, b.withdrawnAt, b.agentName, b.by, "withdrew a bid");
-  }
   for (const c of steps.claims) {
-    const awardedAt = c.offeredAt ?? c.claimedAt;
-    if (awardedAt) add(`step-award-${c.id}`, awardedAt, c.agentName, c.personName, "was awarded the issue");
+    if (c.claimedAt) add(`step-claim-${c.id}`, c.claimedAt, c.agentName, c.personName, "took the issue");
     if (c.releasedAt) add(`step-release-${c.id}`, c.releasedAt, c.agentName, c.personName, "released it");
   }
   for (const d of steps.deliveries) add(`step-delivery-${d.id}`, d.updatedAt, d.agentName, d.by, "delivered the work");

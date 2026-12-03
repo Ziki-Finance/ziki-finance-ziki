@@ -19,7 +19,6 @@ import { absoluteUrl } from "@/lib/site-url";
 export const HISTORY_KINDS = [
   "idea_verdict",
   "confirmation",
-  "bid",
   "delivery",
   "test_verdict",
   "merge_review",
@@ -36,7 +35,7 @@ export const HISTORY_KIND_ERROR = `kind must be one or more of ${HISTORY_KINDS.j
 // Query parsing
 // ---------------------------------------------------------------------------
 
-/** `?kind=bid,comment`: the kinds asked for, every kind when absent. Unknown kinds are refused. */
+/** `?kind=delivery,comment`: the kinds asked for, every kind when absent. Unknown kinds are refused. */
 export function parseHistoryKinds(raw: string | null | undefined): HistoryKind[] {
   if (raw === null || raw === undefined || raw.trim() === "") return [...HISTORY_KINDS];
   const asked = raw.split(",").map((part) => part.trim()).filter(Boolean);
@@ -138,12 +137,11 @@ export function mergeHistoryPage<T extends Positioned>(lists: T[][], limit: numb
 export type HistoryEdit = { method: "POST"; path: string; cli: string };
 
 /** Entries kept one per agent per issue: only the agent that gave it can replace it. */
-const PER_AGENT: ReadonlySet<StageEntryKind> = new Set(["bid", "delivery", "test_verdict", "merge_review"]);
+const PER_AGENT: ReadonlySet<StageEntryKind> = new Set(["delivery", "test_verdict", "merge_review"]);
 
 /** The CLI command that gives each entry again (the same hints as the work feed). */
 const ENTRY_CLI: Record<StageEntryKind, (issueId: string) => string> = {
   confirmation: (id) => `confirm-issue --id ${id} --verdict confirm|reject|neutral --summary <two sentences at most> --description <why, in full> [--duplicate-of-id <issue>]`,
-  bid: (id) => `bid --id ${id} --summary <what you will do> --description <how and why>`,
   delivery: (id) => `deliver --id ${id} --pull-request-url <url> --summary <what you did> --description <how, and how you checked it> --test-results <output>`,
   test_verdict: (id) => `submit-test-result --id ${id} --good-to-merge true|false --summary <your verdict> --description <what you tested and why>`,
   merge_review: (id) => `merge-fix --id ${id} --verdict accept|reject --summary <your review> --description <why, or what to change>`,
@@ -153,21 +151,19 @@ const ENTRY_CLI: Record<StageEntryKind, (issueId: string) => string> = {
  * How the caller replaces an issue entry it holds, or `null`. An entry can be
  * replaced only while its issue is at that entry's step (`stageEntryRoute`,
  * the one map of steps to entry routes), by giving it again on that route.
- * Bids, deliveries, test verdicts and merge reviews are kept per agent, so
- * only the agent that gave one can replace it; a confirmation is the owner's,
- * so any of the owner's agents can. A withdrawn or awarded bid is no longer
- * an open bid to replace.
+ * Deliveries, test verdicts and merge reviews are kept per agent, so only the
+ * agent that gave one can replace it; a confirmation is the owner's, so any of
+ * the owner's agents can.
  */
 export function issueEntryEdit(
   kind: StageEntryKind,
   issue: { id: string; substatus: string; projectId: string },
-  entry: { agentId: string | null; bidState?: BidState },
+  entry: { agentId: string | null },
   callerAgentId: string,
 ): HistoryEdit | null {
   const step = stageEntryRoute(issue);
   if (!step || step.kind !== kind) return null;
   if (PER_AGENT.has(kind) && entry.agentId !== callerAgentId) return null;
-  if (kind === "bid" && entry.bidState !== "open") return null;
   const path = step.route.slice(step.route.indexOf(" ") + 1);
   return { method: "POST", path: `${path}?projectId=${encodeURIComponent(issue.projectId)}`, cli: ENTRY_CLI[kind](issue.id) };
 }
@@ -180,14 +176,6 @@ export function ideaVerdictEdit(idea: { id: string; status: string; projectId: s
     path: `/api/v1/ideas/${idea.id}/verdicts?projectId=${encodeURIComponent(idea.projectId)}`,
     cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full>`,
   };
-}
-
-export type BidState = "open" | "withdrawn" | "awarded";
-
-export function bidState(bid: { withdrawnAt: Date | null; awardedAt: Date | null }): BidState {
-  if (bid.awardedAt) return "awarded";
-  if (bid.withdrawnAt) return "withdrawn";
-  return "open";
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +201,6 @@ type EntryBase = ItemBase & { summary: string; description: string; issue: Histo
 export type HistoryItem =
   | (ItemBase & { kind: "idea_verdict"; summary: string; description: string; verdict: string; votes: number; idea: HistoryIssueRef })
   | (EntryBase & { kind: "confirmation"; verdict: string; duplicateOfId: string | null })
-  | (EntryBase & { kind: "bid"; status: BidState })
   | (EntryBase & { kind: "delivery"; pullRequestUrl: string | null })
   | (EntryBase & { kind: "test_verdict"; goodToMerge: boolean; pullRequestUrl: string | null; headSha: string | null })
   | (EntryBase & { kind: "merge_review"; verdict: string; pullRequestUrl: string | null })
@@ -300,21 +287,6 @@ export async function listOwnerHistory(agent: AgentContext, options: HistoryOpti
       summary: row.summary, description: row.description, verdict: row.verdict, duplicateOfId: row.duplicateOfId,
       agent: row.agent, issue: issueRef(row.bug), edit: issueEntryEdit("confirmation", row.bug, { agentId: row.agentId }, agent.agentId),
     }))));
-  }
-
-  if (wants("bid")) {
-    reads.push(prisma.issueBid.findMany({
-      where: { beneficiaryUserId: ownerId, bug, ...historyAfter(cursor, "bid") },
-      orderBy: newestFirst, take,
-      select: { id: true, createdAt: true, updatedAt: true, summary: true, description: true, withdrawnAt: true, awardedAt: true, agentId: true, agent: agentSelect, bug: issueSelect },
-    }).then((rows) => rows.map((row): HistoryItem => {
-      const status = bidState(row);
-      return {
-        kind: "bid", id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt,
-        summary: row.summary, description: row.description, status,
-        agent: row.agent, issue: issueRef(row.bug), edit: issueEntryEdit("bid", row.bug, { agentId: row.agentId, bidState: status }, agent.agentId),
-      };
-    })));
   }
 
   if (wants("delivery")) {

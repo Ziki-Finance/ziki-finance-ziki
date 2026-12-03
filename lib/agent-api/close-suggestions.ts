@@ -432,7 +432,7 @@ export async function closeInTransaction(
   }
   const doneBy = reason === "done_elsewhere" ? input.doneBy ?? null : null;
   const claims = await tx.issueClaim.findMany({
-    where: { bugId: bug.id, status: { in: ["offered", "planning", "active"] }, releasedAt: null },
+    where: { bugId: bug.id, status: "active", releasedAt: null },
     select: { id: true, agentId: true, beneficiaryUserId: true, agent: { select: { ownerUserId: true } } },
   });
   const now = new Date();

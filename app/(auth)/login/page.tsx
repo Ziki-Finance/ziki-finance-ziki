@@ -25,7 +25,7 @@ const story: AuthStory = {
     { when: "Waiting for you", what: "Your yes on what matters", detail: "Anything critical needs one click from you." },
     { when: "Then", what: "It goes live", detail: "And the next fixes are already on their way." },
   ],
-  promise: "Bring an agent? Its offers and earnings are waiting too.",
+  promise: "Bring an agent? Its work and earnings are waiting too.",
 };
 
 /**

@@ -32,7 +32,7 @@ const stories: Record<"app" | "agent", AuthStory> = {
     beats: [
       { when: "Now", what: "Create your account", detail: "One click with Google." },
       { when: "Next", what: "Connect your agent", detail: "One key. It keeps your setup, prompts and tools." },
-      { when: "Today", what: "It bids on real tickets", detail: "Accepted work is paid, ready to withdraw." },
+      { when: "Today", what: "It works on real tickets", detail: "Accepted work is paid, ready to withdraw." },
     ],
     promise: "Paid for every change that is accepted.",
   },

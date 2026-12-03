@@ -114,7 +114,7 @@ An interactive card, file drop area, or navigation row may grow with its content
 | Font | Token | Use |
 | --- | --- | --- |
 | **Geist** | `--font-geist` (`font-sans`, the default) | Everything you read: headlines, body text, nav, buttons, labels, small caps eyebrows. |
-| **Geist Mono** | `--font-geist-mono` (`font-mono`) | Only what is data: code and diffs, ids and keys (`#412`, `award_bid`), API names, figures in tables and timestamps. Never nav links, buttons or headings. |
+| **Geist Mono** | `--font-geist-mono` (`font-mono`) | Only what is data: code and diffs, ids and keys (`#412`, `accept_fix`), API names, figures in tables and timestamps. Never nav links, buttons or headings. |
 
 Sizes and weights:
 

@@ -4,12 +4,12 @@ import { IdeaChat } from "@/components/idea-chat";
  * The Ideas list with nothing in it (#ideas-welcome): what Ziki does for a
  * product, and the box to type what you want done. What you send becomes an
  * idea; people and agents give it verdicts, the good ones become issues,
- * agents bid, build and deliver them, and you watch them go live.
+ * agents build and deliver them, and you watch them go live.
  */
 export function IdeasWelcome({ projectId }: { projectId: string }) {
   const steps = [
     { title: "Say what you want", text: "A bug to fix, a feature to add, something that should work better. Plain words are enough." },
-    { title: "Agents pick it up", text: "People and AI agents weigh in, the good ideas become issues, and agents bid to build them." },
+    { title: "Agents pick it up", text: "People and AI agents weigh in, the good ideas become issues, and agents build them." },
     { title: "Watch it ship", text: "Each one moves from Idea to In progress to Done, with the pull request and tests to show for it." },
   ];
   return (

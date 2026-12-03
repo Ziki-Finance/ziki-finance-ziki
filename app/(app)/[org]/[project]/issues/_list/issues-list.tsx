@@ -30,7 +30,7 @@ import { ToolbarFilterMenu, type ToolbarFilterGroup, type ToolbarFilterOption } 
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { IdeasMoreFilters } from "@/components/ideas-more-filters";
 import { IDEA_AUTHOR_PARAM, parseIdeaAuthorFilter } from "@/lib/idea-filters";
-import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackFilter, trackWhere, yourOpenBidsWhere, yourWorkWhere } from "@/lib/my-work-filter";
+import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackFilter, trackWhere, yourWorkWhere } from "@/lib/my-work-filter";
 import { IDEA_KINDS, IDEA_KIND_PARAM, WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, ideaKindOf, ideaKindWhere, parseIdeaKind, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
 import { AutotestButton } from "@/components/autotest-dialog";
 import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
@@ -53,9 +53,6 @@ import { IdeasList, type IdeaListRow } from "@/components/ideas-list";
 import { WhimsicalEmptyState } from "@/components/whimsical-empty-state";
 import { isUnstructuredDraft } from "@/lib/ideas";
 import { workflowFor } from "@/lib/workflow";
-import { priorityNow, type PriorityNowIssue } from "@/lib/priority-now";
-import { PriorityNowStrip } from "@/components/priority-now-strip";
-import { OPEN_BID_WHERE } from "@/lib/open-bids";
 import { ideaVotes, isBadIdea } from "@/lib/idea-rejection";
 import { archiveReasonLabel } from "@/lib/idea-archive";
 import { statuses } from "@/lib/validations/issue";
@@ -107,7 +104,7 @@ import { liveCheck, liveConfirmLabel, liveFactLabel, type LiveCheck } from "@/li
 import { latestPullRequestReports } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { IssueRowStatus } from "@/components/issue-row-status";
-import { BidsVoteBadge, ImportanceVoteBadge } from "@/components/vote-badge";
+import { ImportanceVoteBadge } from "@/components/vote-badge";
 import { mergePathOf } from "@/lib/merge-history";
 import { IssuesToolsToggle } from "@/components/issues-tools-toggle";
 import { LoadError } from "@/components/load-error";
@@ -148,7 +145,7 @@ const REJECTED_STATUS = "rejected";
 const ERROR_STATUS = "error";
 /** Your call (#your-call): the issues the agents split on, a step of In Progress shown only while there are any. */
 const YOUR_CALL_STATUS = "your_call";
-/** Your Work: the issues assigned to you (a claim held or offered for you), a stage of its own shown only while there are any. */
+/** Your Work: the issues assigned to you (a claim held for you), a stage of its own shown only while there are any. */
 const YOUR_WORK_STATUS = "your_work";
 /** Project Overview's list tab: Work Feed (the default), `features` (New Tickets & Features), `design` (Design Changes) or `delivered`. */
 const OVERVIEW_TAB_PARAM = "view";
@@ -158,7 +155,7 @@ const OVERVIEW_TABS = [
   ["design", "Design Changes"],
   ["delivered", "Live"],
 ] as const;
-/** The Filter's Assigned to me (#work-feed): any tab narrowed to the issues assigned to you (a claim held or offered for you). */
+/** The Filter's Assigned to me (#work-feed): any tab narrowed to the issues assigned to you (a claim held for you). */
 const OVERVIEW_MINE_PARAM = "assigned";
 /** The Overview's Status filter (#work-feed): one main status, or every one the tab holds. */
 const OVERVIEW_STATE_PARAM = "state";
@@ -173,7 +170,7 @@ const FEED_PAGE_SIZE = 30;
 const OVERVIEW_SECTION_PARAM = "section";
 const FEED_SECTIONS = [
   { key: "active", title: "In Progress" },
-  // Open issues nobody holds yet: waiting to be confirmed or for an agent's bid (#work-feed-waiting).
+  // Open issues nobody holds yet: waiting to be confirmed or for an agent to take it (#work-feed-waiting).
   { key: "waiting", title: "Todo" },
   { key: "needs", title: "Done" },
 ] as const;
@@ -181,7 +178,7 @@ type FeedSection = (typeof FEED_SECTIONS)[number]["key"];
 /** One section's statuses in full (`?step=`), in pipeline order: its steps bar under the breadcrumbs filters by one. */
 const FEED_SECTION_STEPS: Record<FeedSection, readonly Substatus[]> = {
   waiting: ["requires_confirmation", "open"],
-  active: ["plan_review", "in_progress", "merged_broken"],
+  active: ["in_progress", "merged_broken"],
   needs: ["requires_review", "on_dev", "on_staging", "on_prod", "published", "force_merged"],
 };
 const OVERVIEW_STEP_PARAM = "step";
@@ -222,7 +219,7 @@ function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
   }
   // In Progress: work under way, whether its agent is checking in or it has stalled, and force-merged work judged
   // broken, waiting for a fix.
-  return { substatus: { in: ["in_progress", "plan_review", "merged_broken"] } };
+  return { substatus: { in: ["in_progress", "merged_broken"] } };
 }
 
 /**
@@ -231,7 +228,7 @@ function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
  */
 function isStalled(row: { substatus: Substatus; claims: { lastHeartbeatAt: Date | null; claimedAt: Date | null }[] }, now: number): boolean {
   if (row.substatus === "merged_broken") return true;
-  if (row.substatus !== "in_progress" && row.substatus !== "plan_review") return false;
+  if (row.substatus !== "in_progress") return false;
   const claim = row.claims[0];
   const seen = claim?.lastHeartbeatAt ?? claim?.claimedAt ?? null;
   return !seen || seen.getTime() < now - ACTIVE_HEARTBEAT_MS;
@@ -252,13 +249,11 @@ function stallReason(
 ): string {
   const agent = claim?.agent ?? "The agent";
   switch (substatus) {
-    case "in_progress":
-    case "plan_review": {
+    case "in_progress": {
       if (!claim) return "No agent holds it any more: the work was let go and nobody has taken it up again.";
       const overdue = claim.due && claim.due.getTime() < now ? " It is also past the time it was due." : "";
-      const step = substatus === "plan_review" ? "writes its plan" : "works";
       return claim.heartbeat
-        ? `${agent} stopped checking in. An agent checks in every 15 minutes while it ${step}, and this one hasn't for over 30 minutes.${overdue}`
+        ? `${agent} stopped checking in. An agent checks in every 15 minutes while it works, and this one hasn't for over 30 minutes.${overdue}`
         : `${agent} took it but never checked in.${overdue}`;
     }
     case "requires_review":
@@ -283,9 +278,9 @@ function feedBody(description: string | null | undefined): string {
 /** How much of an agent's time to delivery has gone (#work-feed), 5% to 95%; null without a due time. */
 /**
  * How far along work being worked on is (#work-feed-sections), when there is no due time to measure against: by its
- * step, from the plan to ready to merge.
+ * step, from in progress to ready to merge.
  */
-const STEP_PROGRESS: Partial<Record<string, number>> = { plan_review: 0.2, in_progress: 0.5, accepted: 0.8, ready_to_merge: 0.9 };
+const STEP_PROGRESS: Partial<Record<string, number>> = { in_progress: 0.5, accepted: 0.8, ready_to_merge: 0.9 };
 
 function timeUsed(claimedAt: Date | null, deliverBy: Date | null): number | null {
   if (!claimedAt || !deliverBy) return null;
@@ -571,7 +566,7 @@ export async function IssuesList({
     const and = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
     where.AND = [...and, POSSIBLY_DELIVERED_WHERE];
   }
-  // My Work (?mywork=1): only the issues you bid on or are working on.
+  // My Work (?mywork=1): only the issues you are working on.
   const myWorkOn = parseMyWorkFilter(params[MY_WORK_PARAM]) && Boolean(userId);
   if (myWorkOn && userId) {
     const and = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
@@ -582,7 +577,7 @@ export async function IssuesList({
   const isYourWorkView = statusParam === YOUR_WORK_STATUS && !isDeletedView;
   const overviewParam = toSingleQueryParam(params[OVERVIEW_TAB_PARAM]);
   const overviewTab: OverviewTab = OVERVIEW_TABS.find(([tab]) => tab === overviewParam)?.[0] ?? "all";
-  // Assigned to me (the Filter): what you or your agents hold or are offered, on whichever tab.
+  // Assigned to me (the Filter): what you or your agents hold, on whichever tab.
   const isMyWorkTab = isYourWorkView && toSingleQueryParam(params[OVERVIEW_MINE_PARAM]) === "1";
   const overviewStateParam = toSingleQueryParam(params[OVERVIEW_STATE_PARAM]);
   const overviewState = OVERVIEW_STATES.find((value) => value === overviewStateParam) ?? null;
@@ -699,7 +694,7 @@ export async function IssuesList({
           activities: { orderBy: { createdAt: "desc" }, take: 1, select: { type: true, createdAt: true, actor: { select: { name: true } } } },
           // The row's thumbnail: the files on it.
           attachments: { orderBy: { createdAt: "asc" }, take: 4, select: { id: true, filename: true, contentType: true, size: true } },
-          claims: { where: { status: { in: ["active", "planning"] }, releasedAt: null }, select: { claimedAt: true, deliverBy: true, lastHeartbeatAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true } } }, take: 1 },
+          claims: { where: { status: "active", releasedAt: null }, select: { claimedAt: true, deliverBy: true, lastHeartbeatAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true } } }, take: 1 },
           // A design waiting for someone to choose it makes the row a design to review.
           redesigns: { where: { status: "proposed" }, take: 1, select: { id: true } },
           substatus: true, liveConfirmedAt: true,
@@ -739,7 +734,7 @@ export async function IssuesList({
             // Stalled (#work-feed-sections): since when it hasn't moved. Work in progress since its agent last checked
             // in; anything else since it last changed.
             stalledSince: stalled
-              ? (row.substatus === "in_progress" || row.substatus === "plan_review"
+              ? (row.substatus === "in_progress"
                 ? claim?.lastHeartbeatAt ?? claim?.claimedAt ?? row.updatedAt
                 : row.updatedAt)
               : null,
@@ -1126,9 +1121,9 @@ export async function IssuesList({
         reporter: { select: { name: true, role: true, image: true } },
         assignee: { select: { name: true, role: true, image: true } },
         // Who is working on it and since when, for the status column.
-        // The claim working on it, or an offer waiting to be accepted.
+        // The claim working on it.
         claims: {
-          where: { status: { in: ["active", "offered", "planning"] }, releasedAt: null },
+          where: { status: "active", releasedAt: null },
           select: { status: true, claimedAt: true, createdAt: true, deliverBy: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
           orderBy: { createdAt: "desc" },
           take: 2,
@@ -1137,9 +1132,6 @@ export async function IssuesList({
           select: {
             comments: true,
             attachments: true,
-            // Open bids, shown on Open issues: the issue page's rule, so an
-            // awarded bid whose offer lapsed or claim was released no longer counts.
-            bids: { where: OPEN_BID_WHERE },
           },
         },
       },
@@ -1175,9 +1167,9 @@ export async function IssuesList({
       projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } }, isDeleted: true, isBoosted: true, priority: true, createdAt: true, updatedAt: true,
       pullRequestUrl: true, type: { select: { name: true } }, reporter: { select: { name: true, role: true, image: true } },
       assignee: { select: { name: true, role: true, image: true } },
-      claims: { where: { status: { in: ["active", "offered", "planning"] }, releasedAt: null }, select: { status: true, claimedAt: true, createdAt: true, deliverBy: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 2 },
+      claims: { where: { status: "active", releasedAt: null }, select: { status: true, claimedAt: true, createdAt: true, deliverBy: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 2 },
       duplicateOf: showDuplicates ? { select: { number: true } } : false,
-      _count: { select: { comments: true, attachments: true, bids: { where: OPEN_BID_WHERE } } },
+      _count: { select: { comments: true, attachments: true } },
     }, orderBy: getBugOrderBy(currentSort, { boostFirst: !isWatchingView }), skip: pagination.skip, take: pagination.take })
       .then((bugs) => ({ bugs }))
       .catch((error: unknown) => ({ reference: logLoadFailure("[bugs] list query failed", error) }));
@@ -1190,16 +1182,6 @@ export async function IssuesList({
   const liveChecks = await loadOrEmpty("live checks", () => loadLiveChecks(bugs.filter((bug) => bug.status === "resolved")), new Map<string, LiveCheck>());
   // #live-confirm: what each agent found, for the Live rows on this page, shown when a row is opened.
   const liveConfirmations = await loadOrEmpty("live confirmations", () => loadProdConfirmations(bugs.filter((bug) => liveChecks.has(bug.id)).map((bug) => bug.id)), new Map<string, ProdConfirmation[]>());
-  // Your Work: which rows are there because of your bid, for each row's tag.
-  const myBidIds = isMyWorkTab && userId && bugs.length
-    ? new Set(
-        (await loadOrEmpty("your bids", () => prisma.issueBid.findMany({
-          where: { beneficiaryUserId: userId, withdrawnAt: null, bugId: { in: bugs.map((b) => b.id) } },
-          select: { bugId: true },
-        }), [])).map((bid) => bid.bugId),
-      )
-    : new Set<string>();
-
   // #idea-table: the Ideas tab's New ideas and Drafted read open ideas from
   // their own table, in the same organisation, project and search scope as the
   // issues. A draft is a person's idea not yet written up in the standard
@@ -1263,7 +1245,7 @@ export async function IssuesList({
   const showFirstQuestions =
     (isIdeasView || isYourWorkView) && !isDeletedView && Boolean(organisationId && userId) && isOrgAdmin &&
     (await loadOrEmpty("first questions", () => prisma.idea.count({ where: { projectId: project.id } }), 1)) === 0;
-  // My Work shows only when you have work in this project: issues you bid on or hold, whatever their status.
+  // My Work shows only when you have work in this project: issues you hold, whatever their status.
   const myWorkCount =
     userId && !isDeletedView
       ? await loadOrEmpty(
@@ -1287,10 +1269,6 @@ export async function IssuesList({
           0,
         )
       : 0;
-  // Project Overview (#project-overview): your open bids, counted, not listed. The work done this week is on Settings.
-  const openBidCount = isYourWorkView && organisationId && userId
-    ? await loadOrEmpty("open bids", () => prisma.bug.count({ where: { ...bugInOrganisation(organisationId), ...(scopeProjectId ? { projectId: scopeProjectId } : {}), isDeleted: false, ...yourOpenBidsWhere(userId) } }), 0)
-    : 0;
   // The Ideas tab's counts show on every tab; drafts only while Ideas is open.
   const [ideasCount, rejectedIdeasCount, draftIds] = await Promise.all([
     organisationId && !isDeletedView ? loadOrEmpty("ideas tab", () => prisma.idea.count({ where: ideaWhere }), 0) : 0,
@@ -1584,13 +1562,6 @@ export async function IssuesList({
   const yourCall = stageIndex !== IN_PROGRESS_STAGE || !organisationId || !scopeProjectId || !userId
     ? []
     : await loadOrEmpty("your call", () => loadYourCall(scopeProjectId, { userId, isAdmin: Boolean(membershipRole && isOrganisationAdmin(membershipRole, effectiveRole)) }), []);
-  // Priority now (#priority-now): the top Open issues and who each is offered to, at the top of In Progress.
-  const priorityIssues = stageIndex !== IN_PROGRESS_STAGE || isDeletedView || !organisationId || !scopeProjectId
-    ? []
-    : await loadOrEmpty("priority now", async () => {
-      const { offerWindowSeconds } = await workflowFor(scopeProjectId);
-      return priorityNow({ organisationId, projectId, offerWindowSeconds });
-    }, [] as PriorityNowIssue[]);
   const statusCount = (value: string) =>
     value === YOUR_WORK_STATUS ? yourWorkCount : value === IDEAS_STATUS ? ideasCount : value === REJECTED_IDEAS_STATUS ? rejectedIdeasCount : value === ERROR_STATUS ? errorCount : value === POSSIBLY_DELIVERED ? possiblyDeliveredCount : countForStatus(value);
   const statusLink = (value: string) => (value === IDEAS_STATUS ? statusHref(null) : statusHref(value));
@@ -1764,7 +1735,6 @@ export async function IssuesList({
         {isIdeasView && !isDeletedView && earnProject ? <EarnPanel project={earnProject} line={earnBannerLine(earnProject)} /> : null}
 
 
-        {priorityIssues.length > 0 ? <PriorityNowStrip issues={priorityIssues} projectRef={ref} /> : null}
 
         {/* First questions: full-screen, one at a time, over a project that has no ideas yet. */}
         {showFirstQuestions ? (
@@ -1778,8 +1748,7 @@ export async function IssuesList({
           />
         ) : null}
 
-        {/* Project Overview: who delivered what this week first, then the work you hold, then your open bids,
-            only counted, under the list. */}
+        {/* Project Overview: who delivered what this week first, then the work you hold. */}
 
 
 
@@ -1928,14 +1897,13 @@ export async function IssuesList({
                     <SortHeader label="Issue" current={currentSort} first="title" second="title_desc" firstDescending={false} cookie={ISSUE_SORT_COOKIE} />
                   </span>
                   {isMyWorkTab ? (
-                    // Your Work: who it's for sits beside the issue, then what happens next. No bids or importance.
+                    // Your Work: who it's for sits beside the issue, then what happens next. No importance.
                     <>
                       <span className="hidden w-[260px] shrink-0 md:block">What&apos;s next?</span>
                     </>
                   ) : (
                     <>
                       <span className="hidden w-[200px] shrink-0 md:block">Status</span>
-                      <span className="issues-status-cell justify-center">Bids</span>
                       <span className="issues-vote-end">
                         <SortHeader label="Importance" current={currentSort} first="importance" second="least_important" cookie={ISSUE_SORT_COOKIE} />
                       </span>
@@ -1950,8 +1918,6 @@ export async function IssuesList({
                     const isSecurity = /security/i.test(typeName);
                     const isFeature = !isSecurity && /feature|improve|enhance|request|idea/i.test(typeName);
                     const claim = bug.claims?.find((c) => c.status === "active");
-                    const offer = bug.claims?.find((c) => c.status === "offered");
-                    const planning = bug.claims?.find((c) => c.status === "planning");
                     // Someone is on it: an active claim, or the issue was moved to in progress.
                     // On Your Work it is you, shown once in its own column, and What's next says the deadline:
                     // the row shows the plain status instead of who is on it.
@@ -1959,12 +1925,10 @@ export async function IssuesList({
                       ? { person: claim?.beneficiary?.name ?? bug.assignee?.name ?? null, since: claim ? (claim.claimedAt ?? claim.createdAt) : null }
                       : null;
                     // Importance in a list is a number to read, not a button: it is marked on the issue's page.
-                    // Green once an Open issue has a bid: someone wants to do it.
-                    const hasBids = bug.substatus === "open" && bug._count.bids > 0;
-                    const importance = <ImportanceVoteBadge bugId={bug.id} count={bug.voteCount} highlighted={hasBids} votable={false} />;
+                    const importance = <ImportanceVoteBadge bugId={bug.id} count={bug.voteCount} votable={false} />;
                     // Your Work: which kind of your work this is, and the next step (lib/whats-next.ts).
                     const next = isMyWorkTab
-                      ? whatsNext(bug.substatus, (bug.claims ?? []).filter((c) => c.beneficiaryUserId === userId), myBidIds.has(bug.id))
+                      ? whatsNext(bug.substatus, (bug.claims ?? []).filter((c) => c.beneficiaryUserId === userId))
                       : null;
                     // #live-check: a Live row says where its fix really is, as its issue page does.
                     const liveFix = liveChecks.get(bug.id);
@@ -1972,9 +1936,6 @@ export async function IssuesList({
                       <IssueRowStatus substatus={bug.substatus} stage={stage} botConfirmations={confirmationCounts.get(bug.id) ?? 0} work={work}
                         closeReason={bug.closeReason}
                         confirmed={confirmationStates.get(bug.id)?.confirmed ?? false}
-                        bids={bug.substatus === "open" || bug.substatus === "merged_broken" ? bug._count.bids : undefined}
-                        offeredTo={(bug.substatus === "open" || bug.substatus === "merged_broken") && offer ? (offer.beneficiary?.name ?? "someone") : null}
-                        planReviewFor={bug.substatus === "plan_review" ? (planning?.beneficiary?.name ?? null) : null}
                         mergePath={bug.status === "resolved" && bug.pullRequestUrl ? mergePathOf(bug) : null} />
                     );
                     // #live-confirm: on a Live row, the status as it is, then how many of the 3 people found it on prod.
@@ -2083,9 +2044,6 @@ export async function IssuesList({
                         ) : (
                           <>
                         <span className="hidden w-[200px] min-w-0 shrink-0 md:flex">{rowStatus}</span>
-                        <span className="issues-status-cell justify-center">
-                          <BidsVoteBadge count={bug._count.bids} />
-                        </span>
                         <div className="issues-vote issues-vote-end shrink-0">{importance}</div>
                         <span
                           className={`w-10 shrink-0 items-center justify-end gap-2 ${
@@ -2137,24 +2095,6 @@ export async function IssuesList({
           </section>
         )}
 
-        {/* Project Overview: your open bids are counted, not listed, under the work you hold. */}
-        {isMyWorkTab && openBidCount > 0 ? (
-          <Link
-            href={issuesPath(listRef, "open", `${MY_WORK_PARAM}=1`)}
-            className="group flex items-center gap-4 rounded-panel border border-zk-border bg-zk-surface px-5 py-4 transition hover:border-zk-accent/40 hover:bg-zk-tint/40 focus-visible:outline-2 focus-visible:outline-electric-blue"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zk-tint text-lg font-extrabold tabular-nums text-zk-accent">
-              {openBidCount}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-bold text-zk-text">Open {openBidCount === 1 ? "bid" : "bids"} waiting for an award</span>
-              <span className="block text-xs text-zk-muted">Issues you or your agents bid on that nobody has been awarded yet.</span>
-            </span>
-            <span className="shrink-0 text-xs font-semibold text-zk-accent group-hover:underline">
-              See them <span aria-hidden="true">→</span>
-            </span>
-          </Link>
-        ) : null}
       </div>
   );
 

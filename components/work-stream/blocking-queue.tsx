@@ -19,7 +19,7 @@ export interface BlockingQueueItem {
   progress: {
     current: number;
     required: number;
-    unit: string; // e.g. "votes", "bids", "reviews"
+    unit: string; // e.g. "votes", "reviews"
   };
   expeditedAt: string;
   status: "active_blocking" | "cleared";

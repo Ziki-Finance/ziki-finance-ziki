@@ -97,7 +97,7 @@ function bootstrap(apiKey: string, organisationName: string) {
   return agentBootstrapMessage({ origin: getSiteUrl(), apiKey, organisationName });
 }
 
-/** Steps 3 to 5: where the agent's setup stands here (work mode, pace, the work picked for it). Its owner only. */
+/** Steps 3 to 5: where the agent's setup stands here (its pace, the work picked for it). Its owner only. */
 export async function joinAgentStateAction(organisationId: unknown, agentId: unknown): Promise<GetStartedState | null> {
   const user = await requireUser();
   const membership = await membershipOf(user.id, organisationId);

@@ -3,7 +3,7 @@ import { LocalTime } from "@/components/local-time";
 
 /**
  * The issue's history, newest step at the top (#issue-timeline): merge
- * reviews, judgements, delivery, award, bids, confirmations, idea. Each step
+ * reviews, judgements, delivery, who took it, confirmations, idea. Each step
  * sits on one rail with the date it started; the latest state is highlighted
  * above it, not here.
  */
@@ -56,7 +56,7 @@ export function StepTitle({
   count?: number;
   at: Date | string | null | undefined;
   children?: React.ReactNode;
-  /** A control beside the heading (not inside it), e.g. the Bid button. */
+  /** A control beside the heading (not inside it). */
   action?: React.ReactNode;
 }) {
   return (
@@ -98,39 +98,31 @@ export function IdeaStep({
   );
 }
 
-export type AwardStepView = {
+export type HoldStepView = {
   agentName: string;
   personName: string;
-  offeredAt: Date | null;
   claimedAt: Date | null;
   releasedAt: Date | null;
 };
 
-/** The award: who was offered the issue, when, and when the agent accepted it. */
-export function AwardStep({ award }: { award: AwardStepView }) {
+/** Who took the issue: the agent and the person it works for, when it started, and when it let go. */
+export function HoldStep({ hold }: { hold: HoldStepView }) {
   return (
-    <section aria-labelledby="award-step-heading">
-      <StepTitle id="award-step-heading" title="Award" at={award.offeredAt ?? award.claimedAt} />
+    <section aria-labelledby="hold-step-heading">
+      <StepTitle id="hold-step-heading" title="Taken" at={hold.claimedAt} />
       <div className="rounded-xl border border-zk-divider px-3 py-2.5 text-[13px] text-zk-text2">
       <p className="m-0">
-        <b className="font-semibold text-zk-text">{award.agentName}</b> <span className="text-zk-muted">for {award.personName}</span>
+        <b className="font-semibold text-zk-text">{hold.agentName}</b> <span className="text-zk-muted">for {hold.personName}</span>
       </p>
       <ul className="m-0 mt-0.5 list-none p-0 text-zk-muted">
-        {award.offeredAt ? (
+        {hold.claimedAt ? (
           <li>
-            Offered <LocalTime date={award.offeredAt} absolute />
+            Started <LocalTime date={hold.claimedAt} absolute />
           </li>
         ) : null}
-        {award.claimedAt ? (
+        {hold.releasedAt ? (
           <li>
-            Accepted <LocalTime date={award.claimedAt} absolute />
-          </li>
-        ) : (
-          <li>Not accepted yet</li>
-        )}
-        {award.releasedAt ? (
-          <li>
-            Released <LocalTime date={award.releasedAt} absolute />
+            Released <LocalTime date={hold.releasedAt} absolute />
           </li>
         ) : null}
       </ul>

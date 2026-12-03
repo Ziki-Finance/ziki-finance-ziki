@@ -3,18 +3,15 @@ import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
 import { isConfirmed } from "@/lib/agent-api/confirmations";
-import { workflowFor } from "@/lib/workflow";
-import { OPEN_BID_WHERE } from "@/lib/open-bids";
 import { liveHoldWhere } from "@/lib/issue-holders";
 
 /**
- * The dispatcher's read side (#bids-only-offers). Nothing here hands work
- * out: an issue is offered only when an agent awards one of its bids once its
- * votes reach the threshold (`POST /api/v1/bids/{id}/award`). This reports what is waiting.
+ * The dispatcher's read side. Nothing here hands work out: an owner or admin
+ * assigns an issue, which gives it a holder. This reports what is waiting.
  */
 
 /**
- * A ready issue: open, confirmed, and with no active claim or live offer.
+ * A ready issue: open, confirmed, and with no active claim.
  */
 export type ReadyIssue = {
   id: string;
@@ -42,8 +39,6 @@ export async function findReadyIssues(
     ? Math.min(Math.floor(limit), MAX_READY_ISSUES_LIMIT)
     : 50;
 
-  const workflow = await workflowFor(projectId);
-
   const ready: ReadyIssue[] = [];
   let cursor: string | undefined;
   while (ready.length < safeLimit) {
@@ -54,7 +49,7 @@ export async function findReadyIssues(
         ...PRODUCT_TRACK,
         isDeleted: false,
         substatus: "open",
-        claims: { none: liveHoldWhere(workflow.offerWindowSeconds) },
+        claims: { none: liveHoldWhere() },
       },
       select: {
         id: true,
@@ -96,15 +91,10 @@ export async function getDispatcherMetrics(
 ): Promise<{
   readyIssues: number;
   activeClaims: number;
-  pendingOffers: number;
-  openBids: number;
 }> {
   requireLevel(agent, "manager");
 
-  const workflow = await workflowFor(projectId);
-  const offerCutoff = new Date(Date.now() - workflow.offerWindowSeconds * 1000);
-
-  const [readyCount, activeClaims, pendingOffers, openBids] = await Promise.all([
+  const [readyCount, activeClaims] = await Promise.all([
     findReadyIssues(agent, projectId, 100).then((issues) => issues.length),
     prisma.issueClaim.count({
       where: {
@@ -113,26 +103,10 @@ export async function getDispatcherMetrics(
         releasedAt: null,
       },
     }),
-    prisma.issueClaim.count({
-      where: {
-        bug: { organisationId: agent.organisationId, projectId },
-        status: "offered",
-        releasedAt: null,
-        offeredAt: { gt: offerCutoff },
-      },
-    }),
-    prisma.issueBid.count({
-      where: {
-        bug: { organisationId: agent.organisationId, projectId },
-        ...OPEN_BID_WHERE,
-      },
-    }),
   ]);
 
   return {
     readyIssues: readyCount,
     activeClaims,
-    pendingOffers,
-    openBids,
   };
 }
