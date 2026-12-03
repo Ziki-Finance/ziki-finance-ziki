@@ -12,7 +12,6 @@ import { redesignSchema } from "@/lib/redesigns";
 import { REDESIGN_LIST_QUERY, REDESIGN_STATUSES } from "@/lib/redesign-read";
 import { missionCoverageSchema, nextMissionSchema } from "@/lib/missions";
 import { addRowsSchema, rowActionSchema } from "@/lib/proof";
-import { extendSchema } from "@/lib/agent-api/deadline";
 import { releaseSchema } from "@/lib/agent-api/release";
 import { structureInputSchema } from "@/lib/agent-api/structure";
 import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
@@ -104,7 +103,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_create_idea: createIdeaSchema,
   // The route's own schema: the shared comment fields plus summary (#730), projectId and attachmentIds.
   ziki_comment: agentCommentSchema,
-  ziki_extend_deadline: extendSchema,
   ziki_confirm_issue: confirmationSchema,
   ziki_bulk_confirm: bulkConfirmSchema,
   ziki_move_issue_to_project: moveProjectSchema,
@@ -242,7 +240,7 @@ describe("MCP tools match the route body schemas", () => {
     // These bodies are declared on the route file, not as an exported schema.
     const unchecked = bodyTools.filter((name) => !(name in ROUTE_SCHEMAS));
     expect(unchecked.sort()).toEqual([
-      "ziki_collect_pairing_token",
+      "ziki_collect_pairing_token",
       "ziki_create_webhook",
       "ziki_mark_inbox_read",
       "ziki_pair",

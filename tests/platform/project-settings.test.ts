@@ -106,8 +106,6 @@ function form(values: Record<string, string | number | boolean> = {}) {
     // One more than the default (3), so a plain save is a change.
     confirmationsNeeded: 4,
     verdictsNeeded: 3,
-    heartbeatMinutes: 240,
-    deliveryMinutes: 240,
     autoMerge: true,
     abandonCheckMinutes: 120,
     abandonThreshold: 3,

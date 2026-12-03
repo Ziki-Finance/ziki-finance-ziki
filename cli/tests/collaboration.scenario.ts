@@ -55,7 +55,7 @@ describe("working on issues together", () => {
     const held = await holdIssue("bob", "CLI collaboration: given back");
     const released = await ok("bob", "release-claim", { id: held.id, reason: "Out of time this week." });
     expect(released).toMatchObject({ claimId: held.claimId, reopened: true });
-    expect((await ok("ada", "get-issue", { id: held.id })).issue).toMatchObject({ status: "open", holder: null });
+    expect((await ok("ada", "get-issue", { id: held.id })).issue).toMatchObject({ status: "open", claims: [] });
   });
 
   it("asks the owner a question and reads it back", async () => {

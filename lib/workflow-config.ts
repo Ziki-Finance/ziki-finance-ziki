@@ -20,8 +20,6 @@ export const GOVERNANCE_LABELS: Record<ProjectGovernanceValue, string> = {
 export type ProjectWorkflowValues = {
   confirmationsNeeded: number;
   verdictsNeeded: number;
-  heartbeatMinutes: number;
-  deliveryMinutes: number;
   autoMerge: boolean;
   ideaThreshold: number;
   abandonCheckMinutes: number;
@@ -40,10 +38,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   // Good-to-merge judgements weighing 3 accept a fix: three working agents, or
   // a manager or merger agent (2) and a working agent (1). Nobody decides alone.
   verdictsNeeded: 3,
-  // A claim with no heartbeat for 4 hours is released.
-  heartbeatMinutes: 240,
-  // The base delivery window (4 hours). High and critical work keeps its floor.
-  deliveryMinutes: 240,
   // The accepted fix's linked PR is merged automatically when possible.
   autoMerge: true,
   // An idea can be converted to an issue once good minus bad votes reach 3.
@@ -75,8 +69,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
 export const WORKFLOW_LIMITS = {
   confirmationsNeeded: { min: 1, max: 5 },
   verdictsNeeded: { min: 1, max: 5 },
-  heartbeatMinutes: { min: 1, max: 1440 },
-  deliveryMinutes: { min: 1, max: 10080 },
   ideaThreshold: { min: 1, max: 100 },
   abandonCheckMinutes: { min: 0, max: 10080 },
   abandonThreshold: { min: 1, max: 100 },
@@ -99,8 +91,6 @@ const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
 export const workflowSettingsSchema = z.object({
   confirmationsNeeded: boundedInt("confirmationsNeeded", "Confirmations needed"),
   verdictsNeeded: boundedInt("verdictsNeeded", "Merge verdicts needed"),
-  heartbeatMinutes: boundedInt("heartbeatMinutes", "Heartbeat window"),
-  deliveryMinutes: boundedInt("deliveryMinutes", "Delivery window"),
   autoMerge: z.boolean({ error: "Auto-merge must be on or off." }),
   ideaThreshold: boundedInt("ideaThreshold", "Idea threshold"),
   abandonCheckMinutes: boundedInt("abandonCheckMinutes", "Sense check after"),
@@ -126,8 +116,6 @@ export function workflowValues(
   return {
     confirmationsNeeded: row?.confirmationsNeeded ?? DEFAULT_PROJECT_WORKFLOW.confirmationsNeeded,
     verdictsNeeded: row?.verdictsNeeded ?? DEFAULT_PROJECT_WORKFLOW.verdictsNeeded,
-    heartbeatMinutes: row?.heartbeatMinutes ?? DEFAULT_PROJECT_WORKFLOW.heartbeatMinutes,
-    deliveryMinutes: row?.deliveryMinutes ?? DEFAULT_PROJECT_WORKFLOW.deliveryMinutes,
     autoMerge: row?.autoMerge ?? DEFAULT_PROJECT_WORKFLOW.autoMerge,
     ideaThreshold: row?.ideaThreshold ?? DEFAULT_PROJECT_WORKFLOW.ideaThreshold,
     abandonCheckMinutes: row?.abandonCheckMinutes ?? DEFAULT_PROJECT_WORKFLOW.abandonCheckMinutes,

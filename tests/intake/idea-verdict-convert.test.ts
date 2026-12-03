@@ -329,16 +329,16 @@ describe("convertVettedIdea", () => {
     db.$queryRaw.mockResolvedValue([idea({ score: 0 })]);
     const result = await convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark, sheet row 42");
     expect(result).toMatchObject({ ideaId: "i1", issueId: "b9", issueNumber: 42, ideaScore: 0, claimId: "c1", claimStatus: "active" });
-    expect(result.deliverBy).toEqual(expect.any(String));
+    expect(result.claimedAt).toEqual(expect.any(String));
     expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         vettedAt: expect.any(Date),
         activities: { create: expect.objectContaining({ summary: expect.stringContaining("marked already vetted: Approved by Mark, sheet row 42"), metadata: { fromIdea: 7, vettedNote: "Approved by Mark, sheet row 42" } }) },
       }),
     }));
-    // The filer's agent holds it: an active claim with a delivery deadline, no offer to accept.
+    // The filer's agent holds it: an active claim, its clocks running (#claims).
     expect(db.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ bugId: "b9", beneficiaryUserId: "ada", agentId: "agent-ada", status: "active", deliverBy: expect.any(Date) }),
+      data: expect.objectContaining({ bugId: "b9", beneficiaryUserId: "ada", agentId: "agent-ada", status: "active", claimedAt: expect.any(Date), clockStartedAt: expect.any(Date) }),
     }));
     expect(db.bug.update).toHaveBeenCalledWith({ where: { id: "b9" }, data: expect.objectContaining({ assigneeId: "ada", status: "in_progress", substatus: "in_progress" }) });
     expect(publish).toHaveBeenCalledWith(db, expect.objectContaining({

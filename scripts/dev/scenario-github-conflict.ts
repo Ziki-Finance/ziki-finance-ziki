@@ -128,8 +128,9 @@ async function main() {
         beneficiaryUserId: FIXER_USER,
         status: "active",
         claimedAt,
-        lastHeartbeatAt: at(20 * MIN),
-        deliverBy: new Date(now + 2 * DAY),
+        clockStartedAt: claimedAt,
+        // Delivered a week ago (below): its clocks stopped then.
+        deliveredAt: at(7 * DAY),
         createdAt: claimedAt,
       },
     });

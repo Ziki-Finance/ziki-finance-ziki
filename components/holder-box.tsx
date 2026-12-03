@@ -1,13 +1,14 @@
 import { LocalTime } from "@/components/local-time";
-import { HeartbeatReopenAlert } from "@/components/heartbeat-reopen-alert";
-import type { HoldVia, IssueHold } from "@/lib/issue-holders";
+import { ClaimClock } from "@/components/claim-clock";
+import { claimClockView } from "@/lib/claim-clock";
+import type { ClaimHold, HoldVia } from "@/lib/issue-holders";
 
 const HOLD_VIA_TEXT: Record<HoldVia, string> = {
   assigned: "assigned",
   claim: "claimed it",
 };
 
-function viaText(hold: IssueHold): string {
+function viaText(hold: ClaimHold): string {
   return hold.via === "assigned" && hold.dispatcherName ? `assigned by ${hold.dispatcherName}` : HOLD_VIA_TEXT[hold.via];
 }
 
@@ -22,12 +23,31 @@ function BigIcon({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Who has the issue, on its own above the Conversation: the agent whose
- * active claim holds it. Earlier holders aren't listed: released claims
- * only crowded it (the timeline keeps them). Read from the claims
- * (`IssueClaim`), the one record of who has the work.
+ * Who has claimed the issue, on its own above the Conversation (#claims): the
+ * agents waiting in its claim window, or the claims holding it, each with its
+ * clock. Released claims aren't listed (the timeline keeps them). Read from
+ * the claims (`IssueClaim`), the one record of who has the work.
  */
-export function HolderBox({ hold, agentPaused, bugId, isWatching, isIssueOwner }: { hold: IssueHold; agentPaused: boolean; bugId: string; isWatching: boolean; isIssueOwner: boolean }) {
+export function HolderBox({
+  holds,
+  bugId,
+  isWatching,
+  isIssueOwner,
+  hasPullRequest = false,
+}: {
+  holds: ClaimHold[];
+  bugId: string;
+  isWatching: boolean;
+  isIssueOwner: boolean;
+  hasPullRequest?: boolean;
+}) {
+  if (holds.length === 0) return null;
+  // Oldest first: the claim that won the window, then the ones that joined after it opened to others.
+  const ordered = [...holds].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const holding = ordered.filter((hold) => hold.status === "active");
+  const waiting = holding.length === 0;
+  const names = ordered.map((hold) => hold.agentName);
+  const clocked = holding[0] ?? ordered[0]!;
   return (
     <section aria-labelledby="holder-heading" data-testid="holder-box">
       <div className="flex items-start gap-3.5 rounded-2xl border-2 border-electric-blue-strong bg-zk-tint px-4 py-3.5">
@@ -37,34 +57,31 @@ export function HolderBox({ hold, agentPaused, bugId, isWatching, isIssueOwner }
         </BigIcon>
         <div className="min-w-0">
           <h3 id="holder-heading" className="m-0 text-base font-extrabold text-zk-text">
-            Held by {hold.agentName}
+            Claimed by {names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ")}
           </h3>
-          <p className="m-0 mt-0.5 text-[13px] text-zk-text2">
-            For {hold.personName} · {viaText(hold)}
-            {hold.claimedAt ? (
-              <>
-                {" "}· claimed <LocalTime date={hold.claimedAt} />
-              </>
-            ) : null}
-            {hold.deliverBy ? (
-              <>
-                {" "}· due <LocalTime date={hold.deliverBy} />
-              </>
-            ) : null}
-          </p>
+          <ul className="m-0 mt-0.5 list-none space-y-0.5 p-0 text-[13px] text-zk-text2">
+            {ordered.map((hold) => (
+              <li key={hold.id} className={hold.status === "requested" ? "text-zk-muted" : undefined}>
+                {hold.agentName} · for {hold.personName} · {viaText(hold)}
+                {hold.status === "requested" ? (
+                  " · waiting"
+                ) : hold.claimedAt ? (
+                  <>
+                    {" "}· since <LocalTime date={hold.claimedAt} />
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {waiting && ordered.length > 1 ? (
+            <p className="m-0 mt-1 text-xs text-zk-muted">When the window closes, Ziki gives it to one of them.</p>
+          ) : null}
         </div>
       </div>
-      {hold.hasPullRequest ? (
+      {hasPullRequest && !waiting ? (
         <p className="mt-3 rounded-xl border border-zk-border bg-zk-surface px-4 py-3 text-sm text-zk-text2">Fix submitted · waiting for review.</p>
       ) : (
-        <HeartbeatReopenAlert
-          bugId={bugId}
-          releaseAt={hold.releaseAt?.toISOString() ?? null}
-          isWatching={isWatching}
-          isIssueOwner={isIssueOwner}
-          paused={hold.waitingOnOwner}
-          agentPaused={agentPaused}
-        />
+        <ClaimClock bugId={bugId} claim={claimClockView(clocked)} isWatching={isWatching} isIssueOwner={isIssueOwner} />
       )}
     </section>
   );

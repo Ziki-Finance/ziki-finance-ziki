@@ -4,6 +4,7 @@ import { countedMergeVerdicts, deliveredClaim } from "@/lib/agent-api/merge-verd
 import { publish } from "@/lib/agent-api/events";
 import { workflowFor } from "@/lib/workflow";
 import { moveTo } from "@/lib/issue-substatus";
+import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { afterSendBack, judgementCounts } from "@/lib/marketing/track";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { checksFor, countsWithProof, loadCard, loadProofRules, NO_CHECKS, type IssueChecks, type TestCard } from "@/lib/proof";
@@ -51,6 +52,7 @@ export const judgedBugSelect = {
       id: true,
       status: true,
       claimedAt: true,
+      deliveredAt: true,
       releasedAt: true,
       agentId: true,
       beneficiaryUserId: true,
@@ -199,6 +201,8 @@ export async function refreshJudgedStatus(
           where: { id: bugId },
           data: { ...moveTo(sendBack.substatus), revisionCount: sendBack.revisionCount },
         });
+        // #claims: the work is back with its claim, with a new 6 hours.
+        await restartClaimClocks(db, bugId);
         await db.bugActivity.create({
           data: {
             bugId,

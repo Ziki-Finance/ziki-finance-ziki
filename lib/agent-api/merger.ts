@@ -80,6 +80,7 @@ export async function findReadyToMergeIssues(
           select: {
             status: true,
             claimedAt: true,
+            deliveredAt: true,
             releasedAt: true,
             agentId: true,
             beneficiaryUserId: true,
@@ -164,6 +165,7 @@ export async function findReadyToMergeIssues(
         select: {
           status: true,
           claimedAt: true,
+          deliveredAt: true,
           releasedAt: true,
           agentId: true,
           beneficiaryUserId: true,

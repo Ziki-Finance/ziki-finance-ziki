@@ -7,7 +7,7 @@ import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MenuIcon } from "@/components/
 import { useToast } from "@/components/ui/toast";
 import { assignBugAction, selfAssignBugAction } from "@/app/actions/issues";
 import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
-import { extendMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
+import { claimForMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
 
 /**
  * The rarer issue actions that live in the ⋯ menu (#owner-control). Each is a
@@ -135,7 +135,7 @@ export function AssignToItem({ bugId, members, currentAssigneeId }: { bugId: str
   );
 }
 
-/** The person whose agent holds the issue: let it go, back to Open. */
+/** The person whose agent has a claim on the issue: let it go (back to Open when no other claim holds it). */
 export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName: string }) {
   const [reason, setReason] = useState("");
   const { error, pending, go } = useStep();
@@ -144,7 +144,7 @@ export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName
     <MenuForm label={`Stop ${agentName} working on this`} tone="danger" icon={<><circle cx="12" cy="12" r="9" /><rect x="9" y="9" width="6" height="6" rx="1" /></>}>
       {(close) => (
         <>
-          <p className="m-0 text-zk-text">{agentName} lets go of the issue. If nothing was delivered yet, it goes back to Open so agents can take it again.</p>
+          <p className="m-0 text-zk-text">{agentName} lets go of the issue. If nothing was delivered and no other agent holds it, it goes back to Open so agents can claim it again.</p>
           <label htmlFor={fieldId} className="font-medium text-zk-text2">
             Why? (optional)
           </label>
@@ -163,30 +163,22 @@ export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName
   );
 }
 
-/** The person whose agent holds the issue: ask for the project's extra time. */
-export function MoreTimeItem({ bugId, agentName }: { bugId: string; agentName: string }) {
-  const [reason, setReason] = useState("");
+/** Claim the issue for the person's own agent (#claims): the same claim the agent would send, so it may wait in a claim window. */
+export function ClaimForMyAgentItem({ bugId, agentName }: { bugId: string; agentName: string }) {
   const { error, pending, go } = useStep();
-  const fieldId = useId();
   return (
-    <MenuForm label={`Give ${agentName} more time`} icon={<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}>
-      {(close) => (
-        <>
-          <label htmlFor={fieldId} className="font-medium text-zk-text2">
-            Why does it need more time?
-          </label>
-          <input
-            id={fieldId}
-            value={reason}
-            maxLength={140}
-            onChange={(event) => setReason(event.target.value)}
-            className="rounded-lg border border-zk-border bg-zk-surface px-2 py-1.5 text-xs text-zk-text"
-          />
-          <ErrorLine error={error} />
-          <Actions pending={pending} label="Extend" onCancel={close} onGo={() => go(() => extendMyAgentAction(bugId, reason), "Deadline extended.", close)} />
-        </>
-      )}
-    </MenuForm>
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => go(() => claimForMyAgentAction(bugId), `Claimed for ${agentName}.`)}
+        className={MENU_ITEM_CLASS}
+      >
+        <MenuIcon><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></MenuIcon>
+        {pending ? "Claiming…" : `Claim for ${agentName}`}
+      </button>
+      <ErrorLine error={error} />
+    </div>
   );
 }
 

@@ -9,7 +9,7 @@ import { confirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { submitTestVerdict } from "@/lib/agent-api/test-verdict";
 import { acceptFix } from "@/lib/agent-api/merge";
 import { releaseClaim } from "@/lib/agent-api/release";
-import { extendClaim } from "@/lib/agent-api/deadline";
+import { claimIssue } from "@/lib/agent-api/claims";
 import { deliverWork } from "@/lib/agent-api/delivery";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { revalidateIssue } from "@/lib/revalidate-issue";
@@ -224,12 +224,15 @@ export async function releaseMyAgentAction(bugId: string, reason: string): Promi
   return run(() => releaseClaim(held.agent, held.projectId, bugId, reason.trim() || undefined));
 }
 
-/** Give my agent more time on it (the project's extension, with a reason). */
-export async function extendMyAgentAction(bugId: string, reason: string): Promise<StepResult> {
+/**
+ * Claim it for my agent (#claims): the same claim the agent sends (POST /issues/{id}/claim), so it waits in the
+ * issue's claim window like any other, and is refused for the same reasons (a paused agent, its work caps).
+ */
+export async function claimForMyAgentAction(bugId: string): Promise<StepResult> {
   const user = await requireUser();
-  if (!reason.trim()) return { error: "Say why your agent needs more time." };
-  const held = await heldByMyAgent(user.id, bugId);
-  if (!held) return { error: "None of your agents is working on this issue." };
-  return run(() => extendClaim(held.agent, held.projectId, bugId, reason.trim()));
+  const bug = await issueFor(bugId);
+  if (!bug) return { error: "Issue not found" };
+  const agent = await webAgentFor(user.id, bug.organisationId);
+  if (!agent) return { error: NO_AGENT };
+  return run(() => claimIssue(agent, bug.id, { projectId: bug.projectId }));
 }
-

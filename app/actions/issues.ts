@@ -110,8 +110,6 @@ import {
 } from "@/lib/agent-mentions";
 import { ideaPath, refOf } from "@/lib/project-paths";
 import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
-import { workflowFor } from "@/lib/workflow";
-import { deliveryDeadline, deliveryWindowMinutes } from "@/lib/claim-deadline";
 import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity, placeholderTitle, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, isPrivateFinding, PRIVATE_FINDING_EDIT_MESSAGE } from "@/lib/security-findings";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
@@ -705,12 +703,13 @@ export async function updateBugAction(
       }
       // An owner or admin's assignment hands the issue straight to the assignee's agent: any claim on it is
       // released, and their oldest agent active in the organisation holds it with an active claim at once, its
-      // delivery clock running. A waiting issue (Open, or Live · Broken) moves to In progress.
+      // clocks running (#claims). A waiting issue (Open, or Live · Broken) moves to In progress.
       const assigneeChanged =
         data.assigneeId !== undefined && data.assigneeId !== existing.assigneeId;
       if (assigneeChanged) {
+        // Holding claims and claims waiting in a claim window (#claims) both give way to the assignment.
         const priorClaims = await tx.issueClaim.findMany({
-          where: { bugId, status: "active", releasedAt: null },
+          where: { bugId, releasedAt: null },
           select: { id: true, agentId: true, beneficiaryUserId: true },
         });
         if (priorClaims.length > 0) {
@@ -737,7 +736,7 @@ export async function updateBugAction(
           });
           if (agent) {
             const now = new Date();
-            const workflow = await workflowFor(existing.projectId, tx);
+            // #claims: the assigned claim's clocks run from now, as any holding claim's.
             const claim = await tx.issueClaim.create({
               data: {
                 bugId,
@@ -745,8 +744,7 @@ export async function updateBugAction(
                 agentId: agent.id,
                 status: "active",
                 claimedAt: now,
-                lastHeartbeatAt: now,
-                deliverBy: deliveryDeadline(now, deliveryWindowMinutes(workflow.deliveryMinutes)),
+                clockStartedAt: now,
                 dispatcherUserId: userId,
               },
             });

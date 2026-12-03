@@ -13,6 +13,7 @@ import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/pr
 import { prGate } from "@/lib/agent-api/pr-gate";
 import { gateReport, latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { moveTo } from "@/lib/issue-substatus";
+import { creditAcceptedWork } from "@/lib/agent-api/claims";
 import { reopenOriginalAfterRevert } from "@/lib/take-it-back-server";
 import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
@@ -147,16 +148,8 @@ export async function resolveMergedFix(
         },
       });
     }
-    await tx.issueClaim.updateMany({
-      where: { bugId: bug.id, status: "active", releasedAt: null },
-      data: { status: "released", releasedAt: new Date(), releaseReason: "resolved" },
-    });
-    for (const claim of bug.claims) {
-      await publish(tx, {
-        organisationId: scope.organisationId, type: "claim.released", actorAgentId: claim.agentId, bugId: bug.id,
-        payload: { claimId: claim.id, issueId: bug.id, beneficiaryUserId: claim.beneficiaryUserId, reason: "resolved" },
-      });
-    }
+    // #claims: the agent whose delivery is accepted gets the credit; every other claim is superseded.
+    await creditAcceptedWork(tx, { id: bug.id, organisationId: scope.organisationId, pullRequestUrl }, "resolved");
     await audit(agent, "issue.resolved", `bug:${bug.id}`, { from: bug.substatus, pullRequestUrl, pullRequestReportId: report.id }, { bugId: bug.id, db: tx });
     await publish(tx, {
       organisationId: scope.organisationId, type: "issue.updated", actorAgentId: agent.agentId, bugId: bug.id,

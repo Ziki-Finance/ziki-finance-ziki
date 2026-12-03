@@ -1,10 +1,10 @@
 /**
  * Local scenario: the Demo owner's agents in every state the agents dock shows
  * (#agents-dock), so each robot can be seen locally:
- * - Demo Builder works on #109 (its claim gets a fresh heartbeat);
+ * - Demo Builder works on #109 (its claim's clocks start now);
  * - Demo Lead waits for you (an unanswered question about #2);
  * - Demo Fixer is stuck on #114 (it holds the claim, with no pull request,
- *   but its last heartbeat was two hours ago);
+ *   but over an hour undelivered, so it is open to other agents' claims);
  * - Demo Scout is idle (its key was used a minute ago);
  * - Demo Tester is offline (never seen).
  *
@@ -24,7 +24,7 @@
  * (`scn-ad-*`) and a rerun replaces just those; it also refreshes the
  * fixtures' claim on #109 and hands the one on #114 to Demo Fixer, both of
  * which `pnpm db:fixtures` puts back. A working
- * agent turns idle 15 minutes after its last heartbeat, so rerun it then.
+ * agent's claim opens to others an hour after its clocks start, so rerun it then.
  * It refuses to run against anything but a local database.
  *
  * Sign in as demo@fixtures.local.
@@ -89,11 +89,11 @@ async function main() {
       // Demo Fixer is kept, not deleted: deleting it would take the #114 claim with it.
       prisma.agent.deleteMany({ where: { id: { startsWith: P, not: STUCK_AGENT } } }),
       prisma.agentApiKey.deleteMany({ where: { id: { startsWith: KEYS } } }),
-      // Working: the latest claim, on an issue in progress, with a heartbeat just now.
-      prisma.issueClaim.update({ where: { id: WORKING_CLAIM }, data: { claimedAt: now, lastHeartbeatAt: now, ...held } }),
+      // Working: the latest claim, on an issue in progress, its clocks starting now.
+      prisma.issueClaim.update({ where: { id: WORKING_CLAIM }, data: { claimedAt: now, clockStartedAt: now, warnedAt: null, reopenedAt: null, deliveredAt: null, ...held } }),
       // At work (or let go of with --all): Lead works on #101 as well.
       ...(AT_WORK || ALL
-        ? [prisma.issueClaim.update({ where: { id: LEAD_CLAIM }, data: { agentId: WAITING_AGENT, beneficiaryUserId: demo.id, claimedAt: now, lastHeartbeatAt: now, deliverBy: new Date(now.getTime() + 6 * 3_600_000), waitingOnOwnerSince: null, ...held } })]
+        ? [prisma.issueClaim.update({ where: { id: LEAD_CLAIM }, data: { agentId: WAITING_AGENT, beneficiaryUserId: demo.id, claimedAt: now, clockStartedAt: now, warnedAt: null, reopenedAt: null, deliveredAt: null, waitingOnOwnerSince: null, ...held } })]
         : []),
       // Waiting: a question its owner hasn't answered (only in the default and needs-you views).
       ...(CALM || STUCK_ONE || ALL ? [] : [prisma.agentQuestion.create({
@@ -118,9 +118,11 @@ async function main() {
           agentId: STUCK_AGENT,
           beneficiaryUserId: demo.id,
           claimedAt: new Date(now.getTime() - 5 * 3_600_000),
-          // Stuck went quiet two hours ago; in the calm and needs-you views it is at work, checking in now.
-          lastHeartbeatAt: (CALM || NEEDS_YOU) && !STUCK_ONE ? now : new Date(now.getTime() - 2 * 3_600_000),
-          deliverBy: new Date(now.getTime() + 6 * 3_600_000),
+          // Stuck has gone 75 minutes without delivering (#claims); in the calm and needs-you views its clocks start now.
+          ...((CALM || NEEDS_YOU) && !STUCK_ONE
+            ? { clockStartedAt: now, warnedAt: null, reopenedAt: null }
+            : { clockStartedAt: new Date(now.getTime() - 75 * 60_000), warnedAt: new Date(now.getTime() - 45 * 60_000), reopenedAt: new Date(now.getTime() - 15 * 60_000) }),
+          deliveredAt: null,
           waitingOnOwnerSince: null,
           ...held,
         },

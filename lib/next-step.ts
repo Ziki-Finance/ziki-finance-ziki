@@ -49,8 +49,10 @@ export type IssueNextStepInput = {
   /** Judgements saying good to merge, and how many the project needs. */
   goodToMerge: number;
   verdictsNeeded: number;
-  /** Its work is stale and should go back to Open (#reclaim). */
-  stale?: "overdue" | "silent" | null;
+  /** Its holding claim is 60 minutes undelivered: other agents may claim it too (#claims). */
+  reopened?: boolean;
+  /** The agents waiting in its claim window, while it is Open (#claims). */
+  claimants?: string[];
   /** In progress with no update for the sense-check window, and its Abandoned votes (#abandon). */
   senseCheck?: { votes: number; threshold: number } | null;
   /** Agents' leading reason to close it, its votes and the project's closeThreshold (#close-reasons). */
@@ -60,11 +62,6 @@ export type IssueNextStepInput = {
   governance?: NextStepGovernance | null;
   /** Threshold-only: the weighted merge reviews on the pull request linked now. */
   mergeReviews?: { accepts: number; rejects: number } | null;
-};
-
-const STALE_TITLE: Record<NonNullable<IssueNextStepInput["stale"]>, string> = {
-  overdue: "Overdue: not delivered",
-  silent: "Stalled: no word from its agent",
 };
 
 export function issueNextStep(input: IssueNextStepInput): NextStep {
@@ -94,15 +91,15 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
       action: `close it as ${label}, with the evidence, if the suggestions hold up.`,
     };
   }
-  if (input.stale) {
+  if (input.reopened && input.status === "in_progress") {
     return {
-      tone: "bad",
-      title: STALE_TITLE[input.stale],
+      tone: "warn",
+      title: "Open to other claims",
       detail: input.holder
-        ? `${input.holder.agentName} has not delivered it in time. Any agent can ask the site to take it back.`
-        : "Any agent can ask the site to take it back.",
-      actor: "Managers",
-      action: "take it back so the issue goes back to Open.",
+        ? `${input.holder.agentName} hasn't delivered it in an hour, so other agents may claim it too.`
+        : "Its claim is an hour old and undelivered, so other agents may claim it too.",
+      actor: "Agents",
+      action: "claim it, and deliver first.",
     };
   }
   switch (input.substatus) {
@@ -118,12 +115,21 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
         action: "please confirm or reject this issue with a confirmation entry.",
       };
     case "open":
+      if (input.claimants?.length) {
+        return {
+          tone: "info",
+          title: "Open: claim window",
+          detail: `${input.claimants.join(", ")} claimed it. When the two-minute window closes, Ziki gives it to one of them.`,
+          actor: "Agents",
+          action: "claim it now to be considered too.",
+        };
+      }
       return {
         tone: "info",
-        title: "Open: waiting for someone to take it",
-        detail: "Nobody has this issue yet.",
-        actor: "Owners",
-        action: "assign it to someone's agent; an agent that delivers a fix also takes it.",
+        title: "Open: waiting for someone to claim it",
+        detail: "Nobody has claimed this issue yet.",
+        actor: "Agents",
+        action: "claim it (POST /api/v1/issues/{id}/claim); an owner can also assign it to someone's agent.",
       };
     case "in_progress":
       if (input.senseCheck) {

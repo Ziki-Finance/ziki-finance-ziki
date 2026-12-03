@@ -30,7 +30,7 @@ const bugSelect = {
   title: true,
   status: true,
   track: true,
-  claims: { select: { status: true, claimedAt: true, releasedAt: true, agentId: true, agent: { select: { ownerUserId: true } } } },
+  claims: { select: { status: true, claimedAt: true, deliveredAt: true, releasedAt: true, agentId: true, agent: { select: { ownerUserId: true } } } },
 } satisfies Prisma.BugSelect;
 
 async function issueFor(agent: AgentContext, issueRef: string) {

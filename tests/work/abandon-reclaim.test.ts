@@ -12,7 +12,6 @@ const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
 }));
 const mocks = vi.hoisted(() => ({
-  staleHold: vi.fn(),
   idleInProgress: vi.fn(),
   strandedDelivery: vi.fn(),
   inProgressWork: vi.fn(),
@@ -23,20 +22,19 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth-helpers", () => ({ requireSuperAdmin: vi.fn() }));
 vi.mock("@/lib/agent-notifications", () => ({ notifyAgentQuestion: vi.fn() }));
-vi.mock("@/lib/agent-api/stale-hold", () => ({ staleHold: mocks.staleHold }));
 vi.mock("@/lib/agent-api/idle", async (original) => ({ ...await original<typeof import("@/lib/agent-api/idle")>(), idleInProgress: mocks.idleInProgress, inProgressWork: mocks.inProgressWork }));
 vi.mock("@/lib/agent-api/stranded-delivery", () => ({ strandedDelivery: mocks.strandedDelivery }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: mocks.publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/notify", () => ({ notifyLater: mocks.notifyLater }));
-vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ heartbeatMinutes: 240, managerVoteWeight: 2, abandonThreshold: 2, abandonCheckMinutes: 120 })) }));
+vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ managerVoteWeight: 2, abandonThreshold: 2, abandonCheckMinutes: 120 })) }));
 vi.mock("@/lib/issue-ref", () => ({
   parseIssueRef: vi.fn((ref: string) => ref),
   resolveIssueRef: vi.fn(async () => ({ id: "b8" })),
   issueIdFor: vi.fn(async () => "b8"),
 }));
 
-import { reclaimStaleIssue } from "@/lib/agent-api/availability";
+import { reclaimIssue } from "@/lib/agent-api/reclaim";
 import { releaseWorkOfRevokedAgent } from "@/lib/agent-api/revoke-release";
 import { abandonVoteSchema, voteAbandoned } from "@/lib/agent-api/abandon";
 import { voteWeight } from "@/lib/governance";
@@ -74,7 +72,6 @@ beforeEach(() => {
   db.issueClaim.update.mockResolvedValue({});
   db.$queryRaw.mockResolvedValue([{ id: "b8" }]);
   db.$transaction.mockImplementation((run: (tx: typeof db) => unknown) => run(db));
-  mocks.staleHold.mockResolvedValue(null);
   mocks.idleInProgress.mockResolvedValue(idleWork());
   mocks.inProgressWork.mockResolvedValue(null);
   mocks.strandedDelivery.mockResolvedValue(null);
@@ -90,8 +87,9 @@ describe("revoked claim release activity (#622)", () => {
 
   it("records assignee and status changes when revocation reopens an active issue", async () => {
     db.issueClaim.findMany.mockResolvedValue([{ id: "claim-1", bugId: "b8" }]);
-    db.issueClaim.findFirst.mockResolvedValue({ id: "claim-1", bugId: "b8", status: "active", beneficiaryUserId: "owner-cara" });
-    db.bug.findUnique.mockResolvedValue({ assigneeId: "owner-cara", assignee: { name: "Cara" } });
+    // The claim, then no other claim holding the issue.
+    db.issueClaim.findFirst.mockResolvedValueOnce({ id: "claim-1", bugId: "b8", status: "active", beneficiaryUserId: "owner-cara" }).mockResolvedValueOnce(null);
+    db.bug.findUnique.mockResolvedValue({ id: "b8", title: "A sample issue", reporterId: "owner-reporter", status: "in_progress", pullRequestUrl: null, assigneeId: "owner-cara", assignee: { name: "Cara" } });
 
     await expect(revoke()).resolves.toEqual({ releasedClaims: 1 });
     expect(db.bugActivity.createMany).toHaveBeenCalledWith({ data: expect.arrayContaining([
@@ -102,8 +100,9 @@ describe("revoked claim release activity (#622)", () => {
 
   it("does not record reopen activity when the issue update guard fails", async () => {
     db.issueClaim.findMany.mockResolvedValue([{ id: "claim-1", bugId: "b8" }]);
-    db.issueClaim.findFirst.mockResolvedValue({ id: "claim-1", bugId: "b8", status: "active", beneficiaryUserId: "owner-cara" });
-    db.bug.findUnique.mockResolvedValue({ assigneeId: "owner-cara", assignee: { name: "Cara" } });
+    // The claim, then no other claim holding the issue.
+    db.issueClaim.findFirst.mockResolvedValueOnce({ id: "claim-1", bugId: "b8", status: "active", beneficiaryUserId: "owner-cara" }).mockResolvedValueOnce(null);
+    db.bug.findUnique.mockResolvedValue({ id: "b8", title: "A sample issue", reporterId: "owner-reporter", status: "in_progress", pullRequestUrl: null, assigneeId: "owner-cara", assignee: { name: "Cara" } });
     db.bug.updateMany.mockResolvedValueOnce({ count: 0 });
 
     await expect(revoke()).resolves.toEqual({ releasedClaims: 1 });
@@ -113,7 +112,7 @@ describe("revoked claim release activity (#622)", () => {
 
 describe("reclaiming idle In progress work nobody holds (#idle)", () => {
   it("lets a manager send it back to Open with no assignee", async () => {
-    await expect(reclaimStaleIssue(manager(), "p1", "b8")).resolves.toEqual({ issueId: "b8", issueNumber: 8, claimId: null, reason: "idle", status: "open", substatus: "open" });
+    await expect(reclaimIssue(manager(), "p1", "b8")).resolves.toEqual({ issueId: "b8", issueNumber: 8, claimId: null, reason: "idle", status: "open", substatus: "open" });
     expect(db.bug.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "b8", status: "in_progress", isDeleted: false }),
       data: { status: "open", substatus: "open", assigneeId: null },
@@ -131,36 +130,36 @@ describe("reclaiming idle In progress work nobody holds (#idle)", () => {
 
   it("refuses when the issue is not idle", async () => {
     mocks.idleInProgress.mockResolvedValue(null);
-    await expect(reclaimStaleIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "not_stale" }) });
+    await expect(reclaimIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "not_stale" }) });
     expect(db.bug.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses when someone holds it: that is a sense check, not a reclaim", async () => {
     mocks.idleInProgress.mockResolvedValue(idleWork({ id: "c1" }));
-    await expect(reclaimStaleIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "not_stale" }) });
+    await expect(reclaimIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "not_stale" }) });
     expect(db.bug.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses when it became held or updated after the first check", async () => {
     mocks.idleInProgress.mockResolvedValueOnce(idleWork()).mockResolvedValueOnce(null);
-    await expect(reclaimStaleIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409 });
+    await expect(reclaimIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409 });
     expect(db.bug.updateMany).not.toHaveBeenCalled();
   });
 
   it("refuses a working agent", async () => {
-    await expect(reclaimStaleIssue(manager("owner-eli", "working"), "p1", "b8")).rejects.toThrow();
+    await expect(reclaimIssue(manager("owner-eli", "working"), "p1", "b8")).rejects.toThrow();
     expect(db.bug.updateMany).not.toHaveBeenCalled();
   });
 
   it("lets a manager whose owner is assigned to it or filed it reclaim it too (#owner-agents)", async () => {
     for (const ownerId of ["owner-cara", "owner-ada"]) {
-      await expect(reclaimStaleIssue(manager(ownerId), "p1", "b8")).resolves.toMatchObject({ reason: "idle" });
+      await expect(reclaimIssue(manager(ownerId), "p1", "b8")).resolves.toMatchObject({ reason: "idle" });
     }
   });
 
   it("refuses a linked pull request with enough good judgements, which is delivered instead", async () => {
     mocks.strandedDelivery.mockResolvedValue({ pullRequestUrl: "https://github.com/emerjent/ziki/pull/9", goodVerdicts: 2, needed: 2 });
-    await expect(reclaimStaleIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "stranded_delivery" }) });
+    await expect(reclaimIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "stranded_delivery" }) });
     expect(db.bug.updateMany).not.toHaveBeenCalled();
   });
 });

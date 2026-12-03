@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { resumeAfterWait } from "@/lib/claim-deadline";
+import { resumeAfterWait } from "@/lib/claim-clock";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { audit } from "@/lib/agents/audit";
 import { publish } from "@/lib/agent-api/events";
@@ -230,9 +230,8 @@ export async function answerAgentQuestion(userId: string, organisationId: string
 
 /**
  * #606: once the agent has no unanswered question left on the issue, its
- * paused claim runs again. The time spent waiting is added back to the
- * delivery deadline and to the silence clock, so the wait costs the agent
- * nothing.
+ * paused claim runs again. The time spent waiting is added to its clocks
+ * (#claims), so the wait costs the agent nothing.
  */
 async function resumeWaitingClaim(tx: Prisma.TransactionClient, agentId: string, bugId: string, now: Date) {
   await tx.$queryRaw`SELECT "id" FROM "Bug" WHERE "id" = ${bugId} FOR NO KEY UPDATE`;
@@ -240,19 +239,12 @@ async function resumeWaitingClaim(tx: Prisma.TransactionClient, agentId: string,
   if (stillOpen) return;
   const claim = await tx.issueClaim.findFirst({
     where: { bugId, agentId, status: "active", releasedAt: null, waitingOnOwnerSince: { not: null } },
-    select: { id: true, waitingOnOwnerSince: true, deliverBy: true, lastHeartbeatAt: true, claimedAt: true },
+    select: { id: true, waitingOnOwnerSince: true, clockStartedAt: true },
   });
   if (!claim?.waitingOnOwnerSince) return;
-  const since = claim.waitingOnOwnerSince;
-  const lastSeen = resumeAfterWait(claim.lastHeartbeatAt ?? claim.claimedAt, since, now);
   await tx.issueClaim.update({
     where: { id: claim.id },
-    data: {
-      waitingOnOwnerSince: null,
-      deliverBy: resumeAfterWait(claim.deliverBy, since, now),
-      // A heartbeat sent during the wait would land in the future; cap it at now.
-      lastHeartbeatAt: lastSeen && lastSeen.getTime() > now.getTime() ? now : lastSeen,
-    },
+    data: { waitingOnOwnerSince: null, clockStartedAt: resumeAfterWait(claim.clockStartedAt, claim.waitingOnOwnerSince, now) },
   });
 }
 

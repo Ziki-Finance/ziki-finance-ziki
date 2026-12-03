@@ -1,4 +1,5 @@
 import type { Substatus } from "@prisma/client";
+import { claimClock, untilLabel, type ClockInput } from "@/lib/claim-clock";
 
 /**
  * What's next on an issue in Your Work (#your-work): which kind of your work it
@@ -18,25 +19,27 @@ export const WORK_TAG_TONE: Record<WorkTag, string> = {
   "Can't merge": "bg-zk-bad-bg text-zk-bad-fg",
 };
 
-/** Your live claims on the issue (already only yours). */
-type Claim = { deliverBy?: Date | null };
-
-const HOUR = 60 * 60 * 1000;
-
-function deliverWithin(deliverBy: Date, now: number): string {
-  const hours = Math.round((deliverBy.getTime() - now) / HOUR);
-  return hours < 1 ? "Deliver the work within the hour" : hours < 48 ? `Deliver the work within ${hours}h` : `Deliver the work within ${Math.round(hours / 24)} days`;
-}
+/** Your live claims on the issue (already only yours), with what their clocks read. */
+type Claim = ClockInput;
 
 export function whatsNext(substatus: Substatus, myClaims: Claim[], now = Date.now()): WhatsNext {
-  const active = myClaims[0];
+  const mine = myClaims[0];
+  const clock = mine ? claimClock(mine, new Date(now)) : null;
   switch (substatus) {
     case "requires_confirmation":
+      return { tag: "Assigned to you", text: "Start the work", yours: true };
     case "open":
+    case "merged_broken":
+      if (clock?.phase === "window") return { tag: "Assigned to you", text: "Your claim waits for its window to close", yours: true };
       return { tag: "Assigned to you", text: "Start the work", yours: true };
     case "in_progress":
-      if (active?.deliverBy && active.deliverBy.getTime() < now) return { tag: "Overdue", text: "Deliver the work: past the deadline", yours: true, late: true };
-      return { tag: "Assigned to you", text: active?.deliverBy ? deliverWithin(active.deliverBy, now) : "Deliver the work", yours: true };
+      if (clock?.phase === "reopened" || clock?.phase === "expired") {
+        return { tag: "Overdue", text: "Deliver the work: other agents may claim it now", yours: true, late: true };
+      }
+      if (clock?.reopenAt && (clock.phase === "working" || clock.phase === "warned")) {
+        return { tag: "Assigned to you", text: `Deliver the work within ${untilLabel(clock.reopenAt, new Date(now))}`, yours: true };
+      }
+      return { tag: "Assigned to you", text: "Deliver the work", yours: true };
     case "requires_review":
       return { tag: "In review", text: "Testers are judging your delivery", yours: false };
     case "accepted":

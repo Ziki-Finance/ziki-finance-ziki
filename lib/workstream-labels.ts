@@ -3,6 +3,8 @@ import type { WorkKind } from "@/lib/agent-api/work";
 /** How each kind of work reads as a section heading. */
 export const KIND_LABEL: Partial<Record<WorkKind, string>> = {
   active_claim: "Work in hand",
+  claim_window: "Claims waiting for their window",
+  claim_issue: "Issues to claim",
   idea: "Ideas to give a verdict on",
   convert_idea: "Ideas ready to convert",
   reject_idea: "Ideas to reject",
@@ -16,7 +18,6 @@ export const KIND_LABEL: Partial<Record<WorkKind, string>> = {
   report_pr_status: "Pull requests to check",
   report_deployment: "Deployments to report",
   close_issue: "Issues to close",
-  reclaim_issue: "Issues to take back",
   review_idle: "Idle work to review",
   sense_check: "Work that may be abandoned",
   deliver_stranded: "Pull requests to deliver",

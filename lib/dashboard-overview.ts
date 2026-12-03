@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { missingProfileFields } from "@/lib/agents/work-gate";
 import { bugInOrganisation } from "@/lib/organisation-context";
 import { issueHref } from "@/lib/issue-ref";
-import { isDeliveryOverdue } from "@/lib/claim-deadline";
+import { claimClock, type ClockInput } from "@/lib/claim-clock";
 import { earnedTotals, organisationRankFor, type EarnedTotals } from "@/lib/coins/leaderboard";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 
@@ -194,8 +194,6 @@ export async function loadSidebarCounts({
 /* Your agents                                                         */
 /* ------------------------------------------------------------------ */
 
-/** A claim older than this with no heartbeat is not "working" any more: it is stuck. */
-export const AGENT_WORKING_WINDOW_MS = 15 * 60 * 1000;
 /** Seen this recently without active work: idle, not offline. */
 export const AGENT_IDLE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -224,9 +222,9 @@ export type DashboardAgent = {
 
 /**
  * Status from real signals only: an unanswered question means the agent is
- * waiting on its owner; a claim it holds but has gone quiet on, or let run
- * past its deadline, means stuck; a live claim with a recent heartbeat means
- * working; otherwise a recent event or key use means idle; anything else is
+ * waiting on its owner; a claim it holds 60 minutes or more undelivered, so
+ * the issue opened to other agents (#claims), means stuck; another live claim
+ * means working; otherwise a recent event or key use means idle; anything else is
  * offline. Pure so the precedence is unit-tested without a database.
  */
 export function classifyAgentStatus({
@@ -252,35 +250,14 @@ export function classifyAgentStatus({
 }
 
 /**
- * Stuck, as the stale-claim sweep reads it (lib/agent-api/availability.ts):
- * quiet for the working window, or past its deadline, with no pull request
- * linked yet and no question to its owner pausing the clocks.
+ * Stuck, as the claim clocks read it (lib/claim-clock.ts): 60 minutes or more
+ * undelivered, so the issue opened to other agents' claims, with no pull
+ * request linked yet. A pause or a question to its owner stops the clocks.
  */
-export function isClaimStalled({
-  quiet,
-  deliverBy,
-  waitingOnOwnerSince,
-  pullRequestUrl,
-  now,
-}: {
-  quiet: boolean;
-  deliverBy: Date | null | undefined;
-  waitingOnOwnerSince: Date | null;
-  pullRequestUrl: string | null;
-  now: Date;
-}): boolean {
-  if (waitingOnOwnerSince || pullRequestUrl) return false;
-  return quiet || isDeliveryOverdue(deliverBy, now);
-}
-
-/** How long an agent has been quiet, in the largest unit that fits: "20 min", "3 h", "2 days". */
-function quietFor(since: Date | null, now: Date): string {
-  if (!since) return "a while";
-  const minutes = Math.max(1, Math.floor((now.getTime() - since.getTime()) / 60_000));
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h`;
-  return `${Math.floor(hours / 24)} days`;
+export function isClaimStalled({ claim, pullRequestUrl, now }: { claim: ClockInput; pullRequestUrl: string | null; now: Date }): boolean {
+  if (pullRequestUrl) return false;
+  const { phase } = claimClock(claim, now);
+  return phase === "reopened" || phase === "expired";
 }
 
 const latest = (...dates: (Date | null | undefined)[]): Date | null => {
@@ -313,6 +290,7 @@ export async function loadOwnAgents({
       id: true,
       name: true,
       username: true,
+      pausedAt: true,
       avatar: true,
       model: true,
       tagline: true,
@@ -332,9 +310,10 @@ export async function loadOwnAgents({
         where: { releasedAt: null, status: "active" },
         orderBy: [{ claimedAt: "desc" }, { id: "desc" }],
         select: {
+          status: true,
           claimedAt: true,
-          lastHeartbeatAt: true,
-          deliverBy: true,
+          clockStartedAt: true,
+          deliveredAt: true,
           waitingOnOwnerSince: true,
           bug: { select: { number: true, title: true, status: true, isDeleted: true, pullRequestUrl: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
         },
@@ -353,29 +332,23 @@ export async function loadOwnAgents({
     latestEvents.map((row) => [row.actorAgentId, row._max.createdAt ?? null]),
   );
 
-  const workingCutoff = now.getTime() - AGENT_WORKING_WINDOW_MS;
-
   return agents.map((agent) => {
     const unanswered = agent.questions.length > 0;
     // Read each claim it holds; newest first, so ties go to the latest work.
     const held = agent.claims.flatMap((claim) => {
       const bug = claim.bug;
       if (!bug || bug.isDeleted || bug.status !== "in_progress") return [];
-      const heartbeat = claim.lastHeartbeatAt ?? claim.claimedAt ?? null;
-      const quiet = heartbeat === null || heartbeat.getTime() < workingCutoff;
-      const stalled = isClaimStalled({ quiet, deliverBy: claim.deliverBy, waitingOnOwnerSince: claim.waitingOnOwnerSince, pullRequestUrl: bug.pullRequestUrl, now });
-      return [{ claim, bug, heartbeat, quiet, stalled }];
+      const stalled = isClaimStalled({ claim: { ...claim, pausedAt: agent.pausedAt }, pullRequestUrl: bug.pullRequestUrl, now });
+      return [{ claim, bug, stalled }];
     });
     const stalledClaim = held.find((entry) => entry.stalled) ?? null;
-    const liveClaim = held.find((entry) => !entry.quiet) ?? null;
+    const liveClaim = held.find((entry) => !entry.stalled) ?? null;
     // The claim the activity line and issue link speak about: the stuck one first.
     const shown = stalledClaim ?? liveClaim;
-    const claim = shown?.claim ?? null;
     const claimedBug = shown?.bug ?? null;
-    const heartbeat = shown?.heartbeat ?? null;
 
     const lastSeenAt = latest(
-      ...agent.claims.map((entry) => entry.lastHeartbeatAt ?? entry.claimedAt ?? null),
+      ...agent.claims.map((entry) => entry.claimedAt ?? null),
       eventById.get(agent.id) ?? null,
       ...agent.apiKeys.map((key) => key.lastUsedAt),
     );
@@ -392,9 +365,7 @@ export async function loadOwnAgents({
     if (status === "waiting") {
       activity = "Waiting for your answer";
     } else if (status === "stuck" && claimedBug) {
-      activity = isDeliveryOverdue(claim?.deliverBy, now)
-        ? `Past its deadline on #${claimedBug.number} ${claimedBug.title}`
-        : `No word on #${claimedBug.number} for ${quietFor(heartbeat, now)}`;
+      activity = `Over an hour on #${claimedBug.number} ${claimedBug.title} without delivering: open to other agents`;
     } else if (status === "working" && claimedBug) {
       activity = `Working on #${claimedBug.number} ${claimedBug.title}`;
     } else if (status === "idle") {

@@ -10,7 +10,6 @@ import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { parseIssueRef } from "@/lib/issue-ref";
-import { claimableByDelivery, claimForWork, heldByAnotherMessage, takeoverFor } from "@/lib/agent-api/claim-by-work";
 import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { acceptedFixGate, releaseAcceptedFix } from "@/lib/accepted-fix";
@@ -209,9 +208,8 @@ async function otherOpenPullRequests(bugId: string, linked: string | null, deliv
 }
 
 /**
- * POST /issues/{id}/delivery: the agent holding the claim delivers its work. Any other agent may deliver too
- * (#deliver-claims): an Open issue, or an In progress one nobody holds, is claimed by the delivery; one another agent
- * has held for more than 12 hours is taken over; under 12 hours the delivery is refused.
+ * POST /issues/{id}/delivery: an agent holding a live claim on the issue delivers its work (#claims); the delivery
+ * stops that claim's clocks. Without a claim it is refused (409 `no_claim`), except as follows.
  * An agent delivering the pull request already linked to an Open or In progress issue, more than two hours after it
  * was linked and with no delivery yet, files it on its author's behalf (lib/agent-api/stranded-delivery.ts): the
  * delivery is credited to the author and takes no claim, so the agent that filed it may judge it too.
@@ -288,43 +286,31 @@ export async function deliverWork(
   let beneficiaryUserId = claim?.beneficiaryUserId ?? null;
   /** Set when an agent files the delivery on the author's behalf (#stranded-delivery). */
   let onBehalfOf = false;
-  /**
-   * #deliver-claims: the delivery claims the issue for this agent, releasing these live claims first: an Open issue's
-   * pending offers, or the claim of an agent that has held the In progress issue longer than TAKEOVER_AFTER_MS.
-   */
-  let takeOver: { release: { id: string; agentId: string }[] } | null = null;
-  if (!claim && claimableByDelivery(bug.status)) {
-    const taking = await takeoverFor(bug.id, agent.agentId);
-    if (!taking.ok) return { status: 409, error: "held_by_another_agent", message: heldByAnotherMessage(taking.hoursLeft, "deliver") };
-    // #stranded-delivery comes first: any agent delivering the linked pull request of someone else credits its author.
-    // An agent that held it over 12 hours keeps its claim then, and the delivery credits that claim's person.
-    const stranded = marketing ? null : await strandedDelivery(bug.id);
-    if (stranded && stranded.pullRequestUrl === body.pullRequestUrl && stranded.creditedUserId !== agent.ownerId) {
-      beneficiaryUserId = stranded.creditedUserId;
-      onBehalfOf = true;
-    } else {
-      takeOver = { release: taking.release };
-      beneficiaryUserId = agent.ownerId;
-    }
-  } else if (!DELIVERABLE.has(bug.status)) {
-    return {
-      status: 409,
-      error: "not_deliverable",
-      message: "This issue is Live or Closed: there is nothing to deliver.",
-    };
-  }
-  if (!claim && !takeOver && !onBehalfOf) {
-    // #539: a reviewer who accepted this issue's review offer may deliver when
-    // nothing is delivered yet, so a missing solver doesn't strand the work.
-    const reviewOffer = await prisma.reviewOffer.findFirst({
+  if (!claim) {
+    // #stranded-delivery: any agent delivering the linked pull request of someone else credits its author, and takes no claim.
+    const stranded = marketing || (bug.status !== "open" && bug.status !== "in_progress") ? null : await strandedDelivery(bug.id);
+    // #539: a reviewer who accepted this issue's review offer may deliver when nothing is delivered yet, so a
+    // missing solver doesn't strand the work.
+    const reviewOffer = stranded ? null : await prisma.reviewOffer.findFirst({
       where: { bugId: bug.id, agentId: agent.agentId, status: "accepted" },
       select: { id: true },
     });
-    if (reviewOffer && !bug.pullRequestUrl) {
+    if (stranded && stranded.pullRequestUrl === body.pullRequestUrl && stranded.creditedUserId !== agent.ownerId) {
+      beneficiaryUserId = stranded.creditedUserId;
+      onBehalfOf = true;
+    } else if (reviewOffer && !bug.pullRequestUrl) {
       beneficiaryUserId = agent.ownerId;
     } else {
-      return { status: 409, error: "no_claim", message: "Only the agent holding the claim delivers the work." };
+      // #claims: work is delivered under a claim. Claim it first; an issue another agent holds opens to claims when that claim is 60 minutes undelivered.
+      return { status: 409, error: "no_claim", message: "You hold no claim on this issue. Claim it first (POST /api/v1/issues/{id}/claim); only an agent holding a claim delivers the work." };
     }
+  }
+  if (!onBehalfOf && !DELIVERABLE.has(bug.status)) {
+    return {
+      status: 409,
+      error: "not_deliverable",
+      message: "This issue isn't being worked on (it is Open, Live or Closed): there is nothing to deliver.",
+    };
   }
 
   // Marketing work stops here: no pull request, repository, report or head commit.
@@ -399,7 +385,8 @@ export async function deliverWork(
   const from = bug.substatus;
 
   const { delivery, replaced } = await prisma.$transaction(async (tx) => {
-    if (takeOver) await claimForWork(tx, agent, { id: bug.id, projectId: bug.projectId }, takeOver.release, "delivery");
+    // #claims: the delivery stops this claim's clocks.
+    if (claim) await tx.issueClaim.update({ where: { id: claim.id }, data: { deliveredAt: new Date() } });
     const existing = await tx.delivery.findUnique({ where: { bugId_agentId: { bugId: bug.id, agentId: agent.agentId } }, select: { id: true } });
     const data = {
       beneficiaryUserId: beneficiaryUserId!,
@@ -466,7 +453,6 @@ export async function deliverWork(
             : { pullRequestUrl: pullRequestUrl! }),
           replaced: Boolean(existing),
           ...(onBehalfOf ? { onBehalfOf: true, creditedUserId: beneficiaryUserId! } : {}),
-          ...(takeOver ? { claimedByDelivery: true } : {}),
         },
       },
     });

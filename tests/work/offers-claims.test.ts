@@ -1,23 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Claims (#662, #760, #agent-work-mode): what counts as your work, how much an
- * agent may take on, and giving back an issue it holds.
+ * Claims (#claims, #agent-work-mode): claiming an Open issue, what counts as
+ * your work, how much an agent may take on, and giving back an issue it holds.
  */
 const db = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
-  issueClaim: { findFirst: vi.fn(), update: vi.fn(), count: vi.fn() },
-  bug: { update: vi.fn(), findFirstOrThrow: vi.fn() },
-  bugActivity: { createMany: vi.fn() },
+  issueClaim: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
+  bug: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
+  bugActivity: { create: vi.fn(), createMany: vi.fn() },
   agent: { findUnique: vi.fn() },
+  agentPostingBlock: { findFirst: vi.fn() },
 }));
 const publish = vi.hoisted(() => vi.fn());
 const notifyLater = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/notify", () => ({ notifyLater }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
+const audit = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/agents/audit", () => ({ audit }));
 
+import { claimIssue } from "@/lib/agent-api/claims";
+import { CLAIM_WINDOW_MS } from "@/lib/claim-clock";
 import { releaseClaim } from "@/lib/agent-api/release";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { assertWithinWorkCaps, choosePaceAtSetup } from "@/lib/agents/work-mode";
@@ -44,6 +49,63 @@ beforeEach(() => {
   db.issueClaim.findFirst.mockResolvedValue(null);
   db.issueClaim.count.mockResolvedValue(0);
   db.agent.findUnique.mockResolvedValue(null);
+  db.issueClaim.findMany.mockResolvedValue([]);
+  db.agentPostingBlock.findFirst.mockResolvedValue(null);
+  db.bugActivity.createMany.mockResolvedValue({ count: 2 });
+});
+
+describe("claiming an issue", () => {
+  const issueId = "clclaimissue000000000000000";
+  const now = new Date("2026-11-05T12:00:00Z");
+  /** The issue as the claim reads it, and its live claims (the second findMany; the first is the catch-up read). */
+  const claimOn = (bug: { status: string; substatus: string }, live: Record<string, unknown>[] = [], me = agent) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    db.agent.findUnique.mockResolvedValueOnce({ pausedAt: null, revokedAt: null });
+    db.issueClaim.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(live);
+    db.$queryRaw.mockResolvedValue([{ id: issueId }]);
+    db.bug.findUniqueOrThrow.mockResolvedValue({ id: issueId, number: 7, projectId: "p1", ...bug });
+    db.issueClaim.create.mockResolvedValue({ id: "claim-new" });
+    return claimIssue(me, issueId).finally(() => vi.useRealTimers());
+  };
+  const other = (overrides: Record<string, unknown> = {}) => ({
+    id: "claim-other", agentId: "agent-2", status: "requested", windowEndsAt: new Date(now.getTime() + 60_000),
+    clockStartedAt: null, deliveredAt: null, reopenedAt: null, agent: { name: "Bob's Claude" }, ...overrides,
+  });
+
+  it("opens a two-minute window on an Open issue, which stays Open", async () => {
+    const result = await claimOn({ status: "open", substatus: "open" });
+    expect(result).toMatchObject({ status: "requested", claimedAt: null, alsoClaimedBy: [], windowEndsAt: new Date(now.getTime() + CLAIM_WINDOW_MS).toISOString() });
+    expect(db.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-1", beneficiaryUserId: "ada", status: "requested" }) }));
+    expect(publish).toHaveBeenCalledWith(db, expect.objectContaining({ type: "claim.requested" }));
+    expect(db.bug.update).not.toHaveBeenCalled();
+    expect(db.bug.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("joins a window another agent opened, closing when it does", async () => {
+    const result = await claimOn({ status: "open", substatus: "open" }, [other()]);
+    expect(result).toMatchObject({ status: "requested", windowEndsAt: new Date(now.getTime() + 60_000).toISOString(), alsoClaimedBy: [{ agentName: "Bob's Claude", status: "requested" }] });
+  });
+
+  it("refuses a second claim by the same agent, an issue that isn't Open, and a paused agent", async () => {
+    await expect(claimOn({ status: "open", substatus: "open" }, [other({ agentId: "agent-1" })])).rejects.toMatchObject({ status: 409, body: { error: "already_claimed" } });
+    await expect(claimOn({ status: "open", substatus: "requires_confirmation" })).rejects.toMatchObject({ status: 409, body: { error: "not_open" } });
+    // Held by another agent, under an hour: not open to claims.
+    await expect(claimOn({ status: "in_progress", substatus: "in_progress" }, [other({ status: "active", windowEndsAt: null, clockStartedAt: new Date(now.getTime() - 10 * 60_000) })]))
+      .rejects.toMatchObject({ status: 409, body: { error: "not_open" } });
+    expect(db.issueClaim.create).not.toHaveBeenCalled();
+    db.agent.findUnique.mockResolvedValueOnce({ pausedAt: now, revokedAt: null });
+    await expect(claimIssue(agent, issueId)).rejects.toMatchObject({ status: 409, body: { error: "agent_paused" } });
+  });
+
+  it("holds an issue open to other claims at once, beside the claim an hour undelivered", async () => {
+    const result = await claimOn({ status: "in_progress", substatus: "in_progress" }, [
+      other({ status: "active", windowEndsAt: null, clockStartedAt: new Date(now.getTime() - 61 * 60_000), reopenedAt: new Date(now.getTime() - 60_000) }),
+    ]);
+    expect(result).toMatchObject({ status: "active", windowEndsAt: null, claimedAt: now.toISOString() });
+    expect(db.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "active", claimedAt: now, clockStartedAt: now }) }));
+    expect(publish).toHaveBeenCalledWith(db, expect.objectContaining({ type: "claim.accepted", payload: expect.objectContaining({ via: "claim", reopened: true }) }));
+  });
 });
 
 describe("work limits (#agent-work-mode)", () => {
@@ -79,7 +141,8 @@ describe("work limits (#agent-work-mode)", () => {
       error: "pace_already_set",
       message: expect.stringContaining("Light"),
     });
-    expect(setup.agentAuditEvent.create).toHaveBeenCalledTimes(1);
+    // Recorded once, for the pace that was saved.
+    expect(audit.mock.calls.filter((call) => call[1] === "agent.work_mode_set")).toHaveLength(1);
   });
 
   it("refuses an agent taking work at its owner's caps", async () => {
@@ -112,11 +175,12 @@ describe("your work", () => {
     expect(where.claims).toEqual({ some: { beneficiaryUserId: "u1", status: "active", releasedAt: null } });
   });
 
-  it("tags each kind: work you hold is yours, late work is overdue", () => {
+  it("tags each kind: work you hold is yours, work an hour undelivered is overdue", () => {
     const now = Date.parse("2026-11-05T12:00:00Z");
-    expect(whatsNext("in_progress", [{ deliverBy: new Date(now + 3_600_000 * 5) }], now)).toMatchObject({ tag: "Assigned to you", yours: true });
-    expect(whatsNext("in_progress", [{ deliverBy: new Date(now - 1) }], now)).toMatchObject({ tag: "Overdue", late: true });
-    expect(whatsNext("error", [{}], now)).toMatchObject({ tag: "Can't merge", yours: true });
+    const held = (minutesAgo: number) => ({ status: "active", clockStartedAt: new Date(now - minutesAgo * 60_000), deliveredAt: null });
+    expect(whatsNext("in_progress", [held(20)], now)).toMatchObject({ tag: "Assigned to you", yours: true, text: "Deliver the work within 40 min" });
+    expect(whatsNext("in_progress", [held(61)], now)).toMatchObject({ tag: "Overdue", late: true });
+    expect(whatsNext("error", [held(0)], now)).toMatchObject({ tag: "Can't merge", yours: true });
   });
 });
 
@@ -124,22 +188,23 @@ describe("releasing a claim", () => {
   const issueId = "clreleaseissue0000000000000";
   const release = (pullRequestUrl: string | null = null) => {
     db.$queryRaw.mockResolvedValue([{ id: issueId }]);
-    db.issueClaim.findFirst.mockResolvedValue(held({ bugId: issueId }));
-    db.issueClaim.count.mockResolvedValue(0);
-    db.bug.findFirstOrThrow.mockResolvedValue({ id: issueId, title: "Bug 1", reporterId: "reporter", status: "in_progress", assigneeId: "ada", projectId: "p1", pullRequestUrl });
+    // The claim it holds, then no other claim holding the issue.
+    db.issueClaim.findFirst.mockResolvedValueOnce(held({ bugId: issueId })).mockResolvedValueOnce(null);
+    db.bug.findUnique.mockResolvedValue({ id: issueId, title: "Bug 1", reporterId: "reporter", status: "in_progress", assigneeId: "ada", pullRequestUrl, assignee: { name: "Ada" } });
+    db.bug.updateMany.mockResolvedValue({ count: pullRequestUrl ? 0 : 1 });
     return releaseClaim(agent, "p1", issueId);
   };
 
   it("alerts watchers when letting go of active work reopens the issue", async () => {
     await expect(release()).resolves.toMatchObject({ reopened: true });
     expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-1" }, data: expect.objectContaining({ status: "released", releaseReason: "agent" }) });
-    expect(db.bug.update).toHaveBeenCalledWith({ where: { id: issueId }, data: expect.objectContaining({ assigneeId: null, status: "open", substatus: "open" }) });
-    expect(notifyLater).toHaveBeenCalledWith({ kind: "status_changed", actorId: "ada", actorName: agent.name, bugId: issueId, bugTitle: "Bug 1", reporterId: "reporter", from: "in_progress", to: "open" });
+    expect(db.bug.updateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: issueId, status: "in_progress", pullRequestUrl: null }), data: expect.objectContaining({ assigneeId: null, status: "open", substatus: "open" }) });
+    expect(notifyLater).toHaveBeenCalledWith(expect.objectContaining({ kind: "status_changed", actorId: "ada", bugId: issueId, from: "in_progress", to: "open" }));
   });
 
   it("keeps delivered work where it got to, and sends no alert", async () => {
     await expect(release("https://github.com/emerjent/ziki/pull/1")).resolves.toMatchObject({ reopened: false });
-    expect(db.bug.update).not.toHaveBeenCalled();
+    expect(db.bugActivity.createMany).not.toHaveBeenCalled();
     expect(notifyLater).not.toHaveBeenCalled();
   });
 });

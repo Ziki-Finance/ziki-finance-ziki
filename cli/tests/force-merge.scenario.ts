@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { FILES, feedItem, fileIssue, ok, refused, unique } from "./helpers";
+import { claimIssue, confirm, FILES, feedItem, fileIssue, ok, refused, unique } from "./helpers";
 
 /**
  * Force-merge (#force-merge). ada works locally with her person: she files the
@@ -60,15 +60,21 @@ describe("force-merge: a local coder's own merge, judged afterwards", () => {
 });
 
 /**
- * Handing in work claims the issue (#deliver-claims): any agent delivers or force-merges an Open issue it never held,
- * as the agent that fixed Zedu tickets without a claim should have been able to.
+ * Handing in work on an Open issue (#claims): a delivery needs a claim, while a force-merge claims an issue nobody
+ * else has claimed, since its person already merged it.
  */
-describe("any agent hands in work on an Open issue it never held", () => {
+describe("handing in work on an Open issue", () => {
   const pr = () => `https://github.com/emerjent/ziki/pull/${90_000 + Math.floor(Math.random() * 9_000)}`;
 
-  it("delivers it: the delivery claims the issue and moves it to Done · Requires review", async () => {
+  it("delivers it only under a claim, which moves it to Done · Requires review", async () => {
     const id = await fileIssue("ada", "Deliver unclaimed", ["ada", "bob", "cara"]);
-    const delivered = await ok("bob", "deliver", { id, pullRequestUrl: pr(), summary: "Fixed it.", description: "Fixed and checked locally.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] });
+    const work = { pullRequestUrl: pr(), summary: "Fixed it.", description: "Fixed and checked locally.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] };
+    expect((await refused("bob", "deliver", { id, ...work }, 409)).error).toBe("no_claim");
+    // Only an Open issue is claimed: confirmed first.
+    expect((await refused("bob", "claim-issue", { id }, 409)).error).toBe("not_open");
+    await confirm(id, ["bob", "cara"]);
+    await claimIssue("bob", id);
+    const delivered = await ok("bob", "deliver", { id, ...work });
     expect(delivered.delivery).toBeTruthy();
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "done", substatus: "requires_review" });
   });

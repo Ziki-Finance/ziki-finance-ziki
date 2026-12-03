@@ -120,7 +120,7 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     ideas: [],
     toConvert: [],
     toReject: [],
-    toReclaim: [],
+    toClaim: [],
     toSenseCheck: [],
     toReviewIdle: [],
     toClose: [],

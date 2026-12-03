@@ -44,7 +44,7 @@ type Fixtures = {
 const ORGANISATION_ID = "fx-organisation";
 const PROJECT_ID = "fx-project";
 /** Dates are stored as minutes before the load, so the data always looks recent. */
-const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "lastHeartbeatAt", "deliverBy", "releasedAt", "updatedAt"];
+const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt"];
 
 export function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");

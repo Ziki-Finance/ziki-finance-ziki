@@ -461,7 +461,7 @@ describe("the Delivered rule after each judgement (#delivered-step)", () => {
       },
       proofRule: { findMany: async () => [] },
       proofCheck: { findMany: async () => [] },
-      issueClaim: { update: vi.fn(async () => ({})) },
+      issueClaim: { update: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 1 })) },
       bugActivity: { create: vi.fn(async () => ({})) },
       agentEvent: { create: vi.fn(async () => ({ id: "e1" })) },
       webhookSubscription: { findMany: vi.fn(async () => []) },

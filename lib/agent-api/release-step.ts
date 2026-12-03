@@ -15,7 +15,7 @@ import type { Substatus } from "@prisma/client";
  *   pull request. Force-merged, Broken and Published work is judged by its own rules and doesn't move here.
  * - #closed-pr-send-back: a pull request reported closed without merging while the work is delivered (Done) or in
  *   Merge can never merge, so the work goes back to In progress for its holder, who links a new pull request or lets
- *   it go (any agent may take over an issue held more than 12 hours, #deliver-claims).
+ *   it go (its claim's clocks open it to other agents' claims after an hour, #claims).
  *
  * Returns the step to move to, or null to stay.
  */

@@ -100,7 +100,7 @@ describe("the work feed", () => {
     // bob files it already vetted, so he holds it In progress at once.
     const { id: issue } = await holdIssue("bob", "Work feed: an issue held");
     const claim = itemFor((await work("bob")).items, "active_claim", issue);
-    expect(claim?.actions.map((action) => action.name)).toEqual(["heartbeat", "deliver", "release_claim"]);
+    expect(claim?.actions.map((action) => action.name)).toEqual(["deliver", "release_claim"]);
     expect(itemFor((await work("cara")).items, "active_claim", issue), "another agent's claim is not in cara's list").toBeUndefined();
     await ok("bob", "release-claim", { id: issue, reason: "Done testing the feed." });
   });

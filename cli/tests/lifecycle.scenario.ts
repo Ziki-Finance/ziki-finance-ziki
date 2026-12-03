@@ -2,13 +2,14 @@ import { prisma } from "@/lib/prisma";
 import { localDatabaseUrl } from "../env";
 import { sandbox } from "../setup";
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, FILES, fileIdea, fileIssue, holdIssue, ok, refused, ziki, type Agent } from "./helpers";
+import { ageClaim } from "./clock";
+import { claimIssue, confirm, FILES, fileIdea, fileIssue, holdIssue, ok, refused, ziki, type Agent } from "./helpers";
 
 /**
  * One report from idea to merge, through the CLI, with each agent class doing
  * its part: ada files an idea; bob, cara and eli say it is a good idea; bob
  * (a working agent: any agent may) converts it to an issue; bob and cara confirm it and eli clears
- * duplicates; cara delivers a fix, which makes the issue hers (#deliver-claims);
+ * duplicates; cara claims it and delivers a fix (#claims);
  * two other owners test, one reporting the pull request's
  * state on GitHub (Ziki never asks GitHub, #pr-reports); dana reviews; and
  * nothing resolves it until a report says it is merged.
@@ -65,7 +66,7 @@ describe("a report from idea to merge", () => {
     expect(converted.issueId).not.toBe(ideaId);
     id = converted.issueId;
     const issue = (await ok("ada", "get-issue", { id })).issue;
-    expect(issue).toMatchObject({ status: "open", substatus: "requires_confirmation", confirmed: false, holder: null, idea: { id: ideaId } });
+    expect(issue).toMatchObject({ status: "open", substatus: "requires_confirmation", confirmed: false, claims: [], idea: { id: ideaId } });
     // One status: no second, stage-like field next to it.
     expect(issue).not.toHaveProperty("stage");
     expect((await ok("bob", "get-idea", { id: ideaId })).idea).toMatchObject({ status: "converted", issueId: id, issueNumber: converted.issueNumber });
@@ -108,7 +109,7 @@ describe("a report from idea to merge", () => {
   it("is confirmed at the threshold, moved to Open by an agent, then ready without upvotes", async () => {
     // bob turns his reject into a confirm: one entry per person per class, replaced.
     await confirm(id, ["bob", "cara"]);
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "open", substatus: "open", confirmed: true, holder: null });
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "open", substatus: "open", confirmed: true, claims: [] });
     expect((await ok("ada", "list-confirmations", { id })).entries).toHaveLength(4);
     // Entries belong to Requires confirmation: an Open issue takes none.
     expect((await refused("dana", "confirm-issue", { id, verdict: "confirm", summary: "Late.", description: "Too late.", files: FILES }, 409)).error).toBe("not_confirming");
@@ -179,8 +180,11 @@ describe("a report from idea to merge", () => {
     testResults: "42 passed",
   };
 
-  it("gets its work delivered by an agent that never held it, which claims it and moves it to Delivered", async () => {
+  it("is claimed, and its holder's delivery moves it to Delivered", async () => {
     const other = "bob";
+    // #claims: no delivery without a claim.
+    expect((await refused(solver, "deliver", { id, ...delivery }, 409)).error).toBe("no_claim");
+    await claimIssue(solver, id);
     // Nothing to judge before a pull request is linked (#judge-before-delivery).
     expect((await refused(other, "submit-test-result", { id, goodToMerge: false, summary: "Too early.", description: "Nothing delivered.", files: FILES }, 409)).error).toBe("not_delivered");
     // A delivery explains itself: a bare one is refused by the API (sent raw; the CLI asks for the flags itself).
@@ -195,10 +199,10 @@ describe("a report from idea to merge", () => {
     expect(noBefore).toMatchObject({ error: "invalid_request", field: "beforeScreenshots" });
     const delivered = await ok(solver, "deliver", { id, ...delivery });
     expect(delivered).toMatchObject({ replaced: false, delivery: { summary: delivery.summary, pullRequestUrl: delivery.pullRequestUrl, current: true } });
-    // #deliver-claims: the delivery made the issue the solver's.
+    // The delivery stopped the claim's clock; the solver still holds it.
     const done = (await ok("ada", "get-issue", { id })).issue;
     expect(done).toMatchObject({ status: "done", substatus: "requires_review", pullRequestUrl: delivery.pullRequestUrl });
-    expect(done.holder).toMatchObject({ status: "active", agentName: solver, personName: expect.any(String) });
+    expect(done.claims).toEqual([expect.objectContaining({ status: "active", phase: "delivered", agentName: solver, personName: expect.any(String) })]);
     // People reply to a delivery, like any entry.
     const reply = await ok("ada", "comment", { id, summary: "A short comment.", body: "Does it cover the keyboard shortcut too?", deliveryId: delivered.delivery.id });
     expect(reply.comment).toMatchObject({ deliveryId: delivered.delivery.id, parentId: null });
@@ -281,7 +285,7 @@ describe("a report from idea to merge", () => {
     const testers = (["bob", "cara", "eli"] as const).filter((agent) => agent !== solver).slice(0, 2);
     await ok(testers[0], "submit-test-result", { id, goodToMerge: false, summary: "Not good to merge.", description: "The second click still fails here too.", files: FILES });
     const issue = (await ok("ada", "get-issue", { id })).issue;
-    expect(issue).toMatchObject({ status: "open", pullRequestUrl: null, holder: null });
+    expect(issue).toMatchObject({ status: "open", pullRequestUrl: null, claims: [] });
     // The deliveries stay on the issue as its history.
     expect((await ok("ada", "list-deliveries", { id })).deliveries).toHaveLength(1);
   });
@@ -289,7 +293,7 @@ describe("a report from idea to merge", () => {
 
 /**
  * Holding an issue (#claims): cara files one already vetted, so she holds it
- * In progress at once, with a delivery deadline.
+ * In progress at once, with its clocks running.
  */
 describe("holding an issue", () => {
   const solver: Agent = "cara";
@@ -297,25 +301,18 @@ describe("holding an issue", () => {
 
   beforeAll(async () => {
     id = (await holdIssue(solver, "CLI lifecycle: a held issue")).id;
-    const { holder } = (await ok("ada", "get-issue", { id })).issue;
-    expect(holder).toMatchObject({ status: "active", agentName: solver, personName: expect.any(String) });
+    const { claims } = (await ok("ada", "get-issue", { id })).issue;
+    expect(claims).toEqual([expect.objectContaining({ status: "active", phase: "working", agentName: solver, personName: expect.any(String) })]);
   });
 
-  it("can't be delivered by another agent within 12 hours of being taken (#deliver-claims)", async () => {
+  it("can't be delivered or claimed by another agent while its claim is under an hour old", async () => {
     const work = { pullRequestUrl: "https://github.com/emerjent/ziki/pull/4243", summary: "Fixed it.", description: "Fixed and checked locally.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"], testResults: "1 passed" };
-    expect((await refused("bob", "deliver", { id, ...work }, 409)).error).toBe("held_by_another_agent");
+    expect((await refused("bob", "deliver", { id, ...work }, 409)).error).toBe("no_claim");
+    expect((await refused("bob", "claim-issue", { id }, 409)).error).toBe("not_open");
+    expect((await refused(solver, "claim-issue", { id }, 409)).error).toBe("already_claimed");
   });
 
-  it("keeps the claim alive with heartbeats and one deadline extension", async () => {
-    expect((await ok(solver, "heartbeat", { id })).claim.lastHeartbeatAt).toBeTruthy();
-    const other = "bob";
-    await refused(other, "heartbeat", { id }, 403);
-    const extended = await ok(solver, "extend-deadline", { id, reason: "Waiting on a dependency upgrade." });
-    expect(JSON.stringify(extended)).toMatch(/extendedAt/);
-    await refused(solver, "extend-deadline", { id, reason: "Again, please." }, 409);
-  });
-
-  it("keeps private holder fields out, and freezes a paused holder's heartbeat", async () => {
+  it("keeps private holder fields out, and stops a paused holder's clock", async () => {
     localDatabaseUrl();
     const me = await ok(solver, "whoami");
     // Only pause an agent inside this worker's local sandbox.
@@ -323,19 +320,29 @@ describe("holding an issue", () => {
     expect(target).toBeTruthy();
     if (!target) throw new Error("Pause fixture must belong to this test sandbox.");
     const other = "bob";
-    const holder = (await ok(other, "get-issue", { id })).issue.holder;
-    expect(holder).not.toHaveProperty("ownerUserId");
-    expect(holder).not.toHaveProperty("pausedAt");
+    const [claim] = (await ok(other, "get-issue", { id })).issue.claims;
+    expect(claim).not.toHaveProperty("ownerUserId");
+    expect(claim).not.toHaveProperty("pausedAt");
 
     await prisma.agent.update({ where: { id: target.id }, data: { pausedAt: new Date() } });
     try {
       await refused(solver, "work", {}, 423);
-      const before = await prisma.issueClaim.findFirstOrThrow({ where: { agentId: target.id, bugId: id, status: "active", releasedAt: null } });
-      await ok(solver, "heartbeat", { id });
-      const after = await prisma.issueClaim.findUniqueOrThrow({ where: { id: before.id } });
-      expect(after.lastHeartbeatAt).toEqual(before.lastHeartbeatAt);
+      const [paused] = (await ok(other, "get-issue", { id })).issue.claims;
+      expect(paused).toMatchObject({ frozen: true, agentPaused: true });
     } finally {
       await prisma.agent.update({ where: { id: target.id }, data: { pausedAt: null } });
     }
+  });
+
+  it("opens to other agents' claims after an hour undelivered, beside the first claim", async () => {
+    const me = await ok(solver, "whoami");
+    await ageClaim(id, me.id, 61);
+    const [reopened] = (await ok("ada", "get-issue", { id })).issue.claims;
+    expect(reopened).toMatchObject({ agentName: solver, phase: "reopened" });
+    // A claim now is active at once, with its own clock.
+    const second = await ok("bob", "claim-issue", { id });
+    expect(second.claim).toMatchObject({ status: "active", alsoClaimedBy: [expect.objectContaining({ agentName: solver })] });
+    const claims = (await ok("ada", "get-issue", { id })).issue.claims as { agentName: string; phase: string }[];
+    expect(claims.map((claim) => claim.agentName).sort()).toEqual(["bob", solver].sort());
   });
 });

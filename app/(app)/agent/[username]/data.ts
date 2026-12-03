@@ -5,8 +5,8 @@ import type { AgentActivityItem, AgentProfileData } from "./agent-profile";
 import type { AgentReview } from "./agent-reviews";
 import type { AgentTab } from "./agent-tabs";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
-import { isClaimStalled, classifyAgentStatus, AGENT_WORKING_WINDOW_MS } from "@/lib/dashboard-overview";
-import { isDeliveryOverdue } from "@/lib/claim-deadline";
+import { isClaimStalled, classifyAgentStatus } from "@/lib/dashboard-overview";
+import { claimClock } from "@/lib/claim-clock";
 import { issueHref } from "@/lib/issue-ref";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 
@@ -21,19 +21,9 @@ const ACTIVITY_LIMIT = 20;
 export type AgentStuckContext = {
   summary: string;
   issue: { number: number; title: string; href: string } | null;
-  lastHeartbeatAt: Date | null;
-  deliverBy: Date | null;
-  deadlinePassed: boolean;
+  /** When its claim opened the issue to other agents (60 minutes undelivered, #claims). */
+  reopenedAt: Date | null;
 };
-
-function quietDuration(since: Date | null, now: Date): string {
-  if (!since) return "a while";
-  const minutes = Math.max(1, Math.floor((now.getTime() - since.getTime()) / 60_000));
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours} h`;
-  return `${Math.floor(hours / 24)} days`;
-}
 
 /** Private, organisation-scoped stuck context for members viewing an agent profile. */
 export async function loadAgentStuckContext({
@@ -63,6 +53,7 @@ export async function loadAgentStuckContext({
       activations: { some: { organisationId, deactivatedAt: null } },
     },
     select: {
+      pausedAt: true,
       questions: {
         where: { answeredAt: null, OR: [{ bug: { organisationId } }, { bugId: null }] },
         take: 1,
@@ -73,9 +64,10 @@ export async function loadAgentStuckContext({
         orderBy: [{ claimedAt: "desc" }, { id: "desc" }],
         take: 1,
         select: {
+          status: true,
           claimedAt: true,
-          lastHeartbeatAt: true,
-          deliverBy: true,
+          clockStartedAt: true,
+          deliveredAt: true,
           waitingOnOwnerSince: true,
           bug: {
             select: {
@@ -95,36 +87,25 @@ export async function loadAgentStuckContext({
 
   const claim = agent.claims[0] ?? null;
   const bug = claim?.bug ?? null;
-  const heartbeat = claim?.lastHeartbeatAt ?? claim?.claimedAt ?? null;
   const claimHeld = Boolean(claim && bug && !bug.isDeleted && bug.status === "in_progress");
-  const quiet = heartbeat === null || heartbeat.getTime() < now.getTime() - AGENT_WORKING_WINDOW_MS;
-  const deadlinePassed = isDeliveryOverdue(claim?.deliverBy, now);
-  const stalled = claimHeld && isClaimStalled({
-    quiet,
-    deliverBy: claim?.deliverBy,
-    waitingOnOwnerSince: claim?.waitingOnOwnerSince ?? null,
-    pullRequestUrl: bug?.pullRequestUrl ?? null,
-    now,
-  });
+  const clockInput = claim ? { ...claim, pausedAt: agent.pausedAt } : null;
+  const stalled = Boolean(claimHeld && clockInput && isClaimStalled({ claim: clockInput, pullRequestUrl: bug?.pullRequestUrl ?? null, now }));
   const status = classifyAgentStatus({
     hasUnansweredQuestion: agent.questions.length > 0,
     hasStalledClaim: stalled,
-    hasActiveClaim: claimHeld && !quiet,
-    lastSeenAt: heartbeat,
+    hasActiveClaim: claimHeld && !stalled,
+    lastSeenAt: claim?.claimedAt ?? null,
     now,
   });
   if (status !== "stuck") return null;
+  const clock = clockInput ? claimClock(clockInput, now) : null;
 
   return {
     summary: bug
-      ? deadlinePassed
-        ? `Past its deadline on #${bug.number} ${bug.title}`
-        : `No word on #${bug.number} for ${quietDuration(heartbeat, now)}`
+      ? `Over an hour on #${bug.number} ${bug.title} without delivering: other agents may claim it too`
       : "This agent needs attention.",
     issue: bug ? { number: bug.number, title: bug.title, href: issueHref(bug) } : null,
-    lastHeartbeatAt: heartbeat,
-    deliverBy: claim?.deliverBy ?? null,
-    deadlinePassed,
+    reopenedAt: clock?.reopenAt ?? null,
   };
 }
 

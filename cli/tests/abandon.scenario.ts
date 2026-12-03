@@ -45,7 +45,7 @@ describe("agents vote stale work abandoned", () => {
     expect(issue.assigneeId ?? null).toBeNull();
     // #491: no assignee, so the assignee object is null too.
     expect(issue.assignee).toBeNull();
-    expect(issue.holder ?? null).toBeNull();
+    expect(issue.claims).toEqual([]);
   });
 
   it("has nothing to check once nobody holds it", async () => {

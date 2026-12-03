@@ -17,8 +17,6 @@ const NUMERIC_FIELDS = [
   "ideaThreshold",
   "confirmationsNeeded",
   "verdictsNeeded",
-  "heartbeatMinutes",
-  "deliveryMinutes",
   "abandonCheckMinutes",
   "abandonThreshold",
   "closeThreshold",

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentContext } from "@/lib/agents/require-agent";
 
-/** Delivering work (#pr-reports, #stranded-delivery, #owner-agents, #deliver-claims): any agent delivers, claiming an Open or unheld issue and taking over one held more than 12 hours; any agent delivers someone else's linked pull request on its author's behalf; a pull request reported merged, closed or missing can't be delivered. */
+/** Delivering work (#pr-reports, #stranded-delivery, #owner-agents, #claims): an agent delivers under its claim, which stops the claim's clocks; any agent delivers someone else's linked pull request on its author's behalf; a pull request reported merged, closed or missing can't be delivered. */
 const PR = "https://github.com/emerjent/ziki/pull/615";
 
 const db = vi.hoisted(() => {
@@ -15,7 +15,7 @@ const db = vi.hoisted(() => {
     testVerdict: { updateMany: vi.fn() },
     bugActivity: { create: vi.fn() },
     attachment: { updateMany: vi.fn() },
-    issueClaim: { updateMany: vi.fn(), create: vi.fn(async () => ({ id: "claim-new" })) },
+    issueClaim: { update: vi.fn(), updateMany: vi.fn(), create: vi.fn(async () => ({ id: "claim-new" })) },
   };
   return {
     tx,
@@ -153,19 +153,23 @@ describe("deliverWork: any agent delivers a linked pull request on its author's 
   });
 
   it("warns before delivering a different pull request while the linked one is still open (#other-open-prs)", async () => {
+    // A claim holder delivering another pull request: only an agent with a claim gets this far (#claims).
+    db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "claim-working", beneficiaryUserId: "dana" });
     const result = await deliverWork(agent("working"), "bug1", body("https://github.com/emerjent/ziki/pull/700"));
     expect(result).toMatchObject({ status: 409, error: "other_open_pull_requests", otherPullRequests: [PR] });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("delivering a different pull request is the agent's own work: it claims the issue for itself (#deliver-claims)", async () => {
-    expect(await deliverWork(agent("working"), "bug1", { ...body("https://github.com/emerjent/ziki/pull/700"), confirmOtherPullRequests: true })).toMatchObject({ status: 201 });
-    expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana", status: "active" }) }));
+  it("delivering a different pull request is the agent's own work, so it needs a claim (#claims)", async () => {
+    expect(await deliverWork(agent("working"), "bug1", { ...body("https://github.com/emerjent/ziki/pull/700"), confirmOtherPullRequests: true })).toMatchObject({ status: 409, error: "no_claim" });
+    expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
   });
 
-  it("the credited person's own agent delivers it as their own work", async () => {
+  it("the credited person's own agent delivers it as their own work, under a claim", async () => {
+    expect(await deliverWork(agent("working", "ada"), "bug1", body())).toMatchObject({ status: 409, error: "no_claim" });
+    db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "claim-ada", beneficiaryUserId: "ada" });
     expect(await deliverWork(agent("working", "ada"), "bug1", body())).toMatchObject({ status: 201 });
-    expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "ada", status: "active" }) }));
+    expect(db.tx.delivery.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "ada" }) }));
   });
 });
 
@@ -659,14 +663,14 @@ describe("deliverWork: the delivery receipt (#delivery-receipt)", () => {
   });
 });
 
-describe("deliverWork: any agent may deliver, and the delivery claims the issue (#deliver-claims)", () => {
-  const HOUR = 60 * 60 * 1000;
-  const openIssue = (status: "open" | "in_progress") =>
+describe("deliverWork: only under a claim (#claims)", () => {
+  const issue = (status: "open" | "in_progress") =>
     db.prisma.bug.findFirst.mockResolvedValue({ id: "bug1", projectId: "p1", status, substatus: status, pullRequestUrl: null, project: { repoUrl: "https://github.com/emerjent/ziki" } });
   beforeEach(() => {
     vi.clearAllMocks();
     db.prisma.issueClaim.findFirst.mockResolvedValue(null);
     db.prisma.issueClaim.findMany.mockResolvedValue([]);
+    db.prisma.reviewOffer.findFirst.mockResolvedValue(null);
     db.prisma.pullRequestReport.findFirst.mockResolvedValue(null);
     db.prisma.delivery.findMany.mockResolvedValue([{ id: "d1", agentId: "agent-dana", beneficiaryUserId: "dana", summary: "s", description: "d", pullRequestUrl: PR, headSha: null, screenshots: [], testResults: null, createdAt: new Date(), updatedAt: new Date(), agent: { name: "dana's agent" }, beneficiary: { name: "Dana" }, replies: [] }]);
     db.tx.delivery.findUnique.mockResolvedValue(null);
@@ -674,27 +678,23 @@ describe("deliverWork: any agent may deliver, and the delivery claims the issue 
     mocks.strandedDelivery.mockResolvedValue(null);
   });
 
-  it("claims an Open issue nobody holds at once, and moves it to Requires review", async () => {
-    openIssue("open");
-    expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
-    expect(db.tx.issueClaim.updateMany).not.toHaveBeenCalled();
-    expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", status: "active" }) }));
-    expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "requires_review" }) }));
-  });
-
-  it("refuses while another agent has held it for less than 12 hours", async () => {
-    openIssue("in_progress");
-    db.prisma.issueClaim.findMany.mockResolvedValue([{ id: "claim-rex", agentId: "agent-rex", status: "active", claimedAt: new Date(Date.now() - 2 * HOUR), createdAt: new Date() }]);
-    expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 409, error: "held_by_another_agent" });
+  it("refuses an agent without a claim, Open or held by another agent, and takes nothing over", async () => {
+    for (const status of ["open", "in_progress"] as const) {
+      issue(status);
+      expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 409, error: "no_claim" });
+    }
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
+    expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
+    expect(db.tx.issueClaim.updateMany).not.toHaveBeenCalled();
   });
 
-  it("takes the claim over from an agent that has held it for more than 12 hours", async () => {
-    openIssue("in_progress");
-    db.prisma.issueClaim.findMany.mockResolvedValue([{ id: "claim-rex", agentId: "agent-rex", status: "active", claimedAt: new Date(Date.now() - 13 * HOUR), createdAt: new Date() }]);
+  it("delivers under the agent's claim, stopping its clocks, and moves the issue to Requires review", async () => {
+    issue("in_progress");
+    db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "claim-dana", beneficiaryUserId: "dana" });
     expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
-    expect(db.tx.issueClaim.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: { in: ["claim-rex"] } }) }));
-    expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana" }) }));
+    expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-dana" }, data: { deliveredAt: expect.any(Date) } });
+    expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
+    expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "requires_review" }) }));
   });
 });
 

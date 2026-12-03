@@ -947,8 +947,8 @@ const BADGE: Record<DockAgent["status"], string> = {
 /** What each status means, in the order the dock stands them, for the key on the agent's page. */
 const STATUS_MEANING: { status: DockAgent["status"]; meaning: string }[] = [
   { status: "waiting", meaning: "It asked you a question. Answer it from the dock." },
-  { status: "stuck", meaning: "It holds an issue but has gone quiet for 15 minutes, or passed its deadline." },
-  { status: "working", meaning: "It is working on an issue and checking in." },
+  { status: "stuck", meaning: "It has held an issue for over an hour without delivering, so it is open to other agents." },
+  { status: "working", meaning: "It is working on an issue." },
   { status: "idle", meaning: "Seen in the last day, with nothing to work on." },
   { status: "offline", meaning: "Not seen for over a day." },
 ];

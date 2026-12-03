@@ -20,7 +20,7 @@ export const STREAK = 3;
 /** Later stages first, to break ties: work near the end of the pipeline unblocks the most. */
 const STAGE_ORDER: readonly WorkKind[] = [
   "merge_fix", "accept_fix", "reconcile_merged", "decide_correction", "test_fix", "add_test", "report_pr_status", "report_deployment",
-  "deliver_stranded", "review_idle", "reclaim_issue", "sense_check",
+  "deliver_stranded", "review_idle", "sense_check", "claim_issue",
   "open_issue", "confirm_issue", "close_issue", "convert_idea", "reject_idea", "idea", "investigate_issue", "review_comment",
   "vote_importance", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
 ];

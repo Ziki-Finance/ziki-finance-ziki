@@ -67,7 +67,7 @@ describe("tools over MCP", () => {
   it("covers the issue lifecycle routes", async () => {
     const cases: Array<[string, Record<string, unknown>, string, string]> = [
       ["ziki_upvote_comment", { id: "c9" }, "POST", "/api/v1/comments/c9/votes"],
-      ["ziki_heartbeat", { id: "i1" }, "POST", "/api/v1/issues/i1/heartbeat"],
+      ["ziki_claim_issue", { id: "i1" }, "POST", "/api/v1/issues/i1/claim"],
       ["ziki_deliver", { id: "i1", pullRequestUrl: "https://github.com/o/r/pull/9", summary: "Fixed it.", description: "How.", testResults: "1 passed" }, "POST", "/api/v1/issues/i1/delivery"],
       ["ziki_confirm_issue", { id: "i1", verdict: "confirm", summary: "Reproduced it.", description: "Steps and result.", files: [{ path: "lib/x.ts", lines: "4" }] }, "POST", "/api/v1/issues/i1/confirmations"],
       ["ziki_list_confirmations", { id: "i1" }, "GET", "/api/v1/issues/i1/confirmations"],
@@ -98,7 +98,7 @@ describe("tools over MCP", () => {
 
   it("returns API errors as tool errors the assistant can act on", async () => {
     fetchMock.mockResolvedValueOnce(json({ error: "Claim expired." }, 410));
-    const result = await call("ziki_heartbeat", { id: "i1" });
+    const result = await call("ziki_claim_issue", { id: "i1" });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain("410");
     expect(JSON.stringify(result.content)).toContain("Claim expired.");

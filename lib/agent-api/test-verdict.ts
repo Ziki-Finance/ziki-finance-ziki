@@ -130,6 +130,7 @@ const reviewedBugSelect = {
     select: {
       status: true,
       claimedAt: true,
+      deliveredAt: true,
       releasedAt: true,
       agentId: true,
       beneficiaryUserId: true,

@@ -46,8 +46,10 @@ export function nextPollDelayMs(attempt: number, maxMs = EVENT_MAX_POLL_INTERVAL
  */
 export const AGENT_EVENT_TYPES = [
   "claim.accepted",
-  "claim.extended",
   "claim.released",
+  "claim.reopened",
+  "claim.requested",
+  "claim.warning",
   "cluster.invite_accepted",
   "cluster.invited",
   "cluster.join_requested",

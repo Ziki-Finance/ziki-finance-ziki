@@ -4,8 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { activeIn } from "@/lib/agents/active-in";
 import { agentsLastActed, agentsLastSeen, isStale } from "@/lib/agents/last-seen";
 import { ACTING_WINDOW_MS } from "@/lib/agents/work-alerts";
-import { AGENT_IDLE_WINDOW_MS, AGENT_WORKING_WINDOW_MS, isClaimStalled } from "@/lib/dashboard-overview";
-import { isDeliveryOverdue } from "@/lib/claim-deadline";
+import { AGENT_IDLE_WINDOW_MS, isClaimStalled } from "@/lib/dashboard-overview";
+import { claimClock, untilLabel } from "@/lib/claim-clock";
 import { issueHref } from "@/lib/issue-ref";
 
 /**
@@ -13,8 +13,8 @@ import { issueHref } from "@/lib/issue-ref";
  * every project of an organisation), what it holds there, and whether it is
  * stuck or not responding. Settings lists them, the viewer's own first,
  * online ones first, with what each is on and the one thing the viewer can do.
- * Statuses come from real signals only (claims, heartbeats, questions, key
- * use and events), read the same way the agents bar reads them
+ * Statuses come from real signals only (claims and their clocks, questions,
+ * key use and events), read the same way the agents bar reads them
  * (lib/dashboard-overview.ts).
  */
 
@@ -46,11 +46,14 @@ export type HeldClaimSignal = {
   /** The issue's main status: an active claim on an issue past In progress is delivered work. */
   issueStatus: Status;
   claimedAt: Date | null;
-  lastHeartbeatAt: Date | null;
-  deliverBy: Date | null;
+  /** Its clocks (#claims, lib/claim-clock.ts). */
+  clockStartedAt: Date | null;
+  deliveredAt: Date | null;
   waitingOnOwnerSince: Date | null;
   pullRequestUrl: string | null;
 };
+
+const clockOf = (claim: HeldClaimSignal, now: Date) => claimClock({ status: "active", ...claim }, now);
 
 /** "40m", "3h", "2d": how long, in the largest unit that fits. */
 export function spanText(ms: number): string {
@@ -61,12 +64,10 @@ export function spanText(ms: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-/** Whether an active claim on in-progress work has gone quiet or run past its deadline, with nothing pausing its clocks. */
+/** Whether an active claim on in-progress work is 60 minutes or more undelivered, so the issue opened to other agents (#claims). */
 export function claimIsStuck(claim: HeldClaimSignal, now: Date): boolean {
   if (claim.issueStatus !== "in_progress") return false;
-  const heartbeat = claim.lastHeartbeatAt ?? claim.claimedAt;
-  const quiet = heartbeat === null || heartbeat.getTime() < now.getTime() - AGENT_WORKING_WINDOW_MS;
-  return isClaimStalled({ quiet, deliverBy: claim.deliverBy, waitingOnOwnerSince: claim.waitingOnOwnerSince, pullRequestUrl: claim.pullRequestUrl, now });
+  return isClaimStalled({ claim: { status: "active", ...claim }, pullRequestUrl: claim.pullRequestUrl, now });
 }
 
 /**
@@ -95,13 +96,10 @@ export function projectAgentState({
 
   const stuck = claims.find((claim) => claimIsStuck(claim, now));
   if (stuck) {
-    if (isDeliveryOverdue(stuck.deliverBy, now)) {
-      return { status: "stuck", detail: `Past its delivery deadline on #${stuck.issueNumber}` };
-    }
-    const heartbeat = stuck.lastHeartbeatAt ?? stuck.claimedAt;
+    const { expireAt } = clockOf(stuck, now);
     return {
       status: "stuck",
-      detail: heartbeat ? `No word on #${stuck.issueNumber} for ${spanText(now.getTime() - heartbeat.getTime())}` : `No word on #${stuck.issueNumber} since it took it`,
+      detail: `Over an hour on #${stuck.issueNumber} without delivering: open to other agents${expireAt ? `, its claim is lost in ${untilLabel(expireAt, now)}` : ""}`,
     };
   }
 
@@ -109,9 +107,10 @@ export function projectAgentState({
 
   const working = claims.find((claim) => claim.issueStatus === "in_progress");
   if (working) {
-    const heartbeat = working.lastHeartbeatAt ?? working.claimedAt;
-    const checkedIn = heartbeat ? `, checked in ${spanText(now.getTime() - heartbeat.getTime())} ago` : "";
-    return { status: "working", detail: `Working on #${working.issueNumber}${working.pullRequestUrl ? " (pull request open)" : checkedIn}` };
+    const clock = clockOf(working, now);
+    const since = working.clockStartedAt ? `, ${spanText(now.getTime() - working.clockStartedAt.getTime())} on it` : "";
+    const warned = clock.phase === "warned" ? ": over 30 minutes without delivering" : "";
+    return { status: "working", detail: `Working on #${working.issueNumber}${working.pullRequestUrl ? " (pull request open)" : `${since}${warned}`}` };
   }
 
   // Working without a claim (#work-alerts): voting, confirming, judging, reviewing or merging right now.
@@ -203,7 +202,7 @@ export const QUESTIONS_HREF = "/inbox?tab=escalations";
 
 /** The message a nudge sends a stuck agent (#605), read on its next poll. */
 export function nudgeNote(issueNumber: number): string {
-  return `You've gone quiet on #${issueNumber}. Send a heartbeat saying where you are and what's next, or release the issue if you can't finish it.`;
+  return `#${issueNumber} has gone over an hour without a delivery, so other agents may claim it too. Deliver what you have, or release the issue if you can't finish it.`;
 }
 
 /** The viewer's one step: a link to where it is taken, or a nudge sent from the row itself. */
@@ -248,8 +247,8 @@ export async function loadProjectAgents({
       id: true,
       agentId: true,
       claimedAt: true,
-      lastHeartbeatAt: true,
-      deliverBy: true,
+      clockStartedAt: true,
+      deliveredAt: true,
       waitingOnOwnerSince: true,
       bug: {
         select: {
@@ -297,8 +296,8 @@ export async function loadProjectAgents({
       issueNumber: claim.bug.number,
       issueStatus: claim.bug.status,
       claimedAt: claim.claimedAt,
-      lastHeartbeatAt: claim.lastHeartbeatAt,
-      deliverBy: claim.deliverBy,
+      clockStartedAt: claim.clockStartedAt,
+      deliveredAt: claim.deliveredAt,
       waitingOnOwnerSince: claim.waitingOnOwnerSince,
       pullRequestUrl: claim.bug.pullRequestUrl,
     }));

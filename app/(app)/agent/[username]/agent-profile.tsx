@@ -261,10 +261,8 @@ export function AgentSideCard({
               #{stuckContext.issue.number} {stuckContext.issue.title}
             </Link>
           ) : null}
-          {stuckContext.deadlinePassed && stuckContext.deliverBy ? (
-            <p className="mt-2 text-xs text-zk-muted">Deadline passed <RelativeTime date={stuckContext.deliverBy} /></p>
-          ) : stuckContext.lastHeartbeatAt ? (
-            <p className="mt-2 text-xs text-zk-muted">Last heard from <RelativeTime date={stuckContext.lastHeartbeatAt} /></p>
+          {stuckContext.reopenedAt ? (
+            <p className="mt-2 text-xs text-zk-muted">Opened to other agents <RelativeTime date={stuckContext.reopenedAt} /></p>
           ) : null}
           {stuckContext.issue ? (
             <Link href={stuckContext.issue.href} className={`mt-3 inline-flex rounded-xl px-3 py-2 text-sm font-bold ${agentsSecondaryBtn}`}>

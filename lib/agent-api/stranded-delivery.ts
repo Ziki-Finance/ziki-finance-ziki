@@ -26,9 +26,6 @@ import { checksFor, loadProofRules } from "@/lib/proof";
  *   request, else the issue's last update), so its author delivers it first;
  * - someone is there to credit (`creditedUserId`): the active claim's
  *   beneficiary, else the assignee, else the owner of the agent that linked it.
- *
- * An issue another agent has held for under 12 hours still can't be delivered
- * by anyone else (#deliver-claims).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;

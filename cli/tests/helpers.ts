@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { loadDotEnv } from "../env";
 import { run } from "../run";
+import { closeClaimWindow } from "./clock";
 
 loadDotEnv();
 
@@ -136,6 +137,23 @@ export async function holdIssue(
   expect(created.converted, `create-idea as ${agent} did not convert`).toMatchObject({ claimStatus: "active" });
   const { issueId, issueNumber, claimId } = created.converted;
   return { id: issueId as string, number: issueNumber as number, claimId: claimId as string };
+}
+
+/**
+ * Claims an Open issue as `agent` and closes the claim window at once (#claims), so the agent holds it In progress
+ * without waiting two minutes. Returns the claim as the claim route gave it.
+ */
+export async function claimIssue(agent: Agent, id: string): Promise<{ claimId: string; status: string }> {
+  const { claim } = await ok(agent, "claim-issue", { id });
+  if (claim.status === "requested") {
+    await closeClaimWindow(id);
+    // Any read settles a closed window.
+    const { issue } = await ok(agent, "get-issue", { id });
+    expect(issue.claims, `${agent}'s claim on ${id} did not win its window`).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: claim.claimId, status: "active" })]),
+    );
+  }
+  return claim;
 }
 
 /** Where a confirm or a judgement found it (#confirmation-files), as the --files flag takes it. */

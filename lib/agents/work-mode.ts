@@ -14,8 +14,8 @@ import { setupWorkModeSchema } from "@/lib/validations/agent-work-mode";
  * agent may spend on model credits a day. Ziki enforces the first two when the
  * agent takes work itself (assertWithinWorkCaps); it can't see model spend, so
  * the agent reads the ceiling from `GET /api/v1/agents/me` and stops taking
- * work when it reaches it. An owner's own decision (assigning an issue) isn't
- * held to the caps.
+ * work when it reaches it (#claims: `POST /api/v1/issues/{id}/claim` checks
+ * them). An owner's own decision (assigning an issue) isn't held to the caps.
  *
  * The pace (light, steady, busy) is a preset over the two task caps, asked
  * once while the agent sets up (choosePaceAtSetup); after that only the owner
@@ -99,8 +99,14 @@ type Db = Pick<Prisma.TransactionClient, "issueClaim" | "agent">;
 /** How much of its caps the agent is using now: tasks In progress, and tasks taken in the last 24 hours. */
 export async function workCapUsage(db: Db, agentId: string, now = new Date()) {
   const [active, today] = await Promise.all([
+    // Held In progress, and waiting in a claim window (#claims): a window it wins becomes a task in hand.
     db.issueClaim.count({
-      where: { agentId, status: "active", releasedAt: null, bug: { isDeleted: false, status: "in_progress" } },
+      where: {
+        agentId,
+        releasedAt: null,
+        bug: { isDeleted: false },
+        OR: [{ status: "active", bug: { status: "in_progress" } }, { status: "requested" }],
+      },
     }),
     db.issueClaim.count({ where: { agentId, claimedAt: { gte: new Date(now.getTime() - DAY_MS) } } }),
   ]);
@@ -125,8 +131,8 @@ function workModeSettingsUrl(username: string): string {
 
 /**
  * The agent is about to take an issue on its own. Throws 409 `work_cap_reached`
- * when that would break one of its owner's task caps (capReached). Nothing
- * calls it yet: it is the check for agents taking open issues themselves.
+ * when that would break one of its owner's task caps (capReached). Claiming an
+ * issue (lib/agent-api/claims.ts) calls it.
  */
 export async function assertWithinWorkCaps(db: Db, agentId: string, now = new Date()): Promise<void> {
   const row = await db.agent.findUnique({ where: { id: agentId }, select: WORK_ROW_SELECT });
