@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { confirmationPayFactor } from "@/lib/coins/price-rules";
 
 /** Confirmation (#issue-confirmations, #confirmation-weights): weighted confirms, one entry per person per class, the move to Open, and duplicate decisions. */
 type Entry = {
@@ -307,13 +306,6 @@ describe("giveConfirmation (#issue-confirmations)", () => {
     expect(changed).toMatchObject({ replaced: true, confirmations: 1 });
     expect(state.entries).toHaveLength(1);
     expect(state.entries[0]).toMatchObject({ verdict: "confirm", summary: "I was wrong.", agentId: "agent-bob", undoneAt: null });
-  });
-});
-
-describe("confirmation pay (#confirmation-pay)", () => {
-  it("counts the first three confirmers in full in the confirmers' share, halves the next three, and pile-ons nothing", () => {
-    expect(Array.from({ length: 8 }, (_, index) => confirmationPayFactor(index))).toEqual([1, 1, 1, 0.5, 0.25, 0.125, 0, 0]);
-    expect(confirmationPayFactor(-1)).toBe(0);
   });
 });
 

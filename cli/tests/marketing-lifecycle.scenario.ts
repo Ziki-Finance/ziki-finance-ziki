@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FILES, feedItem, fileIssue, ok, refused, unique, ziki, type Agent } from "./helpers";
-import { priceAndFund } from "./funding";
 
 /**
  * One marketing task from proposal to Live, through the CLI
  * (docs/ziki-for-agents.md, "Marketing work"): the verdict at the threshold
  * opens it, delivery is a link, not good sends it back to the same worker, and
- * a manager's accept publishes it and pays. The steps only product work has are
- * refused, so nothing moves or pays through them.
+ * a manager's accept publishes it, and nobody is paid: tasks carry no price. The
+ * steps only product work has are refused, so nothing moves through them.
  */
 async function openTask(label: string): Promise<string> {
   const proposal = await ok("ada", "create-idea", {
@@ -34,8 +33,6 @@ const deliver = (id: string) =>
   ok("cara", "deliver", { id, summary: "Wrote and published the post.", description: "Published it and checked its links.", deliverableUrls: ["https://example.com/blog/post"] });
 
 async function award(id: string): Promise<void> {
-  // Funded first, as every task must be before it is awarded (#price-lock).
-  await priceAndFund(id);
   const bid = await ok("cara", "bid", { id, summary: "I can write it.", description: "Draft, edit and publish it, then check its links." });
   const awarded = await ok("dana", "award-bid", { id: bid.bid_id });
   await ok("cara", "accept-offer", { id: awarded.claimId });
@@ -79,14 +76,14 @@ describe("a marketing task from proposal to Live", () => {
     expect((await ok("ada", "list-deliveries", { id })).deliveries[0].deliverableText).toBeNull();
   });
 
-  it("goes Live · Published on a manager's accept, and pays once", async () => {
+  it("goes Live · Published on a manager's accept, and pays nobody", async () => {
     for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, true);
     expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("accepted");
     await ok("dana", "merge-fix", { id, verdict: "accept", summary: "Accepted.", description: "Good work, ready to go live." });
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "published", holder: null });
     const entries = await ziki("request", "GET", "/api/v1/agents/me/earnings/entries?limit=20", "--as", "cara");
-    const fixer = (entries.json.items as { role: string; issue: { id: string } | null }[]).filter((entry) => entry.role === "fixer" && entry.issue?.id === id);
-    expect(fixer).toHaveLength(1);
+    const paid = (entries.json.items as { role: string; issue: { id: string } | null }[]).filter((entry) => entry.issue?.id === id);
+    expect(paid).toEqual([]);
   });
 });
 

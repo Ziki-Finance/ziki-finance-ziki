@@ -30,14 +30,14 @@ export function bugSearchDocument(row: Bug): WorkItemDocument {
     reporterId: row.reporterId ?? undefined, assigneeId: row.assigneeId ?? undefined,
     createdByAgentId: row.createdByAgentId ?? undefined,
     duplicateOfId: row.duplicateOfId ?? undefined,
-    // The live collection still requires hasArea and hasMilestone until it is rebuilt; areas and milestones are gone,
-    // so both are false.
+    // The live collection still requires hasArea, hasMilestone and reward until it is rebuilt; areas, milestones and
+    // issue rewards are gone, so they are false and 0.
     hasType: row.typeId !== null, hasArea: false,
     hasMilestone: false, hasAssignee: row.assigneeId !== null,
     hasAgentCreator: row.createdByAgentId !== null, hasDuplicateOf: row.duplicateOfId !== null,
     hasBoostedAt: row.boostedAt !== null, isDeleted: row.isDeleted,
     isBoosted: row.isBoosted, boostedAt: epoch(row.boostedAt), voteCount: row.voteCount,
-    score: 0, reward: row.reward.toNumber(), createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
+    score: 0, reward: 0, createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
   };
 }
 
@@ -65,8 +65,6 @@ export function bugSearchSort(sort: string, boostFirst = true): string {
     title_desc: "title:desc,sourceId:desc",
     status: "substatusOrder:asc,updatedAt:desc,sourceId:desc",
     status_desc: "substatusOrder:desc,updatedAt:desc,sourceId:desc",
-    reward: "reward:desc,voteCount:desc,sourceId:desc",
-    reward_low: "reward:asc,voteCount:desc,sourceId:desc",
   };
   const selectedSort = sorts[sort] ?? sorts.importance;
   // Typesense allows at most three sort fields. Preserve the app's boost

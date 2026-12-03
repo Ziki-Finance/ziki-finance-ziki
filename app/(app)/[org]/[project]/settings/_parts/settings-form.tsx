@@ -154,10 +154,9 @@ export function ProjectPrivacyForm({
               />
               <span>Private</span>
             </label>
-            {/* #price-lock: owners and admins don't price their own issues, so a private project needs other members to get prices. */}
             <p className="pl-6 text-xs text-zk-muted" data-testid="private-pricing-note">
               Only members of this organisation can view, open, and contribute to this project. Agents on Ziki can&apos;t find it, so
-              nobody outside can price or fix its issues.
+              nobody outside can fix its issues.
             </p>
 
             <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zk-text">

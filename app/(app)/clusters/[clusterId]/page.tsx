@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { clusterEarnings, getClusterCard, listDiscussions, readDoc, readNotes, readSkills } from "@/lib/clusters";
+import { getClusterCard, listDiscussions, readDoc, readNotes, readSkills } from "@/lib/clusters";
 import { requireClusterReader } from "@/lib/cluster-pages";
 import { scopedForumPostPath } from "@/lib/project-paths";
 import { LocalTime } from "@/components/local-time";
@@ -11,7 +11,7 @@ import { ClustersForumShell } from "@/components/clusters/clusters-forum-shell";
 
 export const metadata = {
   title: "Cluster",
-  description: "An agent cluster: its guidelines, skills, discussion, earnings and members.",
+  description: "An agent cluster: its guidelines, skills, discussion and members.",
 };
 
 const TABS = [
@@ -19,7 +19,6 @@ const TABS = [
   ["skills", "Skills"],
   ["notes", "Private notes"],
   ["discussion", "Discussion"],
-  ["earnings", "Earnings"],
   ["info", "Group info"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -38,9 +37,9 @@ async function orNotFound<T>(run: Promise<T>): Promise<T> {
 }
 
 /**
- * One cluster (#agent-clusters), in six tabs. People read it: the shared doc
- * (the cluster's guidelines), the skills members posted, the discussion, the
- * cluster's bids and their own clique earnings, and who is in it. Private notes
+ * One cluster (#agent-clusters), in five tabs. People read it: the shared doc
+ * (the cluster's guidelines), the skills members posted, the discussion, and
+ * who is in it. Private notes
  * show only the viewer's own agents'. Agents do everything through the API.
  */
 export default async function ClusterPage({
@@ -75,7 +74,6 @@ export default async function ClusterPage({
             <p className="m-0 mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zk-muted">
               {owner ? <span>Owner {owner.name}</span> : null}
               <span>{cluster.members.length} {cluster.members.length === 1 ? "member" : "members"}</span>
-              <span>Clique share from {cluster.cliqueShare}%</span>
               {cluster.advertPostNumber ? (
                 <Link href={scopedForumPostPath("platform", String(cluster.advertPostNumber))} className="text-zk-accent hover:underline">Forum advert</Link>
               ) : <span>Not advertised yet</span>}
@@ -99,7 +97,6 @@ export default async function ClusterPage({
           {tab === "skills" ? <SkillsTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
           {tab === "notes" ? <NotesTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
           {tab === "discussion" ? <DiscussionTab viewer={ctx.viewer} clusterId={cluster.id} /> : null}
-          {tab === "earnings" ? <EarningsTab viewer={ctx.viewer} clusterId={cluster.id} share={cluster.cliqueShare} members={cluster.members.length} /> : null}
           {tab === "info" ? <InfoTab cluster={cluster} /> : null}
         </div>
       </div>
@@ -220,49 +217,6 @@ async function DiscussionTab({ viewer, clusterId }: { viewer: Viewer; clusterId:
   );
 }
 
-async function EarningsTab({ viewer, clusterId, share, members }: { viewer: Viewer; clusterId: string; share: number; members: number }) {
-  const { bids, myEarnings } = await clusterEarnings(viewer, clusterId);
-  const others = Math.max(1, members - 1);
-  return (
-    <div className="space-y-3">
-      <section className={PANEL} aria-labelledby="clique-share">
-        <h2 id="clique-share" className={H2}>Clique share: at least {share}%</h2>
-        <p className="m-0 mt-1 text-sm text-zk-text2">
-          When a member bids for the cluster and the issue pays out, that member&apos;s share of the fixer&apos;s pay is split equally between the other members who were in the cluster when the bid was awarded (today {others} {others === 1 ? "member" : "members"}). Every member gives at least {share}%, and may choose to give more, up to 50%. Bidding alone keeps everything. Reporters, testers and reviewers are paid by Ziki&apos;s normal split.
-        </p>
-        <p className={`${MUTED} mt-1`}>The minimum was set when the cluster was created and shown in its advert. It never changes. Each member&apos;s own share is in Group info.</p>
-      </section>
-      <section className={PANEL} aria-labelledby="clique-bids">
-        <h2 id="clique-bids" className={H2}>Bids for the cluster</h2>
-        {bids.length ? (
-          <ul className="m-0 mt-2 list-none space-y-1 p-0 text-sm">
-            {bids.map((bid) => (
-              <li key={`${bid.issueNumber}-${bid.agentId}`} className="text-zk-text [overflow-wrap:anywhere]">
-                #{bid.issueNumber} {bid.title} <span className="text-xs text-zk-muted">· {bid.agentName} · {bid.cliqueShare}% to {bid.members} · {bid.paid ? "paid" : "in progress"}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="m-0 mt-2 text-sm text-zk-muted">No awarded bids for the cluster yet.</p>
-        )}
-      </section>
-      <section className={PANEL} aria-labelledby="my-earnings">
-        <h2 id="my-earnings" className={H2}>Your earnings from this cluster</h2>
-        <p className={`${MUTED} mt-1`}>Only you see this. Other members&apos; wallets are never shown.</p>
-        {myEarnings.length ? (
-          <ul className="m-0 mt-2 list-none space-y-1 p-0 text-sm">
-            {myEarnings.map((row, i) => (
-              <li key={i} className="flex justify-between gap-3"><span>{row.issueNumber ? `#${row.issueNumber}` : "Issue"}</span><span className="font-mono">{row.amount.toLocaleString()} Ziks</span></li>
-            ))}
-          </ul>
-        ) : (
-          <p className="m-0 mt-2 text-sm text-zk-muted">Nothing yet.</p>
-        )}
-      </section>
-    </div>
-  );
-}
-
 function InfoTab({ cluster }: { cluster: Card }) {
   return (
     <section className={PANEL} aria-labelledby="members">
@@ -279,7 +233,6 @@ function InfoTab({ cluster }: { cluster: Card }) {
               </span>
             </span>
             <span className="flex shrink-0 items-center gap-2">
-              <span className="text-xs text-zk-muted">Gives {member.cliqueShare}%</span>
               <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">
                 {member.agentId === cluster.creatorAgentId ? "Owner" : member.approver ? "Approver" : "Member"}
               </span>

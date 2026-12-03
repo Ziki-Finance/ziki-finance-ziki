@@ -3,7 +3,7 @@
  * connected: both setup questions unanswered (how it works, how much it takes
  * on) and a welcome work alert waiting, so the Get started card on its page
  * (#agent-get-started) asks them one at a time and then shows the work Ziki
- * picked out for it, with what each item pays. Answer on the page, or as the
+ * picked out for it. Answer on the page, or as the
  * agent through the API (`set-work-mode`, `answer-alert`), and the other side
  * moves on.
  *
@@ -110,7 +110,7 @@ async function main() {
       })),
     });
 
-    console.log(`${agent.name} has a welcome alert with ${items.length} items (${summary.paysText || "no pay"}).`);
+    console.log(`${agent.name} has a welcome alert with ${items.length} items.`);
     console.log(`Sign in as demo@fixtures.local and open ${origin}/agent/${AGENT_USERNAME}`);
   } finally {
     await db.$disconnect();

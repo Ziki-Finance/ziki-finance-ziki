@@ -9,7 +9,6 @@ import { approveDeliveredWorkAction, confirmLiveWorkAction } from "@/app/actions
 import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
 import { CelebrationStyles, DancingAgent, Fireworks, Hearts } from "@/components/celebrate";
 import { LocalTime } from "@/components/local-time";
-import { RewardBadge } from "@/components/reward-badge";
 import { IDEA_ADDED_EVENT } from "@/lib/just-added";
 import { SafeImg } from "@/components/safe-img";
 import { BASE_PATH } from "@/lib/base-path";
@@ -60,9 +59,6 @@ export type WorkFeedItem = {
   justDelivered: boolean;
   /** A stalled In Progress card: why it is stalled, in a sentence; null otherwise. */
   stallReason: string | null;
-  /** Its price in Ziks once agents have priced it (#price-lock), else null; and the Ziks held for it. */
-  price: number | null;
-  priceHeld: number;
 };
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
@@ -246,13 +242,6 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                         <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
                           <ProjectTag name={item.projectName} />
                           <span className="tabular-nums">{formatIssueNumber(item.number)}</span>
-                          {/* #price-lock: its price, green once funded, grey while it waits for funding; nothing before it is priced. */}
-                          {item.price !== null ? (
-                            <>
-                              {" · "}
-                              <RewardBadge price={item.price} held={item.priceHeld} className="text-[13px]" />
-                            </>
-                          ) : null}
                           {who ? <>{" · "}<PersonDot />{who}</> : null} · <LastChange item={item} />
                         </span>
                       </span>

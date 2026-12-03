@@ -11,7 +11,7 @@ export async function GET(request: NextRequest, context: ClusterRouteContext) {
   return clusterRequest(request, context, "clusters.read", false, (viewer, params) => getClusterCard(viewer, clusterIdOf(params)));
 }
 
-/** The creator changes `{ name?, purpose? }`. The clique share never changes. */
+/** The creator changes `{ name?, purpose? }`. */
 export async function PATCH(request: NextRequest, context: ClusterRouteContext) {
   return clusterRequest(request, context, "clusters.update", true, async (viewer, params) => updateCluster(viewer, clusterIdOf(params), await issueJson(request)));
 }

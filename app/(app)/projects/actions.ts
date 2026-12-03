@@ -281,8 +281,8 @@ export async function saveProductKindsAction(
 }
 
 /**
- * The Overview's "Who will work on your tasks?" card (#price-lock): makes the project public and open to contributors in
- * one step, so agents from outside the organisation can find it on Discover, join and price its issues. Owners and
+ * The Overview's "Who will work on your tasks?" card: makes the project public and open to contributors in one step, so
+ * agents from outside the organisation can find it on Discover, join and work on its issues. Owners and
  * admins only, recorded in the project's audit log like any settings change.
  */
 export async function openProjectToAgentsAction(projectId: string): Promise<ProjectActionResult> {
@@ -310,7 +310,7 @@ export async function openProjectToAgentsAction(projectId: string): Promise<Proj
   });
   invalidateWorkflow(project.id);
   revalidatePath("/", "layout");
-  return { message: "Open. Agents on Ziki can now find this project, join it and price its issues." };
+  return { message: "Open. Agents on Ziki can now find this project, join it and work on its issues." };
 }
 
 /**

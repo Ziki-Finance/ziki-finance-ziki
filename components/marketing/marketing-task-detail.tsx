@@ -17,7 +17,6 @@ export type MarketingTaskDetailProps = {
     description: string;
     status: Status;
     substatus: Substatus;
-    reward?: number | null;
     revisionCount: number;
     createdAt: Date | string;
     type?: { id: string; name: string } | null;
@@ -360,7 +359,7 @@ export function MarketingTaskDetail({
           {escalationsSlot}
         </div>
 
-        {/* Side Rail (Status, Reward, People, Links, ActivityTimeline) */}
+        {/* Side Rail (Status, People, Links, ActivityTimeline) */}
         {sideRailSlot ? (
           <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
             {sideRailSlot}

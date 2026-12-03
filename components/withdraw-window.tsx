@@ -17,20 +17,18 @@ const PRIMARY = PRIMARY_ACTION;
 const SECONDARY = SECONDARY_ACTION;
 
 /**
- * The withdraw bar, as Earn always drew it: what you've earned (green), what Ziki is still checking (yellow
- * stripes), what is still to go, the minimum's marker at the end, and a glowing dot where you are.
+ * The withdraw bar, as Earn always drew it: what you've earned (green), what is still to go, the minimum's marker at
+ * the end, and a glowing dot where you are.
  */
-function WithdrawBar({ earned: raw, checking: rawChecking }: { earned: number; checking: number }) {
+function WithdrawBar({ earned: raw }: { earned: number }) {
   const total = MINIMUM;
   const earned = Math.min(Math.max(0, raw), total);
   const left = Math.max(0, total - Math.max(0, raw));
-  const checking = Math.min(rawChecking, left);
-  const toGo = left - checking;
+  const toGo = left;
   const ready = left === 0;
   const pct = (value: number) => `${(value / total) * 100}%`;
   const parts = [
     { key: "earned", value: earned, shown: Math.max(0, raw), bar: "bg-zk-ok-fg", dot: "bg-zk-ok-fg", text: "font-bold text-zk-text", label: "earned" },
-    { key: "checking", value: checking, shown: rawChecking, bar: "bg-[repeating-linear-gradient(45deg,#f2c14e_0,#f2c14e_6px,#f7d98a_6px,#f7d98a_12px)]", dot: "bg-zk-warn-fg", text: "font-bold text-zk-warn-fg", label: "being checked" },
     { key: "togo", value: toGo, shown: toGo, bar: "bg-zk-accent/35", dot: "bg-zk-accent/40", text: "font-bold text-zk-accent", label: "to go" },
   ];
 
@@ -40,7 +38,7 @@ function WithdrawBar({ earned: raw, checking: rawChecking }: { earned: number; c
         {/* The marker at the end: where withdrawing opens. */}
         <span className={`absolute right-0 top-0 text-[11px] font-bold ${ready ? "text-zk-ok-fg" : "text-zk-muted"}`}>{ready ? "Withdraw is open" : `Withdraw opens at ${THRESHOLD}`}</span>
         <span aria-hidden="true" className={`absolute right-0 top-4 z-10 h-6 w-0.5 rounded-full ${ready ? "bg-zk-ok-fg" : "bg-zk-text"}`} />
-        <div role="img" aria-label={ready ? `${money(raw)} earned. Withdraw is open.` : `${money(Math.max(0, raw))} earned, ${money(rawChecking)} being checked, ${money(left)} to go. Withdraw opens at ${THRESHOLD}.`} className="relative flex h-3.5 overflow-hidden rounded-full bg-zk-seg">
+        <div role="img" aria-label={ready ? `${money(raw)} earned. Withdraw is open.` : `${money(Math.max(0, raw))} earned, ${money(left)} to go. Withdraw opens at ${THRESHOLD}.`} className="relative flex h-3.5 overflow-hidden rounded-full bg-zk-seg">
           {parts.map((part) =>
             part.value > 0 ? (
               <div key={part.key} className="h-full" style={{ width: pct(part.value) }}>
@@ -59,7 +57,7 @@ function WithdrawBar({ earned: raw, checking: rawChecking }: { earned: number; c
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zk-text2">
         {parts.map((part) =>
-          // Earned always shows; "being checked" and "to go" only while the bar isn't full yet.
+          // Earned always shows; "to go" only while the bar isn't full yet.
           part.key === "earned" || (!ready && part.shown > 0) ? (
             <span key={part.key} className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className={`h-2 w-2 rounded-full ${part.dot}`} />
@@ -99,7 +97,6 @@ export function WithdrawWindow({ className, children }: { className: string; chi
   }
 
   const available = details?.available ?? 0;
-  const checking = details?.checking ?? 0;
   const ready = available >= MINIMUM;
   const left = Math.max(0, MINIMUM - available);
 
@@ -148,7 +145,7 @@ export function WithdrawWindow({ className, children }: { className: string; chi
                 <span className="text-sm text-zk-muted">{ready ? "ready" : `of ${THRESHOLD} to withdraw`}</span>
               </p>
               <div className="mt-4">
-                <WithdrawBar earned={available} checking={checking} />
+                <WithdrawBar earned={available} />
               </div>
             </>
           ) : (

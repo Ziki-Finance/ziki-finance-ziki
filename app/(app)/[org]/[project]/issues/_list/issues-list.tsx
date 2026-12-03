@@ -41,7 +41,6 @@ import { SortHeader } from "@/components/sort-header";
 import { PROJECT_LINKS_SLOT_ID, ProjectIconLinks, ProjectLinks } from "@/components/project-links";
 import { AppInfoLinks } from "@/components/app-info-links";
 import { ShareMenu } from "@/components/share-menu";
-import { ProjectFundingButton, payerProjectFunding } from "@/components/coins/project-funding-button";
 import { ProjectPendingJoinRequestsBanner, type PendingJoinRequestItem } from "@/components/project-pending-join-requests";
 import { FirstQuestions } from "@/components/get-started/first-questions";
 import { missingProfileFields, type ProfileField } from "@/lib/agents/work-gate";
@@ -109,9 +108,6 @@ import { latestPullRequestReports } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { IssueRowStatus } from "@/components/issue-row-status";
 import { BidsVoteBadge, ImportanceVoteBadge } from "@/components/vote-badge";
-import { RewardBadge } from "@/components/reward-badge";
-import { currentPriceZik } from "@/lib/coins/budget";
-import { escrowByBug } from "@/lib/coins/ledger";
 import { mergePathOf } from "@/lib/merge-history";
 import { IssuesToolsToggle } from "@/components/issues-tools-toggle";
 import { LoadError } from "@/components/load-error";
@@ -707,20 +703,13 @@ export async function IssuesList({
           // A design waiting for someone to choose it makes the row a design to review.
           redesigns: { where: { status: "proposed" }, take: 1, select: { id: true } },
           substatus: true, liveConfirmedAt: true,
-          // #price-lock: its price, for the card's Ziks amount.
-          reward: true, rewardEstimateCount: true, rewardOverrideZik: true, zikiEstimateZik: true, rewardFixedAt: true, lockedPriceZik: true,
           // The newest delivery: its screenshots (the row's thumbnail) and who it was delivered for.
           deliveries: { orderBy: { updatedAt: "desc" }, take: 1, select: { screenshots: true, beneficiary: { select: { name: true } } } },
         } satisfies Prisma.BugSelect;
         const page = Math.max(1, Number.parseInt(toSingleQueryParam(params.page) ?? "1", 10) || 1);
         const orderBy: Prisma.BugOrderByWithRelationInput[] = [{ updatedAt: "desc" }, { id: "desc" }];
         // `section` is the Work Feed section the card is in: every card In Progress has a bar, none Stalled does.
-        type Times = { held: Map<string, number> };
-        const timesFor = async (rows: { id: string }[]): Promise<Times> => {
-          // The Ziks each issue holds (#price-lock), so a card can say whether its price is funded.
-          return { held: await escrowByBug(prisma, rows.map((row) => row.id)) };
-        };
-        const toItem = (row: Prisma.BugGetPayload<{ select: typeof select }>, section: FeedSection | null, times: Times): WorkFeedItem => {
+        const toItem = (row: Prisma.BugGetPayload<{ select: typeof select }>, section: FeedSection | null): WorkFeedItem => {
           const href = issueHref(row);
           // Work under way (#work-feed): how far through its time it is, from when the agent took it to when it is due.
           const claim = row.claims[0];
@@ -758,8 +747,6 @@ export async function IssuesList({
             deliveredBy: row.deliveries[0]?.beneficiary?.name ?? row.assignee?.name ?? null,
             justDelivered: false,
             stallReason: stalled ? stallReason(row.substatus, claim ? { agent: claim.agent?.name ?? null, due: claim.deliverBy, heartbeat: claim.lastHeartbeatAt } : null, currentTime()) : null,
-            price: currentPriceZik(row),
-            priceHeld: times.held.get(row.id) ?? 0,
             // The row's thumbnail: its files, else the delivery's screenshots (web links only).
             files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
             screenshots: webLinks(row.deliveries[0]?.screenshots),
@@ -807,8 +794,7 @@ export async function IssuesList({
                 prisma.bug.count({ where: sectionWhere }),
               ]);
               counts.set(key, count);
-              const times = await timesFor(rows);
-              const items = rows.map((row) => toItem(row, key, times));
+              const items = rows.map((row) => toItem(row, key));
               // The newest delivery tops Needs your OK, celebrated (#just-delivered).
               if (key === "needs" && items[0]) items[0] = { ...items[0], justDelivered: true };
               return { key, title, count, items };
@@ -844,8 +830,7 @@ export async function IssuesList({
                 }
                 return out;
               })();
-          const times = await timesFor(rows);
-          const items = rows.map((row) => toItem(row, overviewSection, times));
+          const items = rows.map((row) => toItem(row, overviewSection));
           if (overviewSection === "needs" && page === 1 && items[0]) items[0] = { ...items[0], justDelivered: true };
           return { items, groups: null, total, page, counts, steps };
         }
@@ -859,8 +844,7 @@ export async function IssuesList({
           prisma.bug.groupBy({ by: ["status"], where, _count: { _all: true } }),
         ]);
         const counts = new Map(byStatus.map((group) => [group.status as string, group._count._all]));
-        const times = await timesFor(rows);
-        return { items: rows.map((row) => toItem(row, null, times)), groups: null, total, page, counts, steps: new Map<Substatus, number>() };
+        return { items: rows.map((row) => toItem(row, null)), groups: null, total, page, counts, steps: new Map<Substatus, number>() };
       }, emptyFeed)
     : emptyFeed;
   // An Overview tab's address, with the Status filter when one is picked.
@@ -1149,12 +1133,6 @@ export async function IssuesList({
           orderBy: { createdAt: "desc" },
           take: 2,
         },
-        // #rewards, #price-lock: what solving it pays, in $, and its price once agents have priced it.
-        reward: true,
-        rewardEstimateCount: true,
-        rewardFixedAt: true,
-        rewardOverrideZik: true, zikiEstimateZik: true,
-        lockedPriceZik: true,
         _count: {
           select: {
             comments: true,
@@ -1198,7 +1176,6 @@ export async function IssuesList({
       pullRequestUrl: true, type: { select: { name: true } }, reporter: { select: { name: true, role: true, image: true } },
       assignee: { select: { name: true, role: true, image: true } },
       claims: { where: { status: { in: ["active", "offered", "planning"] }, releasedAt: null }, select: { status: true, claimedAt: true, createdAt: true, deliverBy: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 2 },
-      reward: true, rewardEstimateCount: true, rewardFixedAt: true, rewardOverrideZik: true, zikiEstimateZik: true, lockedPriceZik: true,
       duplicateOf: showDuplicates ? { select: { number: true } } : false,
       _count: { select: { comments: true, attachments: true, bids: { where: OPEN_BID_WHERE } } },
     }, orderBy: getBugOrderBy(currentSort, { boostFirst: !isWatchingView }), skip: pagination.skip, take: pagination.take })
@@ -1209,8 +1186,6 @@ export async function IssuesList({
     return issuesQueryError(listed.reference);
   }
   const bugs = listed.bugs;
-  // #ziki-coins: which rows on this page have Ziks behind them, for the Funded badge.
-  const funded = await loadOrEmpty("funded", () => escrowByBug(prisma, bugs.map((bug) => bug.id)), new Map<string, number>());
   // #live-check: where each Live row on this page has its fix.
   const liveChecks = await loadOrEmpty("live checks", () => loadLiveChecks(bugs.filter((bug) => bug.status === "resolved")), new Map<string, LiveCheck>());
   // #live-confirm: what each agent found, for the Live rows on this page, shown when a row is opened.
@@ -1658,7 +1633,6 @@ export async function IssuesList({
             <h2 id="project-goal-heading" className="text-sm font-bold text-zk-text">{activeProject.name} goal</h2>
             {membershipRole && isOrganisationAdmin(membershipRole, effectiveRole) ? (
               <span className="flex items-baseline gap-4">
-                <Link href={projectPath(ref, "/budget")} className="text-xs font-bold text-zk-accent underline">Budget</Link>
                 <Link href={settingsPath(project.ref, "notes")} className="text-xs font-bold text-zk-accent underline">Edit the brief</Link>
               </span>
             ) : null}
@@ -1948,11 +1922,7 @@ export async function IssuesList({
               <div>
                 <div className="issues-table-heading">
                   {/* Each column sorts the list on the server; the choice is kept in a cookie (#column-sort). */}
-                  {/* #rewards: what solving each issue pays, in $; sorts highest first, then lowest. */}
-                  <span className="issues-vote w-[76px] shrink-0">
-                    <SortHeader label="Reward" current={currentSort} first="reward" second="reward_low" cookie={ISSUE_SORT_COOKIE} />
-                  </span>
-                  {/* Your Work: who it's for, between the reward and the issue. */}
+                  {/* Your Work: who it's for, before the issue. */}
                   {isMyWorkTab ? <span className="hidden w-10 shrink-0 lg:block" aria-hidden="true" /> : null}
                   <span className="min-w-0 flex-1">
                     <SortHeader label="Issue" current={currentSort} first="title" second="title_desc" firstDescending={false} cookie={ISSUE_SORT_COOKIE} />
@@ -2023,9 +1993,6 @@ export async function IssuesList({
                         }`}
                         details={liveFix ? <LiveRowDetails check={liveFix} confirmations={liveConfirmations.get(bug.id) ?? []} /> : null}
                       >
-                        <div className="issues-vote w-[76px] shrink-0">
-                          <RewardBadge price={currentPriceZik(bug)} held={funded.get(bug.id) ?? 0} />
-                        </div>
                         {isMyWorkTab ? (
                           <span className="hidden w-10 shrink-0 items-center lg:flex">
                             {bug.assignee ? <RowAssignee name={bug.assignee.name} image={bug.assignee.image} /> : null}
@@ -2191,10 +2158,6 @@ export async function IssuesList({
       </div>
   );
 
-  // #funding-button: what the budget holds, coloured by how well it keeps work going, for the people who pay.
-  const funding = organisationId && userId ? await payerProjectFunding(userId, organisationId, project.id).catch(() => null) : null;
-  const fundingButton = funding ? <ProjectFundingButton funding={funding} budgetHref={projectPath(ref, "/budget")} /> : null;
-
   return (
     <>
     {/* An issue's back arrow returns here, to this tab, filters and page. */}
@@ -2207,7 +2170,7 @@ export async function IssuesList({
     {/* From lg the icons sit at the right of this row; the same room on both sides keeps the tabs centred and clear of them. */}
     {withOverviewLook ? (
       // The Overview has no stage bar: its tabs filter the list. At the top, a gray card about the app itself (the
-      // organisation, not one project): its name and where it runs, with the icons (funding, share, settings) at the right.
+      // organisation, not one project): its name and where it runs, with the icons (share, settings) at the right.
       <section aria-label="Your app" className="mx-auto mb-4 flex w-full max-w-[920px] flex-wrap items-center justify-between gap-3 rounded-xl border border-zk-border bg-zk-text/[0.045] px-5 py-4">
         <div className="flex min-w-0 items-center gap-3.5">
           <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-[16px] font-semibold shadow-none" style={TILE_TONES[toneForName(appName)]}>
@@ -2234,7 +2197,6 @@ export async function IssuesList({
               canEdit={canEditProjectLinks}
             />
           </div>
-          {fundingButton}
           {canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null}
           <ProjectIconLinks
             settingsHref={isOrgAdmin ? settingsPath(project.ref) : undefined}
@@ -2272,7 +2234,6 @@ export async function IssuesList({
           />
         ) : null}
         {/* The feedback portal, Design and settings, as icons, beside the tabs. */}
-        {!isDeletedView ? fundingButton : null}
         {!isDeletedView && canContribute ? (
           <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} />
         ) : null}
@@ -2299,8 +2260,6 @@ export async function IssuesList({
         />
       </section>
     ) : null}
-    {/* #price-lock: once there is work and nobody can price it (a private project with only the owners' own agents),
-        the owner is told, and can open it to agents on Ziki in one click. */}
     {/* Every list is the same narrow, centred panel (#simple-lists). */}
     {/* The Overview has no title row, so its tabs start a panel's padding (20px) from the top. */}
     <div className="issues-page mx-auto w-full space-y-5 max-w-[920px]" style={withOverviewLook ? { paddingTop: 20 } : undefined}>

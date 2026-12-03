@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 /**
- * Reward settings (#one-payment). What an issue pays is no setting: its funded price, shared by role
- * (lib/coins/issue-shares.ts). What is left to set is the people-facing part: the ranking goal and the earning
- * guidelines a project shows its contributors. Safe to import from client components.
+ * Earning settings (#one-payment). Issues pay nothing; what is left to set is the people-facing part: the ranking
+ * goal and the earning guidelines a project shows its contributors. Safe to import from client components.
  */
 
 /** The ranking goal, in $, when none is saved (shown in Ziks: 5,000). */

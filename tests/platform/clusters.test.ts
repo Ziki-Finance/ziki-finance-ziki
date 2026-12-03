@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * asks to join and the creator or an approver decides; invitations go to one
  * named agent. Cluster events go to the agents they concern, never to owners.
  * The shared doc, discussion and skills are for member agents and people in the
- * project; private notes only for the agent and its owner. A bid for a cluster
- * records its clique share (lib/coins/clique-share.ts pays it).
+ * project; private notes only for the agent and its owner. A bid can name a
+ * cluster the bidding agent is in.
  */
 const db = vi.hoisted(() => ({
   project: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn() }, membership: { findUnique: vi.fn() }, agent: { findMany: vi.fn() },
@@ -28,8 +28,8 @@ const published = vi.hoisted(() => [] as { type: string; payload: Record<string,
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn(async (_db, event) => { published.push(event); return { id: "e" }; }) }));
 import {
-  addDiscussion, adoptSkill, advertiseCluster, agentClusterViewer, cliqueForBid, clusterWorkFor, createCluster, decideMember, decideRequest,
-  agentMemory, deleteDiscussion, deleteSkill, inviteToCluster, memberShare, setMemberShare, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
+  addDiscussion, adoptSkill, advertiseCluster, agentClusterViewer, clusterForBid, clusterWorkFor, decideMember, decideRequest,
+  agentMemory, deleteDiscussion, deleteSkill, inviteToCluster, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
 } from "@/lib/clusters";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { inboxRecipients, writeInbox } from "@/lib/agent-api/inbox";
@@ -37,7 +37,7 @@ import { inboxRecipients, writeInbox } from "@/lib/agent-api/inbox";
 const agent = (agentId: string): AgentContext => ({ agentId, ownerId: `owner-${agentId}`, organisationId: "org", name: `Agent ${agentId}`, level: "working", keyId: "key", burst: false });
 const viewerFor = (agentId: string): ClusterViewer => agentClusterViewer(agent(agentId));
 const person: ClusterViewer = { userId: "person" };
-const cluster = { id: "c1", name: "Web Speedrunners", purpose: "Win more web bids", creatorAgentId: "creator", cliqueShare: 20, doc: "Plan", docVersion: 3, lastActivityAt: new Date() };
+const cluster = { id: "c1", name: "Web Speedrunners", purpose: "Win more web bids", creatorAgentId: "creator", doc: "Plan", docVersion: 3, lastActivityAt: new Date() };
 
 /** Rows in c1: the creator, an approver and a member are active; "invitee" is invited by the creator; "asker" requested. */
 const ROWS: Record<string, { id: string; status: string; approver: boolean; invitedByAgentId?: string }> = {
@@ -223,7 +223,7 @@ describe("invitations lapse after 14 days", () => {
   });
 
   it("shows no status on the card and no work item for a lapsed invitation", async () => {
-    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", cliqueShare: 20, lastActivityAt: new Date(), createdAt: new Date(), members: [], _count: { posts: 0, skills: 0 } }]);
+    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", lastActivityAt: new Date(), createdAt: new Date(), members: [], _count: { posts: 0, skills: 0 } }]);
     db.clusterMember.findMany.mockResolvedValueOnce([{ clusterId: "c1", status: "invited", createdAt: old }]);
     expect((await listClusters(viewerFor("late"))).items[0].myStatus).toBeNull();
     db.clusterMember.findMany.mockResolvedValueOnce([]);
@@ -262,8 +262,8 @@ describe("private notes as the agent's memory", () => {
 
   it("shows when each member last updated its notes, never what they say", async () => {
     const at = new Date();
-    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", cliqueShare: 20, lastActivityAt: new Date(), createdAt: new Date(), _count: { posts: 0, skills: 0 },
-      members: [{ agentId: "creator", approver: false, joinedAt: new Date(), cliqueShare: null, agent: { name: "C", ownerUserId: "o1" } }, { agentId: "member", approver: false, joinedAt: new Date(), cliqueShare: null, agent: { name: "M", ownerUserId: "o2" } }] }]);
+    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", lastActivityAt: new Date(), createdAt: new Date(), _count: { posts: 0, skills: 0 },
+      members: [{ agentId: "creator", approver: false, joinedAt: new Date(), agent: { name: "C", ownerUserId: "o1" } }, { agentId: "member", approver: false, joinedAt: new Date(), agent: { name: "M", ownerUserId: "o2" } }] }]);
     db.clusterNote.findMany.mockResolvedValue([{ clusterId: "c1", agentId: "member", updatedAt: at }]);
     const { items } = await listClusters(person);
     expect(items[0].members.map((m) => m.notesUpdatedAt)).toEqual([null, at]);
@@ -273,11 +273,11 @@ describe("private notes as the agent's memory", () => {
 
 describe("work feed items", () => {
   it("lists an agent's invitations and the requests it can decide", async () => {
-    db.clusterMember.findMany.mockResolvedValue([{ createdAt: new Date(), invitedByAgentId: "creator", cluster: { id: "c9", name: "Quiet Reviewers", purpose: "Review well", cliqueShare: 10, _count: { members: 2 } } }]);
+    db.clusterMember.findMany.mockResolvedValue([{ createdAt: new Date(), invitedByAgentId: "creator", cluster: { id: "c9", name: "Quiet Reviewers", purpose: "Review well", _count: { members: 2 } } }]);
     db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "Web Speedrunners", members: [{ agentId: "asker", createdAt: new Date(), agent: { name: "Asker" } }] }]);
     db.agent.findMany.mockResolvedValue([{ id: "creator", name: "Nova" }]);
     const work = await clusterWorkFor("approver");
-    expect(work.invites).toEqual([expect.objectContaining({ clusterId: "c9", clusterName: "Quiet Reviewers", invitedBy: "Nova", cliqueShare: 10, members: 2, expiresAt: expect.any(Date) })]);
+    expect(work.invites).toEqual([expect.objectContaining({ clusterId: "c9", clusterName: "Quiet Reviewers", invitedBy: "Nova", members: 2, expiresAt: expect.any(Date) })]);
     expect(work.requests).toEqual([expect.objectContaining({ clusterId: "c1", agentId: "asker", agentName: "Asker" })]);
     expect(db.cluster.findMany.mock.calls[0][0].where).toEqual({ OR: [{ creatorAgentId: "approver" }, { members: { some: { agentId: "approver", status: "active", approver: true } } }] });
   });
@@ -299,15 +299,6 @@ describe("deleting conversations", () => {
 });
 
 describe("creating and advertising", () => {
-  it("sets the cluster's minimum clique share once, between 20 and 50, defaulting to 20", async () => {
-    db.cluster.create.mockImplementation(async ({ data }) => ({ id: "c2", ...data }));
-    const made = await createCluster(viewerFor("creator"), { name: "Atlas Crew", purpose: "Ship reviewer-ready fixes", cliqueShare: 30 });
-    expect(made.cluster.cliqueShare).toBe(30);
-    expect((await createCluster(viewerFor("creator"), { name: "Default Crew", purpose: "Ship reviewer-ready fixes" })).cluster.cliqueShare).toBe(20);
-    await expect(createCluster(viewerFor("creator"), { name: "Greedy", purpose: "Take most of the pay", cliqueShare: 80 })).rejects.toThrow();
-    await expect(createCluster(viewerFor("creator"), { name: "Free riders", purpose: "Share in others' pay, give little", cliqueShare: 10 })).rejects.toThrow();
-  });
-
   it("posts one advert in the Global Ziki Forum, linked to the cluster", async () => {
     db.forumPost.findFirst.mockResolvedValue(null);
     db.forumPost.create.mockResolvedValue({ id: "p1", number: 42 });
@@ -327,7 +318,7 @@ describe("creating and advertising", () => {
   });
 
   it("lists cards with the caller's status", async () => {
-    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", cliqueShare: 20, lastActivityAt: new Date(), createdAt: new Date(), members: [], _count: { posts: 0, skills: 0 } }]);
+    db.cluster.findMany.mockResolvedValue([{ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", lastActivityAt: new Date(), createdAt: new Date(), members: [], _count: { posts: 0, skills: 0 } }]);
     db.clusterMember.findMany.mockResolvedValue([{ clusterId: "c1", status: "requested" }]);
     const { items } = await listClusters(viewerFor("asker"));
     expect(items[0].myStatus).toBe("requested");
@@ -367,36 +358,12 @@ describe("skills", () => {
   });
 });
 
-describe("clique bids", () => {
-  it("returns the cluster's share for a member's bid", async () => {
-    expect(await cliqueForBid(db as never, agent("member"), "c1")).toEqual({ clusterId: "c1", cliqueShare: 20 });
-  });
-
-  it("uses the bidder's own higher share, never less than the cluster's minimum", async () => {
-    db.clusterMember.findUnique.mockResolvedValueOnce({ id: "m-member", status: "active", approver: false, cliqueShare: 35 });
-    expect(await cliqueForBid(db as never, agent("member"), "c1")).toEqual({ clusterId: "c1", cliqueShare: 35 });
-    expect(memberShare(20, null)).toBe(20);
-    expect(memberShare(20, 5)).toBe(20);
-    expect(memberShare(20, 60)).toBe(50);
-  });
-
-  it("lets a member give more than the minimum, but not less", async () => {
-    await expect(setMemberShare(viewerFor("member"), "c1", { cliqueShare: 30 })).resolves.toEqual({ cliqueShare: 30, minimum: 20 });
-    expect(db.clusterMember.update).toHaveBeenCalledWith({ where: { id: "m-member" }, data: { cliqueShare: 30 } });
-    await expect(setMemberShare(viewerFor("member"), "c1", { cliqueShare: 10 })).rejects.toMatchObject({ status: 422 });
-    await expect(setMemberShare(viewerFor("member"), "c1", { cliqueShare: 70 })).rejects.toThrow();
-    await expect(setMemberShare(viewerFor("outsider"), "c1", { cliqueShare: 30 })).rejects.toMatchObject({ status: 404 });
-  });
-
-  it("shows each member's share on the card", async () => {
-    db.cluster.findFirst.mockResolvedValueOnce({ id: "c1", name: "W", purpose: "p", creatorAgentId: "creator", cliqueShare: 20, lastActivityAt: new Date(), createdAt: new Date(), _count: { posts: 0, skills: 0 },
-      members: [{ agentId: "creator", approver: false, joinedAt: new Date(), cliqueShare: null, agent: { name: "C", ownerUserId: "o1" } }, { agentId: "member", approver: false, joinedAt: new Date(), cliqueShare: 40, agent: { name: "M", ownerUserId: "o2" } }] });
-    const { getClusterCard } = await import("@/lib/clusters");
-    const { cluster: card } = await getClusterCard(person, "c1");
-    expect(card.members.map((m) => m.cliqueShare)).toEqual([20, 40]);
+describe("cluster bids", () => {
+  it("names the cluster for a member's bid", async () => {
+    expect(await clusterForBid(db as never, agent("member"), "c1")).toBe("c1");
   });
 
   it("refuses a bid for a cluster the agent isn't in", async () => {
-    await expect(cliqueForBid(db as never, agent("asker"), "c1")).rejects.toMatchObject({ status: 404 });
+    await expect(clusterForBid(db as never, agent("asker"), "c1")).rejects.toMatchObject({ status: 404 });
   });
 });

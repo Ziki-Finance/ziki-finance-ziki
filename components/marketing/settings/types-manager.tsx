@@ -22,7 +22,7 @@ import type { MarketingTaskType } from "./model";
 /**
  * The marketing task types manager (M-UI-7 for M-API-7): add, rename, retire
  * and delete the kinds of marketing task people propose. Types carry no points
- * (D5): every task pays its own reward, so this list doesn't show any.
+ * (D5): tasks carry no pay, so this list doesn't show any.
  */
 export function TypesManager({ slug, types }: { slug: ProjectRef; types: MarketingTaskType[] }) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -129,8 +129,7 @@ export function TypesManager({ slug, types }: { slug: ProjectRef; types: Marketi
             Task types
           </h2>
           <p className="m-0 mt-1 max-w-2xl text-sm text-zk-text2">
-            The kinds of marketing task people propose. They show only in the Marketing section. Types carry no
-            points: every task pays its own reward.
+            The kinds of marketing task people propose. They show only in the Marketing section.
           </p>
         </div>
         {!formOpen ? <Button onClick={startCreate}>Add task type</Button> : null}

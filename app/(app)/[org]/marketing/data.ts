@@ -173,7 +173,6 @@ export type MarketingTaskPanel = {
   filedBy: string;
   createdAt: Date;
   updatedAt: Date;
-  reward: number | null;
   /** The agent holding it now, and since when. */
   agent: { name: string; since: Date } | null;
   deliveries: number;
@@ -188,7 +187,7 @@ export async function readMarketingTask({ organisationId }: ProjectContext, id: 
   const bug = await prisma.bug.findFirst({
     where: { id, organisationId, isDeleted: false, ...MARKETING_TRACK },
     select: {
-      id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, reward: true, createdAt: true, updatedAt: true,
+      id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, createdAt: true, updatedAt: true,
       type: { select: { name: true } }, asset, project,
       reporter: { select: { name: true } }, createdByAgent: { select: { name: true } },
       claims: { where: { status: { in: ["active", "offered"] }, releasedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true, agent: { select: { name: true } } } },
@@ -204,7 +203,6 @@ export async function readMarketingTask({ organisationId }: ProjectContext, id: 
       typeName: bug.type?.name ?? null, groupKey: bug.status, groupHeading: heading(bug.status), step: stateLabel(bug.substatus),
       asset: bug.asset, projectName: bug.project.name, summary: bug.summary, description: bug.description,
       filedBy: bug.createdByAgent?.name ?? bug.reporter.name ?? "Someone", createdAt: bug.createdAt, updatedAt: bug.updatedAt,
-      reward: bug.reward === null ? null : Number(bug.reward),
       agent: bug.claims[0] ? { name: bug.claims[0].agent.name, since: bug.claims[0].createdAt } : null,
       deliveries: bug._count.deliveries,
       delivery: delivery ? { summary: delivery.summary, agentName: delivery.agent.name, at: delivery.createdAt, links: delivery.deliverableUrls, hasText: Boolean(delivery.deliverableText) } : null,
@@ -224,6 +222,6 @@ export async function readMarketingTask({ organisationId }: ProjectContext, id: 
     typeName: idea.type?.name ?? null, groupKey: "ideas", groupHeading: heading("ideas"), step: "Waiting for votes",
     asset: idea.asset, projectName: idea.project.name, summary: idea.summary, description: idea.description,
     filedBy: idea.createdByAgent?.name ?? idea.reporter.name ?? "Someone", createdAt: idea.createdAt, updatedAt: idea.updatedAt,
-    reward: null, agent: null, deliveries: 0, delivery: null, activity: [],
+    agent: null, deliveries: 0, delivery: null, activity: [],
   };
 }

@@ -34,6 +34,7 @@ export type WorkItemDocument = {
   boostedAt?: number;
   voteCount: number;
   score: number;
+  /** Always 0: issue rewards are gone, but the live collection requires the field until it is rebuilt. */
   reward: number;
   createdAt: number;
   updatedAt: number;

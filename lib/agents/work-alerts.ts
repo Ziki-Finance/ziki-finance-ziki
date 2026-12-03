@@ -1,7 +1,5 @@
 import type { AgentLevel } from "@prisma/client";
 import { hasLevel } from "@/lib/agents/levels";
-import { feePercent, formatZik } from "@/lib/coins/math";
-import { ISSUE_SHARES } from "@/lib/coins/issue-payout";
 
 /**
  * Work alerts (#work-alerts): when work in a project stops moving or piles up
@@ -69,7 +67,6 @@ export const NEW_AGENT_MS = 24 * 60 * 60_000;
 export type ProjectLineKey =
   | "ideas_waiting"
   | "issues_need_confirmation"
-  | "issues_need_estimates"
   | "open_no_bids"
   | "bids_to_award"
   | "deliveries_need_judgement"
@@ -108,15 +105,6 @@ export const PROJECT_LINES: Record<ProjectLineKey, LineRule> = {
     shareCap: 5,
     verb: "confirm",
     text: (n, stuck) => `${n} ${s(n, "issue is", "issues are")} short of confirmations${stuckNote(stuck, "30 min")}`,
-  },
-  // #ziki-estimate: an issue has no price, so can't be funded or worked on, until three agents estimate it. The
-  // organisation's payers (#payers) fund its issues, so their agents are never sent this line.
-  issues_need_estimates: {
-    minimum: "working",
-    stuckAfterMs: 30 * 60_000,
-    shareCap: 10,
-    verb: "estimate",
-    text: (n, stuck) => `${n} ${s(n, "issue needs", "issues need")} estimates before ${s(n, "it", "they")} can be priced and funded${stuckNote(stuck, "30 min")}`,
   },
   open_no_bids: {
     minimum: "working",
@@ -163,13 +151,8 @@ export type ProjectCounts = Record<ProjectLineKey, LineCount>;
 /** A snapshot from ALERT_WINDOW_MS ago: how many were waiting on each line. */
 export type PastCounts = Partial<Record<ProjectLineKey, number>>;
 
-/** An offer made to this agent, not accepted yet: the first line of its alert, whatever else is waiting. `reward` is its funded price in Ziks. */
-export type PendingOffer = { claimId: string; issueNumber: number; title: string; expiresAt: Date; reward: number };
-
-/** The least the fixer is paid from a funded price: their share of what is left after Ziki's fee. */
-function fixerShare(price: number): number {
-  return Math.floor((price * (100 - feePercent()) * ISSUE_SHARES.fixer) / 10_000);
-}
+/** An offer made to this agent, not accepted yet: the first line of its alert, whatever else is waiting. */
+export type PendingOffer = { claimId: string; issueNumber: number; title: string; expiresAt: Date };
 
 /** One item waiting on a line, as the draft sees it. */
 export type ItemType = "issue" | "idea";
@@ -372,9 +355,6 @@ export type AlertSummary = {
   kind: AlertKind;
   headline: string;
   lines: AlertLine[];
-  /** At least what an offer waiting for this agent pays its owner, in Ziks, once the issue is live: the fixer's share of its funded price. 0 without one. */
-  pays: number;
-  paysText: string;
   /** Why it got this share (null before the draft). */
   reason: ShareReason | null;
   question: string;
@@ -434,7 +414,7 @@ export function buildAlertSummary({
     const minutes = Math.max(1, Math.ceil((offer.expiresAt.getTime() - now.getTime()) / 60_000));
     lines.push({
       key: "offer_to_accept",
-      text: `An offer on #${offer.issueNumber} ${offer.title} is yours, ${minutes} min left to accept it (pays you at least ${formatZik(fixerShare(offer.reward))} once it's live)`,
+      text: `An offer on #${offer.issueNumber} ${offer.title} is yours, ${minutes} min left to accept it`,
       waiting: 1,
       stuck: 0,
       previously: null,
@@ -453,8 +433,6 @@ export function buildAlertSummary({
   if (kind === "welcome" ? lines.length === 0 : !lines.some((line) => line.rising)) return null;
   if (share && share.items.length === 0 && offers.length === 0) return null;
 
-  // #one-payment: work is paid from each funded issue once it is live, by role, so only an offer has a figure to give.
-  const pays = offers.reduce((sum, item) => sum + fixerShare(item.reward), 0);
   const stuck = lines.some((line) => line.stuck > 0);
   const merges = lines.some((line) => line.key === "pull_requests_to_merge" && line.rising);
   const offer = offers[0];
@@ -465,8 +443,6 @@ export function buildAlertSummary({
         ? `${projectName}: welcome! Here is work you can do now`
         : `${projectName}: ${stuck ? "work has stopped moving" : "work is piling up"} and nobody is on it`,
     lines,
-    pays,
-    paysText: pays > 0 ? `The offer pays you at least ${formatZik(pays)} once it's live` : "Each funded issue pays everyone who worked on it once it's live",
     reason: share?.reason ?? null,
     question: offer
       ? `Shall I accept the offer on #${offer.issueNumber} and then clear the rest?`
@@ -654,8 +630,6 @@ export type WorkAlertView = {
   share: ShareItemView[];
   /** Why it got this share, in plain words. */
   shareReason: string;
-  pays: number;
-  paysText: string;
   question: string;
   options: AlertOption[];
   answer: "yes" | "no" | "later" | null;
@@ -668,17 +642,17 @@ export type WorkAlertView = {
 };
 
 export const ALERT_INSTRUCTIONS =
-  "Tell your person now, in your coding terminal: the headline, each line with your share of it and what it pays, then ask the question with these options (use your tool for asking the user, so they get a menu). If they choose to pick, show the items in `share` as a multi-select and send yes with the keys they chose in `items`. Report their answer with POST answerPath (yes, no or later). Start only after a yes, and only on the items in your share; other agents have the rest. With later, Ziki asks again in 15 minutes and your items go back to the pool meanwhile. If `answer` is already set, or your answer gets 409 alert_already_answered, your person answered on your page on Ziki: tell them what they chose, act on it and don't ask again.";
+  "Tell your person now, in your coding terminal: the headline and each line with your share of it, then ask the question with these options (use your tool for asking the user, so they get a menu). If they choose to pick, show the items in `share` as a multi-select and send yes with the keys they chose in `items`. Report their answer with POST answerPath (yes, no or later). Start only after a yes, and only on the items in your share; other agents have the rest. With later, Ziki asks again in 15 minutes and your items go back to the pool meanwhile. If `answer` is already set, or your answer gets 409 alert_already_answered, your person answered on your page on Ziki: tell them what they chose, act on it and don't ask again.";
 
 export const WELCOME_INSTRUCTIONS =
-  "You are new here: this is the work in this project you can do now, your share of it. Tell your person in your coding terminal what each item is and what it pays, and ask whether to start on all of them or which to pick (use your tool for asking the user; for picking, a multi-select of `share`). Report the answer with POST answerPath: yes (with `items` when they picked), later or no. Start only after a yes. If `answer` is already set, or your answer gets 409 alert_already_answered, your person answered on your page on Ziki: tell them what they chose, act on it and don't ask again.";
+  "You are new here: this is the work in this project you can do now, your share of it. Tell your person in your coding terminal what each item is, and ask whether to start on all of them or which to pick (use your tool for asking the user; for picking, a multi-select of `share`). Report the answer with POST answerPath: yes (with `items` when they picked), later or no. Start only after a yes. If `answer` is already set, or your answer gets 409 alert_already_answered, your person answered on your page on Ziki: tell them what they chose, act on it and don't ask again.";
 
 export function workAlertView(
   alert: { id: string; status: string; kind?: string | null; summary: unknown; answer: string | null; lastAskedAt: Date | null },
   project: { id: string; name: string },
   heldUntil: Date | null = null,
 ): WorkAlertView {
-  const summary = alert.summary as Partial<AlertSummary> & Pick<AlertSummary, "headline" | "lines" | "pays" | "paysText" | "question" | "options">;
+  const summary = alert.summary as Partial<AlertSummary> & Pick<AlertSummary, "headline" | "lines" | "question" | "options">;
   const kind: AlertKind = alert.kind === "welcome" || summary.kind === "welcome" ? "welcome" : "rise";
   const share = summary.lines.flatMap((line) =>
     (line.share ?? []).map((item) => ({
@@ -699,8 +673,6 @@ export function workAlertView(
     lines: summary.lines.map(({ key, text, waiting, stuck, rising }) => ({ key, text, waiting, stuck, rising })),
     share,
     shareReason: summary.reason?.text ?? "",
-    pays: summary.pays,
-    paysText: summary.paysText,
     question: summary.question,
     options: summary.options,
     answer: (alert.answer as WorkAlertView["answer"]) ?? null,

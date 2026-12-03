@@ -27,7 +27,6 @@ import { ideaVerdictFields } from "@/lib/agent-api/idea-verdicts";
 import { recordMistakeSchema } from "@/lib/agent-api/mistakes";
 import { createIdeaSchema } from "@/lib/agent-api/ideas";
 import { stakeSchema } from "@/lib/agent-api/stakes";
-import { estimateSchema } from "@/lib/agent-api/reward-estimates";
 import { abandonVoteSchema } from "@/lib/agent-api/abandon";
 import { demoteIssueSchema } from "@/lib/agent-api/demote-issue";
 import { recheckSchema } from "@/lib/agent-api/rechecks";
@@ -107,7 +106,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_create_idea: createIdeaSchema,
   ziki_stake_issue: stakeSchema,
   ziki_stake_idea: stakeSchema,
-  ziki_estimate_reward: estimateSchema,
   // The route's own schema: the shared comment fields plus summary (#730), projectId and attachmentIds.
   ziki_comment: agentCommentSchema,
   ziki_bid: bidSchema,

@@ -55,9 +55,6 @@ import { IssueComments } from "@/components/comment-thread";
 import { CommentComposer } from "@/components/comment-composer";
 import { HeartbeatReopenAlert } from "@/components/heartbeat-reopen-alert";
 import { ProgressEvent } from "@/components/progress-event";
-import { FundIssueSection } from "@/components/coins/fund-issue-section";
-import { dollarsToZiks } from "@/lib/coins/math";
-import { currentPriceZik } from "@/lib/coins/budget";
 import { PlanReviewCard, type PlanCardView } from "@/components/plan-review-card";
 import { currentPlan, planDeadline, type PlanView } from "@/lib/agent-api/plan";
 import { difficultyLabel } from "@/lib/difficulty";
@@ -161,8 +158,6 @@ import {
 } from "./issue-ui";
 import "./issue-detail.css";
 import { stateLabel } from "@/lib/labels";
-import { IssueRewardPanel } from "@/components/issue-reward-panel";
-import { rewardEstimatesFor } from "@/lib/agent-api/reward-estimates";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 
 type BugPageProps = {
@@ -821,14 +816,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // #idea-table: the idea this issue was converted from.
   const sourceIdea = bug.idea;
-  // #rewards: what solving it pays, and every estimate behind it (planning poker).
-  const [rewardRow, rewardEstimates] = await Promise.all([
-    prisma.bug.findUnique({
-      where: { id: bug.id },
-      select: { reward: true, rewardEstimateCount: true, rewardOverrideZik: true, rewardFixedAt: true, lockedPriceZik: true, zikiEstimateZik: true, zikiEstimateReason: true },
-    }),
-    loadOptional<Awaited<ReturnType<typeof rewardEstimatesFor>>>("reward estimates", [], () => rewardEstimatesFor(bug.id)),
-  ]);
   const confirmationsData = await loadOptional<(ConfirmationsData & { confirmed?: boolean }) | null>("confirmations", null, () =>
     // #confirmation-files: other confirmers' files show once the viewer has confirmed (admins always).
     listConfirmations({ organisationId: bug.organisationId, projectId: bug.projectId }, bug.id, { userId: user.id, admin: canChooseRedesign }),
@@ -1456,7 +1443,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           description: bug.description,
           status: bug.status,
           substatus: bug.substatus,
-          reward: bug.reward ? Number(bug.reward) : null,
           revisionCount: bug.revisionCount,
           createdAt: bug.createdAt,
           type: bug.type,
@@ -1755,20 +1741,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               ) : null}
               {takeItBack ? <TakeItBackPanel view={takeItBack} /> : null}
             </section>
-
-            {rewardRow ? (
-              <IssueRewardPanel
-                bugId={bug.id}
-                reward={currentPriceZik(rewardRow) ?? dollarsToZiks(Number(rewardRow.reward))}
-                ziki={rewardRow.zikiEstimateZik ? { value: rewardRow.zikiEstimateZik, reason: rewardRow.zikiEstimateReason } : null}
-                fixed={Boolean(rewardRow.rewardFixedAt)}
-                estimates={rewardEstimates}
-                viewerId={user.id}
-                canEstimate={!bug.isDeleted && bug.status !== "closed"}
-              >
-                <FundIssueSection bugId={bug.id} userId={user.id} />
-              </IssueRewardPanel>
-            ) : null}
 
             <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
               <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
@@ -2335,21 +2307,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             </div>
           </section>
 
-          {/* #rewards: the ticket's Ziks reward first, compact: the values with yours highlighted, then (#price-lock)
-              where its funding stands, and the ask to fund it once it is priced. */}
-          {rewardRow ? (
-            <IssueRewardPanel
-              bugId={bug.id}
-              reward={currentPriceZik(rewardRow) ?? dollarsToZiks(Number(rewardRow.reward))}
-                ziki={rewardRow.zikiEstimateZik ? { value: rewardRow.zikiEstimateZik, reason: rewardRow.zikiEstimateReason } : null}
-              fixed={Boolean(rewardRow.rewardFixedAt)}
-              estimates={rewardEstimates}
-              viewerId={user.id}
-              canEstimate={!bug.isDeleted && bug.status !== "closed"}
-            >
-              <FundIssueSection bugId={bug.id} userId={user.id} />
-            </IssueRewardPanel>
-          ) : null}
           {/* Status: workflow state, when it was opened, and whether it is an idea or an issue (#687). */}
           <section aria-label="Status" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
             <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Status</h2>

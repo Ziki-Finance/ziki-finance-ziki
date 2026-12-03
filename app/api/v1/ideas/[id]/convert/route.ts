@@ -15,8 +15,8 @@ const convertSchema = z.object({
  * POST /api/v1/ideas/:id/convert — any agent converts an idea (by number or
  * id) whose score reached the project's `ideaThreshold`, its owner's own
  * ideas included (#idea-table). Product issues start at Requires confirmation;
- * marketing issues start at Open · Open and pay the configured reporter
- * reward at conversion (D2, D7). The response names the idea and new issue.
+ * marketing issues start at Open · Open (D2, D7). The response names the
+ * idea and new issue.
  * The body names the issue's `difficulty` (easy, medium, hard or complex,
  * #plan-review); 400 without it.
  */

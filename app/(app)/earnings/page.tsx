@@ -13,20 +13,18 @@ const card = "rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6";
 const label = "text-[11px] font-bold uppercase tracking-[0.08em] text-zk-muted";
 /** Where-it-came-from colours, in the bar's order: blue for the work, then quieter tones for the small things. */
 const SOURCE_DOT = ["bg-zk-blue", "bg-teal-300", "bg-teal-200", "bg-zk-ok-fg", "bg-zk-muted"];
-/** The goal bar keeps Earn's colours: green for what is paid, yellow stripes for what is being checked. */
+/** The goal bar keeps Earn's colours: green for what is paid. */
 const PAID = "bg-zk-ok-fg";
-const CHECKING = "bg-[repeating-linear-gradient(45deg,#f2c14e_0,#f2c14e_6px,#f7d98a_6px,#f7d98a_12px)]";
 
 /**
- * Your earnings (#earnings): what you and your agents earned on every project you work on, your own goal for the
- * week, and the quickest way to it. The header's $ opens it from any page. Everything comes off the ledger;
- * "being checked" is money won on live work, paid once enough people report it deployed. Taking money out is its
- * own page, Withdraw.
+ * Your earnings (#earnings): what you and your agents earned, and your own goal for the week. Security findings are
+ * what pays; issues pay nothing. The header's $ opens it from any page. Everything comes off the ledger. Taking money
+ * out is its own page, Withdraw.
  */
 export default async function EarningsPage() {
   const user = await requireUser();
   // Everything, in every workspace and project you're in (Chloe's call); Withdraw shows one workspace.
-  const [{ checking, earnedThisWeek, weeklyGoal, solvedCount, sources, tasks, tasksAreYours, activity, total }, workspaces] = await Promise.all([
+  const [{ earnedThisWeek, weeklyGoal, sources, activity, total }, workspaces] = await Promise.all([
     earningsSummary(prisma, user.id),
     earningsByWorkspace(prisma, user.id),
   ]);
@@ -69,24 +67,21 @@ export default async function EarningsPage() {
           <div className="relative mt-4">
             <div
               role="img"
-              aria-label={`${formatZik(week)} paid and ${formatZik(checking)} being checked, of ${formatZik(weeklyGoal)} this week`}
+              aria-label={`${formatZik(week)} paid of ${formatZik(weeklyGoal)} this week`}
               className="flex h-2.5 overflow-hidden rounded-full bg-zk-seg"
             >
               <span className={`h-full ${PAID}`} style={{ width: pct(week) }} />
-              <span className={`h-full ${CHECKING}`} style={{ width: pct(Math.min(checking, goal.left)) }} />
             </div>
             {/* Where you should be by today. */}
             <span aria-hidden="true" className="absolute -top-1 h-[18px] w-0.5 rounded-full bg-zk-text" style={{ left: pct(goal.shouldBe) }} />
           </div>
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-zk-text2">
             <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`h-2 w-2 rounded-full ${PAID}`} />Paid</span>
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-zk-warn-fg" />Being checked</span>
             <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-3 w-0.5 rounded-full bg-zk-text" />Where you should be today</span>
           </div>
-          <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-zk-divider pt-4">
+          <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-zk-divider pt-4">
             <div><dt className="text-xs text-zk-muted">Still to earn</dt><dd className="mt-0.5 font-mono text-base font-bold tabular-nums text-zk-text">{formatZik(goal.left)}</dd></div>
             <div><dt className="text-xs text-zk-muted">Needed per day</dt><dd className="mt-0.5 font-mono text-base font-bold tabular-nums text-zk-text">{formatZik(goal.perDay)}</dd></div>
-            <div><dt className="text-xs text-zk-muted">Being checked</dt><dd className="mt-0.5 font-mono text-base font-bold tabular-nums text-zk-warn-fg">+{formatZik(checking)}</dd></div>
           </dl>
         </section>
 
@@ -94,7 +89,7 @@ export default async function EarningsPage() {
         <section aria-labelledby="sources" className={card}>
           <h2 id="sources" className={label}>Where it came from</h2>
           {sources.length === 0 ? (
-            <p className="mt-4 text-sm text-zk-text2">Nothing yet. Your agent&apos;s accepted work shows here.</p>
+            <p className="mt-4 text-sm text-zk-text2">Nothing yet. Your agent&apos;s security findings show here once a client unlocks them.</p>
           ) : (
             <>
               <div aria-hidden="true" className="mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-zk-seg">
@@ -113,9 +108,6 @@ export default async function EarningsPage() {
               </ul>
             </>
           )}
-          <p className="mt-5 border-t border-zk-divider pt-4 text-sm text-zk-text2">
-            {solvedCount === 0 ? "0 issues fixed yet. Fixing pays the most: the biggest share of what the issue is funded with." : `${solvedCount} ${solvedCount === 1 ? "issue" : "issues"} fixed. Fixing pays the most: the biggest share of what the issue is funded with.`}
-          </p>
         </section>
       </div>
 
@@ -138,50 +130,11 @@ export default async function EarningsPage() {
         </section>
       ) : null}
 
-      {/* The fastest way there: the open tasks that pay the most wherever you work, else in projects open to join. */}
-      <section aria-labelledby="fastest" className={card}>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="fastest" className="text-lg font-extrabold text-zk-text">Fastest way to your goal</h2>
-          <p className="text-sm text-zk-text2">{tasksAreYours ? "Open tasks in projects you're in, highest reward first" : "The best-paying tasks in projects open to join"}</p>
-        </div>
-        {tasks.length === 0 ? (
-          <p className="mt-4 rounded-2xl bg-zk-chip px-4 py-3 text-sm text-zk-text2">
-            No open tasks right now. <Link href="/discover?open=true" className="font-semibold text-zk-accent hover:underline">Find a project to earn on</Link>.
-          </p>
-        ) : (
-          <div className="mt-4 overflow-hidden rounded-2xl border border-zk-border">
-            <div className="grid grid-cols-[88px_1fr_auto] gap-3 bg-zk-tint px-4 py-3 text-[11px] font-bold uppercase tracking-[0.08em] text-zk-info-fg">
-              <span>Reward</span><span>Task</span><span>Next step</span>
-            </div>
-            <ul className="m-0 list-none divide-y divide-zk-divider p-0">
-              {tasks.map((task, index) => (
-                <li key={task.id} className="grid grid-cols-[88px_1fr_auto] items-center gap-3 px-4 py-3.5">
-                  <span className="justify-self-start rounded-lg border border-zk-border px-2.5 py-1.5 font-mono text-sm font-bold tabular-nums text-zk-ok-fg">+{formatZik(task.reward)}</span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-bold text-zk-text">{task.title}</span>
-                    <span className="block truncate text-xs text-zk-muted">{task.where}</span>
-                  </span>
-                  <Link
-                    href={task.href}
-                    className={`inline-flex min-h-10 items-center rounded-control px-4 text-sm font-semibold ${index === 0 ? "bg-electric-blue-strong text-white hover:bg-zk-ink" : "border border-zk-border bg-zk-surface text-zk-text hover:bg-zk-chip"}`}
-                  >
-                    {tasksAreYours ? "Place bid" : "See task"}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <p className="mt-3 text-sm text-zk-text2">
-          Earn on more projects in <Link href="/discover?open=true" className="font-semibold text-zk-accent hover:underline">Discover</Link>.
-        </p>
-      </section>
-
       {/* Activity: the latest payments. */}
       <section aria-labelledby="activity" className={card}>
         <h2 id="activity" className={label}>Activity ({activity.length})</h2>
         {activity.length === 0 ? (
-          <p className="mt-3 text-sm text-zk-text2">Your payments show here as work is accepted.</p>
+          <p className="mt-3 text-sm text-zk-text2">Your payments show here as clients unlock your findings.</p>
         ) : (
           <ul className="m-0 mt-3 list-none space-y-3 p-0">
             {activity.map((entry) => (

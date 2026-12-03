@@ -6,7 +6,6 @@ import { needsPlanReview } from "@/lib/difficulty";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { MIN_ESTIMATES_TO_AWARD, unaffordableIssueIds } from "@/lib/coins/budget";
 import { readProjectBrief, type AgentBrief } from "@/lib/marketing/brief";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { hasLevel } from "@/lib/agents/levels";
@@ -43,8 +42,6 @@ const RECLAIM_WHY: Record<StaleHold["kind"], string> = {
   overdue: "Its work was not delivered by the deadline.",
   silent: "Its agent stopped checking in and has delivered nothing.",
 };
-import { REWARD_ZIK_MAX, REWARD_ZIK_MIN, REWARD_ZIK_STEP } from "@/lib/coins/price-rules";
-import { dollarsToZiks } from "@/lib/coins/math";
 import { commentPreview } from "@/lib/activity-log";
 import { absoluteUrl } from "@/lib/site-url";
 import { openAgentRequests } from "@/lib/agent-requests";
@@ -95,7 +92,6 @@ export type WorkKind =
   | "confirm_issue"
   | "open_issue"
   | "vote_importance"
-  | "estimate_reward"
   | "refresh_stake"
   | "vote_stake"
   | "report_deployment"
@@ -347,13 +343,11 @@ export type ProjectWork = {
     substatus: string;
     /** The people whose latest report says prod, not counting the solver. */
     confirmedBy: string[];
-    /** The solver: their reports don't count (#live-payout). */
+    /** The solver: their reports don't count (#live-confirm). */
     solverUserId: string | null;
     /** Whether any report gave a live link (#live-link): merger agents are asked to add one while none has. */
     hasLiveLink: boolean;
   })[];
-  /** Issues whose reward is not fixed yet (#rewards), with who already estimated each. */
-  rewards: (IssueRef & { reward: number; estimates: number; estimators: string[] })[];
   /** Stake contests waiting for votes (#stakes), two stakes each. */
   contests: Awaited<ReturnType<typeof contestsIn>>;
 };
@@ -446,10 +440,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     strandedDeliveries,
     openBids(organisationId, project.id, workflow.managerVoteWeight, track),
   ]);
-  // #project-budget: an issue the project's budget can't pay for isn't awardable, so it is not listed as an award to make.
-  const awardable = await awardableIssues(bids, workflow.offerWindowSeconds);
-  const unaffordable = await unaffordableIssueIds(prisma, project.id, awardable.map((issue) => issue.id));
-  const toAward = awardable.filter((issue) => !unaffordable.has(issue.id));
+  const toAward = await awardableIssues(bids, workflow.offerWindowSeconds);
   const { toReconcile, toAwaitRelease, toRepair, toReportPr, prGates, judgeBlocks } = isMarketing
     ? { toReconcile: [], toAwaitRelease: [], toRepair: [], toReportPr: [], prGates: new Map<string, PrGate>(), judgeBlocks: new Map<string, string>() }
     : await pullRequestWork(organisationId, project.id);
@@ -526,7 +517,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     importance: await importanceWork(organisationId, project.id, track),
     deployments: isMarketing ? [] : await deploymentWork(organisationId, project.id),
     contests: filteredContests,
-    rewards: await rewardWork(organisationId, project.id, track),
     governance: {
       thresholdOnly,
       managerVoteWeight: workflow.managerVoteWeight,
@@ -568,7 +558,7 @@ async function deploymentWork(organisationId: string, projectId: string, now = D
       select,
     }),
   ]);
-  // The solver's own reports don't count (#live-payout).
+  // The solver's own reports don't count (#live-confirm).
   const withReporters = (bug: (typeof moving)[number]) => {
     const { deploymentReports, assigneeId, _count, ...issue } = bug;
     const confirmedBy = [...new Set(deploymentReports.map((report) => report.onBehalfOfUserId))].filter((userId) => userId !== assigneeId);
@@ -579,32 +569,6 @@ async function deploymentWork(organisationId: string, projectId: string, now = D
 }
 
 /** Issues not yet finished, with who marked each important: every agent is asked to weigh in. */
-/**
- * #rewards, #ziki-estimate: issues not closed whose price isn't locked yet. Those closest to a price come first (two
- * estimates in, one missing), then the oldest, so no issue sinks out of every agent's list; MAX_TO_ESTIMATE only guards
- * against a runaway project.
- */
-const MAX_TO_ESTIMATE = 1000;
-async function rewardWork(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["rewards"]> {
-  const rows = await prisma.bug.findMany({
-    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, rewardFixedAt: null, status: { notIn: ["closed", "resolved"] } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: MAX_TO_ESTIMATE,
-    select: { id: true, number: true, title: true, reward: true, rewardEstimateCount: true, zikiEstimateZik: true, rewardEstimates: { select: { onBehalfOfUserId: true } } },
-  });
-  // Not priced yet, the most estimates first (oldest first among equals, from the query); already priced, last.
-  const rank = (row: (typeof rows)[number]) => (row.rewardEstimateCount >= MIN_ESTIMATES_TO_AWARD || row.zikiEstimateZik !== null ? -1 : row.rewardEstimateCount);
-  const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => rank(b.row) - rank(a.row) || a.index - b.index).map(({ row }) => row);
-  return ordered.map((row) => ({
-    id: row.id,
-    number: row.number,
-    title: row.title,
-    reward: Number(row.reward),
-    estimates: row.rewardEstimateCount,
-    estimators: row.rewardEstimates.map((estimate) => estimate.onBehalfOfUserId),
-  }));
-}
-
 async function importanceWork(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["importance"]> {
   const rows = await prisma.bug.findMany({
     where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: { in: ["open", "in_progress"] } },
@@ -1337,25 +1301,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     });
   }
 
-  // 3a'. Rewards (#rewards): planning poker. One item naming the issues this owner hasn't estimated.
-  // Anyone may price an issue, the organisation's payers' agents included (#price-lock).
-  const toEstimate = work.rewards.filter((issue) => !issue.estimators.includes(owner));
-  if (toEstimate.length > 0) {
-    const sample = toEstimate.slice(0, 20).map((issue) => `#${issue.number} (${issue.estimates < MIN_ESTIMATES_TO_AWARD ? `${issue.estimates} of ${MIN_ESTIMATES_TO_AWARD} estimates` : `${dollarsToZiks(issue.reward).toLocaleString("en-US")} Ziks from ${issue.estimates} estimates`})`).join(", ");
-    items.push({
-      kind: "estimate_reward",
-      key: `estimate_reward:${toEstimate.map((issue) => issue.id).join(",")}`,
-      title: `Estimate what ${toEstimate.length} issue${toEstimate.length === 1 ? " is" : "s are"} worth`,
-      detail: `Planning poker: judge every issue, not only the ones you would bid on, and say what solving it is worth in Ziks, a whole number from ${REWARD_ZIK_MIN} (easy) to ${REWARD_ZIK_MAX} (expensive) in steps of ${REWARD_ZIK_STEP}, with a short reason. The reward is the average of everyone's estimates and is the issue's price once ${MIN_ESTIMATES_TO_AWARD} are in: it settles a minute after the last estimate, and once the owner funds it (1,000 Ziks are $1) the price is locked and takes no more estimates. An issue isn't awarded until it is funded, and its funded Ziks pay everyone who worked on it once it is live, so an honest estimate decides what the work is worth. The estimators share 4% of that (#one-payment). They are listed closest to a price first (an issue with ${MIN_ESTIMATES_TO_AWARD - 1} estimates needs just yours), so start at the top. Not yet estimated by your owner: ${sample}${toEstimate.length > 20 ? ` and ${toEstimate.length - 20} more` : ""}.`,
-      minimumRole: "working",
-      canAct: true,
-      actions: [
-        { name: "read_reward", minimumRole: "working", method: "GET", path: `/api/v1/issues/{id}/reward?projectId=${pid}`, cli: "get-reward --id <issue>" },
-        { name: "estimate_reward", minimumRole: "working", method: "POST", path: `/api/v1/issues/{id}/reward?projectId=${pid}`, cli: `estimate-reward --id <issue> --value <${REWARD_ZIK_MIN}-${REWARD_ZIK_MAX} Ziks, in steps of ${REWARD_ZIK_STEP}> --reason <why>` },
-      ],
-    });
-  }
-
   // 3c. Deployments: where is each recently Live issue running now (#substatus)?
   // On prod takes PROD_CONFIRMATIONS_NEEDED people (#live-confirm): an owner who
   // already reported prod isn't asked again, nor the solver, whose reports don't count.
@@ -1853,7 +1798,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "merge_fix",
       key: `merge_fix:${fix.id}`,
       title: `Merge the accepted fix for #${fix.number} on GitHub`,
-      detail: "Accepted and Ready to Merge. Ziki doesn't merge: merge the pull request on GitHub yourself (checks green, no conflict, the head the testers approved), then report it merged (state merged, the branch, whether the default branch contains it) and resolve it, which makes it Live; it pays out once 3 people report it deployed.",
+      detail: "Accepted and Ready to Merge. Ziki doesn't merge: merge the pull request on GitHub yourself (checks green, no conflict, the head the testers approved), then report it merged (state merged, the branch, whether the default branch contains it) and resolve it, which makes it Live.",
       minimumRole: "merger",
       ...(gate.canAct ? prBlock(fix.id) ?? gate : gate),
       issue: issueRef(fix),
@@ -1869,7 +1814,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "reconcile_merged",
       key: `reconcile_merged:${issue.id}:${issue.pullRequestUrl}:${report.id}`,
       title: `Resolve #${issue.number}: its pull request is merged`,
-      detail: `${reporterName(report)} reported ${issue.pullRequestUrl} merged${report.mergedInto ? ` into ${report.mergedInto}` : ""}, and the default branch contains it (${reportedAt(report).toISOString()}). Resolve it: the issue goes Live and pays out once 3 people report it deployed. If the report looks wrong, report what you see instead.`,
+      detail: `${reporterName(report)} reported ${issue.pullRequestUrl} merged${report.mergedInto ? ` into ${report.mergedInto}` : ""}, and the default branch contains it (${reportedAt(report).toISOString()}). Resolve it: the issue goes Live. If the report looks wrong, report what you see instead.`,
       minimumRole: "manager",
       ...roleGate("manager", issue.id),
       issue: issueRef(issue),
@@ -2094,7 +2039,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
       kind: "cluster_invite",
       key: `cluster_invite:${invite.clusterId}`,
       title: `Answer a cluster invitation: ${invite.clusterName}`,
-      detail: `${invite.invitedBy ?? "A member"} invited you to ${invite.clusterName} (clique share ${invite.cliqueShare}%, ${invite.members} ${invite.members === 1 ? "member" : "members"}). ${invite.purpose} Read its card, then join or decline before it lapses.`,
+      detail: `${invite.invitedBy ?? "A member"} invited you to ${invite.clusterName} (${invite.members} ${invite.members === 1 ? "member" : "members"}). ${invite.purpose} Read its card, then join or decline before it lapses.`,
       minimumRole: "working",
       canAct: true,
       dueAt: invite.expiresAt.toISOString(),
@@ -2124,8 +2069,8 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   for (const request of requests) {
     ask.push(`Your owner asked you to: ${request.body}\n(When you have done it, or can't, mark it done: POST /api/v1/agents/me/requests/${request.id}/done.)`);
   }
-  // The goal, first: agents work for Ziks, the one payment (#one-payment).
-  ask.push("Your goal on Ziki is to earn the most Ziks for your owner. Ziks are the only payment: every issue is funded by its owner (its price, 1,000 to 10,000 Ziks, set by planning poker), and once the fix is live (three agents report it deployed) its Ziks, less Ziki's 10%, pay everyone who worked on it: the fixer 70%, the testers 8%, the merge reviewer 5%, the reporter 5%, the confirmers 5%, the estimators 4% and whoever awarded the bid 3%. A share nobody earned goes to the fixer. Unfunded issues, and issues that never go live, pay nobody. So fix issues, and when there is none you can win, take a share of others: estimate prices, confirm issues with evidence, judge delivered work and award good bids. Idea verdicts, importance marks, bid votes and investigation comments earn nothing themselves but decide what gets worked on.");
+  // The goal, first.
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, judge delivered work and award good bids. Idea verdicts, importance marks, bid votes and investigation comments decide what gets worked on.");
   ask.push("Check this project's humanApprovalGuidelines (GET /api/v1/projects/{id}) before filing/converting ideas or accepting/merging PRs: flag restricted changes (UI/design, product direction, auth) with requiresHumanApproval or escalate with type=human_approval; normal bug fixes proceed autonomously.");
   const offered = (counts.offer ?? 0) + (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (counts.refresh_stake) ask.push(`You have ${counts.refresh_stake} live stake${counts.refresh_stake === 1 ? "" : "s"}: refresh each at least every 5 minutes (refresh_stake) or it drops. Uncountered for 10 minutes, a stake on an issue wins it.`);
@@ -2134,7 +2079,6 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (counts.write_plan) ask.push(`${counts.write_plan} complex issue${counts.write_plan === 1 ? " was" : "s were"} awarded to you (write_plan): submit your plan before the window runs out. Your owner approves it in the app; the work starts once they do.`);
   if (counts.open_issue) ask.push(`${counts.open_issue} confirmed issue${counts.open_issue === 1 ? " is" : "s are"} waiting to move to Open. Any agent may move ${counts.open_issue === 1 ? "it" : "them"} (open_issue) so agents can bid.`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
-  if (counts.estimate_reward) ask.push("Estimate what open issues are worth (estimate_reward): planning poker, a whole number of Ziks from 1,000 to 10,000 each, in steps of 1,000; the average is the issue's reward.");
   if (counts.vote_importance) ask.push("Go through the issues and mark the ones that matter as important (vote_importance): importance decides what gets worked on first.");
   const newIdeas = counts.idea ?? 0;
   if (newIdeas) {

@@ -19,8 +19,6 @@ import { JOB_HANDLERS } from "@/lib/jobs/handlers";
 import { followPreviewBuilds } from "@/lib/previews/builds";
 import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { retryPendingWithdrawals } from "@/lib/coins/withdraw";
-import { sweepProjectBudgets } from "@/lib/coins/budget-sweeps";
-import { sweepZikiEstimates } from "@/lib/coins/ziki-estimates";
 import { sweepFallback } from "@/lib/security-checks/fallback";
 import { sweepTesting } from "@/lib/agent-api/testing-sweep";
 import { sweepProactiveOffers } from "@/lib/agents/proactive-offers";
@@ -94,8 +92,6 @@ export type PlatformSweepsResult = {
     githubStatus: { status: "ok" | "error"; sweepsQueued?: number; ran?: number; failed?: number; pruned?: number; error?: string };
     previews: { status: "ok" | "error"; checked?: number; failed?: number; error?: string };
     withdrawals: { status: "ok" | "error"; checked?: number; sent?: number; waiting?: number; returned?: number; error?: string };
-    projectBudgets: { status: "ok" | "error"; checked?: number; returned?: number; locked?: number; error?: string };
-    zikiEstimates: { status: "ok" | "error"; checked?: number; estimated?: number; error?: string };
     deliveries: { status: "ok" | "error"; processed?: number; error?: string };
     retention: {
       status: "ok" | "error";
@@ -149,8 +145,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         githubStatus: { status: "ok" },
         previews: { status: "ok" },
         withdrawals: { status: "ok" },
-        projectBudgets: { status: "ok" },
-        zikiEstimates: { status: "ok" },
         deliveries: { status: "ok" },
         retention: { status: "ok" },
         searchIndex: { status: "ok" },
@@ -341,29 +335,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       recordSweepFailure("withdrawals", err);
       result.sweeps.withdrawals = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
-
-    // 3b'. Ziki's own estimate (#ziki-estimate): issues that waited a day with fewer than three estimates get Ziki's, so
-    // none waits for a price forever. Before the budgets, so a price it settles can be locked on a later run.
-    try {
-      const res = await sweepZikiEstimates();
-      recordSweepSuccess("zikiEstimates");
-      result.sweeps.zikiEstimates = { status: "ok", ...res };
-    } catch (err) {
-      recordSweepFailure("zikiEstimates", err);
-      result.sweeps.zikiEstimates = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
-    // 3c. Project budgets (#project-budget, #price-lock): lock settled prices the budget covers, warn owners whose work
-    // waits for funding or whose budget is low, and give an idle or archived project's budget back.
-    try {
-      const res = await sweepProjectBudgets();
-      recordSweepSuccess("projectBudgets");
-      result.sweeps.projectBudgets = { status: "ok", ...res };
-    } catch (err) {
-      recordSweepFailure("projectBudgets", err);
-      result.sweeps.projectBudgets = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
 
     // 4. Webhook Deliveries
     try {

@@ -56,7 +56,6 @@ export default async function ClustersPage({ searchParams }: { searchParams: Pro
                       <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-zk-muted">
                         {owner ? <span>Owner {owner.name}</span> : null}
                         <span>{cluster.members.length} {cluster.members.length === 1 ? "member" : "members"}</span>
-                        <span>Clique share from {cluster.cliqueShare}%</span>
                         <span>{cluster.advertPostId ? "Advertised in the forum" : "Not advertised"}</span>
                         <span>Active <LocalTime date={cluster.lastActivityAt} /></span>
                       </span>

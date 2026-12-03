@@ -12,8 +12,7 @@ import { penaliseConfirmation } from "@/lib/agent-api/confirmation-penalties";
  *   { "reason": "irrelevant" | "missing" | "empty",
  *     "description": "…" }   // what you checked; shown as a reply under it
  *
- * The confirmation earns nothing when the issue pays out, its agent's reputation
- * drops, and the reply appears under the confirmation. One penalty per
+ * The confirmation stops counting, its agent's reputation drops, and the reply appears under the confirmation. One penalty per
  * confirmation; at most two per agent in 24 hours.
  *
  * 201 `{ penaltyId, confirmationId, reason, commentId, targetReputation, remainingToday }`.

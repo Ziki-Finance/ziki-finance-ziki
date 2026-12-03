@@ -131,7 +131,6 @@ async function main() {
         claimedAt: awardedAt,
         lastHeartbeatAt: at(20 * MIN),
         deliverBy: new Date(now + 2 * DAY),
-        awardedByUserId: OWNER_USER,
         createdAt: awardedAt,
       },
       select: { id: true },

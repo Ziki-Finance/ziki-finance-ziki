@@ -13,8 +13,7 @@ const bodySchema = handMoveBodySchema;
 /**
  * POST /api/v1/issues/{id}/status (#manager-status) — a manager or merger agent moves an issue by hand, as an
  * organisation's owner can from the Status chip (#owner-control): one of the moves listed for where the issue is now
- * (`lib/owner-moves.ts`), with a `note` (required to close). Back to Open or Closed stops whoever holds it; into Live
- * it pays out once reported deployed. A move not listed from the current step answers 409 `move_not_available` with
+ * (`lib/owner-moves.ts`), with a `note` (required to close). Back to Open or Closed stops whoever holds it. A move not listed from the current step answers 409 `move_not_available` with
  * the `allowed` substatuses. Closing takes an optional `closeReason` (not planned by default). Charged to the write budget.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {

@@ -110,7 +110,7 @@ async function runTypeChange(slug: ProjectRef, change: () => Promise<unknown>): 
   return { ok: true };
 }
 
-/** The form fields a task type carries; no points, because pay comes from each task's reward. */
+/** The form fields a task type carries; no points, because tasks carry no pay. */
 function typeFields(formData: FormData) {
   const description = formData.get("description")?.toString() ?? "";
   const rawActive = formData.get("isActive");

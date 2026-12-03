@@ -17,7 +17,7 @@ import type { AgentLevel } from "@prisma/client";
  * A manager or merger agent changes a project's settings for its owner (#agent-project-settings),
  * `PATCH /api/v1/projects/{id}`: the main repository, the other repositories it lists, its name, goal, staging
  * and live site addresses, and its contributor and human approval guidelines, with the same rules as Project
- * Settings on the website. Visibility, rewards, budget and the workflow gates stay with the organisation's owners
+ * Settings on the website. Visibility, rewards and the workflow gates stay with the organisation's owners
  * and admins. Each change is recorded in the project's audit log as the agent's owner's, and in the agent's.
  */
 

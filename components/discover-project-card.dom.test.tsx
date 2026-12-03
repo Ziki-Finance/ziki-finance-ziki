@@ -6,7 +6,6 @@ import { DiscoverProjectCard, type DiscoverableProject } from "./discover-projec
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/app/actions/project-join-requests", () => ({ joinOpenProjectAction: vi.fn(), requestToJoinProjectAction: vi.fn() }));
-vi.mock("@/components/issue-shares-list", () => ({ IssueSharesList: () => null }));
 
 const project = (userStatus: DiscoverableProject["userStatus"]): DiscoverableProject => ({
   id: "p-1",

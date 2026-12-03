@@ -122,25 +122,25 @@ const listedIssues = [
   {
     id: "product-local", number: 10, title: "Product search marker", summary: "Product summary.", description: "Search phrase.",
     status: "open", substatus: "open", track: "product", organisationId: "t1", projectId: "p1", isDeleted: false,
-    voteCount: 1, category: null, reward: 1, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 1, category: null,
     createdAt: new Date("2026-10-20T10:00:00Z"), updatedAt: new Date("2026-10-20T10:00:00Z"),
   },
   {
     id: "marketing-local", number: 11, title: "Marketing campaign", summary: "Marketing summary.", description: "Search phrase.",
     status: "resolved", substatus: "published", track: "marketing", organisationId: "t1", projectId: "p1", isDeleted: false,
-    voteCount: 2, category: null, reward: 2, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 2, category: null,
     createdAt: new Date("2026-10-20T09:00:00Z"), updatedAt: new Date("2026-10-20T09:00:00Z"),
   },
   {
     id: "other-project", number: 12, title: "Product other project", summary: "Other project.", description: "Search phrase.",
     status: "open", substatus: "open", track: "product", organisationId: "t1", projectId: "p2", isDeleted: false,
-    voteCount: 3, category: null, reward: 3, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 3, category: null,
     createdAt: new Date("2026-10-20T08:00:00Z"), updatedAt: new Date("2026-10-20T08:00:00Z"),
   },
   {
     id: "other-organisation", number: 13, title: "Marketing other organisation", summary: "Other organisation.", description: "Search phrase.",
     status: "open", substatus: "open", track: "marketing", organisationId: "t2", projectId: "p1", isDeleted: false,
-    voteCount: 4, category: null, reward: 4, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 4, category: null,
     createdAt: new Date("2026-10-20T07:00:00Z"), updatedAt: new Date("2026-10-20T07:00:00Z"),
   },
 ] as const;

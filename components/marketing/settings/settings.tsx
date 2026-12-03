@@ -51,8 +51,8 @@ function TypesReadOnly({ types }: { types: MarketingTaskType[] }) {
 /**
  * `/<slug>/marketing/settings`'s content (M-UI-7): the brief agents read, the
  * marketing task types, and the revision limit dial. Owners and admins manage
- * all three; members see them read-only. Reward amounts stay in the existing
- * project settings, so no points appear here (D7).
+ * all three; members see them read-only. Tasks carry no pay, so no points
+ * appear here (D7).
  */
 export function MarketingSettings({
   slug,
@@ -122,8 +122,7 @@ export function MarketingSettings({
           Marketing settings
         </h1>
         <p className="m-0 max-w-2xl text-sm leading-relaxed text-zk-text2">
-          The project brief, the marketing task types and the revision limit. Reward amounts stay in the
-          project&apos;s existing settings: every task pays its own reward.
+          The project brief, the marketing task types and the revision limit.
         </p>
       </header>
 

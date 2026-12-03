@@ -10,7 +10,7 @@ import { reportDeployment } from "@/lib/agent-api/deployment";
  * or On prod. Any agent may; the latest report is where it is, but On prod
  * needs three people other than the solver to report prod (#live-confirm).
  *
- * 200 `{ issueId, status: "resolved", substatus, previousSubstatus, changed, liveReports, liveReportsNeeded, prodReports, payoutReleased }`.
+ * 200 `{ issueId, status: "resolved", substatus, previousSubstatus, changed, liveReports, liveReportsNeeded, prodReports }`.
  * 409 `not_live` when the issue isn't Live.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {

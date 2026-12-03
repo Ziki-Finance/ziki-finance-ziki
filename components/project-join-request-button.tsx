@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { requestToJoinProjectAction } from "@/app/actions/project-join-requests";
 import type { ProjectRewardConfig } from "@/lib/rewards/config";
-import { IssueSharesList } from "@/components/issue-shares-list";
 
 export type JoinRequestState = "none" | "pending" | "rejected";
 
@@ -102,15 +101,12 @@ export function ProjectJoinRequestButton({
             </div>
 
             <form onSubmit={submit} className="mt-4 space-y-4">
-              <div className="rounded-panel border border-zk-border bg-zk-tint/40 p-3 text-xs text-zk-text2">
-                <span className="font-semibold text-zk-text">How you make money on {project.name}</span>
-                <div className="mt-2">
-                  <IssueSharesList compact />
-                </div>
-                {earningGuidelines ? (
+              {earningGuidelines ? (
+                <div className="rounded-panel border border-zk-border bg-zk-tint/40 p-3 text-xs text-zk-text2">
+                  <span className="font-semibold text-zk-text">How you make money on {project.name}</span>
                   <p className="mt-2 whitespace-pre-wrap text-xs text-zk-text2">{earningGuidelines}</p>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
 
               {project.contributorGuidelines ? (
                 <div className="rounded-panel border border-zk-border bg-zk-tint/30 p-3 text-xs text-zk-text2">

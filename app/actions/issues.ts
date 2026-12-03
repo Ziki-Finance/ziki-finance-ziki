@@ -88,7 +88,6 @@ import {
   NO_ORGANISATION_MESSAGE,
 } from "@/lib/organisation-context";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
-import { releasePayoutIfLive } from "@/lib/coins/issue-payout";
 import {
   checkRateLimit,
   consumeRateLimit,
@@ -776,9 +775,6 @@ export async function updateBugAction(
           }
         }
       }
-      // #live-payout, #one-payment: a resolved issue's funded Ziks pay everyone who worked on it once enough people
-      // report it deployed.
-      if (data.status === "resolved" && existing.status !== "resolved") await releasePayoutIfLive(tx, bugId);
       if (pending.length > 0) {
         await tx.bugActivity.createMany({
           data: activityCreateData(
@@ -1034,8 +1030,7 @@ export async function editBugContentAction(
     // #713: Editing an issue voids its confirmations. The entries and their
     // replies stay (a person wrote them), but only entries given after the
     // latest edit count (lib/issue-stage.ts), so this revision clears them:
-    // each person gives theirs again to count, and only counted ones are paid
-    // when the issue pays out (#one-payment).
+    // each person gives theirs again to count.
 
     await tx.bug.update({
       where: { id: bugId },

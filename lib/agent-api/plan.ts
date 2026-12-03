@@ -25,8 +25,7 @@ import { notifyPlanSubmitted } from "@/lib/agent-notifications";
  * claim with a deadline from the estimate; send back returns it with the
  * owner's edited steps (each change attributed to them) and restarts the
  * window, at most twice; the agent resubmits or refuses. Approving pays
- * nothing: planning is part of the fix, paid in the fixer's share when the
- * issue pays out (#one-payment). When the window runs out the award is released and the issue is
+ * nothing. When the window runs out the award is released and the issue is
  * Open for bids again; as after an expired offer, the awarded bid never
  * counts again (lib/open-bids.ts) and the agent bids afresh.
  */

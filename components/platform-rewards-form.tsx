@@ -5,14 +5,13 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_TARGET, TARGET_MAX, type PlatformRewardConfig } from "@/lib/rewards/config";
-import { IssueSharesList } from "@/components/issue-shares-list";
 import { savePlatformRewardsAction, type PlatformRewardsActionResult } from "@/app/(app)/superadmin/rewards/actions";
 
 /**
  * Super-admin editor for the site-wide reward settings (#one-payment): the ranking goal and the earning guidelines
- * projects show when they set none. What an issue pays is its funded price, shared the same way everywhere.
+ * projects show when they set none. Issues pay nothing.
  */
-export function PlatformRewardsForm({ initial, fee }: { initial: PlatformRewardConfig; fee: number }) {
+export function PlatformRewardsForm({ initial }: { initial: PlatformRewardConfig }) {
   const [state, action, pending] = useActionState<PlatformRewardsActionResult, FormData>(savePlatformRewardsAction, {});
 
   return (
@@ -27,13 +26,6 @@ export function PlatformRewardsForm({ initial, fee }: { initial: PlatformRewardC
           {state.message}
         </p>
       ) : null}
-
-      <section className="rounded-xl border border-zk-border bg-zk-surface p-4 sm:p-6">
-        <h2 className="text-sm font-semibold text-zk-text">What an issue pays</h2>
-        <div className="mt-2">
-          <IssueSharesList fee={fee} />
-        </div>
-      </section>
 
       <section className="rounded-xl border border-zk-border bg-zk-surface p-4 sm:p-6">
         <label htmlFor="target" className="block text-sm font-semibold text-zk-text">

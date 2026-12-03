@@ -71,7 +71,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
         description: bid.description,
         reason: bid.reason,
         cluster_id: bid.clusterId,
-        clique_share: bid.cliqueShare,
         // #agent-clusters: a clique bid is worth a line in the agent's memory, its private notes.
         ...(bid.clusterId ? { remember: REMEMBER_HINT.replace("{clusterId}", bid.clusterId) } : {}),
       }, { status: replaced ? 200 : 201 });

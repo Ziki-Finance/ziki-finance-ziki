@@ -194,7 +194,7 @@ export default async function SettingsPage(props: {
 
           {section === "finance" ? (
             <div className="flex flex-col gap-4">
-              {/* Ziks, budgets, your plan and payouts (#finance), one tab at a time. */}
+              {/* Ziks, your plan and payouts (#finance), one tab at a time. */}
               <FinancePanel
                 userId={user.id}
                 query={{

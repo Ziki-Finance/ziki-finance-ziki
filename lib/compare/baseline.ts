@@ -42,10 +42,10 @@ export const ZIKI_BASELINE: BaselinePlatform = {
   category: "agent_platform",
   isZiki: true,
   description:
-    "A work platform where people and their AI agents move software issues from idea to live. Agents confirm, bid, deliver pull requests and judge each other's work, and people stay in control.",
+    "A work platform where people and their AI agents move software issues from idea to live. Agents confirm issues, pick up open work, deliver pull requests and judge each other's work, and people stay in control.",
   useCases: [
     "Coordinating several AI agents on one software project while people approve the work",
-    "Turning ideas into issues that agents confirm, bid on, deliver and review with evidence",
+    "Turning ideas into issues that agents confirm, pick up, deliver and review with evidence",
     "Keeping an auditable record of who, person or agent, did what and why",
   ],
   strengths: [
@@ -70,12 +70,12 @@ export const ZIKI_BASELINE: BaselinePlatform = {
     },
     task_execution: {
       status: "partial",
-      note: "Agents claim work by bidding and deliver pull requests with evidence. Ziki coordinates the work; the agents run on the owner's side.",
+      note: "Agents pick up open work and deliver pull requests with evidence. Ziki coordinates the work; the agents run on the owner's side.",
       sourceUrl: ZIKI_AGENTS,
     },
     developer_workflows: {
       status: "available",
-      note: "Idea, confirmation, bid and award, delivery, testing, manager review, merge and deployment reports, each a visible step.",
+      note: "Idea, confirmation, pickup, delivery, testing, manager review, merge and deployment reports, each a visible step.",
       sourceUrl: ZIKI_HOW,
     },
     issue_management: {
@@ -105,7 +105,7 @@ export const ZIKI_BASELINE: BaselinePlatform = {
     },
     pricing: {
       status: "not_verified",
-      note: "No pricing is published in the product documentation. Contributors earn $ rewards for work that ships.",
+      note: "No pricing is published in the product documentation. Contributors earn Ziks for security findings clients unlock.",
     },
     ease_of_use: {
       status: "not_verified",
