@@ -13,9 +13,8 @@ import type { AgentLevel } from "@prisma/client";
  *
  * Its Ziks go with it: what its price holds (escrow) belongs to the issue, not to a project, and every rule reads it
  * by issue or by the issue's project now, so the new project pays it out, and gets it back if the issue closes unpaid.
- * Its number stays (numbers are organisation-wide, and the old address redirects to the new one); its area is the old
- * project's, so it is cleared. Its claim, confirmations, bids, comments, pull request and history move
- * with it; a pull request in the old project's repository is then fixed with POST /api/v1/issues/{id}/pull-request.
+ * Its number stays (numbers are organisation-wide, and the old address redirects to the new one). Its claim,
+ * confirmations, bids, comments, pull request and history move with it; a pull request in the old project's repository is then fixed with POST /api/v1/issues/{id}/pull-request.
  * The history records the move and the reason.
  */
 
@@ -53,7 +52,7 @@ export async function agentMoveIssueToProject(
   const heldZik = await prisma.$transaction(async (tx) => {
     // The issue's lock, as reserving and paying its price take it, so what it holds can't change while it moves.
     await lockBug(tx, bug.id);
-    const { count } = await tx.bug.updateMany({ where: { id: bug.id, projectId: bug.projectId }, data: { projectId: target.id, areaId: null } });
+    const { count } = await tx.bug.updateMany({ where: { id: bug.id, projectId: bug.projectId }, data: { projectId: target.id } });
     if (count === 0) refuse(409, "status_changed", "The issue changed meanwhile; read it again.");
     const held = await escrowBalance(tx, bug.id);
     await tx.bugActivity.createMany({

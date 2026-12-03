@@ -30,7 +30,7 @@ async function main() {
       });
     }
     const paid = await releasePayoutIfLive(tx, bug.id);
-    console.log(paid ? "Paid out." : "Not paid: already paid, not live yet, or a Solo project.");
+    console.log(paid ? "Paid out." : "Not paid: already paid, or not live yet.");
     // A hosted database is a round trip away from a laptop; Prisma's 5 s default is too short for this many writes.
   }, { timeout: 120_000, maxWait: 30_000 });
 }

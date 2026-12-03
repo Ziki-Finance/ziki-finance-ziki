@@ -64,7 +64,7 @@ const offered = (overrides: Record<string, unknown> = {}) => ({
   releasedAt: null,
   releaseReason: null,
   beneficiary: { name: "Ada" },
-  bug: { id: "bug-1", title: "Bug 1", substatus: "open", assigneeId: null, organisationId: "t1", projectId: "p1", areaId: null, voteCount: 0, assignee: null },
+  bug: { id: "bug-1", title: "Bug 1", substatus: "open", assigneeId: null, organisationId: "t1", projectId: "p1", voteCount: 0, assignee: null },
   ...overrides,
 });
 
@@ -291,7 +291,7 @@ describe("releasing a claim", () => {
     db.$queryRaw.mockResolvedValue([{ id: issueId }]);
     db.issueClaim.findFirst.mockResolvedValue(offered({ bugId: issueId, status }));
     db.issueClaim.count.mockResolvedValue(0);
-    db.bug.findFirstOrThrow.mockResolvedValue({ id: issueId, title: "Bug 1", reporterId: "reporter", status: "in_progress", assigneeId: "ada", projectId: "p1", areaId: null, pullRequestUrl });
+    db.bug.findFirstOrThrow.mockResolvedValue({ id: issueId, title: "Bug 1", reporterId: "reporter", status: "in_progress", assigneeId: "ada", projectId: "p1", pullRequestUrl });
     return releaseClaim(agent, "p1", issueId);
   };
 
@@ -315,7 +315,7 @@ describe("releasing a claim", () => {
  */
 
 describe("priority now and proactive offers (#proactive-offers)", () => {
-  const row = (number: number, priority: string) => ({ id: `b${number}`, number, title: `#${number}`, priority, areaId: null, difficulty: "medium", _count: { bids: 0 }, claims: [] });
+  const row = (number: number, priority: string) => ({ id: `b${number}`, number, title: `#${number}`, priority, difficulty: "medium", _count: { bids: 0 }, claims: [] });
 
   it("ranks urgent, then high, then medium, then low, and stops at the limit", async () => {
     const byPriority: Record<string, ReturnType<typeof row>[]> = {
@@ -358,24 +358,23 @@ describe("priority now and proactive offers (#proactive-offers)", () => {
     for (const [args] of findMany.mock.calls) expect(args.where).toMatchObject({ ...only, projectId: "p1", substatus: "open" });
   });
 
-  it("picks an area match first, then the agent seen most recently, whatever its work mode, never one offered the issue before", () => {
+  it("picks the agent seen most recently, whatever its work mode, never one offered the issue before", () => {
     const now = Date.now();
     const idle = [
-      { id: "recent", ownerUserId: "u1", areaIds: new Set<string>(), lastSeenAt: new Date(now - 1_000), workMode: "ask_first" as const },
-      { id: "area", ownerUserId: "u2", areaIds: new Set(["checkout"]), lastSeenAt: new Date(now - 600_000), workMode: "automatic" as const },
-      { id: "older", ownerUserId: "u3", areaIds: new Set<string>(), lastSeenAt: new Date(now - 300_000), workMode: "automatic" as const },
+      { id: "recent", ownerUserId: "u1", lastSeenAt: new Date(now - 1_000), workMode: "ask_first" as const },
+      { id: "oldest", ownerUserId: "u2", lastSeenAt: new Date(now - 600_000), workMode: "automatic" as const },
+      { id: "older", ownerUserId: "u3", lastSeenAt: new Date(now - 300_000), workMode: "automatic" as const },
     ];
-    expect(pickAgent({ areaId: "checkout" }, idle, new Set())?.id).toBe("area");
-    expect(pickAgent({ areaId: null }, idle, new Set())?.id).toBe("recent");
-    expect(pickAgent({ areaId: "checkout" }, idle, new Set(["area"]))?.id).toBe("recent");
-    expect(pickAgent({ areaId: null }, idle, new Set(["recent", "area", "older"]))).toBeNull();
+    expect(pickAgent(idle, new Set())?.id).toBe("recent");
+    expect(pickAgent(idle, new Set(["recent"]))?.id).toBe("older");
+    expect(pickAgent(idle, new Set(["recent", "oldest", "older"]))).toBeNull();
   });
 });
 
 describe("the lapsed-offer hand-over (#offer-hand-over)", () => {
-  const issue = { id: "bug-1", organisationId: "t1", projectId: "p1", priority: "high", areaId: null, substatus: "open" };
+  const issue = { id: "bug-1", organisationId: "t1", projectId: "p1", priority: "high", substatus: "open" };
   const bid = (id: string, agentId: string, owner: string, minutesAgo: number) => ({ id, agentId, beneficiaryUserId: owner, createdAt: new Date(Date.now() - minutesAgo * 60_000) });
-  const idle = (id: string, workMode: "automatic" | "ask_first", seenMsAgo: number) => ({ id, ownerUserId: id + "-owner", areaIds: new Set<string>(), lastSeenAt: new Date(Date.now() - seenMsAgo), workMode });
+  const idle = (id: string, workMode: "automatic" | "ask_first", seenMsAgo: number) => ({ id, ownerUserId: id + "-owner", lastSeenAt: new Date(Date.now() - seenMsAgo), workMode });
   beforeEach(() => {
     db.bug.findFirst.mockResolvedValue(issue);
     // agent-1 let its offer lapse.

@@ -587,8 +587,7 @@ async function deploymentWork(organisationId: string, projectId: string, now = D
 const MAX_TO_ESTIMATE = 1000;
 async function rewardWork(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["rewards"]> {
   const rows = await prisma.bug.findMany({
-    // A Solo project (#solo) has no prices, so nothing in it is estimated.
-    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, rewardFixedAt: null, status: { notIn: ["closed", "resolved"] }, project: { solo: false } },
+    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, rewardFixedAt: null, status: { notIn: ["closed", "resolved"] } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: MAX_TO_ESTIMATE,
     select: { id: true, number: true, title: true, reward: true, rewardEstimateCount: true, zikiEstimateZik: true, rewardEstimates: { select: { onBehalfOfUserId: true } } },

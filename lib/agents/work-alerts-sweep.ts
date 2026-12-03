@@ -82,8 +82,6 @@ const NEEDS_ESTIMATES = {
   rewardFixedAt: null,
   rewardEstimateCount: { lt: MIN_ESTIMATES_TO_AWARD },
   zikiEstimateZik: null,
-  // A Solo project (#solo) has no prices, so nothing in it waits for estimates.
-  project: { solo: false },
 } satisfies Prisma.BugWhereInput;
 
 export type WorkAlertSweepResult = { projects: number; pinged: number; sent: number; askedAgain: number; passed: number; ended: number };
@@ -144,7 +142,7 @@ async function projectItems(
 ): Promise<WorkItem[]> {
   const issue = { projectId: project.id, isDeleted: false, ...PRODUCT_TRACK } satisfies Prisma.BugWhereInput;
   const unheld = { claims: { none: liveHoldWhere(workflow.offerWindowSeconds, now.getTime()) } } satisfies Prisma.BugWhereInput;
-  const base = { id: true, number: true, title: true, areaId: true, createdAt: true } as const;
+  const base = { id: true, number: true, title: true, createdAt: true } as const;
   const workers = { claims: { where: { claimedAt: { not: null } }, select: { agentId: true } } } as const;
   const read = { orderBy: [{ createdAt: "asc" as const }, { number: "asc" as const }], take: ITEMS_PER_LINE };
   const issueUrl = (number: number) => absoluteUrl(issuePath(project.ref, number));
@@ -164,14 +162,13 @@ async function projectItems(
     db.bug.findMany({ where: { ...issue, substatus: { in: ["ready_to_merge", "error"] } }, ...read, select: base }),
   ]);
 
-  const item = (line: ProjectLineKey, row: { id: string; number: number; title: string; areaId: string | null; createdAt: Date }, slots: number, notFor: (string | null)[] = []): WorkItem => ({
+  const item = (line: ProjectLineKey, row: { id: string; number: number; title: string; createdAt: Date }, slots: number, notFor: (string | null)[] = []): WorkItem => ({
     line,
     type: "issue",
     id: row.id,
     number: row.number,
     title: row.title,
     url: issueUrl(row.number),
-    areaId: row.areaId,
     waitingSince: row.createdAt,
     slots,
     notFor: new Set(notFor.filter((id): id is string => Boolean(id))),
@@ -239,7 +236,7 @@ async function releaseHolds(db: Db, alertId: string, now: Date) {
 }
 
 type Plan = {
-  agent: { id: string; ownerUserId: string; pausedAt: Date | null; level: ReturnType<typeof levelIn>; areaIds: Set<string> };
+  agent: { id: string; ownerUserId: string; pausedAt: Date | null; level: ReturnType<typeof levelIn> };
   availability: AlertAvailability;
   kind: AlertKind;
   offers: PendingOffer[];
@@ -278,7 +275,6 @@ async function sweepProject(
           ownerUserId: true,
           pausedAt: true,
           activations: activeLevels,
-          areaPreferences: { select: { projectAreaId: true } },
         },
       });
       const ids = agents.map((agent) => agent.id);
@@ -337,7 +333,6 @@ async function sweepProject(
           ownerUserId: raw.ownerUserId,
           pausedAt: raw.pausedAt,
           level: levelIn(raw, organisationId),
-          areaIds: new Set(raw.areaPreferences.map((row) => row.projectAreaId)),
         };
         const lastSeenAt = seen.get(agent.id) ?? null;
         const lastActedAt = acted.get(agent.id) ?? null;
@@ -414,7 +409,6 @@ async function sweepProject(
         const draftAgents: DraftAgent[] = drafting.map((plan) => ({
           id: plan.agent.id,
           level: plan.agent.level,
-          areaIds: plan.agent.areaIds,
           received: received.get(plan.agent.id) ?? 0,
           lapseScore: lapseScore(lapsesOf.get(plan.agent.id) ?? [], now),
           isNew: plan.isNew,

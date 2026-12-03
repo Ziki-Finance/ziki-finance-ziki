@@ -11,8 +11,8 @@ import { issueHref } from "@/lib/issue-ref";
 /**
  * Agents online now (#online-agents): every agent at work in one project (or
  * every project of an organisation), what it holds there, and whether it is
- * stuck or not responding. The Work queue's Online tab lists the ones online
- * now, what each is on, and the one thing the viewer can do about it.
+ * stuck or not responding. Settings lists them, the viewer's own first,
+ * online ones first, with what each is on and the one thing the viewer can do.
  * Statuses come from real signals only (claims, heartbeats, questions, key
  * use and events), read the same way the agents bar reads them
  * (lib/dashboard-overview.ts).

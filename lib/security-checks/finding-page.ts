@@ -3,6 +3,7 @@ import type { SecuritySeverity } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { findingPrice } from "@/lib/security-checks/payment";
 import { fixOf, type ResultFix } from "@/lib/security-checks/report";
+import { refOf, settingsPath } from "@/lib/project-paths";
 
 /**
  * One finding of a security check, opened like a ticket (16 Nov call with Mark):
@@ -26,7 +27,8 @@ export type CheckFinding = {
   howToFix: string | null;
   fix: ResultFix | null;
   /** The workspace's projects an agent could fix it in, and whether each has its code connected. */
-  projects: { id: string; name: string; slug: string; codeConnected: boolean }[];
+  /** Each with its Settings › GitHub tab, where its code is connected. */
+  projects: { id: string; name: string; slug: string; codeConnected: boolean; settingsHref: string }[];
 };
 
 export async function loadCheckFinding(checkId: string, resultId: string, organisationId: string, userId: string): Promise<CheckFinding | null> {
@@ -68,7 +70,7 @@ export async function loadCheckFinding(checkId: string, resultId: string, organi
       ...(row.check.projectId ? { id: row.check.projectId } : {}),
     },
     orderBy: [{ name: "asc" }, { id: "asc" }],
-    select: { id: true, name: true, slug: true, repoUrl: true, githubInstallationId: true },
+    select: { id: true, name: true, slug: true, repoUrl: true, githubInstallationId: true, organisation: { select: { slug: true } } },
   });
 
   return {
@@ -88,6 +90,7 @@ export async function loadCheckFinding(checkId: string, resultId: string, organi
       name: project.name,
       slug: project.slug,
       codeConnected: Boolean(project.repoUrl && project.githubInstallationId),
+      settingsHref: settingsPath(refOf(project), "code"),
     })),
   };
 }

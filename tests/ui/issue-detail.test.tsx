@@ -155,7 +155,6 @@ const bid: BidEntryView = {
   by: "Ada",
   summary: "I can fix the login redirect today.",
   description: "The session cookie is dropped on redirect. I will keep it and add a test.",
-  areaMatch: true,
   updatedAt: new Date("2026-10-29T10:00:00Z"),
   replies: [{ id: "r1", body: "Please add a regression test.", authorName: "Cara", agentName: null, createdAt: new Date("2026-10-29T11:00:00Z") }],
 };
@@ -232,8 +231,6 @@ describe("IssueBidsPanel (#issue-bids)", () => {
       finished: 1,
       dropped: 1,
       finishRate: 50,
-      areaName: "Auth",
-      areaFixes: 1,
       recent: [],
       recentFinished: 0,
       agents: [],
@@ -261,8 +258,6 @@ describe("IssueBidsPanel (#issue-bids)", () => {
       finished: 9,
       dropped: 1,
       finishRate: 90,
-      areaName: "Auth",
-      areaFixes: 4,
       recent,
       recentFinished: 9,
       agents: [{ id: "agent1", name: "Ada's Claude", username: "adas-claude", finished: 9, dropped: 1 }],
@@ -273,7 +268,6 @@ describe("IssueBidsPanel (#issue-bids)", () => {
     expect(screen.getAllByTestId("bidder-form-square")).toHaveLength(10);
     expect(screen.getAllByTestId("bidder-form-square").filter((square) => square.dataset.outcome === "finished")).toHaveLength(9);
     expect(card).toHaveTextContent("9 of 10 finished");
-    expect(card).toHaveTextContent("4 fixes in Auth");
     await user.click(screen.getByText("See record"));
     expect(card).toHaveAttribute("open");
     expect(card).toHaveTextContent("Finish rate");
@@ -288,8 +282,6 @@ describe("IssueBidsPanel (#issue-bids)", () => {
       finished: 4,
       dropped: 1,
       finishRate: 80,
-      areaName: null,
-      areaFixes: 0,
       recent: [],
       recentFinished: 0,
       agents: [],

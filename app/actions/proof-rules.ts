@@ -14,15 +14,14 @@ import { decideTestCardRow } from "@/lib/agent-api/test-card";
 /**
  * Settings for deeper testing (#deeper-testing, lib/proof.ts). The
  * organisation's checks (every issue, per issue type, and the checks owners
- * write) are its owners' alone. A project's checks per area are its owners'
- * and admins', as the rest of project settings are.
+ * write) are its owners' alone.
  */
 
 export type ProofActionResult = { ok: true } | { ok: false; error: string };
 
 type Access = { ok: true; userId: string; organisationId: string } | { ok: false; error: string };
 
-/** Who may change these rules: `projectId` null is the organisation's (owners only), else that project's (owners and admins). */
+/** Who may act: `projectId` null is the organisation's checks (owners only), else that project's issues (owners and admins). */
 async function access(projectId: string | null): Promise<Access> {
   const user = await requireUser();
   const organisationId = await currentOrganisationIdFor(user.id);
@@ -31,69 +30,61 @@ async function access(projectId: string | null): Promise<Access> {
     const { membershipRole } = await organisationAccessFor(user.id, organisationId, user.role);
     if (membershipRole !== "owner") return { ok: false, error: "Only the organisation's owners can change its checks." };
   } else {
-    if (!(await isAdminOfOrganisation(user, organisationId))) return { ok: false, error: "Only organisation owners and admins can change a project's checks." };
+    if (!(await isAdminOfOrganisation(user, organisationId))) return { ok: false, error: "Only organisation owners and admins can settle a project's test cards." };
     const project = await prisma.project.findFirst({ where: { id: projectId, organisationId }, select: { id: true } });
     if (!project) return { ok: false, error: "Project not found." };
   }
   return { ok: true, userId: user.id, organisationId };
 }
 
-async function done(a: Extract<Access, { ok: true }>, projectId: string | null, action: string, changes: object): Promise<ProofActionResult> {
-  if (projectId) {
-    await prisma.projectAuditEvent.create({ data: { organisationId: a.organisationId, projectId, actorUserId: a.userId, action, changes } });
-  }
+async function done(): Promise<ProofActionResult> {
   revalidatePath("/[org]/[project]", "layout");
-  revalidatePath("/projects/[slug]/settings", "page");
+  revalidatePath("/[org]/[project]/settings", "layout");
   return { ok: true };
 }
 
 const id = z.string().trim().min(1).max(191);
 
-/** A rule for every issue (no type), one issue type, or one of a project's areas; one rule per scope. */
-export async function addProofRuleAction(input: { projectId: string | null; issueTypeId?: string | null; projectAreaId?: string | null }): Promise<ProofActionResult> {
-  const a = await access(input.projectId);
+/** A rule for every issue (no type) or for one issue type; one rule per scope. */
+export async function addProofRuleAction(input: { issueTypeId?: string | null }): Promise<ProofActionResult> {
+  const a = await access(null);
   if (!a.ok) return a;
-  const issueTypeId = input.projectId ? null : (input.issueTypeId ?? null);
-  const projectAreaId = input.projectId ? (input.projectAreaId ?? null) : null;
-  if (input.projectId && !projectAreaId) return { ok: false, error: "A project's checks are per area." };
+  const issueTypeId = input.issueTypeId ?? null;
   if (issueTypeId && !(await prisma.issueType.findFirst({ where: { id: issueTypeId, organisationId: a.organisationId }, select: { id: true } }))) {
     return { ok: false, error: "Issue type not found." };
   }
-  if (projectAreaId && !(await prisma.projectArea.findFirst({ where: { id: projectAreaId, projectId: input.projectId! }, select: { id: true } }))) {
-    return { ok: false, error: "Area not found." };
-  }
-  const taken = await prisma.proofRule.findFirst({ where: { organisationId: a.organisationId, projectId: input.projectId, issueTypeId, projectAreaId }, select: { id: true } });
+  const taken = await prisma.proofRule.findFirst({ where: { organisationId: a.organisationId, issueTypeId }, select: { id: true } });
   if (taken) return { ok: false, error: "There is already a rule for that." };
-  // Two people adding the same rule at once: the index keeps one (migration 20270129000001).
+  // Two people adding the same rule at once: the index keeps one (migration 20270402000000).
   const rule = await prisma.proofRule
-    .create({ data: { organisationId: a.organisationId, projectId: input.projectId, issueTypeId, projectAreaId }, select: { id: true } })
+    .create({ data: { organisationId: a.organisationId, issueTypeId }, select: { id: true } })
     .catch((error: unknown) => {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return null;
       throw error;
     });
   if (!rule) return { ok: false, error: "There is already a rule for that." };
-  return done(a, input.projectId, "proof_rule.created", { ruleId: rule.id, issueTypeId, projectAreaId });
+  return done();
 }
 
 /** Set a rule's checks: built-in ids, or checks the organisation's owners wrote. */
 export async function setProofRuleChecksAction(ruleId: string, checks: string[]): Promise<ProofActionResult> {
-  const rule = await prisma.proofRule.findUnique({ where: { id: id.parse(ruleId) }, select: { id: true, projectId: true, organisationId: true, checks: true } });
+  const rule = await prisma.proofRule.findUnique({ where: { id: id.parse(ruleId) }, select: { id: true, organisationId: true, checks: true } });
   if (!rule) return { ok: false, error: "Rule not found." };
-  const a = await access(rule.projectId);
+  const a = await access(null);
   if (!a.ok || a.organisationId !== rule.organisationId) return a.ok ? { ok: false, error: "Rule not found." } : a;
   const custom = new Set((await prisma.proofCheck.findMany({ where: { organisationId: a.organisationId }, select: { id: true } })).map((c) => c.id));
   const next = [...new Set(checks)].filter((c) => c in BUILT_IN_CHECKS || custom.has(c));
   await prisma.proofRule.update({ where: { id: rule.id }, data: { checks: next } });
-  return done(a, rule.projectId, "proof_rule.checks", { ruleId: rule.id, from: rule.checks, to: next });
+  return done();
 }
 
 export async function deleteProofRuleAction(ruleId: string): Promise<ProofActionResult> {
-  const rule = await prisma.proofRule.findUnique({ where: { id: id.parse(ruleId) }, select: { id: true, projectId: true, organisationId: true } });
+  const rule = await prisma.proofRule.findUnique({ where: { id: id.parse(ruleId) }, select: { id: true, organisationId: true } });
   if (!rule) return { ok: false, error: "Rule not found." };
-  const a = await access(rule.projectId);
+  const a = await access(null);
   if (!a.ok || a.organisationId !== rule.organisationId) return a.ok ? { ok: false, error: "Rule not found." } : a;
   await prisma.proofRule.delete({ where: { id: rule.id } });
-  return done(a, rule.projectId, "proof_rule.deleted", { ruleId: rule.id });
+  return done();
 }
 
 const checkSchema = z.object({
@@ -103,14 +94,11 @@ const checkSchema = z.object({
 });
 
 /**
- * A check in your own words. Written into a rule, it needs that rule's access
- * (the organisation's owners, or the project's owners and admins); on its own,
- * the organisation's owners. Either way it joins the organisation's checks.
+ * A check in your own words, for the organisation's owners: it joins the
+ * organisation's checks, and the rule it was written into when there is one.
  */
 export async function writeProofCheckAction(input: { name: string; instructions: string; required: boolean; ruleId?: string }): Promise<ProofActionResult> {
-  const target = input.ruleId ? await prisma.proofRule.findUnique({ where: { id: id.parse(input.ruleId) }, select: { projectId: true } }) : null;
-  if (input.ruleId && !target) return { ok: false, error: "Rule not found." };
-  const a = await access(target?.projectId ?? null);
+  const a = await access(null);
   if (!a.ok) return a;
   const parsed = checkSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the details." };
@@ -119,14 +107,14 @@ export async function writeProofCheckAction(input: { name: string; instructions:
     const rule = await prisma.proofRule.findFirst({ where: { id: input.ruleId, organisationId: a.organisationId }, select: { id: true, checks: true } });
     if (rule) await prisma.proofRule.update({ where: { id: rule.id }, data: { checks: [...rule.checks, check.id] } });
   }
-  return done(a, target?.projectId ?? null, "proof_check.created", { checkId: check.id, ruleId: input.ruleId ?? null });
+  return done();
 }
 
 export async function setProofCheckRequiredAction(checkId: string, required: boolean): Promise<ProofActionResult> {
   const a = await access(null);
   if (!a.ok) return a;
   await prisma.proofCheck.updateMany({ where: { id: id.parse(checkId), organisationId: a.organisationId }, data: { required } });
-  return done(a, null, "proof_check.updated", { checkId, required });
+  return done();
 }
 
 /** Delete a written check and take it out of every rule. */
@@ -138,7 +126,7 @@ export async function deleteProofCheckAction(checkId: string): Promise<ProofActi
     ...rules.map((r) => prisma.proofRule.update({ where: { id: r.id }, data: { checks: r.checks.filter((c) => c !== checkId) } })),
     prisma.proofCheck.deleteMany({ where: { id: checkId, organisationId: a.organisationId } }),
   ]);
-  return done(a, null, "proof_check.deleted", { checkId });
+  return done();
 }
 
 /** A project's owner or admin settles a test-card row nobody can prove: waive it, or file it as an idea. */

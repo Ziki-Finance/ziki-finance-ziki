@@ -15,7 +15,7 @@ import { applyCliqueShare } from "./clique-share";
  * 10%) and the rest is shared by role (./issue-shares.ts: the fixer 70%, testers 8%, merge reviewer 5%, reporter 5%,
  * confirmers 5%, estimators 4%, awarder 3%).
  *
- * A role nobody filled goes to the fixer (a Solo issue has no confirmers, say); with no fixer it is shared by the roles
+ * A role nobody filled goes to the fixer (an issue nobody confirmed, say); with no fixer it is shared by the roles
  * that were filled. An issue nobody funded, or that never goes live, pays nobody.
  *
  * "Live" is when `LIVE_REPORTS_NEEDED` people other than the fixer have reported the work deployed
@@ -181,7 +181,7 @@ const PAYING_SUBSTATUSES = new Set(["on_dev", "on_staging", "on_prod"]);
 const PAYOUT_BUG_SELECT = {
   id: true, number: true, organisationId: true, projectId: true, reporterId: true, beneficiaryUserId: true, assigneeId: true,
   pullRequestUrl: true, substatus: true, payoutReleasedAt: true, createdByAgentId: true,
-  createdByAgent: { select: { ownerUserId: true } }, idea: { select: { source: true } }, project: { select: { solo: true } },
+  createdByAgent: { select: { ownerUserId: true } }, idea: { select: { source: true } },
 } as const;
 
 /**
@@ -207,9 +207,7 @@ export async function releasePayoutNow(tx: Tx, bugId: string): Promise<boolean> 
   return payOut(tx, bug, {});
 }
 
-async function payOut(tx: Tx, bug: { id: string; number: number; organisationId: string; projectId: string; project: { solo: boolean } } & PayoutBug, facts: Record<string, number>): Promise<boolean> {
-  // A Solo project's work is its owner's own (#solo): no money moves.
-  if (bug.project.solo) return false;
+async function payOut(tx: Tx, bug: { id: string; number: number; organisationId: string; projectId: string} & PayoutBug, facts: Record<string, number>): Promise<boolean> {
   await lockBug(tx, bug.id);
   const escrow = await escrowBalance(tx, bug.id);
   const plan = await withCliqueShare(tx, bug.id, planIssuePayout(escrow, await issueContributors(tx, bug)));

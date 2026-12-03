@@ -80,7 +80,6 @@ export const createBugSchema = z
       }),
     typeId: z.string().optional().nullable().or(z.literal("")),
     assigneeId: userIdSchema.optional().or(z.literal("")),
-    areaId: z.string().optional().or(z.literal("")),
     proofLinks: proofLinksInputSchema,
     priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
   })
@@ -90,7 +89,6 @@ export const updateBugSchema = z.object({
   status: statusSchema.optional(),
   typeId: z.string().nullable().optional().or(z.literal("")),
   assigneeId: userIdSchema.nullable().optional().or(z.literal("")),
-  areaId: z.string().nullable().optional().or(z.literal("")),
   priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
 });
 

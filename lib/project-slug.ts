@@ -46,14 +46,14 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "feed",
   "finance",
   "forum",
-  "goals",
   "home",
   "ideas",
   "issues",
   "overview",
-  // The organisation-wide lists (#project-filter): /<org>/new and /<org>/queue.
+  // The organisation-wide lists (#project-filter): /<org>/new.
   "new",
-  "queue",
+  // The organisation's old settings, while they are merged into each project's Settings.
+  "old_settings",
   "jobs",
   "leaderboard",
   "marketing",

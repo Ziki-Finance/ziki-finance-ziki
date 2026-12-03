@@ -7,7 +7,6 @@ import { z } from "zod";
 import { TOOLS } from "@/packages/mcp-server/src/tools";
 import { agentEscalationSchema, agentQuestionSchema } from "@/lib/agent-questions";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
-import { createGoalSchema, splitGoalPoolSchema, updateGoalStatusSchema } from "@/lib/validations/goal";
 import { createJobSchema, jobReviewSchema, submitJobSchema } from "@/lib/validations/job";
 import { redesignSchema } from "@/lib/redesigns";
 import { REDESIGN_LIST_QUERY, REDESIGN_STATUSES } from "@/lib/redesign-read";
@@ -127,9 +126,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_escalate: agentEscalationSchema,
   ziki_release_claim: releaseSchema,
   ziki_structure_issue: structureInputSchema,
-  ziki_create_goal: createGoalSchema,
-  ziki_update_goal: updateGoalStatusSchema,
-  ziki_split_goal: splitGoalPoolSchema,
   ziki_create_job: createJobSchema,
   ziki_submit_job: submitJobSchema,
   ziki_review_job_submission: jobReviewSchema,

@@ -41,7 +41,7 @@ export type HandOver =
 export async function handOverLapsedOffer(bugId: string, now: Date = new Date()): Promise<HandOver> {
   const issue = await prisma.bug.findFirst({
     where: { id: bugId, isDeleted: false },
-    select: { id: true, organisationId: true, projectId: true, priority: true, areaId: true, substatus: true },
+    select: { id: true, organisationId: true, projectId: true, priority: true, substatus: true },
   });
   if (!issue) return { to: null };
   const before = await prisma.issueClaim.findMany({ where: { bugId }, select: { agentId: true } });
@@ -85,7 +85,7 @@ export async function handOverLapsedOffer(bugId: string, now: Date = new Date())
   // 2. A Work automatically agent online now, offered it and accepted for it at once.
   if (issue.substatus !== "open") return { to: null };
   const idle = (await idleAgentsIn(issue.organisationId, now)).filter((agent) => agent.workMode === "automatic");
-  const agent = pickAgent(issue, idle, tried);
+  const agent = pickAgent(idle, tried);
   if (!agent) return { to: null };
   const claimId = await offerIssue(issue, agent, { organisationId: issue.organisationId, projectId: issue.projectId }, now, { handedOver: true });
   if (!claimId) return { to: null };

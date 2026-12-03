@@ -40,7 +40,6 @@ export const judgedBugSelect = {
   pullRequestUrl: true,
   pullRequestHeadSha: true,
   typeId: true,
-  areaId: true,
   priority: true,
   assigneeId: true,
   beneficiaryUserId: true,

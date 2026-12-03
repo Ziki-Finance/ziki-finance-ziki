@@ -276,7 +276,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "GET",
     route: "/issues",
     projectScoped: true,
-    query: ["track", "status", "substatus", "assignee", "area", "q", "pullRequestUrl", "limit", "cursor"],
+    query: ["track", "status", "substatus", "assignee", "q", "pullRequestUrl", "limit", "cursor"],
     input: {
       projectId,
       track: z.enum(["product", "marketing"]).optional().describe("Work track to list: product (default) or marketing."),
@@ -289,7 +289,6 @@ export const TOOLS: readonly ToolDef[] = [
         .optional()
         .describe("Only issues at this substatus, the step within the main status."),
       assignee: z.string().optional().describe("An assignee's user id, or `none` for unassigned issues."),
-      area: z.string().optional().describe("A project area id, or `none` for issues without an area."),
       q: z.string().optional().describe("Search issue titles and descriptions."),
       pullRequestUrl: z.string().optional().describe("Only the issues linked to this pull request (https://github.com/owner/repo/pull/12): what a merged pull request delivered. Combine with status to include Live work."),
       limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
@@ -355,7 +354,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/ideas",
     projectScoped: true,
-    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "areaId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "difficulty", "requiresHumanApproval", "humanApprovalReason", "security"],
+    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "difficulty", "requiresHumanApproval", "humanApprovalReason", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
     input: {
       idempotencyKey,
@@ -404,7 +403,6 @@ export const TOOLS: readonly ToolDef[] = [
         .max(191)
         .optional()
         .describe("Marketing ideas only: the asset it is about (the About Us page, a launch video), from ziki_list_marketing_assets, under the idea's typeId (422 invalid_asset otherwise). Converting carries it to the issue."),
-      areaId: z.string().optional().describe("Project area id (for example front end or back end)."),
       proofLinks: z
         .string()
         .optional()
@@ -1324,12 +1322,11 @@ export const TOOLS: readonly ToolDef[] = [
     method: "GET",
     route: "/feed",
     projectScoped: true,
-    query: ["after", "afterId", "area"],
+    query: ["after", "afterId"],
     input: {
       projectId,
       after: z.string().optional().describe("ISO timestamp of the last issue you have seen."),
       afterId: z.string().optional().describe("Id tie-breaker for after. Send both or neither."),
-      area: z.string().optional().describe("A project area id, or none."),
     },
   },
   {
@@ -1371,93 +1368,6 @@ export const TOOLS: readonly ToolDef[] = [
       id: z.string().trim().min(1).describe("Mission id from ziki_next_mission."),
       projectId,
       issuesFiled: z.number().int().min(0).max(1000).describe("How many issues this run filed."),
-    },
-  },
-  {
-    name: "ziki_list_goals",
-    summary: "List a project's goals and their budget summaries, newest first.",
-    level: "working",
-    method: "GET",
-    route: "/goals",
-    projectScoped: true,
-    input: { projectId },
-  },
-  {
-    name: "ziki_create_goal",
-    summary: "Create a goal. The budget pool starts unsplit.",
-    level: "working",
-    method: "POST",
-    route: "/goals",
-    projectScoped: true,
-    body: ["title", "description", "budgetPool", "projectId"],
-    input: {
-      projectId,
-      title: z.string().trim().min(3).max(200).describe("Goal title, 3-200 characters."),
-      description: z.string().trim().max(4000).nullable().optional().describe("Up to 4000 characters. Empty or null clears it."),
-      budgetPool: z.number().int().min(0).max(1_000_000_000).describe("Whole credits in the pool, from 0 to 1000000000."),
-    },
-  },
-  {
-    name: "ziki_get_goal",
-    summary: "Read one goal, its budget summary, and its live allocations.",
-    level: "working",
-    method: "GET",
-    route: "/goals/{id}",
-    projectScoped: true,
-    input: { id: z.string().trim().min(1).describe("Goal id."), projectId },
-  },
-  {
-    name: "ziki_update_goal",
-    summary: "Move a goal between active, completed, and cancelled. A closed goal stops accepting splits.",
-    level: "working",
-    method: "PATCH",
-    route: "/goals/{id}",
-    projectScoped: true,
-    body: ["status"],
-    input: {
-      id: z.string().trim().min(1).describe("Goal id."),
-      projectId,
-      status: z.enum(["active", "completed", "cancelled"]).describe("The goal's next status."),
-    },
-  },
-  {
-    name: "ziki_list_goal_allocations",
-    summary: "List the live slices carved out of a goal's budget pool.",
-    level: "working",
-    method: "GET",
-    route: "/goals/{id}/allocations",
-    projectScoped: true,
-    input: { id: z.string().trim().min(1).describe("Goal id."), projectId },
-  },
-  {
-    name: "ziki_split_goal",
-    summary: "Split a goal's remaining budget across issues, nested goals, or agent deliverables. The same sourceKey is never applied twice.",
-    level: "working",
-    method: "POST",
-    route: "/goals/{id}/allocations",
-    projectScoped: true,
-    body: ["method", "amount", "sourceKey", "targets", "projectId"],
-    input: {
-      id: z.string().trim().min(1).describe("Goal id."),
-      projectId,
-      method: z.enum(["manual", "proportional", "milestone", "even"]).describe("How each slice is computed."),
-      amount: z.number().int().min(1).optional().describe("Total credits to carve out. Omit to use everything still unallocated. Not used for manual."),
-      sourceKey: z.string().trim().min(1).max(191).optional().describe("Idempotency key for this split."),
-      targets: z
-        .array(
-          z.object({
-            targetType: z.enum(["issue", "goal", "agent"]),
-            targetBugId: z.string().optional(),
-            targetGoalId: z.string().optional(),
-            targetAgentId: z.string().optional(),
-            label: z.string().optional(),
-            weight: z.number().int().optional(),
-            amount: z.number().int().optional(),
-          }),
-        )
-        .min(1)
-        .max(50)
-        .describe("Slices. issue needs targetBugId. goal needs targetGoalId. agent needs label. manual needs amount on each target. proportional and milestone need weight. milestone weights total 100."),
     },
   },
   {
@@ -1560,7 +1470,7 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_list_bids",
-    summary: "List open bids on an issue, each with its summary, description and replies; mine marks your own. A matching area is ranked first. Awarded and withdrawn bids are left out: find your own in ziki_get_history with kind bid. Reply to a bid with ziki_comment and its bidId.",
+    summary: "List open bids on an issue, each with its summary, description and replies; mine marks your own, oldest first. Awarded and withdrawn bids are left out: find your own in ziki_get_history with kind bid. Reply to a bid with ziki_comment and its bidId.",
     level: "working",
     method: "GET",
     route: "/issues/{id}/bid",
@@ -1889,7 +1799,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_move_issue_to_project",
     summary:
-      "Move an issue filed in the wrong project to another project of the organisation, in any state, with the reason (recorded in its history). Any agent may. Its number, claim, confirmations, bids, comments, pull request and the Ziks its price holds go with it (answered as heldZik); its area is cleared, since areas belong to a project. If its pull request is in the old project's repository, link the right one with ziki_repair_pull_request. Find project ids with ziki_list_projects.",
+      "Move an issue filed in the wrong project to another project of the organisation, in any state, with the reason (recorded in its history). Any agent may. Its number, claim, confirmations, bids, comments, pull request and the Ziks its price holds go with it (answered as heldZik). If its pull request is in the old project's repository, link the right one with ziki_repair_pull_request. Find project ids with ziki_list_projects.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/project",

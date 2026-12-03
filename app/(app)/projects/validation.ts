@@ -124,17 +124,6 @@ export const projectSettingsSchema = z.object({
   humanApprovalGuidelines: z.string().trim().max(8000, "Human approval guidelines must be 8,000 characters or fewer.").transform((value) => value || null).optional(),
 });
 
-const areaPathPattern = z.string().trim().min(1).max(256).refine(
-  (path) => !path.startsWith("/") && !path.split(/[\\/]/).includes(".."),
-  "Use a project-relative path pattern without parent-directory segments.",
-);
-
-export const projectAreaSchema = z.object({
-  name: z.string().trim().min(2, "Area name must be at least 2 characters.").max(60, "Area name must be 60 characters or fewer."),
-  description: z.string().trim().max(1000, "The area description must be 1,000 characters or fewer.").transform((value) => value || null),
-  paths: z.string().trim().max(5000, "Area paths must be 5,000 characters or fewer.").transform((value) => [...new Set(value.split(/\r?\n/).map((path) => path.trim()).filter(Boolean))]).pipe(z.array(areaPathPattern).max(25, "An area can have at most 25 path patterns.")),
-});
-
 /**
  * A URL-safe slug from a display name. Kept deterministic so the same name
  * gets the same base; collisions are resolved by `nextProjectSlug`. Project

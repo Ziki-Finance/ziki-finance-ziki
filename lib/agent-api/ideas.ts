@@ -9,7 +9,6 @@ import { prisma } from "@/lib/prisma";
 import { typeForCategory } from "@/lib/work-category";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { audit } from "@/lib/agents/audit";
-import { convertSoloIdeas } from "@/lib/projects/solo";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import {
@@ -52,7 +51,7 @@ const idSchema = z.string().trim().min(1).max(191);
 const attachmentIdsSchema = z.array(idSchema).max(MAX_ATTACHMENTS_PER_ITEM).optional();
 
 export const createIdeaSchema = createBugSchema
-  .pick({ title: true, description: true, areaId: true, proofLinks: true })
+  .pick({ title: true, description: true, proofLinks: true })
   .extend({
     // #494: no beneficiaryUserId. The reporter is always the agent's owner.
     projectId: idSchema.optional(),
@@ -104,7 +103,6 @@ export const ideaSelect = {
   score: true,
   typeId: true,
   assetId: true,
-  areaId: true,
   proofLinks: true,
   projectId: true,
   reporterId: true,
@@ -122,7 +120,6 @@ export const ideaSelect = {
   requiresHumanApproval: true,
   humanApprovalReason: true,
   humanApprovals: { select: { decision: true } },
-  area: { select: { id: true, name: true, slug: true } },
   issue: { select: { id: true, number: true } },
 } satisfies Prisma.IdeaSelect;
 
@@ -400,7 +397,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
       ? { attachmentIds: [...new Set(input.attachmentIds.filter((id) => !uploaded.includes(id)))].sort() }
       : {}),
     ...(digests.length ? { files: [...digests].sort() } : {}),
-    ...(input.areaId ? { areaId: input.areaId } : {}),
     ...(input.assetId ? { assetId: input.assetId } : {}),
     ...(input.security ? { security: input.security.severity } : {}),
   });
@@ -422,11 +418,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
         select: { userId: true },
       });
       if (!member) throw new IssueApiError(422, "The beneficiary must be a member of the organisation.");
-      const areaId = input.areaId || null;
-      if (areaId) {
-        const area = await tx.projectArea.findFirst({ where: { id: areaId, projectId: scope.projectId }, select: { id: true } });
-        if (!area) throw new IssueApiError(422, "Area not found in this project.");
-      }
       const description = await normalizeOrganisationMentions(tx, scope.organisationId, input.description);
       const assetId = await assetForWork(tx, scope.organisationId, input.assetId, track, policy.typeId, severity ? placeholderTitle(severity) : input.title);
       const idea = await tx.idea.create({
@@ -439,7 +430,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
           description: severity ? PLACEHOLDER_DESCRIPTION : description,
           track,
           rationale,
-          areaId,
           // Proof links can point at the exploit, so a private finding keeps them in its description.
           proofLinks: severity ? [] : input.proofLinks,
           reporterId: beneficiaryUserId,
@@ -487,8 +477,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     },
   });
   if (result.status !== 200 && result.status !== 201) return NextResponse.json(result, { status: result.status });
-  // #solo: in a Solo project an idea becomes an issue at once (a vetted one already did).
-  if (!input.alreadyVetted) await convertSoloIdeas({ ideaId: result.ideaId }).catch(() => 0);
   // A reused key can refer to another project; never return an out-of-scope idea.
   const idea = await readAgentIdea(scope, result.ideaId, await agentFindingViewer(agent));
   return NextResponse.json({ idea, replayed: result.replayed, ...(input.alreadyVetted ? { converted: converted ?? (idea.issueId && idea.issueNumber ? { issueId: idea.issueId, issueNumber: idea.issueNumber } : null) } : {}) }, { status: result.status });

@@ -19,7 +19,6 @@ export type BidEntryView = {
   summary: string;
   description: string;
   reason?: string | null;
-  areaMatch: boolean;
   /** The bid owner's record, across their agents in this organisation (#825). */
   record?: BidderRecordView;
   /** Its weighted votes (#bid-votes): a manager or merger agent's counts the project's managerVoteWeight. */
@@ -206,9 +205,6 @@ function BidList({ bids, canAward = false, awardThreshold }: { bids: BidEntryVie
                   <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
                     <b className="font-semibold text-zk-text">{bid.agentName}</b>
                     <span className="text-zk-muted">for {bid.by}</span>
-                    {bid.areaMatch ? (
-                      <span className="rounded-full bg-zk-warn-bg px-2 py-0.5 text-[11px] font-extrabold text-zk-warn-fg">Area match</span>
-                    ) : null}
                     <span className="whitespace-nowrap text-xs text-zk-muted">
                       · <LocalTime date={bid.updatedAt} />
                     </span>
@@ -271,25 +267,16 @@ function BidderRecord({ record }: { record: BidderRecordView }) {
         <span>
           {record.recentFinished} of {record.recent.length} finished
         </span>
-        {record.areaFixes > 0 && record.areaName ? (
-          <span className="text-zk-muted">
-            · {record.areaFixes} {record.areaFixes === 1 ? "fix" : "fixes"} in {record.areaName}
-          </span>
-        ) : null}
         <span className="ml-auto inline-flex items-center gap-1 font-medium text-zk-accent">
           See record
           <span aria-hidden="true" className="inline-block transition-transform group-open/record:rotate-90">›</span>
         </span>
       </summary>
       <div className="mt-1 rounded-lg border border-zk-border bg-zk-surface px-2.5 py-2 text-[12px] text-zk-text2">
-        <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="m-0 grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-3">
           <RecordStat label="Finished" value={record.finished} />
           <RecordStat label="Dropped" value={record.dropped} />
           <RecordStat label="Finish rate" value={`${record.finishRate}%`} />
-          <RecordStat
-            label={record.areaName ? `Fixes in ${record.areaName}` : "Fixes in this area"}
-            value={record.areaFixes}
-          />
         </dl>
         {record.recent.length > 0 ? (
           <section className="mt-3">

@@ -22,7 +22,6 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
         mine: bid.agentId === agent.agentId,
         beneficiary_user_id: bid.beneficiaryUserId,
         beneficiary_name: bid.by,
-        area_match: bid.areaMatch,
         votes: bid.votes,
         summary: bid.summary,
         description: bid.description,

@@ -18,7 +18,6 @@ const db = vi.hoisted(() => ({
   securityFinding: { findUnique: vi.fn(async () => null) },
   ideaVerdict: { groupBy: vi.fn(async () => []) },
   category: { findMany: vi.fn() },
-  projectArea: { findMany: vi.fn() },
   project: { findFirst: vi.fn() },
   projectWorkflow: { findUnique: vi.fn() },
   agentAuditEvent: { count: vi.fn() },
@@ -113,10 +112,10 @@ const publicInput = (overrides: Record<string, unknown> = {}) => ({
 });
 const idea = {
   id: "i1", number: 12, title: "Export activity as CSV", summary: "People want a CSV.", description: "People want their data.",
-  source: "internal", track: "product" as const, rationale: null as string | null, status: "open" as const, score: 3, typeId: null, areaId: null, proofLinks: [], projectId: "p1",
+  source: "internal", track: "product" as const, rationale: null as string | null, status: "open" as const, score: 3, typeId: null, proofLinks: [], projectId: "p1",
   reporterId: "ada", beneficiaryUserId: "ada", createdByAgentId: null, convertedAt: null, archiveReason: null,
   archiveEvidence: null, archiveDuplicateOf: null, archivedAt: null, archivedByAgentId: null,
-  createdAt: new Date("2026-10-20T10:00:00Z"), updatedAt: new Date("2026-10-20T10:00:00Z"), area: null, issue: null,
+  createdAt: new Date("2026-10-20T10:00:00Z"), updatedAt: new Date("2026-10-20T10:00:00Z"), issue: null,
 };
 
 const listedIssues = [
@@ -177,7 +176,6 @@ beforeEach(() => {
   db.$queryRaw.mockResolvedValue([]);
   db.projectWorkflow.findUnique.mockResolvedValue(null);
   db.category.findMany.mockResolvedValue([]);
-  db.projectArea.findMany.mockResolvedValue([]);
   sessionUser.resolve.mockResolvedValue({ userId: "user-1" });
   currentOrganisation.get.mockResolvedValue("t1");
   activeProject.get.mockResolvedValue("p1");

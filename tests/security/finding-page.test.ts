@@ -30,8 +30,8 @@ describe("a finding opened like a ticket (16 Nov call)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     db.project.findMany.mockResolvedValue([
-      { id: "p1", name: "Web", slug: "web", repoUrl: "https://github.com/acme/web", githubInstallationId: "123" },
-      { id: "p2", name: "Docs", slug: "docs", repoUrl: null, githubInstallationId: null },
+      { id: "p1", name: "Web", slug: "web", repoUrl: "https://github.com/acme/web", githubInstallationId: "123", organisation: { slug: "acme" } },
+      { id: "p2", name: "Docs", slug: "docs", repoUrl: null, githubInstallationId: null, organisation: { slug: "acme" } },
     ]);
   });
 

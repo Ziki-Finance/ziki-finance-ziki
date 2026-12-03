@@ -53,8 +53,6 @@ vi.mock("@/lib/organisation-context", () => ({
   NO_ORGANISATION_MESSAGE: "You're not a member of a organisation yet.",
 }));
 vi.mock("@/lib/workflow", () => ({ invalidateWorkflow }));
-const organisationSoloBlock = vi.hoisted(() => vi.fn(async (): Promise<"members" | "agents" | null> => null));
-vi.mock("@/lib/projects/solo", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/projects/solo")>()), organisationSoloBlock }));
 vi.mock("@/lib/github/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github/client")>()),
   installationIdForRepo,
@@ -78,8 +76,8 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { createProjectAction, saveProductKindsAction, saveProjectLinksAction, updateProjectAction } from "@/app/(app)/projects/actions";
-import { updateProjectWorkflowAction } from "@/app/(app)/projects/[slug]/settings/workflow-actions";
-import { updateProjectPreviewSettingsAction } from "@/app/(app)/projects/[slug]/settings/preview-actions";
+import { updateProjectWorkflowAction } from "@/app/(app)/[org]/[project]/settings/_parts/workflow-actions";
+import { updateProjectPreviewSettingsAction } from "@/app/(app)/[org]/[project]/settings/_parts/preview-actions";
 import { previewSettingsSchema } from "@/lib/validations/preview-settings";
 import { startPreviewBuildIfDue } from "@/lib/previews/builds";
 import { Prisma } from "@prisma/client";
@@ -139,7 +137,7 @@ const WEB = projectRef("acme", "web");
 
 describe("organisation repository readiness access", () => {
   const input = { projectId: "p1", pullRequestUrl: "https://github.com/acme/mobile/pull/9" };
-  const project = { id: "p1", name: "Mobile", slug: "mobile", repoUrl: "https://github.com/acme/mobile", githubInstallationId: "17", repositories: [], bugs: [] };
+  const project = { id: "p1", name: "Mobile", slug: "mobile", organisation: { slug: "acme" }, repoUrl: "https://github.com/acme/mobile", githubInstallationId: "17", repositories: [], bugs: [] };
   beforeEach(() => {
     vi.clearAllMocks();
     requireUser.mockResolvedValue({ id: "admin" });
@@ -266,7 +264,7 @@ describe("updateProjectWorkflowAction (#595)", () => {
       }),
     });
     expect(invalidateWorkflow).toHaveBeenCalledWith("project-1");
-    expect(revalidatePath).toHaveBeenCalledWith("/projects/web/settings");
+    expect(revalidatePath).toHaveBeenCalledWith("/[org]/[project]/settings", "layout");
   });
 
   it("saves the vote governance settings, and refuses an unknown mode (#vote-governance)", async () => {
@@ -333,32 +331,9 @@ describe("createProjectAction", () => {
     data.set("visibility", "private");
     await expect(createProjectAction(undefined, data)).rejects.toThrow("redirect:");
     expect(projectCreate).toHaveBeenCalledOnce();
-    expect(projectCreate.mock.calls[0][0].data).toMatchObject({ name: "Mobile app", slug: "mobile-app", contributorGuidelines: null, solo: false });
+    expect(projectCreate.mock.calls[0][0].data).toMatchObject({ name: "Mobile app", slug: "mobile-app", contributorGuidelines: null });
   });
 
-  it("creates a Solo project, always private, while nobody else works in the organisation, and refuses it once someone does (#solo)", async () => {
-    requireUser.mockResolvedValue({ id: "owner", role: "user" });
-    currentOrganisationIdFor.mockResolvedValue("org");
-    isAdminOfOrganisation.mockResolvedValue(true);
-    projectFindMany.mockResolvedValue([]);
-    projectCreate.mockClear();
-    projectCreate.mockResolvedValue({ id: "p2" });
-    organisationFindUnique.mockResolvedValue({ slug: "acme" });
-    const data = new FormData();
-    data.set("name", "Side project");
-    data.set("solo", "true");
-    data.set("visibility", "public");
-    data.set("isOpenForContributors", "true");
-
-    organisationSoloBlock.mockResolvedValueOnce(null);
-    await expect(createProjectAction(undefined, data)).rejects.toThrow("redirect:");
-    expect(projectCreate.mock.calls[0][0].data).toMatchObject({ solo: true, visibility: "private", isOpenForContributors: false });
-
-    projectCreate.mockClear();
-    organisationSoloBlock.mockResolvedValueOnce("members");
-    expect(await createProjectAction(undefined, data)).toMatchObject({ error: expect.stringContaining("Other people are members here") });
-    expect(projectCreate).not.toHaveBeenCalled();
-  });
 });
 
 describe("public issue intake project setting (#3464)", () => {
@@ -791,7 +766,7 @@ describe("updateProjectPreviewSettingsAction (#previews)", () => {
         },
       }),
     });
-    expect(revalidatePath).toHaveBeenCalledWith("/projects/web/settings");
+    expect(revalidatePath).toHaveBeenCalledWith("/[org]/[project]/settings", "layout");
   });
 
   it("does not touch a project outside the organisation", async () => {

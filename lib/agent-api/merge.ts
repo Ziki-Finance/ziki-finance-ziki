@@ -627,7 +627,7 @@ export async function countedReviewers(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { id: true, goodToMerge: true, headSha: true, proof: true, onBehalfOfUserId: true, weightClass: true, agent: { select: { id: true, ownerUserId: true, activations: activeLevels } } },
     }),
-    prisma.bug.findUnique({ where: { id: bug.id }, select: { projectId: true, typeId: true, areaId: true } }),
+    prisma.bug.findUnique({ where: { id: bug.id }, select: { typeId: true } }),
   ]);
   // Where the organisation has checks, only judgements with proof count, and earn (lib/proof.ts).
   const checks = scope ? checksFor(await loadProofRules(prisma, bug.organisationId), scope) : NO_CHECKS;

@@ -638,7 +638,7 @@ export async function listTestVerdicts(scope: { organisationId: string; projectI
   const ref = parseIssueRef(issueRef);
   const bug = await prisma.bug.findFirst({
     where: { ...scope, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) },
-    select: { id: true, number: true, pullRequestUrl: true, pullRequestHeadSha: true, organisationId: true, projectId: true, typeId: true, areaId: true, track: true },
+    select: { id: true, number: true, pullRequestUrl: true, pullRequestHeadSha: true, organisationId: true, projectId: true, typeId: true, track: true },
   });
   if (!bug) throw new IssueApiError(404, "Issue not found.", { error: "not_found", message: "Issue not found." });
   return {
@@ -656,7 +656,7 @@ export async function listTestVerdicts(scope: { organisationId: string; projectI
   };
 }
 
-async function checksToProve(bug: { organisationId: string; projectId: string; typeId: string | null; areaId: string | null; track: string }) {
+async function checksToProve(bug: { organisationId: string; typeId: string | null; track: string }) {
   if (bug.track === "marketing") return [];
   const rules = await loadProofRules(prisma, bug.organisationId);
   const { required, guidance } = checksFor(rules, bug);

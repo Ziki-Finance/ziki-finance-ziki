@@ -30,7 +30,7 @@ describe("what an on-call guest may not do (12 Nov plan, D2)", () => {
       expect(await response.json()).toMatchObject({ error: "guest_not_allowed" });
     }
     expect(run).not.toHaveBeenCalled();
-    expect([...GUEST_BLOCKED_ACTIONS]).toEqual(expect.arrayContaining(["webhooks.create", "goals.create", "jobs.create"]));
+    expect([...GUEST_BLOCKED_ACTIONS]).toEqual(expect.arrayContaining(["webhooks.create", "jobs.create"]));
   });
 
   it("still does ordinary work there, and a normal agent can still set up webhooks at home", async () => {

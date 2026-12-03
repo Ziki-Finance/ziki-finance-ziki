@@ -5,21 +5,23 @@ import { useRouter } from "next/navigation";
 /**
  * The lists' project filter (#project-filter): All projects (the default, at `/<org>/…`: every ticket,
  * whatever its project) or one project (at `/<org>/<project>/…`). Each choice is the same list's address
- * there, with its other filters kept and back at its first page.
+ * there, with its other filters kept and back at its first page. Without `allHref` (Settings, which belong to one
+ * project) there is no All projects choice.
  */
 export function ProjectFilter({
   allHref,
   projects,
   current,
 }: {
-  allHref: string;
+  allHref?: string;
   projects: Array<{ slug: string; name: string; href: string }>;
   current: string | null;
 }) {
   const router = useRouter();
 
   function choose(slug: string) {
-    router.push(projects.find((project) => project.slug === slug)?.href ?? allHref);
+    const href = projects.find((project) => project.slug === slug)?.href ?? allHref;
+    if (href) router.push(href);
   }
 
   return (
@@ -35,7 +37,7 @@ export function ProjectFilter({
           current ? "border-electric-blue-strong/50 text-zk-text" : "border-zk-border text-zk-text2"
         }`}
       >
-        <option value="">All projects</option>
+        {allHref ? <option value="">All projects</option> : null}
         {projects.map((project) => (
           <option key={project.slug} value={project.slug}>
             {project.name}

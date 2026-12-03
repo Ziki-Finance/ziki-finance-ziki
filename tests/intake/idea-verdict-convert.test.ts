@@ -2,7 +2,7 @@ import { marketingIdeaFieldsSchema } from "@/lib/validations/marketing";
 import { reopenSubstatus, trackRules } from "@/lib/marketing/track";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentContext } from "@/lib/agents/require-agent";
-import { resetWorkflowCache, soloWorkflow } from "@/lib/workflow";
+import { resetWorkflowCache } from "@/lib/workflow";
 import { DEFAULT_PROJECT_WORKFLOW } from "@/lib/workflow-config";
 
 /** Idea verdicts and conversion (#idea-table, #727): verdict weights, the score, the threshold, conversion to an issue at Requires confirmation, and rejecting a bad idea. */
@@ -50,7 +50,6 @@ const report = {
   summary: "The activity list is long and hard to scan without an icon.",
   description: "The activity list is long.",
   typeId: null,
-  areaId: null,
   proofLinks: [],
   reporterId: "ada",
   beneficiaryUserId: "ada",
@@ -71,15 +70,6 @@ beforeEach(() => {
   db.projectWorkflow.findUnique.mockResolvedValue(null);
   db.idea.findUniqueOrThrow.mockResolvedValue(report);
   db.bug.create.mockResolvedValue({ id: "b9", number: 42 });
-});
-
-describe("Solo projects (#solo)", () => {
-  it("need one vote at every step, from the owner's own agents or the owner, and no other person's approval", () => {
-    const solo = soloWorkflow({ ...DEFAULT_PROJECT_WORKFLOW });
-    expect(solo).toMatchObject({ confirmationsNeeded: 1, verdictsNeeded: 1, ideaThreshold: 1, awardThreshold: 1, acceptThreshold: 1, humanApprovalsNeeded: 0 });
-    // The rest of the project's dials stay as they were.
-    expect(solo.deliveryMinutes).toBe(DEFAULT_PROJECT_WORKFLOW.deliveryMinutes);
-  });
 });
 
 describe("the verdict rules", () => {

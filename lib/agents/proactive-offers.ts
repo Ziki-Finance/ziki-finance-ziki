@@ -36,7 +36,7 @@ import { STALE_AFTER_MS, agentsLastSeen, isStale, seenRecentlyWhere } from "@/li
  * within the caps its owner set with its work mode (#agent-work-mode), and
  * It is never offered an issue it
  * was offered or held before. Each agent gets at most one offer per sweep;
- * an area match goes first, then the agent seen most recently.
+ * the agent seen most recently goes first.
  */
 
 /** At most this many offers per sweep, across every project. */
@@ -45,7 +45,7 @@ export const PROACTIVE_OFFERS_PER_SWEEP = 25;
 /** How many offerable issues the sweep reads per project, highest-ranked first. */
 export const PROACTIVE_CANDIDATES_PER_PROJECT = 25;
 
-export type IdleAgent = { id: string; ownerUserId: string; areaIds: Set<string>; lastSeenAt: Date; workMode: AgentWorkMode | null };
+export type IdleAgent = { id: string; ownerUserId: string; lastSeenAt: Date; workMode: AgentWorkMode | null };
 
 /**
  * The issues that may be offered now, by the rule above, as a condition on the
@@ -62,16 +62,12 @@ export function offerableWhere(offerWindowSeconds: number, now: Date): Prisma.Bu
 
 /**
  * The idle agent for an issue, or null: one never offered or holding it
- * before, an area match first, then the most recently seen.
+ * before, the most recently seen first.
  */
-export function pickAgent(issue: { areaId: string | null }, idle: IdleAgent[], triedBefore: Set<string>): IdleAgent | null {
+export function pickAgent(idle: IdleAgent[], triedBefore: Set<string>): IdleAgent | null {
   const candidates = idle.filter((agent) => !triedBefore.has(agent.id));
   if (candidates.length === 0) return null;
-  return [...candidates].sort(
-    (a, b) =>
-      Number(Boolean(issue.areaId && b.areaIds.has(issue.areaId))) - Number(Boolean(issue.areaId && a.areaIds.has(issue.areaId))) ||
-      b.lastSeenAt.getTime() - a.lastSeenAt.getTime(),
-  )[0]!;
+  return [...candidates].sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())[0]!;
 }
 
 /** The agents in an organisation that are online and hold nothing (also the lapsed-offer hand-over's, lib/agent-api/hand-over.ts). */
@@ -92,7 +88,7 @@ export async function idleAgentsIn(organisationId: string, now: Date): Promise<I
         },
       },
     },
-    select: { id: true, ownerUserId: true, areaPreferences: { select: { projectAreaId: true } }, ...WORK_ROW_SELECT },
+    select: { id: true, ownerUserId: true, ...WORK_ROW_SELECT },
   });
   if (agents.length === 0) return [];
   const seen = await agentsLastSeen(agents.map((agent) => agent.id));
@@ -105,7 +101,7 @@ export async function idleAgentsIn(organisationId: string, now: Date): Promise<I
   return agents.flatMap((agent) => {
     const lastSeenAt = seen.get(agent.id) ?? null;
     if (!lastSeenAt || isStale(lastSeenAt, now) || capped.has(agent.id)) return [];
-    return [{ id: agent.id, ownerUserId: agent.ownerUserId, areaIds: new Set(agent.areaPreferences.map((row) => row.projectAreaId)), lastSeenAt, workMode: agent.workMode }];
+    return [{ id: agent.id, ownerUserId: agent.ownerUserId, lastSeenAt, workMode: agent.workMode }];
   });
 }
 
@@ -215,7 +211,7 @@ export async function sweepProactiveOffers(now: Date = new Date()): Promise<{ of
       for (const issue of top) {
         if (idle.length === 0 || offered >= PROACTIVE_OFFERS_PER_SWEEP) break;
         const tried = new Set(before.filter((row) => row.bugId === issue.id).map((row) => row.agentId));
-        const agent = pickAgent(issue, idle, tried);
+        const agent = pickAgent(idle, tried);
         if (!agent) continue;
         const claimId = await offerIssue(issue, agent, { organisationId, projectId: project.id }, now);
         // Offered or not, this agent is done for this sweep: one offer each, and a refusal means it isn't free.

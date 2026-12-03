@@ -15,7 +15,6 @@ export type PublicIssueSummary = {
   substatus: Substatus;
   createdAt: Date;
   updatedAt: Date;
-  area: { name: string } | null;
   type: { name: string } | null;
   _count: { publicFeedbackVotes: number };
 };
@@ -33,7 +32,6 @@ const PUBLIC_ISSUE_SELECT = {
   substatus: true,
   createdAt: true,
   updatedAt: true,
-  area: { select: { name: true } },
   type: { select: { name: true } },
   _count: { select: { publicFeedbackVotes: true } },
 } satisfies Prisma.BugSelect;

@@ -3,7 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
 const output = z.object({ description: z.string().trim().min(30).max(2000) });
-export type DescriptionContext = { name: string; organisation: string; areas: string[]; brief: { product: string | null; audience: string | null } | null; details: string };
+export type DescriptionContext = { name: string; organisation: string; brief: { product: string | null; audience: string | null } | null; details: string };
 /** Ziki-managed drafting only: never writes or fetches repository/website content. */
 export async function generateProjectDescription(context: DescriptionContext): Promise<string | null> {
   const apiKey = process.env.ZIKI_CLAUDE_API_KEY?.trim();

@@ -222,10 +222,9 @@ type BlockCode = "not_priced" | "out_of_funds" | "paused";
 export async function budgetBlock(db: Db, bugId: string, now: Date = new Date()): Promise<{ code: BlockCode; message: string } | null> {
   const bug = await db.bug.findUnique({
     where: { id: bugId },
-    select: { projectId: true, ...SETTLE_FIELDS, project: { select: { budgetPausedAt: true, solo: true } } },
+    select: { projectId: true, ...SETTLE_FIELDS, project: { select: { budgetPausedAt: true } } },
   });
-  // A Solo project (#solo) has no prices or funding: nothing blocks its awards.
-  if (!bug || bug.project.solo) return null;
+  if (!bug) return null;
   if (bug.project.budgetPausedAt) return { code: "paused", message: PAUSED_MESSAGE };
   const stage = priceStage(bug, now);
   if (stage.stage === "estimating" || stage.stage === "settling") return { code: "not_priced", message: unpricedMessage(stage) };
@@ -241,9 +240,7 @@ export async function budgetBlock(db: Db, bugId: string, now: Date = new Date())
  */
 export async function unaffordableIssueIds(db: Db, projectId: string, bugIds: string[], now: Date = new Date()): Promise<Set<string>> {
   if (bugIds.length === 0) return new Set();
-  const project = await db.project.findUnique({ where: { id: projectId }, select: { budgetPausedAt: true, solo: true } });
-  // A Solo project (#solo) has no prices or funding: none of them is blocked.
-  if (project?.solo) return new Set();
+  const project = await db.project.findUnique({ where: { id: projectId }, select: { budgetPausedAt: true } });
   // Paused: nothing new is awarded, so every one of them is blocked.
   if (!project || project.budgetPausedAt) return new Set(bugIds);
   const [bugs, held, available] = await Promise.all([
@@ -336,9 +333,7 @@ export async function raiseIssuePrice(userId: string, bugId: string, zik: number
  * isn't yet. A paused budget starts no new work. Throws CoinError before writing anything when it can't.
  */
 export async function reserveForIssue(tx: Tx, bugId: string): Promise<number> {
-  const paused = await tx.bug.findUniqueOrThrow({ where: { id: bugId }, select: { project: { select: { budgetPausedAt: true, solo: true } } } });
-  // A Solo project (#solo) has no prices or funding: nothing to reserve.
-  if (paused.project.solo) return 0;
+  const paused = await tx.bug.findUniqueOrThrow({ where: { id: bugId }, select: { project: { select: { budgetPausedAt: true } } } });
   if (paused.project.budgetPausedAt) throw new CoinError("paused", PAUSED_MESSAGE);
   const result = await lockPrice(tx, bugId);
   if (!result.locked) throw new CoinError(result.code, result.message);

@@ -25,7 +25,7 @@ export const FINISHED_STATUS_VALUES = ["resolved", "closed"] as const;
 /**
  * The issue lists' two tabs for people (#simple-lists): In progress holds everything not yet delivered and
  * Delivered everything delivered, live included. Each is a filter token over its statuses; the Status filter
- * narrows it to one. The Work queue keeps every status apart.
+ * narrows it to one.
  */
 export const PROGRESS_STATUS_FILTER = "progress";
 export const DELIVERED_STATUS_FILTER = "delivered";

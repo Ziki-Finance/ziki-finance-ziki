@@ -90,6 +90,7 @@ enum ActivityType {
   comment_deleted
   type_changed
   category_changed
+  /// Written by nothing now that project areas are gone; kept so old history rows still read.
   area_changed
   duplicate_changed
   blocker_changed
@@ -258,33 +259,6 @@ enum ThemePreference {
   dark
 }
 
-/// A goal's lifecycle (#616). Only `active` goals accept new splits.
-enum GoalStatus {
-  active
-  completed
-  cancelled
-}
-
-/// How a split computed each slice of a goal's budget pool (#616).
-enum GoalSplitMethod {
-  /// Every target named its own amount.
-  manual
-  /// Amounts follow the targets' weights, largest-remainder rounding.
-  proportional
-  /// Targets carry percentage shares that must total exactly 100.
-  milestone
-  /// Every target gets an equal slice; the remainder spreads from the front.
-  even
-}
-
-/// What one allocation points at (#616): an issue, a nested goal, or an
-/// agent deliverable.
-enum GoalAllocationTarget {
-  issue
-  goal
-  agent
-}
-
 model User {
   featurePlans                FeaturePlan[]
   savedIssueViews             SavedIssueView[]
@@ -409,7 +383,6 @@ model User {
   /// Finance belongs to no organisation; every record is scoped to its owner.
   financeCriteria             FinanceCriteria[]             @relation("FinanceCriteriaOwner")
   financeRuns                 FinanceRun[]                  @relation("FinanceRunOwner")
-  goalsCreated                Goal[]                        @relation("GoalCreator")
   jobSubmissions              JobSubmission[]               @relation("JobSubmissionBeneficiary")
   jobReviews                  JobReview[]                   @relation("JobReviewBeneficiary")
   jobReviewOffers             JobReviewOffer[]              @relation("JobReviewOfferBeneficiary")
@@ -588,8 +561,6 @@ model Bug {
   organisation              Organisation            @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   projectId                 String
   project                   Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  areaId                    String?
-  area                      ProjectArea?            @relation(fields: [areaId], references: [id], onDelete: SetNull)
   /// #423: the person the work is for. The reporter unless an agent filed it
   /// for someone else; points go to this person, never to the agent.
   beneficiaryUserId         String
@@ -670,7 +641,6 @@ model Bug {
   idempotencyKeys           IdempotencyKey[]
   agentEvents               AgentEvent[]
   auditEvents               AgentAuditEvent[]
-  goalAllocations           GoalAllocation[]
   mistakes                  AgentMistake[]
   supportThreads            SupportThread[]
   /// #time-tracking: time logged against this issue.
@@ -686,7 +656,6 @@ model Bug {
   @@index([organisationId, projectId, substatus])
   @@index([projectId, track, status])
   @@index([linkedIssueId])
-  @@index([projectId, areaId])
   @@index([beneficiaryUserId])
   @@index([createdByAgentId])
   @@index([typeId])
@@ -997,7 +966,6 @@ model Organisation {
   notifications      Notification[]
   projectAuditEvents ProjectAuditEvent[]
   jobs               Job[]
-  goals              Goal[]
   supportThreads     SupportThread[]
   secretAlerts       SecretAlert[]
   proofRules         ProofRule[]
@@ -1066,24 +1034,17 @@ model Project {
   budgetAlert             String?
   /// Set while the owner has paused the budget (#project-budget): no new issue is awarded or offered, the money stays put and work already under way carries on.
   budgetPausedAt          DateTime?
-  /// Solo (#solo): the owner works on this project with their own agents only, nobody else. Ideas become issues at
-  /// once, one confirmation and one judgement by the owner's own agents (or the owner) are enough, and there are no
-  /// prices, funding or payments: no money moves, so nothing has to be protected. Ends when the project is opened to
-  /// other people or agents.
-  solo                    Boolean                 @default(false)
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   coinEntries             CoinEntry[]
   bugs                    Bug[]
   ideas                   Idea[]
-  areas                   ProjectArea[]
   redesigns               RedesignProposal[]
   testMissions            TestMission[]
   auditEvents             ProjectAuditEvent[]
   jobs                    Job[]
   agentEvents             AgentEvent[]
-  goals                   Goal[]
   workflow                ProjectWorkflow?
   previewSettings         ProjectPreviewSettings?
   previewBuilds           PreviewBuild[]
@@ -1095,7 +1056,6 @@ model Project {
   memberships             ProjectMembership[]
   joinRequests            ProjectJoinRequest[]
   repositories            ProjectRepository[]
-  proofRules              ProofRule[]
   forumPosts              ForumPost[]
   workAlerts              WorkAlert[]
   workSnapshots           WorkSnapshot[]
@@ -1218,38 +1178,6 @@ model PreviewBuild {
 
   @@unique([bugId, headSha])
   @@index([status, updatedAt])
-}
-
-/// A project-owned work area, such as frontend or backend (#609).
-model ProjectArea {
-  id               String                @id @default(cuid())
-  projectId        String
-  name             String
-  slug             String
-  description      String?
-  paths            String[]              @default([])
-  createdAt        DateTime              @default(now())
-  updatedAt        DateTime              @updatedAt
-  project          Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  bugs             Bug[]
-  ideas            Idea[]
-  agentPreferences AgentAreaPreference[]
-  proofRules       ProofRule[]
-
-  @@unique([projectId, slug])
-  @@index([projectId])
-}
-
-/// An agent's preferred areas for a project. Preference never restricts access.
-model AgentAreaPreference {
-  agentId       String
-  projectAreaId String
-  createdAt     DateTime    @default(now())
-  agent         Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  projectArea   ProjectArea @relation(fields: [projectAreaId], references: [id], onDelete: Cascade)
-
-  @@id([agentId, projectAreaId])
-  @@index([projectAreaId])
 }
 
 /// A route, role, and viewport slice for exploratory testing (#619).
@@ -1521,7 +1449,6 @@ model Agent {
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   owner                User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  areaPreferences      AgentAreaPreference[]
   apiKeys              AgentApiKey[]
   /// Where it works (#user-agents): one activation per organisation, each with that organisation's grants.
   activations          AgentActivation[]
@@ -1556,7 +1483,6 @@ model Agent {
   financeCandidateSignals FinanceCandidateSignal[]
   inboxItems           AgentInboxItem[]
   workAlerts           WorkAlert[]
-  goalAllocations      GoalAllocation[]
   recordedMistakes     AgentMistake[]
 
   ideaVerdicts           IdeaVerdict[]
@@ -2107,8 +2033,6 @@ model Idea {
   /// The marketing asset this idea is about (#marketing-assets). Converting copies it to the issue.
   assetId                 String?
   asset                   MarketingAsset?   @relation(fields: [assetId], references: [id], onDelete: SetNull)
-  areaId                  String?
-  area                    ProjectArea?      @relation(fields: [areaId], references: [id], onDelete: SetNull)
   proofLinks              String[]          @default([])
   organisationId          String
   organisation            Organisation      @relation(fields: [organisationId], references: [id], onDelete: Restrict)
@@ -2414,23 +2338,18 @@ model TestVerdict {
   @@index([agentId])
 }
 
-/// What a judgement must prove (#deeper-testing). With no project, a rule of the
-/// organisation: for every issue, or for one issue type. With a project, a rule
-/// for one of its areas. `checks` are built-in check ids (lib/proof.ts) or
-/// `ProofCheck` ids. An organisation with no rules works as before.
+/// What a judgement must prove (#deeper-testing): a rule of the organisation,
+/// for every issue or for one issue type. `checks` are built-in check ids
+/// (lib/proof.ts) or `ProofCheck` ids. An organisation with no rules works as before.
 model ProofRule {
   id             String       @id @default(cuid())
   organisationId String
-  projectId      String?
   issueTypeId    String?
-  projectAreaId  String?
   checks         String[]     @default([])
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   issueType      IssueType?   @relation(fields: [issueTypeId], references: [id], onDelete: Cascade)
-  projectArea    ProjectArea? @relation(fields: [projectAreaId], references: [id], onDelete: Cascade)
 
   @@index([organisationId])
 }
@@ -2768,74 +2687,6 @@ model JobReviewOffer {
   @@index([submissionId, status])
   @@index([agentId, status])
   @@index([beneficiaryUserId, status])
-}
-
-/// A funded objective inside a project (#616). `budgetPool` is the total the
-/// goal may split across issues, nested goals, and agent deliverables;
-/// `allocated` is the slice already carved out and never exceeds the pool.
-model Goal {
-  id                String           @id @default(cuid())
-  organisationId    String
-  projectId         String
-  /// The person who created the goal.
-  createdById       String
-  title             String
-  description       String?
-  /// Total credits this goal may split (#616). Never negative.
-  budgetPool        Int
-  /// Sum of the live allocations, maintained inside the split transaction.
-  allocated         Int              @default(0)
-  status            GoalStatus       @default(active)
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @default(now()) @updatedAt
-  organisation      Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  project           Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy         User             @relation("GoalCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  /// Slices carved out of this goal's own budget pool.
-  allocations       GoalAllocation[]
-  /// Slices of this goal's pool that were given to it from a parent goal.
-  nestedAllocations GoalAllocation[] @relation("GoalAllocationNested")
-
-  @@index([organisationId, createdAt])
-  @@index([projectId])
-  @@index([organisationId, projectId])
-}
-
-/// One slice carved out of a goal's budget pool (#616). Append-only: rows are
-/// never edited or deleted; releasing one sets `releasedAt`. `sourceKey` makes
-/// a split idempotent, the way `PointEntry.sourceKey` does for points.
-model GoalAllocation {
-  id            String               @id @default(cuid())
-  /// The goal whose pool this slice came from.
-  goalId        String
-  /// How the amount was computed (lib/goals/pool-split.ts).
-  method        GoalSplitMethod
-  targetType    GoalAllocationTarget
-  /// Set when `targetType = issue`.
-  targetBugId   String?
-  /// Set when `targetType = goal` — a nested goal's budget slice.
-  targetGoalId  String?
-  /// Set when `targetType = agent`; null when the deliverable names no agent.
-  targetAgentId String?
-  /// Human name for an agent deliverable, e.g. "Audit report".
-  label         String?
-  /// Credits carved out of the pool. Always positive; release unallocates.
-  amount        Int
-  /// Idempotency key: a retried split creates each row at most once per goal (#505).
-  sourceKey     String
-  /// Set when the slice is returned to the pool; the row itself stays.
-  releasedAt    DateTime?
-  createdAt     DateTime             @default(now())
-  goal          Goal                 @relation(fields: [goalId], references: [id], onDelete: Cascade)
-  bug           Bug?                 @relation(fields: [targetBugId], references: [id], onDelete: SetNull)
-  targetGoal    Goal?                @relation("GoalAllocationNested", fields: [targetGoalId], references: [id], onDelete: SetNull)
-  agent         Agent?               @relation(fields: [targetAgentId], references: [id], onDelete: SetNull)
-
-  @@unique([goalId, sourceKey])
-  @@index([goalId, createdAt])
-  @@index([targetBugId])
-  @@index([targetGoalId])
-  @@index([targetAgentId])
 }
 
 model RedesignProposal {
