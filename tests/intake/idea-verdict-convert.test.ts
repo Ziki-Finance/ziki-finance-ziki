@@ -551,3 +551,16 @@ describe("the marketing track at conversion", () => {
     expect(marketingIdeaFieldsSchema.safeParse({ track: "marketing", rationale: "People keep asking." }).success).toBe(true);
   });
 });
+
+describe("demoting an issue back to its idea (#801)", () => {
+  const fresh = { substatus: "requires_confirmation", confirmations: 0, bids: 0, claims: 0, pullRequestUrl: null, pullRequestReports: 0 };
+
+  it("allows it only while nothing depends on the issue", async () => {
+    const { demoteBlockers } = await import("@/lib/agent-api/demote-issue");
+    expect(demoteBlockers(fresh)).toEqual([]);
+    expect(demoteBlockers({ ...fresh, substatus: "open" })).toEqual(["not_requires_confirmation"]);
+    expect(demoteBlockers({ ...fresh, confirmations: 1, bids: 2, claims: 1 })).toEqual(["confirmations", "bids", "claim"]);
+    expect(demoteBlockers({ ...fresh, pullRequestUrl: "https://github.com/o/r/pull/1" })).toEqual(["pull_request"]);
+    expect(demoteBlockers({ ...fresh, pullRequestReports: 1 })).toEqual(["pull_request"]);
+  });
+});
