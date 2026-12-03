@@ -11,12 +11,12 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
 
 jobs:
   ci:
     name: Lint, Type Check, Test & Build
-    runs-on: [self-hosted, emerjent]
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","emerjent"]') }}
     timeout-minutes: 15
     env:
       DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
@@ -69,24 +69,7 @@ jobs:
           pnpm test
           pnpm build
 
-      # Next.js keeps its build cache in .next/cache; restoring it reuses work from earlier builds.
-      - name: Restore Next.js build cache
-        uses: actions/cache@v4
-        with:
-          path: .next/cache
-          key: next-ci-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            next-ci-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-            next-ci-${{ runner.os }}-
-      - name: Build
-        env:
-          DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
-          AUTH_SECRET: "ci-build-secret-dummy-must-be-long-enough-32-chars"
-          NEXTAUTH_URL: "http://localhost:3000"
-          # The build runs near Node's default memory limit and sometimes fails with "JavaScript heap out of memory".
-          # Each Node process (the build and its webpack worker) gets this limit; 6 GB each outgrew the runner's RAM.
-          NODE_OPTIONS: "--max-old-space-size=4096"
-        run: pnpm build
+      # No build here: the e2e job builds the app, and the type check above covers types.
 
   # The CLI scenarios (cli/tests) drive the real agent API through `pnpm ziki`.
   # This is where they are required: locally they run only for changes to the
@@ -96,7 +79,7 @@ jobs:
   # against `next dev`, as they do locally, so this job adds no second build.
   cli:
     name: CLI scenarios
-    runs-on: [self-hosted, emerjent]
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","emerjent"]') }}
     timeout-minutes: 20
     services:
       postgres:
@@ -170,7 +153,7 @@ jobs:
     # Pinned: ubuntu-latest is moving to 26.04, where `playwright install
     # chromium` fails ("does not support chromium on ubuntu26.04-x64").
     # Go back to ubuntu-latest once Playwright supports it.
-    runs-on: [self-hosted, emerjent]
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","emerjent"]') }}
     timeout-minutes: 15
     services:
       postgres:
