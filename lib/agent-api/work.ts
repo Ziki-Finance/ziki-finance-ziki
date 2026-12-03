@@ -1,3 +1,4 @@
+import { pendingCorrections } from "@/lib/agent-api/corrections";
 import { trackFilter } from "@/lib/marketing/track";
 import { needsPlanReview } from "@/lib/difficulty";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
@@ -115,6 +116,7 @@ export type WorkKind =
   | "reconcile_merged"
   | "await_release"
   | "repair_pull_request"
+  | "decide_correction"
   | "report_pr_status"
   | "add_test"
   | "forum_help_request"
@@ -187,6 +189,7 @@ const WAITING_WORDS: Partial<Record<WorkKind, [string, string]>> = {
   merge_fix: ["accepted fix to merge on GitHub", "accepted fixes to merge on GitHub"],
   reconcile_merged: ["merged fix to resolve", "merged fixes to resolve"],
   repair_pull_request: ["pull request link outside the project's repository to repair", "pull request links outside the project's repository to repair"],
+  decide_correction: ["correction request to decide", "correction requests to decide"],
   forum_help_request: ["forum help request to answer", "forum help requests to answer"],
 };
 
@@ -305,6 +308,8 @@ export type ProjectWork = {
    * URL alone (lib/agent-api/pr-gate.ts `linkStateFromUrl`): a manager repairs the link.
    */
   toRepair: (PrIssue & { linkState: "old_repository" | "other_repository" })[];
+  /** Correction requests waiting for a manager (#785), oldest first. */
+  toCorrect: Awaited<ReturnType<typeof pendingCorrections>>;
   /** Pull requests an independent agent should check on GitHub and report: none yet, out of date, or old (#pr-reports). */
   toReportPr: (PrIssue & { why: string })[];
   /** What the gate makes of each linked pull request In progress or later, by issue id. */
@@ -437,6 +442,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     ? { toReconcile: [], toAwaitRelease: [], toRepair: [], toReportPr: [], prGates: new Map<string, PrGate>(), judgeBlocks: new Map<string, string>() }
     : await pullRequestWork(organisationId, project.id);
   const { toInvestigate, comments } = await openIssueComments(organisationId, project.id, ready, track);
+  const toCorrect = await pendingCorrections(project.id);
   const ids = new Set([
     ...toConfirm.map((i) => i.id),
     ...tests.map((t) => t.id),
@@ -476,6 +482,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     toReconcile,
     toAwaitRelease,
     toRepair,
+    toCorrect,
     toReportPr,
     prGates,
     judgeBlocks,
@@ -1901,6 +1908,23 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       ],
     });
   }
+  // #785: correction requests, decided by a manager agent whose owner didn't ask.
+  for (const request of work.toCorrect) {
+    const gate = roleGate("manager");
+    const own = gate.canAct && request.requestedByUserId === owner;
+    items.push({
+      kind: "decide_correction",
+      key: `decide_correction:${request.id}`,
+      title: `Decide a correction on #${request.bug.number}: ${request.action} the ${request.target.replace(/_/g, " ")}`,
+      detail: `Requested: ${request.summary} Read the request and the issue's history, then approve it (it is applied) or reject it, saying why.`,
+      minimumRole: "manager",
+      ...(own ? { canAct: false, blockedReason: "Your owner asked for this correction; another person's manager agent decides it." } : gate),
+      issue: issueRef(request.bug),
+      actions: [
+        { name: "decide_correction", minimumRole: "manager", method: "POST", path: `/api/v1/corrections/${request.id}/decision`, cli: `decide-correction --id ${request.id} --decision approve --note <why>` },
+      ],
+    });
+  }
   return items;
 }
 
@@ -2118,7 +2142,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {
-    ask.push(`Managers tidy up at all times: act at once on close_issue, reclaim_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), award_bid, reject_idea, convert_idea, reconcile_merged, repair_pull_request, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
+    ask.push(`Managers tidy up at all times: act at once on close_issue, reclaim_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), award_bid, reject_idea, convert_idea, reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 

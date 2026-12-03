@@ -130,7 +130,7 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     toDeliverStranded: [],
     toReconcile: [],
     toAwaitRelease: [],
-    toRepair: [],
+    toRepair: [], toCorrect: [],
     toReportPr: [],
     prGates: new Map(),
     judgeBlocks: new Map(),
@@ -458,7 +458,7 @@ describe("workFeed marketing track response shape and items", () => {
       jobs: [],
       toReconcile: [],
       toAwaitRelease: [],
-      toRepair: [],
+      toRepair: [], toCorrect: [],
       toReportPr: [],
     });
     const items = itemsFor(agent("working"), marketingWork, nothingMine);

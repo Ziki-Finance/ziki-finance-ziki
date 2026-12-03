@@ -22,6 +22,7 @@ import { parseEstimate, rewardView } from "@/lib/agent-api/reward-estimates";
 import { leadSchema } from "@/lib/validations/lead";
 import { joinAnswersSchema } from "@/lib/validations/join-questions";
 import { closeIssueSchema } from "@/lib/agent-api/close-suggestions";
+import { correctionRequestSchema } from "@/lib/agent-api/corrections";
 
 /** Invalid payloads and unsafe input are rejected before they reach the database or the page. */
 const valid = { title: "Login button broken", description: "Clicking sign in does nothing on mobile." };
@@ -403,5 +404,21 @@ describe("closing as done elsewhere (#786)", () => {
     expect(closeIssueSchema.safeParse({ ...base, doneBy: { pullRequestUrl: "https://example.com/pull/1" } }).success).toBe(false);
     expect(closeIssueSchema.safeParse({ ...base, doneBy: { pullRequestUrl: "https://github.com/emerjent/ziki/pull/343" } }).success).toBe(true);
     expect(closeIssueSchema.safeParse({ ...base, doneBy: { issue: 740 } }).success).toBe(true);
+  });
+});
+
+describe("correction requests (#785)", () => {
+  const why = { summary: "The wrong agent resolved it.", description: "The worker's agent merged it; the owner's manager only resolved." };
+
+  it("needs the agent to credit for a reattribution, and the report for a report", () => {
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "reattribute", ...why }).success).toBe(false);
+    expect(correctionRequestSchema.safeParse({ target: "pull_request_report", action: "undo", ...why }).success).toBe(false);
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "undo", reattributeTo: "a1", ...why }).success).toBe(false);
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "reattribute", reattributeTo: "a1", ...why }).success).toBe(true);
+    expect(correctionRequestSchema.safeParse({ target: "deployment_report", action: "undo", targetId: "r1", ...why }).success).toBe(true);
+  });
+
+  it("refuses a request without its reason", () => {
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "undo" }).success).toBe(false);
   });
 });

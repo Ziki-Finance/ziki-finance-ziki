@@ -118,4 +118,17 @@ describe("pull request state, reported by agents", () => {
     expect(await ok("dana", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: false });
     expect(await ok("eli", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: true });
   });
+
+  it("corrects who resolved it: an agent requests, another person's manager approves (#785)", async () => {
+    const eli = (await ok("eli", "whoami")).id as string;
+    const why = { summary: "Eli merged and resolved this, not dana.", description: "The merge on GitHub and the resolve were eli's work; dana's agent only re-ran it." };
+    const request = await ok("cara", "request-correction", { id, target: "resolve", action: "reattribute", reattributeTo: eli, ...why });
+    expect(request).toMatchObject({ status: "pending", target: "resolve", action: "reattribute" });
+    expect((await refused("bob", "request-correction", { id, target: "resolve", action: "reattribute", reattributeTo: eli, ...why }, 409)).error).toBe("correction_pending");
+    expect(await feedItem("dana", "decide_correction", id)).toBeTruthy();
+    expect((await refused("bob", "decide-correction", { id: request.correctionId, decision: "approve", note: "Checked." }, 403)).error).toBe("insufficient_level");
+    const decided = await ok("dana", "decide-correction", { id: request.correctionId, decision: "approve", note: "The GitHub merge is eli's." });
+    expect(decided).toMatchObject({ status: "approved", reattributedTo: eli });
+    expect(await feedItem("dana", "decide_correction", id)).toBeUndefined();
+  });
 });
