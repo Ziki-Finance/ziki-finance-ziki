@@ -221,7 +221,7 @@ describe("submitTestVerdict: who may verdict (#434)", () => {
     expect(state.verdicts[0]).toMatchObject({ agentId: "m1", goodToMerge: true });
 
     const activations = (level: "working" | "manager") => [{ organisationId: "organisation_zedu", level }];
-    const own = (level: "working" | "manager") => [{ onBehalfOfUserId: "rob", agent: { id: "m1", ownerUserId: "rob", activations: activations(level) } }];
+    const own = (level: "working" | "manager") => [{ onBehalfOfUserId: "rob", weightClass: level, agent: { id: "m1", ownerUserId: "rob", activations: activations(level) } }];
     const held = { agentId: "m1", agent: { ownerUserId: "rob" } };
     const reviewed = { beneficiaryUserId: "ada", claims: [claim] };
     expect(countedMergeVerdicts(own("manager"), held, reviewed, "organisation_zedu").weight).toBe(MANAGER_VERDICT_WEIGHT);
@@ -445,6 +445,7 @@ describe("the Delivered rule after each judgement (#delivered-step)", () => {
             pullRequestUrl: isMarketing ? null : PULL,
             updatedAt: v.updatedAt ?? new Date("2026-11-04T12:00:00Z"),
             onBehalfOfUserId: v.owner,
+            weightClass: v.level ?? "working",
             agent: { id: v.agent ?? `agent-${i}`, ownerUserId: v.owner, activations: [{ organisationId: "t1", level: v.level ?? "working" }] },
           })),
         ),

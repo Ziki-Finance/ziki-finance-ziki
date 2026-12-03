@@ -2376,6 +2376,9 @@ model TestVerdict {
   /// What this judgement proved (#deeper-testing), lib/proof.ts: { checks, squares, rating }.
   /// Each entry is { result: pass | fail | na, attachmentId?, shows?, test?, reason? }, on `headSha`.
   proof            Json?
+  /// #792: the agent's class when it gave this judgement (`manager` for a manager or merger agent, else
+  /// `working`), as confirmations keep theirs. It decides the weight, so a later class change doesn't re-weigh it.
+  weightClass      String    @default("working")
   createdAt        DateTime  @default(now())
   /// Set when the reviewer changed their verdict (#529).
   changedAt        DateTime?

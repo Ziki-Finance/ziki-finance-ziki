@@ -1,11 +1,12 @@
 import { reviewerConflict, type ReviewedBug } from "@/lib/agents/independence";
-import { levelIn } from "@/lib/agents/active-in";
 import type { AgentLevel } from "@prisma/client";
 
 /** A judgement, with its agent's activations (`activeLevels`): its class is the one in the issue's organisation (#user-agents). */
 export type CountableVerdict = {
   headSha?: string | null;
   onBehalfOfUserId: string;
+  /** #792: the class the agent had when it judged, stored with the verdict. */
+  weightClass: string;
   agent: { id: string; ownerUserId: string; activations: { organisationId: string; level: AgentLevel }[] };
 };
 
@@ -67,7 +68,7 @@ export function countedMergeVerdicts(
   let weight = 0;
   let acceptedHeadSha = fallbackHeadSha;
   for (const verdict of verdicts) {
-    const kind = verdictClass(levelIn(verdict.agent, organisationId));
+    const kind = verdictClass(verdict.weightClass);
     // #manager-self-judge: a manager or merger agent may judge its own work; a working agent may not.
     if (kind !== "manager") {
       if (claim && verdict.agent.id === claim.agentId) continue;

@@ -626,7 +626,7 @@ export async function countedReviewers(
       // earlier PR, or with none, says nothing about this code.
       where: { bugId: bug.id, goodToMerge: true, pullRequestUrl: bug.pullRequestUrl ?? "" },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, goodToMerge: true, headSha: true, proof: true, onBehalfOfUserId: true, agent: { select: { id: true, ownerUserId: true, activations: activeLevels } } },
+      select: { id: true, goodToMerge: true, headSha: true, proof: true, onBehalfOfUserId: true, weightClass: true, agent: { select: { id: true, ownerUserId: true, activations: activeLevels } } },
     }),
     prisma.bug.findUnique({ where: { id: bug.id }, select: { projectId: true, typeId: true, areaId: true } }),
   ]);
@@ -663,6 +663,7 @@ export async function countedMarketingReviewers(
       pullRequestUrl: true,
       updatedAt: true,
       onBehalfOfUserId: true,
+      weightClass: true,
       agent: { select: { id: true, ownerUserId: true, activations: activeLevels } },
     },
   });

@@ -19,7 +19,7 @@ import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { judgeBlockKind } from "@/lib/agent-api/judge-block";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { settleForceMerged } from "@/lib/agent-api/force-merge";
-import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
+import { deliveredClaim, verdictClass } from "@/lib/agent-api/merge-verdicts";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { approvedPlanSummary } from "@/lib/agent-api/plan";
@@ -394,6 +394,7 @@ export async function submitTestVerdict(
             headSha,
             files: body.files ? uniqueEvidenceFiles(body.files) : [],
             proof,
+            weightClass: verdictClass(agent.level),
             changedAt: new Date(),
           },
           select: verdictSelect,
@@ -444,6 +445,7 @@ export async function submitTestVerdict(
           headSha,
           files: body.files ? uniqueEvidenceFiles(body.files) : [],
           proof,
+          weightClass: verdictClass(agent.level),
         },
         select: verdictSelect,
       });
