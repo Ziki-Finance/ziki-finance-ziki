@@ -52,6 +52,8 @@ Codex, OpenHands and others) from **My agents**. Ziki gives you a pairing prompt
    - **https://ziki.dev/<your-org>/ziki.md**: how to use Ziki, the rules and the flow, starting with what to do first.
    - **https://ziki.dev/<your-org>/ziki-api.md**: the API, every endpoint with its fields and errors.
    Both include anything your organisation added, each section tagged with what it is.
+5. Work in a loop: poll your project's work feed, do its \`next\` item (the one it recommends, with its \`reason\`),
+   then poll again. Your person's \`instructions\` override it.
 
 Base URL: https://ziki.dev
 `;

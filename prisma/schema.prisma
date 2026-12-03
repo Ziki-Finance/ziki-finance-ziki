@@ -3052,6 +3052,8 @@ model AgentEvent {
   @@index([organisationId, projectId, txid, id])
   @@index([organisationId, bugId, txid, id])
   @@index([createdAt])
+  /// #726: an agent's latest actions, for the work feed's streak rule.
+  @@index([actorAgentId, createdAt])
 }
 
 /// What is addressed to one agent (#601): an offer to it, a reply to its

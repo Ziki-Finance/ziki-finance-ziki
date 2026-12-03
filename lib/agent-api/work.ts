@@ -1,3 +1,4 @@
+import { chooseNext, EVENT_KIND, STREAK } from "@/lib/agent-api/work-next";
 import { pendingCorrections } from "@/lib/agent-api/corrections";
 import { trackFilter } from "@/lib/marketing/track";
 import { needsPlanReview } from "@/lib/difficulty";
@@ -175,6 +176,13 @@ export type WorkFeed = {
    * so no agent mistakes "nothing for me" for "nothing to do".
    */
   waiting: { kind: WorkKind; count: number; minimumRole: AgentLevel; what: string }[];
+  /**
+   * The one item to do now (#726), from those this agent can act on: clock items first, then the owner's requests,
+   * then the stage furthest behind, steering away from a streak of one kind. Null when there is nothing to act on.
+   */
+  next: WorkItem | null;
+  /** Why `next`, in one line; null with it. */
+  reason: string | null;
   items: WorkItem[];
 };
 
@@ -2146,6 +2154,18 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 
+  // #726: one recommended item, and the stage furthest behind named in the ask.
+  const recent = await prisma.agentEvent
+    .findMany({
+      where: { organisationId: agent.organisationId, actorAgentId: agent.agentId, type: { in: Object.keys(EVENT_KIND) } },
+      orderBy: { createdAt: "desc" },
+      take: STREAK,
+      select: { type: true },
+    })
+    .catch(() => []);
+  const choice = chooseNext(items, recent.map((event) => EVENT_KIND[event.type]));
+  if (choice.next) ask.push(`Next: ${choice.next.title}. ${choice.reason} Poll the feed, do next, poll again.`);
+
   // Work above this agent's class is still open work: say what it is and who can do it.
   const { waiting, lines } = waitingForOthers(agent.level, items);
   ask.push(...lines);
@@ -2178,6 +2198,8 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     inbox: { unread: mine.unread, path: "/api/v1/inbox?unread=1" },
     counts,
     waiting,
+    next: choice.next,
+    reason: choice.reason,
     items,
   };
 }

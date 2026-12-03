@@ -755,3 +755,36 @@ describe("fair shares of a work alert", () => {
     expect(isAlertLapse({ open: ignored, step: "pass", lastActedAt: null, now: later })).toBe(true);
   });
 });
+
+describe("the recommended next item (#726)", () => {
+  const item = (kind: string, n: number, canAct = true) => ({ kind, key: `${kind}:${n}`, title: `${kind} ${n}`, detail: "", minimumRole: "working", canAct, actions: [] }) as unknown as import("@/lib/agent-api/work").WorkItem;
+
+  it("puts offers and the agent's own claims before anything else", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    const items = [item("idea", 1), item("idea", 2), item("active_claim", 3)];
+    expect(chooseNext(items, []).next?.kind).toBe("active_claim");
+  });
+
+  it("prefers the stage furthest behind, and never an item the agent can't act on", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    const items = [item("idea", 1), item("test_fix", 2), item("test_fix", 3), item("accept_fix", 4, false), item("accept_fix", 5, false), item("accept_fix", 6, false)];
+    const choice = chooseNext(items, []);
+    expect(choice.next?.key).toBe("test_fix:2");
+    expect(choice.reason).toContain("test verdicts");
+    expect(chooseNext(items, []).next?.key).toBe("test_fix:2");
+  });
+
+  it("after three actions of one kind picks another kind, unless it is the only one", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    const items = [item("test_fix", 1), item("test_fix", 2), item("idea", 3)];
+    expect(chooseNext(items, ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("idea");
+    expect(chooseNext(items, ["test_fix", "test_fix", "idea"]).next?.kind).toBe("test_fix");
+    expect(chooseNext([item("test_fix", 1)], ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("test_fix");
+  });
+
+  it("is null on an empty feed", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    expect(chooseNext([], [])).toEqual({ next: null, reason: null, bottleneck: null });
+    expect(chooseNext([item("idea", 1, false)], []).next).toBeNull();
+  });
+});
