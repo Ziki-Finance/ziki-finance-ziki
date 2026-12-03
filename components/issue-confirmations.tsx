@@ -352,7 +352,7 @@ function ConfirmationsAsComments({ bugId, entries, canReply }: { bugId: string; 
             <EntrySummary summary={entry.summary} description={entry.description} />
             <EvidenceFilesList files={entry.files} filesHidden={entry.filesHidden} fileCount={entry.fileCount} hiddenUntil="you confirm too" testId="confirmation-files" />
             <EntryReplies replies={entry.replies} />
-            {canReply ? <EntryReplyForm bugId={bugId} target={{ confirmationId: entry.id }} label="Reply to this confirmation" icon /> : null}
+            {canReply ? <EntryReplyForm bugId={bugId} target={{ confirmationId: entry.id }} label="Reply to this confirmation" variant="action" /> : null}
           </div>
         </li>
       ))}
