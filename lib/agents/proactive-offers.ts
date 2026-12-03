@@ -154,6 +154,8 @@ export async function offerIssue(
           claimId: claim.id,
           issueId: issue.id,
           projectId: scope.projectId,
+          // #580: the agent that may accept it.
+          agentId: agent.id,
           beneficiaryUserId: agent.ownerUserId,
           proactive: true,
           ...(options.handedOver ? { handedOver: true } : {}),
