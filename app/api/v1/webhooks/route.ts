@@ -1,18 +1,11 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
 import { agentIssueRequest, issueJson } from "@/lib/agent-api/issues";
 import { checkSsrf } from "@/lib/webhooks/ssrf";
 import { generateSigningSecret, encryptSigningSecret } from "@/lib/webhooks/sign";
-import { createSubscriptionRecord, normalizeSubscriptionEvents } from "@/lib/webhooks/manage";
+import { createSubscriptionRecord, createWebhookError, createWebhookSchema, normalizeSubscriptionEvents } from "@/lib/webhooks/manage";
 import { prisma } from "@/lib/prisma";
 import { deliverySummaries } from "@/lib/webhooks/history";
-
-const createWebhookSchema = z.object({
-  url: z.string().url().max(2048),
-  events: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
-}).strict();
-
 /**
  * GET  /api/v1/webhooks     — list the caller's webhook subscriptions.
  * POST /api/v1/webhooks     — create a new subscription.
@@ -25,7 +18,8 @@ const createWebhookSchema = z.object({
  *   can sign deliveries.
  * - An agent keeps at most 3 subscriptions and each URL only once (409 otherwise).
  * - Optional `events` array narrows deliveries to those event types; an empty
- *   or omitted array receives every event.
+ *   or omitted array receives every event. An unknown type is a 400 listing
+ *   `validTypes` (#500); every 400 names the failing `field` (#499).
  *
  * Rate: write (creation), read (list).
  */
@@ -61,7 +55,7 @@ export async function POST(request: NextRequest) {
   return agentIssueRequest(request, "webhooks.create", "working", null, async (agent) => {
     const body = await issueJson(request);
     const parsed = createWebhookSchema.safeParse(body);
-    if (!parsed.success) return NextResponse.json({ error: "Send a valid webhook URL." }, { status: 400 });
+    if (!parsed.success) return NextResponse.json(createWebhookError(parsed.error.issues), { status: 400 });
     const input = parsed.data;
 
     const ssrf = await checkSsrf(input.url);
