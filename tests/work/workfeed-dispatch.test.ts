@@ -130,7 +130,7 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     toDeliverStranded: [],
     toReconcile: [],
     toAwaitRelease: [],
-    toRepair: [], toCorrect: [],
+    toRepair: [], toCorrect: [], toRecheck: [],
     toReportPr: [],
     prGates: new Map(),
     judgeBlocks: new Map(),
@@ -458,7 +458,7 @@ describe("workFeed marketing track response shape and items", () => {
       jobs: [],
       toReconcile: [],
       toAwaitRelease: [],
-      toRepair: [], toCorrect: [],
+      toRepair: [], toCorrect: [], toRecheck: [],
       toReportPr: [],
     });
     const items = itemsFor(agent("working"), marketingWork, nothingMine);
@@ -786,5 +786,15 @@ describe("the recommended next item (#726)", () => {
     const { chooseNext } = await import("@/lib/agent-api/work-next");
     expect(chooseNext([], [])).toEqual({ next: null, reason: null, bottleneck: null });
     expect(chooseNext([item("idea", 1, false)], []).next).toBeNull();
+  });
+});
+
+describe("re-checking open issues after related code changed (#853)", () => {
+  it("pairs an open issue with a fix only when their files overlap", async () => {
+    const { evidencePaths, pathsOverlap } = await import("@/lib/agent-api/rechecks");
+    const confirmed = evidencePaths([{ path: "lib/save.ts", lines: "42" }], [{ path: "./app/page.tsx" }]);
+    expect(pathsOverlap(confirmed, evidencePaths([{ path: "app/page.tsx" }]))).toBe(true);
+    expect(pathsOverlap(confirmed, evidencePaths([{ path: "lib/other.ts" }]))).toBe(false);
+    expect(pathsOverlap(confirmed, evidencePaths(null, "not files"))).toBe(false);
   });
 });

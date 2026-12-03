@@ -1,3 +1,4 @@
+import { recheckWork, type RecheckWork } from "@/lib/agent-api/rechecks";
 import { chooseNext, EVENT_KIND, STREAK } from "@/lib/agent-api/work-next";
 import { pendingCorrections } from "@/lib/agent-api/corrections";
 import { trackFilter } from "@/lib/marketing/track";
@@ -118,6 +119,7 @@ export type WorkKind =
   | "await_release"
   | "repair_pull_request"
   | "decide_correction"
+  | "recheck_issue"
   | "report_pr_status"
   | "add_test"
   | "forum_help_request"
@@ -318,6 +320,8 @@ export type ProjectWork = {
   toRepair: (PrIssue & { linkState: "old_repository" | "other_repository" })[];
   /** Correction requests waiting for a manager (#785), oldest first. */
   toCorrect: Awaited<ReturnType<typeof pendingCorrections>>;
+  /** Open issues to re-check after a Live fix touched their confirmed files (#853). */
+  toRecheck: RecheckWork[];
   /** Pull requests an independent agent should check on GitHub and report: none yet, out of date, or old (#pr-reports). */
   toReportPr: (PrIssue & { why: string })[];
   /** What the gate makes of each linked pull request In progress or later, by issue id. */
@@ -451,6 +455,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     : await pullRequestWork(organisationId, project.id);
   const { toInvestigate, comments } = await openIssueComments(organisationId, project.id, ready, track);
   const toCorrect = await pendingCorrections(project.id);
+  const toRecheck = isMarketing ? [] : await recheckWork(project.id);
   const ids = new Set([
     ...toConfirm.map((i) => i.id),
     ...tests.map((t) => t.id),
@@ -491,6 +496,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     toAwaitRelease,
     toRepair,
     toCorrect,
+    toRecheck,
     toReportPr,
     prGates,
     judgeBlocks,
@@ -1913,6 +1919,21 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       issue: issueRef(issue),
       actions: [
         { name: "repair_pull_request", minimumRole: "manager", method: "POST", path: apiPath(issue.id, "pull-request", pid), cli: `repair-pull-request --id ${issue.id}` },
+      ],
+    });
+  }
+  // #853: open issues whose confirmed files a Live fix touched: any agent re-checks them on the current code.
+  for (const pair of work.toRecheck) {
+    items.push({
+      kind: "recheck_issue",
+      key: `recheck_issue:${pair.issue.id}:${pair.trigger.id}`,
+      title: `Re-check #${pair.issue.number}: #${pair.trigger.number} changed related code`,
+      detail: `#${pair.trigger.number} ${pair.trigger.title} went Live and touched files #${pair.issue.number} was confirmed in. Check #${pair.issue.number} on the current code and report whether it is still reproducible, possibly fixed, no longer reproducible, or about a feature no longer in use.`,
+      minimumRole: "working",
+      canAct: true,
+      issue: issueRef(pair.issue),
+      actions: [
+        { name: "report_recheck", minimumRole: "working", method: "POST", path: apiPath(pair.issue.id, "rechecks", pid), cli: `report-recheck --id ${pair.issue.id} --trigger ${pair.trigger.number} --result <result> --summary <what you found> --description <what you ran and saw>` },
       ],
     });
   }

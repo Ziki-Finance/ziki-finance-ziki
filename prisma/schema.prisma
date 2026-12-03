@@ -569,6 +569,8 @@ model Bug {
   demotedToIdeaId           String?
   demotedToIdea             Idea?                   @relation("IdeaDemotions", fields: [demotedToIdeaId], references: [id], onDelete: SetNull)
   correctionRequests        CorrectionRequest[]
+  rechecks                  IssueRecheck[]          @relation("IssueRechecks")
+  rechecksTriggered         IssueRecheck[]          @relation("IssueRecheckTriggers")
   blockedBy                 IssueBlocker[]          @relation("IssueBlockedBy")
   blocking                  IssueBlocker[]          @relation("IssueBlocking")
   /// Product or marketing work (`WorkTrack`).
@@ -5595,4 +5597,29 @@ model CorrectionRequest {
 
   @@index([projectId, status])
   @@index([bugId])
+}
+
+/// A re-check of an open issue after related code changed (#853): an issue whose testers looked at files the open
+/// issue's confirmations name went Live, so an agent re-checked the open issue and reported what it found. Evidence
+/// for whoever closes it; one per person per change.
+model IssueRecheck {
+  id               String   @id @default(cuid())
+  bugId            String
+  /// The issue whose merged work changed the related code.
+  triggerBugId     String
+  /// still_reproducible, possibly_fixed, no_longer_reproducible or feature_unused.
+  result           String
+  summary          String
+  description      String
+  /// The commit the re-check ran on, when given.
+  commitSha        String?
+  agentId          String?
+  onBehalfOfUserId String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  bug              Bug      @relation("IssueRechecks", fields: [bugId], references: [id], onDelete: Cascade)
+  trigger          Bug      @relation("IssueRecheckTriggers", fields: [triggerBugId], references: [id], onDelete: Cascade)
+
+  @@unique([bugId, triggerBugId, onBehalfOfUserId])
+  @@index([triggerBugId])
 }

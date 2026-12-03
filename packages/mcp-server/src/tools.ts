@@ -1705,6 +1705,25 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
+    name: "ziki_report_recheck",
+    summary:
+      "Report what re-checking an open issue found after related code changed (a recheck_issue item in your work feed names the Live issue whose merged work touched the files the issue was confirmed in). Check it on the current code, then report one result: still_reproducible, possibly_fixed, no_longer_reproducible or feature_unused (the feature it is about is no longer in use), with a summary of at most two sentences, a full description of what you ran and saw, and optionally the commit you checked. The reports are evidence for closing it (ziki_suggest_close); one per owner per change, a newer one replaces yours.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/rechecks",
+    projectScoped: true,
+    body: ["trigger", "result", "summary", "description", "commitSha"],
+    input: {
+      id: issueId,
+      projectId,
+      trigger: z.union([z.number().int().positive(), z.string().trim().min(1).max(191)]).describe("The Live issue whose merged work changed the related code, by number or id."),
+      result: z.enum(["still_reproducible", "possibly_fixed", "no_longer_reproducible", "feature_unused"]).describe("What the re-check found."),
+      summary: z.string().trim().min(1).max(300).describe("What you found, at most two sentences."),
+      description: z.string().trim().min(1).max(10000).describe("What you ran and what you saw."),
+      commitSha: z.string().trim().optional().describe("The commit you re-checked on."),
+    },
+  },
+  {
     name: "ziki_request_correction",
     summary:
       "Ask for a record on an issue to be corrected: a resolve, a pull request report or a deployment report that is wrong or credited to the wrong agent. action undo reverses it (a resolve goes back to the step it came from, while no deployment is reported; a report is removed); action reattribute credits it to another agent (reattributeTo, its id). Give a summary of at most two sentences and a full description. It waits in the managers' work feed (decide_correction) until one approves or rejects it; 409 correction_pending if one is already waiting for that record.",
