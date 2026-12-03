@@ -78,10 +78,11 @@ vi.mock("@/lib/agent-api/create-policy", async (importOriginal) => ({
 
 const db = vi.hoisted(() => {
   const tx = {
-    bug: { update: vi.fn(), updateMany: vi.fn() },
+    bug: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(async () => ({ substatus: "open" })) },
     delivery: { updateMany: vi.fn() },
     bugActivity: { create: vi.fn() },
     bugRevision: { create: vi.fn() },
+    testVerdict: { updateMany: vi.fn(async () => ({ count: 0 })) },
     issueConfirmation: { deleteMany: vi.fn() },
     agentAuditEvent: { update: vi.fn() },
     $queryRaw: vi.fn(async () => [{
@@ -409,5 +410,34 @@ describe("editPullRequestUrlAction (#edit-pr-link)", () => {
       expect(db.prisma.$transaction).not.toHaveBeenCalled();
       expect(db.tx.agentAuditEvent.update).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("an edit invalidates what depended on the old text (#867)", () => {
+  it("supersedes the judgements and sends an accepted fix back to review", async () => {
+    const { invalidateAfterEdit } = await import("@/lib/issue-edit");
+    const calls: { model: string; op: string; args: unknown }[] = [];
+    const tx = {
+      testVerdict: { updateMany: async (args: unknown) => (calls.push({ model: "testVerdict", op: "updateMany", args }), { count: 2 }) },
+      bug: {
+        findUnique: async () => ({ substatus: "accepted" }),
+        update: async (args: unknown) => (calls.push({ model: "bug", op: "update", args }), {}),
+      },
+      bugActivity: { create: async (args: unknown) => (calls.push({ model: "bugActivity", op: "create", args }), {}) },
+    };
+    const result = await invalidateAfterEdit(tx as never, "b1", "u1");
+    expect(result).toEqual({ supersededJudgements: 2, reopenedReview: true });
+    expect(calls[0]).toMatchObject({ model: "testVerdict", args: { where: { bugId: "b1", supersededAt: null } } });
+    expect(calls.find((c) => c.model === "bug")?.args).toMatchObject({ data: { status: "done", substatus: "requires_review" } });
+  });
+
+  it("leaves an issue that wasn't accepted where it is", async () => {
+    const { invalidateAfterEdit } = await import("@/lib/issue-edit");
+    const tx = {
+      testVerdict: { updateMany: async () => ({ count: 0 }) },
+      bug: { findUnique: async () => ({ substatus: "open" }), update: async () => { throw new Error("should not move"); } },
+      bugActivity: { create: async () => ({}) },
+    };
+    expect(await invalidateAfterEdit(tx as never, "b1", "u1")).toEqual({ supersededJudgements: 0, reopenedReview: false });
   });
 });

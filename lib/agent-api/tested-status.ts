@@ -123,7 +123,8 @@ export async function countedJudgements(
     if (!delivery) return null;
 
     const allVerdicts = await db.testVerdict.findMany({
-      where: { bugId },
+      // #867: a judgement given before the issue was last edited no longer counts.
+      where: { bugId, supersededAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
         ...judgementSelect,
@@ -134,7 +135,7 @@ export async function countedJudgements(
     verdicts = allVerdicts.filter((v) => judgementCounts(bug.track, v, delivery));
   } else {
     verdicts = await db.testVerdict.findMany({
-      where: { bugId, pullRequestUrl: bug.pullRequestUrl },
+      where: { bugId, pullRequestUrl: bug.pullRequestUrl, supersededAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: judgementSelect,
     });

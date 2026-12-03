@@ -623,7 +623,7 @@ export async function countedReviewers(
     prisma.testVerdict.findMany({
       // #526: only verdicts on the pull request linked now count; one on an
       // earlier PR, or with none, says nothing about this code.
-      where: { bugId: bug.id, goodToMerge: true, pullRequestUrl: bug.pullRequestUrl ?? "" },
+      where: { bugId: bug.id, goodToMerge: true, pullRequestUrl: bug.pullRequestUrl ?? "", supersededAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { id: true, goodToMerge: true, headSha: true, proof: true, onBehalfOfUserId: true, weightClass: true, agent: { select: { id: true, ownerUserId: true, activations: activeLevels } } },
     }),
@@ -650,7 +650,7 @@ export async function countedMarketingReviewers(
   claim: MergeClaim,
 ): Promise<{ reviewers: string[]; weight: number }> {
   const verdicts = await prisma.testVerdict.findMany({
-    where: { bugId: bug.id, goodToMerge: true },
+    where: { bugId: bug.id, goodToMerge: true, supersededAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,

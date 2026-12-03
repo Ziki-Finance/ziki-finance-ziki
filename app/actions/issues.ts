@@ -1,5 +1,6 @@
 "use server";
 
+import { invalidateAfterEdit } from "@/lib/issue-edit";
 import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { revalidatePath } from "next/cache";
 import { activeIn } from "@/lib/agents/active-in";
@@ -1075,6 +1076,8 @@ export async function editBugContentAction(
         editedById: userId,
       },
     });
+    // #867: judgements given before the edit stop counting too.
+    await invalidateAfterEdit(tx, bugId, userId);
 
     // #713: Editing an issue voids its confirmations. The entries and their
     // replies stay (a person wrote them), but only entries given after the

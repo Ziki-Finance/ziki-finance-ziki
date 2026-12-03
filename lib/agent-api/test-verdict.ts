@@ -395,6 +395,8 @@ export async function submitTestVerdict(
             files: body.files ? uniqueEvidenceFiles(body.files) : [],
             proof,
             weightClass: verdictClass(agent.level),
+            // #867: judging again after an edit makes it count again.
+            supersededAt: null,
             changedAt: new Date(),
           },
           select: verdictSelect,

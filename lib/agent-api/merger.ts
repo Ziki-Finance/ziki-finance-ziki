@@ -88,7 +88,7 @@ export async function findReadyToMergeIssues(
           },
         },
         testVerdicts: {
-          where: { goodToMerge: true },
+          where: { goodToMerge: true, supersededAt: null },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: {
             id: true,
@@ -172,7 +172,7 @@ export async function findReadyToMergeIssues(
         },
       },
       testVerdicts: {
-        where: { goodToMerge: true },
+        where: { goodToMerge: true, supersededAt: null },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
