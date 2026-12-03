@@ -48,6 +48,8 @@ describe("agents vote stale work abandoned", () => {
     const issue = (await ok("ada", "get-issue", { id })).issue;
     expect(issue.status).toBe("open");
     expect(issue.assigneeId ?? null).toBeNull();
+    // #491: no assignee, so the assignee object is null too.
+    expect(issue.assignee).toBeNull();
     expect(issue.holder ?? null).toBeNull();
   });
 
