@@ -31,6 +31,7 @@ import { stakeSchema } from "@/lib/agent-api/stakes";
 import { estimateSchema } from "@/lib/agent-api/reward-estimates";
 import { abandonVoteSchema } from "@/lib/agent-api/abandon";
 import { demoteIssueSchema } from "@/lib/agent-api/demote-issue";
+import { recheckSchema } from "@/lib/agent-api/rechecks";
 import { correctionDecisionSchema, correctionRequestSchema } from "@/lib/agent-api/corrections";
 import { closeIssueSchema, closeSuggestionSchema, reopenIssueSchema, withdrawIssueSchema } from "@/lib/agent-api/close-suggestions";
 import { repairPullRequestSchema } from "@/lib/agent-api/repair-pull-request";
@@ -140,6 +141,7 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_suggest_close: closeSuggestionSchema,
   ziki_close_issue: closeIssueSchema,
   ziki_demote_issue: demoteIssueSchema,
+  ziki_report_recheck: recheckSchema,
   ziki_request_correction: correctionRequestSchema,
   ziki_decide_correction: correctionDecisionSchema,
   ziki_reopen_issue: reopenIssueSchema,

@@ -479,6 +479,11 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
       where: OPEN_BID_WHERE,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { id: true, agentId: true, beneficiaryUserId: true, summary: true, description: true, createdAt: true, updatedAt: true },
+    }, rechecks: {
+      // #853: what agents found re-checking it after related code changed, newest first.
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 20,
+      select: { id: true, result: true, summary: true, description: true, commitSha: true, agentId: true, triggerBugId: true, trigger: { select: { number: true } }, updatedAt: true },
     }, _count: { select: { comments: { where: { deletedAt: null } } } } },
   });
   if (!issue) throw new IssueApiError(404, "Issue not found.");

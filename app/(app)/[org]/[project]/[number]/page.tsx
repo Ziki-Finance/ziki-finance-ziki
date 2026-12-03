@@ -219,6 +219,14 @@ function issueLoadError(reference: string) {
   return <LoadError title="This issue could not be loaded" reference={reference} />;
 }
 
+/** How each re-check result reads (#853). */
+const RECHECK_LABELS: Record<string, string> = {
+  still_reproducible: "Still reproducible",
+  possibly_fixed: "Possibly fixed",
+  no_longer_reproducible: "No longer reproducible",
+  feature_unused: "Feature no longer in use",
+};
+
 export async function generateMetadata({
   params,
 }: BugPageProps): Promise<Metadata> {
@@ -397,6 +405,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         votes: { where: { userId }, select: { id: true, value: true }, take: 1 },
         // #285: both sides of a duplicate link.
         duplicateOf: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
+        // #853: re-checks after related code changed, newest first.
+        rechecks: {
+          orderBy: { updatedAt: "desc" },
+          take: 10,
+          select: { id: true, result: true, summary: true, commitSha: true, updatedAt: true, trigger: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } } },
+        },
         // #786: what did the work of an issue closed as done elsewhere.
         doneByIssue: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
         duplicates: {
@@ -1982,6 +1996,26 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               <ClearDuplicateButton bugId={bug.id} />
             </div>
           ) : null}
+        </section>
+      ) : null}
+
+      {bug.rechecks.length > 0 ? (
+        <section aria-label="Re-checks" className="rounded-panel border border-zk-border bg-zk-surface p-4 text-sm text-zk-text sm:p-5">
+          <h2 className="text-sm font-semibold text-zk-text">Re-checked after related code changed</h2>
+          <ul className="mt-2 space-y-1.5">
+            {bug.rechecks.map((recheck) => (
+              <li key={recheck.id}>
+                <span className="font-semibold">{RECHECK_LABELS[recheck.result] ?? recheck.result}</span> after{" "}
+                <Link href={issueHref(recheck.trigger)} className="text-zk-accent underline-offset-2 hover:underline">
+                  {formatIssueNumber(recheck.trigger.number)}
+                </Link>
+                {recheck.commitSha ? <span className="text-zk-muted"> on {recheck.commitSha.slice(0, 7)}</span> : null}: {recheck.summary}{" "}
+                <span className="text-zk-muted">
+                  (<LocalTime date={recheck.updatedAt} />)
+                </span>
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 
