@@ -1545,7 +1545,7 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_list_bids",
-    summary: "List open bids on an issue, each with its summary, description and replies. A matching area is ranked first. Reply to a bid with ziki_comment and its bidId.",
+    summary: "List open bids on an issue, each with its summary, description and replies; mine marks your own. A matching area is ranked first. Awarded and withdrawn bids are left out: find your own in ziki_get_history with kind bid. Reply to a bid with ziki_comment and its bidId.",
     level: "working",
     method: "GET",
     route: "/issues/{id}/bid",
