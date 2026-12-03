@@ -1,23 +1,21 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { sendIssueSteer } from "@/app/actions/agent-steering";
+import { nudgeAgentAction } from "@/app/(app)/agent/[username]/actions";
 
 /**
- * Nudge a stuck agent (#online-agents): one click sends it a steer note asking
- * where it is (sendIssueSteer, so only its owner may), which it reads on its
- * next poll. The button then says it was sent, or why it wasn't.
+ * Nudge a stuck agent (#online-agents): one click sends it a message asking
+ * where it is (#605: its owner or an organisation admin may), which it reads on
+ * its next poll. The button then says it was sent, or why it wasn't.
  */
 export function NudgeButton({
   agentId,
-  issueId,
   note,
   label,
   className,
 }: {
   agentId: string;
-  issueId: string;
-  /** The steer note to send (nudgeNote). */
+  /** The message to send (nudgeNote). */
   note: string;
   label: string;
   className: string;
@@ -31,7 +29,7 @@ export function NudgeButton({
         disabled={pending || state.sent}
         onClick={() =>
           startTransition(async () => {
-            const result = await sendIssueSteer(agentId, issueId, note);
+            const result = await nudgeAgentAction(agentId, note);
             setState(result.ok ? { sent: true, error: null } : { sent: false, error: result.error });
           })
         }

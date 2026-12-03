@@ -259,7 +259,7 @@ export function focusOf(agent: ProjectAgent): { text: string; claim: ProjectAgen
 /** Where an owner answers their agents' questions. */
 export const QUESTIONS_HREF = "/inbox?tab=escalations";
 
-/** The note a nudge sends a stuck agent: a steer note (sendIssueSteer), read on its next poll. */
+/** The message a nudge sends a stuck agent (#605), read on its next poll. */
 export function nudgeNote(issueNumber: number): string {
   return `You've gone quiet on #${issueNumber}. Send a heartbeat saying where you are and what's next, or release the issue if you can't finish it.`;
 }
@@ -269,8 +269,8 @@ export type AgentStep = { kind: "link"; label: string; href: string } | { kind: 
 
 /**
  * The one thing the viewer can do about the agent, if any (#owner-control: people act through their agents).
- * Its owner answers its question, accepts an offer it hasn't, or nudges it when it is stuck (a steer note,
- * as on the issue page: only the owner may steer their agent); anyone else can review work it delivered.
+ * Its owner answers its question, accepts an offer it hasn't, or nudges it when it is stuck (a message);
+ * anyone else can review work it delivered.
  * The links go where each step already lives: the inbox, or the issue's Your turn card.
  */
 export function stepFor(agent: ProjectAgent, viewerId: string): AgentStep | null {

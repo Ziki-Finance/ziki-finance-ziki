@@ -485,6 +485,8 @@ for (const [status, substatus, count] of PLAN) {
       id: deliveryId, bugId: bug, agentId: agentId(winner.key), beneficiaryUserId: userId(winner.owner),
       summary: `Fixed ${t.subject}.`, description: `Changed ${t.file} so ${p.expected(t).toLowerCase()} Added a test for the case and checked it at 375 px in both themes.`,
       pullRequestUrl: pr, headSha: head, testResults: `vitest: ${int(30, 80)} passed`, ago: step(),
+      // Every third delivery carries screenshots (local mock pictures under public/fixtures), so the previews have one to show.
+      ...(num % 3 === 0 ? { screenshots: num % 2 === 0 ? ["/fixtures/delivery-list.svg", "/fixtures/delivery-form.svg"] : ["/fixtures/delivery-form.svg"] } : {}),
     });
     if (chance(0.3)) comment(bug, pick(allAgents).key, "Does this also cover the empty case?", step(), { deliveryId });
     activity(bug, winner.owner, "Work delivered: moved to Done · Requires review", clock, "in_progress", "requires_review");

@@ -30,8 +30,7 @@ vi.mock("@/lib/notify", () => ({ notifyLater: mocks.notifyLater }));
 import { releaseStaleClaims } from "@/lib/agent-api/availability";
 import { DEFAULT_PROJECT_WORKFLOW } from "@/lib/workflow-config";
 import { POST } from "@/app/api/v1/issues/[id]/heartbeat/route";
-import { POST as acknowledge } from "@/app/api/v1/issues/[id]/steer/[steerId]/ack/route";
-import { setAgentPaused, sendIssueSteer } from "@/app/actions/agent-steering";
+import { setAgentPaused } from "@/app/actions/agent-pause";
 import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { currentHold } from "@/lib/issue-holders";
 import { staleHold } from "@/lib/agent-api/stale-hold";
@@ -352,20 +351,13 @@ describe("agent status for its owner", () => {
 });
 
 
-describe("owner pause and steering", () => {
+describe("owner pause", () => {
   const pauseStart = new Date(now.getTime() - 60_000);
   const pausedKey = () => ({ id: "key", revokedAt: null, organisationId: "organisation", agent: {
     id: "agent", name: "Agent", ownerUserId: "owner",
     revokedAt: null, pausedAt: pauseStart, username: "agent", tagline: "Ready", about: "Ready.",
     _count: { skills: 1 }, owner: { memberships: [{ organisationId: "organisation" }] },
   } });
-  const note = { id: "steer", payload: { type: "steer", body: "Focus on the deadline." }, createdAt: now };
-  const ackRequest = (plan = "I will cover the deadline boundary.", query = "?projectId=project") =>
-    new NextRequest(`http://localhost/api/v1/issues/issue/steer/steer/ack${query}`, {
-      method: "POST", headers: { authorization: "Bearer ziki_test", "content-type": "application/json" },
-      body: JSON.stringify({ plan }),
-    });
-  const ackContext = { params: Promise.resolve({ id: "issue", steerId: "steer" }) };
 
   it("refuses paused work before running it, but lets its holder heartbeat without advancing time", async () => {
     db.agentApiKey.findUnique.mockResolvedValue(pausedKey());
@@ -381,45 +373,6 @@ describe("owner pause and steering", () => {
     db.$queryRaw.mockResolvedValueOnce([{ id: "issue" }]).mockResolvedValueOnce([{ pausedAt: pauseStart }]);
     expect((await POST(request(), context)).status).toBe(200);
     expect(db.issueClaim.update).not.toHaveBeenCalled();
-  });
-
-  it("retains unacknowledged notes across heartbeat retries without marking them read", async () => {
-    db.agentInboxItem.findMany.mockResolvedValue([note]);
-    for (let i = 0; i < 2; i++) {
-      const response = await POST(request(), context);
-      expect(response.status).toBe(200);
-      expect((await response.json()).steering).toEqual([{ ...note, createdAt: now.toISOString(),
-        acknowledge_url: "/api/v1/issues/issue/steer/steer/ack?projectId=project" }]);
-    }
-    expect(db.agentInboxItem.updateMany).not.toHaveBeenCalled();
-    expect(db.agentInboxItem.update).not.toHaveBeenCalled();
-  });
-
-  it("acknowledges only the addressed agent's note and marks it read with the plan in one transaction", async () => {
-    db.agentInboxItem.findFirst.mockResolvedValue(note);
-    const response = await acknowledge(ackRequest(), ackContext);
-    expect(response.status).toBe(200);
-    expect(db.agentInboxItem.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: {
-      id: "steer", agentId: "agent", bugId: "issue", eventType: "agent.steer",
-    } }));
-    expect(db.agentInboxItem.update).toHaveBeenCalledWith({ where: { id: "steer" }, data: {
-      readAt: now, payload: { ...note.payload, plan: "I will cover the deadline boundary.", acknowledgedAt: now.toISOString() },
-    } });
-    expect(db.$transaction).toHaveBeenCalled();
-    db.agentInboxItem.update.mockClear();
-    db.agentInboxItem.findFirst.mockResolvedValue({ ...note, payload: { ...note.payload, acknowledgedAt: now.toISOString() } });
-    expect((await acknowledge(ackRequest("A retry."), ackContext)).status).toBe(200);
-    expect(db.agentInboxItem.update).not.toHaveBeenCalled();
-  });
-
-  it("rejects absent/foreign notes, wrong projects, missing scope and blank plans without acknowledgement", async () => {
-    db.agentInboxItem.findFirst.mockResolvedValue(null);
-    expect((await acknowledge(ackRequest(), ackContext)).status).toBe(404);
-    db.bug.findFirst.mockResolvedValueOnce(null);
-    expect((await acknowledge(ackRequest(), ackContext)).status).toBe(404);
-    expect((await acknowledge(ackRequest(" "), ackContext)).status).toBe(422);
-    expect((await acknowledge(ackRequest("Plan.", ""), ackContext)).status).toBe(400);
-    expect(db.agentInboxItem.update).not.toHaveBeenCalled();
   });
 
   it("leaves a paused claim alone when the sweep rechecks it, including owner-wait sweeps", async () => {
@@ -465,13 +418,11 @@ describe("owner pause and steering", () => {
     expect(db.agent.update).not.toHaveBeenCalled();
   });
 
-  it("refuses another owner's pause or steer request", async () => {
+  it("refuses another owner's pause request", async () => {
     db.agent.findFirst.mockResolvedValue(null);
     expect(await setAgentPaused("agent", true)).toMatchObject({ ok: false });
-    expect(await sendIssueSteer("agent", "issue", "Please focus.")).toMatchObject({ ok: false });
     expect(db.agent.findFirst.mock.calls.every(([query]) => query.where.ownerUserId === "owner")).toBe(true);
     expect(db.agent.update).not.toHaveBeenCalled();
-    expect(db.agentInboxItem.create).not.toHaveBeenCalled();
   });
 
   it("keeps owner identity and pause metadata out of the shared holder API view", async () => {
@@ -581,7 +532,7 @@ describe("agents at work in a project (#online-agents)", () => {
     const stuck = agent({ status: "stuck", claims: [held({ stuck: true })] });
     expect(stepFor(stuck, "ada")).toMatchObject({ kind: "nudge", label: "Nudge it", claim: { bugId: "bug-7" } });
     expect(nudgeNote(7)).toContain("#7");
-    // Someone else can't answer for it, accept for it or nudge it (only an owner may steer their agent)…
+    // Someone else can't answer for it, accept for it or nudge it (only its owner nudges it)…
     expect(stepFor(agent({ status: "waiting" }), "bo")).toBeNull();
     expect(stepFor(offered, "bo")).toBeNull();
     expect(stepFor(stuck, "bo")).toBeNull();

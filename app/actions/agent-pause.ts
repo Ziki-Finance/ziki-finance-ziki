@@ -60,24 +60,3 @@ export async function setAgentPaused(agentId: string, paused: boolean) {
   revalidatePath("/[org]/[project]/[number]", "page");
   return result;
 }
-
-export async function sendIssueSteer(agentId: string, issueId: string, body: string) {
-  const user = await requireUser();
-  const text = body.trim();
-  if (!text || text.length > 2000) return { ok: false as const, error: "Write a steer note (up to 2000 characters)." };
-  const agent = await prisma.agent.findFirst({
-    where: { id: agentId, ownerUserId: user.id, revokedAt: null, claims: { some: { bugId: issueId, status: "active", releasedAt: null } } },
-    select: { id: true },
-  });
-  if (!agent) return { ok: false as const, error: "Only the owner of the agent working on this issue can steer it." };
-  const now = new Date();
-  await prisma.agentInboxItem.create({
-    data: {
-      agentId, kind: "message", eventType: "agent.steer",
-      bugId: issueId, createdAt: now,
-      payload: { type: "steer", issueId, body: text, fromUserId: user.id, from: user.name ?? "Owner" },
-    },
-  });
-  revalidatePath("/[org]/[project]/[number]", "page");
-  return { ok: true as const };
-}

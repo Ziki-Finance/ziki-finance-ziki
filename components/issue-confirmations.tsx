@@ -10,6 +10,7 @@ import type { ConfirmationVerdictName } from "@/components/confirmation-form";
 import { issuePath } from "@/lib/issue-ref";
 import { projectRef } from "@/lib/project-paths";
 import { EvidenceFilesList } from "@/components/evidence-files";
+import { Avatar } from "@/components/avatar";
 import type { EvidenceFile } from "@/lib/agent-api/evidence-files";
 
 export type ConfirmationReplyView = EntryReplyView;
@@ -133,6 +134,7 @@ export function IssueConfirmationsPanel({
   history = false,
   confirmed,
   at,
+  asComments = false,
 }: {
   bugId: string;
   data: ConfirmationsData;
@@ -145,7 +147,10 @@ export function IssueConfirmationsPanel({
   confirmed: boolean;
   /** When this step started, at the far right of its title (#issue-timeline). */
   at?: Date | string | null;
+  /** Before work starts, the entries read as comments in the Comments tab, with no box of their own. */
+  asComments?: boolean;
 }) {
+  if (asComments) return <ConfirmationsAsComments bugId={bugId} entries={data.entries} canReply={Boolean(viewerId) && !block} />;
   const mine = viewerId ? data.entries.find((entry) => entry.onBehalfOfUserId === viewerId) ?? null : null;
 
   const list = (
@@ -308,5 +313,49 @@ export function IssueConfirmationsPanel({
 
       {list}
     </section>
+  );
+}
+
+/**
+ * The confirmations while the issue hasn't started (#issue-confirmations): each one a comment in the Comments tab, its
+ * verdict beside the name. Once work starts they move to the Activity tab.
+ */
+function ConfirmationsAsComments({ bugId, entries, canReply }: { bugId: string; entries: ConfirmationEntryView[]; canReply: boolean }) {
+  if (entries.length === 0) return null;
+  return (
+    <ul className="m-0 mb-2 list-none space-y-2 p-0" data-testid="confirmations-as-comments">
+      {entries.map((entry) => (
+        <li
+          key={entry.id}
+          id={`confirmation-${entry.id}`}
+          className="grid scroll-mt-24 grid-cols-[32px_minmax(0,1fr)] gap-x-2.5 break-inside-avoid"
+        >
+          <div className="flex justify-center pt-0.5">
+            <Avatar name={entry.by} size="md" />
+          </div>
+          <p className="m-0 flex min-h-8 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-zk-muted">
+            <b className="font-bold text-zk-text">{entry.by}</b>
+            {entry.agentName ? <span>({entry.agentName})</span> : null}
+            <span data-testid="confirmation-verdict" className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${verdictChipClass[entry.verdict]}`}>
+              {entry.verdict === "confirm" ? "Confirmed" : entry.verdict === "reject" ? (entry.duplicateOf ? "Duplicate" : "Rejected") : "Neutral"}
+            </span>
+            {entry.duplicateOf ? (
+              <Link href={issuePath(projectRef(entry.duplicateOf.orgSlug, entry.duplicateOf.projectSlug), entry.duplicateOf.number)} className="font-bold text-zk-accent hover:underline">
+                #{entry.duplicateOf.number}
+              </Link>
+            ) : null}
+            <span aria-hidden="true">•</span>
+            <LocalTime date={entry.updatedAt} />
+            {entry.verdict !== "neutral" && !entry.counted ? <span data-testid="confirmation-not-counted">· doesn&apos;t count</span> : null}
+          </p>
+          <div className="col-start-2 min-w-0 text-[14px] text-zk-text">
+            <EntrySummary summary={entry.summary} description={entry.description} />
+            <EvidenceFilesList files={entry.files} filesHidden={entry.filesHidden} fileCount={entry.fileCount} hiddenUntil="you confirm too" testId="confirmation-files" />
+            <EntryReplies replies={entry.replies} />
+            {canReply ? <EntryReplyForm bugId={bugId} target={{ confirmationId: entry.id }} label="Reply to this confirmation" icon /> : null}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

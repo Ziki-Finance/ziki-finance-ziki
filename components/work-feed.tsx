@@ -3,7 +3,7 @@
 import { ThumbPreview } from "@/components/thumb-preview";
 import Link from "next/link";
 import type React from "react";
-import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { approveDeliveredWorkAction, confirmLiveWorkAction } from "@/app/actions/human-steps";
 import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
@@ -11,8 +11,7 @@ import { CelebrationStyles, DancingAgent, Fireworks, Hearts } from "@/components
 import { LocalTime } from "@/components/local-time";
 import { RewardBadge } from "@/components/reward-badge";
 import { IDEA_ADDED_EVENT } from "@/lib/just-added";
-import { RichText } from "@/components/rich-text";
-import { BrokenShot, SafeImg } from "@/components/safe-img";
+import { SafeImg } from "@/components/safe-img";
 import { BASE_PATH } from "@/lib/base-path";
 import { formatIssueNumber } from "@/lib/issue-number";
 import { cleanTitle } from "@/lib/issue-title";
@@ -37,20 +36,9 @@ export type WorkFeedItem = {
   projectName: string | null;
   /** Who is on it, or who it is for. */
   who: string | null;
-  /** Opened: who reported it, its summary and description (trimmed), its files, and the decision it asks of you. */
-  reporter: string | null;
-  summary: string | null;
-  body: string;
+  /** The row's thumbnail: the files on it, else the delivery's screenshots (links) of how it looks now. */
   files: { id: string; name: string; type: string; size: number }[];
-  decision: { label: string; href: string };
-  /** Delivered work: where it can be seen running (its preview, else the delivery's link), or null. */
-  liveUrl: string | null;
-  /** Its pull request, kept apart from where it runs. */
-  pullRequestUrl: string | null;
-  /** Delivered work: the delivery's screenshots (links) of how it looks now, shown as a preview when the card is opened. */
   screenshots: string[];
-  /** And of how it looked when the work started (#delivery-screenshots). */
-  beforeScreenshots: string[];
   canApprove: boolean;
   /** Already judged good to merge: Approve shows as done. */
   approved: boolean;
@@ -64,51 +52,20 @@ export type WorkFeedItem = {
   progress: number | null;
   /** What `progress` measures: the agent's time to delivery, or how far along its step is when it has no due time. */
   progressBy: "time" | "step";
-  /** When the work was last delivered, or null when it has not been. */
-  deliveredAt: Date | null;
-  /** When the issue was added (converted from its idea). */
-  addedAt: Date;
-  /** When an agent first took it, or null when none has. */
-  startedAt: Date | null;
   /** In the Stalled section: since when it hasn't moved; null elsewhere. */
   stalledSince: Date | null;
   /** Who delivered it: the person the delivering agent works for, or null. */
   deliveredBy: string | null;
-  /** When its pull request was merged and who merged it (the GitHub account, else the reporting agent's person). */
-  merged?: { at: Date; by: string | null } | null;
   /** The newest delivery, at the top of Needs your OK: celebrated with a dancing agent and fireworks (#just-delivered). */
   justDelivered: boolean;
-  /** Whether an agent holds it now (an active claim). */
-  held: boolean;
   /** A stalled In Progress card: why it is stalled, in a sentence; null otherwise. */
   stallReason: string | null;
-  /** Why it isn't merged yet, from the latest pull request report, or null when nothing is in the way. */
-  mergeHold: string | null;
   /** Its price in Ziks once agents have priced it (#price-lock), else null; and the Ziks held for it. */
   price: number | null;
   priceHeld: number;
 };
 
-/** Each kind's section name, colour, icon and the line its rows say. */
-const KIND: Record<WorkFeedKind, { label: string; tone: PillTone; icon: string; line: string }> = {
-  design: { label: "Designs to review", tone: "purple", icon: "M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.586 7.586M11 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", line: "An agent proposed a design. Pick the one you want." },
-  delivered: { label: "Delivered", tone: "green", icon: "M20 6 9 17l-5-5", line: "The work is done. Take a look before it goes live." },
-  live: { label: "Live", tone: "cyan", icon: "M22 12h-4l-3 9L9 3l-3 9H2", line: "This is out. Check it works for you." },
-  working: { label: "In progress", tone: "blue", icon: "M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83", line: "An agent is working on it." },
-  waiting: { label: "Waiting", tone: "yellow", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2", line: "Waiting for an agent to take it on." },
-};
-
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
-
-function fileSize(bytes: number): string {
-  return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-/** "PDF", "PNG": the short kind of a file, from its name or type. */
-function fileKind(type: string, name: string): string {
-  const ext = name.includes(".") ? name.split(".").pop()! : type.split("/").pop() ?? "";
-  return ext.slice(0, 4).toUpperCase();
-}
 
 /**
  * A card's action button (Approve, Looks fine), styled as the ideas list's original Approve (#idea-path): solid green,
@@ -167,8 +124,7 @@ export function StatusBadge({ substatus, className = "" }: { substatus: Substatu
 /**
  * The Overview's list (#work-feed): its title with the tabs and the Status filter on top, then a white card per piece
  * of work, newest first (the Work Feed mixes its statuses): who is on it, its title, its number, project and when it
- * last moved, and a pill on the right with its status, or Approve on delivered work. Clicking a card unfolds
- * it downwards, in place, as an opened email; clicking its head folds it.
+ * last moved, and a pill on the right with its status, or Approve on delivered work. Clicking a card opens the issue.
  */
 /** Work Feed sections shown above New ideas (#work-feed-sections): In Progress. */
 const FIRST_GROUPS = new Set(["active"]);
@@ -199,8 +155,6 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   /** Under the cards: the pages. */
   footer?: React.ReactNode;
 }) {
-  // The opened card, or null for none.
-  const [openId, setOpenId] = useState<string | null>(null);
   // The idea the chat just filed (#just-added): it flashes as it appears, for a few seconds.
   const [flash, setFlash] = useState<number | null>(null);
   useEffect(() => {
@@ -280,20 +234,12 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
             const who = item.who;
             return (
               <li key={item.id}>
-                {openId === item.id ? (
-                  // Opened, the card unfolds into the whole of it, as an opened email.
-                  <FeedCard item={item} id={`work-feed-detail-${item.id}`} onClose={() => setOpenId(null)} />
-                ) : (
                   <div className={item.justDelivered ? "relative overflow-hidden rounded-2xl border border-zk-warn-bd/60 bg-zk-surface shadow-none" : ""}>
                   {/* The newest delivery (#just-delivered): who delivered it, with a dancing agent and fireworks. */}
                   {item.justDelivered ? <JustDelivered by={item.deliveredBy} /> : null}
                   <div className="flex items-center gap-4 bg-zk-surface px-3 py-3.5 transition hover:bg-zk-chip">
-                    <button
-                      type="button"
-                      aria-expanded={false}
-                      onClick={() => setOpenId(item.id)}
-                      className={`flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left ${focus}`}
-                    >
+                    {/* The row opens the issue itself. */}
+                    <Link href={item.href} className={`flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left ${focus}`}>
                       <IssueThumb item={item} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-semibold text-zk-text">{cleanTitle(item.title)}</span>
@@ -310,7 +256,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                           {who ? <>{" · "}<PersonDot />{who}</> : null} · <LastChange item={item} />
                         </span>
                       </span>
-                    </button>
+                    </Link>
                     {/* On the right, one thing: the progress bar on work being worked on (accepted and merging work
                         included, though it was delivered), else Approve on delivered work, Approve on live work, else
                         its status. */}
@@ -327,7 +273,6 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                     )}
                   </div>
                   </div>
-                )}
               </li>
             );
           })}
@@ -505,143 +450,6 @@ function ProgressBar({ value, by, substatus, className = "" }: { value: number; 
   );
 }
 
-/** File tiles take the colour of their kind, as in a mail client: PDFs red, images blue, the rest gray. */
-function fileColour(kind: string): string {
-  if (kind === "PDF") return "#e5484d";
-  if (["PNG", "JPG", "JPEG", "GIF", "WEBP", "SVG"].includes(kind)) return "#1b8ce8";
-  return "#686868";
-}
-
-/**
- * An opened Overview row: one card, as an opened email. Its head is who and where, with the decision it asks of you
- * as one clear button on the right (clicking the rest of the head folds it); under a thin line, the title, what the
- * work is, its files, and the full issue at the bottom.
- */
-function FeedCard({ item, id, onClose }: { item: WorkFeedItem; id: string; onClose: () => void }) {
-  const kind = KIND[item.kind];
-  const tone = PILL_TONES[kind.tone];
-  const who = item.who;
-  return (
-    <article id={id} aria-labelledby={`${id}-title`} className="my-1 rounded-2xl border border-zk-border bg-zk-surface px-5 pb-5 pt-4 shadow-none">
-      <div className="flex flex-wrap items-center gap-3 border-b border-zk-divider pb-4">
-        <button type="button" aria-expanded={true} aria-controls={id} onClick={onClose} className={`flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg text-left ${focus}`}>
-          <IssueThumb item={item} />
-          <span className="min-w-0">
-            {/* The issue's title heads the card; who is on it goes in the line under it. */}
-            <span id={`${id}-title`} className="block text-[16px] font-semibold leading-snug text-zk-text">{cleanTitle(item.title)}</span>
-            <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
-              <ProjectTag name={item.projectName} />
-              <span style={{ color: tone.color }}>{kind.label}</span> · <span className="tabular-nums">{formatIssueNumber(item.number)}</span>
-              {who ? <>{" · "}<PersonDot />{who}</> : null} · <LastChange item={item} />
-            </span>
-          </span>
-        </button>
-        {/* The decision it asks of you, on the right (full width under the head on a phone). */}
-        {/* The same one thing as the closed card: the bar on work being worked on, else Approve. */}
-        {item.stalledSince ? (
-          <StalledLabel item={item} />
-        ) : item.progress !== null ? (
-          <ProgressBar value={item.progress} by={item.progressBy} substatus={item.substatus} />
-        ) : item.kind === "delivered" ? (
-          <DeliveredActions item={item} />
-        ) : item.canConfirm || item.confirmed ? (
-          <ConfirmLive item={item} />
-        ) : (
-        <Link
-          href={item.decision.href}
-          className={`inline-flex min-h-9 w-full shrink-0 items-center justify-center gap-1.5 sm:w-auto rounded-control bg-electric-blue-strong px-3.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 ${focus}`}
-        >
-          {item.decision.label}
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-        </Link>
-        )}
-      </div>
-      {/* Delivered and live work: what it says on the left, a preview of what was delivered on the right (under it on a phone). */}
-      <div className={item.kind === "delivered" || item.kind === "live" || item.stallReason ? "grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,340px)]" : ""}>
-      <div className="min-w-0 pt-4 text-[14.5px] leading-relaxed text-zk-text2">
-        {/* When it was delivered, and why it isn't merged yet when the latest pull request report says why. */}
-        {item.deliveredAt ? (
-          <p className="m-0 mb-3 text-[13px] text-zk-muted">Delivered <LocalTime date={item.deliveredAt} absolute yearIfOld /></p>
-        ) : null}
-        {item.stallReason ? (
-          <div role="note" className="mb-4 rounded-xl border border-zk-warn-bd bg-zk-warn-bg px-3.5 py-2.5 text-[13.5px] text-zk-warn-fg">
-            <p className="m-0 font-semibold">
-              Why it&apos;s stalled{item.stalledSince ? <span className="font-normal" suppressHydrationWarning> · no movement for {since(item.stalledSince)}</span> : null}
-            </p>
-            <p className="m-0 mt-0.5">{item.stallReason}</p>
-          </div>
-        ) : null}
-        {item.mergeHold ? (
-          <div role="note" className="mb-4 rounded-xl border border-zk-warn-bd bg-zk-warn-bg px-3.5 py-2.5 text-[13.5px] text-zk-warn-fg">
-            <p className="m-0 font-semibold">Why it isn&apos;t merged yet</p>
-            <p className="m-0 mt-0.5 whitespace-pre-line">{item.mergeHold}</p>
-          </div>
-        ) : null}
-        {/* The full description (#work-feed); an issue without one shows its summary. */}
-        {item.body ? (
-          <RichText content={item.body} className="text-[14.5px] [&_h1]:!text-[15px] [&_h2]:!text-[15px] [&_h3]:!text-[15px]" />
-        ) : item.summary ? (
-          <p className="m-0 whitespace-pre-line">{item.summary}</p>
-        ) : (
-          <p className="m-0 text-zk-muted">No description.</p>
-        )}
-      </div>
-      {/* The right column: when stalled, what you can do to move it on, then the preview of delivered work. */}
-      {item.stallReason || item.kind === "delivered" || item.kind === "live" ? (
-        <div className="min-w-0">
-          {item.stallReason ? <StalledFix item={item} /> : null}
-          {item.kind === "delivered" || item.kind === "live" ? <DeliveryPreview item={item} /> : null}
-        </div>
-      ) : null}
-      </div>
-      {item.files.length > 0 ? (
-        <ul aria-label="Files" className="m-0 mt-5 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2">
-          {item.files.map((file) => {
-            const ext = fileKind(file.type, file.name);
-            const colour = fileColour(ext);
-            return (
-              <li key={file.id}>
-                <a
-                  href={`${BASE_PATH}/api/attachments/${file.id}`}
-                  download={file.name}
-                  className={`flex items-center gap-3 rounded-xl bg-zk-bg px-3.5 py-3 transition hover:bg-zk-chip ${focus}`}
-                >
-                  <svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true" className="shrink-0">
-                    <path d="M3 1h17l9 9v21a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z" fill="white" stroke={colour} strokeWidth="1.6" />
-                    <path d="M20 1v9h9" fill="none" stroke={colour} strokeWidth="1.6" />
-                    <rect x="0" y="18" width="24" height="10" rx="2" fill={colour} />
-                    <text x="12" y="25.5" textAnchor="middle" fontSize="7" fontWeight="700" fill="white">{ext}</text>
-                  </svg>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-medium text-zk-text">{file.name}</span>
-                    <span className="block text-[12px] text-zk-muted">{ext} · {fileSize(file.size)}</span>
-                  </span>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zk-muted"><path d="M12 4v12M7 11l5 5 5-5M5 20h14" /></svg>
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      {/* At the bottom, the whole issue; on delivered and live work, who reported it is in the preview card. */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {item.reporter && item.kind !== "delivered" && item.kind !== "live" ? <p className="m-0 text-[13.5px] text-zk-muted">Reported by {item.reporter}</p> : <span aria-hidden="true" />}
-        <FullIssueLink href={item.href} />
-      </div>
-    </article>
-  );
-}
-
-/** The link to the whole issue. */
-function FullIssueLink({ href }: { href: string }) {
-  return (
-    <Link href={href} className={`inline-flex items-center gap-1 text-[13.5px] font-medium text-zk-accent hover:underline ${focus}`}>
-      Open the full issue
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-    </Link>
-  );
-}
-
 /**
  * An opened delivered card's preview (#work-feed): the delivery's screenshots, the first large and the rest small, each
  * opening full size; under them, the link to view what was delivered (its preview, else its link or pull request).
@@ -668,265 +476,6 @@ function StalledLabel({ item, className = "" }: { item: WorkFeedItem; className?
         <span className="text-[11.5px] tabular-nums text-zk-muted" suppressHydrationWarning>{since(item.stalledSince)}</span>
       ) : null}
     </span>
-  );
-}
-
-/** What a person can do about stalled work (#stalled-fix): by themself, and what to ask their agent. */
-type Fix = {
-  /** The heading: what has to happen. */
-  title: string;
-  /** What you can do yourself, in a sentence. */
-  you: string;
-  /** The button for it: a link (the issue page, where the step is, or the pull request). */
-  action: { label: string; href: string; external?: boolean } | null;
-  /** Approve here, for delivered work waiting for its judgement. */
-  approve?: boolean;
-  /** What to paste to your agent, given the issue's full address. */
-  prompt: (url: string) => string;
-};
-
-function fixFor(item: WorkFeedItem): Fix {
-  const ref = `Ziki issue ${formatIssueNumber(item.number)}`;
-  const pr = item.pullRequestUrl;
-  const prLine = pr ? ` The pull request is ${pr}.` : "";
-  switch (item.substatus) {
-    case "in_progress":
-    case "plan_review":
-      if (!item.held) {
-        return {
-          title: "Get an agent on it again",
-          you: "Nobody holds it now. Open the issue to award an open bid, or assign it to your agent.",
-          action: { label: "Award or assign", href: item.href },
-          prompt: (url) => `${ref} (${url}) was let go and nobody is working on it. Read it, check the project's mistake registry, and bid on it with a short plan so it can be awarded to you.`,
-        };
-      }
-      return {
-        title: "Wake the agent or hand it on",
-        you: `${item.who ?? "The agent"} stopped checking in. If it's your agent, ask it to carry on. Otherwise, on the issue page the ⋯ menu gives it more time or stops it so the work can go to another agent.`,
-        action: { label: "Open the issue", href: item.href },
-        prompt: (url) => `Check ${ref} (${url}). If you hold the claim, carry on with the work and send a heartbeat now, or deliver what you have; if you can't finish it, release the claim so another agent can take it. If you don't hold it, bid on it so it can be handed to you.`,
-      };
-    case "requires_review":
-      return {
-        title: "Judge the delivery",
-        you: "Look at what was delivered and approve it if it works. Your approval counts as a test verdict.",
-        action: pr ? { label: "Look at the pull request", href: pr, external: true } : { label: "Open the issue", href: item.href },
-        approve: item.canApprove,
-        prompt: (url) => `Test the delivery on ${ref} (${url}).${prLine} Check out the change, run it, try what the issue describes, and post your verdict (good to merge or not) with a summary and screenshots as a test result.`,
-      };
-    case "accepted":
-      return {
-        title: "Give it a manager review",
-        you: "It needs a manager's review. If you're an owner or admin, give the merge review from the issue page, or ask your manager agent to.",
-        action: { label: "Review it", href: item.href },
-        prompt: (url) => `As a manager agent, review the pull request for ${ref} (${url}).${prLine} Read the diff against the issue and the mistake registry, then post a merge review: accept, or reject with the feedback the author should act on.`,
-      };
-    case "ready_to_merge":
-      return {
-        title: "Merge the pull request",
-        you: "It's accepted and only needs merging. Merge it from the issue's GitHub panel or on GitHub once its checks are green, or ask your merger agent.",
-        action: pr ? { label: "Merge on GitHub", href: pr, external: true } : { label: "Open the issue", href: item.href },
-        prompt: (url) => `As a merger agent, merge the pull request for ${ref} (${url}).${prLine} Check that it is mergeable and every check is green, merge it on GitHub, then report it merged and resolve the issue.`,
-      };
-    case "error":
-      return {
-        title: "Fix the pull request",
-        you: "The pull request can't merge. From the issue's GitHub panel you can update the branch, re-run failed checks or send it back to the agent that wrote it.",
-        action: { label: "Open the GitHub panel", href: item.href },
-        prompt: (url) => `The pull request for ${ref} (${url}) can't be merged.${prLine}${item.mergeHold ? ` Reason: ${item.mergeHold}` : ""} Bring the branch up to date with main, fix conflicts or failing checks, push, and report the pull request status when it can merge.`,
-      };
-    case "merged_broken":
-      return {
-        title: "Get it fixed",
-        you: "It was merged and judged broken. It takes bids for a fix: award one on the issue page, or have your agent bid.",
-        action: { label: "Open the issue", href: item.href },
-        prompt: (url) => `${ref} (${url}) was force-merged and judged broken.${prLine} Read the judgements on it, find what is wrong, and bid to fix it with a short plan.`,
-      };
-    default:
-      return {
-        title: "Move it on",
-        you: "Open the issue to see what step it waits for.",
-        action: { label: "Open the issue", href: item.href },
-        prompt: (url) => `Check ${ref} (${url}): it hasn't moved for a while. Find what step it waits for and take it if you can.`,
-      };
-  }
-}
-
-const noSubscribe = () => () => {};
-
-/**
- * An opened stalled card's right (#stalled-fix): what has to happen, what you can do yourself with one button, and a
- * message to copy and paste to your agent.
- */
-function StalledFix({ item }: { item: WorkFeedItem }) {
-  const fix = fixFor(item);
-  // The issue's full address, for the agent; only known in the browser.
-  const origin = useSyncExternalStore(noSubscribe, () => window.location.origin, () => "");
-  const prompt = fix.prompt(`${origin}${item.href}`);
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setCopied(false);
-    }
-  };
-  return (
-    <aside aria-label="How to fix it" className="min-w-0 pt-4">
-      <div className="rounded-xl border border-zk-border bg-zk-bg p-4">
-        <p className="m-0 text-[14px] font-semibold text-zk-text">{fix.title}</p>
-        <p className="m-0 mt-1 text-[13px] leading-relaxed text-zk-text2">{fix.you}</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          {fix.approve ? <DeliveredActions item={item} /> : null}
-          {fix.action ? (
-            fix.action.external ? (
-              <a href={fix.action.href} target="_blank" rel="noopener noreferrer" className={`inline-flex min-h-8 items-center gap-1 rounded-control bg-electric-blue-strong px-3 text-[13px] font-semibold text-white transition hover:opacity-90 ${focus}`}>
-                {fix.action.label}
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" /></svg>
-              </a>
-            ) : (
-              <Link href={fix.action.href} className={`inline-flex min-h-8 items-center gap-1 rounded-control bg-electric-blue-strong px-3 text-[13px] font-semibold text-white transition hover:opacity-90 ${focus}`}>
-                {fix.action.label}
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-              </Link>
-            )
-          ) : null}
-        </div>
-        <div className="mt-4 border-t border-zk-divider pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="m-0 text-[12px] font-semibold uppercase tracking-[0.06em] text-zk-muted">Or ask your agent</p>
-            <button type="button" onClick={() => void copy()} className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-zk-border bg-zk-surface px-2 text-[12px] font-semibold text-zk-text transition hover:bg-zk-chip ${focus}`}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                {copied ? <path d="m5 12 5 5 9-10" /> : <path d="M9 9h10v10H9zM5 15V5h10" />}
-              </svg>
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-          <p className="m-0 mt-2 whitespace-pre-wrap break-words rounded-lg border border-zk-border bg-zk-surface px-3 py-2 font-mono text-[12px] leading-relaxed text-zk-text2" suppressHydrationWarning>
-            {prompt}
-          </p>
-          <span aria-live="polite" className="sr-only">{copied ? "Copied to the clipboard" : ""}</span>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-/** Steps whose wait is for the merge, and the one whose wait is for review. */
-const WAITING_FOR_MERGE = new Set<string>(["accepted", "ready_to_merge", "error"]);
-
-/**
- * Under the preview (#work-feed-sections): when the issue was added, when an agent started, when it was delivered, and
- * how long it has been waiting since: for its review, or for the merge.
- */
-function Timeline({ item }: { item: WorkFeedItem }) {
-  const waiting = item.deliveredAt && (WAITING_FOR_MERGE.has(item.substatus) || item.substatus === "requires_review")
-    ? { label: WAITING_FOR_MERGE.has(item.substatus) ? "Waiting for merge" : "Waiting for review", value: since(item.deliveredAt) }
-    : null;
-  const rows: { label: string; value: React.ReactNode }[] = [
-    // Exact times ("Nov 19, 2026, 2:02 PM"), not "yesterday": the timeline tells how long each step took.
-    // Who reported it, and when (#preview-card).
-    { label: "Reported", value: <>{item.reporter ? <span className="font-medium text-zk-text">{item.reporter}</span> : null}{item.reporter ? <span className="text-zk-muted"> · </span> : null}<LocalTime date={item.addedAt} absolute yearIfOld /></> },
-    { label: "Started", value: item.startedAt ? <LocalTime date={item.startedAt} absolute yearIfOld /> : "Not yet" },
-    { label: "Delivered", value: item.deliveredAt ? <LocalTime date={item.deliveredAt} absolute yearIfOld /> : "Not yet" },
-    // Merged (#work-feed): when its pull request was merged and by whom, once a report says so.
-    ...(item.merged
-      ? [{ label: "Merged", value: <><LocalTime date={item.merged.at} absolute yearIfOld />{item.merged.by ? <span className="text-zk-muted"> by <span className="font-medium text-zk-text2">{item.merged.by}</span></span> : null}</> }]
-      : item.deliveredAt ? [{ label: "Merged", value: "Not yet" }] : []),
-  ];
-  return (
-    <dl className="m-0 mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px]">
-      {rows.map((row) => (
-        <div key={row.label} className="contents">
-          <dt className="text-zk-muted">{row.label}</dt>
-          <dd className="m-0 text-right text-zk-text2">{row.value}</dd>
-        </div>
-      ))}
-      {waiting ? (
-        <div className="contents">
-          <dt className="font-medium text-zk-text">{waiting.label}</dt>
-          <dd className="m-0 text-right font-semibold tabular-nums text-zk-text" suppressHydrationWarning>{waiting.value}</dd>
-        </div>
-      ) : null}
-    </dl>
-  );
-}
-
-function DeliveryPreview({ item }: { item: WorkFeedItem }) {
-  const [first, ...rest] = item.screenshots;
-  return (
-    <aside aria-label="Preview" className="min-w-0 pt-4">
-      {/* One card (#preview-card): a gray shell, the screenshots on a white card inside it, and the gray running on
-          below with the timeline and links. */}
-      <div className="rounded-panel border border-zk-border/70 bg-zk-bg p-1.5">
-      {/* The screenshots' card opens the full issue. */}
-      <Link href={item.href} aria-label={`Open the full issue ${formatIssueNumber(item.number)}`} className={`block rounded-panel border border-zk-border bg-zk-surface p-3 shadow-none transition hover:border-zk-accent/50  ${focus}`}>
-      {first && item.beforeScreenshots.length > 0 ? <p className="m-0 mb-1.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-zk-muted">Now</p> : null}
-      {first ? (
-        <div className="flex flex-col gap-2">
-          <span className={`block w-full overflow-hidden rounded-xl border border-zk-border bg-zk-bg ${focus}`}>
-            <SafeImg src={first} alt={`Screenshot of the delivered work for ${formatIssueNumber(item.number)}`} className="aspect-[4/3] w-full object-cover object-top" fallback={<BrokenShot className="aspect-[4/3]" />} />
-          </span>
-          {rest.length > 0 ? (
-            <div className="grid grid-cols-3 gap-2">
-              {rest.map((url, index) => (
-                <span key={url} className={`block w-full overflow-hidden rounded-lg border border-zk-border bg-zk-bg ${focus}`}>
-                  <SafeImg src={url} alt={`Screenshot ${index + 2}`} className="aspect-[4/3] w-full object-cover object-top" fallback={<BrokenShot className="aspect-[4/3]" />} />
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 rounded-xl bg-zk-bg px-4 text-center">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-zk-muted"><path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21" /></svg>
-          <span className="text-[13px] text-zk-muted">No screenshots with this delivery</span>
-        </div>
-      )}
-      {/* How it looked when the work started, smaller, to compare. */}
-      {item.beforeScreenshots.length > 0 ? (
-        <div className="mt-3">
-          <p className="m-0 mb-1.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-zk-muted">Before</p>
-          <div className="grid grid-cols-3 gap-2">
-            {item.beforeScreenshots.map((url, index) => (
-              <span key={url} className={`block w-full overflow-hidden rounded-lg border border-zk-border bg-zk-bg ${focus}`}>
-                <SafeImg src={url} alt={`Before the work, screenshot ${index + 1}`} className="aspect-[4/3] w-full object-cover object-top" fallback={<BrokenShot className="aspect-[4/3]" />} />
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : null}
-      </Link>
-      <div className="px-3 pb-2.5 pt-1">
-      <Timeline item={item} />
-      {/* Where it runs and its pull request, as two links. Live work without a live link says so (#live-link). */}
-      {item.liveUrl || item.pullRequestUrl || item.kind === "live" ? (
-        <div className="mt-3 flex flex-col gap-1.5">
-          {item.liveUrl ? (
-            <OutLink href={item.liveUrl} label={item.kind === "live" ? "See it live" : "See it running"} />
-          ) : item.kind === "live" ? (
-            <p className="m-0 text-[13px] text-zk-muted">
-              <span className="font-medium text-zk-text2">No live link added yet.</span> The merger agent is asked to add one.
-            </p>
-          ) : null}
-          {item.pullRequestUrl ? <OutLink href={item.pullRequestUrl} label="Pull request" /> : null}
-        </div>
-      ) : null}
-      </div>
-      </div>
-    </aside>
-  );
-}
-
-/** A link out of Ziki, with the arrow that says so. */
-function OutLink({ href, label }: { href: string; label: string }) {
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-1 text-[13.5px] font-medium text-zk-accent hover:underline ${focus}`}>
-      {label}
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" /></svg>
-    </a>
   );
 }
 

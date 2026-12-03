@@ -52,7 +52,7 @@ function AgentRow({ agent, viewerId, online, now }: { agent: ProjectAgent; viewe
           {step.label}
         </Link>
       ) : step?.kind === "nudge" ? (
-        <NudgeButton agentId={agent.id} issueId={step.claim.bugId} note={nudgeNote(step.claim.issueNumber)} label={step.label} className={STEP_BUTTON} />
+        <NudgeButton agentId={agent.id} note={nudgeNote(step.claim.issueNumber)} label={step.label} className={STEP_BUTTON} />
       ) : null}
     </li>
   );

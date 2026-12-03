@@ -23,6 +23,7 @@ export function HeartbeatReopenAlert({
   isIssueOwner,
   paused: waitingOnOwner = false,
   agentPaused = false,
+  compact = false,
 }: {
   bugId: string;
   releaseAt: string | null;
@@ -30,6 +31,8 @@ export function HeartbeatReopenAlert({
   isIssueOwner: boolean;
   paused?: boolean;
   agentPaused?: boolean;
+  /** One line for the issue's Status timeline (#status-progress): the countdown and a small Notify me. */
+  compact?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -80,6 +83,35 @@ export function HeartbeatReopenAlert({
     });
   };
 
+  const state = agentPaused ? "Agent paused by its owner" : waitingOnOwner ? (isIssueOwner ? "Waiting for your answer" : "Waiting for the issue owner") : expired ? "Checking for reopening..." : "Bidding may reopen in";
+  if (compact) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" data-testid="reopen-countdown">
+        <span className="text-zk-text2">
+          {state}
+          {deadline !== null && !expired && !paused && now > 0 ? (
+            <>
+              {" "}
+              <time className="font-mono font-bold tabular-nums text-zk-text" dateTime={new Date(deadline).toISOString()}>
+                {formatCountdown(deadline - now)}
+              </time>
+            </>
+          ) : null}
+        </span>
+        <button
+          type="button"
+          onClick={toggleWatching}
+          disabled={pending}
+          aria-pressed={isWatching}
+          title="Get an alert if bidding reopens"
+          className="inline-flex h-6 items-center rounded-md border border-zk-border bg-zk-surface px-2 text-xs font-semibold text-zk-text hover:bg-zk-chip disabled:opacity-60"
+        >
+          {isWatching ? "Alerts on" : "Notify me"}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-zk-border bg-zk-surface px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-3">
@@ -89,7 +121,7 @@ export function HeartbeatReopenAlert({
         </span>
         <div className="min-w-0">
           <p className="m-0 text-sm font-semibold text-zk-text">
-            {agentPaused ? "Agent paused by its owner" : waitingOnOwner ? (isIssueOwner ? "Waiting for your answer" : "Waiting for the issue owner") : expired ? "Checking for reopening..." : "Bidding may reopen in"}
+            {state}
           </p>
           {/* `now` is 0 until the first tick: no countdown in the server HTML. */}
           {deadline !== null && !expired && !paused && now > 0 ? (
