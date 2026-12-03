@@ -35,6 +35,8 @@ export const escalationTypeValues = [
   "blocker",
   "scope_change",
   "human_approval",
+  /** #878: a suspected vulnerability, with its evidence, for the owner to act on quickly. */
+  "security",
   /** Raised by Ziki, not agents (#deeper-testing): the agent keeps judging without proof. */
   "proof",
 ] as const;
@@ -309,6 +311,7 @@ export type EscalationType =
   | "Question"
   | "Scope Expansion"
   | "Human Approval"
+  | "Security"
   | "No Proof";
 
 export function escalationTypeToSlug(type: EscalationType): EscalationTypeSlug {
@@ -321,6 +324,8 @@ export function escalationTypeToSlug(type: EscalationType): EscalationTypeSlug {
       return "scope_change";
     case "Human Approval":
       return "human_approval";
+    case "Security":
+      return "security";
     case "No Proof":
       return "proof";
     case "Question":
@@ -339,6 +344,8 @@ export function slugToEscalationType(slug: EscalationTypeSlug | string): Escalat
       return "Scope Expansion";
     case "human_approval":
       return "Human Approval";
+    case "security":
+      return "Security";
     case "proof":
       return "No Proof";
     case "question":
@@ -355,6 +362,7 @@ export function parseEscalationBody(rawBody: string): { type: EscalationType; cl
     if (tag === "work_authorization" || tag === "authorization") return { type: "Work Authorization", cleanBody: match[2] };
     if (tag === "scope_change" || tag === "scope_expansion") return { type: "Scope Expansion", cleanBody: match[2] };
     if (tag === "human_approval" || tag === "approval") return { type: "Human Approval", cleanBody: match[2] };
+    if (tag === "security") return { type: "Security", cleanBody: match[2] };
     if (tag === "proof") return { type: "No Proof", cleanBody: match[2] };
     if (tag === "question") return { type: "Question", cleanBody: match[2] };
   }

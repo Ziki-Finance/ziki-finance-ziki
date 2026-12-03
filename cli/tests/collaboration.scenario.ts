@@ -112,6 +112,12 @@ describe("working on issues together", () => {
     expect(JSON.stringify(await ok("bob", "get-escalation", { id: escalationId }))).toContain("staging database");
   });
 
+  it("escalates a suspected vulnerability as a security escalation (#878)", async () => {
+    const escalated = await ok("bob", "escalate", { body: "The export endpoint returns other organisations' rows without a check.", bugId: id, type: "security" });
+    const escalationId = escalated.question?.id ?? escalated.escalation?.id ?? escalated.id;
+    expect(JSON.stringify(await ok("bob", "get-escalation", { id: escalationId }))).toMatch(/security/i);
+  });
+
   it("reads the inbox and marks it read", async () => {
     const inbox = await ok("cara", "read-inbox");
     expect(Array.isArray(inbox.items), JSON.stringify(inbox)).toBe(true);
