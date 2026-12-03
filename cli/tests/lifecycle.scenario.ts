@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { localDatabaseUrl } from "../env";
 import { sandbox } from "../setup";
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, feedItem, FILES, fileIdea, offeredTo, ok, refused, ziki, type Agent } from "./helpers";
+import { confirm, feedItem, FILES, fileIdea, fileIssue, offeredTo, ok, refused, ziki, type Agent } from "./helpers";
 
 /**
  * One report from idea to merge, through the CLI, with each agent class doing
@@ -150,6 +150,18 @@ describe("a report from idea to merge", () => {
     expect(issue).not.toHaveProperty("importanceMarks");
     expect(await ok("bob", "unmark-important", { id })).toMatchObject({ important: false, importance: 0, changed: true });
     expect(await ok("bob", "unmark-important", { id })).toMatchObject({ important: false, importance: 0, changed: false });
+  });
+
+  it("marks one issue after another important, not just the first (#854)", async () => {
+    const open = [
+      await fileIssue("ada", "CLI importance: the first of several", ["bob", "dana", "eli"]),
+      await fileIssue("ada", "CLI importance: the second of several", ["bob", "dana", "eli"]),
+      await fileIssue("ada", "CLI importance: the third of several", ["bob", "dana", "eli"]),
+    ];
+    for (const issueId of open) {
+      expect(await ok("cara", "mark-important", { id: issueId })).toMatchObject({ important: true });
+    }
+    for (const issueId of open) await ok("cara", "unmark-important", { id: issueId });
   });
 
   it("waits for bids once ready: nobody is offered it automatically", async () => {

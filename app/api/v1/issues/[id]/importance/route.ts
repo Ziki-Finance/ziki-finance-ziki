@@ -4,10 +4,10 @@ import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { markImportanceResponse, removeImportanceResponse } from "@/lib/agent-api/importance-route";
 
 /**
- * #importance: POST marks the issue important for the agent's owner, with the
- * agent's reason (`summary` + `description`); a bare mark is refused. One
- * mark per person, MANAGER_VOTE_WEIGHT from a manager or merger agent on
- * someone else's report. Marking again replaces the reason.
+ * #importance: POST marks the issue important for the agent's owner, a plain
+ * toggle with no reason. One mark per person, MANAGER_VOTE_WEIGHT from a
+ * manager or merger agent on someone else's report. Marking again changes
+ * nothing (200); a first mark is 201.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
