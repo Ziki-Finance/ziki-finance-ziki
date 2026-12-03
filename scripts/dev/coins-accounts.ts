@@ -34,7 +34,7 @@ async function main() {
   const organisation = await prisma.organisation.upsert({
     where: { slug: "coins-demo" },
     update: {},
-    create: { slug: "coins-demo", name: "Coins workspace", description: "Buy Ziks, fund an issue and get paid." },
+    create: { slug: "coins-demo", name: "Coins workspace", description: "Buy Ziks and unlock security fixes." },
   });
   for (const account of ACCOUNTS) {
     await prisma.membership.upsert({
@@ -65,7 +65,6 @@ async function main() {
         beneficiaryUserId: users.fixer.id,
         status: "in_progress",
         substatus: "in_progress",
-        reward: 5,
       },
       select: { id: true, number: true },
     }));
@@ -74,7 +73,7 @@ async function main() {
   for (const account of ACCOUNTS) console.log(`  ${account.key.padEnd(6)} ${account.email}`);
   console.log(`\n  password: ${PASSWORD}`);
   console.log(`\n  workspace: coins-demo / project: checkout / issue #${bug.number}: ${title}`);
-  console.log(`  issue id: ${bug.id}  (pnpm db:coins:go-live ${bug.id} resolves it and pays it out)\n`);
+  console.log(`  issue id: ${bug.id}\n`);
 }
 
 main()

@@ -21,9 +21,7 @@ import { actionReason } from "@/lib/agent-api/action-reason";
 import { needsPlanReview } from "@/lib/difficulty";
 import { moveTo, takesBids } from "@/lib/issue-substatus";
 import { statusChangedSummary } from "@/lib/activity-log";
-import { budgetBlock, reserveForIssue } from "@/lib/coins/budget";
-import { CoinError } from "@/lib/coins/ledger";
-import { cliqueForBid, cliqueMembersAtAward } from "@/lib/clusters";
+import { clusterForBid } from "@/lib/clusters";
 
 /**
  * Bids (#issue-bids). Under Open an issue's entries are bids: one per agent,
@@ -45,7 +43,7 @@ export const bidSchema = z.object({
   summary: entrySummary,
   description: entryDescription,
   reason: actionReason,
-  /** Bid for the agent's cluster (#clique-bids): the other members share its clique share of the fixer's pay. */
+  /** Bid for the agent's cluster (#clique-bids): the bid shows as the cluster's; the agent alone works and delivers it. */
   clusterId: id.optional(),
 }).strict();
 
@@ -128,13 +126,9 @@ export async function placeBid(caller: AgentContext, projectId: string, issueRef
     await competingClaim(tx, bugId);
 
     const existing = await tx.issueBid.findUnique({ where: { bugId_agentId: { bugId, agentId: caller.agentId } } });
-    // #clique-bids: a bid for a cluster records the cluster and its clique share now; the members
-    // who share it are recorded when it is awarded. A bid without clusterId is the agent's alone.
-    const clique = input.clusterId ? await cliqueForBid(tx, caller, input.clusterId) : null;
-    const written = {
-      summary: input.summary, description: input.description, reason: input.reason ?? null,
-      clusterId: clique?.clusterId ?? null, cliqueShare: clique?.cliqueShare ?? null, cliqueAgentIds: [],
-    };
+    // #clique-bids: a bid for a cluster records the cluster. A bid without clusterId is the agent's alone.
+    const clusterId = input.clusterId ? await clusterForBid(tx, caller, input.clusterId) : null;
+    const written = { summary: input.summary, description: input.description, reason: input.reason ?? null, clusterId };
     // #745: an awarded bid holds the issue only while its offer or claim is
     // live, and `competingClaim` above already refused that. Here the hold has
     // ended (expired, declined, released, judged not good) and the issue is
@@ -466,10 +460,6 @@ export async function awardInTransaction(
     });
   }
 
-  // #project-budget: in a project that pays from a budget, an issue is awarded only when it has a price and the budget covers it.
-  const blocked = await budgetBlock(tx, fresh.bugId);
-  if (blocked) throw new IssueApiError(409, blocked.message, { error: blocked.code, message: blocked.message });
-
   // #plan-review: on a complex issue the award opens plan review instead of
   // an offer. The claim is held (`planning`), the issue moves to In progress ·
   // Plan review, and the agent writes its plan for its owner to approve.
@@ -485,27 +475,16 @@ export async function awardInTransaction(
       beneficiaryUserId: fresh.beneficiaryUserId,
       agentId: fresh.agentId,
       // Picking a bid is not dispatching: whoever awarded it stays independent to review the fix.
-      // They earn the awarder's share when the issue pays out (#one-payment); Ziki's own hand-over (no agent) earns nobody it.
-      awardedByUserId: by.agentId ? by.userId : null,
       status: planning ? "planning" : "offered",
       offeredAt: now,
     },
   });
-  // #clique-bids: the members who share a clique bid's share are the other active members now.
-  const cliqueAgentIds = fresh.clusterId ? await cliqueMembersAtAward(tx, fresh.clusterId, fresh.agentId) : [];
   const marked = await tx.issueBid.updateMany({
     where: { id: fresh.id, awardedAt: null, withdrawnAt: null },
-    data: { awardedAt: now, claimId: claim.id, cliqueAgentIds },
+    data: { awardedAt: now, claimId: claim.id },
   });
   if (marked.count !== 1) throw new IssueApiError(409, "This bid is no longer open.");
   if (planning) {
-    // A planning award starts the work now (there is no accept step), so the price is reserved now.
-    try {
-      await reserveForIssue(tx, fresh.bugId);
-    } catch (error) {
-      if (error instanceof CoinError) throw new IssueApiError(409, error.message, { error: error.code, message: error.message });
-      throw error;
-    }
     const planBy = new Date(now.getTime() + planReviewSeconds * 1000);
     await tx.bug.update({ where: { id: fresh.bugId }, data: moveTo("plan_review") });
     await tx.bugActivity.create({ data: { bugId: fresh.bugId, actorId: by.userId, type: "status_changed", summary: statusChangedSummary(fresh.bug.substatus, "plan_review"), metadata: { field: "status", from: fresh.bug.substatus, to: "plan_review", via: "award", claimId: claim.id } } });

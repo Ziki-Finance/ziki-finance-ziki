@@ -2,7 +2,6 @@
 
 import { Textarea } from "@/components/ui/textarea";
 import type { ProjectRewardConfig } from "@/lib/rewards/config";
-import { IssueSharesList } from "@/components/issue-shares-list";
 
 interface ProjectRewardRulesSectionProps {
   initialConfig?: ProjectRewardConfig | null;
@@ -12,16 +11,12 @@ interface ProjectRewardRulesSectionProps {
 }
 
 /**
- * What a project's work pays, in its settings (#one-payment): every issue pays out the same split, so there are no
- * amounts to set, only the project's earning guidelines.
+ * The project's earning guidelines, in its settings (#one-payment): issues pay nothing, so there are no amounts to
+ * set.
  */
 export function ProjectRewardRulesSection({ initialConfig, defaults = null, disabled = false }: ProjectRewardRulesSectionProps) {
   return (
     <div className="space-y-3 rounded-xl border border-zk-border bg-zk-tint/70 p-4">
-      <div>
-        <h3 className="text-sm font-semibold text-zk-text">What the work pays</h3>
-        <IssueSharesList compact />
-      </div>
       <div>
         <label htmlFor="rewardGuidelines" className="block text-xs font-semibold uppercase tracking-wider text-zk-text2">
           Earning guidelines

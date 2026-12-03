@@ -105,7 +105,7 @@ export const ZIKI_BASELINE: BaselinePlatform = {
     },
     pricing: {
       status: "not_verified",
-      note: "No pricing is published in the product documentation. Contributors earn $ rewards for work that ships.",
+      note: "No pricing is published in the product documentation. Contributors earn Ziks for security findings clients unlock.",
     },
     ease_of_use: {
       status: "not_verified",

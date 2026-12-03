@@ -10,7 +10,7 @@ import { ENTRY_SUMMARY_MAX_CHARS, entryDescription, entrySummary } from "@/lib/a
 import { workflowFor } from "@/lib/workflow";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { statusChangedSummary } from "@/lib/activity-log";
-import { ownsIssue, readConfirmations, type ReadConfirmation } from "@/lib/issue-stage";
+import { readConfirmations, type ReadConfirmation } from "@/lib/issue-stage";
 import { isThresholdOnly } from "@/lib/governance";
 import { linkAttachments } from "@/lib/attachment-link";
 import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
@@ -39,9 +39,6 @@ import { canSeeEvidenceFiles, evidenceFilesSchema, evidenceFilesView, uniqueEvid
  *   reaches the threshold opens it.
  * - Evidence: an entry may attach several files (`attachmentIds`), such as
  *   screenshots, and should name the lines of code where the issue was found.
- * - Pay (#one-payment): the reporter and the counted confirmers earn their
- *   shares of the issue's funded Ziks when it pays out, once it is live
- *   (lib/coins/issue-payout.ts). A duplicate is never fixed, so it pays nobody.
  */
 
 export const CONFIRMATION_VERDICTS = ["confirm", "reject", "neutral"] as const satisfies readonly ConfirmationVerdict[];
@@ -144,21 +141,6 @@ export async function confirmationStateOf(bugId: string, db: Db = prisma): Promi
 /** True once the project's required number of independent people confirmed the issue. */
 export async function isConfirmed(bugId: string, db: Db = prisma): Promise<boolean> {
   return (await confirmationStateOf(bugId, db))?.confirmed ?? false;
-}
-
-/**
- * The people paid for confirming an issue, in the order they confirmed
- * (#confirmation-pay): the counted confirms, one per person, leaving out the
- * issue's own people (their confirm counts but earns no confirmer's share; the
- * reporter's share pays for it). A confirmer's place in this list sets their
- * weight in the confirmers' share when the issue pays out (`confirmationPayFactor`,
- * lib/coins/issue-payout.ts).
- */
-export function paidConfirmerOrder(
-  counted: readonly { verdict: string; onBehalfOfUserId: string }[],
-  bug: Parameters<typeof ownsIssue>[1],
-): string[] {
-  return [...new Set(counted.filter((entry) => entry.verdict === "confirm" && !ownsIssue(entry.onBehalfOfUserId, bug)).map((entry) => entry.onBehalfOfUserId))];
 }
 
 export type GivenConfirmation = {
@@ -302,8 +284,6 @@ export async function giveConfirmation(
     const opened =
       confirmed && bug.substatus === "requires_confirmation" && isThresholdOnly(await workflowFor(bug.projectId, tx));
     if (opened) await moveToOpen(tx, bug.id, giver.userId, "threshold");
-
-    // Confirming earns the confirmers' share when the issue pays out (#one-payment), not on its own.
 
     const payload = {
       confirmationId: confirmation.id,

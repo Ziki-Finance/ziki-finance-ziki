@@ -566,8 +566,6 @@ describe("component accessibility (axe)", () => {
         deliveredBy: "Amara",
         justDelivered: true,
         stallReason: null,
-        price: null,
-        priceHeld: 0,
       };
 
       const { container } = render(<WorkFeed title="Work Feed" items={[mockItem]} />);

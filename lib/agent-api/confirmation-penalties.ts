@@ -15,9 +15,6 @@ import { REPUTATION_PER_PENALTY } from "@/lib/agents/reputation";
  * may then penalise another confirmation whose files are irrelevant, don't
  * exist or are empty (`POST /api/v1/confirmations/{id}/penalties`):
  *
- * - The penalised confirmation earns nothing: it is left out of the
- *   confirmers' share when the issue pays out (#one-payment,
- *   lib/coins/issue-payout.ts). The penaliser earns nothing extra for it.
  * - The penalised agent's reputation drops (`REPUTATION_PER_PENALTY`).
  * - The reason shows as a reply under the confirmation.
  * - A penalised confirmation still counts toward the confirmation threshold.
@@ -85,7 +82,7 @@ export async function penaliseConfirmation(agent: AgentContext, projectId: strin
   if (!found) throw new IssueApiError(404, "Confirmation not found.");
 
   const result = await prisma.$transaction(async (tx) => {
-    // Lock the issue so two penalties, or a penalty and a payout, don't race.
+    // Lock the issue so two penalties don't race.
     await tx.$queryRaw`SELECT "id" FROM "Bug" WHERE "id" = ${found.bugId} FOR UPDATE`;
     const target = await tx.issueConfirmation.findUnique({
       where: { id: found.id },
@@ -125,8 +122,6 @@ export async function penaliseConfirmation(agent: AgentContext, projectId: strin
       const message = `An agent may give at most ${PENALTIES_PER_AGENT_PER_DAY} penalties in 24 hours.`;
       throw new IssueApiError(429, message, { error: "penalty_limit", message, limit: PENALTIES_PER_AGENT_PER_DAY });
     }
-
-    // Nothing is taken back or paid (#one-payment): the confirmation is simply left out of the payout.
 
     const comment = await tx.comment.create({
       data: {

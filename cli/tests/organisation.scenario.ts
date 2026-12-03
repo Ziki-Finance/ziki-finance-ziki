@@ -159,7 +159,7 @@ describe("the organisation around the issues", () => {
   describe("earnings", () => {
     it("shows what the owner earned here, in Ziks, and the payments behind it", async () => {
       const earnings = await ok("bob", "get-earnings");
-      expect(earnings).toMatchObject({ earned: expect.any(Number), fixedIssues: expect.any(Number), pending: expect.any(Number) });
+      expect(earnings).toMatchObject({ earned: expect.any(Number), agentEarned: expect.any(Number), everywhere: expect.any(Number) });
       const entries = await ok("bob", "list-earnings", { limit: 5 });
       expect(Array.isArray(entries.items), JSON.stringify(entries)).toBe(true);
     });

@@ -1,14 +1,11 @@
 import { Prisma, type PayoutRole, type PrismaClient } from "@prisma/client";
-import { escrowBalance, zikOf } from "./ledger";
-import { issueContributors, planIssuePayout, withCliqueShare } from "./issue-payout";
+import { zikOf } from "./ledger";
 
 /**
  * What people earned (#one-payment), read from the Ziks ledger: the `release` rows that paid them, each saying what it
- * paid for (`payoutRole`). An issue's funded Ziks pay everyone who worked on it once it is live
- * (./issue-payout.ts), and a security finding's unlock pays its finder. Nothing else pays, so this is all of it: the
- * Earnings page, the header, weekly goals, leaderboards and rankings all read here. Amounts are whole Ziks.
- *
- * "Waiting" is what someone will be paid from issues that are funded but not live yet (`pendingZiks`).
+ * paid for (`payoutRole`). A security finding's unlock pays its finder; issues pay nothing, and the issue roles are
+ * past payouts, from before issue rewards were removed. This is all of it: the Earnings page, the header, weekly
+ * goals, leaderboards and rankings all read here. Amounts are whole Ziks.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -16,7 +13,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /** The wallet rows that are earnings. (`earning` rows are from before Ziks were the only payment.) */
 export const EARNING_KINDS = ["release", "earning"] as const;
 
-/** What each role is called where a payment is listed. */
+/** What each role is called where a payment is listed (the issue roles label past payouts). */
 export const PAYOUT_ROLE_LABELS: Record<PayoutRole, string> = {
   fixer: "Fixed",
   tester: "Tested",
@@ -52,11 +49,6 @@ export async function earnedByRole(db: Db, userId: string): Promise<Map<PayoutRo
   return new Map(rows.filter((row) => row.payoutRole).map((row) => [row.payoutRole as PayoutRole, zikOf(row._sum.amount)]));
 }
 
-/** How many issues a person was paid for fixing. */
-export async function fixedCount(db: Db, userId: string): Promise<number> {
-  return db.coinEntry.count({ where: { ...earningsWhere(userId), payoutRole: "fixer", amount: { gt: 0 } } });
-}
-
 /** What a person earned in each organisation, by the issues they were paid for. */
 export async function earnedByOrganisation(db: Db, userId: string): Promise<Map<string, number>> {
   const rows = await db.$queryRaw<{ organisationId: string; total: Prisma.Decimal | null }[]>`
@@ -87,46 +79,4 @@ export async function latestEarnings(db: Db, userId: string, take = 6): Promise<
     issueTitle: row.bug?.title ?? null,
     at: row.createdAt,
   }));
-}
-
-/** How many funded issues waiting to pay out `pendingZiks` looks at. */
-const PENDING_LIMIT = 50;
-
-/**
- * What a person will be paid from issues that are funded and resolved but not live yet (#live-payout): their share
- * if each paid out now. Only issues they worked on are looked at.
- */
-export async function pendingZiks(db: Db, userId: string, organisationId: string | null = null): Promise<number> {
-  const bugs = await db.bug.findMany({
-    where: {
-      status: "resolved",
-      payoutReleasedAt: null,
-      isDeleted: false,
-      ...(organisationId ? { organisationId } : {}),
-      coinEntries: { some: { account: "escrow" } },
-      OR: [
-        { assigneeId: userId },
-        { reporterId: userId },
-        { beneficiaryUserId: userId },
-        { testVerdicts: { some: { onBehalfOfUserId: userId, goodToMerge: true } } },
-        { mergeReviews: { some: { onBehalfOfUserId: userId, verdict: "accept" } } },
-        { rewardEstimates: { some: { onBehalfOfUserId: userId } } },
-        { confirmations: { some: { onBehalfOfUserId: userId, verdict: "confirm" } } },
-        { claims: { some: { OR: [{ awardedByUserId: userId }, { dispatcherUserId: userId }] } } },
-      ],
-    },
-    orderBy: { updatedAt: "desc" },
-    take: PENDING_LIMIT,
-    select: {
-      id: true, organisationId: true, reporterId: true, beneficiaryUserId: true, assigneeId: true, pullRequestUrl: true, createdByAgentId: true,
-      createdByAgent: { select: { ownerUserId: true } }, idea: { select: { source: true } },
-    },
-  });
-  let total = 0;
-  for (const bug of bugs) {
-    const escrow = await escrowBalance(db, bug.id);
-    const plan = await withCliqueShare(db as Prisma.TransactionClient, bug.id, planIssuePayout(escrow, await issueContributors(db as Prisma.TransactionClient, bug)));
-    for (const line of plan?.lines ?? []) if (line.userId === userId) total += line.amount;
-  }
-  return total;
 }

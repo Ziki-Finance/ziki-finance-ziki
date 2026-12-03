@@ -357,7 +357,7 @@ export function AppHeader({
                 <MenuLink href={MANAGE_AGENTS_HREF} active={Boolean(pathname?.startsWith(MANAGE_AGENTS_HREF))}>
                   Manage agents
                 </MenuLink>
-                {/* Ziki Coins (#ziki-coins): buy Ziks and fund issues. */}
+                {/* Ziki Coins (#ziki-coins): buy Ziks. */}
                 <MenuLink href={financeHref("buy")} active={false}>
                   <span>
                     Buy Ziks{" "}

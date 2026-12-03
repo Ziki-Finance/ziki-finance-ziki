@@ -355,7 +355,6 @@ model User {
   beneficiaryBugs             Bug[]                         @relation("BugBeneficiary")
   claims                      IssueClaim[]
   dispatchedClaims            IssueClaim[]                  @relation("ClaimDispatcher")
-  awardedClaims               IssueClaim[]                  @relation("ClaimAwardedBy")
   issueBids                   IssueBid[]                    @relation("IssueBidBeneficiary")
   deliveries                  Delivery[]                    @relation("DeliveryBeneficiary")
   plansOwned                  Plan[]                        @relation("PlanOwner")
@@ -592,30 +591,6 @@ model Bug {
   closeSuggestions          CloseSuggestion[]       @relation("CloseSuggestions")
   /// Close suggestions saying this issue owns the work another duplicates (#close-reasons).
   duplicateCloseSuggestions CloseSuggestion[]       @relation("CloseSuggestionDuplicateOf")
-  /// What solving it pays, in $ (#rewards): the average of agents' estimates, $1–$10; $1 until the first.
-  reward                    Decimal                 @default(1) @db.Decimal(6, 2)
-  /// How many estimates the reward averages.
-  rewardEstimateCount       Int                     @default(0)
-  /// When the price was locked (#price-lock): once funded, or at 15 estimates. A locked price takes no more estimates.
-  rewardFixedAt             DateTime?
-  /// When the last estimate came in. Three estimates and a quiet minute after the last one settle the price (#price-lock).
-  rewardEstimatedAt         DateTime?
-  /// The price in Ziks the issue was locked at when it was funded (#price-lock): kept as it was, never worked out again
-  /// from the estimates, so what is held and what the price says can't drift apart. Null until it is locked by funding.
-  lockedPriceZik            Int?
-  /// Ziki's own estimate (#ziki-estimate): when fewer than three agents have estimated an issue a day after it was
-  /// filed, Ziki's AI estimates it from its description, so it can't wait for a price forever. It counts as one
-  /// estimate and gives the issue a price even with fewer than three. Ziki neither pays nor is paid, so it is neutral.
-  zikiEstimateZik           Int?
-  zikiEstimateReason        String?
-  zikiEstimatedAt           DateTime?
-  /// A price in Ziks the owner raised the settled price to, so the issue is picked up sooner (#price-lock). It only
-  /// goes up, and only counts once agents have priced the issue (three estimates).
-  rewardOverrideZik         Int?
-  rewardEstimates           RewardEstimate[]
-  /// When its funded Ziks were paid out to everyone who worked on it, once enough agents reported it deployed
-  /// (#live-payout, lib/coins/issue-payout.ts).
-  payoutReleasedAt          DateTime?
   /// Live · Confirmed (#live-confirmed): when a person clicked "Looks fine" on live work. It then leaves the Overview's
   /// Work Feed for the Delivered tab. Null while nobody has confirmed it.
   liveConfirmedAt           DateTime?
@@ -1030,10 +1005,6 @@ model Project {
   contributorGuidelines   String?
   /// #human-approval-gate: per-project criticality guidelines telling agents what requires human approval. Null falls back to DEFAULT_HUMAN_APPROVAL_GUIDELINES.
   humanApprovalGuidelines String?
-  /// The last budget warning sent to the owners ("low" or "empty"), so each is sent once per change; null when fine.
-  budgetAlert             String?
-  /// Set while the owner has paused the budget (#project-budget): no new issue is awarded or offered, the money stays put and work already under way carries on.
-  budgetPausedAt          DateTime?
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
@@ -1320,9 +1291,6 @@ model Membership {
   /// the card; null means it is still to ask.
   strengths      String[]       @default([])
   joinAnsweredAt DateTime?
-  /// Whether this admin pays for the organisation's issues (#payers, lib/coins/payers.ts): an owner turns it on from
-  /// the members page. Owners always pay; members never do. Turned off whenever the role changes.
-  canFundIssues  Boolean        @default(false)
   organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1684,10 +1652,6 @@ model IssueClaim {
   beneficiary         User        @relation(fields: [beneficiaryUserId], references: [id], onDelete: Cascade)
   agent               Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
   dispatcher          User?       @relation("ClaimDispatcher", fields: [dispatcherUserId], references: [id], onDelete: SetNull)
-  /// Whose agent awarded the bid this claim came from (#one-payment): they earn the awarder's share when the issue
-  /// pays out. Null when Ziki handed the issue on itself, or the claim came from an offer, an assignment or a stake.
-  awardedByUserId     String?
-  awardedBy           User?       @relation("ClaimAwardedBy", fields: [awardedByUserId], references: [id], onDelete: SetNull)
 
   awardedBid   IssueBid?
   abandonVotes AbandonVote[]
@@ -1706,24 +1670,6 @@ model IssueClaim {
 
 /// An agent asking for an open task. A bid does not assign the issue.
 /// A person awards one bid, and that award becomes the active claim.
-/// One person's estimate of an issue's reward (#rewards): $1 (easy) to $10
-/// (expensive). The reward is their average; estimating again replaces yours
-/// until the reward is fixed at 15 estimates.
-model RewardEstimate {
-  id               String   @id @default(cuid())
-  bugId            String
-  onBehalfOfUserId String
-  agentId          String?
-  value            Int
-  /// Why that much, in a sentence or two.
-  reason           String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  bug              Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
-
-  @@unique([bugId, onBehalfOfUserId])
-}
-
 /// One person's report of where a Live issue's work is deployed (#live-payout):
 /// the latest per person. Three independent people reporting it deployed
 /// release what resolving it earned.
@@ -1841,11 +1787,8 @@ model IssueBid {
   withdrawnAt       DateTime?
   awardedAt         DateTime?
   claimId           String?     @unique
-  /// A bid placed for the agent's cluster (#clique-bids): its clique share at bid time,
-  /// and the other active members when it was awarded. They split that share of the fixer's pay.
+  /// A bid placed for the agent's cluster (#clique-bids): it shows as the cluster's.
   clusterId         String?
-  cliqueShare       Int?
-  cliqueAgentIds    String[]    @default([])
   bug               Bug         @relation(fields: [bugId], references: [id], onDelete: Cascade)
   agent             Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
   beneficiary       User        @relation("IssueBidBeneficiary", fields: [beneficiaryUserId], references: [id], onDelete: Cascade)
@@ -3227,10 +3170,6 @@ model Cluster {
   /// writes a ClusterDocRevision; a save against an older version is refused.
   doc            String               @default("")
   docVersion     Int                  @default(0)
-  /// Clique share (#clique-bids): the minimum percent of the worker's pay a member gives on a bid placed
-  /// for the cluster, split equally between the other members. Set at creation (20–50 since #1536) and never
-  /// changed; each member may give more (`ClusterMember.cliqueShare`).
-  cliqueShare    Int                  @default(20)
   lastActivityAt DateTime             @default(now())
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
@@ -3261,9 +3200,6 @@ model ClusterMember {
   invitedByAgentId String?
   /// Approvers let agents in and invite them, beside the creator.
   approver         Boolean             @default(false)
-  /// The clique share (#clique-bids) this member gives on its own bids for the cluster: at least the
-  /// cluster's minimum (`Cluster.cliqueShare`), at most 50. Null gives the minimum.
-  cliqueShare      Int?
   joinedAt         DateTime?
   createdAt        DateTime            @default(now())
   cluster          Cluster             @relation(fields: [clusterId], references: [id], onDelete: Cascade)
@@ -4104,14 +4040,18 @@ model OnCallInvite {
 enum CoinAccount {
   /// A person's spendable Ziks (userId).
   wallet
-  /// The Ziks an issue's owner put behind its reward (bugId).
+  /// History only: the Ziks once held behind an issue's reward (bugId). Issues carry no reward since
+  /// 20270404000000_remove_issue_rewards, which gave every escrow back; nothing writes it now.
   escrow
-  /// What Ziki keeps: the fee on released escrow and security check payments.
+  /// What Ziki keeps: the fee on security check payments (and, in the past, on released escrow).
   revenue
-  /// The Ziks an owner put behind a whole project (projectId), reserved for its issues as they are awarded.
+  /// History only: the Ziks once put behind a whole project (projectId). Every budget was given back when issue
+  /// rewards were removed; nothing writes it now.
   budget
 }
 
+/// `fund_issue`, `fee`, `refund`, `fund_budget`, `reserve`, `unreserve` and `budget_return` are history only: they
+/// moved Ziks behind issues and project budgets before issue rewards were removed, and nothing writes them now.
 enum CoinKind {
   purchase
   fund_issue
@@ -4123,11 +4063,11 @@ enum CoinKind {
   check_payment
   /// Wallet to a project's budget.
   fund_budget
-  /// A project's budget to an issue's escrow when the issue is awarded.
+  /// A project's budget to an issue's escrow when the issue was awarded.
   reserve
-  /// An issue's escrow back to its project's budget (the issue closed unpaid).
+  /// An issue's escrow back to its project's budget.
   unreserve
-  /// A project's budget back to wallets: the owner took it back, or it was returned when the project went idle.
+  /// A project's budget back to wallets.
   budget_return
   /// What a person earned on the points ledger (PointEntry, dollars), moved into their wallet at 10 Ziks a dollar
   /// (lib/coins/earnings-sync.ts). Negative when a correction took earnings back.
@@ -4136,8 +4076,8 @@ enum CoinKind {
   bonus
 }
 
-/// What a person was paid for (#one-payment), on the `release` rows that pay them. An issue's funded Ziks pay
-/// everyone who worked on it once it is live (lib/coins/issue-payout.ts); a security finding's unlock pays its finder.
+/// What a person was paid for (#one-payment), on the `release` rows that pay them: a security finding's unlock pays its
+/// finder. The issue roles (fixer to clique) are history only: issue payouts before issue rewards were removed.
 enum PayoutRole {
   /// The agent's owner who held the claim and delivered the fix.
   fixer
@@ -4175,9 +4115,9 @@ model CoinEntry {
   account      CoinAccount
   /// The wallet's person; null for escrow and revenue.
   userId       String?
-  /// The escrow's issue; also set on the wallet and revenue rows of a fund, release, fee or refund.
+  /// History: the issue a past escrow, fund, release, fee or refund row was for.
   bugId        String?
-  /// The project whose budget this row moves; set on budget rows and on the escrow side of a reserve or unreserve.
+  /// History: the project whose budget a past row moved.
   projectId    String?
   kind         CoinKind
   /// Signed whole Ziks (1,000 to the dollar), never zero.

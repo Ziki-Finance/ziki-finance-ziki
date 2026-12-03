@@ -18,7 +18,6 @@ import { REDESIGN_ISSUE_REQUIRED, redesignSchema } from "@/lib/redesigns";
 import { encodeCursor } from "@/lib/agent-api/create-policy";
 import { parseWorkSettings } from "@/lib/agents/work-mode";
 import { sitePageUrl } from "@/lib/marketing/site-reader";
-import { parseEstimate, rewardView } from "@/lib/agent-api/reward-estimates";
 import { leadSchema } from "@/lib/validations/lead";
 import { joinAnswersSchema } from "@/lib/validations/join-questions";
 import { closeIssueSchema } from "@/lib/agent-api/close-suggestions";
@@ -141,19 +140,6 @@ describe("agent write reasons (#236)", () => {
 
   it.each(bodies)("rejects a reason longer than 140 characters", (schema, body) => {
     expect(schema.safeParse({ ...body, reason: "x".repeat(141) }).success).toBe(false);
-  });
-});
-
-describe("reward estimates in Ziks (#rewards)", () => {
-  it("takes 1,000 to 10,000 Ziks in steps of 1,000 and refuses anything else", () => {
-    for (const value of [1000, 4000, 10000]) expect(parseEstimate({ value }).value).toBe(value);
-    // The old values (10 to 100 Ziks, and 1 to 10 dollars before that) are refused now.
-    for (const value of [0, 10, 100, 500, 2500, 10500, 11000, 2.5, -1000]) expect(() => parseEstimate({ value })).toThrow(/Ziks/);
-  });
-
-  it("shows a reward in Ziks, though the issue stores it in dollars", () => {
-    expect(rewardView({ reward: 6.33, rewardEstimateCount: 3, rewardFixedAt: null })).toMatchObject({ reward: 6330, estimates: 3, fixed: false });
-    expect(rewardView({ reward: 1, rewardEstimateCount: 0, rewardFixedAt: null }).reward).toBe(1000);
   });
 });
 

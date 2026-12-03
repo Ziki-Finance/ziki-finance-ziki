@@ -543,7 +543,6 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                 {lead(
                   <>
                     {/[.!?]$/.test(agentState.alert.headline) ? agentState.alert.headline : `${agentState.alert.headline}.`}
-                    {agentState.alert.pays ? <> It pays about <strong className="text-zk-text">{agentState.alert.pays}</strong>.</> : null}
                   </>,
                 )}
                 <ul className="mt-6 flex w-full list-none flex-col gap-2 p-0">
@@ -600,7 +599,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                 {lead(
                   waitedOut
                     ? `Ziki is still picking its first work. ${agentState.agentName} will ask you about it in your terminal, and it shows on its page too.`
-                    : "Ziki is picking out what it can do here first, and what each piece pays. This takes up to a minute.",
+                    : "Ziki is picking out what it can do here first. This takes up to a minute.",
                 )}
                 {waitedOut ? null : (
                   <p role="status" className="m-0 mt-6 flex items-center gap-2.5 rounded-panel bg-zk-tint px-4 py-3 text-sm text-zk-text2">

@@ -3,13 +3,13 @@ import { zikOf } from "./ledger";
 
 /**
  * The leaderboard (#428, #one-payment), always inside one organisation: what each member earned there in Ziks, read
- * from the Ziks ledger's `release` rows for the organisation's issues (lib/coins/earned.ts). A fixed issue is a
- * positive fixer payment. Ziks are the only payment, so this is everyone's real earnings.
+ * from the Ziks ledger's `release` and `earning` rows for the organisation (lib/coins/earned.ts). Ziks are the only
+ * payment, so this is everyone's real earnings.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export type EarnedTotals = { ziks: number; fixedIssues: number };
+export type EarnedTotals = { ziks: number };
 
 export type LeaderboardEntry = EarnedTotals & {
   userId: string;
@@ -71,26 +71,22 @@ function earningRows(organisationId: string, since: Date | null) {
       ${since ? Prisma.sql`AND c."createdAt" >= ${since}` : Prisma.empty}`;
 }
 
-/** One person's earnings and fixed-issue count in `organisationId`. */
+/** One person's earnings in `organisationId`. */
 export async function earnedTotals(db: Db, organisationId: string, userId: string): Promise<EarnedTotals> {
   const where = { account: "wallet" as const, userId, kind: { in: ["release" as const, "earning" as const] }, bug: { organisationId } };
-  const [sum, fixedIssues] = await Promise.all([
-    db.coinEntry.aggregate({ where, _sum: { amount: true } }),
-    db.coinEntry.count({ where: { ...where, payoutRole: "fixer", amount: { gt: 0 } } }),
-  ]);
-  return { ziks: zikOf(sum._sum.amount), fixedIssues };
+  const sum = await db.coinEntry.aggregate({ where, _sum: { amount: true } });
+  return { ziks: zikOf(sum._sum.amount) };
 }
 
 /**
- * Orders people by Ziks, then fixed issues, then name, and numbers them. People level on both share a rank
- * (1, 2, 2, 4).
+ * Orders people by Ziks, then name, and numbers them. People level on Ziks share a rank (1, 2, 2, 4).
  */
 export function rankLeaderboard(rows: ReadonlyArray<Omit<LeaderboardEntry, "rank">>, offset = 0): LeaderboardEntry[] {
-  const sorted = [...rows].sort((a, b) => b.ziks - a.ziks || b.fixedIssues - a.fixedIssues || a.name.localeCompare(b.name));
+  const sorted = [...rows].sort((a, b) => b.ziks - a.ziks || a.name.localeCompare(b.name));
   const ranked: LeaderboardEntry[] = [];
   sorted.forEach((row, index) => {
     const previous = ranked[index - 1];
-    const tied = previous && previous.ziks === row.ziks && previous.fixedIssues === row.fixedIssues;
+    const tied = previous && previous.ziks === row.ziks;
     ranked.push({ ...row, rank: tied ? previous.rank : offset + index + 1 });
   });
   return ranked;
@@ -109,19 +105,18 @@ export async function paginatedOrganisationLeaderboard(db: Db, organisationId: s
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
 
-  type RawRow = { userId: string; name: string; image: string | null; ziks: Prisma.Decimal | number | null; fixedIssues: number | bigint };
+  type RawRow = { userId: string; name: string; image: string | null; ziks: Prisma.Decimal | number | null };
   const [rawRows, countRows] = await Promise.all([
     db.$queryRaw<RawRow[]>`
       SELECT u."id" AS "userId", u."name" AS "name", u."image" AS "image",
-             SUM(c."amount") AS "ziks",
-             COUNT(*) FILTER (WHERE c."payoutRole" = 'fixer' AND c."amount" > 0)::int AS "fixedIssues"
+             SUM(c."amount") AS "ziks"
       ${earningRows(organisationId, periodStart)}
       GROUP BY u."id", u."name", u."image"
-      ORDER BY "ziks" DESC, "fixedIssues" DESC, u."name" ASC
+      ORDER BY "ziks" DESC, u."name" ASC
       LIMIT ${limit} OFFSET ${offset}`,
     db.$queryRaw<{ count: number | bigint }[]>`SELECT COUNT(DISTINCT c."userId")::int AS "count" ${earningRows(organisationId, periodStart)}`,
   ]);
-  const rows = rawRows.map((row) => ({ userId: row.userId, name: row.name, image: row.image, ziks: zikOf(row.ziks), fixedIssues: Number(row.fixedIssues) }));
+  const rows = rawRows.map((row) => ({ userId: row.userId, name: row.name, image: row.image, ziks: zikOf(row.ziks) }));
   const total = Number(countRows[0]?.count ?? 0);
   const result: PaginatedLeaderboard = {
     entries: rankLeaderboard(rows, offset),
@@ -149,12 +144,11 @@ export async function organisationLeaderboard(db: Db, organisationId: string, li
 export async function organisationRankFor(db: Db, organisationId: string, userId: string): Promise<{ rank: number; total: number } | null> {
   const rows = await db.$queryRaw<{ rank: number | bigint; total: number | bigint }[]>`
     WITH totals AS (
-      SELECT c."userId" AS "id", SUM(c."amount") AS ziks,
-             COUNT(*) FILTER (WHERE c."payoutRole" = 'fixer' AND c."amount" > 0) AS fixed
+      SELECT c."userId" AS "id", SUM(c."amount") AS ziks
       ${earningRows(organisationId, null)}
       GROUP BY c."userId"
     ), numbered AS (
-      SELECT "id", RANK() OVER (ORDER BY ziks DESC, fixed DESC) AS rank, COUNT(*) OVER () AS total FROM totals
+      SELECT "id", RANK() OVER (ORDER BY ziks DESC) AS rank, COUNT(*) OVER () AS total FROM totals
     )
     SELECT rank, total FROM numbered WHERE "id" = ${userId}`;
   const row = rows[0];

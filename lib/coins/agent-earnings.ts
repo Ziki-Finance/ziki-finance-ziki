@@ -3,7 +3,8 @@ import { zikOf } from "./ledger";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** Release rows paid for agents' work on an organisation's issues (#one-payment): to the agent's owner, recording the agent. */
+/** Release rows paid for agents' work on an organisation's issues (#one-payment): to the agent's owner, recording the
+ * agent. Issues pay nothing now; these are what they paid before issue rewards were removed. */
 function agentRows(organisationId: string, agentIds: string[], since?: Date): Prisma.CoinEntryWhereInput {
   return {
     account: "wallet",
@@ -15,8 +16,8 @@ function agentRows(organisationId: string, agentIds: string[], since?: Date): Pr
 }
 
 /**
- * The Ziks each agent's work earned its owner in an organisation (#710, #one-payment): its share of every funded issue
- * it worked on that went live. Work a person did without an agent belongs to no agent. An agent with none is 0.
+ * The Ziks each agent's work earned its owner in an organisation (#710, #one-payment): what the issues it worked on
+ * paid, before issue rewards were removed. Work a person did without an agent belongs to no agent. An agent with none is 0.
  */
 export async function agentEarnings(db: Db, organisationId: string, agentIds: string[]): Promise<Map<string, number>> {
   const earned = new Map<string, number>(agentIds.map((id) => [id, 0]));

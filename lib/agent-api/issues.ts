@@ -11,7 +11,6 @@ import { audit } from "@/lib/agents/audit";
 import { consumeAgentBudget, agentBudgetExceededResponse } from "@/lib/agents/rate-budget";
 import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate-budget-headers";
 import { commentSchema, statusSchema, substatusSchema, commentLabel } from "@/lib/validations/issue";
-import { rewardView } from "@/lib/agent-api/reward-estimates";
 import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
 import { currentHold } from "@/lib/issue-holders";
 import { currentPlan } from "@/lib/agent-api/plan";
@@ -270,8 +269,6 @@ export const issueSelect = {
   // the verdict and merge gates read.
   pullRequestUrl: true,
   pullRequestHeadSha: true,
-  // #rewards: what solving it pays, in $, and how far the estimating has got.
-  reward: true, rewardEstimateCount: true, rewardFixedAt: true, lockedPriceZik: true, zikiEstimateZik: true,
   // #live-confirmed: when someone approved the live work, and who (a person; a manager agent approves for its owner).
   liveConfirmedAt: true, liveConfirmedById: true,
 } satisfies Prisma.BugSelect;
@@ -381,13 +378,9 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
  * #importance: an issue's importance, read from `Bug.voteCount`, which keeps its
  * column name.
  */
-export function withImportance<T extends { voteCount: number; reward?: { toNumber(): number } | number; rewardEstimateCount?: number; rewardFixedAt?: Date | null }>(
-  row: T,
-): Omit<T, "voteCount" | "reward" | "rewardEstimateCount" | "rewardFixedAt"> & { importance: number; reward: ReturnType<typeof rewardView> | null } {
-  const { voteCount, reward, rewardEstimateCount, rewardFixedAt, ...rest } = row;
-  // #rewards: the reward in $, with how many estimates it averages and whether it is fixed.
-  const rewardJson = reward === undefined ? null : rewardView({ reward, rewardEstimateCount: rewardEstimateCount ?? 0, rewardFixedAt: rewardFixedAt ?? null });
-  return { ...rest, importance: voteCount, reward: rewardJson } as Omit<T, "voteCount" | "reward" | "rewardEstimateCount" | "rewardFixedAt"> & { importance: number; reward: ReturnType<typeof rewardView> | null };
+export function withImportance<T extends { voteCount: number }>(row: T): Omit<T, "voteCount"> & { importance: number } {
+  const { voteCount, ...rest } = row;
+  return { ...rest, importance: voteCount };
 }
 
 /** A comment's upvotes (#comment-votes) as `votes`, in place of Prisma's `_count`. */

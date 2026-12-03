@@ -529,7 +529,6 @@ describe("Marketing task detail (M-UI-4)", () => {
         status="open"
         substatus="open"
         taskType={{ id: "t-mkt", name: "Marketing" }}
-        reward={350}
         revisionCount={0}
         maxRevisions={2}
         projectSlug={projectRef("acme", "ziki")}
@@ -600,7 +599,6 @@ describe("Marketing task detail (M-UI-4)", () => {
       description: "Draft 8-tweet thread.",
       status: "in_progress" as const,
       substatus: "in_progress" as const,
-      reward: 500,
       revisionCount: 1,
       createdAt: new Date("2026-11-04T00:00:00Z"),
       type: { id: "t2", name: "Social Copy" },

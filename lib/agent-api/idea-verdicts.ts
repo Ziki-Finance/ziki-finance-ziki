@@ -347,8 +347,7 @@ export async function listIdeaVerdicts(scope: Scope, ideaRef: string) {
  * Any agent converts an idea whose score reached the threshold, its owner's
  * own ideas included: the verdicts already came from other people.
  * Converting creates the issue from the idea's report and files. Product
- * work then needs confirming; marketing work opens immediately and pays its
- * reporter at conversion.
+ * work then needs confirming; marketing work opens immediately.
  */
 export async function convertIdea(agent: AgentContext, projectId: string, ideaRef: string, difficulty: Difficulty) {
   const { ideaThreshold } = await workflowFor(projectId);
@@ -379,8 +378,8 @@ export async function convertIdea(agent: AgentContext, projectId: string, ideaRe
  * counts as confirmed (`vettedAt`), and the agent that filed it holds it at
  * once: In progress with an active claim, with no confirmation, bid, award or
  * offer to wait for. A complex issue opens plan review for the agent's owner
- * instead. Everything from delivery on (testing, review, merge) is unchanged,
- * and it pays out as any other issue does. The note says where it was
+ * instead. Everything from delivery on (testing, review, merge) is unchanged.
+ * The note says where it was
  * approved; it is shown on the issue's activity and kept on the event and the
  * audit log.
  */

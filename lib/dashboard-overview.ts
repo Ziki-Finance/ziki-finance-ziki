@@ -67,7 +67,7 @@ export const EMPTY_OVERVIEW: OrganisationOverview = {
   recentResolved: [],
   assignedToMe: 0,
   reportedByMe: 0,
-  earned: { ziks: 0, fixedIssues: 0 },
+  earned: { ziks: 0 },
   rank: null,
 };
 

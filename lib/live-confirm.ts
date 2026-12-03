@@ -1,11 +1,11 @@
-import { LIVE_REPORTS_NEEDED } from "@/lib/coins/issue-payout";
+import { LIVE_REPORTS_NEEDED } from "@/lib/live-reports";
 
 /**
  * "On prod" needs more than one agent's word (#live-confirm).
  *
- * Reporting prod on a Live issue is one person's check (a DeploymentReport,
- * #live-payout). The issue shows On prod once as many people as release its
- * payout, other than its solver, have reported prod; until then it stays on the
+ * Reporting prod on a Live issue is one person's check (a DeploymentReport).
+ * The issue shows On prod once `LIVE_REPORTS_NEEDED` people other than its
+ * solver have reported prod; until then it stays on the
  * last status that was confirmed. No new statuses: it is still On dev, On
  * staging or On prod. Reporting a lower environment still moves it at once,
  * since that claims less.

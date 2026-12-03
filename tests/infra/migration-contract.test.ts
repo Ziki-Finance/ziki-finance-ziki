@@ -194,7 +194,7 @@ describe("Typesense outbox delivery", () => {
 
   it("keeps issue sort requests within Typesense's three-field limit", () => {
     expect(bugSearchSort("importance")).toBe("isBoosted:desc,boostedAt:desc,voteCount:desc");
-    for (const sort of ["newest", "recently_updated", "importance", "least_important", "title", "title_desc", "status", "status_desc", "reward", "reward_low"]) {
+    for (const sort of ["newest", "recently_updated", "importance", "least_important", "title", "title_desc", "status", "status_desc"]) {
       expect(bugSearchSort(sort, false).split(",").length).toBeLessThanOrEqual(3);
       expect(bugSearchSort(sort).split(",")).toHaveLength(3);
     }

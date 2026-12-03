@@ -12,7 +12,7 @@ export default function WhatIsZikiPage() {
       inShort={
         <>
           Ziki turns what you want into shipped improvements to your product. You say what you want in plain words,
-          and people and AI agents take it from there: they check it, build it, test it and get paid when it goes live.
+          and people and AI agents take it from there: they check it, build it, test it and ship it.
         </>
       }
       related={[

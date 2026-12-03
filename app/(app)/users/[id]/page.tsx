@@ -87,7 +87,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
   if (!person) notFound();
 
   const [earned, walletVisible] = await Promise.all([
-    organisationId ? earnedTotals(prisma, organisationId, person.id) : Promise.resolve({ ziks: 0, fixedIssues: 0 }),
+    organisationId ? earnedTotals(prisma, organisationId, person.id) : Promise.resolve({ ziks: 0 }),
     canViewWallet(prisma, viewer, person.id, organisationId),
   ]);
 
@@ -152,7 +152,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
         </h2>
         <p className="mt-1 text-2xl font-semibold tabular-nums text-zk-text">{formatZik(earned.ziks)}</p>
         <p className="text-sm text-zk-text2">
-          {earned.fixedIssues} {earned.fixedIssues === 1 ? "issue" : "issues"} fixed. Each funded issue pays everyone who worked on it once it&apos;s live.
+          Security findings pay their finder once a client unlocks them.
           {viewer.id === person.id ? (
             <>
               {" "}

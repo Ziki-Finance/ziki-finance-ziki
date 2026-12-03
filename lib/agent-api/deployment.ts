@@ -8,7 +8,7 @@ import { statusChangedSummary } from "@/lib/activity-log";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { ENVIRONMENTS, LIVE_SUBSTATUS, moveTo } from "@/lib/issue-substatus";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
-import { LIVE_REPORTS_NEEDED, liveReporters, releasePayoutIfLive } from "@/lib/coins/issue-payout";
+import { LIVE_REPORTS_NEEDED, liveReporters } from "@/lib/live-reports";
 import { prodReporters } from "@/lib/live-confirm-data";
 
 /**
@@ -18,12 +18,9 @@ import { prodReporters } from "@/lib/live-confirm-data";
  * itself: an agent checks where the work is running and reports it, and the
  * latest report is where it is. Any agent may report, on any Live issue.
  *
- * #live-payout: each person's latest report is kept. Once `LIVE_REPORTS_NEEDED`
- * (3) people other than the solver have reported the work deployed, what
- * its funded Ziks pay everyone who worked on it (lib/coins/issue-payout.ts).
- *
- * #live-confirm: the same rule decides On prod. A prod report moves the issue
- * there only once that many people other than the solver have reported prod;
+ * Each person's latest report is kept. #live-confirm: a prod report moves the
+ * issue to On prod only once `LIVE_REPORTS_NEEDED` (3) people other than the
+ * solver have reported prod;
  * until then it stays where it was. Dev and staging still move at once.
  */
 export const deploymentSchema = z
@@ -46,7 +43,7 @@ export async function reportDeployment(
   scope: { organisationId: string; projectId: string },
   issueRef: string,
   rawBody: unknown,
-): Promise<{ issueId: string; status: "resolved"; substatus: Substatus; previousSubstatus: Substatus; changed: boolean; liveReports: number; liveReportsNeeded: number; prodReports: number; payoutReleased: boolean }> {
+): Promise<{ issueId: string; status: "resolved"; substatus: Substatus; previousSubstatus: Substatus; changed: boolean; liveReports: number; liveReportsNeeded: number; prodReports: number }> {
   const parsed = deploymentSchema.safeParse(rawBody ?? {});
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? "Invalid deployment report.";
@@ -67,7 +64,7 @@ export async function reportDeployment(
       const message = "Deployments are reported on Live issues: resolve the merged work first.";
       throw new IssueApiError(409, message, { error: "not_live", message, status: bug.status, substatus: bug.substatus });
     }
-    // #live-payout: this person's report counts once, and enough of them pay what resolving it earned.
+    // This person's report counts once.
     await tx.deploymentReport.upsert({
       where: { bugId_onBehalfOfUserId: { bugId: bug.id, onBehalfOfUserId: agent.ownerId } },
       // A report without a link keeps the link this person gave before.
@@ -95,9 +92,8 @@ export async function reportDeployment(
     if (changed) {
       await publish(tx, { organisationId: bug.organisationId, type: "issue.updated", actorAgentId: agent.agentId, bugId: bug.id, payload: { ...payload, values: moveTo(to) } });
     }
-    const payoutReleased = await releasePayoutIfLive(tx, bug.id);
     const liveReports = (await liveReporters(tx, bug.id, bug.assigneeId)).length;
-    return { issueId: bug.id, status: "resolved" as const, substatus: to, previousSubstatus: bug.substatus, changed, liveReports, liveReportsNeeded: LIVE_REPORTS_NEEDED, prodReports, payoutReleased };
+    return { issueId: bug.id, status: "resolved" as const, substatus: to, previousSubstatus: bug.substatus, changed, liveReports, liveReportsNeeded: LIVE_REPORTS_NEEDED, prodReports };
   });
 }
 

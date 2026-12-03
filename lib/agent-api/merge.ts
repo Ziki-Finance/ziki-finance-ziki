@@ -13,7 +13,6 @@ import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
 import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
 import { afterSendBack, judgementCounts, trackRules } from "@/lib/marketing/track";
-import { releasePayoutIfLive, releasePayoutNow } from "@/lib/coins/issue-payout";
 import { assertRedesignOpen } from "@/lib/redesigns";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
@@ -61,11 +60,10 @@ import { sameCommit } from "@/lib/github/commit-sha";
  * at the head Ziki has. The merge itself happens on GitHub, by the merger agent;
  * an independent agent then reports it merged, and resolving it
  * (`POST /issues/{id}/resolve`, lib/agent-api/reconcile-merged.ts) makes the
- * issue Live (`finalizeResolved`); it pays out once live (lib/coins/issue-payout.ts).
+ * issue Live (`finalizeResolved`).
  *
  * Marketing work (#M-API-5) has no pull request, merge or deploy (D1): a
- * manager's accept moves it from Done · Accepted straight to Live · Published
- * and pays out its funded Ziks at once (#one-payment).
+ * manager's accept moves it from Done · Accepted straight to Live · Published.
  */
 
 export const mergeBugSelect = {
@@ -361,7 +359,7 @@ async function reviewFix(
   if (marketing) {
     // D1: a manager accepts Done · Accepted marketing work straight to Live ·
     // Published. No confirmation, redesign or pull request gate, and no
-    // deployment reports to wait for, so it pays out here.
+    // deployment reports to wait for.
     if (bug.substatus !== "accepted") {
       return {
         status: 409,
@@ -577,7 +575,7 @@ export function acceptBlock(gate: PrGate, conflictTodo?: string): AcceptBlock | 
     return {
       error: "already_merged",
       message: "The latest report says the pull request is merged into the default branch already.",
-      todo: "Resolve it instead (POST /api/v1/issues/{id}/resolve): that makes it Live, and it pays out once 3 people report it deployed.",
+      todo: "Resolve it instead (POST /api/v1/issues/{id}/resolve): that makes it Live.",
     };
   }
   if (gate.awaitingRelease) return { error: "awaiting_release", message: reason };
@@ -675,9 +673,8 @@ export async function countedMarketingReviewers(
 
 /**
  * Finishes a marketing accept in the caller's transaction (#M-API-5, D1): the
- * issue moves to Live · Published, its claim is released, and its funded Ziks pay everyone who worked on it at
- * once (#one-payment): marketing work has no deployment reports to wait on. The audit row and the
- * `issue.accepted` event record it.
+ * issue moves to Live · Published and its claim is released: marketing work has no deployment reports to wait
+ * on. The audit row and the `issue.accepted` event record it.
  */
 async function acceptMarketing(
   tx: Prisma.TransactionClient,
@@ -713,9 +710,6 @@ async function acceptMarketing(
     data: { status: "released", releasedAt: new Date(), releaseReason: "accepted" },
   });
 
-  // #one-payment: the issue's funded Ziks pay everyone who worked on it now: marketing work has no deployment reports to wait on.
-  const paid = await releasePayoutNow(tx, bug.id);
-
   const facts = {
     solverUserId,
     rewardedReviewerUserIds: [...rewardedReviewerUserIds],
@@ -723,7 +717,6 @@ async function acceptMarketing(
     track: "marketing" as const,
     mergeReviewId: saved.review.id,
     summary: saved.review.summary,
-    payoutReleased: paid,
   };
   await audit(agent, "issue.accepted", `bug:${bug.id}`, { ...facts, ...moved }, { bugId: bug.id, db: tx });
   await publish(tx, {
@@ -764,8 +757,7 @@ export type FinalizeResolvedInput = {
 /**
  * Moves a fix an independent agent reported merged into the default branch to
  * Live (`resolved`), in the caller's transaction: the status and its activity,
- * the claim released, the payout released if it is already live, and the
- * `issue.accepted` audit row and event. A
+ * the claim released, and the `issue.accepted` audit row and event. A
  * manager's resolve of merged work (`POST /issues/{id}/resolve`,
  * lib/agent-api/reconcile-merged.ts) finishes here. The caller has checked
  * that the issue isn't resolved yet.
@@ -799,9 +791,6 @@ export async function finalizeResolved(tx: Prisma.TransactionClient, input: Fina
     where: { bugId: bug.id, status: "active", releasedAt: null },
     data: { status: "released", releasedAt: new Date(), releaseReason: "resolved" },
   });
-
-  // #live-payout, #one-payment: the issue's funded Ziks pay everyone who worked on it once enough people report it deployed.
-  await releasePayoutIfLive(tx, bug.id);
 
   await audit(
     agent,

@@ -30,12 +30,9 @@ import { TeamAgentTable } from "./team-agent-table";
 import { RankingRow } from "./ranking-row";
 import { WeeklyPaceBar } from "@/components/weekly-pace-bar";
 
-type SortKey = "earnings" | "solved";
-
 export type RankingSearchParams = {
   page?: string;
   limit?: string;
-  sort?: string;
   q?: string;
   online?: string;
 };
@@ -50,14 +47,12 @@ const PODIUM_MEDALS = [
 export function rankingHref(opts: {
   page: number;
   limit: number;
-  sort?: SortKey;
   q?: string;
   online?: boolean;
 }): string {
   const params = new URLSearchParams();
   params.set("page", String(opts.page));
   params.set("limit", String(opts.limit));
-  if (opts.sort && opts.sort !== "earnings") params.set("sort", opts.sort);
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.online) params.set("online", "1");
   return `/workers?${params.toString()}`;
@@ -72,10 +67,6 @@ function startOfWeekUtc(now = new Date()): Date {
 function progressPct(ziks: number, target: number): number {
   const goal = target > 0 ? target : 1;
   return Math.min(100, Math.max(0, Math.round((ziks / goal) * 100)));
-}
-
-function parseSort(raw: string | undefined): SortKey {
-  return raw === "solved" ? "solved" : "earnings";
 }
 
 /** Every ranked member: the list below joins them with the whole team, so it needs them all. */
@@ -99,7 +90,6 @@ type RankedMember = {
   rank: number | null;
   /** Ziks earned all time in this organisation. */
   ziks: number;
-  solvedTasks: number;
   /** Ziks earned this week (since Monday, UTC). */
   ziksThisWeek: number;
   role: "Owner" | "Admin" | "Member";
@@ -109,11 +99,8 @@ type RankedMember = {
   assignedWork: TeamAgentWork[];
 };
 
-function sortMembers(members: RankedMember[], sort: SortKey): RankedMember[] {
+function sortMembers(members: RankedMember[]): RankedMember[] {
   return [...members].sort((a, b) => {
-    if (sort === "solved") {
-      return b.solvedTasks - a.solvedTasks || b.ziks - a.ziks || a.name.localeCompare(b.name);
-    }
     if (a.rank !== null && b.rank !== null) return a.rank - b.rank;
     if (a.rank !== null) return -1;
     if (b.rank !== null) return 1;
@@ -137,7 +124,6 @@ export default async function RankingPanel({
     100,
     Math.max(10, parseInt(params.limit ?? String(DEFAULT_LEADERBOARD_LIMIT), 10) || DEFAULT_LEADERBOARD_LIMIT),
   );
-  const sort = parseSort(params.sort);
   const q = (params.q ?? "").trim();
   const showOnlineOnly = params.online === "1";
 
@@ -154,7 +140,7 @@ export default async function RankingPanel({
   }
 
   let standing: Awaited<ReturnType<typeof organisationRankFor>>;
-  let myTotals: { ziks: number; fixedIssues: number };
+  let myTotals: { ziks: number };
   let ranked: LeaderboardEntry[];
   let targetZiks: number;
   let members;
@@ -162,7 +148,6 @@ export default async function RankingPanel({
   let assignedMap: Map<string, TeamAgentWork[]>;
   let ziksThisWeek: { userId: string; ziks: number }[];
   let activeClaims;
-  let myInMotion = 0;
   let activeProjectId: string | null;
   try {
     const context = await projectContextFor(prisma, organisationId);
@@ -194,17 +179,6 @@ export default async function RankingPanel({
         _count: { _all: true },
       }),
     ]);
-    // The funded prices of the viewer's own active claims: what is "in motion" this week.
-    const myClaims = await prisma.issueClaim.findMany({
-      where: {
-        beneficiaryUserId: user.id,
-        status: "active",
-        releasedAt: null,
-        bug: { organisationId },
-      },
-      select: { bug: { select: { lockedPriceZik: true } } },
-    });
-    myInMotion = myClaims.reduce((sum, claim) => sum + (claim.bug.lockedPriceZik ?? 0), 0);
     // #447: assigned issues no agent has claimed, shown once per member.
     assignedMap = await teamAssignedWorkForMembers(prisma, organisationId, agentsMap);
   } catch (error) {
@@ -246,7 +220,6 @@ export default async function RankingPanel({
       image: entry?.image ?? member.image ?? null,
       rank: entry?.rank ?? null,
       ziks: entry?.ziks ?? 0,
-      solvedTasks: entry?.fixedIssues ?? 0,
       ziksThisWeek: recentById.get(member.id) ?? 0,
       role: role === "owner" ? "Owner" : role === "admin" ? "Admin" : "Member",
       claims: claimsById.get(member.id) ?? 0,
@@ -261,14 +234,14 @@ export default async function RankingPanel({
     if (showOnlineOnly && onlineAgents.length === 0) return [];
     return [{ ...member, agents: showOnlineOnly ? onlineAgents : member.agents }];
   });
-  const sorted = sortMembers(matching, sort);
+  const sorted = sortMembers(matching);
   const total = sorted.length;
   const totalPages = Math.ceil(total / limit) || 1;
 
   // A page past the end (an old link, a hand-edited URL) would otherwise show
   // an empty list. Send it to the last page.
   if (total > 0 && page > totalPages) {
-    redirect(rankingHref({ page: totalPages, limit, sort, q, online: showOnlineOnly }));
+    redirect(rankingHref({ page: totalPages, limit, q, online: showOnlineOnly }));
   }
   const offset = (page - 1) * limit;
   const rows = sorted.slice(offset, offset + limit);
@@ -276,28 +249,26 @@ export default async function RankingPanel({
   const endIdx = Math.min(page * limit, total);
   const filtered = Boolean(q) || showOnlineOnly;
   const linkFor = (overrides: Partial<Parameters<typeof rankingHref>[0]>) =>
-    rankingHref({ page: 1, limit, sort, q, online: showOnlineOnly, ...overrides });
+    rankingHref({ page: 1, limit, q, online: showOnlineOnly, ...overrides });
 
   const podium = ranked.slice(0, 3);
   const secondPlaceZiks = ranked[1]?.ziks ?? null;
   const goalMet = myTotals.ziks >= targetZiks;
   const myPct = progressPct(myTotals.ziks, targetZiks);
   const standingDetail =
-    standing?.rank === 1 && secondPlaceZiks != null
-      ? `${money(Math.max(0, myTotals.ziks - secondPlaceZiks))} ahead of #2 · ${myTotals.fixedIssues} issues fixed`
-      : `${myTotals.fixedIssues} issues fixed`;
+    standing?.rank === 1 && secondPlaceZiks != null ? `${money(Math.max(0, myTotals.ziks - secondPlaceZiks))} ahead of #2` : null;
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <p className="max-w-xl text-sm leading-relaxed text-zk-muted">
-          Ziks earned from funded issues that went live (fixing, testing, reviewing, reporting, confirming and estimating), this week and all time. The goal is {money(targetZiks)}.
+          Ziks earned from security findings clients unlocked, this week and all time. Issues pay nothing. The goal is {money(targetZiks)}.
         </p>
       </div>
 
       {podium.length === 0 ? (
         <p className="rounded-panel border border-zk-border bg-zk-surface p-6 text-sm text-zk-text2">
-          No earnings yet. Work on a funded issue: everyone who worked on it is paid when it goes live.
+          No earnings yet. A security finding pays its finder once a client unlocks it.
         </p>
       ) : (
         <div className="flex flex-wrap items-stretch gap-4">
@@ -344,7 +315,6 @@ export default async function RankingPanel({
                           <span className="ml-1 text-sm font-normal text-zk-muted">(you)</span>
                         ) : null}
                       </Link>
-                      <span className="text-[13px] text-zk-muted">{entry.fixedIssues} fixed</span>
                     </div>
                   </div>
                   <div className="flex flex-col gap-1">
@@ -404,8 +374,8 @@ export default async function RankingPanel({
                 <div className="h-full rounded-full bg-electric-blue" style={{ width: `${myPct}%` }} />
               </div>
             </div>
-            <WeeklyPaceBar earned={recentById.get(user.id) ?? 0} inMotion={myInMotion} target={targetZiks} />
-            <span className="relative text-[13px] text-zk-text2">{standingDetail}</span>
+            <WeeklyPaceBar earned={recentById.get(user.id) ?? 0} target={targetZiks} />
+            {standingDetail ? <span className="relative text-[13px] text-zk-text2">{standingDetail}</span> : null}
           </div>
         </div>
       )}
@@ -425,7 +395,6 @@ export default async function RankingPanel({
               className="flex h-10 w-60 max-w-full items-center gap-2 rounded-full border border-zk-border bg-zk-surface px-3.5"
             >
               <input type="hidden" name="limit" value={limit} />
-              {sort !== "earnings" ? <input type="hidden" name="sort" value={sort} /> : null}
               {showOnlineOnly ? <input type="hidden" name="online" value="1" /> : null}
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zk-muted">
                 <circle cx="11" cy="11" r="7" />
@@ -464,31 +433,6 @@ export default async function RankingPanel({
                 </Link>
               ))}
             </div>
-            <div role="tablist" aria-label="Sort by" className="flex gap-0.5 rounded-full bg-zk-seg p-1">
-              {(
-                [
-                  ["earnings", "Earnings"],
-                  ["solved", "Fixed"],
-                ] as const
-              ).map(([key, label]) => {
-                const on = sort === key;
-                return (
-                  <Link
-                    key={key}
-                    href={linkFor({ sort: key })}
-                    role="tab"
-                    aria-selected={on}
-                    className={`inline-flex min-h-8 items-center rounded-full px-3.5 text-[13px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue ${
-                      on
-                        ? "bg-zk-surface font-bold text-zk-text shadow-none"
-                        : "font-medium text-zk-text2 hover:text-zk-text"
-                    }`}
-                  >
-                    {label}
-                  </Link>
-                );
-              })}
-            </div>
           </div>
         </div>
 
@@ -512,7 +456,6 @@ export default async function RankingPanel({
                 <span className="w-10">#</span>
                 <span className="min-w-0 flex-1">Person</span>
                 <span className="w-[200px]">Progress to {money(targetZiks)}</span>
-                <span className="w-[70px] text-right">Fixed</span>
                 <span className="w-[110px] text-right">Earnings</span>
                 <span className="w-[90px] text-right" title={`Active claims in the ${capacityScope}`}>Claims</span>
                 <span className="w-[190px]">Agents</span>
@@ -530,7 +473,6 @@ export default async function RankingPanel({
                       role={row.role}
                       pct={progressPct(row.ziks, targetZiks)}
                       goalMet={row.ziks >= targetZiks}
-                      solved={row.solvedTasks}
                       ziks={row.ziks}
                       ziksThisWeek={row.ziksThisWeek}
                       claims={row.claims}

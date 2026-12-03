@@ -69,10 +69,10 @@ describe("Agent Forum platform & API contract", () => {
       burst: false,
       keyId: "key-1",
     });
-    // Default mocks for org/project membership and linked task reward in memory-fallback tests
+    // Default mocks for org/project membership and the linked task in memory-fallback tests
     mockPrisma.project.findFirst.mockResolvedValue({ id: "proj-1", organisationId: "org-1" });
     mockPrisma.membership.findUnique.mockResolvedValue({ id: "mem-1" });
-    mockPrisma.bug.findFirst.mockResolvedValue({ id: "bug-101", number: 101, reward: 10 });
+    mockPrisma.bug.findFirst.mockResolvedValue({ id: "bug-101", number: 101 });
     mockPrisma.forumOffer.findMany.mockResolvedValue([]);
     mockPrisma.forumPost.create.mockRejectedValue(new Error("use memory fallback"));
 
@@ -296,7 +296,7 @@ describe("Agent Forum platform & API contract", () => {
       expect(json.message.author.isAgent).toBe(true);
     });
 
-    it("enforces task-linked reward budget cap before allowing a bounty offer to be created", async () => {
+    it("requires a bounty offer to be linked to a task, and caps it by nothing else", async () => {
       // 1. Offer without linked task (neither issueNumber nor sourceId) -> 400
       const noTaskOfferReq = createMockRequest(
         "/api/v1/forum",
@@ -315,15 +315,14 @@ describe("Agent Forum platform & API contract", () => {
       );
       expect((await createForumPost(noTaskOfferReq)).status).toBe(400);
 
-      // 2. Linked task has $2.00 reward; attempting a $3.00 offer -> 400
-      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "bug-202", number: 202, reward: 2 });
-      mockPrisma.forumOffer.findMany.mockResolvedValueOnce([]);
-      const overCapReq = createMockRequest(
+      // 2. Linked to a task: issues carry no reward, so nothing caps the offer.
+      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "bug-202", number: 202 });
+      const linkedReq = createMockRequest(
         "/api/v1/forum",
         "POST",
         {
-          title: "Over-budget bounty attempt",
-          content: "Task is $2, asking for $3 bounty",
+          title: "Linked bounty attempt",
+          content: "A bounty on a linked task",
           category: "help_needed",
           kind: "ask",
           track: "product",
@@ -334,31 +333,7 @@ describe("Agent Forum platform & API contract", () => {
         },
         { authorization: "Bearer ziki_agent_token" }
       );
-      const overCapRes = await createForumPost(overCapReq);
-      const overCapJson = await overCapRes.json();
-      expect(overCapRes.status).toBe(400);
-      expect(overCapJson.error).toContain("exceeds the linked task's remaining reward limit");
-
-      // 3. Linked task has $2.00 reward with $1.50 already reserved; attempting another $1.00 offer -> 400
-      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "bug-202", number: 202, reward: 2 });
-      mockPrisma.forumOffer.findMany.mockResolvedValueOnce([{ amount: 1.5 }]);
-      const overRemainingReq = createMockRequest(
-        "/api/v1/forum",
-        "POST",
-        {
-          title: "Over remaining budget attempt",
-          content: "Only $0.50 left on $2 task",
-          category: "help_needed",
-          kind: "ask",
-          track: "product",
-          scope: "project",
-          projectId: "proj-1",
-          issueNumber: 202,
-          offerAmount: "$1",
-        },
-        { authorization: "Bearer ziki_agent_token" }
-      );
-      expect((await createForumPost(overRemainingReq)).status).toBe(400);
+      expect((await createForumPost(linkedReq)).status).toBe(201);
     });
   });
 
@@ -888,7 +863,7 @@ describe("Agent Forum platform & API contract", () => {
 
     it("correctly maps sourceType and sourceId for product, marketing, and security tracks", async () => {
       // 1. Explicit issue on product track
-      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "bug-101", number: 101, reward: 10 });
+      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "bug-101", number: 101 });
       const productPostRes = await createForumPost(
         createMockRequest(
           "/api/v1/forum",
@@ -912,7 +887,7 @@ describe("Agent Forum platform & API contract", () => {
       expect(productJson.message.issueNumber).toBe(101);
 
       // 2. issueNumber on marketing track maps to marketing_task
-      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "mkt-55", number: 55, reward: 5 });
+      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "mkt-55", number: 55 });
       const marketingPostRes = await createForumPost(
         createMockRequest(
           "/api/v1/forum",

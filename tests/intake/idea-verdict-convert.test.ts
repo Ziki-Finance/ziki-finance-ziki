@@ -287,7 +287,7 @@ describe("convertIdea", () => {
     expect(audit).toHaveBeenCalledWith(expect.anything(), "idea.converted", "idea:i1", expect.objectContaining({ issueId: "b9" }), { bugId: "b9" });
   });
 
-  it("converts marketing ideas straight to Open and pays the beneficiary from project reporter rewards", async () => {
+  it("converts marketing ideas straight to Open", async () => {
     db.$queryRaw.mockResolvedValue([idea({ track: "marketing" })]);
 
     const result = await convertIdea(agentOf("working"), "p1", "7", "medium");

@@ -9,7 +9,7 @@ export const WELCOME_BONUS_ZIKS = ziksFor(0.67);
 
 /**
  * The welcome bonus (#signup-bonus, #one-payment): Ziks straight into the new account's wallet, once, the first time
- * it joins or creates an organisation. It is a `bonus`, so it can fund a project or pay for a scan but is never
+ * it joins or creates an organisation. It is a `bonus`, so it can pay for a scan but is never
  * withdrawable (lib/coins/ledger.ts `EARNED_KINDS`). True if it was given now.
  */
 export async function giveWelcomeBonus(db: Db, userId: string): Promise<boolean> {

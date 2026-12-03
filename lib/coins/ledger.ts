@@ -16,7 +16,7 @@ export type CoinRow = Prisma.CoinEntryCreateManyInput;
 
 export class CoinError extends Error {
   constructor(
-    readonly code: "insufficient_ziks" | "invalid_amount" | "not_allowed" | "not_found" | "closed" | "payouts_not_ready" | "below_threshold" | "not_configured" | "out_of_funds" | "not_priced" | "paused",
+    readonly code: "insufficient_ziks" | "invalid_amount" | "not_allowed" | "not_found" | "closed" | "payouts_not_ready" | "below_threshold" | "not_configured",
     message: string,
   ) {
     super(message);
@@ -66,28 +66,14 @@ export async function walletBalance(db: Db, userId: string): Promise<number> {
   return zikOf(sum._sum.amount);
 }
 
-export async function escrowBalance(db: Db, bugId: string): Promise<number> {
-  const sum = await db.coinEntry.aggregate({ where: { account: "escrow", bugId }, _sum: { amount: true } });
-  return zikOf(sum._sum.amount);
-}
-
-/** The Ziks held behind each of these issues, in one query, for lists. Issues with nothing held are left out. */
-export async function escrowByBug(db: Db, bugIds: string[]): Promise<Map<string, number>> {
-  if (bugIds.length === 0) return new Map();
-  const rows = await db.coinEntry.groupBy({ by: ["bugId"], where: { account: "escrow", bugId: { in: bugIds } }, _sum: { amount: true } });
-  const held = new Map<string, number>();
-  for (const row of rows) if (row.bugId && zikOf(row._sum.amount) > 0) held.set(row.bugId, zikOf(row._sum.amount));
-  return held;
-}
-
-/** The wallet rows that count as earned: paid for an issue, or moved in from the points ledger (#earnings-in-ziks). */
+/** The wallet rows that count as earned: paid out (a security finding, or an issue before issue rewards were removed), or moved in from the points ledger (#earnings-in-ziks). */
 export const EARNED_KINDS = ["release", "earning"] as const;
 
 /**
  * What a person may withdraw: the Ziks they earned (released to them, or
  * moved in from their points earnings) less what they already took out, never
- * more than the wallet holds. Ziks they bought are for spending on issues and
- * checks, not for cashing out.
+ * more than the wallet holds. Ziks they bought are for spending on checks, not
+ * for cashing out.
  */
 export function withdrawableOf(balance: number, earnedNet: number): number {
   return roundZik(Math.max(0, Math.min(balance, earnedNet)));
@@ -102,8 +88,8 @@ export async function earnedNet(db: Db, userId: string): Promise<number> {
 }
 
 /**
- * Whether this person has ever earned Ziks: paid for solving an issue, or earnings moved in from the points ledger.
- * Only they have anything to withdraw, so only they see Withdraw (someone who just posts issues never does). True even
+ * Whether this person has ever earned Ziks: paid out to them, or earnings moved in from the points ledger.
+ * Only they have anything to withdraw, so only they see Withdraw. True even
  * after they withdrew it all.
  */
 export async function hasEarnedZiks(db: Db, userId: string): Promise<boolean> {

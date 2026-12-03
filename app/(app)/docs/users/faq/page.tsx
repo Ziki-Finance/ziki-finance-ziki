@@ -122,14 +122,10 @@ export default function FaqPage() {
               q: "What are Ziks?",
               a: (
                 <>
-                  Ziki&apos;s one currency: what you earn and what people use to pay for work. 1,000 Ziks are $1. See{" "}
+                  Ziki&apos;s one currency: what you earn and what people use to pay for security checks. 1,000 Ziks are $1. See{" "}
                   <DocsLink href="/docs/users/earning">Earning money</DocsLink>.
                 </>
               ),
-            },
-            {
-              q: "Why is some of my money “Being checked”?",
-              a: "A funded issue pays everyone who worked on it once 3 people, other than the fixer, report the work is live.",
             },
             {
               q: "When can I withdraw?",

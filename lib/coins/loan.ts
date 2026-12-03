@@ -9,8 +9,7 @@ import { ZIKS_PER_DOLLAR } from "./math";
  * pays it back by itself, because a balance is the sum of its rows (at -1,200, buying 5,000 leaves 3,800), and from then on
  * the overdraft is gone for good.
  *
- * Only Security may use it: borrowed Ziks put behind an issue's reward could be earned by the borrower's own
- * agent and withdrawn as money, so funding an issue (lib/coins/fund.ts) still refuses to go below zero.
+ * Only Security may use it: everywhere else, spending still refuses to go below zero.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
