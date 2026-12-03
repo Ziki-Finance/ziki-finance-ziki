@@ -560,6 +560,11 @@ model Bug {
   duplicateOfId             String?
   duplicateOf               Bug?                    @relation("BugDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
   duplicates                Bug[]                   @relation("BugDuplicates")
+  /// #786: closed as done elsewhere — the issue and/or pull request that did the work.
+  doneByIssueId             String?
+  doneByIssue               Bug?                    @relation("BugDoneElsewhere", fields: [doneByIssueId], references: [id], onDelete: SetNull)
+  doneElsewhereFor          Bug[]                   @relation("BugDoneElsewhere")
+  doneByPullRequestUrl      String?
   blockedBy                 IssueBlocker[]          @relation("IssueBlockedBy")
   blocking                  IssueBlocker[]          @relation("IssueBlocking")
   /// Product or marketing work (`WorkTrack`).
@@ -681,6 +686,7 @@ model Bug {
   @@index([typeId])
   @@index([assetId])
   @@index([duplicateOfId])
+  @@index([doneByIssueId])
   @@index([isBoosted])
   @@index([isDeleted])
   // #217: foreign keys behind the "Assigned to me" / "Reported by me" filters.

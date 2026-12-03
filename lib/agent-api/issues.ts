@@ -254,6 +254,8 @@ export const issueSelect = {
   linkedIssue: { select: { id: true, number: true, title: true } },
   // #close-reasons: why, on what evidence and when a closed issue was closed.
   closeReason: true, closeEvidence: true, closedAt: true,
+  // #786: what did the work of an issue closed as done elsewhere.
+  doneByIssueId: true, doneByPullRequestUrl: true,
   typeId: true, reporterId: true, assigneeId: true, beneficiaryUserId: true,
   // #491: the assigned person's id and display name (never their email), or null.
   assignee: { select: { id: true, name: true } },

@@ -8,6 +8,7 @@
  * | not_reproducible    | repeated current checks can't reproduce it; it can be reopened with fresh evidence |
  * | already_implemented | the requested behaviour already exists when assessed |
  * | duplicate           | another issue owns the same work (sets `Bug.duplicateOfId`) |
+ * | done_elsewhere      | another pull request or issue already did the work, at any stage (sets `Bug.doneByIssueId` / `doneByPullRequestUrl`, #786) |
  * | not_planned         | a valid request consciously declined, with the reason recorded |
  * | withdrawn           | the reporter or the person it is for cancels it (no votes) |
  * | rejected            | confirmations rejected it and it sat open for two days (#pipeline-cleanup, no votes) |
@@ -19,6 +20,7 @@ export const CLOSE_REASONS = [
   "not_reproducible",
   "already_implemented",
   "duplicate",
+  "done_elsewhere",
   "not_planned",
   "withdrawn",
   "rejected",
@@ -31,13 +33,14 @@ export const VOTED_CLOSE_REASONS = [
   "not_reproducible",
   "already_implemented",
   "duplicate",
+  "done_elsewhere",
   "not_planned",
 ] as const satisfies readonly CloseReason[];
 export type VotedCloseReason = (typeof VOTED_CLOSE_REASONS)[number];
 
 /**
- * The reasons a hand close records (#owner-control, #manager-status): any voted reason but duplicate, which names the
- * issue that owns the work and goes through the close route.
+ * The reasons a hand close records (#owner-control, #manager-status): any voted reason but duplicate and done
+ * elsewhere, which name the work that owns it and go through the close route.
  */
 export const HAND_CLOSE_REASONS = [
   "superseded",
@@ -55,6 +58,7 @@ const LABELS: Record<CloseReason, string> = {
   not_reproducible: "not reproducible",
   already_implemented: "already implemented",
   duplicate: "duplicate",
+  done_elsewhere: "done elsewhere",
   not_planned: "not planned",
   withdrawn: "withdrawn",
   rejected: "rejected",
@@ -66,6 +70,7 @@ export const CLOSE_REASON_MEANING: Record<CloseReason, string> = {
   not_reproducible: "repeated current checks can't reproduce it",
   already_implemented: "the requested behaviour already exists",
   duplicate: "another issue owns the same work",
+  done_elsewhere: "another pull request or issue already did the work",
   not_planned: "a valid request, consciously declined",
   withdrawn: "the reporter or the person it is for cancelled it",
   rejected: "the confirmations rejected it and it left the pipeline",

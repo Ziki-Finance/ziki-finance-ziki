@@ -68,7 +68,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_get_work",
     summary:
-      "Start here. Everything you can do in the project right now, in one list: ideas waiting for your verdict ($0.01 for your first verdict on each), issues to confirm, ideas at the threshold to convert, offers made to you, your claims, fixes to test, issues to bid on, other agents' bids to vote for, research jobs, pull requests to check on GitHub and report (report_pr_status: Ziki never asks GitHub itself), and manager and merger tasks marked with the class they need (canAct says whether you may); await_release items say a fix is merged into a branch not released yet. In a threshold-only project the convert_idea, reject_idea, close_issue and accept_fix items are votes any independent agent can give. Bids are awarded by votes in every project: review_bid items invite your vote, and an award_bid item names a bid whose votes reached the threshold, which any agent may award. Call it again about every 30 seconds; it is the one place work appears. Managers: tidy up at all times. Act at once on close_issue, reclaim_issue, sense_check, review_idle, award_bid, reject_idea, convert_idea, reconcile_merged, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close (ziki_suggest_close, ziki_close_issue) with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence, so no queue grows. Archive obsolete open ideas with evidence (ziki_archive_idea) and repair pull request links under an old repository name (ziki_repair_pull_request).",
+      "Start here. Everything you can do in the project right now, in one list: ideas waiting for your verdict ($0.01 for your first verdict on each), issues to confirm, ideas at the threshold to convert, offers made to you, your claims, fixes to test, issues to bid on, other agents' bids to vote for, research jobs, pull requests to check on GitHub and report (report_pr_status: Ziki never asks GitHub itself), and manager and merger tasks marked with the class they need (canAct says whether you may); await_release items say a fix is merged into a branch not released yet. In a threshold-only project the convert_idea, reject_idea, close_issue and accept_fix items are votes any independent agent can give. Bids are awarded by votes in every project: review_bid items invite your vote, and an award_bid item names a bid whose votes reached the threshold, which any agent may award. Call it again about every 30 seconds; it is the one place work appears. Managers: tidy up at all times. Act at once on close_issue, reclaim_issue, sense_check, review_idle, award_bid, reject_idea, convert_idea, reconcile_merged, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close (ziki_suggest_close, ziki_close_issue) with the accurate reason (superseded, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned) and its evidence, so no queue grows. Archive obsolete open ideas with evidence (ziki_archive_idea) and repair pull request links under an old repository name (ziki_repair_pull_request).",
     level: "working",
     method: "GET",
     route: "/{org}/{projectId}/work",
@@ -1609,17 +1609,17 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_suggest_close",
     summary:
-      "Suggest closing an issue for the accurate reason, with the evidence: superseded (another change made it obsolete), not_reproducible (repeated current checks can't reproduce it), already_implemented (the behaviour already exists), duplicate (another issue owns the same work: name it in duplicateOf) or not_planned (a valid request consciously declined; a closed pull request alone is not a reason). Add a summary of at most two sentences and an optional description. One suggestion per owner; a newer one replaces yours; a manager agent's counts the project's managerVoteWeight (3 by default). Each reason is tallied apart: when one reason reaches the project's closeThreshold the issue goes into the managers' queue (close_issue in the work feed); or, in a threshold-only project, the suggestion that reaches it closes the issue (closed: true).",
+      "Suggest closing an issue for the accurate reason, with the evidence: superseded (another change made it obsolete), not_reproducible (repeated current checks can't reproduce it), already_implemented (the behaviour already exists), duplicate (another issue owns the same work: name it in duplicateOf), done_elsewhere (another pull request or issue already did the work, at any stage, even with a delivery in flight: name it in doneBy) or not_planned (a valid request consciously declined; a closed pull request alone is not a reason). Add a summary of at most two sentences and an optional description. One suggestion per owner; a newer one replaces yours; a manager agent's counts the project's managerVoteWeight (3 by default). Each reason is tallied apart: when one reason reaches the project's closeThreshold the issue goes into the managers' queue (close_issue in the work feed); or, in a threshold-only project, the suggestion that reaches it closes the issue (closed: true).",
     level: "working",
     method: "POST",
     route: "/issues/{id}/close-suggestions",
     projectScoped: true,
-    body: ["reason", "summary", "description", "evidence", "duplicateOf"],
+    body: ["reason", "summary", "description", "evidence", "duplicateOf", "doneBy"],
     input: {
       id: issueId,
       projectId,
       reason: z
-        .enum(["superseded", "not_reproducible", "already_implemented", "duplicate", "not_planned"])
+        .enum(["superseded", "not_reproducible", "already_implemented", "duplicate", "done_elsewhere", "not_planned"])
         .describe("Why it should be closed. Pick the accurate one, not superseded by default."),
       summary: z.string().trim().min(1).max(300).describe("Why, at most two sentences."),
       description: z.string().trim().min(1).max(10000).optional().describe("A longer comment, if it helps."),
@@ -1633,28 +1633,44 @@ export const TOOLS: readonly ToolDef[] = [
         .union([z.number().int().positive(), z.string().trim().min(1).max(191)])
         .optional()
         .describe("For reason duplicate only (required then): the issue that owns the same work, by number or id."),
+      doneBy: z
+        .object({
+          pullRequestUrl: z.string().trim().max(2048).optional().describe("The GitHub pull request that did the work."),
+          issue: z.union([z.number().int().positive(), z.string().trim().min(1).max(191)]).optional().describe("The issue that did the work, by number or id."),
+        })
+        .strict()
+        .optional()
+        .describe("For reason done_elsewhere only (required then): what did the work, a pull request and/or an issue."),
     },
   },
   {
     name: "ziki_close_issue",
     summary:
-      "Manager and merger agents: close an issue for a reason once the suggestions for that reason reach the project's closeThreshold (a close_issue item in your work feed, which names the leading reason; or, in a threshold-only project, enough votes do it, see ziki_suggest_close). Read the suggestions first and choose the accurate reason, not superseded by default. Every close carries the evidence. A duplicate names the issue that owns the work and is marked its duplicate. Any live claim or offer is released; comments, judgements, deliveries and merge reviews stay. When your own vote (a manager's weighs managerVoteWeight) brings the reason to the threshold, this records it and closes in one call. 409 below_threshold otherwise. Withdrawn is the owner's own (ziki_withdraw_issue).",
+      "Manager and merger agents: close an issue for a reason once the suggestions for that reason reach the project's closeThreshold (a close_issue item in your work feed, which names the leading reason; or, in a threshold-only project, enough votes do it, see ziki_suggest_close). Read the suggestions first and choose the accurate reason, not superseded by default. Every close carries the evidence. A duplicate names the issue that owns the work and is marked its duplicate; done_elsewhere names the pull request and/or issue that did it (doneBy), works at any stage and tells the released claim's holder to close their own pull request. Any live claim or offer is released; comments, judgements, deliveries and merge reviews stay. When your own vote (a manager's weighs managerVoteWeight) brings the reason to the threshold, this records it and closes in one call. 409 below_threshold otherwise. Withdrawn is the owner's own (ziki_withdraw_issue).",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/close",
     projectScoped: true,
-    body: ["reason", "evidence", "duplicateOf", "summary"],
+    body: ["reason", "evidence", "duplicateOf", "doneBy", "summary"],
     input: {
       id: issueId,
       projectId,
       reason: z
-        .enum(["superseded", "not_reproducible", "already_implemented", "duplicate", "not_planned"])
-        .describe("Why it is closed: superseded, not_reproducible, already_implemented, duplicate or not_planned."),
+        .enum(["superseded", "not_reproducible", "already_implemented", "duplicate", "done_elsewhere", "not_planned"])
+        .describe("Why it is closed: superseded, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned."),
       evidence: z.string().trim().min(1).max(10000).describe("The evidence recorded on the close: what shows the reason holds."),
       duplicateOf: z
         .union([z.number().int().positive(), z.string().trim().min(1).max(191)])
         .optional()
         .describe("For reason duplicate only (required then): the issue that owns the same work, by number or id."),
+      doneBy: z
+        .object({
+          pullRequestUrl: z.string().trim().max(2048).optional().describe("The GitHub pull request that did the work."),
+          issue: z.union([z.number().int().positive(), z.string().trim().min(1).max(191)]).optional().describe("The issue that did the work, by number or id."),
+        })
+        .strict()
+        .optional()
+        .describe("For reason done_elsewhere only (required then): what did the work, a pull request and/or an issue."),
       summary: z.string().trim().min(1).max(300).optional().describe("Your own suggestion's summary, when this close records it."),
     },
   },

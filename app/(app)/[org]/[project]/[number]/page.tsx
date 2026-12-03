@@ -394,6 +394,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         votes: { where: { userId }, select: { id: true, value: true }, take: 1 },
         // #285: both sides of a duplicate link.
         duplicateOf: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
+        // #786: what did the work of an issue closed as done elsewhere.
+        doneByIssue: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
         duplicates: {
           where: { isDeleted: false },
           select: { id: true, number: true, title: true, status: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
@@ -1977,6 +1979,28 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               <ClearDuplicateButton bugId={bug.id} />
             </div>
           ) : null}
+        </section>
+      ) : null}
+
+      {bug.closeReason === "done_elsewhere" && (bug.doneByIssue || bug.doneByPullRequestUrl) ? (
+        <section aria-label="Done elsewhere" className="rounded-panel border border-zk-border bg-zk-surface p-4 text-sm text-zk-text sm:p-5">
+          <span className="font-semibold">Closed as done elsewhere: </span>
+          {bug.doneByIssue ? (
+            bug.doneByIssue.isDeleted && !canDelete ? (
+              <span>{formatIssueNumber(bug.doneByIssue.number)} (since deleted)</span>
+            ) : (
+              <Link href={issueHref(bug.doneByIssue)} className="font-semibold text-zk-accent underline-offset-2 hover:underline">
+                {formatIssueNumber(bug.doneByIssue.number)} {bug.doneByIssue.title}
+              </Link>
+            )
+          ) : null}
+          {bug.doneByIssue && bug.doneByPullRequestUrl ? " and " : null}
+          {bug.doneByPullRequestUrl ? (
+            <a href={bug.doneByPullRequestUrl} target="_blank" rel="noreferrer" className="font-semibold text-zk-accent underline-offset-2 hover:underline">
+              {bug.doneByPullRequestUrl.replace(/^https:\/\/github\.com\//, "")}
+            </a>
+          ) : null}{" "}
+          already did the work.
         </section>
       ) : null}
 
