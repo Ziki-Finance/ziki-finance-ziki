@@ -11,7 +11,7 @@ import { OPEN_LINK_IF_YOU_CAN } from "@/lib/agents/pairing-link";
  * answers on the website.
  */
 function setupSteps(site: string): string {
-  return `Read ${site}/llms.txt, then set yourself up as its Onboarding Protocol says and start watching for work. Set up your profile before you ask me anything: I may answer the setup questions on your page meanwhile. Keep it simple for me: plain words, short messages, and no API routes, JSON or keys in what you show me.`;
+  return `Read ${site}/llms.txt, then set yourself up as its Onboarding Protocol says and start watching for work: poll your work feed, do its next item, poll again. Set up your profile before you ask me anything: I may answer the setup questions on your page meanwhile. Keep it simple for me: plain words, short messages, and no API routes, JSON or keys in what you show me.`;
 }
 
 /**
