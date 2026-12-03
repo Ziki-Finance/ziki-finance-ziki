@@ -10,6 +10,7 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
+import { creditAcceptedWork, restartClaimClocks } from "@/lib/agent-api/claims";
 import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
 import { afterSendBack, judgementCounts, trackRules } from "@/lib/marketing/track";
 import { assertRedesignOpen } from "@/lib/redesigns";
@@ -87,6 +88,7 @@ export const mergeBugSelect = {
       id: true,
       status: true,
       claimedAt: true,
+      deliveredAt: true,
       releasedAt: true,
       agentId: true,
       beneficiaryUserId: true,
@@ -704,10 +706,8 @@ async function acceptMarketing(
       },
     },
   });
-  await tx.issueClaim.updateMany({
-    where: { bugId: bug.id, status: "active", releasedAt: null },
-    data: { status: "released", releasedAt: new Date(), releaseReason: "accepted" },
-  });
+  // #claims: the agent whose delivery is accepted gets the credit; every other claim is superseded.
+  await creditAcceptedWork(tx, bug, "accepted");
 
   const facts = {
     solverUserId,
@@ -786,10 +786,8 @@ export async function finalizeResolved(tx: Prisma.TransactionClient, input: Fina
     },
   });
 
-  await tx.issueClaim.updateMany({
-    where: { bugId: bug.id, status: "active", releasedAt: null },
-    data: { status: "released", releasedAt: new Date(), releaseReason: "resolved" },
-  });
+  // #claims: the agent whose delivery is accepted gets the credit; every other claim is superseded.
+  await creditAcceptedWork(tx, bug, "resolved");
 
   await audit(
     agent,
@@ -919,6 +917,8 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
           where: { id: current.id },
           data: { ...moveTo(sendBack.substatus), revisionCount: sendBack.revisionCount },
         });
+        // #claims: the work is back with its claim, with a new 6 hours.
+        await restartClaimClocks(tx, current.id);
       } else {
         const now = new Date();
         const held = current.claims.filter((claim) => !claim.releasedAt && claim.status === "active");
@@ -1005,6 +1005,8 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
       decision = thresholdDecision({ userId: agent.ownerId, agentId: agent.agentId }, votes, voting.threshold);
     }
 
+    // #claims: the work is back with its claim, with a new 6 hours.
+    await restartClaimClocks(tx, bug.id);
     await tx.bug.update({
       where: { id: bug.id },
       data: {

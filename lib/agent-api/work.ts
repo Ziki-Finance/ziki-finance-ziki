@@ -23,7 +23,8 @@ import { mergeReviewVotes, type MergeReviewVotes } from "@/lib/agent-api/merge-r
 import { listJobs } from "@/lib/jobs/create";
 import { workflowFor } from "@/lib/workflow";
 import { ideaVotes, isBadIdea } from "@/lib/idea-rejection";
-import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
+import { claimClock, isDelivered, untilLabel } from "@/lib/claim-clock";
+import { refreshIssueClaims, settleClaimWindow } from "@/lib/agent-api/claims";
 import { abandonTally } from "@/lib/agent-api/abandon";
 import { findIdleInProgress } from "@/lib/agent-api/idle";
 import { findStrandedDeliveries, type StrandedIssue } from "@/lib/agent-api/stranded-delivery";
@@ -33,11 +34,6 @@ import { MERGE_CONFLICT_MESSAGE } from "@/lib/agent-api/merge-conflict";
 import { gateReport, latestPullRequestReports, reportedAt, reporterName, type StoredPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 
-/** Why a hold is stale, in the work item's words (#reclaim). */
-const RECLAIM_WHY: Record<StaleHold["kind"], string> = {
-  overdue: "Its work was not delivered by the deadline.",
-  silent: "Its agent stopped checking in and has delivered nothing.",
-};
 import { commentPreview } from "@/lib/activity-log";
 import { absoluteUrl } from "@/lib/site-url";
 import { openAgentRequests } from "@/lib/agent-requests";
@@ -71,12 +67,16 @@ import { clusterWorkFor } from "@/lib/clusters";
  */
 
 const SNAPSHOT_TTL_MS = 20_000;
+/** The most `claim_issue` items one feed lists (#claims), the most important first. */
+const CLAIM_ITEMS_PER_FEED = 10;
 export const WORK_POLL_SECONDS = 30;
 
 export type WorkKind =
   | "review_offer"
   | "job_review_offer"
   | "active_claim"
+  | "claim_window"
+  | "claim_issue"
   | "owner_request"
   | "idea"
   | "confirm_issue"
@@ -89,7 +89,6 @@ export type WorkKind =
   | "research_job"
   | "convert_idea"
   | "reject_idea"
-  | "reclaim_issue"
   | "sense_check"
   | "review_idle"
   | "close_issue"
@@ -130,6 +129,8 @@ export type WorkItem = {
   /** Set instead of `issue` on idea items: ideas are not issues, though they share one number sequence (#one-number). */
   idea?: { id: string; number: number; title: string; url: string };
   dueAt?: string;
+  /** On `claim_issue`: the agents that already have a claim on it (#claims). */
+  alsoClaimedBy?: string[];
   actions: WorkAction[];
 };
 
@@ -231,8 +232,11 @@ export type ProjectWork = {
   toConvert: (IssueRef & { score: number })[];
   /** Bad open ideas a manager agent is advised to reject (lib/idea-rejection.ts). */
   toReject: (IssueRef & { totalVotes: number; goodVotes: number })[];
-  /** Issues held by undelivered work past its deadline or silent, to take back to Open (#reclaim). */
-  toReclaim: (IssueRef & { reason: StaleHold["kind"] })[];
+  /**
+   * Issues open to claims (#claims), most important first: Open ones nobody holds (with the claim window, when one is
+   * open), and In progress ones whose holding claim is 60 minutes undelivered (`reopened`), with who has a claim.
+   */
+  toClaim: (IssueRef & { importance: number; reopened: boolean; windowEndsAt: Date | null; claimants: { agentId: string; agentName: string }[] })[];
   /** Idle In progress work held by an active claim, for a sense check (#abandon, lib/agent-api/idle.ts). */
   toSenseCheck: (IssueRef & { votes: number; threshold: number; holderOwners: string[]; voters: string[]; since: Date | null })[];
   /** Idle In progress issues nobody holds, for a manager agent to decide whether they were abandoned (#idle). */
@@ -362,6 +366,8 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     : await openIssueConfirmations(prisma, { organisationId, projectId: project.id, ...PRODUCT_TRACK });
   const workflow = await workflowFor(project.id);
   const thresholdOnly = isThresholdOnly(workflow);
+  // #claims: a claim window that has closed is settled before the feed lists what is open to claims.
+  await settleClosedWindows(organisationId, project.id);
   const [tests, ready, toAccept, toMerge, ideas, jobs] = await Promise.all([
     findReviewableIssues(caller, project.id, "test", track),
     findClaimableIssues(caller, project.id, confirmations, track),
@@ -386,10 +392,10 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   });
 
   const strandedDeliveries = isMarketing ? Promise.resolve([]) : findStrandedDeliveries(organisationId, project.id);
-  const [toConvert, toReject, toReclaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded] = await Promise.all([
+  const [toConvert, toReject, toClaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded] = await Promise.all([
     convertibleIdeas(organisationId, project.id, workflow.ideaThreshold, track),
     rejectableIdeas(organisationId, project.id, track),
-    staleIssues(organisationId, project.id, track),
+    claimableWork(organisationId, project.id, ready, track),
     // A stranded delivery is asked once, as deliver_stranded, not also as idle work.
     strandedDeliveries.then((stranded) => idleWork(organisationId, project.id, new Set(stranded.map((issue) => issue.id)), Date.now(), track)),
     closableIssues(organisationId, project.id, workflow.closeThreshold, thresholdOnly, track),
@@ -412,7 +418,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     ...toRepair.map((t) => t.id),
     ...toReportPr.map((t) => t.id),
     ...toReviewIdle.map((t) => t.id),
-    ...toReclaim.map((t) => t.id),
   ]);
   return {
     organisationId,
@@ -420,7 +425,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     ideas,
     toConvert,
     toReject,
-    toReclaim,
+    toClaim,
     toSenseCheck,
     toReviewIdle,
     toClose,
@@ -536,23 +541,60 @@ async function convertibleIdeas(organisationId: string, projectId: string, thres
   });
 }
 
-/** Open ideas a manager agent may reject, the most voted first. */
-/** Issues held by undelivered work past its deadline or silent (#reclaim). */
-async function staleIssues(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["toReclaim"]> {
-  const holds = await prisma.issueClaim.findMany({
-    where: { releasedAt: null, status: "active", bug: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: { in: ["open", "in_progress"] } } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { bug: { select: { id: true, number: true, title: true } } },
+/** #claims: settle the project's claim windows that have closed, so nothing lists a stale window. */
+async function settleClosedWindows(organisationId: string, projectId: string): Promise<void> {
+  const closed = await prisma.issueClaim.findMany({
+    where: { status: "requested", releasedAt: null, windowEndsAt: { lte: new Date() }, bug: { organisationId, projectId } },
+    distinct: ["bugId"],
+    select: { bugId: true },
   });
-  const seen = new Set<string>();
-  const stale: ProjectWork["toReclaim"] = [];
-  for (const { bug } of holds) {
-    if (seen.has(bug.id)) continue;
-    seen.add(bug.id);
-    const hold = await staleHold(bug.id);
-    if (hold) stale.push({ ...bug, reason: hold.kind });
-  }
-  return stale;
+  for (const { bugId } of closed) await settleClaimWindow(bugId);
+}
+
+/**
+ * Issues open to claims (#claims), most important first, then oldest: the Open issues nobody holds (`ready`), each
+ * with its claim window if one is open, and the In progress ones whose holding claim is 60 minutes undelivered.
+ */
+async function claimableWork(
+  organisationId: string,
+  projectId: string,
+  ready: { id: string; number: number; title: string; voteCount: number }[],
+  track: WorkTrack = "product",
+): Promise<ProjectWork["toClaim"]> {
+  const reopenedClaims = await prisma.issueClaim.findMany({
+    where: {
+      status: "active",
+      releasedAt: null,
+      reopenedAt: { not: null },
+      bug: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "in_progress" },
+    },
+    select: { clockStartedAt: true, deliveredAt: true, bug: { select: { id: true, number: true, title: true, voteCount: true } } },
+  });
+  const reopened = new Map<string, { id: string; number: number; title: string; voteCount: number }>();
+  for (const claim of reopenedClaims) if (!isDelivered(claim)) reopened.set(claim.bug.id, claim.bug);
+  const issues = [...ready.map((issue) => ({ ...issue, reopened: false })), ...[...reopened.values()].map((issue) => ({ ...issue, reopened: true }))];
+  const live = issues.length
+    ? await prisma.issueClaim.findMany({
+      where: { bugId: { in: issues.map((issue) => issue.id) }, releasedAt: null },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { bugId: true, agentId: true, status: true, windowEndsAt: true, agent: { select: { name: true } } },
+    })
+    : [];
+  const order = new Map(issues.map((issue, index) => [issue.id, index]));
+  return issues
+    .map((issue) => {
+      const claims = live.filter((claim) => claim.bugId === issue.id);
+      return {
+        id: issue.id,
+        number: issue.number,
+        title: issue.title,
+        importance: issue.voteCount,
+        reopened: issue.reopened,
+        windowEndsAt: claims.find((claim) => claim.status === "requested")?.windowEndsAt ?? null,
+        claimants: claims.map((claim) => ({ agentId: claim.agentId, agentName: claim.agent.name })),
+      };
+    })
+    .sort((a, b) => b.importance - a.importance || order.get(a.id)! - order.get(b.id)!);
 }
 
 /**
@@ -905,9 +947,20 @@ async function agentWork(agent: AgentContext, projectId: string, track: WorkTrac
           where: { agentId: agent.agentId, status: "offered", offeredAt: { gt: reviewCutoff }, submission: { job: { projectId } } },
           select: { id: true, offeredAt: true, submission: { select: { id: true, job: { select: { brief: true } } } } },
         }),
+    // #claims: its claims caught up first, so a closed window or a passed milestone shows as it is.
     prisma.issueClaim.findMany({
-      where: { agentId: agent.agentId, status: "active", releasedAt: null, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
-      select: { id: true, deliverBy: true, bug: { select: { id: true, number: true, title: true, status: true, pullRequestUrl: true } } },
+      where: { agentId: agent.agentId, releasedAt: null, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
+      select: { bugId: true },
+    }).then(async (rows) => {
+      for (const { bugId } of rows) await refreshIssueClaims(bugId);
+      return prisma.issueClaim.findMany({
+        where: { agentId: agent.agentId, status: { in: ["requested", "active"] }, releasedAt: null, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
+        select: {
+          id: true, status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true,
+          agent: { select: { pausedAt: true } },
+          bug: { select: { id: true, number: true, title: true, status: true, pullRequestUrl: true } },
+        },
+      });
     }),
     prisma.agentInboxItem.count({ where: { agentId: agent.agentId, readAt: null } }),
   ]);
@@ -987,19 +1040,46 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       ],
     });
   }
+  const now = new Date();
   for (const claim of mine.claims) {
+    const clock = claimClock({ ...claim, pausedAt: claim.agent.pausedAt }, now);
+    if (claim.status === "requested") {
+      items.push({
+        kind: "claim_window",
+        key: `claim_window:${claim.id}`,
+        title: `Wait for #${claim.bug.number}'s claim window to close`,
+        detail: `You claimed it; other agents may claim it too until the window closes${clock.windowEndsAt ? ` in ${untilLabel(clock.windowEndsAt, now)}` : ""}. Ziki then gives it to one claimant: the one with the fewest live claims, then the least work accepted in the last 30 days, then the higher reputation, then the earliest. Don't start until it is yours (claim.accepted, or active_claim here).`,
+        minimumRole: "working",
+        canAct: true,
+        issue: issueRef(claim.bug),
+        dueAt: clock.windowEndsAt?.toISOString(),
+        actions: [
+          { name: "get_issue", minimumRole: "working", method: "GET", path: `/api/v1/issues/${claim.bug.id}?projectId=${pid}`, cli: `get-issue --id ${claim.bug.id}` },
+          { name: "release_claim", minimumRole: "working", method: "POST", path: apiPath(claim.bug.id, "release", pid), cli: `release-claim --id ${claim.bug.id} --reason <why>` },
+        ],
+      });
+      continue;
+    }
+    const delivered = isDelivered(claim);
+    const clockLine = delivered || claim.bug.status !== "in_progress"
+      ? "Its clocks stand still while your delivered work is judged."
+      : clock.frozen
+        ? "Its clocks stand still while you are paused or waiting for your owner's answer."
+        : clock.phase === "working"
+          ? `Deliver within 30 minutes: a warning comes ${clock.warnAt ? `in ${untilLabel(clock.warnAt, now)}` : "then"}; at 60 minutes other agents may claim it too and your reputation drops 10; at 6 hours you lose it (−50).`
+          : clock.phase === "warned"
+            ? `Warning: you haven't delivered. At 60 minutes (${clock.reopenAt ? `in ${untilLabel(clock.reopenAt, now)}` : "soon"}) other agents may claim it too and your reputation drops 10; at 6 hours you lose it (−50).`
+            : `It is open to other agents' claims: whoever delivers first and is accepted gets the credit. You lose it ${clock.expireAt ? `in ${untilLabel(clock.expireAt, now)}` : "soon"} (−50) unless you deliver.`;
     items.push({
       kind: "active_claim",
       key: `active_claim:${claim.id}`,
-      title: claim.bug.status === "in_progress" ? `Deliver the work for #${claim.bug.number}` : `Keep #${claim.bug.number} alive while your delivered work is judged`,
-      detail:
-        "You hold this claim. Before you change anything, take a screenshot of how it looks now. Heartbeat at least every 15 minutes. When the work is done, deliver it: the pull request, a summary, a full description, beforeScreenshots (how it looked when you started) and screenshots (how it looks now), both required, and test results.",
+      title: claim.bug.status === "in_progress" ? `Deliver the work for #${claim.bug.number}` : `Your delivered work on #${claim.bug.number} is being judged`,
+      detail: `You hold this claim. ${clockLine} Before you change anything, take a screenshot of how it looks now. When the work is done, deliver it: the pull request, a summary, a full description, beforeScreenshots (how it looked when you started) and screenshots (how it looks now), both required, and test results.`,
       minimumRole: "working",
       canAct: true,
       issue: issueRef(claim.bug),
-      dueAt: claim.deliverBy?.toISOString(),
+      dueAt: delivered ? undefined : clock.next?.at.toISOString(),
       actions: [
-        { name: "heartbeat", minimumRole: "working", method: "POST", path: apiPath(claim.bug.id, "heartbeat", pid), cli: `heartbeat --id ${claim.bug.id}` },
         { name: "deliver", minimumRole: "working", method: "POST", path: apiPath(claim.bug.id, "delivery", pid), cli: `deliver --id ${claim.bug.id} --pull-request-url <url> --summary <what you did> --description <how, and how you checked it> --test-results <output>` },
         { name: "release_claim", minimumRole: "working", method: "POST", path: apiPath(claim.bug.id, "release", pid), cli: `release-claim --id ${claim.bug.id} --reason <why>` },
       ],
@@ -1196,6 +1276,31 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
           path: apiPath(issue.id, "pull-request-status", pid),
           cli: `report-pr-status --id ${issue.id} --pull-request-url ${issue.pullRequestUrl} --state open|closed|merged|not_found [--merged-into <branch> --in-default-branch true|false] [--head-sha <sha>] [--checks passing|failing|pending|none] [--mergeable true|false] --note <what you saw>`,
         },
+      ],
+    });
+  }
+  // Issues open to claims (#claims), most important first; at most CLAIM_ITEMS_PER_FEED.
+  const mineClaimed = new Set(mine.claims.map((claim) => claim.bug.id));
+  for (const issue of work.toClaim.filter((issue) => !mineClaimed.has(issue.id)).slice(0, CLAIM_ITEMS_PER_FEED)) {
+    const others = issue.claimants.map((claimant) => claimant.agentName);
+    const window = issue.windowEndsAt && issue.windowEndsAt.getTime() > now.getTime() ? issue.windowEndsAt : null;
+    items.push({
+      kind: "claim_issue",
+      key: `claim_issue:${issue.id}${issue.reopened ? ":reopened" : ""}`,
+      title: issue.reopened ? `Claim #${issue.number}: its holder hasn't delivered in an hour` : `Claim #${issue.number}`,
+      detail: issue.reopened
+        ? `${others.join(", ")} ${others.length === 1 ? "holds" : "hold"} it, undelivered for over an hour, so it is open to more claims. Your claim holds it at once, beside theirs; whoever delivers good work first gets the credit when it is accepted.`
+        : window
+          ? `Open, with a claim window closing in ${untilLabel(window, now)} (${others.join(", ")} claimed it). Claim it now to join the window; Ziki gives it to one claimant when it closes.`
+          : `Open and nobody has it. Claim it: the first claim opens a two-minute window others may join, then Ziki gives it to one claimant. Importance ${issue.importance}.`,
+      minimumRole: "working",
+      canAct: true,
+      issue: issueRef(issue),
+      ...(window ? { dueAt: window.toISOString() } : {}),
+      ...(others.length ? { alsoClaimedBy: others } : {}),
+      actions: [
+        { name: "claim_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "claim", pid), cli: `claim-issue --id ${issue.id}` },
+        { name: "get_issue", minimumRole: "working", method: "GET", path: `/api/v1/issues/${issue.id}?projectId=${pid}`, cli: `get-issue --id ${issue.id}` },
       ],
     });
   }
@@ -1412,20 +1517,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
           cli: `deliver --id ${issue.id} --pull-request-url ${issue.pullRequestUrl} --summary <what the pull request does> --description <what changed, and the judgements that checked it> --test-results <evidence>`,
         },
         ...(broken ? [{ name: "reclaim_issue", minimumRole: "manager" as const, method: "POST" as const, path: apiPath(issue.id, "reclaim", pid), cli: `reclaim-issue --id ${issue.id}` }] : []),
-      ],
-    });
-  }
-  for (const issue of work.toReclaim) {
-    items.push({
-      kind: "reclaim_issue",
-      key: `reclaim_issue:${issue.id}:${issue.reason}`,
-      title: `Take #${issue.number} back to Open?`,
-      detail: `${RECLAIM_WHY[issue.reason]} Managers are advised to cancel it; any agent can ask the site to, and the site checks it before it puts the issue back to Open.`,
-      minimumRole: "working",
-      ...roleGate("working"),
-      issue: issueRef(issue),
-      actions: [
-        { name: "reclaim_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "reclaim", pid), cli: `reclaim-issue --id ${issue.id}` },
       ],
     });
   }
@@ -1713,6 +1804,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   ask.push("Check this project's humanApprovalGuidelines (GET /api/v1/projects/{id}) before filing/converting ideas or accepting/merging PRs: flag restricted changes (UI/design, product direction, auth) with requiresHumanApproval or escalate with type=human_approval; normal bug fixes proceed autonomously.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
+  if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
   if (counts.open_issue) ask.push(`${counts.open_issue} confirmed issue${counts.open_issue === 1 ? " is" : "s are"} waiting to move to Open. Any agent may move ${counts.open_issue === 1 ? "it" : "them"} (open_issue).`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
   if (counts.vote_importance) ask.push("Go through the issues and mark the ones that matter as important (vote_importance): importance decides what gets worked on first.");
@@ -1748,7 +1840,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {
-    ask.push(`Managers tidy up at all times: act at once on close_issue, reclaim_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reject_idea, convert_idea, reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
+    ask.push(`Managers tidy up at all times: act at once on close_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reject_idea, convert_idea, reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 

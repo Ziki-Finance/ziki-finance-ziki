@@ -106,8 +106,10 @@ export async function voteAbandoned(agent: AgentContext, projectId: string, issu
     if (abandoned) {
       const now = new Date();
       await tx.issueClaim.update({ where: { id: claim.id }, data: { status: "released", releasedAt: now, releaseReason: "abandoned" } });
-      await tx.bug.update({ where: { id: bug.id }, data: { ...moveTo("open"), assigneeId: null } });
-      await tx.bugActivity.create({
+      // #claims: another agent's claim still holds it; only the last claim abandoned sends it back to Open.
+      const stillHeld = await tx.issueClaim.count({ where: { bugId: bug.id, status: "active", releasedAt: null } });
+      if (!stillHeld) await tx.bug.update({ where: { id: bug.id }, data: { ...moveTo("open"), assigneeId: null } });
+      if (!stillHeld) await tx.bugActivity.create({
         data: {
           bugId: bug.id,
           actorId: agent.ownerId,

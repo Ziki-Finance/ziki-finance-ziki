@@ -52,10 +52,12 @@ import { type AgentDecision } from "@/components/issue-agent-activity";
 import { StatusProgress } from "@/components/status-progress";
 import { IssueComments } from "@/components/comment-thread";
 import { CommentComposer } from "@/components/comment-composer";
-import { HeartbeatReopenAlert } from "@/components/heartbeat-reopen-alert";
+import { ClaimClock } from "@/components/claim-clock";
+import { claimClockView } from "@/lib/claim-clock";
 import { ProgressEvent } from "@/components/progress-event";
 import { HoldStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
-import { currentHold, shownAssignee, type IssueHold } from "@/lib/issue-holders";
+import { currentHolds, shownAssignee, type ClaimHold } from "@/lib/issue-holders";
+import { isClaimable } from "@/lib/agent-api/claims";
 import {
   claimDecisionKind,
   currentDecisionStage,
@@ -97,7 +99,7 @@ import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { YourTurnCard, type YourTurn } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
-import { AssignToItem, MoreTimeItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { AssignToItem, ClaimForMyAgentItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { CopyIssueSummaryButton } from "@/components/copy-issue-summary-button";
 import { EditableIssueDescription } from "@/components/editable-issue-description";
@@ -121,7 +123,6 @@ import { countedJudgements } from "@/lib/agent-api/tested-status";
 import { DeliveredBanner, DeliveryEvents, type DeliveredBannerProps } from "@/components/delivered-banner";
 import { BackToList } from "@/components/back-to-list";
 import { issueNextStep } from "@/lib/next-step";
-import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
 import { senseCheck } from "@/lib/agent-api/abandon";
 import { closeSuggestionsFor, type CloseSuggestionsData } from "@/lib/agent-api/close-suggestions";
 import { CloseSuggestionsPanel } from "@/components/close-suggestions";
@@ -163,11 +164,6 @@ const NO_COMMENTS: CommentWindow = {
 
 /** The flags listed under the status chip in the side rail (#close-reasons). */
 type StatusFlagTone = "bad" | "warn" | "info";
-
-const STALE_FLAG: Record<StaleHold["kind"], string> = {
-  overdue: "Stale: overdue",
-  silent: "Stale: silent",
-};
 
 const FLAG_DOT: Record<StatusFlagTone, string> = {
   bad: "bg-zk-bad-fg",
@@ -441,8 +437,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // Once an issue is past Requires confirmation, the Conversation opens on who
   // has it (its claims).
   const pastConfirmation = bug.substatus !== "requires_confirmation";
-  const [hold, claimHistory, watchRow] = await Promise.all([
-    pastConfirmation ? loadOptional<IssueHold | null>("holder", null, () => currentHold(bug.id)) : Promise.resolve(null as IssueHold | null),
+  const [holds, claimHistory, watchRow] = await Promise.all([
+    pastConfirmation ? loadOptional<ClaimHold[]>("claims now", [], () => currentHolds(bug.id)) : Promise.resolve([] as ClaimHold[]),
     // Every claim, newest first: the timeline's Taken step (#issue-timeline) is the
     // newest, held or since released; the Activity panel lists each one and its release.
     loadOptional<(HoldStepView & { id: string })[]>("claims", [], async () => {
@@ -569,8 +565,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 claimedAt: true,
                 releasedAt: true,
                 releaseReason: true,
-                deliverBy: true,
-                extendedAt: true,
                 waitingOnOwnerSince: true,
                 agent: { select: { name: true, owner: { select: { name: true } } } },
                 beneficiary: { select: { name: true } },
@@ -670,8 +664,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   kind,
                   agentName: c.agent.name,
                   personName: c.beneficiary.name,
-                  deliverBy: bug.pullRequestUrl || !active ? null : c.deliverBy,
-                  extendedAt: c.extendedAt,
                   waitingOnName: active && c.waitingOnOwnerSince ? c.agent.owner.name : null,
                 },
               ];
@@ -756,8 +748,15 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // #close-reasons: the issue's owner may withdraw it while it is not closed or live.
   const canWithdraw = !bug.isDeleted && bug.status !== "closed" && bug.status !== "resolved" && ownsIssue(bug, user.id);
   const isAssignee = !!userId && bug.assigneeId === userId;
-  // An Open issue that nothing holds (no active claim; `hold`
-  // is currentHold) has no assignee to show: that one is stale (#stale-assignee).
+  // The claims holding it (#claims), oldest first: the one that won its window, then any
+  // that joined after it opened to other agents. `hold` is the first; the others work beside it.
+  const holding = holds.filter((claim) => claim.status === "active").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const hold = holding[0] ?? null;
+  // The agents waiting in its claim window, oldest first.
+  const claimants = holds.filter((claim) => claim.status === "requested").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  // Its holding claim is an hour undelivered: other agents may claim it too.
+  const reopened = bug.status === "in_progress" && holding.some((claim) => claim.phase === "reopened" || claim.phase === "expired");
+  // An Open issue that nothing holds (no active claim) has no assignee to show: that one is stale (#stale-assignee).
   const assignee = shownAssignee(bug.status, bug.assignee, Boolean(hold));
   // The agent working on it now, and the person it works for (#stale-assignee).
   const heldBy = hold;
@@ -921,13 +920,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // Comments on the issue itself, at every stage (lib/comment-placement.ts).
   const takesComments = !bug.isDeleted && canContribute;
-  // Looked up here, not on `hold`: holder is also what agents read through the API.
-  const workingAgent = hold?.status === "active"
-    ? await loadOptional("working agent", null, () => prisma.agent.findFirst({
-        where: { ...activeIn(bug.organisationId), claims: { some: { bugId: bug.id, status: "active", releasedAt: null } } },
-        select: { pausedAt: true },
-      }))
-    : null;
   const commentCount = comments.shownThreads + comments.hiddenThreads;
   // #489: the Admin label follows each person's role in this issue's
   // organisation, not their account-wide role, the same rule as admin powers.
@@ -961,7 +953,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const proofLinks = bug.proofLinks ?? [];
   const hasLinkedPullRequest = Boolean(bug.pullRequestUrl || proofLinks.some((link) => parsePullRequestUrl(link)));
   const isDeliverer = Boolean(userId && deliveryList.some((d) => d.beneficiaryUserId === userId || d.by === user.name));
-  const isHolder = Boolean(userId && hold && hold.personName === user.name);
+  const isHolder = Boolean(userId && holding.some((claim) => claim.personId === userId));
   const canEditPullRequest =
     !bug.isDeleted &&
     bug.status !== "resolved" &&
@@ -1096,7 +1088,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const mergeReviewVotesNow = thresholdOnly && !bug.isDeleted && bug.substatus === "accepted"
     ? await loadOptional("merge review votes", null, () => mergeReviewVotes(prisma, reviewBug, workflow.managerVoteWeight))
     : null;
-  const stale = bug.isDeleted ? null : (await loadOptional("stale hold", null, () => staleHold(bug.id)))?.kind ?? null;
   const abandonCheck = bug.isDeleted || bug.status !== "in_progress" ? null : await loadOptional("sense check", null, () => senseCheck(bug.id));
   const closeSuggestions = await loadOptional<CloseSuggestionsData | null>("close suggestions", null, () => closeSuggestionsFor(bug.id));
   // A decision other members made about the viewer's own issue (#your-decisions).
@@ -1148,7 +1139,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     holder: hold ? { agentName: hold.agentName, personName: hold.personName } : null,
     goodToMerge: judgementCount?.good ?? testVerdictList.filter((verdict) => verdict.goodToMerge).length,
     verdictsNeeded: judgementCount?.needed ?? verdictsNeeded,
-    stale,
+    reopened,
+    claimants: claimants.map((claim) => claim.agentName),
     senseCheck: abandonCheck,
     closeSuggested: closeSuggestions && closeSuggestions.tallies[0]
       ? { ...closeSuggestions.tallies[0], threshold: closeSuggestions.threshold }
@@ -1186,7 +1178,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             ? [{ label: `Close suggested: ${closeReasonLabel(leadingClose.reason) ?? leadingClose.reason} (${leadingClose.votes} of ${closeSuggestions!.threshold})`, tone: "bad" as const }]
             : []),
         ...(abandonCheck ? [{ label: `Abandon votes: ${abandonCheck.votes} of ${abandonCheck.threshold}`, tone: "warn" as const }] : []),
-        ...(stale ? [{ label: STALE_FLAG[stale], tone: "bad" as const }] : []),
+        ...(reopened ? [{ label: "Open to other claims", tone: "warn" as const }] : []),
       ];
 
   // The timeline reads newest first (#issue-timeline); each step is dated by when it started, its first entry.
@@ -1374,8 +1366,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             : null,
         }}
         revisionLimit={workflow.revisionLimit}
-        hold={hold}
-        agentPaused={Boolean(workingAgent?.pausedAt)}
+        holds={holds}
         isWatching={isWatchingIssue}
         isIssueOwner={bug.reporterId === user.id}
         deliveries={marketingDeliveries}
@@ -1984,7 +1975,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   <AssignToItem bugId={bug.id} members={assignableMembers} currentAssigneeId={bug.assigneeId} />
                 ) : null}
                 {canSelfAssign && !heldBy && (!assignee || isAssignee) ? <SelfAssignItem bugId={bug.id} isAssignedToMe={isAssignee} /> : null}
-                {myWorkingAgent ? <MoreTimeItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
+                {/* #claims: an owner claims an Open issue (or one open to other claims) through their agent. */}
+                {viewerAgent && !myHold && (isClaimable(bug.substatus) || reopened) ? <ClaimForMyAgentItem bugId={bug.id} agentName={viewerAgent.name} /> : null}
                 {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
                 {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
                 {myWorkingAgent ? <StopMyAgentItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
@@ -2143,17 +2135,23 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               />
             </div>
             <div className="flex min-w-0 items-start gap-3">
-              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">Assignee</span>
+              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">{holds.length ? "Claimed by" : "Assignee"}</span>
               <div className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5">
-                {/* Whoever holds the claim is the assignee (#stale-assignee): the claim is the one record of who has the work. */}
-                {heldBy ? (
-                  <PersonWithAgent
-                    name={heldBy.personName}
-                    agentName={heldBy.agentName}
-                    image={heldBy.personImage}
-                    userId={heldBy.personId}
-                    at={heldBy.claimedAt}
-                  />
+                {/* The claims are the one record of who has the work (#claims): each live claim on its own row, the
+                    ones waiting in the claim window muted. Without a claim, an assignee shows as before (#stale-assignee). */}
+                {holds.length ? (
+                  [...holding, ...claimants].map((claim) => (
+                    <div key={claim.id} className={claim.status === "requested" ? "flex min-w-0 items-center gap-1.5 opacity-60" : "flex min-w-0 items-center gap-1.5"} data-testid="claimed-by">
+                      <PersonWithAgent
+                        name={claim.personName}
+                        agentName={claim.agentName}
+                        image={claim.personImage}
+                        userId={claim.personId}
+                        at={claim.status === "active" ? claim.claimedAt : null}
+                      />
+                      {claim.status === "requested" ? <span className="shrink-0 text-[11px] text-zk-muted">waiting</span> : null}
+                    </div>
+                  ))
                 ) : assignee ? (
                   <PersonWithAgent
                     name={assignee.name}
@@ -2161,7 +2159,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     userId={assignee.id}
                   />
                 ) : (
-                  <span className="text-xs text-zk-muted">Unassigned</span>
+                  <span className="text-xs text-zk-muted">Nobody yet</span>
                 )}
               </div>
             </div>
@@ -2204,35 +2202,43 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 }}
                 events={
                   /* How it came to be at this step, newest first: the delivery, GitHub's read, the send-back (#delivered-banner, #github-status). */
-                  deliveredBanner?.sentBack || githubPanel || (heldBy && bug.status === "in_progress") ? (
+                  deliveredBanner?.sentBack || githubPanel || (heldBy && bug.status === "in_progress") || claimants.length > 0 ? (
                     <>
+                      {/* An Open issue's claim window (#claims): who claimed it, and when Ziki picks one. */}
+                      {claimants.length > 0 && !heldBy ? (
+                        <ProgressEvent
+                          ariaLabel="Now"
+                          testId="progress-now"
+                          tone="muted"
+                          label={`Claimed by ${claimants.map((claim) => claim.agentName).join(", ")}`}
+                          caption="Waiting for the claim window to close"
+                          footer={
+                            <ClaimClock compact bugId={bug.id} claim={claimClockView(claimants[0]!)} isWatching={isWatchingIssue} isIssueOwner={bug.reporterId === user.id} />
+                          }
+                        />
+                      ) : null}
                       {/* What it waits on now, in amber: who has it and what they still owe (#status-progress). */}
                       {heldBy && bug.status === "in_progress" ? (
                         <ProgressEvent
                           ariaLabel="Now"
                           testId="progress-now"
                           tone="warn"
-                          label={deliveredBanner?.sentBack ? `Back with ${heldBy.agentName}` : `${heldBy.agentName} is working on it`}
+                          label={deliveredBanner?.sentBack
+                            ? `Back with ${heldBy.agentName}`
+                            : holding.length > 1
+                              ? `${holding.map((claim) => claim.agentName).join(" and ")} are working on it`
+                              : `${heldBy.agentName} is working on it`}
                           caption={
                             <>
                               {deliveredBanner?.sentBack
                                 ? deliveredBanner.sentBack.viaGitHub ? "To fix what GitHub found and deliver again" : "To fix it and deliver again"
-                                : heldBy.hasPullRequest ? "Pull request open, not delivered yet" : "Not delivered yet"}
-                              {heldBy.deliverBy ? <> · due <LocalTime date={heldBy.deliverBy} /></> : null}
+                                : bug.pullRequestUrl ? "Pull request open, not delivered yet" : "Not delivered yet"}
                             </>
                           }
                           footer={
-                            /* While no pull request is linked, when it may reopen (#heartbeat). */
-                            !heldBy.hasPullRequest ? (
-                              <HeartbeatReopenAlert
-                                compact
-                                bugId={bug.id}
-                                releaseAt={heldBy.releaseAt?.toISOString() ?? null}
-                                isWatching={isWatchingIssue}
-                                isIssueOwner={bug.reporterId === user.id}
-                                paused={heldBy.waitingOnOwner}
-                                agentPaused={Boolean(workingAgent?.pausedAt)}
-                              />
+                            /* While no pull request is linked, the claim's clock (#claims): 30-minute warning, an hour to open to others. */
+                            !bug.pullRequestUrl ? (
+                              <ClaimClock compact bugId={bug.id} claim={claimClockView(heldBy)} isWatching={isWatchingIssue} isIssueOwner={bug.reporterId === user.id} />
                             ) : null
                           }
                         />

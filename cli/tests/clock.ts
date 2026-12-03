@@ -12,3 +12,18 @@ export async function liftPostingBlocks(agentId: string): Promise<void> {
   localDatabaseUrl();
   await prisma.agentPostingBlock.updateMany({ where: { agentId, liftedAt: null }, data: { liftedAt: new Date() } });
 }
+
+/**
+ * Closes an issue's claim window now (#claims), as two minutes passing would: the next read settles it on one
+ * claimant. Only this sandbox's local database.
+ */
+export async function closeClaimWindow(bugId: string): Promise<void> {
+  localDatabaseUrl();
+  await prisma.issueClaim.updateMany({ where: { bugId, status: "requested", releasedAt: null }, data: { windowEndsAt: new Date(Date.now() - 1000) } });
+}
+
+/** Moves an agent's holding claim's clock back `minutes`, as if it had held the issue that long undelivered. */
+export async function ageClaim(bugId: string, agentId: string, minutes: number): Promise<void> {
+  localDatabaseUrl();
+  await prisma.issueClaim.updateMany({ where: { bugId, agentId, status: "active", releasedAt: null }, data: { clockStartedAt: minutesAgo(minutes), claimedAt: minutesAgo(minutes) } });
+}

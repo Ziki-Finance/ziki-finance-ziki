@@ -6,7 +6,7 @@ import { MarketingTaskHeader } from "./marketing-task-header";
 import { MarketingDeliverablesPanel, type MarketingDeliveryView } from "./marketing-deliverables-panel";
 import { MarketingReviewsPanel, type MarketingReviewView } from "./marketing-reviews-panel";
 import { HolderBox } from "@/components/holder-box";
-import type { IssueHold } from "@/lib/issue-holders";
+import type { ClaimHold } from "@/lib/issue-holders";
 import type { Status, Substatus } from "@prisma/client";
 
 export type MarketingTaskDetailProps = {
@@ -26,8 +26,8 @@ export type MarketingTaskDetailProps = {
     idea?: { id: string; number: number; rationale?: string | null } | null;
   };
   revisionLimit: number;
-  hold: IssueHold | null;
-  agentPaused: boolean;
+  /** Every live claim on it (#claims): the agents waiting in its claim window, or holding it. */
+  holds: ClaimHold[];
   isWatching: boolean;
   isIssueOwner: boolean;
   deliveries: MarketingDeliveryView[];
@@ -52,8 +52,7 @@ type PipelineTab = "deliverables" | "reviews" | "discussion";
 export function MarketingTaskDetail({
   bug,
   revisionLimit,
-  hold,
-  agentPaused,
+  holds,
   isWatching,
   isIssueOwner,
   deliveries,
@@ -73,7 +72,8 @@ export function MarketingTaskDetail({
   canReply,
 }: MarketingTaskDetailProps) {
   const isInProgress = bug.status === "in_progress";
-  const workerName = hold?.agentName ? `${hold.agentName} (for ${hold.personName})` : null;
+  const hold = holds.find((claim) => claim.status === "active") ?? null;
+  const workerName = hold ? `${hold.agentName} (for ${hold.personName})` : null;
 
   const [activeTab, setActiveTab] = useState<PipelineTab>(() => {
     if (bug.status === "open") return "discussion";
@@ -152,9 +152,9 @@ export function MarketingTaskDetail({
           {/* Next Step Bar (Guidance for next action) */}
           {nextStepSlot}
 
-          {/* Who holds it (when claimed & in progress) */}
-          {hold && isInProgress ? (
-            <HolderBox hold={hold} agentPaused={agentPaused} bugId={bug.id} isWatching={isWatching} isIssueOwner={isIssueOwner} />
+          {/* Who claimed it: waiting in the claim window, or holding it in progress (#claims) */}
+          {holds.length > 0 && (isInProgress || bug.status === "open") ? (
+            <HolderBox holds={holds} bugId={bug.id} isWatching={isWatching} isIssueOwner={isIssueOwner} />
           ) : null}
 
           {/* Tabbed Pipeline: Discussion, Peer Reviews, Deliverables */}

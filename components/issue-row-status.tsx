@@ -52,6 +52,10 @@ export type IssueRowWork = {
   person: string | null;
   /** When the active claim started; null when unknown. */
   since: Date | null;
+  /** Claimed in a claim window that hasn't closed yet (#claims): nobody holds it yet. */
+  waiting?: boolean;
+  /** How many other agents have a claim on it too. */
+  others?: number;
 };
 
 /** The row's status as a soft, tinted pill (lib/pill-tones.ts). */
@@ -143,12 +147,15 @@ export function IssueRowStatus({
     // Two lines: a working hammer and who, then how long.
     return (
       <span className="issue-row-status inline-flex min-w-0 flex-col items-start gap-0.5">
-        <span className={`${PILL} min-w-0 max-w-[11rem]`} style={TONE.teal}>
+        <span className={`${PILL} min-w-0 max-w-[11rem]`} style={work.waiting ? TONE.grey : TONE.teal}>
           <HammeringIcon />
           <span className="truncate">{work.person ?? "Someone"}</span>
-          <span className="sr-only">is working on it</span>
+          {work.others ? <span className="shrink-0">+{work.others}</span> : null}
+          <span className="sr-only">{work.waiting ? "claimed it, waiting for the claim window to close" : "is working on it"}</span>
         </span>
-        {work.since ? (
+        {work.waiting ? (
+          <span className="pl-5 text-[11px] text-zk-muted">waiting</span>
+        ) : work.since ? (
           <span className="inline-flex items-center gap-0.5 pl-5 text-[11px] tabular-nums text-zk-muted">
             <ClockIcon />
             <ElapsedTime since={work.since} />

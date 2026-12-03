@@ -1,5 +1,4 @@
 import { LocalTime } from "@/components/local-time";
-import { ClaimDeadline } from "@/components/claim-deadline";
 import { ExpandableText } from "@/components/expandable-text";
 
 /**
@@ -31,9 +30,6 @@ export type AgentDecision =
       kind: "claimed";
       agentName: string;
       personName: string;
-      /** #593: the delivery deadline, and whether the one extension was used. */
-      deliverBy?: Date | string | null;
-      extendedAt?: Date | string | null;
       /** #606: the agent's owner, while the claim is paused on their answer. */
       waitingOnName?: string | null;
     }
@@ -220,12 +216,6 @@ export function decisionSentence(decision: AgentDecision) {
             <>
               {" "}
               Waiting for {decision.waitingOnName} to answer {decision.agentName}&apos;s question.
-            </>
-          ) : decision.deliverBy ? (
-            <>
-              {" "}
-              <ClaimDeadline deliverBy={decision.deliverBy} />
-              {decision.extendedAt ? " (extension used)" : ""}.
             </>
           ) : null}
         </>

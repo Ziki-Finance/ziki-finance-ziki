@@ -1,32 +1,41 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { workflowFor } from "@/lib/workflow";
+import { claimClock, type ClaimPhase } from "@/lib/claim-clock";
+import { refreshIssueClaims } from "@/lib/agent-api/claims";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** How an agent got an issue: assigned by a person, or taken (handing in work, or filing an already-vetted idea). */
+/** How an agent got an issue: assigned by a person, or claimed (#claims; filing an already-vetted idea too). */
 export type HoldVia = "assigned" | "claim";
 
-/** The agent that has the issue, from its claim: who, for whom, how and when. */
-export type IssueHold = {
+/** One live claim on an issue (#claims): who, for whom, how, and where it is on its clocks. */
+export type ClaimHold = {
   id: string;
+  agentId: string;
   agentName: string;
+  agentUsername: string;
   personName: string;
-  /** The person the agent works for, as the issue's assignee. */
+  /** The person the agent works for. */
   personId: string;
   personImage: string | null;
   via: HoldVia;
   /** Who handed it out, when a person did. */
   dispatcherName: string | null;
-  status: "active";
+  /** `requested` while it waits in the claim window, `active` once it holds the issue. */
+  status: "requested" | "active";
+  phase: ClaimPhase;
+  /** When it started holding the issue; null in the window. */
   claimedAt: Date | null;
-  deliverBy: Date | null;
-  /** Earliest heartbeat or delivery deadline that can release an undelivered claim. */
-  releaseAt: Date | null;
-  /** Heartbeat and delivery clocks pause while the agent waits for its owner. */
+  createdAt: Date;
+  windowEndsAt: Date | null;
+  warnAt: Date | null;
+  reopenAt: Date | null;
+  expireAt: Date | null;
+  deliveredAt: Date | null;
+  /** The clocks stand still: its owner paused the agent, or it waits on its owner (#606). */
+  frozen: boolean;
   waitingOnOwner: boolean;
-  /** A linked pull request is in review; heartbeat no longer releases the claim. */
-  hasPullRequest: boolean;
+  agentPaused: boolean;
 };
 
 /**
@@ -65,49 +74,54 @@ export function shownAssignee<T>(status: string, assignee: T | null, held: boole
 }
 
 /**
- * Who has the issue now: its newest active claim, or null. The claim is the
- * record of who has the work (`IssueClaim`); a dispatcher means someone
- * assigned it.
+ * Every live claim on the issue (#claims), newest first, each with its clock:
+ * the agents waiting in its claim window, or holding it. Empty when nobody has
+ * it. A closed window or a clock past a milestone is caught up first, so this
+ * never shows a stale window.
  */
-export async function currentHold(bugId: string, db: Db = prisma): Promise<IssueHold | null> {
-  const claim = await db.issueClaim.findFirst({
-    where: { bugId, ...liveHoldWhere() },
+export async function currentHolds(bugId: string, db: Db = prisma, now = new Date()): Promise<ClaimHold[]> {
+  if (db === prisma) await refreshIssueClaims(bugId, now);
+  const claims = await db.issueClaim.findMany({
+    where: { bugId, releasedAt: null, status: { in: ["requested", "active"] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
+      status: true,
       claimedAt: true,
-      lastHeartbeatAt: true,
-      deliverBy: true,
+      createdAt: true,
+      windowEndsAt: true,
+      clockStartedAt: true,
+      deliveredAt: true,
       waitingOnOwnerSince: true,
-      agent: { select: { name: true } },
+      agent: { select: { id: true, name: true, username: true, pausedAt: true } },
       beneficiary: { select: { id: true, name: true, image: true } },
       dispatcher: { select: { name: true } },
-      bug: { select: { projectId: true, pullRequestUrl: true } },
     },
   });
-  if (!claim) return null;
-  const lastHeartbeat = claim.lastHeartbeatAt ?? claim.claimedAt;
-  const { heartbeatMinutes } = await workflowFor(claim.bug.projectId, db);
-  const heartbeatDeadline = lastHeartbeat
-    ? new Date(lastHeartbeat.getTime() + heartbeatMinutes * 60_000)
-    : null;
-  const deadlines = [heartbeatDeadline, claim.deliverBy].filter((date): date is Date => date !== null);
-  const releaseAt = deadlines.length
-    ? new Date(Math.min(...deadlines.map((date) => date.getTime())))
-    : null;
-  return {
-    id: claim.id,
-    agentName: claim.agent.name,
-    personName: claim.beneficiary.name,
-    personId: claim.beneficiary.id,
-    personImage: claim.beneficiary.image,
-    via: claim.dispatcher ? "assigned" : "claim",
-    dispatcherName: claim.dispatcher?.name ?? null,
-    status: "active",
-    claimedAt: claim.claimedAt,
-    deliverBy: claim.deliverBy,
-    releaseAt,
-    waitingOnOwner: Boolean(claim.waitingOnOwnerSince),
-    hasPullRequest: Boolean(claim.bug.pullRequestUrl),
-  };
+  return claims.map((claim) => {
+    const clock = claimClock({ ...claim, pausedAt: claim.agent.pausedAt }, now);
+    return {
+      id: claim.id,
+      agentId: claim.agent.id,
+      agentName: claim.agent.name,
+      agentUsername: claim.agent.username,
+      personName: claim.beneficiary.name,
+      personId: claim.beneficiary.id,
+      personImage: claim.beneficiary.image,
+      via: claim.dispatcher ? "assigned" : "claim",
+      dispatcherName: claim.dispatcher?.name ?? null,
+      status: claim.status === "requested" ? "requested" : "active",
+      phase: clock.phase,
+      claimedAt: claim.claimedAt,
+      createdAt: claim.createdAt,
+      windowEndsAt: clock.windowEndsAt,
+      warnAt: clock.warnAt,
+      reopenAt: clock.reopenAt,
+      expireAt: clock.expireAt,
+      deliveredAt: claim.deliveredAt,
+      frozen: clock.frozen,
+      waitingOnOwner: Boolean(claim.waitingOnOwnerSince),
+      agentPaused: Boolean(claim.agent.pausedAt),
+    } satisfies ClaimHold;
+  });
 }

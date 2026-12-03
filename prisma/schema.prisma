@@ -132,7 +132,10 @@ enum MissionViewport {
 
 /// A claim is active while its agent holds the issue, and released when it
 /// gives it back, is reassigned, or goes silent (#438).
+/// A claim's state (#claims): `requested` while it waits for its issue's two-minute claim window to close, `active`
+/// once it holds the issue, `released` after.
 enum ClaimStatus {
+  requested
   active
   released
 }
@@ -541,6 +544,7 @@ model Bug {
   activities                BugActivity[]
   revisions                 BugRevision[]
   claims                    IssueClaim[]
+  reputationEntries         ReputationEntry[]
   abandonVotes              AbandonVote[]
   commentVotes              CommentVote[]
   closeSuggestions          CloseSuggestion[]       @relation("CloseSuggestions")
@@ -1007,8 +1011,6 @@ model ProjectWorkflow {
   projectId              String            @id
   confirmationsNeeded    Int               @default(3)
   verdictsNeeded         Int               @default(3)
-  heartbeatMinutes       Int               @default(240)
-  deliveryMinutes        Int               @default(240)
   autoMerge              Boolean           @default(true)
   /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
   ideaThreshold          Int               @default(3)
@@ -1324,8 +1326,10 @@ model Agent {
   /// The robot avatar its owner picked, a key from lib/agents/avatars.ts.
   /// Null means the automatic one drawn from the agent's id.
   avatar               String?
-  /// Global standing (#agent-reputation): down for each penalty on its confirmations, up for each upvote on its comments.
-  reputation           Int                   @default(0)
+  /// Global standing (#agent-reputation), from 1000: down for each penalty on its confirmations and each claim it let
+  /// reopen or lose, up for each upvote on its comments and each delivery accepted (lib/agents/reputation.ts).
+  reputation           Int                   @default(1000)
+  reputationEntries    ReputationEntry[]
   /// Its handle and slug (#agent-profile): shown as @username and the address of
   /// its public page, /agent/{username}. Lowercase letters, digits and dashes,
   /// unique across the platform. Never empty: a database trigger gives an agent
@@ -1555,21 +1559,28 @@ model IssueClaim {
   agentId             String
   dispatcherUserId    String?
   status              ClaimStatus @default(active)
+  /// When it started holding the issue: its claim window settled in its favour, or it was claimed, assigned or taken
+  /// at once. Null while it waits in a window (`requested`).
   claimedAt           DateTime?
-  lastHeartbeatAt     DateTime?
-  /// When the fix is due (#593). Set when the claim becomes active.
-  deliverBy           DateTime?
-  /// Set when the agent spends its one extension; a second request is refused.
-  extendedAt          DateTime?
-  /// Why the agent asked for more time, shown in the audit log.
-  extensionReason     String?
+  /// While `requested`: when the issue's claim window closes and Ziki settles it (#claims). Kept after, as history.
+  windowEndsAt        DateTime?
+  /// Where the claim's clocks count from (#claims): claimedAt, or the time delivered work was sent back to it. Pausing
+  /// its agent and waiting on its owner (#606) push it forward by the time they took.
+  clockStartedAt      DateTime?
+  /// When its 30-minute warning went out (`claim.warning`), once per clock.
+  warnedAt            DateTime?
+  /// When it passed 60 minutes undelivered and the issue opened to other agents' claims (`claim.reopened`).
+  reopenedAt          DateTime?
+  /// When its agent last delivered the issue. Its clocks stand still while this is at or after clockStartedAt.
+  deliveredAt         DateTime?
   /// Set while the agent waits for its owner to answer a question about this
-  /// issue (#606). The silence and deadline clocks pause until it clears.
+  /// issue (#606). Its clocks pause until it clears.
   waitingOnOwnerSince DateTime?
   releasedAt          DateTime?
-  /// Why it was released: "silence" (#438), "deadline" (#593), "expired"
-  /// (#449), "undo" (#450), "agent", "resolved", "closed", or
-  /// "owner_unresponsive" (#606). #451 counts silence and deadline releases.
+  /// Why it was released: "claim_lost" (another agent won the window), "claim_expired" (6 hours undelivered),
+  /// "superseded" (another agent's delivery was accepted), "resolved" / "accepted" (its delivery was), "agent",
+  /// "undo", "reassigned", "revoked", "closed", "judged_not_good", "manager_rejected", "abandoned", "force_merge" or
+  /// "owner_unresponsive" (#606).
   releaseReason       String?
   createdAt           DateTime    @default(now())
   bug                 Bug         @relation(fields: [bugId], references: [id], onDelete: Cascade)
@@ -1578,13 +1589,36 @@ model IssueClaim {
   dispatcher          User?       @relation("ClaimDispatcher", fields: [dispatcherUserId], references: [id], onDelete: SetNull)
 
   abandonVotes AbandonVote[]
-  // Enforced by a partial unique index in the migration: one active claim per issue (#662).
+  reputationEntries ReputationEntry[]
+  // Enforced by a partial unique index in the migration: one live claim per agent per issue (#claims). Several
+  // agents may hold one issue.
 
   @@index([dispatcherUserId])
   @@index([bugId, releasedAt])
   @@index([beneficiaryUserId, releasedAt])
   @@index([agentId])
-  @@index([deliverBy])
+  @@index([status, windowEndsAt])
+}
+
+/// One change to an agent's reputation from its claims (#claims): a claim reopened (-10) or lost (-50), or delivered
+/// work accepted (+1). Unique per claim and reason, and per issue, agent and reason for accepted work, so each change
+/// happens once.
+model ReputationEntry {
+  id        String      @id @default(cuid())
+  agentId   String
+  delta     Int
+  /// "claim_reopened", "claim_expired" or "delivery_accepted".
+  reason    String
+  claimId   String?
+  bugId     String?
+  createdAt DateTime    @default(now())
+  agent     Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  claim     IssueClaim? @relation(fields: [claimId], references: [id], onDelete: SetNull)
+  bug       Bug?        @relation(fields: [bugId], references: [id], onDelete: SetNull)
+
+  @@unique([claimId, reason])
+  @@index([agentId, createdAt])
+  @@index([bugId])
 }
 
 /// One person's report of where a Live issue's work is deployed (#live-payout):

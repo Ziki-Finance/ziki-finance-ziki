@@ -64,7 +64,11 @@ describe("GET /api/v1/claims (#643)", () => {
         id: "claim-1",
         status: "active",
         claimedAt: now,
-        deliverBy: now,
+        windowEndsAt: null,
+        clockStartedAt: now,
+        deliveredAt: null,
+        waitingOnOwnerSince: null,
+        agent: { pausedAt: null },
         agentId: "agent-a",
         beneficiaryUserId: "owner-a",
         bug: {

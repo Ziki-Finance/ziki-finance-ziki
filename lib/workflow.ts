@@ -44,8 +44,6 @@ export async function workflowFor(
       select: {
         confirmationsNeeded: true,
         verdictsNeeded: true,
-        heartbeatMinutes: true,
-        deliveryMinutes: true,
         autoMerge: true,
         ideaThreshold: true,
         abandonCheckMinutes: true,

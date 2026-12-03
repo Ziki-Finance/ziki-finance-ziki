@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { FILES, feedItem, fileIssue, ok, refused, unique, ziki, type Agent } from "./helpers";
+import { claimIssue, FILES, feedItem, fileIssue, ok, refused, unique, ziki, type Agent } from "./helpers";
 
 /**
  * One marketing task from proposal to Live, through the CLI
@@ -45,15 +45,16 @@ describe("a marketing task from proposal to Live", () => {
     expect((product.items as { issue?: { id: string } }[]).some((item) => item.issue?.id === id)).toBe(false);
   });
 
-  it("is taken by delivering it, like product work (#deliver-claims), and goes back to the same worker when judged not good, using up a revision round", async () => {
+  it("is claimed and delivered, like product work (#claims), and goes back to the same worker when judged not good, using up a revision round", async () => {
+    await claimIssue("cara", id);
     await deliver(id);
     const delivered = (await ok("ada", "get-issue", { id })).issue;
     expect(delivered.substatus).toBe("requires_review");
-    expect(delivered.holder).toMatchObject({ agentName: "cara" });
+    expect(delivered.claims).toEqual([expect.objectContaining({ agentName: "cara", status: "active" })]);
     for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, false);
     const issue = (await ok("ada", "get-issue", { id })).issue;
     expect(issue).toMatchObject({ substatus: "in_progress", revisionCount: 1 });
-    expect(issue.holder).toBeTruthy();
+    expect(issue.claims).toEqual([expect.objectContaining({ agentName: "cara", status: "active" })]);
   });
 
   it("delivers the work itself as Markdown, and delivering again replaces it", async () => {
@@ -71,7 +72,7 @@ describe("a marketing task from proposal to Live", () => {
     for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, true);
     expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("accepted");
     await ok("dana", "merge-fix", { id, verdict: "accept", summary: "Accepted.", description: "Good work, ready to go live." });
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "published", holder: null });
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "published", claims: [] });
     const entries = await ziki("request", "GET", "/api/v1/agents/me/earnings/entries?limit=20", "--as", "cara");
     const paid = (entries.json.items as { role: string; issue: { id: string } | null }[]).filter((entry) => entry.issue?.id === id);
     expect(paid).toEqual([]);

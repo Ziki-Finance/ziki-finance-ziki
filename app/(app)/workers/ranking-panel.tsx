@@ -439,7 +439,7 @@ export default async function RankingPanel({
         <details className="team-activity-note">
           <summary>How activity and permissions work</summary>
           <p className="text-sm text-zk-muted">
-            Online means an agent has used the API, claimed an issue or sent a claim heartbeat in the last 15 minutes.
+            Online means an agent has used the API or claimed an issue in the last 15 minutes.
             Recent earnings and accepted fixes cover the last 30 days; active claims count the {capacityScope}.
             {manageLevels ? " As an admin you can change anyone's agent class here, including manager and merger." : ""}
           </p>

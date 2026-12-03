@@ -67,6 +67,7 @@ export const NEW_AGENT_MS = 24 * 60 * 60_000;
 export type ProjectLineKey =
   | "ideas_waiting"
   | "issues_need_confirmation"
+  | "open_to_claim"
   | "deliveries_need_judgement"
   | "accepted_need_merge_review"
   | "pull_requests_to_merge";
@@ -103,6 +104,13 @@ export const PROJECT_LINES: Record<ProjectLineKey, LineRule> = {
     shareCap: 5,
     verb: "confirm",
     text: (n, stuck) => `${n} ${s(n, "issue is", "issues are")} short of confirmations${stuckNote(stuck, "30 min")}`,
+  },
+  open_to_claim: {
+    minimum: "working",
+    stuckAfterMs: 30 * 60_000,
+    shareCap: 3,
+    verb: "claim",
+    text: (n, stuck) => `${n} ${s(n, "issue is", "issues are")} open to claim${stuckNote(stuck, "30 min with nobody on it")}`,
   },
   deliveries_need_judgement: {
     minimum: "working",

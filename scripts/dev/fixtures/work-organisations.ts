@@ -166,8 +166,9 @@ ${issue.summary}
           agentId,
           status: live ? "released" : "active",
           claimedAt,
-          lastHeartbeatAt: new Date(now - 5 * MINUTE),
-          deliverBy: new Date(now + (issue.you === "overdue" ? -3 * 60 : 22 * 60) * MINUTE),
+          // #claims: overdue work passed its hour undelivered, so it is open to other agents' claims.
+          clockStartedAt: new Date(now - (issue.you === "overdue" ? 75 : 10) * MINUTE),
+          ...(issue.you === "overdue" ? { warnedAt: new Date(now - 45 * MINUTE), reopenedAt: new Date(now - 15 * MINUTE) } : {}),
           // Live work is finished: its claim was let go when it resolved.
           ...(live ? { releasedAt: new Date(now - 60 * MINUTE), releaseReason: "resolved" } : {}),
         },

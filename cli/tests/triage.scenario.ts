@@ -4,7 +4,7 @@ import { holdIssue, ok, refused } from "./helpers";
 type Action = { action: string; route: string; minimumRole: string; canAct: boolean; blockedReason?: string };
 type Item = {
   issue: { id: string; number: number; status: string; url: string };
-  holder: { state: string; agentName: string | null };
+  claims: { agentName: string; status: string; phase: string }[];
   pullRequest: { url: string | null; linkState: string; state: string };
   judgements: { good: number; notGood: number; needed: number } | null;
   nextActions: Action[];
@@ -37,7 +37,7 @@ describe("triage", () => {
     const item = items.find((entry) => entry.issue.id === issue);
     expect(item, "the issue In progress is in the triage").toBeTruthy();
     expect(item!.issue.status).toBe("in_progress");
-    expect(item!.holder).toMatchObject({ state: "active_claim", agentName: "cara" });
+    expect(item!.claims).toEqual([expect.objectContaining({ status: "active", phase: "working", agentName: "cara" })]);
     expect(item!.pullRequest).toMatchObject({ url: null, linkState: "missing" });
 
     // Every item names its link state and says why a blocked action is blocked.

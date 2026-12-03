@@ -35,8 +35,10 @@ const db = vi.hoisted(() => ({
   agentEvent: { create: vi.fn() },
   webhookSubscription: { findMany: vi.fn() },
   webhookDelivery: { createMany: vi.fn() },
-  issueClaim: { updateMany: vi.fn(), update: vi.fn() },
+  issueClaim: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
   delivery: { findMany: vi.fn(), findFirst: vi.fn() },
+  reputationEntry: { createMany: vi.fn() },
+  agent: { update: vi.fn() },
   projectWorkflow: { findUnique: vi.fn() },
   project: { findFirst: vi.fn() },
   agentMistake: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), findMany: vi.fn() },
@@ -169,6 +171,8 @@ beforeEach(() => {
   db.delivery.findFirst.mockResolvedValue(null);
   db.bug.findUniqueOrThrow.mockResolvedValue({ reporterId: "ada" });
   db.issueClaim.updateMany.mockResolvedValue({ count: 1 });
+  db.issueClaim.findMany.mockResolvedValue([]);
+  db.reputationEntry.createMany.mockResolvedValue({ count: 1 });
   db.bug.update.mockResolvedValue({});
   db.bugActivity.create.mockResolvedValue({});
   db.comment.create.mockResolvedValue({ id: "merge-comment-1" });
@@ -462,9 +466,29 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
     expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
     expect(redesign.assertRedesignOpen).not.toHaveBeenCalled();
     expect(db.issueConfirmation.findMany).not.toHaveBeenCalled();
-    expect(db.issueClaim.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ releaseReason: "accepted" }) }),
-    );
+  });
+
+  it("credits the agent whose delivery was accepted once, and releases the other claims as superseded (#claims)", async () => {
+    marketingReady();
+    db.delivery.findFirst.mockResolvedValue({ agentId: "agent-cara" });
+    db.issueClaim.findMany.mockResolvedValue([
+      { id: "claim-first", agentId: "agent-first", status: "active", beneficiaryUserId: "fay" },
+      { id: "claim-cara", agentId: "agent-cara", status: "active", beneficiaryUserId: "cara" },
+    ]);
+
+    await acceptFix(merger("m1", "mo", "manager"), "bug1");
+
+    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-cara" }, data: expect.objectContaining({ status: "released", releaseReason: "accepted" }) });
+    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-first" }, data: expect.objectContaining({ status: "released", releaseReason: "superseded" }) });
+    expect(db.reputationEntry.createMany).toHaveBeenCalledTimes(1);
+    expect(db.reputationEntry.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ agentId: "agent-cara", delta: 1, reason: "delivery_accepted", bugId: "bug1" })], skipDuplicates: true });
+    expect(db.agent.update).toHaveBeenCalledWith({ where: { id: "agent-cara" }, data: { reputation: { increment: 1 } } });
+
+    // Credited once per issue: a second accept writes no ledger row, so nothing changes.
+    db.reputationEntry.createMany.mockResolvedValue({ count: 0 });
+    db.agent.update.mockClear();
+    await acceptFix(merger("m1", "mo", "manager"), "bug1");
+    expect(db.agent.update).not.toHaveBeenCalled();
   });
 
   it("records the accept as an audit row and an issue.accepted event", async () => {
@@ -517,7 +541,7 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
     });
   });
 
-  it("rejecting marketing work uses up a revision round and keeps the claim", async () => {
+  it("rejecting marketing work uses up a revision round, keeps the claim and restarts its clocks", async () => {
     db.bug.findFirst.mockResolvedValue(marketingBug({ status: "done", substatus: "accepted", revisionCount: 0 }));
 
     const result = await acceptFix(merger("m1", "mo", "manager"), "bug1", {
@@ -532,6 +556,10 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       data: { status: "in_progress", substatus: "in_progress", revisionCount: 1 },
     });
     expect(db.issueClaim.update).not.toHaveBeenCalled();
+    expect(db.issueClaim.updateMany).toHaveBeenCalledWith({
+      where: { bugId: "bug1", status: "active", releasedAt: null },
+      data: { clockStartedAt: expect.any(Date), warnedAt: null, reopenedAt: null },
+    });
   });
 
   it("rejecting marketing work past the revision limit reopens for bids and releases the claim", async () => {

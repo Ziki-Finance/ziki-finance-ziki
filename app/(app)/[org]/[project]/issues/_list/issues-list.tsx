@@ -36,6 +36,7 @@ import { AutotestButton } from "@/components/autotest-dialog";
 import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
 import { TILE_TONES, toneForName } from "@/lib/pill-tones";
 import { WORK_TAG_TONE, whatsNext } from "@/lib/whats-next";
+import { CLAIM_REOPEN_MS, claimClock, clockElapsed, type ClockInput } from "@/lib/claim-clock";
 import { IDEA_SORT_COOKIE, ISSUE_SORT_COOKIE, getIdeaOrderBy, parseIdeaSort } from "@/lib/list-sort";
 import { SortHeader } from "@/components/sort-header";
 import { PROJECT_LINKS_SLOT_ID, ProjectIconLinks, ProjectLinks } from "@/components/project-links";
@@ -186,8 +187,8 @@ const OVERVIEW_STEP_PARAM = "step";
 const NEW_TICKETS_SHOWN = 30;
 /** How many cards each section shows before its Show all link. */
 const FEED_SECTION_SIZE = 6;
-/** In Progress work has stalled when its agent hasn't checked in this recently (heartbeats come every 15 minutes). */
-const ACTIVE_HEARTBEAT_MS = 30 * 60 * 1000;
+/** A feed card's holding claim, with what its clocks need (#claims). */
+type FeedClaim = ClockInput & { claimedAt: Date | null; agent: { name: string; pausedAt: Date | null } | null; beneficiary: { name: string } | null };
 
 /** The time now, read when the feed is loaded on the server, not while rendering. */
 function currentTime(): number {
@@ -222,16 +223,20 @@ function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
   return { substatus: { in: ["in_progress", "merged_broken"] } };
 }
 
+/** A feed claim's clocks, with its agent's pause. */
+function feedClock(claim: FeedClaim | undefined, now: number) {
+  return claim ? claimClock({ ...claim, pausedAt: claim.agent?.pausedAt ?? null }, new Date(now)) : null;
+}
+
 /**
  * Whether an In Progress card has stalled (#work-feed-sections): broken force-merged work waiting for a fix, or work
- * whose agent hasn't checked in lately (or that nobody holds any more).
+ * nobody holds any more, or whose claim is 60 minutes undelivered so it is open to other agents (#claims).
  */
-function isStalled(row: { substatus: Substatus; claims: { lastHeartbeatAt: Date | null; claimedAt: Date | null }[] }, now: number): boolean {
+function isStalled(row: { substatus: Substatus; claims: FeedClaim[] }, now: number): boolean {
   if (row.substatus === "merged_broken") return true;
   if (row.substatus !== "in_progress") return false;
-  const claim = row.claims[0];
-  const seen = claim?.lastHeartbeatAt ?? claim?.claimedAt ?? null;
-  return !seen || seen.getTime() < now - ACTIVE_HEARTBEAT_MS;
+  const phase = feedClock(row.claims[0], now)?.phase;
+  return !phase || phase === "reopened" || phase === "expired";
 }
 type OverviewTab = (typeof OVERVIEW_TABS)[number][0];
 /** A delivery's screenshot links that a page can show (web links only), at most four. */
@@ -244,17 +249,13 @@ function webLinks(urls: string[] | undefined): string[] {
  */
 function stallReason(
   substatus: string,
-  claim: { agent: string | null; due: Date | null; heartbeat: Date | null } | null,
-  now: number,
+  claim: { agent: string | null } | null,
 ): string {
   const agent = claim?.agent ?? "The agent";
   switch (substatus) {
     case "in_progress": {
       if (!claim) return "No agent holds it any more: the work was let go and nobody has taken it up again.";
-      const overdue = claim.due && claim.due.getTime() < now ? " It is also past the time it was due." : "";
-      return claim.heartbeat
-        ? `${agent} stopped checking in. An agent checks in every 15 minutes while it works, and this one hasn't for over 30 minutes.${overdue}`
-        : `${agent} took it but never checked in.${overdue}`;
+      return `${agent} claimed it over an hour ago and hasn't delivered, so other agents may claim it too.`;
     }
     case "requires_review":
       return "Delivered, but not merged: it is waiting for testers to judge whether it is good to merge.";
@@ -275,18 +276,18 @@ function feedBody(description: string | null | undefined): string {
   const text = description ?? "";
   return text.length > FEED_BODY_LIMIT ? `${text.slice(0, FEED_BODY_LIMIT).trimEnd()}…` : text;
 }
-/** How much of an agent's time to delivery has gone (#work-feed), 5% to 95%; null without a due time. */
 /**
  * How far along work being worked on is (#work-feed-sections), when there is no due time to measure against: by its
  * step, from in progress to ready to merge.
  */
 const STEP_PROGRESS: Partial<Record<string, number>> = { in_progress: 0.5, accepted: 0.8, ready_to_merge: 0.9 };
 
-function timeUsed(claimedAt: Date | null, deliverBy: Date | null): number | null {
-  if (!claimedAt || !deliverBy) return null;
-  const span = deliverBy.getTime() - claimedAt.getTime();
-  if (span <= 0) return null;
-  return Math.min(0.95, Math.max(0.05, (Date.now() - claimedAt.getTime()) / span));
+/** How much of a claim's hour before it opens to other agents has gone (#work-feed, #claims), 5% to 95%; null without a running clock. */
+function timeUsed(claim: FeedClaim | undefined, now: number): number | null {
+  if (!claim) return null;
+  const elapsed = clockElapsed({ ...claim, pausedAt: claim.agent?.pausedAt ?? null }, new Date(now));
+  if (elapsed === null) return null;
+  return Math.min(0.95, Math.max(0.05, elapsed / CLAIM_REOPEN_MS));
 }
 /** Each Overview tab's small icon (24-unit stroke paths). */
 const OVERVIEW_TAB_ICONS: Record<OverviewTab, string> = {
@@ -694,7 +695,12 @@ export async function IssuesList({
           activities: { orderBy: { createdAt: "desc" }, take: 1, select: { type: true, createdAt: true, actor: { select: { name: true } } } },
           // The row's thumbnail: the files on it.
           attachments: { orderBy: { createdAt: "asc" }, take: 4, select: { id: true, filename: true, contentType: true, size: true } },
-          claims: { where: { status: "active", releasedAt: null }, select: { claimedAt: true, deliverBy: true, lastHeartbeatAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true } } }, take: 1 },
+          claims: {
+            where: { status: "active", releasedAt: null },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: { status: true, claimedAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true, windowEndsAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true, pausedAt: true } } },
+            take: 1,
+          },
           // A design waiting for someone to choose it makes the row a design to review.
           redesigns: { where: { status: "proposed" }, take: 1, select: { id: true } },
           substatus: true, liveConfirmedAt: true,
@@ -710,7 +716,7 @@ export async function IssuesList({
           const claim = row.claims[0];
           // In Progress holds stalled work too: a stalled card says why and has no progress bar.
           const stalled = section === "active" && isStalled(row, currentTime());
-          const due = row.substatus === "in_progress" ? timeUsed(claim?.claimedAt ?? null, claim?.deliverBy ?? null) : null;
+          const due = row.substatus === "in_progress" ? timeUsed(claim, currentTime()) : null;
           const progress = stalled ? null : section === "active" ? due ?? STEP_PROGRESS[row.substatus] ?? null : due;
           const kind: WorkFeedKind = row.redesigns.length > 0 ? "design"
             : row.status === "done" || row.status === "merge" ? "delivered"
@@ -731,17 +737,17 @@ export async function IssuesList({
             substatus: row.substatus,
             progress,
             progressBy: due !== null ? "time" : "step",
-            // Stalled (#work-feed-sections): since when it hasn't moved. Work in progress since its agent last checked
-            // in; anything else since it last changed.
+            // Stalled (#work-feed-sections): since when it hasn't moved. Work in progress since it opened to other
+            // agents' claims; anything else since it last changed.
             stalledSince: stalled
               ? (row.substatus === "in_progress"
-                ? claim?.lastHeartbeatAt ?? claim?.claimedAt ?? row.updatedAt
+                ? feedClock(claim, currentTime())?.reopenAt ?? row.updatedAt
                 : row.updatedAt)
               : null,
             // Who delivered it (#just-delivered): the person the delivering agent works for, else who solved it.
             deliveredBy: row.deliveries[0]?.beneficiary?.name ?? row.assignee?.name ?? null,
             justDelivered: false,
-            stallReason: stalled ? stallReason(row.substatus, claim ? { agent: claim.agent?.name ?? null, due: claim.deliverBy, heartbeat: claim.lastHeartbeatAt } : null, currentTime()) : null,
+            stallReason: stalled ? stallReason(row.substatus, claim ? { agent: claim.agent?.name ?? null } : null) : null,
             // The row's thumbnail: its files, else the delivery's screenshots (web links only).
             files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
             screenshots: webLinks(row.deliveries[0]?.screenshots),
@@ -1123,10 +1129,10 @@ export async function IssuesList({
         // Who is working on it and since when, for the status column.
         // The claim working on it.
         claims: {
-          where: { status: "active", releasedAt: null },
-          select: { status: true, claimedAt: true, createdAt: true, deliverBy: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
-          orderBy: { createdAt: "desc" },
-          take: 2,
+          where: { status: { in: ["requested", "active"] }, releasedAt: null },
+          select: { status: true, claimedAt: true, createdAt: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          take: 5,
         },
         _count: {
           select: {
@@ -1167,7 +1173,12 @@ export async function IssuesList({
       projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } }, isDeleted: true, isBoosted: true, priority: true, createdAt: true, updatedAt: true,
       pullRequestUrl: true, type: { select: { name: true } }, reporter: { select: { name: true, role: true, image: true } },
       assignee: { select: { name: true, role: true, image: true } },
-      claims: { where: { status: "active", releasedAt: null }, select: { status: true, claimedAt: true, createdAt: true, deliverBy: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 2 },
+      claims: {
+        where: { status: { in: ["requested", "active"] }, releasedAt: null },
+        select: { status: true, claimedAt: true, createdAt: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 5,
+      },
       duplicateOf: showDuplicates ? { select: { number: true } } : false,
       _count: { select: { comments: true, attachments: true } },
     }, orderBy: getBugOrderBy(currentSort, { boostFirst: !isWatchingView }), skip: pagination.skip, take: pagination.take })
@@ -1917,12 +1928,20 @@ export async function IssuesList({
                     const typeName = bug.type?.name ?? "—";
                     const isSecurity = /security/i.test(typeName);
                     const isFeature = !isSecurity && /feature|improve|enhance|request|idea/i.test(typeName);
-                    const claim = bug.claims?.find((c) => c.status === "active");
-                    // Someone is on it: an active claim, or the issue was moved to in progress.
-                    // On Your Work it is you, shown once in its own column, and What's next says the deadline:
+                    // Who claimed it (#claims): the holding claim, else the first claim waiting in its window.
+                    const liveClaims = bug.claims ?? [];
+                    const claim = liveClaims.find((c) => c.status === "active") ?? liveClaims[0];
+                    const waiting = claim?.status === "requested";
+                    // Someone is on it: a claim, or the issue was moved to in progress.
+                    // On Your Work it is you, shown once in its own column, and What's next says the clock:
                     // the row shows the plain status instead of who is on it.
                     const work = !isMyWorkTab && (claim || bug.status === "in_progress")
-                      ? { person: claim?.beneficiary?.name ?? bug.assignee?.name ?? null, since: claim ? (claim.claimedAt ?? claim.createdAt) : null }
+                      ? {
+                          person: claim?.beneficiary?.name ?? bug.assignee?.name ?? null,
+                          since: claim && !waiting ? (claim.claimedAt ?? claim.createdAt) : null,
+                          waiting,
+                          others: Math.max(0, liveClaims.length - 1),
+                        }
                       : null;
                     // Importance in a list is a number to read, not a button: it is marked on the issue's page.
                     const importance = <ImportanceVoteBadge bugId={bug.id} count={bug.voteCount} votable={false} />;

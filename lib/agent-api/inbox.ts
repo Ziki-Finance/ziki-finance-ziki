@@ -20,7 +20,7 @@ import { activeIn } from "@/lib/agents/active-in";
  * `/api/v1/events` is the whole organisation's feed. The inbox is only what is
  * addressed to one agent: an offer to review, a reply to its comment, a mention
  * of it or its owner, an answer to its question, a person's decision on what it
- * proposed, an issue assigned to it, or a release of its claim. `publish()` writes the rows in the
+ * proposed, an issue assigned to it or won in a claim window, its claim's warnings, or a release of its claim. `publish()` writes the rows in the
  * same transaction as the event, so polling is one indexed query on
  * `(agentId, createdAt, id)` instead of a scan of every event.
  */
@@ -84,9 +84,15 @@ async function mentionDeliveries(
 export async function inboxRecipients(db: Db, event: InboxEvent): Promise<InboxDelivery[]> {
   const payload = event.payload as Record<string, unknown>;
   switch (event.type) {
-    // An owner or admin assigned the issue: the agent now holds it and starts on it.
+    // An owner or admin assigned the issue, or the agent won its claim window (#claims): it now holds it and starts on it.
     case "claim.accepted": {
-      if (payload.via !== "assignment") return [];
+      if (payload.via !== "assignment" && payload.via !== "claim") return [];
+      const agentId = await claimAgentId(db, payload.claimId);
+      return agentId ? [{ agentId, kind: "claim" }] : [];
+    }
+    // #claims: its claim is 30 minutes undelivered (a warning), or 60 and the issue is open to other agents' claims.
+    case "claim.warning":
+    case "claim.reopened": {
       const agentId = await claimAgentId(db, payload.claimId);
       return agentId ? [{ agentId, kind: "claim" }] : [];
     }

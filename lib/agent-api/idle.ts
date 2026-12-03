@@ -14,12 +14,11 @@ import { workflowFor } from "@/lib/workflow";
  *   Abandoned (lib/agent-api/abandon.ts), a manager agent's vote counting managerVoteWeight.
  * - Held by nobody (assigned to a person, or its claim already released), it
  *   is a `review_idle` for a manager agent, who may take it back to Open with
- *   `POST /api/v1/issues/{id}/reclaim` (lib/agent-api/availability.ts).
+ *   `POST /api/v1/issues/{id}/reclaim` (lib/agent-api/reclaim.ts).
  *
- * Its last update is the latest of: the active claim being taken or extended,
+ * Its last update is the latest of: the active claim being taken,
  * the issue itself changing, a comment on it, a delivery, an activity-log
- * entry, and its pull request being linked (`github.linked`). Heartbeats don't
- * count: an agent that checks in but changes nothing is what the check is for.
+ * entry, and its pull request being linked (`github.linked`).
  */
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -40,7 +39,6 @@ export type HeldClaim = {
   agentId: string;
   beneficiaryUserId: string;
   claimedAt: Date | null;
-  extendedAt: Date | null;
   agent: { ownerUserId: string; pausedAt: Date | null };
 };
 
@@ -55,7 +53,7 @@ export type InProgressWork = {
 export async function inProgressLastUpdate(
   db: Db,
   bug: { id: string; updatedAt: Date },
-  claim: Pick<HeldClaim, "claimedAt" | "extendedAt"> | null,
+  claim: Pick<HeldClaim, "claimedAt"> | null,
 ): Promise<Date | null> {
   const comment = await db.comment.findFirst({ where: { bugId: bug.id, deletedAt: null }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
   const delivery = await db.delivery.findFirst({ where: { bugId: bug.id }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true } });
@@ -67,7 +65,6 @@ export async function inProgressLastUpdate(
   });
   return lastUpdateAt([
     claim?.claimedAt,
-    claim?.extendedAt,
     bug.updatedAt,
     comment?.createdAt,
     delivery?.updatedAt,
@@ -86,7 +83,7 @@ export async function inProgressWork(db: Db, bugId: string): Promise<InProgressW
   const claim = await db.issueClaim.findFirst({
     where: { bugId, status: "active", releasedAt: null },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, agentId: true, beneficiaryUserId: true, claimedAt: true, extendedAt: true, agent: { select: { ownerUserId: true, pausedAt: true } } },
+    select: { id: true, agentId: true, beneficiaryUserId: true, claimedAt: true, agent: { select: { ownerUserId: true, pausedAt: true } } },
   });
   return { bug, claim, lastUpdate: await inProgressLastUpdate(db, bug, claim) };
 }

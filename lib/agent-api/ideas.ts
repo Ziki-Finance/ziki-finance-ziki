@@ -376,7 +376,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   const beneficiaryUserId = agent.ownerId;
   // #idea-kind: a Fix or a Feature is filed under the organisation's type for it.
   const typeId = input.typeId ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined);
-  let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active"; deliverBy: string } | null = null;
+  let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active"; claimedAt: string } | null = null;
   const requestHash = hashCreateRequest({
     projectId: scope.projectId,
     beneficiaryUserId,
@@ -468,7 +468,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
       if (input.alreadyVetted && input.vettedNote) {
         await audit(agent, "idea.vetted", `idea:${idea.id}`, { vettedNote: input.vettedNote, number: idea.number }, { db: tx });
         const made = await convertVettedIdea(tx, agent, scope.projectId, idea.id, input.vettedNote);
-        converted = { issueId: made.issueId, issueNumber: made.issueNumber, claimId: made.claimId, claimStatus: made.claimStatus, deliverBy: made.deliverBy };
+        converted = { issueId: made.issueId, issueNumber: made.issueNumber, claimId: made.claimId, claimStatus: made.claimStatus, claimedAt: made.claimedAt };
       }
       return idea;
     },

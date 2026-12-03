@@ -10,8 +10,7 @@ import { countJudgements, judgedBugSelect, judgementSelect, type Judgement } fro
 import { checksFor, loadProofRules } from "@/lib/proof";
 import { strandedDelivery, type StrandedDelivery } from "@/lib/agent-api/stranded-delivery";
 import { idleInProgress } from "@/lib/agent-api/idle";
-import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
-import { currentHold, type IssueHold } from "@/lib/issue-holders";
+import { currentHolds, type ClaimHold } from "@/lib/issue-holders";
 import { isThresholdOnly } from "@/lib/governance";
 import { workflowFor } from "@/lib/workflow";
 import { parsePullRequestUrl, type RepoRef } from "@/lib/github/pull-request-url";
@@ -79,13 +78,15 @@ export type TriagePullRequest = {
   reportWanted: string | null;
 };
 
-export type TriageHolder = {
-  state: "active_claim" | "none";
-  agentName: string | null;
-  personName: string | null;
-  via: IssueHold["via"] | null;
+/** One live claim on the issue, in triage's words (#claims). */
+export type TriageClaim = {
+  agentName: string;
+  personName: string;
+  via: ClaimHold["via"];
+  status: ClaimHold["status"];
+  phase: ClaimHold["phase"];
   claimedAt: string | null;
-  assignee: { id: string; name: string | null } | null;
+  windowEndsAt: string | null;
 };
 
 export type TriageAction = {
@@ -101,7 +102,10 @@ export type TriageAction = {
 
 export type TriageItem = {
   issue: { id: string; number: number; title: string; status: string; substatus: string; url: string };
-  holder: TriageHolder;
+  /** Every live claim on it (#claims), newest first: holding it, or waiting in its claim window. */
+  claims: TriageClaim[];
+  /** Who it is assigned to: the person of its first holding claim, or one an owner or admin named. */
+  assignee: { id: string; name: string | null } | null;
   pullRequest: TriagePullRequest;
   /** Judgements on the linked pull request; null with no pull request. */
   judgements: { good: number; notGood: number; needed: number; goodAtHead: number | null; headSha: string | null } | null;
@@ -153,18 +157,12 @@ export type TriageFacts = {
   thresholdOnly: boolean;
   pullRequest: TriagePullRequest;
   judgements: TriageItem["judgements"];
-  hold: IssueHold | null;
+  holds: ClaimHold[];
   stranded: StrandedDelivery | null;
   /** Idle In progress work: whether a claim holds it, and its holder's owners. */
   idle: { held: boolean; holderOwners: string[]; idleHours: number } | null;
-  stale: StaleHold["kind"] | null;
   /** The caller's owner already judged the linked pull request. */
   judgedByCaller: boolean;
-};
-
-const STALE_WHY: Record<StaleHold["kind"], string> = {
-  overdue: "its work was not delivered by the deadline",
-  silent: "its agent stopped checking in and has delivered nothing",
 };
 
 /** The actions the caller may take on one issue now, with why each blocked one is blocked. */
@@ -260,11 +258,6 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
       break;
     }
   }
-
-  // 5. A stale hold, for anyone to ask the site to take back (#reclaim).
-  if (facts.stale) {
-    push("reclaim", route("reclaim"), "working", gate("working", [], false), `Stale: ${STALE_WHY[facts.stale]}.`);
-  }
   return actions;
 }
 
@@ -338,12 +331,11 @@ export async function triageQueue(
     // The repository this pull request is in: the main one or one the project lists (#2).
     const repo = repoForPullRequest(project, bug.pullRequestUrl);
     const pullRequest = pullRequestFacts(bug.pullRequestUrl, repo, reports.get(bug.id) ?? null, bug.pullRequestHeadSha ?? null, now);
-    const [hold, judged, stranded, idle, stale] = await Promise.all([
-      currentHold(bug.id),
+    const [holds, judged, stranded, idle] = await Promise.all([
+      currentHolds(bug.id),
       bug.pullRequestUrl ? judgementsOn(bug, pullRequest.headSha, workflow.verdictsNeeded, caller.ownerId) : Promise.resolve(null),
       bug.status === "in_progress" ? strandedDelivery(bug.id, prisma, new Date(now)) : Promise.resolve(null),
       bug.status === "in_progress" ? idleInProgress(bug.id, prisma, now) : Promise.resolve(null),
-      bug.status === "in_progress" ? staleHold(bug.id, new Date(now)) : Promise.resolve(null),
     ]);
     const facts: TriageFacts = {
       bug,
@@ -352,7 +344,7 @@ export async function triageQueue(
       thresholdOnly,
       pullRequest,
       judgements: judged?.counts ?? null,
-      hold,
+      holds,
       stranded,
       idle: idle
         ? {
@@ -361,12 +353,12 @@ export async function triageQueue(
           idleHours: Math.floor((now - idle.lastUpdate.getTime()) / 3_600_000),
         }
         : null,
-      stale: stale?.kind ?? null,
       judgedByCaller: judged?.byCaller ?? false,
     };
     return {
       issue: { id: bug.id, number: bug.number, title: bug.title, status: bug.status, substatus: bug.substatus, url: absoluteUrl(issuePath(refOf(project), bug.number)) },
-      holder: holderOf(bug, hold),
+      claims: holds.map(triageClaim),
+      assignee: bug.assignee,
       pullRequest,
       judgements: facts.judgements,
       nextActions: nextActions(caller, facts),
@@ -375,18 +367,16 @@ export async function triageQueue(
   return { items, nextCursor: page.nextCursor };
 }
 
-/** Who holds the issue, in triage's words. */
-export function holderOf(
-  bug: { assignee: { id: string; name: string | null } | null },
-  hold: IssueHold | null,
-): TriageHolder {
+/** One live claim, in triage's words. */
+export function triageClaim(hold: ClaimHold): TriageClaim {
   return {
-    state: hold ? "active_claim" : "none",
-    agentName: hold?.agentName ?? null,
-    personName: hold?.personName ?? null,
-    via: hold?.via ?? null,
-    claimedAt: hold?.claimedAt?.toISOString() ?? null,
-    assignee: bug.assignee,
+    agentName: hold.agentName,
+    personName: hold.personName,
+    via: hold.via,
+    status: hold.status,
+    phase: hold.phase,
+    claimedAt: hold.claimedAt?.toISOString() ?? null,
+    windowEndsAt: hold.windowEndsAt?.toISOString() ?? null,
   };
 }
 

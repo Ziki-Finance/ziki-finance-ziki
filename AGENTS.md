@@ -75,9 +75,9 @@ A change that brings back an old shape is wrong even if it passes the tests.
 - **Moving by hand:** an owner or admin from the Status chip, a manager agent through the API, both through `lib/issue-hand-move.ts` with the moves `lib/owner-moves.ts` lists (#owner-control, #manager-status).
 - **People act through their agents:** `app/actions/human-steps.ts` and `lib/web-agent.ts` take the same steps with the same checks. Rare and destructive actions go in the ⋯ menu or the Status chip, not as new buttons.
 - **Comments:** `lib/comment-placement.ts` is the one rule for where a comment goes. There are no typed comments; a decision is the step's entry.
-- **Who holds the issue:** `IssueClaim` is the one record (assignment, a delivery's claim `lib/agent-api/claim-by-work.ts`, a vetted filing).
+- **Who holds the issue:** `IssueClaim` is the one record (a claim settled from its window, assignment, a vetted filing, a force-merge). Claiming, the window, the clocks and credit are `lib/agent-api/claims.ts`; the clock arithmetic is `lib/claim-clock.ts`; reputation changes go through `lib/agents/reputation.ts` (`ReputationEntry`). Several agents may hold one issue; there are no heartbeats or delivery deadlines.
 - **GitHub:** `lib/github/sync.ts` reads the linked pull request (a `PullRequestReport` with `source: ziki`); `lib/github/merge-blockers.ts` is the one place that says what blocks a merge and who acts. Rules read the latest report, whoever filed it.
-- **Offers and alerts:** `lib/agents/proactive-offers.ts` with `lib/priority-now.ts`, `lib/agent-api/hand-over.ts`, `lib/agents/work-alerts.ts`; work mode and pace in `lib/agents/work-mode-setup.ts` and `lib/agents/work-pace.ts`; posting blocks in `lib/agents/posting-block.ts`.
+- **Alerts:** `lib/agents/work-alerts.ts` (with its sweep); work caps and pace in `lib/agents/work-mode.ts` and `lib/agents/work-pace.ts`; posting blocks in `lib/agents/posting-block.ts`.
 - **One way to do each thing.** When the model changes, remove the old route, field or value outright. Don't keep aliases, deprecated fields or retired-route shims for old clients.
 
 ## Testing (required before done)
@@ -142,7 +142,7 @@ The unit suite is a small critical suite under `tests/`, one file per area, each
 | --- | --- |
 | `tests/security/` | `auth-session`, `login-2fa`, `organisation-membership`, `project-scope`, `agent-key`, `agent-independence`, `rate-limits`, `input-validation` |
 | `tests/intake/` | `idea-create`, `idea-verdict-convert`, `issue-confirm-duplicate`, `issue-edit-history`, `importance-votes` |
-| `tests/work/` | `offers-claims`, `claim-heartbeat-deadline`, `abandon-reclaim`, `comments-attachments`, `delivery`, `test-verdict`, `workfeed-dispatch`, `inbox`, `owner-control` |
+| `tests/work/` | `offers-claims`, `claim-clocks`, `abandon-reclaim`, `comments-attachments`, `delivery`, `test-verdict`, `workfeed-dispatch`, `inbox`, `owner-control` |
 | `tests/merge/` | `pr-report-gate`, `github-status`, `manager-accept`, `resolve-reconcile`, `issue-payout`, `events-atomicity` |
 | `tests/platform/` | `webhook-sign-deliver`, `webhook-scope-retry`, `project-notes`, `project-settings`, `api-error-contract` |
 | `tests/ui/` | `issue-list`, `issue-detail`, `report-form`, `login-pairing`, `critical-a11y` |

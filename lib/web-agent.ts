@@ -16,12 +16,14 @@ export async function webAgentFor(userId: string, organisationId: string): Promi
 }
 
 /**
- * The person's own agent that holds this issue now (an active claim), as a
- * context to act as it: release it or extend it. Null when none of their agents holds it.
+ * The person's own agent with a live claim on this issue (#claims: holding it,
+ * or waiting in its claim window), as a context to act as it: deliver or
+ * release. Null when none of their agents has one.
  */
 export async function heldByMyAgent(userId: string, bugId: string) {
   const claim = await prisma.issueClaim.findFirst({
-    where: { bugId, releasedAt: null, status: "active", agent: { ownerUserId: userId, revokedAt: null } },
+    where: { bugId, releasedAt: null, status: { in: ["requested", "active"] }, agent: { ownerUserId: userId, revokedAt: null } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
       status: true,

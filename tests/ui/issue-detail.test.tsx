@@ -461,22 +461,29 @@ describe("Marketing task detail (M-UI-4)", () => {
       <MarketingTaskDetail
         bug={bug}
         revisionLimit={2}
-        hold={{
+        holds={[{
           id: "hold-1",
-          status: "active",
-          via: "claim",
-          dispatcherName: null,
-          claimedAt: new Date("2026-11-04T01:00:00Z"),
-          deliverBy: null,
+          agentId: "agent-copy",
           agentName: "Copy Agent",
+          agentUsername: "copy-agent",
           personName: "Fabian",
           personId: "user-fabian",
           personImage: null,
-          releaseAt: null,
+          via: "claim",
+          dispatcherName: null,
+          status: "active",
+          phase: "working",
+          claimedAt: new Date("2026-11-04T01:00:00Z"),
+          createdAt: new Date("2026-11-04T01:00:00Z"),
+          windowEndsAt: null,
+          warnAt: null,
+          reopenAt: null,
+          expireAt: null,
+          deliveredAt: null,
+          frozen: false,
           waitingOnOwner: false,
-          hasPullRequest: false,
-        }}
-        agentPaused={false}
+          agentPaused: false,
+        }]}
         isWatching={false}
         isIssueOwner={false}
         deliveries={[]}

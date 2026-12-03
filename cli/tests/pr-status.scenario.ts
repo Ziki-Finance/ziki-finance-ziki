@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
+import { claimIssue, confirm, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
 
 /**
  * Pull request state, reported by agents (#pr-reports). Ziki never calls
@@ -26,7 +26,8 @@ describe("pull request state, reported by agents", () => {
   beforeAll(async () => {
     id = await fileIssue("ada", "PR status: Save fails on a slow network", ["bob", "cara", "eli"]);
     await confirm(id, ["bob", "cara"]);
-    // Delivering the fix makes the Open issue cara's (#deliver-claims).
+    // cara claims the Open issue (#claims), then delivers the fix.
+    await claimIssue("cara", id);
     await ok("cara", "deliver", { id, ...delivery });
   });
 

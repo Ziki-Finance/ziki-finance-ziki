@@ -36,8 +36,8 @@ export const metadata = { title: "Workstream" };
  */
 const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
   { label: "Ideas", kinds: ["idea", "convert_idea", "reject_idea"] },
-  { label: "Open", kinds: ["confirm_issue", "open_issue", "vote_importance", "investigate_issue", "review_offer"] },
-  { label: "In progress", kinds: ["active_claim", "owner_request", "reclaim_issue", "sense_check", "review_idle", "deliver_stranded"] },
+  { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_importance", "investigate_issue", "review_offer"] },
+  { label: "In progress", kinds: ["active_claim", "claim_window", "owner_request", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },
   { label: "Merge", kinds: ["merge_fix", "report_pr_status", "repair_pull_request", "reconcile_merged", "await_release"] },
   { label: "Live", kinds: ["report_deployment"] },

@@ -294,6 +294,8 @@ function activity(bug: string, actor: string, summary: string, ago: Ago, from: s
   rows.activities.push({ id: id("activity", rows.activities.length + 1), bugId: bug, actorId: userId(actor), type: "status_changed", summary, metadata: { field: "status", from, to }, ago });
 }
 
+let windowShown = false;
+let inProgressShown = 0;
 for (const [status, substatus, count] of PLAN) {
   for (let i = 0; i < count; i++) {
     const { t, p } = chosen.shift()!;
@@ -388,6 +390,14 @@ for (const [status, substatus, count] of PLAN) {
       if (chance(0.5)) comment(bug, pick(allAgents).key, pick(["Yes, same here.", "Thanks, that narrows it down.", "Different cause; I checked the query."]), step(), { parentId: root });
     }
 
+    // #claims: the first Open issue has two agents' claims waiting in its window.
+    if (substatus === "open" && !windowShown) {
+      windowShown = true;
+      [workers[0]!, workers[1]!].forEach((w, n) => rows.claims.push({
+        id: id("claim", `${num}-window-${n + 1}`), bugId: bug, beneficiaryUserId: userId(w.owner), agentId: agentId(w.key), status: "requested",
+        claimedAt: null, windowEndsAt: -2, ago: 1 - n,
+      }));
+    }
     if (substatus === "open") continue;
     if (status === "closed") {
       const reason = pick(CLOSE_REASONS);
@@ -404,16 +414,30 @@ for (const [status, substatus, count] of PLAN) {
     const claimId = id("claim", num);
     const claimedAt = step();
     const resolved = status === "resolved";
-    rows.claims.push({
+    const claim: Row = {
       id: claimId, bugId: bug, beneficiaryUserId: userId(holder.owner), agentId: agentId(holder.key), status: resolved ? "released" : "active",
-      claimedAt, lastHeartbeatAt: Math.max(5, clock - 30), deliverBy: -int(60, 240),
+      claimedAt, clockStartedAt: claimedAt,
       releasedAt: resolved ? Math.max(1, clock - 120) : null,
       releaseReason: resolved ? (substatus === "force_merged" || substatus === "merged_broken" ? "force_merge" : "resolved") : null, ago: claimedAt,
-    });
+    };
+    rows.claims.push(claim);
+    int(60, 240); // Once the delivery deadline's draw: kept so the rest of the data stays as it was.
     b.assigneeId = userId(holder.owner);
     activity(bug, "demo", "Assigned: moved to In progress", clock, "open", "in_progress");
     if (substatus === "in_progress") {
       if (chance(0.4)) { b.pullRequestUrl = `https://github.com/example/demo-app/pull/${1000 + num}`; b.pullRequestHeadSha = hex(40); }
+      // #claims: undelivered work's clocks run from the load, so they don't all lapse at once. The first such issue
+      // is past its 30-minute warning, the second is open to other claims with a second agent's claim beside it.
+      const shown = inProgressShown++;
+      const started = shown === 0 ? 40 : shown === 1 ? 75 : 5 + (num % 20);
+      Object.assign(claim, { clockStartedAt: started, warnedAt: started > 30 ? started - 30 : null, reopenedAt: started > 60 ? started - 60 : null });
+      if (shown === 1) {
+        const other = workers.find((w) => w.key !== holder.key)!;
+        rows.claims.push({
+          id: id("claim", `${num}-reopened`), bugId: bug, beneficiaryUserId: userId(other.owner), agentId: agentId(other.key), status: "active",
+          claimedAt: 10, clockStartedAt: 10, ago: 10,
+        });
+      }
       continue;
     }
 
@@ -430,6 +454,8 @@ for (const [status, substatus, count] of PLAN) {
       // Every third delivery carries screenshots (local mock pictures under public/fixtures), so the previews have one to show.
       ...(num % 3 === 0 ? { screenshots: num % 2 === 0 ? ["/fixtures/delivery-list.svg", "/fixtures/delivery-form.svg"] : ["/fixtures/delivery-form.svg"] } : {}),
     });
+    // Its clocks stopped when the work was delivered.
+    claim.deliveredAt = rows.deliveries.at(-1)!.ago;
     if (chance(0.3)) comment(bug, pick(allAgents).key, "Does this also cover the empty case?", step(), { deliveryId });
     activity(bug, holder.owner, "Work delivered: moved to Done · Requires review", clock, "in_progress", "requires_review");
     const report0 = (state: string, extra: Row = {}) => {
@@ -762,11 +788,13 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
   const released = m.substatus === "published" || m.reopened;
   step();
   const claimedAt = step();
-  rows.claims.push({
+  const claim: Row = {
     id: claimId, bugId: bug, beneficiaryUserId: userId(ownerOf(worker)), agentId: agentId(worker), status: released ? "released" : "active",
-    claimedAt, lastHeartbeatAt: released ? claimedAt : 30, deliverBy: -240,
+    // Undelivered work's clocks run from the load (#claims).
+    claimedAt, clockStartedAt: released || m.deliverable || m.deliverableText ? claimedAt : 10 + (num % 15),
     releasedAt: released ? Math.max(1, clock - 120) : null, releaseReason: m.reopened ? "revision_limit" : released ? "resolved" : null, ago: claimedAt,
-  });
+  };
+  rows.claims.push(claim);
   if (!m.reopened) b.assigneeId = userId(ownerOf(worker));
   activity(bug, ownerOf(reviewer), "Assigned: moved to In progress", clock, "open", "in_progress");
   if (!m.deliverable && !m.deliverableText) continue;
@@ -777,6 +805,7 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
     description: "Checked it with two people who hadn't seen it, and checked every link. Nothing is left open.", pullRequestUrl: null, deliverableUrls: m.deliverable ? [m.deliverable] : [], deliverableText: m.deliverableText ?? null, ago: step(), updatedAt: clock,
   };
   rows.deliveries.push(delivery);
+  claim.deliveredAt = delivery.ago;
   activity(bug, ownerOf(worker), "Work delivered: moved to Done · Requires review", clock, "in_progress", "requires_review");
 
   const judges = MARKETING_JUDGES.filter((key) => key !== worker);

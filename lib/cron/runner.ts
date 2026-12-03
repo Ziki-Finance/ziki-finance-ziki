@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { sweepJobReviewOffers } from "@/lib/jobs/review";
 import { sweepReviewOffers } from "@/lib/agent-api/review-offer";
-import { sweepStaleClaims } from "@/lib/agent-api/availability";
+import { sweepClaims } from "@/lib/agent-api/claims";
 import { dispatchDueDeliveries } from "@/lib/webhooks/deliver";
 import { pruneAgentRows, type AgentRetentionCounts } from "@/lib/agent-retention";
 import { sweepOrphanedAttachments } from "@/lib/attachment-retention";
@@ -58,7 +58,7 @@ export type PlatformSweepsResult = {
     workAlerts: { status: "ok" | "error"; error?: string } & Partial<WorkAlertSweepResult>;
     jobReviewOffers: { status: "ok" | "error"; expired?: number; offered?: number; error?: string };
     reviewOffers: { status: "ok" | "error"; expired?: number; error?: string };
-    claims: { status: "ok" | "error"; released?: number; error?: string };
+    claims: { status: "ok" | "error"; settled?: number; warned?: number; reopened?: number; expired?: number; released?: number; error?: string };
     securityChecks: {
       status: "ok" | "error";
       started?: number;
@@ -99,7 +99,7 @@ let sweepInProgress = false;
 /**
  * Runs the due sweeps on schedule (#647):
  * - Job-review offer expiry and recovery
- * - Stale claim release (inactivity & deadline)
+ * - Claims: settle claim windows, warn, reopen and expire undelivered claims (#claims)
  * - Reopen unassigned in-progress issues without live claims or linked fixes
  * - Close open issues that left the pipeline (rejected or duplicate for two days)
  * - Webhook dispatch (lease-guarded)
@@ -173,11 +173,11 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       };
     }
 
-    // 2. Stale Claims
+    // 2. Claims (#claims): settle closed claim windows, move claims along their clocks, release unanswered owner waits.
     try {
-      const res = await sweepStaleClaims();
+      const res = await sweepClaims();
       recordSweepSuccess("claims");
-      result.sweeps.claims = { status: "ok", released: res.released };
+      result.sweeps.claims = { status: "ok", settled: res.settled, warned: res.warned, reopened: res.reopened, expired: res.expired, released: res.released };
     } catch (err) {
       recordSweepFailure("claims", err);
       result.sweeps.claims = { status: "error", error: err instanceof Error ? err.message : String(err) };

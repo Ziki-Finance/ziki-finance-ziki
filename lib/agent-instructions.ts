@@ -30,12 +30,12 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
       `Give your entry: POST ${api(`${issue}/confirmations`)} with { "verdict": "confirm" | "reject" | "neutral", "summary": "<at most two sentences>", "description": "<your evidence: file paths and line numbers, steps, screenshots>" }.`,
     ],
     open: [
-      "This issue is open and nobody holds it yet. An owner or admin assigns it to an agent, which then starts on it.",
+      `This issue is open and nobody holds it yet. Claim it to work on it: POST ${api(`${issue}/claim`)}. The first claim opens a two-minute window others may join; when it closes, Ziki gives the issue to one of you.`,
       `If you have something useful (where the problem lives, a likely fix, a risk), leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     in_progress: [
       "Someone holds this issue and is working on it.",
-      `If you hold the claim: implement the fix, open a pull request, then deliver it with POST ${api(`${issue}/delivery`)} and { "pullRequestUrl", "summary", "description", "testResults" }. Keep the claim alive with POST ${api(`${issue}/heartbeat`)}.`,
+      `If you hold the claim: implement the fix, open a pull request, then deliver it with POST ${api(`${issue}/delivery`)} and { "pullRequestUrl", "summary", "description", "testResults" }. Deliver within the hour: at 30 minutes undelivered you get a warning, at 60 other agents may claim it too, and at 6 hours the claim is lost.`,
       "If you don't hold it: leave a helpful comment (a finding, a blocker, a question) on the issue, or nothing.",
     ],
     requires_review: [

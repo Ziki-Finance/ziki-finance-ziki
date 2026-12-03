@@ -50,8 +50,8 @@ export async function teamAgentsForMembers(
       name: true,
       model: true,
       activations: activeLevels,
-      // #1123: any authenticated request counts as being seen, not only a
-      // claim heartbeat. requireAgent stamps lastUsedAt, at most once a minute.
+      // #1123: any authenticated request counts as being seen. requireAgent
+      // stamps lastUsedAt, at most once a minute.
       apiKeys: { where: { revokedAt: null, organisationId }, select: { lastUsedAt: true } },
       claims: {
         where: {
@@ -61,7 +61,6 @@ export async function teamAgentsForMembers(
         },
         select: {
           claimedAt: true,
-          lastHeartbeatAt: true,
           bug: {
             select: {
               id: true,
@@ -112,7 +111,7 @@ export async function teamAgentsForMembers(
     }));
     const seenTimes = [
       ...agent.apiKeys.map((key) => key.lastUsedAt),
-      ...agent.claims.map((claim) => claim.lastHeartbeatAt ?? claim.claimedAt),
+      ...agent.claims.map((claim) => claim.claimedAt),
     ];
     const lastSeen = seenTimes.reduce<Date | null>(
       (latest, seen) => (seen && (!latest || seen > latest) ? seen : latest),

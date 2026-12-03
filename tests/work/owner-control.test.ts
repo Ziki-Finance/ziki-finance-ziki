@@ -181,7 +181,7 @@ describe("assigning an issue by hand (#owner-control)", () => {
       where: { id: { in: ["claim-1"] } },
       data: expect.objectContaining({ status: "released", releaseReason: "reassigned" }),
     });
-    // The assignee's oldest agent active in the organisation holds it, its clocks running.
+    // The assignee's oldest agent active in the organisation holds it, its clocks running (#claims).
     expect(agentFindFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ ownerUserId: "worker-2", revokedAt: null }),
       orderBy: { createdAt: "asc" },
@@ -189,7 +189,7 @@ describe("assigning an issue by hand (#owner-control)", () => {
     expect(claimCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         bugId: "bug-1", agentId: "agent-w", beneficiaryUserId: "worker-2", status: "active", dispatcherUserId: "user-1",
-        claimedAt: expect.any(Date), lastHeartbeatAt: expect.any(Date), deliverBy: expect.any(Date),
+        claimedAt: expect.any(Date), clockStartedAt: expect.any(Date),
       }),
     });
     expect(bugUpdate).toHaveBeenCalledWith({ where: { id: "bug-1" }, data: expect.objectContaining({ assigneeId: "worker-2" }) });

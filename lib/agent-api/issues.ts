@@ -12,7 +12,7 @@ import { consumeAgentBudget, agentBudgetExceededResponse } from "@/lib/agents/ra
 import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate-budget-headers";
 import { commentSchema, statusSchema, substatusSchema, commentLabel } from "@/lib/validations/issue";
 import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
-import { currentHold } from "@/lib/issue-holders";
+import { currentHolds } from "@/lib/issue-holders";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
 import { cursorOrderBy, cursorWhere, decodeCursor, LIMIT_RANGE_ERROR, pageSize, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
@@ -142,9 +142,7 @@ export async function agentIssueRequest(
   request: NextRequest, action: string, level: AgentLevel | "read", target: string | null,
   run: (agent: AgentContext) => Promise<Response>,
   // `write` charges a `"read"` route that changes data (#515) to the write budget.
-  // `heartbeat` charges the claim-keeping-ping budget instead of write (#556), so an
-  // agent at its write cap can still heartbeat the claims it's actively working.
-  options: { budget?: "none" | "write" | "heartbeat" } = {},
+  options: { budget?: "none" | "write" } = {},
 ): Promise<Response> {
   let agent: AgentContext | undefined;
   let response: Response | undefined;
@@ -158,16 +156,14 @@ export async function agentIssueRequest(
     if (agent.guest && GUEST_BLOCKED_ACTIONS.has(action)) {
       throw new IssueApiError(403, GUEST_BLOCKED_MESSAGE, { error: "guest_not_allowed", message: GUEST_BLOCKED_MESSAGE });
     }
-    if (agent.pausedAt && action !== "claims.heartbeat" && (action === "work.read" || level !== "read" || options.budget === "write")) {
+    if (agent.pausedAt && (action === "work.read" || level !== "read" || options.budget === "write")) {
       throw new IssueApiError(423, "This agent is paused by its owner.");
     }
     if (options.budget === "none") {
       // Retired or non-working routes must not spend the caller's budget (#554).
       response = await run(agent);
     } else {
-      const budgetKind = options.budget === "heartbeat"
-        ? "heartbeat"
-        : level === "read" && options.budget !== "write" ? "read" : "write";
+      const budgetKind = level === "read" && options.budget !== "write" ? "read" : "write";
       const budget = await consumeAgentBudget(
         { id: agent.agentId, burst: agent.burst, burstUntil: agent.burstUntil ?? null },
         budgetKind,
@@ -450,8 +446,9 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
     // #722: each file with the URL an agent reads it from, with its key.
     attachments: (issue.attachments ?? []).map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })),
     confirmed,
-    // Who has the issue now (its claim), or null: the agent and the person it works for.
-    holder: await currentHold(issue.id),
+    // #claims: every live claim on it, newest first: the agents waiting in its claim window or holding it, each with
+    // its clock (phase, windowEndsAt, warnAt, reopenAt, expireAt). Empty when nobody has it.
+    claims: await currentHolds(issue.id),
     // #live-confirmed: who approved the live work, or null.
     liveConfirmedBy: issue.liveConfirmedById
       ? await prisma.user.findUnique({ where: { id: issue.liveConfirmedById }, select: { id: true, name: true } })

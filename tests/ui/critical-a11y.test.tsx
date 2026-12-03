@@ -258,11 +258,9 @@ describe("component accessibility (axe)", () => {
       username: "build-agent", tagline: null, about: null, services: null, rating: null, pictureUrl: null, skills: [],
     };
     const stuckContext = {
-      summary: "No word on #42 Fix the login for 20 min",
+      summary: "Over an hour on #42 Fix the login without delivering: other agents may claim it too",
       issue: { number: 42, title: "Fix the login", href: "/acme/platform/42" },
-      lastHeartbeatAt: new Date("2026-11-07T10:00:00Z"),
-      deliverBy: null,
-      deadlinePassed: false,
+      reopenedAt: new Date("2026-11-07T10:00:00Z"),
     };
     const { container, rerender } = render(
       <AgentSideCard

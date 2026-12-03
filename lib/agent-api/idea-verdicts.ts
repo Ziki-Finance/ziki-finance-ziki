@@ -13,14 +13,13 @@ import { assigneeChangedSummary, createdSummary, statusChangedSummary } from "@/
 import { ENTRY_SUMMARY_MAX_CHARS, entryDescription, entrySummary, sentenceCount } from "@/lib/agent-api/entry-fields";
 import { ideaVotes, isBadIdea, notRejectableReason } from "@/lib/idea-rejection";
 import { duplicateRef, IDEA_WITHDRAWN_REASON, withdrawnNotArchivableMessage, type ArchiveIdeaInput, type WithdrawIdeaInput } from "@/lib/idea-archive";
-import { WORKFLOW_LIMITS, type ProjectWorkflowValues } from "@/lib/workflow-config";
+import { WORKFLOW_LIMITS } from "@/lib/workflow-config";
 import { isThresholdOnly, thresholdDecision, voteWeight, type ThresholdDecision } from "@/lib/governance";
 
 /** Recorded on a conversion that skipped the verdicts because the person who filed the idea said it was already vetted. */
 export type VettedDecision = { via: "already_vetted"; decidedByUserId: string; decidedByAgentId: string | null; vettedNote: string };
 import { moveTo } from "@/lib/issue-substatus";
 import { trackRules } from "@/lib/marketing/track";
-import { deliveryDeadline, deliveryWindowMinutes } from "@/lib/claim-deadline";
 import { assertHumanApprovalSatisfied, getHumanApprovalSummary } from "@/lib/human-approval";
 
 /**
@@ -387,7 +386,7 @@ export async function convertVettedIdea(tx: Tx, agent: AgentContext, projectId: 
   assertOpenIdea(locked);
   const by = { userId: agent.ownerId, agentId: agent.agentId };
   const converted = await convertLocked(tx, scope, locked, by, workflow.ideaThreshold, { via: "already_vetted", decidedByUserId: by.userId, decidedByAgentId: agent.agentId, vettedNote });
-  const held = await holdVettedIssue(tx, agent, { id: converted.issueId, projectId, from: trackRules(locked.track).convertsTo }, workflow, new Date(converted.convertedAt));
+  const held = await holdVettedIssue(tx, agent, { id: converted.issueId, projectId, from: trackRules(locked.track).convertsTo }, new Date(converted.convertedAt));
   return { ...converted, ...held };
 }
 
@@ -408,18 +407,17 @@ export async function convertClientVettedIdea(tx: Tx, scope: Scope, ideaId: stri
 
 /**
  * The filing agent takes its vetted issue (#vetted-start-now): an active claim
- * at once, its owner the assignee, In progress, the delivery clock running.
+ * at once (no claim window), its owner the assignee, In progress, its clocks
+ * running (#claims).
  */
 async function holdVettedIssue(
   tx: Tx,
   agent: AgentContext,
   issue: { id: string; projectId: string; from: Substatus },
-  workflow: ProjectWorkflowValues,
   at: Date,
-): Promise<{ claimId: string; claimStatus: "active"; deliverBy: string }> {
-  const deliverBy = deliveryDeadline(at, deliveryWindowMinutes(workflow.deliveryMinutes));
+): Promise<{ claimId: string; claimStatus: "active"; claimedAt: string }> {
   const claim = await tx.issueClaim.create({
-    data: { bugId: issue.id, beneficiaryUserId: agent.ownerId, agentId: agent.agentId, status: "active", claimedAt: at, lastHeartbeatAt: at, deliverBy },
+    data: { bugId: issue.id, beneficiaryUserId: agent.ownerId, agentId: agent.agentId, status: "active", claimedAt: at, clockStartedAt: at },
     select: { id: true },
   });
   const to: Substatus = "in_progress";
@@ -439,7 +437,7 @@ async function holdVettedIssue(
     projectId: issue.projectId,
     payload: { claimId: claim.id, issueId: issue.id, projectId: issue.projectId, beneficiaryUserId: agent.ownerId, via: "already_vetted" },
   });
-  return { claimId: claim.id, claimStatus: "active", deliverBy: deliverBy.toISOString() };
+  return { claimId: claim.id, claimStatus: "active", claimedAt: at.toISOString() };
 }
 
 /**

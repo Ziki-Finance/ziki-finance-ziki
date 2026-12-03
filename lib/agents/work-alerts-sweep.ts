@@ -6,6 +6,7 @@ import { STALE_AFTER_MS, agentsLastActed, agentsLastSeen } from "@/lib/agents/la
 import { AGENT_IDLE_WINDOW_MS } from "@/lib/dashboard-overview";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { workflowFor } from "@/lib/workflow";
+import { OPEN_TO_CLAIM_WHERE } from "@/lib/agent-api/claims";
 import type { ProjectWorkflowValues } from "@/lib/workflow-config";
 import { absoluteUrl } from "@/lib/site-url";
 import { issuePath } from "@/lib/issue-ref";
@@ -67,7 +68,7 @@ const ITEMS_PER_LINE = 100;
 /** An item never needs more agents at once than this, even when it is far from its threshold. */
 const MAX_SLOTS = 3;
 /** Claim releases that count as lapses (lib: IssueClaim.releaseReason). */
-const LAPSE_RELEASES = ["silence", "deadline"];
+const LAPSE_RELEASES = ["claim_expired"];
 
 export type WorkAlertSweepResult = { projects: number; pinged: number; sent: number; askedAgain: number; passed: number; ended: number };
 
@@ -93,6 +94,7 @@ export async function projectCounts(db: Db, projectId: string, now: Date): Promi
   return {
     ideas_waiting: { waiting: ideasWaiting, stuck: ideasStuck },
     issues_need_confirmation: await bySubstatus("issues_need_confirmation", { substatus: "requires_confirmation" }),
+    open_to_claim: await bySubstatus("open_to_claim", OPEN_TO_CLAIM_WHERE),
     deliveries_need_judgement: await bySubstatus("deliveries_need_judgement", { substatus: "requires_review" }),
     accepted_need_merge_review: await bySubstatus("accepted_need_merge_review", { substatus: "accepted" }),
     pull_requests_to_merge: await bySubstatus("pull_requests_to_merge", { substatus: { in: ["ready_to_merge", "error"] } }),
@@ -121,13 +123,14 @@ async function projectItems(
   const read = { orderBy: [{ createdAt: "asc" as const }, { number: "asc" as const }], take: ITEMS_PER_LINE };
   const issueUrl = (number: number) => absoluteUrl(issuePath(project.ref, number));
 
-  const [ideas, confirmations, deliveries, accepted, merges] = await Promise.all([
+  const [ideas, confirmations, toClaim, deliveries, accepted, merges] = await Promise.all([
     db.idea.findMany({
       where: { projectId: project.id, status: "open", ...PRODUCT_TRACK },
       ...read,
       select: { ...base, score: true, reporterId: true, beneficiaryUserId: true, createdByAgentId: true, verdicts: { select: { agentId: true } } },
     }),
     db.bug.findMany({ where: { ...issue, substatus: "requires_confirmation" }, ...read, select: { ...base, confirmations: { select: { agentId: true, verdict: true } } } }),
+    db.bug.findMany({ where: { ...issue, ...OPEN_TO_CLAIM_WHERE }, ...read, select: { ...base, claims: { where: { releasedAt: null }, select: { agentId: true } } } }),
     db.bug.findMany({ where: { ...issue, substatus: "requires_review" }, ...read, select: { ...base, ...workers, testVerdicts: { select: { agentId: true } } } }),
     db.bug.findMany({ where: { ...issue, substatus: "accepted" }, ...read, select: { ...base, ...workers } }),
     db.bug.findMany({ where: { ...issue, substatus: { in: ["ready_to_merge", "error"] } }, ...read, select: base }),
@@ -163,6 +166,8 @@ async function projectItems(
         row.confirmations.map((entry) => entry.agentId),
       ),
     ),
+    // One agent per issue: a claim window settles on one anyway. Agents already on it can't claim it again.
+    ...toClaim.map((row) => item("open_to_claim", row, 1, row.claims.map((claim) => claim.agentId))),
     ...deliveries.map((row) =>
       item("deliveries_need_judgement", row, clampSlots(workflow.verdictsNeeded - row.testVerdicts.length), [
         ...row.testVerdicts.map((verdict) => verdict.agentId),
@@ -242,13 +247,13 @@ async function sweepProject(
         agentsLastSeen(ids, tx),
         // A day back: the last 5 minutes say who is busy, and since a yes says whether it did anything.
         agentsLastActed(ids, { projectId: project.id }, new Date(t - FAIRNESS_WINDOW_MS), tx),
-        // Work in hand anywhere in the organisation: a claim on work still In progress.
+        // Work in hand anywhere in the organisation: a claim on work still In progress, or one waiting in a claim window.
         tx.issueClaim.findMany({
           where: {
             agentId: { in: ids },
             releasedAt: null,
-            status: "active",
-            bug: { organisationId, status: "in_progress" },
+            bug: { organisationId },
+            OR: [{ status: "requested" }, { status: "active", bug: { status: "in_progress" } }],
           },
           select: { agentId: true },
         }),
