@@ -33,7 +33,7 @@ import { abandonVoteSchema } from "@/lib/agent-api/abandon";
 import { closeIssueSchema, closeSuggestionSchema, reopenIssueSchema, withdrawIssueSchema } from "@/lib/agent-api/close-suggestions";
 import { repairPullRequestSchema } from "@/lib/agent-api/repair-pull-request";
 import { pullRequestReportSchema } from "@/lib/validations/pull-request-report";
-import { deploymentSchema } from "@/lib/agent-api/deployment";
+import { bulkDeploymentSchema, deploymentSchema } from "@/lib/agent-api/deployment";
 import { archiveIdeaSchema, withdrawIdeaSchema } from "@/lib/idea-archive";
 import { rejectIdeaSchema } from "@/lib/idea-rejection";
 import { createMarketingTaskTypeSchema, updateMarketingTaskTypeSchema } from "@/lib/marketing/task-types";
@@ -142,6 +142,7 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_repair_pull_request: repairPullRequestSchema,
   ziki_report_pr_status: pullRequestReportSchema,
   ziki_report_deployment: deploymentSchema,
+  ziki_report_deployments: bulkDeploymentSchema,
   ziki_archive_idea: archiveIdeaSchema,
   ziki_withdraw_idea: withdrawIdeaSchema,
   ziki_reject_idea: rejectIdeaSchema,

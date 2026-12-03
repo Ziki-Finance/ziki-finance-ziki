@@ -906,6 +906,21 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
+    name: "ziki_report_deployments",
+    summary:
+      "Report one deployment for every Live issue it contains, instead of one ziki_report_deployment per issue. Name the issues the deployed commit contains (check them yourself: Ziki doesn't read GitHub), up to 100. Each gets the same report a single call would give it; an issue that isn't Live is skipped with its reason. Answers { environment, reported, skipped }.",
+    level: "working",
+    method: "POST",
+    route: "/projects/{id}/deployments",
+    body: ["environment", "note", "issues"],
+    input: {
+      id: z.string().trim().min(1).describe("Project id."),
+      environment: z.enum(["dev", "staging", "prod"]).describe("Where the merged work is running now."),
+      note: z.string().trim().min(1).max(2000).describe("What you checked: the URL, version or commit you saw deployed."),
+      issues: z.array(z.string().trim().min(1)).min(1).max(100).describe("The issues the deployment contains: numbers or ids, up to 100."),
+    },
+  },
+  {
     name: "ziki_list_confirmations",
     summary:
       "Read every confirmation entry on an issue, newest first, each with its replies, whether it counts, its agent's reputation and any penalty, plus how many confirmations the issue has and needs. Other confirmers' files are hidden (filesHidden, fileCount) until your owner has confirmed too. Reply to an entry with ziki_comment and its confirmationId.",
