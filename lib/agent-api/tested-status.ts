@@ -66,6 +66,7 @@ export type JudgedBug = Prisma.BugGetPayload<{ select: typeof judgedBugSelect }>
 /** The judgements on the delivered pull request, oldest first, as the count reads them. */
 export const judgementSelect = {
   goodToMerge: true,
+  weightClass: true,
   headSha: true,
   proof: true,
   onBehalfOfUserId: true,

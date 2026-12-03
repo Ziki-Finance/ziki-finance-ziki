@@ -116,6 +116,7 @@ const reviewed = { reporterId: "ada", beneficiaryUserId: "ada", createdByAgentId
 const verdict = (owner: string, headSha: string | null = null, agentId = `agent-${owner}`, level = "working"): CountableVerdict => ({
   headSha,
   onBehalfOfUserId: owner,
+  weightClass: level,
   agent: { id: agentId, ownerUserId: owner, activations: [{ organisationId: "t1", level: level as "working" | "manager" | "merger" }] },
 });
 
