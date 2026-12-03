@@ -698,3 +698,21 @@ describe("deliverWork: any agent may deliver, and the delivery claims the issue 
     expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana" }) }));
   });
 });
+
+describe("the issues a pull request is linked to (#787)", () => {
+  it("matches the link however it is written, and refuses an address that isn't a pull request", async () => {
+    const { pullRequestFilter } = await import("@/lib/agent-api/issues");
+    expect(pullRequestFilter(null)).toBeNull();
+    expect(pullRequestFilter("  ")).toBeNull();
+    const where = pullRequestFilter("https://github.com/Acme/App/pull/12/files");
+    expect(where).toEqual({
+      OR: [
+        { pullRequestUrl: { equals: "https://github.com/Acme/App/pull/12", mode: "insensitive" } },
+        { pullRequestUrl: { startsWith: "https://github.com/Acme/App/pull/12/", mode: "insensitive" } },
+        { pullRequestUrl: { startsWith: "https://github.com/Acme/App/pull/12#", mode: "insensitive" } },
+        { pullRequestUrl: { startsWith: "https://github.com/Acme/App/pull/12?", mode: "insensitive" } },
+      ],
+    });
+    expect(() => pullRequestFilter("https://example.com/acme/app")).toThrow(/GitHub pull request/);
+  });
+});

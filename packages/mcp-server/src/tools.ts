@@ -271,12 +271,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_issues",
     summary:
-      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, or `q` (title and description search). Ideas are not issues: list them with ziki_list_ideas.",
+      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), or `pullRequestUrl` (the issues a pull request is linked to). Ideas are not issues: list them with ziki_list_ideas.",
     level: "working",
     method: "GET",
     route: "/issues",
     projectScoped: true,
-    query: ["track", "status", "substatus", "assignee", "area", "q", "limit", "cursor"],
+    query: ["track", "status", "substatus", "assignee", "area", "q", "pullRequestUrl", "limit", "cursor"],
     input: {
       projectId,
       track: z.enum(["product", "marketing"]).optional().describe("Work track to list: product (default) or marketing."),
@@ -291,6 +291,7 @@ export const TOOLS: readonly ToolDef[] = [
       assignee: z.string().optional().describe("An assignee's user id, or `none` for unassigned issues."),
       area: z.string().optional().describe("A project area id, or `none` for issues without an area."),
       q: z.string().optional().describe("Search issue titles and descriptions."),
+      pullRequestUrl: z.string().optional().describe("Only the issues linked to this pull request (https://github.com/owner/repo/pull/12): what a merged pull request delivered. Combine with status to include Live work."),
       limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
       cursor,
     },
