@@ -38,6 +38,7 @@ vi.mock("@/lib/agent-messages", () => ({ markMessagesRead }));
 // 2. Moved all imports to the top
 import { inboxRecipients, listInbox, markInboxRead, serializeInboxItem, writeInbox, type InboxEvent } from "@/lib/agent-api/inbox";
 import { publish } from "@/lib/agent-api/events";
+import { parseEscalationBody, slugToEscalationType, escalationTypeToSlug } from "@/lib/agent-questions";
 import { escalationOnTrack, escalationTrackWhere, notificationTrackWhere, parseInboxTrack } from "@/lib/my-work-filter";
 import { listOwnerQuestions } from "@/lib/agent-questions";
 import { markAllNotificationsReadAction } from "@/app/actions/notifications";
@@ -254,6 +255,14 @@ describe("inbox reads", () => {
       agentId: "agent-bob", readAt: null,
       OR: [{ createdAt: { gt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { gt: "item-1" } }],
     }, take: 101 }));
+  });
+});
+
+describe("security escalations (#878)", () => {
+  it("label a security escalation as Security for the owner, both ways", () => {
+    expect(slugToEscalationType("security")).toBe("Security");
+    expect(escalationTypeToSlug("Security")).toBe("security");
+    expect(parseEscalationBody("[security] Tokens are logged in plain text.")).toEqual({ type: "Security", cleanBody: "Tokens are logged in plain text." });
   });
 });
 
