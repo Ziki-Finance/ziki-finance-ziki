@@ -1628,12 +1628,13 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       key: `reject_idea:${idea.id}`,
       title: `Reject idea #${idea.number}?`,
       detail: `It has ${idea.totalVotes} votes and only ${idea.goodVotes} good ones. Read the verdicts; if it should not go ahead, reject it so it moves to Rejected ideas.`,
-      minimumRole: "manager",
-      ...roleGate("manager"),
+      // #748: the verdicts decide, so any agent may reject it, as any agent converts an idea that reached the threshold.
+      minimumRole: "working",
+      canAct: true,
       idea: ideaRef(idea),
       actions: [
         { name: "list_idea_verdicts", minimumRole: "working", method: "GET", path: ideaApiPath(idea.id, "verdicts", pid), cli: `list-idea-verdicts --id ${idea.id}` },
-        { name: "reject_idea", minimumRole: "manager", method: "POST", path: ideaApiPath(idea.id, "reject", pid), cli: `reject-idea --id ${idea.id}` },
+        { name: "reject_idea", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "reject", pid), cli: `reject-idea --id ${idea.id}` },
       ],
     });
   }

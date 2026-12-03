@@ -12,7 +12,7 @@ import { rejectIdeaSchema } from "@/lib/idea-rejection";
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  return agentIssueRequest(request, "ideas.reject", "manager", id, async (agent) => {
+  return agentIssueRequest(request, "ideas.reject", "working", id, async (agent) => {
     const input = rejectIdeaSchema.parse(await issueJson(request));
     const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
     const reason = input.reason ?? input.rejectReason ?? null;

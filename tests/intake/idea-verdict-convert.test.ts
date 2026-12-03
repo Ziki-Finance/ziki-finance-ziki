@@ -456,10 +456,10 @@ describe("rejectIdea (#idea-rejected)", () => {
     );
   });
 
-  it("needs a manager agent", async () => {
+  it("lets any agent reject a bad idea, a working agent included, as any agent converts one (#748)", async () => {
     db.ideaVerdict.findMany.mockResolvedValue(verdicts(0, 6));
-    await expect(rejectIdea(manager("working"), "p1", "i1")).rejects.toMatchObject({ name: "AgentLevelError" });
-    expect(db.idea.update).not.toHaveBeenCalled();
+    await expect(rejectIdea(manager("working"), "p1", "i1")).resolves.toMatchObject({ status: "rejected" });
+    expect(db.idea.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "rejected" }) }));
   });
 
   it("refuses an idea below the idea threshold, or with as many good votes as others, as not_rejectable", async () => {
