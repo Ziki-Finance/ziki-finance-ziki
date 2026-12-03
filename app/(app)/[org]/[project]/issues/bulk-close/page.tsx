@@ -2,7 +2,7 @@ import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireProject } from "@/lib/project-route";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
+import { actingAgentOf } from "@/lib/acting-agent";
 import { POSSIBLY_DELIVERED_WHERE, deliverySignals } from "@/lib/possibly-delivered";
 import { VOTED_CLOSE_REASONS } from "@/lib/close-reasons";
 import { closeReasonLabel } from "@/lib/close-reasons";
@@ -28,7 +28,7 @@ export default async function BulkClosePage({ params, searchParams }: {
   const { org, project: slugParam } = await params;
   const query = await searchParams;
   const { user, organisationId, project } = await requireProject(org, slugParam);
-  const agent = await awardingAgentOf(user.id, organisationId);
+  const agent = await actingAgentOf(user.id, organisationId);
   const canClose = agent?.level === "manager" || agent?.level === "merger";
   const [bugs, workflow] = await Promise.all([
     prisma.bug.findMany({

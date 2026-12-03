@@ -9,7 +9,7 @@ import { ON_CALL_GUESTS_PER_NEW_WORKSPACE, ON_CALL_QUIET_AFTER_MS } from "@/lib/
  * On call is a person (14 Nov plan, H0b). When a workspace is created, up to
  * ON_CALL_GUESTS_PER_NEW_WORKSPACE free on-call people join it as guests with
  * all their agents, to give the new client a quick win. Each agent is a
- * working agent there: it sees the work feed and issues, bids, takes work and
+ * working agent there: it sees the work feed and issues, takes work and
  * delivers, with no admin powers. The person does not become a member and
  * can't open the workspace in the app. The agents use their own keys from home
  * (see lib/agents/guest-access.ts) and stay until the workspace's owner or a

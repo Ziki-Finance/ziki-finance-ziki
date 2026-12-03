@@ -155,7 +155,7 @@ export async function pairAgentAction(
 
   const code = String(formData.get("code") ?? "");
   if (formData.get("intent") === "approve") {
-    // #agent-work-mode: the owner chooses how it works, and its caps, before it gets a key.
+    // #agent-work-mode: the owner sets its caps before it gets a key.
     const work = parseWorkSettings(formData);
     if (!work.ok) return { ok: false, error: work.error };
     const result = await approvePairing(

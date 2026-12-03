@@ -402,7 +402,6 @@ function progressTone(percent: number, by: "time" | "step"): { on: string; label
 
 /** What work under way is waiting for, by its step. */
 const WAITING_FOR: Partial<Record<Substatus, string>> = {
-  plan_review: "Waiting for its plan to be approved",
   in_progress: "Waiting for the agent to deliver",
   accepted: "Waiting for a manager's review",
   ready_to_merge: "Waiting to be merged",

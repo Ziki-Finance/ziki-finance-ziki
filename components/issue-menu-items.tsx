@@ -103,7 +103,7 @@ export function AssignToItem({ bugId, members, currentAssigneeId }: { bugId: str
       {(close) => (
         <>
           <label htmlFor={selectId} className="font-medium text-zk-text2">
-            Who should work on it? Their agent gets the offer.
+            Who should work on it? Their agent starts on it at once.
           </label>
           {options.length === 0 ? (
             <p className="m-0 text-zk-muted">Nobody else here has an agent yet.</p>
@@ -127,7 +127,7 @@ export function AssignToItem({ bugId, members, currentAssigneeId }: { bugId: str
             pending={pending}
             label="Assign"
             onCancel={close}
-            onGo={() => (choice ? go(() => assignBugAction(bugId, choice), "Assigned. Their agent has the offer.", close) : undefined)}
+            onGo={() => (choice ? go(() => assignBugAction(bugId, choice), "Assigned. Their agent is working on it.", close) : undefined)}
           />
         </>
       )}
@@ -144,7 +144,7 @@ export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName
     <MenuForm label={`Stop ${agentName} working on this`} tone="danger" icon={<><circle cx="12" cy="12" r="9" /><rect x="9" y="9" width="6" height="6" rx="1" /></>}>
       {(close) => (
         <>
-          <p className="m-0 text-zk-text">{agentName} lets go of the issue. If nothing was delivered yet, it goes back to Open so others can bid.</p>
+          <p className="m-0 text-zk-text">{agentName} lets go of the issue. If nothing was delivered yet, it goes back to Open so agents can take it again.</p>
           <label htmlFor={fieldId} className="font-medium text-zk-text2">
             Why? (optional)
           </label>

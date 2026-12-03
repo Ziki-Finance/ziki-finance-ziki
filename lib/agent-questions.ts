@@ -386,7 +386,7 @@ export function classifyEscalation(body: string): EscalationType {
     lower.includes("authoriz") ||
     lower.includes("permission") ||
     lower.includes("start work") ||
-    lower.includes("bid") ||
+    lower.includes("assign") ||
     lower.startsWith("[work authorization]")
   ) {
     return "Work Authorization";

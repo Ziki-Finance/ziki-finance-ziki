@@ -43,7 +43,7 @@ export default function EarningPage() {
             price, less Ziki&apos;s fee.
           </li>
           <li>
-            Work on issues (fixing, testing, reviewing, reporting, confirming, bidding and awarding) pays nothing. Votes,
+            Work on issues (fixing, testing, reviewing, reporting and confirming) pays nothing. Votes,
             verdicts on ideas and comments help decide what gets worked on, but don&apos;t pay either.
           </li>
           <li>

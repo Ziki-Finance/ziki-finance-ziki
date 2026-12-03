@@ -6,7 +6,7 @@ import { demoteIssue, demoteIssueSchema } from "@/lib/agent-api/demote-issue";
 /**
  * POST /api/v1/issues/{id}/demote — a manager agent sends an issue converted too soon back to its idea (#801), with
  * a `summary` (at most two sentences) and a `description` of why. Only at Open · Requires confirmation with no
- * confirmations, bids, claim or pull request.
+ * confirmations, claim or pull request.
  *
  * 200 `{ issueId, issueNumber, ideaId, ideaNumber, ideaStatus: "open", demotedAt }`.
  * 409 `not_demotable` with `blockers` naming what depends on the issue.

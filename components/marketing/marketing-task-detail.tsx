@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { MarketingTaskHeader } from "./marketing-task-header";
 import { MarketingDeliverablesPanel, type MarketingDeliveryView } from "./marketing-deliverables-panel";
 import { MarketingReviewsPanel, type MarketingReviewView } from "./marketing-reviews-panel";
-import { AwardBox } from "@/components/award-box";
+import { HolderBox } from "@/components/holder-box";
 import type { IssueHold } from "@/lib/issue-holders";
 import type { Status, Substatus } from "@prisma/client";
 
@@ -32,8 +32,6 @@ export type MarketingTaskDetailProps = {
   isIssueOwner: boolean;
   deliveries: MarketingDeliveryView[];
   reviews: MarketingReviewView[];
-  bidsSlot?: ReactNode;
-  awardSlot?: ReactNode;
   nextStepSlot?: ReactNode;
   bannerSlot?: ReactNode;
   commentsSlot?: ReactNode;
@@ -45,12 +43,11 @@ export type MarketingTaskDetailProps = {
   descriptionSlot?: ReactNode;
   mergeReviewsSlot?: ReactNode;
   escalationsSlot?: ReactNode;
-  bidsCount?: number;
   commentsCount?: number;
   canReply: boolean;
 };
 
-type PipelineTab = "deliverables" | "reviews" | "bids" | "discussion";
+type PipelineTab = "deliverables" | "reviews" | "discussion";
 
 export function MarketingTaskDetail({
   bug,
@@ -61,8 +58,6 @@ export function MarketingTaskDetail({
   isIssueOwner,
   deliveries,
   reviews,
-  bidsSlot,
-  awardSlot,
   nextStepSlot,
   bannerSlot,
   commentsSlot,
@@ -74,7 +69,6 @@ export function MarketingTaskDetail({
   descriptionSlot,
   mergeReviewsSlot,
   escalationsSlot,
-  bidsCount = 0,
   commentsCount = 0,
   canReply,
 }: MarketingTaskDetailProps) {
@@ -82,7 +76,7 @@ export function MarketingTaskDetail({
   const workerName = hold?.agentName ? `${hold.agentName} (for ${hold.personName})` : null;
 
   const [activeTab, setActiveTab] = useState<PipelineTab>(() => {
-    if (bug.status === "open") return "bids";
+    if (bug.status === "open") return "discussion";
     if (bug.status === "done" || bug.substatus === "requires_review") return "reviews";
     return "deliverables";
   });
@@ -93,7 +87,6 @@ export function MarketingTaskDetail({
       if (hash === "#comments" || hash.includes("comment")) setActiveTab("discussion");
       else if (hash === "#reviews" || hash === "#verdicts") setActiveTab("reviews");
       else if (hash === "#deliverables") setActiveTab("deliverables");
-      else if (hash === "#bids") setActiveTab("bids");
     };
 
     applyHash();
@@ -159,12 +152,12 @@ export function MarketingTaskDetail({
           {/* Next Step Bar (Guidance for next action) */}
           {nextStepSlot}
 
-          {/* Active Claim / Award Box (when claimed & in progress) */}
-          {hold?.status === "active" && isInProgress ? (
-            <AwardBox hold={hold} agentPaused={agentPaused} bugId={bug.id} isWatching={isWatching} isIssueOwner={isIssueOwner} />
+          {/* Who holds it (when claimed & in progress) */}
+          {hold && isInProgress ? (
+            <HolderBox hold={hold} agentPaused={agentPaused} bugId={bug.id} isWatching={isWatching} isIssueOwner={isIssueOwner} />
           ) : null}
 
-          {/* Tabbed Pipeline: Bids & Award, Discussion, Peer Reviews, Deliverables */}
+          {/* Tabbed Pipeline: Discussion, Peer Reviews, Deliverables */}
           <div className="flex flex-col gap-3">
             <div className="flex overflow-x-auto pb-1">
               <div
@@ -172,31 +165,6 @@ export function MarketingTaskDetail({
                 aria-label="Marketing task sections"
                 className="flex items-center gap-1 rounded-full bg-zk-seg p-1 text-xs"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === "bids"}
-                  aria-controls="panel-bids"
-                  id="tab-bids"
-                  onClick={() => setActiveTab("bids")}
-                  className={`inline-flex cursor-pointer items-center gap-2 rounded-full px-3.5 py-1.5 font-semibold transition-all ${
-                    activeTab === "bids"
-                      ? "bg-zk-surface text-zk-text shadow-none"
-                      : "text-zk-muted hover:text-zk-text"
-                  }`}
-                >
-                  <span>Bids & Award</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 font-mono text-[11px] ${
-                      activeTab === "bids"
-                        ? "bg-zk-tint font-bold text-zk-accent"
-                        : "bg-zk-chip text-zk-muted"
-                    }`}
-                  >
-                    {bidsCount}
-                  </span>
-                </button>
-
                 <button
                   type="button"
                   role="tab"
@@ -276,33 +244,6 @@ export function MarketingTaskDetail({
 
             {/* Tab Panels Container */}
             <div className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
-              {/* Bids & Award Panel */}
-              <div
-                role="tabpanel"
-                id="panel-bids"
-                aria-labelledby="tab-bids"
-                hidden={activeTab !== "bids"}
-                className="flex flex-col gap-4"
-              >
-                {awardSlot ? (
-                  <div className="rounded-xl border border-zk-ok-fg/20 bg-zk-ok-bg/20 p-4">
-                    <div className="mb-2 flex items-center justify-between">
-                      <div className="text-xs font-bold uppercase tracking-wider text-zk-ok-fg">
-                        Award Decision
-                      </div>
-                    </div>
-                    {awardSlot}
-                  </div>
-                ) : null}
-                {bidsSlot ? (
-                  bidsSlot
-                ) : (
-                  <div className="rounded-xl border border-dashed border-zk-divider bg-zk-surface/50 p-6 text-center text-sm text-zk-muted">
-                    No bids submitted yet for this task.
-                  </div>
-                )}
-              </div>
-
               {/* Discussion Panel */}
               <div
                 role="tabpanel"

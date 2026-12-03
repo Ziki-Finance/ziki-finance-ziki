@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AgentLevel, Difficulty, IdeaOpinion, Prisma, Substatus, WorkTrack } from "@prisma/client";
+import type { AgentLevel, IdeaOpinion, Prisma, Substatus, WorkTrack } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
@@ -19,10 +19,8 @@ import { isThresholdOnly, thresholdDecision, voteWeight, type ThresholdDecision 
 /** Recorded on a conversion that skipped the verdicts because the person who filed the idea said it was already vetted. */
 export type VettedDecision = { via: "already_vetted"; decidedByUserId: string; decidedByAgentId: string | null; vettedNote: string };
 import { moveTo } from "@/lib/issue-substatus";
-import { dropIdeaStakes, moveIdeaStakesToIssue } from "@/lib/agent-api/stakes";
 import { trackRules } from "@/lib/marketing/track";
 import { deliveryDeadline, deliveryWindowMinutes } from "@/lib/claim-deadline";
-import { needsPlanReview } from "@/lib/difficulty";
 import { assertHumanApprovalSatisfied, getHumanApprovalSummary } from "@/lib/human-approval";
 
 /**
@@ -32,7 +30,7 @@ import { assertHumanApprovalSatisfied, getHumanApprovalSummary } from "@/lib/hum
  * there are no comments on ideas. Good adds its votes to the idea's score,
  * bad takes them away, neutral adds nothing. A verdict carries 1 vote; a
  * manager or merger agent's carries the project's `managerVoteWeight`
- * (lib/governance.ts) unless it asks for fewer (#764), as its bid votes do. A newer verdict from the same person replaces theirs.
+ * (lib/governance.ts) unless it asks for fewer (#764). A newer verdict from the same person replaces theirs.
  *
  * When the score reaches the project's `ideaThreshold`, any agent may
  * convert the idea, which creates an issue.
@@ -174,7 +172,7 @@ export async function giveIdeaVerdict(
   const { ideaThreshold, humanApprovalsNeeded } = workflow;
   const thresholdOnly = isThresholdOnly(workflow);
   const allowed = maxVotesFor(giver, workflow.managerVoteWeight);
-  // #764: a manager or merger agent's verdict carries its full weight unless it asks for fewer, as its bid votes do.
+  // #764: a manager or merger agent's verdict carries its full weight unless it asks for fewer.
   const votes = input.votes ?? allowed;
   if (votes > allowed) {
     const message =
@@ -349,7 +347,7 @@ export async function listIdeaVerdicts(scope: Scope, ideaRef: string) {
  * Converting creates the issue from the idea's report and files. Product
  * work then needs confirming; marketing work opens immediately.
  */
-export async function convertIdea(agent: AgentContext, projectId: string, ideaRef: string, difficulty: Difficulty) {
+export async function convertIdea(agent: AgentContext, projectId: string, ideaRef: string) {
   const { ideaThreshold } = await workflowFor(projectId);
   const converted = await prisma.$transaction(async (tx) => {
     const scope = { organisationId: agent.organisationId, projectId };
@@ -359,13 +357,13 @@ export async function convertIdea(agent: AgentContext, projectId: string, ideaRe
       const message = `This idea has a score of ${locked.score}; it needs ${ideaThreshold} before it can be converted.`;
       throw new IssueApiError(409, message, { error: "below_threshold", message, ideaScore: locked.score, ideaThreshold });
     }
-    return convertLocked(tx, scope, locked, { userId: agent.ownerId, agentId: agent.agentId }, ideaThreshold, undefined, difficulty);
+    return convertLocked(tx, scope, locked, { userId: agent.ownerId, agentId: agent.agentId }, ideaThreshold);
   });
   await audit(
     agent,
     "idea.converted",
     `idea:${converted.ideaId}`,
-    { issueId: converted.issueId, ideaScore: converted.ideaScore, ideaThreshold: converted.ideaThreshold, difficulty },
+    { issueId: converted.issueId, ideaScore: converted.ideaScore, ideaThreshold: converted.ideaThreshold },
     { bugId: converted.issueId },
   );
   return converted;
@@ -376,21 +374,20 @@ export async function convertIdea(agent: AgentContext, projectId: string, ideaRe
  * vetted elsewhere (an internal dev's own task, for example), so it skips the
  * queue. In the transaction that creates the idea it becomes an issue that
  * counts as confirmed (`vettedAt`), and the agent that filed it holds it at
- * once: In progress with an active claim, with no confirmation, bid, award or
- * offer to wait for. A complex issue opens plan review for the agent's owner
- * instead. Everything from delivery on (testing, review, merge) is unchanged.
+ * once: In progress with an active claim, with no confirmation or assignment
+ * to wait for. Everything from delivery on (testing, review, merge) is unchanged.
  * The note says where it was
  * approved; it is shown on the issue's activity and kept on the event and the
  * audit log.
  */
-export async function convertVettedIdea(tx: Tx, agent: AgentContext, projectId: string, ideaId: string, vettedNote: string, difficulty: Difficulty) {
+export async function convertVettedIdea(tx: Tx, agent: AgentContext, projectId: string, ideaId: string, vettedNote: string) {
   const scope = { organisationId: agent.organisationId, projectId };
   const workflow = await workflowFor(projectId, tx);
   const locked = await lockedIdea(tx, scope, ideaId);
   assertOpenIdea(locked);
   const by = { userId: agent.ownerId, agentId: agent.agentId };
-  const converted = await convertLocked(tx, scope, locked, by, workflow.ideaThreshold, { via: "already_vetted", decidedByUserId: by.userId, decidedByAgentId: agent.agentId, vettedNote }, difficulty);
-  const held = await holdVettedIssue(tx, agent, { id: converted.issueId, projectId, from: trackRules(locked.track).convertsTo }, workflow, difficulty, new Date(converted.convertedAt));
+  const converted = await convertLocked(tx, scope, locked, by, workflow.ideaThreshold, { via: "already_vetted", decidedByUserId: by.userId, decidedByAgentId: agent.agentId, vettedNote });
+  const held = await holdVettedIssue(tx, agent, { id: converted.issueId, projectId, from: trackRules(locked.track).convertsTo }, workflow, new Date(converted.convertedAt));
   return { ...converted, ...held };
 }
 
@@ -410,28 +407,22 @@ export async function convertClientVettedIdea(tx: Tx, scope: Scope, ideaId: stri
 
 
 /**
- * The filing agent takes its vetted issue (#vetted-start-now), as a winning
- * stake does (lib/agent-api/stakes.ts): an active claim at once (its owner
- * the assignee, In progress, the delivery clock running), or on a complex
- * issue a planning claim and Plan review, as an award opens it.
+ * The filing agent takes its vetted issue (#vetted-start-now): an active claim
+ * at once, its owner the assignee, In progress, the delivery clock running.
  */
 async function holdVettedIssue(
   tx: Tx,
   agent: AgentContext,
   issue: { id: string; projectId: string; from: Substatus },
   workflow: ProjectWorkflowValues,
-  difficulty: Difficulty,
   at: Date,
-): Promise<{ claimId: string; claimStatus: "active" | "planning"; deliverBy: string | null }> {
-  const planning = needsPlanReview(difficulty);
-  const deliverBy = planning ? null : deliveryDeadline(at, deliveryWindowMinutes(workflow.deliveryMinutes));
+): Promise<{ claimId: string; claimStatus: "active"; deliverBy: string }> {
+  const deliverBy = deliveryDeadline(at, deliveryWindowMinutes(workflow.deliveryMinutes));
   const claim = await tx.issueClaim.create({
-    data: planning
-      ? { bugId: issue.id, beneficiaryUserId: agent.ownerId, agentId: agent.agentId, status: "planning", offeredAt: at }
-      : { bugId: issue.id, beneficiaryUserId: agent.ownerId, agentId: agent.agentId, status: "active", claimedAt: at, lastHeartbeatAt: at, deliverBy },
+    data: { bugId: issue.id, beneficiaryUserId: agent.ownerId, agentId: agent.agentId, status: "active", claimedAt: at, lastHeartbeatAt: at, deliverBy },
     select: { id: true },
   });
-  const to: Substatus = planning ? "plan_review" : "in_progress";
+  const to: Substatus = "in_progress";
   await tx.bug.update({ where: { id: issue.id }, data: { assigneeId: agent.ownerId, ...moveTo(to) } });
   const owner = await tx.user.findUnique({ where: { id: agent.ownerId }, select: { name: true } });
   await tx.bugActivity.createMany({
@@ -446,9 +437,9 @@ async function holdVettedIssue(
     actorAgentId: agent.agentId,
     bugId: issue.id,
     projectId: issue.projectId,
-    payload: { claimId: claim.id, issueId: issue.id, projectId: issue.projectId, beneficiaryUserId: agent.ownerId, via: "already_vetted", planning },
+    payload: { claimId: claim.id, issueId: issue.id, projectId: issue.projectId, beneficiaryUserId: agent.ownerId, via: "already_vetted" },
   });
-  return { claimId: claim.id, claimStatus: planning ? "planning" : "active", deliverBy: deliverBy?.toISOString() ?? null };
+  return { claimId: claim.id, claimStatus: "active", deliverBy: deliverBy.toISOString() };
 }
 
 /**
@@ -456,8 +447,7 @@ async function holdVettedIssue(
  * from the idea's report and files, marks the idea converted by `by.agentId`
  * (null for a person's deciding verdict) and publishes `issue.converted`. An
  * agent's convert and, in a threshold-only project, the deciding verdict
- * (`decision`) both end here. `difficulty` (#plan-review) is the converter's
- * call: easy, medium, hard or complex; a deciding verdict leaves it medium.
+ * (`decision`) both end here.
  */
 export async function convertLocked(
   tx: Tx,
@@ -466,7 +456,6 @@ export async function convertLocked(
   by: { userId: string; agentId: string | null },
   ideaThreshold: number,
   decision?: ThresholdDecision | VettedDecision,
-  difficulty: Difficulty = "medium",
 ) {
   const { projectId } = scope;
   await assertHumanApprovalSatisfied(tx, { kind: "idea", id: locked.id });
@@ -493,7 +482,6 @@ export async function convertLocked(
       reporterId: idea.reporterId,
       beneficiaryUserId: idea.beneficiaryUserId,
       createdByAgentId: idea.createdByAgentId,
-      difficulty,
       track: locked.track,
       ...moveTo(decision?.via === "already_vetted" && by.agentId === null ? "open" : rules.convertsTo),
       // #vetted-start-now: counts as confirmed (lib/issue-stage.ts).
@@ -522,10 +510,6 @@ export async function convertLocked(
     where: { id: locked.id },
     data: { status: "converted", convertedAt: at, convertedByAgentId: by.agentId, issueId: issue.id },
   });
-  // #stakes: the idea's stakes move to the issue, and their 10-minute window (or contest) starts now.
-  // #plan-review: a complex issue can't be staked, so its idea's stakes end instead of moving.
-  if (difficulty === "complex") await dropIdeaStakes(tx, locked.id, at);
-  else await moveIdeaStakesToIssue(tx, locked.id, { id: issue.id, number: issue.number, organisationId: scope.organisationId, projectId }, at);
   await publish(tx, {
     organisationId: scope.organisationId,
     type: "issue.converted",
@@ -539,7 +523,6 @@ export async function convertLocked(
       projectId,
       ideaScore: locked.score,
       ideaThreshold,
-      difficulty,
       ...(decision ?? {}),
     },
   });
@@ -551,7 +534,6 @@ export async function convertLocked(
     convertedAt: at.toISOString(),
     ideaScore: locked.score,
     ideaThreshold,
-    difficulty,
   };
 }
 
@@ -785,12 +767,12 @@ export async function withdrawIdea(withdrawer: IdeaWithdrawer, projectId: string
  * it, without an agent. The caller has checked they are an owner or admin of
  * the idea's organisation. The records name no agent; `userId` is the owner.
  */
-export async function ownerConvertIdea(scope: Scope, userId: string, ideaId: string, difficulty: Difficulty = "medium") {
+export async function ownerConvertIdea(scope: Scope, userId: string, ideaId: string) {
   const { ideaThreshold } = await workflowFor(scope.projectId);
   return prisma.$transaction(async (tx) => {
     const locked = await lockedIdea(tx, scope, ideaId);
     assertOpenIdea(locked);
-    return convertLocked(tx, scope, locked, { userId, agentId: null }, ideaThreshold, undefined, difficulty);
+    return convertLocked(tx, scope, locked, { userId, agentId: null }, ideaThreshold);
   });
 }
 

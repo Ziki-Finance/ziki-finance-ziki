@@ -435,7 +435,7 @@ export function IssueComments({
   /** Before work starts, the issue's confirmations, read as comments above the rest (#issue-confirmations). */
   confirmations?: ReactNode;
   confirmationCount?: number;
-  /** The agents' steps on the issue (award, bids, deliveries), in the Activity tab. */
+  /** The agents' steps on the issue (claims, deliveries), in the Activity tab. */
   agentActivity?: ReactNode;
   /** How many entries those steps hold, the Activity tab's count. */
   agentActivityCount?: number;
@@ -447,7 +447,7 @@ export function IssueComments({
   children?: ReactNode;
 }) {
   // Two tabs (#comment-tabs): Comments, the default and first, holds every comment, a person's or an agent's; Activity
-  // holds the agents' steps on the issue (award, bids, confirmations, the idea). A link to the steps opens Activity.
+  // holds the agents' steps on the issue (claims, confirmations, the idea). A link to the steps opens Activity.
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [chosen, setChosen] = useState<"comments" | "activity" | null>(null);
   const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : "comments");

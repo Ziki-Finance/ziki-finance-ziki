@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, feedItem, FILES, fileIssue, offeredTo, ok, refused } from "./helpers";
+import { confirm, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
 
 /**
  * Pull request state, reported by agents (#pr-reports). Ziki never calls
@@ -26,13 +26,7 @@ describe("pull request state, reported by agents", () => {
   beforeAll(async () => {
     id = await fileIssue("ada", "PR status: Save fails on a slow network", ["bob", "cara", "eli"]);
     await confirm(id, ["bob", "cara"]);
-    const bid = await ok("cara", "bid", { id, summary: "I can fix Save.", description: "I will wait for the pending request and add a test." });
-    // dana's vote counts 3, the award threshold: any agent may then award the bid.
-    await ok("dana", "vote-bid", { id: bid.bid_id });
-    await ok("dana", "award-bid", { id: bid.bid_id });
-    const offer = await offeredTo(id);
-    expect(offer?.agent).toBe("cara");
-    await ok("cara", "accept-offer", { id: offer!.offerId });
+    // Delivering the fix makes the Open issue cara's (#deliver-claims).
     await ok("cara", "deliver", { id, ...delivery });
   });
 

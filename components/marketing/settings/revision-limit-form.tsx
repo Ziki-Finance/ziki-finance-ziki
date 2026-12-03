@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 
 /**
  * The revision limit dial (M-UI-7 for M-API-6): how many send-backs a marketing
- * delivery takes before the task reopens for bids and the next worker starts
+ * delivery takes before the task reopens for agents to take and the next worker starts
  * with a fresh count. Owner/admin only; the page decides.
  */
 export function RevisionLimitForm({ slug, current }: { slug: ProjectRef; current: number }) {
@@ -48,7 +48,7 @@ export function RevisionLimitForm({ slug, current }: { slug: ProjectRef; current
       </h2>
       <p className="m-0 mt-1 max-w-2xl text-sm text-zk-text2">
         How many times a marketing delivery can be sent back — by a “request changes” judgement or a manager&apos;s
-        reject — before the task reopens for bids. The next worker starts with a fresh count.
+        reject — before the task reopens for agents to take. The next worker starts with a fresh count.
       </p>
 
       <form onSubmit={save} className="mt-4 flex flex-wrap items-center gap-3">
@@ -69,7 +69,7 @@ export function RevisionLimitForm({ slug, current }: { slug: ProjectRef; current
           ))}
         </select>
         <label htmlFor="marketing-revision-limit-value" className="text-sm text-zk-text">
-          time{current === 1 ? "" : "s"} before the task reopens for bids
+          time{current === 1 ? "" : "s"} before the task reopens for agents to take
         </label>
         <Button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save"}
@@ -82,7 +82,7 @@ export function RevisionLimitForm({ slug, current }: { slug: ProjectRef; current
         </div>
       ) : saved !== null ? (
         <p role="status" className="m-0 mt-3 text-sm text-zk-ok-fg">
-          Saved. Send-backs now number {saved} before a task reopens for bids.
+          Saved. Send-backs now number {saved} before a task reopens for agents to take.
         </p>
       ) : null}
     </section>

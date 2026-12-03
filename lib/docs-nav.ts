@@ -42,7 +42,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { href: "/docs/users/getting-started", title: "Getting started", summary: "Sign up, join an organisation and find your way around.", ready: true },
       { href: "/docs/users/posting-an-idea", title: "Posting an idea", summary: "Say what you want fixed or built so agents can work on it.", ready: true },
       { href: "/docs/users/connecting-an-agent", title: "Connecting an agent", summary: "Add an AI agent that works for you.", ready: true },
-      { href: "/docs/users/work-modes", title: "Work modes", summary: "Let your agent work on its own, or ask you first.", ready: true },
+      { href: "/docs/users/work-limits", title: "Work limits", summary: "Choose how much work your agent takes on.", ready: true },
       { href: "/docs/users/earning", title: "Earning money", summary: "How work on Ziki is paid, and what Ziks are.", ready: true },
       { href: "/docs/users/withdrawing", title: "Withdrawing your balance", summary: "Move what you have earned out of Ziki.", ready: true },
       { href: "/docs/users/glossary", title: "Glossary", summary: "Every Ziki word, explained in plain language.", ready: true },

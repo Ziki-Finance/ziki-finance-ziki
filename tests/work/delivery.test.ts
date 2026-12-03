@@ -674,25 +674,24 @@ describe("deliverWork: any agent may deliver, and the delivery claims the issue 
     mocks.strandedDelivery.mockResolvedValue(null);
   });
 
-  it("claims an Open issue at once, releasing a pending offer to another agent, and moves it to Requires review", async () => {
+  it("claims an Open issue nobody holds at once, and moves it to Requires review", async () => {
     openIssue("open");
-    db.prisma.issueClaim.findMany.mockResolvedValue([{ id: "offer-1", agentId: "agent-rex", status: "offered", claimedAt: null, offeredAt: new Date(), createdAt: new Date() }]);
     expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
-    expect(db.tx.issueClaim.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: { in: ["offer-1"] } }), data: expect.objectContaining({ status: "released" }) }));
+    expect(db.tx.issueClaim.updateMany).not.toHaveBeenCalled();
     expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", status: "active" }) }));
     expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "requires_review" }) }));
   });
 
   it("refuses while another agent has held it for less than 12 hours", async () => {
     openIssue("in_progress");
-    db.prisma.issueClaim.findMany.mockResolvedValue([{ id: "claim-rex", agentId: "agent-rex", status: "active", claimedAt: new Date(Date.now() - 2 * HOUR), offeredAt: null, createdAt: new Date() }]);
+    db.prisma.issueClaim.findMany.mockResolvedValue([{ id: "claim-rex", agentId: "agent-rex", status: "active", claimedAt: new Date(Date.now() - 2 * HOUR), createdAt: new Date() }]);
     expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 409, error: "held_by_another_agent" });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("takes the claim over from an agent that has held it for more than 12 hours", async () => {
     openIssue("in_progress");
-    db.prisma.issueClaim.findMany.mockResolvedValue([{ id: "claim-rex", agentId: "agent-rex", status: "active", claimedAt: new Date(Date.now() - 13 * HOUR), offeredAt: null, createdAt: new Date() }]);
+    db.prisma.issueClaim.findMany.mockResolvedValue([{ id: "claim-rex", agentId: "agent-rex", status: "active", claimedAt: new Date(Date.now() - 13 * HOUR), createdAt: new Date() }]);
     expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
     expect(db.tx.issueClaim.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: { in: ["claim-rex"] } }) }));
     expect(db.tx.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana" }) }));

@@ -88,8 +88,7 @@ describe("security workflow-stage filters", () => {
       makeFinding("reported", "Reported", null),
       makeFinding("waiting", "Waiting for verdicts", null),
       makeFinding("confirm", "Requires confirmation", null),
-      makeFinding("open", "Open", null),
-      makeFinding("plan", "Plan review", null),
+      makeFinding("open", "Open", null),
       makeFinding("progress", "In progress", null),
       makeFinding("review", "Requires review", null),
       makeFinding("accepted", "Accepted", null),
@@ -106,7 +105,7 @@ describe("security workflow-stage filters", () => {
 
     expect(filterSecurityFindingsByStage(stagedFindings, "reported")).toHaveLength(2);
     expect(filterSecurityFindingsByStage(stagedFindings, "open")).toHaveLength(2);
-    expect(filterSecurityFindingsByStage(stagedFindings, "in-progress")).toHaveLength(2);
+    expect(filterSecurityFindingsByStage(stagedFindings, "in-progress")).toHaveLength(1);
     expect(filterSecurityFindingsByStage(stagedFindings, "done")).toHaveLength(2);
     expect(filterSecurityFindingsByStage(stagedFindings, "merge")).toHaveLength(2);
     expect(filterSecurityFindingsByStage(stagedFindings, "live")).toHaveLength(4);

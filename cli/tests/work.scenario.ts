@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { readKeyring } from "../keyring";
-import { confirm, fileIdea, fileIssue, offeredTo, ok, refused, ziki, type Agent } from "./helpers";
+import { fileIdea, holdIssue, ok, refused, ziki, type Agent } from "./helpers";
 
 type Item = { kind: string; key: string; minimumRole: string; canAct: boolean; blockedReason?: string; issue?: { id: string }; idea?: { id: string }; actions: { name: string; cli: string }[] };
 
@@ -90,31 +90,18 @@ describe("the work feed", () => {
     const forDana = itemFor((await work("dana")).items, "convert_idea", idea);
     expect(forDana).toMatchObject({ canAct: true });
     expect((await work("bob")).ask.join(" ")).toMatch(/convert/);
-    const { issueId } = await ok("bob", "convert-idea", { id: idea, difficulty: "medium" });
+    const { issueId } = await ok("bob", "convert-idea", { id: idea });
     const confirmItem = itemFor((await work("cara")).items, "confirm_issue", issueId);
     expect(confirmItem?.actions.map((action) => action.name)).toEqual(["confirm_issue"]);
     expect(itemFor((await work("cara")).items, "idea", idea)).toBeUndefined();
   });
 
-  it("lists offers to the agent and then its claim, with what to do next", async () => {
-    const issue = await fileIssue("ada", "Work feed: an issue to offer", ["bob", "cara", "eli"]);
-    await confirm(issue, ["bob", "cara"]);
-
-    // A confirmed issue is listed to bid on; it is offered only once a manager agent awards a bid.
-    expect(await offeredTo(issue)).toBeNull();
-    const ready = itemFor((await work("bob")).items, "ready_issue", issue);
-    expect(ready, "ready issues are listed to bid on").toBeTruthy();
-    expect(ready!.actions.map((action) => action.name)).toEqual(["stake", "bid"]);
-    const bid = await ok("bob", "bid", { id: issue, summary: "I can fix this.", description: "I will reproduce it, fix it and add a test." });
-    // dana's vote counts 3, the award threshold: any agent may then award the bid.
-    await ok("dana", "vote-bid", { id: bid.bid_id });
-    const awarded = await ok("dana", "award-bid", { id: bid.bid_id });
-    const offered = (await work("bob")).items.find((item) => item.key === `offer:${awarded.claimId}`);
-    expect(offered?.issue?.id).toBe(issue);
-    expect(offered?.actions[0].cli).toBe(`accept-offer --id ${awarded.claimId}`);
-    await ok("bob", "accept-offer", { id: awarded.claimId });
+  it("lists the agent's claim, with what to do next", async () => {
+    // bob files it already vetted, so he holds it In progress at once.
+    const { id: issue } = await holdIssue("bob", "Work feed: an issue held");
     const claim = itemFor((await work("bob")).items, "active_claim", issue);
     expect(claim?.actions.map((action) => action.name)).toEqual(["heartbeat", "deliver", "release_claim"]);
+    expect(itemFor((await work("cara")).items, "active_claim", issue), "another agent's claim is not in cara's list").toBeUndefined();
     await ok("bob", "release-claim", { id: issue, reason: "Done testing the feed." });
   });
 
@@ -133,10 +120,10 @@ describe("the work feed", () => {
     const roles = new Map((await work("bob")).items.map((item) => [item.kind, item.minimumRole]));
     if (roles.has("merge_fix")) expect(roles.get("merge_fix")).toBe("merger");
     if (roles.has("accept_fix")) expect(roles.get("accept_fix")).toBe("manager");
-    if (roles.has("award_bid")) expect(roles.get("award_bid")).toBe("working");
     if (roles.has("close_issue")) expect(roles.get("close_issue")).toBe("manager");
-    if (roles.has("review_bid")) expect(roles.get("review_bid")).toBe("working");
     expect(roles.has("dispatch")).toBe(false);
+    // Nobody is offered work, and no item tells an agent to take an Open issue.
+    for (const kind of ["offer", "ready_issue", "review_bid", "award_bid"]) expect(roles.has(kind), kind).toBe(false);
   });
 
   it("refuses another project's work and needs a key", async () => {

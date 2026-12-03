@@ -220,7 +220,7 @@ export async function revokeAgent(actor: Actor, agentId: string, now = new Date(
     await tx.agent.update({ where: { id: agentId }, data: { revokedAt: now } });
     await tx.agentApiKey.updateMany({ where: { agentId, revokedAt: null }, data: { revokedAt: now } });
     for (const { organisationId } of agent.activations) {
-      // #523: a dead key can't deliver, so its claims and bids go back to the team.
+      // #523: a dead key can't deliver, so its claims go back to the team.
       const handedBack = await releaseWorkOfRevokedAgent(tx, { agentId, organisationId, actorUserId: actor.id, now });
       await audit({ agentId, organisationId }, "agent.revoked", `agent:${agentId}`, { by: "owner", ...handedBack }, { actorUserId: actor.id, db: tx });
     }
@@ -229,7 +229,7 @@ export async function revokeAgent(actor: Actor, agentId: string, now = new Date(
 }
 
 /**
- * Removes the agent. Open offers, claims, and bids are handed back in every
+ * Removes the agent. Its claims are handed back in every
  * organisation it is active in, then the row and its keys are deleted. Issues it filed stay.
  */
 export async function deleteAgent(actor: Actor, agentId: string, now = new Date()): Promise<ManageResult> {

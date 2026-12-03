@@ -30,7 +30,7 @@ export function createServer(client: ZikiClient): McpServer {
           return text(await client.request(request));
         } catch (error) {
           // Tool errors go back to the assistant as results so it can react
-          // (for example re-offer after a 410) instead of the call failing.
+          // (for example retry after a 409) instead of the call failing.
           const message =
             error instanceof ZikiApiError
               ? `${error.message}${error.body && typeof error.body === "object" ? `\n${JSON.stringify(error.body)}` : ""}`

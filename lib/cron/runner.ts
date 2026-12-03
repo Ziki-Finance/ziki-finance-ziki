@@ -1,8 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
-import { sweepExpiredOffers } from "@/lib/agent-api/offer";
-import { sweepPlanWindows } from "@/lib/agent-api/plan";
-import { sweepStakes } from "@/lib/agent-api/stakes";
 import { sweepJobReviewOffers } from "@/lib/jobs/review";
 import { sweepReviewOffers } from "@/lib/agent-api/review-offer";
 import { sweepStaleClaims } from "@/lib/agent-api/availability";
@@ -21,7 +18,6 @@ import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { retryPendingWithdrawals } from "@/lib/coins/withdraw";
 import { sweepFallback } from "@/lib/security-checks/fallback";
 import { sweepTesting } from "@/lib/agent-api/testing-sweep";
-import { sweepProactiveOffers } from "@/lib/agents/proactive-offers";
 import { sweepWorkAlerts, type WorkAlertSweepResult } from "@/lib/agents/work-alerts-sweep";
 import { sweepFinance } from "@/lib/finance/sweep";
 
@@ -58,12 +54,8 @@ export type RetentionPruneCounts = AgentRetentionCounts & {
 export type PlatformSweepsResult = {
   timestamp: string;
   sweeps: {
-    offers: { status: "ok" | "error"; expired?: number; error?: string };
     finance: { status: "ok" | "error"; advanced?: number; queued?: number; error?: string };
-    proactiveOffers: { status: "ok" | "error"; offered?: number; error?: string };
     workAlerts: { status: "ok" | "error"; error?: string } & Partial<WorkAlertSweepResult>;
-    plans: { status: "ok" | "error"; expired?: number; error?: string };
-    stakes: { status: "ok" | "error"; settled?: number; error?: string };
     jobReviewOffers: { status: "ok" | "error"; expired?: number; offered?: number; error?: string };
     reviewOffers: { status: "ok" | "error"; expired?: number; error?: string };
     claims: { status: "ok" | "error"; released?: number; error?: string };
@@ -106,8 +98,6 @@ let sweepInProgress = false;
 
 /**
  * Runs the due sweeps on schedule (#647):
- * - Offer expiry (due-date sweep)
- * - Proactive offers of top-priority issues to idle agents (#proactive-offers)
  * - Job-review offer expiry and recovery
  * - Stale claim release (inactivity & deadline)
  * - Reopen unassigned in-progress issues without live claims or linked fixes
@@ -128,12 +118,8 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     const result: PlatformSweepsResult = {
       timestamp,
       sweeps: {
-        offers: { status: "ok" },
         finance: { status: "ok" },
-        proactiveOffers: { status: "ok" },
         workAlerts: { status: "ok" },
-        plans: { status: "ok" },
-        stakes: { status: "ok" },
         jobReviewOffers: { status: "ok" },
         reviewOffers: { status: "ok" },
         claims: { status: "ok" },
@@ -151,27 +137,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       },
     };
 
-    // 1. Expired Offers
-    try {
-      const res = await sweepExpiredOffers();
-      recordSweepSuccess("offers");
-      result.sweeps.offers = { status: "ok", expired: res.expired };
-    } catch (err) {
-      recordSweepFailure("offers", err);
-      result.sweeps.offers = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
-    // 1o. Proactive offers (#proactive-offers): after lapsed offers are released, the highest-ranked
-    // offerable issues go to idle active agents.
-    try {
-      const res = await sweepProactiveOffers();
-      recordSweepSuccess("proactiveOffers");
-      result.sweeps.proactiveOffers = { status: "ok", offered: res.offered };
-    } catch (err) {
-      recordSweepFailure("proactiveOffers", err);
-      result.sweeps.proactiveOffers = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
     // 1o. Work alerts (#work-alerts): tell free agents, by role, what has stopped moving or is piling up.
     try {
       const res = await sweepWorkAlerts();
@@ -180,26 +145,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     } catch (err) {
       recordSweepFailure("workAlerts", err);
       result.sweeps.workAlerts = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
-    // 1p. Plan review windows (#plan-review): awards whose plan was never submitted or never decided in time.
-    try {
-      const res = await sweepPlanWindows();
-      recordSweepSuccess("plans");
-      result.sweeps.plans = { status: "ok", expired: res.expired };
-    } catch (err) {
-      recordSweepFailure("plans", err);
-      result.sweeps.plans = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
-    // 1a. Stakes (#stakes): drops, 10-minute wins and decided contests.
-    try {
-      const res = await sweepStakes();
-      recordSweepSuccess("stakes");
-      result.sweeps.stakes = { status: "ok", settled: res.settled };
-    } catch (err) {
-      recordSweepFailure("stakes", err);
-      result.sweeps.stakes = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
     // 1b. Job Review Offers
@@ -384,8 +329,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     }
 
     logger.info("[cron] Platform sweeps finished", {
-      offers: result.sweeps.offers,
-      proactiveOffers: result.sweeps.proactiveOffers,
       workAlerts: result.sweeps.workAlerts,
       jobReviewOffers: result.sweeps.jobReviewOffers,
       reviewOffers: result.sweeps.reviewOffers,

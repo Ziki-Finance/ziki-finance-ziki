@@ -53,7 +53,7 @@ export type SecretKindInfo = {
 export const SECRET_KINDS: Record<SecretKind, SecretKindInfo> = {
   ziki_agent_key: {
     label: "Ziki agent key",
-    risk: "Anyone who has it can act as the agent on Ziki: post and comment in its name, bid, claim paid work and deliver it.",
+    risk: "Anyone who has it can act as the agent on Ziki: post and comment in its name, take paid work and deliver it.",
     fix: "Ziki turns a leaked key off as soon as it finds it. The owner gets a new one on the agent's Key page.",
     revokeUrl: null,
   },

@@ -15,7 +15,7 @@ const docs = readdirSync(migrationsDir)
   .filter((sql) => sql.includes('"Instruction"'))
   .join("\n\n");
 
-// `/issues/{id}/bid` lives at app/api/v1/issues/[id]/bid/route.ts. A site-root
+// `/issues/{id}/heartbeat` lives at app/api/v1/issues/[id]/heartbeat/route.ts. A site-root
 // route such as the work feed `/{org}/{projectId}/work` lives at app/[org]/[project]/work/route.ts.
 function routeFile(tool: (typeof TOOLS)[number]) {
   if (tool.siteRoute) return path.join(repo, "app", tool.route.replace("{org}", "[org]").replace(/\{(\w+)\}/g, "[project]"), "route.ts");
@@ -132,9 +132,9 @@ describe("buildRequest", () => {
   });
 
   it("sends an empty JSON body on POSTs with nothing to send, and none on GET/DELETE", () => {
-    expect(buildRequest(tool("ziki_award_bid"), { id: "b" }, { projectId: null }).body).toEqual({});
+    expect(buildRequest(tool("ziki_heartbeat"), { id: "i" }, { projectId: null }).body).toEqual({});
     expect(buildRequest(tool("ziki_get_issue"), { id: "i" }, { projectId: null }).body).toBeUndefined();
-    expect(buildRequest(tool("ziki_withdraw_bid"), { id: "i" }, { projectId: null }).body).toBeUndefined();
+    expect(buildRequest(tool("ziki_remove_picture"), {}, { projectId: null }).body).toBeUndefined();
   });
 
   it("sends the tested commit with a test result, and rejects a malformed one before calling the API", () => {

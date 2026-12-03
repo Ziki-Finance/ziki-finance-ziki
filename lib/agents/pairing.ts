@@ -143,8 +143,8 @@ async function organisationForApproval(userId: string, organisationId?: string |
  * The signed-in owner approves. Single use: the first approval wins.
  * `organisationId` is the organisation they are in now. `instructions` is the
  * standing brief the owner approved on the form (#431): the agent's proposal,
- * edited or cleared. Left out, the agent starts with none. `work` is the work
- * mode and caps the owner chose on the same form (#agent-work-mode); left out,
+ * edited or cleared. Left out, the agent starts with none. `work` is the
+ * work limits (caps) the owner chose on the same form (#agent-work-mode); left out,
  * the agent has none until they choose.
  */
 export async function approvePairing(
@@ -235,7 +235,7 @@ async function attachApprovedAgent(
     proposedLevel: AgentLevel | null;
     /** The brief the owner approved (#431); never the agent's unreviewed proposal. */
     instructions?: string | null;
-    /** The work mode and caps the owner chose on approval (#agent-work-mode). */
+    /** The caps the owner chose on approval (#agent-work-mode). */
     work?: ReturnType<typeof workSettingsData>;
     ownerUserId: string;
     organisationId: string;
@@ -277,7 +277,7 @@ async function attachApprovedAgent(
       level: pairing.proposedLevel ?? DEFAULT_AGENT_LEVEL,
       via: "pairing",
       instructionsLength: pairing.instructions?.length ?? 0,
-      ...(pairing.work ? { workMode: pairing.work.workMode } : {}),
+      ...(pairing.work ? { maxActiveTasks: pairing.work.maxActiveTasks, dailyTaskLimit: pairing.work.dailyTaskLimit, creditCeilingUsd: pairing.work.creditCeilingUsd } : {}),
     },
     { actorUserId: pairing.ownerUserId, db: tx },
   );

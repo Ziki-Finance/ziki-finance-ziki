@@ -29,7 +29,7 @@ import { RejectIdeaButton } from "@/components/reject-idea-button";
 import { approveIdeaAction, rejectIdeaAction, withdrawIdeaAction } from "@/app/actions/idea-verdicts";
 import { YourTurnCard } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
+import { actingAgentOf } from "@/lib/acting-agent";
 import { OwnerIdeaControls } from "@/components/owner-idea-controls";
 
 export const metadata: Metadata = { title: "Idea" };
@@ -84,8 +84,6 @@ export default async function IdeaPage({ params, searchParams }: {
       id: true,
       number: true,
       title: true,
-      // #stakes: who has claimed it, to take the issue it becomes.
-      stakes: { where: { status: "waiting" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, beneficiaryUserId: true, expiresAt: true, agent: { select: { name: true } } } },
       summary: true,
       description: true,
       rationale: true,
@@ -121,9 +119,6 @@ export default async function IdeaPage({ params, searchParams }: {
       },
     },
   });
-  const claimants = idea?.stakes.length
-    ? new Map((await prisma.user.findMany({ where: { id: { in: idea.stakes.map((stake) => stake.beneficiaryUserId) } }, select: { id: true, name: true, image: true } })).map((person) => [person.id, person]))
-    : new Map<string, { id: string; name: string | null; image: string | null }>();
   if (!idea) notFound();
 
   const [verdicts, workflow, securityFinding, humanApproval] = await Promise.all([
@@ -162,7 +157,7 @@ export default async function IdeaPage({ params, searchParams }: {
   // What this person can do from the Actions box, through their highest-level agent.
   // #owner-control: the organisation's owner decides an open idea themselves, whatever its votes, without an agent.
   const ideaOwner = idea.status === "open" && (await organisationAccessFor(user.id, organisationId, user.role)).admin;
-  const actingAgent = !ideaOwner && idea.status === "open" && (rejectable || verdicts.convertible) ? await awardingAgentOf(user.id, organisationId) : null;
+  const actingAgent = !ideaOwner && idea.status === "open" && (rejectable || verdicts.convertible) ? await actingAgentOf(user.id, organisationId) : null;
   const canApprove = idea.status === "open" && verdicts.convertible && Boolean(actingAgent);
   const canReject = rejectable && (actingAgent?.level === "manager" || actingAgent?.level === "merger");
   const canWithdraw = own && idea.status === "open";
@@ -409,23 +404,6 @@ export default async function IdeaPage({ params, searchParams }: {
                 agentName={idea.createdByAgent?.name}
               />
             </div>
-            {/* #stakes: a claim on the idea takes the issue it becomes. */}
-            {idea.stakes.map((stake) => {
-              const person = claimants.get(stake.beneficiaryUserId);
-              return (
-                <div key={stake.id} className="flex min-w-0 items-center gap-3" data-testid="idea-claimant">
-                  <span className="w-16 shrink-0 text-xs text-zk-muted">Claimed by</span>
-                  <UserNameWithBadges
-                    name={person?.name ?? "Someone"}
-                    image={person?.image ?? null}
-                    avatar="sm"
-                    className="text-xs"
-                    userId={stake.beneficiaryUserId}
-                    agentName={stake.agent.name}
-                  />
-                </div>
-              );
-            })}
             {idea.beneficiaryUserId !== idea.reporterId ? (
               <div className="flex min-w-0 items-center gap-3">
                 <span className="w-16 shrink-0 text-xs text-zk-muted">For</span>

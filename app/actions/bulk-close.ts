@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
+import { actingAgentOf } from "@/lib/acting-agent";
 import { closeIssue, closeTally, suggestClose } from "@/lib/agent-api/close-suggestions";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { workflowFor } from "@/lib/workflow";
@@ -27,7 +27,7 @@ export async function bulkCloseAction(formData: FormData): Promise<void> {
   const project = await prisma.project.findFirst({ where: { id: projectId, slug }, select: { id: true, organisationId: true, slug: true, organisation: { select: { slug: true } } } });
   if (!project) redirect("/home");
   const back = projectPath(refOf(project), "/issues/bulk-close");
-  const agent = await awardingAgentOf(user.id, project.organisationId);
+  const agent = await actingAgentOf(user.id, project.organisationId);
   if (!agent || (agent.level !== "manager" && agent.level !== "merger")) {
     redirect(`${back}?error=${encodeURIComponent("Only a person with a manager agent can close issues.")}`);
   }

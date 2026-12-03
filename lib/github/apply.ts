@@ -22,7 +22,7 @@ import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
  */
 
 /** The steps where a closed, unmerged pull request clears the issue's link. */
-export const CLEAR_ON_CLOSE_FROM: readonly Substatus[] = ["requires_confirmation", "open", "plan_review", "in_progress"];
+export const CLEAR_ON_CLOSE_FROM: readonly Substatus[] = ["requires_confirmation", "open", "in_progress"];
 
 /** How a cleared link is marked in the issue's history, so a reopened pull request can find its way back. */
 export const CLEARED_VIA = "github_closed";
@@ -30,7 +30,7 @@ export const CLEARED_VIA = "github_closed";
 /** What a closed, unmerged pull request does to an issue at this step. Pure: tested on its own. */
 export function closedPullRequestMove(substatus: Substatus): "clear_link" | "clear_link_keep_claim" | null {
   if (substatus === "requires_confirmation" || substatus === "open") return "clear_link";
-  if (substatus === "plan_review" || substatus === "in_progress") return "clear_link_keep_claim";
+  if (substatus === "in_progress") return "clear_link_keep_claim";
   return null;
 }
 

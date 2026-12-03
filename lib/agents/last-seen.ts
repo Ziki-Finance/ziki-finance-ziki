@@ -17,34 +17,17 @@ export function isStale(lastSeenAt: Date | null, now: Date = new Date()): boolea
   return lastSeenAt === null || now.getTime() - lastSeenAt.getTime() > STALE_AFTER_MS;
 }
 
-/**
- * Agents not stale by the rule below, as a condition on Agent, for a query
- * that filters on it (the proactive-offer sweep): a key used, or a live
- * claim's heartbeat, within the stale window.
- */
-export function seenRecentlyWhere(now: Date = new Date()): Prisma.AgentWhereInput {
-  const since = new Date(now.getTime() - STALE_AFTER_MS);
-  return {
-    OR: [
-      { apiKeys: { some: { revokedAt: null, lastUsedAt: { gte: since } } } },
-      { claims: { some: { releasedAt: null, lastHeartbeatAt: { gte: since } } } },
-    ],
-  };
-}
-
 const newest =(...dates: (Date | null | undefined)[]): Date | null =>
   dates.reduce<Date | null>((latest, date) => (date && (!latest || date.getTime() > latest.getTime()) ? date : latest), null);
 
 /**
- * Events an agent records by taking a step itself (#work-alerts). Offers and
- * releases are left out: they are recorded with the offered agent as actor
- * though someone else made them.
+ * Events an agent records by taking a step itself (#work-alerts). Releases
+ * are left out: they may be recorded with the agent as actor though someone
+ * else made them.
  */
 export const ACTED_EVENT_TYPES = [
   "idea.verdict",
   "issue.confirmation",
-  "issue.bid",
-  "issue.bid_voted",
   "issue.test_verdict",
   "issue.pull_request_reported",
   "issue.delivered",
@@ -77,8 +60,8 @@ export async function agentsLastActed(
 /**
  * When each agent last checked in: the latest of its keys' last use (stamped
  * on every authenticated call, at most once a minute) and its live claims'
- * heartbeats. Events don't count: an offer or a release is recorded with the
- * offered agent as its actor though someone else made it, and its owner's
+ * heartbeats. Events don't count: an assignment or a release is recorded with
+ * the agent as its actor though someone else made it, and its owner's
  * steps on the website go through it without the agent calling in. An agent
  * never seen maps to null.
  */

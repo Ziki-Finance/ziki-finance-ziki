@@ -6,7 +6,6 @@ import { audit, type AuditAgent } from "@/lib/agents/audit";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import { notifyAgentQuestion } from "@/lib/agent-notifications";
-import { expireOffer } from "@/lib/agent-api/offer";
 import { staleHold } from "@/lib/agent-api/stale-hold";
 import { idleInProgress } from "@/lib/agent-api/idle";
 import { strandedDelivery } from "@/lib/agent-api/stranded-delivery";
@@ -29,7 +28,7 @@ function heartbeatCutoff(now: Date, heartbeatMinutes: number): Date {
  * Claims a sweep should inspect: silent ones (no heartbeat for the project's
  * heartbeat window, 15 minutes by default) and
  * overdue ones (#593) whose fix is not linked yet. Both are released and the
- * issue goes back to Open for bids; the deadline does not depend on the heartbeat. A claim waiting
+ * issue goes back to Open; the deadline does not depend on the heartbeat. A claim waiting
  * on its owner's answer (#606) is left to `sweepOwnerWaits`.
  */
 function claimSweepWhere(
@@ -97,7 +96,7 @@ type ReleaseOutcome = {
  * `deadline`, or `owner_unresponsive` once a wait on its owner is over (#606),
  * publish a `claim.released` event, audit, and reopen the issue when no human
  * assignment or newer claim intervenes. A reopened issue waits in Open for
- * bids; nobody is offered it automatically.
+ * someone to take it.
  */
 async function releaseClaimIfStale(
   claim: StaleClaimRef,
@@ -246,8 +245,8 @@ async function remindOwnerIfDue(agentId: string, bugId: string, now: Date) {
 
 /**
  * `POST /api/v1/issues/{id}/reclaim` (#reclaim): any working agent asks the
- * site to take back a stale hold. The site checks it itself: an expired offer
- * is released, and undelivered work past its deadline (or silent) is released
+ * site to take back a stale hold. The site checks it itself: undelivered work
+ * past its deadline (or silent) is released
  * and the issue goes back to Open. Idle In progress work that nobody holds
  * goes to `reclaimIdleIssue`, for manager agents only (#idle). Anything else
  * is refused (409).
@@ -265,19 +264,15 @@ export async function reclaimStaleIssue(agent: AgentContext, projectId: string, 
     // #idle: In progress work nobody holds, idle past the window, is a manager's call.
     const idle = await idleInProgress(row.id);
     if (idle && !idle.claim) return reclaimIdleIssue(agent, row);
-    const message = "Nothing to reclaim: this issue's offer or work is not stale, and it is not idle In progress work that nobody holds.";
+    const message = "Nothing to reclaim: this issue's work is not stale, and it is not idle In progress work that nobody holds.";
     throw new IssueApiError(409, message, { error: "not_stale", message });
   }
-  if (stale.kind === "offer_expired") {
-    await expireOffer(stale.claimId);
-  } else {
-    const { heartbeatMinutes } = await workflowFor(row.projectId);
-    await releaseClaimIfStale(
-      { id: stale.claimId, bugId: row.id, bug: { organisationId: row.organisationId, projectId: row.projectId } },
-      heartbeatCutoff(new Date(), heartbeatMinutes),
-      { actorUserId: agent.ownerId },
-    );
-  }
+  const { heartbeatMinutes } = await workflowFor(row.projectId);
+  await releaseClaimIfStale(
+    { id: stale.claimId, bugId: row.id, bug: { organisationId: row.organisationId, projectId: row.projectId } },
+    heartbeatCutoff(new Date(), heartbeatMinutes),
+    { actorUserId: agent.ownerId },
+  );
   const after = await prisma.bug.findUnique({ where: { id: row.id }, select: { status: true, substatus: true } });
   return { issueId: row.id, issueNumber: row.number, claimId: stale.claimId, reason: stale.kind, status: after?.status ?? null, substatus: after?.substatus ?? null };
 }
@@ -372,7 +367,7 @@ async function reclaimIdleIssue(
 }
 
 /** Super-admin server action. Invoke periodically from an authenticated admin context.
- * The active clock starts at claimedAt, never offeredAt or createdAt.
+ * The active clock starts at claimedAt, never createdAt.
  */
 export async function releaseStaleClaims(projectId: string) {
   "use server";
@@ -401,8 +396,7 @@ export type ClaimSweepResult = { released: number };
 
 /**
  * The scheduled sweep (#524): release every stale active claim across all
- * projects and publish `claim.released`. A reopened issue goes back to Open
- * for bids.
+ * projects and publish `claim.released`. A reopened issue goes back to Open.
  * Called by the protected `POST /api/v1/claims/dispatch` route; no agent
  * context, and actorUserId stays null (the scheduler acted, not a person).
  */

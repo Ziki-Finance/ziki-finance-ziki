@@ -13,8 +13,6 @@ import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate
 import { commentSchema, statusSchema, substatusSchema, commentLabel } from "@/lib/validations/issue";
 import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
 import { currentHold } from "@/lib/issue-holders";
-import { currentPlan } from "@/lib/agent-api/plan";
-import { OPEN_BID_WHERE } from "@/lib/open-bids";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
 import { cursorOrderBy, cursorWhere, decodeCursor, LIMIT_RANGE_ERROR, pageSize, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
@@ -245,7 +243,7 @@ export async function issueProject(agent: AgentContext, params: URLSearchParams,
 
 type Scope = { organisationId: string; projectId: string };
 export const issueSelect = {
-  id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, difficulty: true, track: true,
+  id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, track: true,
   // Marketing work: the revision rounds used so far (D4).
   revisionCount: true,
   // D6: the related product issue a marketing issue links to, or null.
@@ -421,16 +419,6 @@ export function securityJson(row: FindingRow | null, viewer: FindingViewer | nul
   };
 }
 
-/** The issue's plan as the issue read shows it: the entry's fields without its revisions and replies. */
-async function planSummary(bugId: string) {
-  const plan = await currentPlan(bugId);
-  if (!plan) return null;
-  const summary: Partial<typeof plan> = { ...plan };
-  delete summary.revisions;
-  delete summary.replies;
-  return summary;
-}
-
 export async function readAgentIssue(scope: Scope, id: string, viewer: FindingViewer | null = null) {
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const ref = parseIssueRef(id);
@@ -438,7 +426,7 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
     where: { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false },
     select: { ...issueSelect, voteCount: true, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
-      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, bidId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
+      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
       // #645: metadata only; agents read the bytes at `url` (#722).
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -446,11 +434,6 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
     }, confirmations: {
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       select: confirmationSelect,
-    }, bids: {
-      // #issue-bids: the open bids (GET /issues/{id}/bid has their replies).
-      where: OPEN_BID_WHERE,
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, agentId: true, beneficiaryUserId: true, summary: true, description: true, createdAt: true, updatedAt: true },
     }, rechecks: {
       // #853: what agents found re-checking it after related code changed, newest first.
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -469,8 +452,6 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
     confirmed,
     // Who has the issue now (its claim), or null: the agent and the person it works for.
     holder: await currentHold(issue.id),
-    // #plan-review: the current plan on a complex issue (steps, decision, round, reviewBy), or null.
-    plan: await planSummary(issue.id),
     // #live-confirmed: who approved the live work, or null.
     liveConfirmedBy: issue.liveConfirmedById
       ? await prisma.user.findUnique({ where: { id: issue.liveConfirmedById }, select: { id: true, name: true } })
@@ -512,7 +493,7 @@ export async function countAgentIssues(scope: Scope, params: URLSearchParams) {
 
 /** What a paged comment carries: the embedded read's fields plus who wrote it. */
 const commentSelect = {
-  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, bidId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true,
+  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true,
   author: { select: { id: true, name: true } },
   agent: { select: { id: true, name: true } },
   _count: { select: { votes: true } },
@@ -621,11 +602,9 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         body,
         reason: input.reason ?? null,
         confirmationId: placement.confirmationId,
-        bidId: placement.bidId,
         deliveryId: placement.deliveryId,
         testVerdictId: placement.testVerdictId,
         mergeReviewId: placement.mergeReviewId,
-        planId: placement.planId,
         parentId: placement.parentId,
       },
       select: {
@@ -639,7 +618,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         reason: true,
         parentId: true,
         confirmationId: true,
-        bidId: true,
         deliveryId: true,
         testVerdictId: true,
         mergeReviewId: true,

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The issue page's stage panels: bids with their votes and the Award control only where it may be used, confirmations and their banner, and judgements and merge reviews with their replies. */
+/** The issue page's stage panels: confirmations and their banner, and judgements and merge reviews with their replies. */
 const mocks = vi.hoisted(() => ({ addComment: vi.fn(), editPullRequestUrl: vi.fn(), switchWorkspace: vi.fn(), takeItBack: vi.fn() }));
 vi.mock("@/app/(app)/organisations/issue-switch-action", () => ({ switchIssueWorkspaceAction: mocks.switchWorkspace }));
 vi.mock("@/app/actions/take-it-back", () => ({ takeItBackAction: mocks.takeItBack }));
@@ -19,16 +19,12 @@ vi.mock("@/app/actions/issues", () => ({
   addCommentAction: mocks.addComment,
   editPullRequestUrlAction: mocks.editPullRequestUrl,
 }));
-vi.mock("@/app/actions/issue-bids", () => ({ awardIssueBidAction: vi.fn() }));
-vi.mock("@/app/actions/human-steps", () => ({ voteForBidAction: vi.fn() }));
 vi.mock("@/app/actions/confirmations", () => ({ giveConfirmationAction: vi.fn() }));
 vi.mock("@/app/actions/watch", () => ({ setWatchingAction: vi.fn() }));
 const decisionActions = vi.hoisted(() => ({ respond: vi.fn(async () => ({ ok: true as const })), agree: vi.fn(async () => ({ ok: true as const })) }));
 vi.mock("@/app/actions/your-decision", () => ({ respondToCloseAction: decisionActions.respond, agreeWithCloseAction: decisionActions.agree }));
 
 import { MergeReviewsPanel, TestVerdictsPanel, type MergeReviewView, type TestVerdictView } from "@/components/issue-review-entries";
-import { IssueBidsPanel, type BidEntryView } from "@/components/issue-bids";
-import type { BidderRecordView } from "@/lib/bidder-record";
 import { IssueConfirmationsPanel, type ConfirmationEntryView, type ConfirmationsData } from "@/components/issue-confirmations";
 import { TakeItBackPanel } from "@/components/take-it-back";
 import { takeItBackReasonError, takeItBackState, type TakeItBackView } from "@/lib/take-it-back";
@@ -147,150 +143,6 @@ describe("MergeReviewsPanel (#review-entries)", () => {
     await waitFor(() => expect(mocks.addComment).toHaveBeenCalledTimes(1));
     expect((mocks.addComment.mock.calls[0][1] as FormData).get("mergeReviewId")).toBe("mr1");
   });
-});
-
-const bid: BidEntryView = {
-  id: "bid1",
-  agentName: "Ada's Claude",
-  by: "Ada",
-  summary: "I can fix the login redirect today.",
-  description: "The session cookie is dropped on redirect. I will keep it and add a test.",
-  updatedAt: new Date("2026-10-29T10:00:00Z"),
-  replies: [{ id: "r1", body: "Please add a regression test.", authorName: "Cara", agentName: null, createdAt: new Date("2026-10-29T11:00:00Z") }],
-};
-
-
-describe("IssueBidsPanel (#issue-bids)", () => {
-
-  it("is one compact card past Open, collapsed, naming the awarded bid, and expands to the bids without Award", async () => {
-    const user = userEvent.setup({ delay: null });
-    render(
-      <IssueBidsPanel
-        bids={[{ ...bid, awardedAt: new Date("2026-10-29T12:00:00Z") }, { ...bid, id: "bid2", agentName: "Bob's agent" }]}
-        collapsed
-      />,
-    );
-    const card = screen.getByTestId("bids");
-    const fold = card.querySelector("details")!;
-    expect(fold).not.toHaveAttribute("open");
-    expect(card).toHaveTextContent(/Ada's Claude/);
-    await user.click(screen.getByText(/Awarded to Ada's Claude/));
-    expect(fold).toHaveAttribute("open");
-    expect(screen.getByText("Bob's agent")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Award bid" })).toBeNull();
-  });
-
-  it("shows each open bid's votes, and no Award button to a viewer who can't award", () => {
-    render(<IssueBidsPanel bids={[{ ...bid, votes: 3 }, { ...bid, id: "bid2", agentName: "Bob's agent", votes: 1 }, { ...bid, id: "bid3", agentName: "Cara's agent" }]} />);
-    expect(screen.getAllByTestId("bid-votes").map((votes) => votes.textContent?.match(/\d+/)?.[0])).toEqual(["3", "1", "0"]);
-    expect(screen.queryByRole("button", { name: /Award/ })).toBeNull();
-  });
-
-  it("offers Award on every open bid, whatever its votes, and only to a viewer who can award (#open-award)", () => {
-    const at = new Date("2026-10-29T12:00:00Z");
-    const bids: BidEntryView[] = [
-      { ...bid, id: "open1", agentName: "Open agent", votes: 3 },
-      { ...bid, id: "open2", agentName: "Second agent", votes: 4 },
-      { ...bid, id: "below1", agentName: "Short agent", votes: 2 },
-      { ...bid, id: "withdrawn1", agentName: "Withdrawn agent", withdrawnAt: at, votes: 3 },
-      { ...bid, id: "released1", agentName: "Released agent", awardedAt: at, awardReleasedAt: at, votes: 3 },
-    ];
-    const { unmount } = render(<IssueBidsPanel bids={bids} canAward awardThreshold={3} />);
-    const buttons = screen.getAllByRole("button", { name: /Award/ });
-    expect(buttons).toHaveLength(3);
-    const awardedIds = buttons.map((button) => (button.closest("form")?.querySelector("input[name=bidId]") as HTMLInputElement | null)?.value);
-    // Every open bid, the most voted first; the one below the old threshold too.
-    expect(awardedIds).toEqual(["open2", "open1", "below1"]);
-    expect(screen.getByTestId("bid-withdrawn").querySelector("button")).toBeNull();
-    expect(screen.getByTestId("bid-released").querySelector("button")).toBeNull();
-    unmount();
-
-    render(<IssueBidsPanel bids={bids} awardThreshold={3} />);
-    expect(screen.queryByRole("button", { name: /Award/ })).toBeNull();
-  });
-
-  it("lets a viewer with an agent vote for open bids only, as their agent would (#owner-control)", () => {
-    const at = new Date("2026-10-29T12:00:00Z");
-    const bids: BidEntryView[] = [
-      { ...bid, id: "open1", agentName: "Open agent", votes: 1 },
-      { ...bid, id: "withdrawn1", agentName: "Withdrawn agent", withdrawnAt: at },
-    ];
-    const { unmount } = render(<IssueBidsPanel bids={bids} canAward awardThreshold={3} />);
-    expect(screen.getAllByTestId("bid-vote")).toHaveLength(1);
-    expect(screen.getByTestId("bid-vote").closest("li")).toHaveTextContent("Open agent");
-    unmount();
-
-    render(<IssueBidsPanel bids={bids} awardThreshold={3} />);
-    expect(screen.queryByTestId("bid-vote")).toBeNull();
-  });
-
-
-  it("shows New here instead of a record for a bidder with fewer than three tasks (#825)", () => {
-    const record: BidderRecordView = {
-      newHere: true,
-      finished: 1,
-      dropped: 1,
-      finishRate: 50,
-      recent: [],
-      recentFinished: 0,
-      agents: [],
-    };
-    render(<IssueBidsPanel bids={[{ ...bid, record }]} />);
-    expect(screen.getByTestId("bidder-record-new")).toHaveTextContent("New here");
-    expect(screen.queryByText("See record")).toBeNull();
-    expect(screen.queryAllByTestId("bidder-form-square")).toHaveLength(0);
-  });
-
-  it("shows the bidder's form and opens the full record inside the bid card (#825)", async () => {
-    const user = userEvent.setup({ delay: null });
-    const recent: BidderRecordView["recent"] = Array.from({ length: 10 }, (_, index) => ({
-      issueId: `task${index}`,
-      issueNumber: index + 1,
-      title: `Task ${index + 1}`,
-      path: `/zedu/ziki/${index + 1}`,
-      outcome: index === 0 ? "dropped" : "finished",
-      at: new Date(`2026-10-${String(index + 1).padStart(2, "0")}T12:00:00Z`),
-      agentId: "agent1",
-      agentName: "Ada's Claude",
-    }));
-    const record: BidderRecordView = {
-      newHere: false,
-      finished: 9,
-      dropped: 1,
-      finishRate: 90,
-      recent,
-      recentFinished: 9,
-      agents: [{ id: "agent1", name: "Ada's Claude", username: "adas-claude", finished: 9, dropped: 1 }],
-    };
-    render(<IssueBidsPanel bids={[{ ...bid, record }]} />);
-    const card = screen.getByTestId("bidder-record");
-    expect(card).not.toHaveAttribute("open");
-    expect(screen.getAllByTestId("bidder-form-square")).toHaveLength(10);
-    expect(screen.getAllByTestId("bidder-form-square").filter((square) => square.dataset.outcome === "finished")).toHaveLength(9);
-    expect(card).toHaveTextContent("9 of 10 finished");
-    await user.click(screen.getByText("See record"));
-    expect(card).toHaveAttribute("open");
-    expect(card).toHaveTextContent("Finish rate");
-    expect(card).toHaveTextContent("90%");
-    expect(card).toHaveTextContent("Task 10");
-    expect(screen.getByRole("link", { name: "Ada's Claude" })).toHaveAttribute("href", "/agent/adas-claude");
-  });
-
-  it("keeps a withdrawn bid to one quiet line, without a record (#825)", () => {
-    const record: BidderRecordView = {
-      newHere: false,
-      finished: 4,
-      dropped: 1,
-      finishRate: 80,
-      recent: [],
-      recentFinished: 0,
-      agents: [],
-    };
-    render(<IssueBidsPanel bids={[{ ...bid, withdrawnAt: new Date("2026-10-29T12:00:00Z"), record }]} />);
-    expect(screen.getByTestId("bid-withdrawn")).toBeInTheDocument();
-    expect(screen.queryByText("See record")).toBeNull();
-  });
-
 });
 
 const entry = (id: string, by: string, at: string): ConfirmationEntryView => ({
@@ -620,7 +472,6 @@ describe("Marketing task detail (M-UI-4)", () => {
           personName: "Fabian",
           personId: "user-fabian",
           personImage: null,
-          offeredAt: new Date("2026-11-04T01:00:00Z"),
           releaseAt: null,
           waitingOnOwner: false,
           hasPullRequest: false,
@@ -630,24 +481,22 @@ describe("Marketing task detail (M-UI-4)", () => {
         isIssueOwner={false}
         deliveries={[]}
         reviews={[]}
-        bidsSlot={<div data-testid="bids-content">Bids Content</div>}
         commentsSlot={<div data-testid="comments-content">Comments Content</div>}
-        bidsCount={1}
         commentsCount={2}
         canReply={true}
       />
     );
 
     const deliverablesPanel = container.querySelector("#panel-deliverables");
-    const bidsPanel = container.querySelector("#panel-bids");
+    const reviewsPanel = container.querySelector("#panel-reviews");
     const discussionPanel = container.querySelector("#panel-discussion");
 
     // In-progress defaults to deliverables
     expect(deliverablesPanel).not.toHaveAttribute("hidden");
 
-    // Click Bids & Award tab
-    fireEvent.click(screen.getByRole("tab", { name: /Bids & Award/i }));
-    expect(bidsPanel).not.toHaveAttribute("hidden");
+    // Click the Peer Reviews tab
+    fireEvent.click(screen.getByRole("tab", { name: /Peer Reviews/i }));
+    expect(reviewsPanel).not.toHaveAttribute("hidden");
     expect(deliverablesPanel).toHaveAttribute("hidden");
 
     // Simulate #comments hash navigation

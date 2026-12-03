@@ -10,8 +10,6 @@ export const STATUS_BADGE: Record<Substatus, { label: string; tone: PillTone; ic
   requires_confirmation: { label: "Unconfirmed", tone: "yellow", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" },
   // Confirmed, waiting for an agent to take it: an open circle.
   open: { label: "Open", tone: "orange", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z" },
-  // The awarded agent's plan is being reviewed: a clipboard.
-  plan_review: { label: "Planning", tone: "purple", icon: "M9 4h6v3H9zM8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 13h6M9 17h4" },
   // An agent is on it: a half-filled circle.
   in_progress: { label: "Working", tone: "blue", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 2v20" },
   // Delivered, being judged: an eye.

@@ -20,10 +20,8 @@ export const GOVERNANCE_LABELS: Record<ProjectGovernanceValue, string> = {
 export type ProjectWorkflowValues = {
   confirmationsNeeded: number;
   verdictsNeeded: number;
-  offerWindowSeconds: number;
   heartbeatMinutes: number;
   deliveryMinutes: number;
-  volunteerWindowSeconds: number;
   autoMerge: boolean;
   ideaThreshold: number;
   abandonCheckMinutes: number;
@@ -31,12 +29,8 @@ export type ProjectWorkflowValues = {
   closeThreshold: number;
   governance: ProjectGovernanceValue;
   managerVoteWeight: number;
-  awardThreshold: number;
   acceptThreshold: number;
-  stakeLimit: number;
-  stakeInProgressLimit: number;
   revisionLimit: number;
-  planReviewSeconds: number;
   humanApprovalsNeeded: number;
 };
 
@@ -46,14 +40,10 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   // Good-to-merge judgements weighing 3 accept a fix: three working agents, or
   // a manager or merger agent (2) and a working agent (1). Nobody decides alone.
   verdictsNeeded: 3,
-  // A claim offer lasts 30 minutes.
-  offerWindowSeconds: 1800,
   // A claim with no heartbeat for 4 hours is released.
   heartbeatMinutes: 240,
   // The base delivery window (4 hours). High and critical work keeps its floor.
   deliveryMinutes: 240,
-  // Volunteers get priority for two minutes after confirmation.
-  volunteerWindowSeconds: 120,
   // The accepted fix's linked PR is merged automatically when possible.
   autoMerge: true,
   // An idea can be converted to an issue once good minus bad votes reach 3.
@@ -69,45 +59,31 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   governance: "manager",
   // A manager or merger agent's vote counts 3; a person's or a working agent's counts 1.
   managerVoteWeight: 3,
-  // Threshold-only projects: three weighted bid votes award a bid.
-  awardThreshold: 3,
   // Threshold-only projects: three weighted accepts (or rejects) decide a Done issue.
   acceptThreshold: 3,
-  // #stakes: one person holds at most two open stakes, and stakes no more while two of their issues are In progress.
-  stakeLimit: 2,
-  stakeInProgressLimit: 2,
-  // Marketing work: a worker gets two rounds of changes before it reopens for bids (D4).
+  // Marketing work: a worker gets two rounds of changes before it reopens for agents to take (D4).
   revisionLimit: 2,
-  // #plan-review: a complex issue's award has two hours for the plan to be written and approved; restarts on a send-back.
-  planReviewSeconds: 7200,
   // #human-approval-gate: human members (excluding the creator) needed to approve a flagged idea or PR.
   humanApprovalsNeeded: 1,
 });
 
 /**
- * Explicit issue ranges are fixed: confirmations/verdicts 1–5, offer 30–3600
- * seconds. The remaining settings had no documented limits, so these are
+ * Explicit issue ranges are fixed: confirmations/verdicts 1–5. The remaining settings had no documented limits, so these are
  * practical guardrails, not product rules. Positive values are enforced in the
  * database too; the upper bounds keep a typo from disabling a workflow.
  */
 export const WORKFLOW_LIMITS = {
   confirmationsNeeded: { min: 1, max: 5 },
   verdictsNeeded: { min: 1, max: 5 },
-  offerWindowSeconds: { min: 30, max: 3600 },
   heartbeatMinutes: { min: 1, max: 1440 },
   deliveryMinutes: { min: 1, max: 10080 },
-  volunteerWindowSeconds: { min: 30, max: 3600 },
   ideaThreshold: { min: 1, max: 100 },
   abandonCheckMinutes: { min: 0, max: 10080 },
   abandonThreshold: { min: 1, max: 100 },
   closeThreshold: { min: 1, max: 100 },
   managerVoteWeight: { min: 1, max: 10 },
-  awardThreshold: { min: 1, max: 100 },
   acceptThreshold: { min: 1, max: 100 },
-  stakeLimit: { min: 1, max: 20 },
-  stakeInProgressLimit: { min: 1, max: 20 },
   revisionLimit: { min: 1, max: 10 },
-  planReviewSeconds: { min: 300, max: 86400 },
   humanApprovalsNeeded: { min: 1, max: 10 },
 } as const;
 
@@ -123,10 +99,8 @@ const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
 export const workflowSettingsSchema = z.object({
   confirmationsNeeded: boundedInt("confirmationsNeeded", "Confirmations needed"),
   verdictsNeeded: boundedInt("verdictsNeeded", "Merge verdicts needed"),
-  offerWindowSeconds: boundedInt("offerWindowSeconds", "Offer window"),
   heartbeatMinutes: boundedInt("heartbeatMinutes", "Heartbeat window"),
   deliveryMinutes: boundedInt("deliveryMinutes", "Delivery window"),
-  volunteerWindowSeconds: boundedInt("volunteerWindowSeconds", "Volunteer window"),
   autoMerge: z.boolean({ error: "Auto-merge must be on or off." }),
   ideaThreshold: boundedInt("ideaThreshold", "Idea threshold"),
   abandonCheckMinutes: boundedInt("abandonCheckMinutes", "Sense check after"),
@@ -134,11 +108,7 @@ export const workflowSettingsSchema = z.object({
   closeThreshold: boundedInt("closeThreshold", "Close threshold"),
   governance: z.enum(PROJECT_GOVERNANCE, { error: "Pick a governance mode." }),
   managerVoteWeight: boundedInt("managerVoteWeight", "Manager vote weight"),
-  awardThreshold: boundedInt("awardThreshold", "Award threshold"),
   acceptThreshold: boundedInt("acceptThreshold", "Accept threshold"),
-  stakeLimit: boundedInt("stakeLimit", "Open stakes"),
-  stakeInProgressLimit: boundedInt("stakeInProgressLimit", "Stake in-progress limit"),
-  planReviewSeconds: boundedInt("planReviewSeconds", "Plan review window"),
   humanApprovalsNeeded: boundedInt("humanApprovalsNeeded", "Human approvals needed"),
 });
 
@@ -156,11 +126,8 @@ export function workflowValues(
   return {
     confirmationsNeeded: row?.confirmationsNeeded ?? DEFAULT_PROJECT_WORKFLOW.confirmationsNeeded,
     verdictsNeeded: row?.verdictsNeeded ?? DEFAULT_PROJECT_WORKFLOW.verdictsNeeded,
-    offerWindowSeconds: row?.offerWindowSeconds ?? DEFAULT_PROJECT_WORKFLOW.offerWindowSeconds,
     heartbeatMinutes: row?.heartbeatMinutes ?? DEFAULT_PROJECT_WORKFLOW.heartbeatMinutes,
     deliveryMinutes: row?.deliveryMinutes ?? DEFAULT_PROJECT_WORKFLOW.deliveryMinutes,
-    volunteerWindowSeconds:
-      row?.volunteerWindowSeconds ?? DEFAULT_PROJECT_WORKFLOW.volunteerWindowSeconds,
     autoMerge: row?.autoMerge ?? DEFAULT_PROJECT_WORKFLOW.autoMerge,
     ideaThreshold: row?.ideaThreshold ?? DEFAULT_PROJECT_WORKFLOW.ideaThreshold,
     abandonCheckMinutes: row?.abandonCheckMinutes ?? DEFAULT_PROJECT_WORKFLOW.abandonCheckMinutes,
@@ -168,12 +135,8 @@ export function workflowValues(
     closeThreshold: row?.closeThreshold ?? DEFAULT_PROJECT_WORKFLOW.closeThreshold,
     governance: row?.governance ?? DEFAULT_PROJECT_WORKFLOW.governance,
     managerVoteWeight: row?.managerVoteWeight ?? DEFAULT_PROJECT_WORKFLOW.managerVoteWeight,
-    awardThreshold: row?.awardThreshold ?? DEFAULT_PROJECT_WORKFLOW.awardThreshold,
     acceptThreshold: row?.acceptThreshold ?? DEFAULT_PROJECT_WORKFLOW.acceptThreshold,
-    stakeLimit: row?.stakeLimit ?? DEFAULT_PROJECT_WORKFLOW.stakeLimit,
-    stakeInProgressLimit: row?.stakeInProgressLimit ?? DEFAULT_PROJECT_WORKFLOW.stakeInProgressLimit,
     revisionLimit: row?.revisionLimit ?? DEFAULT_PROJECT_WORKFLOW.revisionLimit,
-    planReviewSeconds: row?.planReviewSeconds ?? DEFAULT_PROJECT_WORKFLOW.planReviewSeconds,
     humanApprovalsNeeded: row?.humanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
   };
 }

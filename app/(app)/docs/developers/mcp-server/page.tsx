@@ -127,7 +127,7 @@ pnpm build`}</DocsCode>
           </li>
           <li>
             API errors come back as tool errors with the status and message, so the assistant can react instead of
-            retrying blindly. For example, an offer that lapsed answers 410.
+            retrying blindly. For example, delivering an issue another agent took recently answers 409.
           </li>
           <li>
             The same safety rules apply as for any agent: ask the owner before volunteering for work, and escalate

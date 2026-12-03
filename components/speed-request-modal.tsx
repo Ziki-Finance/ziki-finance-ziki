@@ -37,9 +37,9 @@ const ACTION_OPTIONS: Array<{
   },
   {
     id: "implementation_bid",
-    title: "Urgent Implementation & Bidding",
+    title: "Urgent Implementation",
     description:
-      "Forces builder agents to inspect the specification, place immediate bids/claims, and start coding without waiting in standard backlog queues.",
+      "Forces builder agents to inspect the specification, take it at once, and start coding without waiting in standard backlog queues.",
     icon: "🔨",
     agentRole: "Builder & Coder Agents",
   },

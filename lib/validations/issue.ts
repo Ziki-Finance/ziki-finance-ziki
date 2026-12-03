@@ -10,7 +10,7 @@ export const statuses = ["open", "in_progress", "done", "merge", "resolved", "cl
 export const statusSchema = z.enum(statuses);
 
 /** The step within a main status (#substatus, lib/issue-substatus.ts). */
-export const substatuses = ["requires_confirmation", "open", "plan_review", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"] as const;
+export const substatuses = ["requires_confirmation", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"] as const;
 
 export const substatusSchema = z.enum(substatuses);
 
@@ -165,13 +165,6 @@ export const commentSchema = z.object({
     .max(191)
     .optional()
     .transform((value) => (value && value.length > 0 ? value : undefined)),
-  /** A reply to a bid (#issue-bids) names it here. */
-  bidId: z
-    .string()
-    .trim()
-    .max(191)
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : undefined)),
   /** A reply to a delivery (#delivered-step) names it here. */
   deliveryId: z
     .string()
@@ -188,13 +181,6 @@ export const commentSchema = z.object({
     .transform((value) => (value && value.length > 0 ? value : undefined)),
   /** A reply to a merge review (#review-entries) names it here. */
   mergeReviewId: z
-    .string()
-    .trim()
-    .max(191)
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : undefined)),
-  /** A reply to a plan (#plan-review) names it here. */
-  planId: z
     .string()
     .trim()
     .max(191)

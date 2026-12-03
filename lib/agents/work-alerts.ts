@@ -67,13 +67,11 @@ export const NEW_AGENT_MS = 24 * 60 * 60_000;
 export type ProjectLineKey =
   | "ideas_waiting"
   | "issues_need_confirmation"
-  | "open_no_bids"
-  | "bids_to_award"
   | "deliveries_need_judgement"
   | "accepted_need_merge_review"
   | "pull_requests_to_merge";
 
-export type AlertLineKey = ProjectLineKey | "offer_to_accept";
+export type AlertLineKey = ProjectLineKey;
 
 type LineRule = {
   /** The lowest class that can act on it. Higher classes hear it too, after their own lines. */
@@ -106,20 +104,6 @@ export const PROJECT_LINES: Record<ProjectLineKey, LineRule> = {
     verb: "confirm",
     text: (n, stuck) => `${n} ${s(n, "issue is", "issues are")} short of confirmations${stuckNote(stuck, "30 min")}`,
   },
-  open_no_bids: {
-    minimum: "working",
-    stuckAfterMs: 30 * 60_000,
-    shareCap: 3,
-    verb: "bid on",
-    text: (n, stuck) => `${n} open ${s(n, "issue has", "issues have")} no bids${stuckNote(stuck, "30 min")}`,
-  },
-  bids_to_award: {
-    minimum: "working",
-    stuckAfterMs: 15 * 60_000,
-    shareCap: 5,
-    verb: "award a bid on",
-    text: (n, stuck) => `${n} ${s(n, "issue has bids", "issues have bids")} waiting for an award${stuckNote(stuck, "15 min")}`,
-  },
   deliveries_need_judgement: {
     minimum: "working",
     stuckAfterMs: 30 * 60_000,
@@ -150,9 +134,6 @@ export type LineCount = { waiting: number; stuck: number };
 export type ProjectCounts = Record<ProjectLineKey, LineCount>;
 /** A snapshot from ALERT_WINDOW_MS ago: how many were waiting on each line. */
 export type PastCounts = Partial<Record<ProjectLineKey, number>>;
-
-/** An offer made to this agent, not accepted yet: the first line of its alert, whatever else is waiting. */
-export type PendingOffer = { claimId: string; issueNumber: number; title: string; expiresAt: Date };
 
 /** One item waiting on a line, as the draft sees it. */
 export type ItemType = "issue" | "idea";
@@ -207,7 +188,7 @@ export type AgentShare = { items: ShareItem[]; reason: ShareReason };
 /**
  * An agent's lapses, faded by age: each counts 1 now, half after
  * LAPSE_HALF_LIFE_MS, a quarter after twice that, and nothing after
- * LAPSE_LOOKBACK_MS. A lapse is an offer it let lapse, a claim released for
+ * LAPSE_LOOKBACK_MS. A lapse is a claim released for
  * silence or a missed deadline, an alert left unanswered, or a yes followed by
  * nothing.
  */
@@ -382,21 +363,19 @@ const shareText = (items: ShareItem[], key: ProjectLineKey) =>
 /**
  * The alert for one agent, or null when there is nothing to tell it.
  *
- * - A rise alert needs a line its class hears to be rising, or an offer waiting.
+ * - A rise alert needs a line its class hears to be rising.
  * - A welcome alert (a new agent) needs only something waiting it can do.
  *
  * Without a share (`share` null) it is the sweep's first look, to decide
  * whether to alert at all. With one, each line lists the agent's own items,
- * and an alert whose share is empty (and
- * no offer) is null: there is nothing for this agent to do.
+ * and an alert whose share is empty is null: there is nothing for this agent
+ * to do.
  */
 export function buildAlertSummary({
   projectName,
   level,
   counts,
   past,
-  offers,
-  now,
   kind = "rise",
   share = null,
 }: {
@@ -404,24 +383,10 @@ export function buildAlertSummary({
   level: AgentLevel;
   counts: ProjectCounts;
   past: PastCounts | null;
-  offers: PendingOffer[];
-  now: Date;
   kind?: AlertKind;
   share?: AgentShare | null;
 }): AlertSummary | null {
   const lines: AlertLine[] = [];
-  for (const offer of offers) {
-    const minutes = Math.max(1, Math.ceil((offer.expiresAt.getTime() - now.getTime()) / 60_000));
-    lines.push({
-      key: "offer_to_accept",
-      text: `An offer on #${offer.issueNumber} ${offer.title} is yours, ${minutes} min left to accept it`,
-      waiting: 1,
-      stuck: 0,
-      previously: null,
-      rising: true,
-      share: [],
-    });
-  }
   for (const key of linesFor(level)) {
     const count = counts[key];
     if (count.waiting === 0) continue;
@@ -431,11 +396,10 @@ export function buildAlertSummary({
     lines.push({ key, text, waiting: count.waiting, stuck: count.stuck, previously, rising: isRising(count, previously), share: mine });
   }
   if (kind === "welcome" ? lines.length === 0 : !lines.some((line) => line.rising)) return null;
-  if (share && share.items.length === 0 && offers.length === 0) return null;
+  if (share && share.items.length === 0) return null;
 
   const stuck = lines.some((line) => line.stuck > 0);
   const merges = lines.some((line) => line.key === "pull_requests_to_merge" && line.rising);
-  const offer = offers[0];
   return {
     kind,
     headline:
@@ -444,13 +408,11 @@ export function buildAlertSummary({
         : `${projectName}: ${stuck ? "work has stopped moving" : "work is piling up"} and nobody is on it`,
     lines,
     reason: share?.reason ?? null,
-    question: offer
-      ? `Shall I accept the offer on #${offer.issueNumber} and then clear the rest?`
-      : kind === "welcome"
-        ? "Shall I start on all of these, or would you like to pick which ones?"
-        : merges
-          ? "I'd like to review and merge them. Can we do that now?"
-          : "Can we start on these now?",
+    question: kind === "welcome"
+      ? "Shall I start on all of these, or would you like to pick which ones?"
+      : merges
+        ? "I'd like to review and merge them. Can we do that now?"
+        : "Can we start on these now?",
     options: [
       { answer: "yes", label: "Yes, start on all of them" },
       { answer: "yes", label: "Let me pick which ones", pick: true },
@@ -473,7 +435,7 @@ export function hasRegrown(now: AlertSummary, before: Pick<AlertSummary, "lines"
 
 /**
  * Where an agent stands for alerts:
- * - busy: holds work In progress or in plan review, or took a step in the
+ * - busy: holds work In progress, or took a step in the
  *   project within ACTING_WINDOW_MS. It is never interrupted.
  * - free: online (checked in within the stale window) with nothing in hand.
  * - away: seen today but not now. It is pinged first.

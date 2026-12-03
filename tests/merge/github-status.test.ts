@@ -246,7 +246,6 @@ describe("a pull request closed without merging (docs/plans/github-pull-request-
     const { closedPullRequestMove } = await import("@/lib/github/apply");
     expect(closedPullRequestMove("requires_confirmation")).toBe("clear_link");
     expect(closedPullRequestMove("open")).toBe("clear_link");
-    expect(closedPullRequestMove("plan_review")).toBe("clear_link_keep_claim");
     expect(closedPullRequestMove("in_progress")).toBe("clear_link_keep_claim");
     for (const later of ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_prod", "force_merged", "closed"] as const) {
       expect(closedPullRequestMove(later)).toBeNull();

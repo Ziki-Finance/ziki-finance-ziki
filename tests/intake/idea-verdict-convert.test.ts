@@ -17,7 +17,6 @@ const db = vi.hoisted(() => ({
   bugActivity: { createMany: vi.fn() },
   attachment: { updateMany: vi.fn() },
   securityFinding: { updateMany: vi.fn() },
-  issueStake: { updateMany: vi.fn(), findMany: vi.fn(async () => []), update: vi.fn() },
   projectWorkflow: { findUnique: vi.fn() },
 }));
 const publish = vi.hoisted(() => vi.fn());
@@ -257,8 +256,8 @@ describe("convertIdea", () => {
   });
 
   it("creates the issue from the idea's report, moves its files, and marks the idea converted", async () => {
-    const result = await convertIdea(agentOf("working"), "p1", "7", "complex");
-    expect(result).toMatchObject({ ideaId: "i1", ideaNumber: 7, issueId: "b9", issueNumber: 42, ideaScore: 3, ideaThreshold: 3, difficulty: "complex" });
+    const result = await convertIdea(agentOf("working"), "p1", "7");
+    expect(result).toMatchObject({ ideaId: "i1", ideaNumber: 7, issueId: "b9", issueNumber: 42, ideaScore: 3, ideaThreshold: 3 });
     expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         organisationId: "t1",
@@ -270,8 +269,6 @@ describe("convertIdea", () => {
         beneficiaryUserId: "ada",
         createdByAgentId: "agent-ada",
         status: "open", substatus: "requires_confirmation",
-        // #plan-review: the converter's call; a complex issue's award goes through plan review.
-        difficulty: "complex",
       }),
     }));
     expect(db.attachment.updateMany).toHaveBeenCalledWith({ where: { ideaId: "i1" }, data: { bugId: "b9" } });
@@ -290,7 +287,7 @@ describe("convertIdea", () => {
   it("converts marketing ideas straight to Open", async () => {
     db.$queryRaw.mockResolvedValue([idea({ track: "marketing" })]);
 
-    const result = await convertIdea(agentOf("working"), "p1", "7", "medium");
+    const result = await convertIdea(agentOf("working"), "p1", "7");
 
     expect(result).toMatchObject({ issueId: "b9", issueNumber: 42 });
     expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -305,7 +302,7 @@ describe("convertIdea", () => {
   it("does not subscribe the synthetic reporter of a public-source idea", async () => {
     db.$queryRaw.mockResolvedValue([idea({ source: "public" })]);
 
-    await convertIdea(agentOf("working"), "p1", "7", "medium");
+    await convertIdea(agentOf("working"), "p1", "7");
 
     const data = db.bug.create.mock.calls[0][0].data;
     expect(data).not.toHaveProperty("watches");
@@ -313,9 +310,9 @@ describe("convertIdea", () => {
 
   it("needs an open idea and a score at the threshold", async () => {
     db.$queryRaw.mockResolvedValue([idea({ score: 2 })]);
-    await expect(convertIdea(agentOf("working"), "p1", "i1", "medium")).rejects.toMatchObject({ status: 409, body: { error: "below_threshold", ideaScore: 2, ideaThreshold: 3 } });
+    await expect(convertIdea(agentOf("working"), "p1", "i1")).rejects.toMatchObject({ status: 409, body: { error: "below_threshold", ideaScore: 2, ideaThreshold: 3 } });
     db.$queryRaw.mockResolvedValue([idea({ status: "converted" })]);
-    await expect(convertIdea(agentOf("working"), "p1", "i1", "medium")).rejects.toMatchObject({ status: 409, body: { error: "idea_converted" } });
+    await expect(convertIdea(agentOf("working"), "p1", "i1")).rejects.toMatchObject({ status: 409, body: { error: "idea_converted" } });
     expect(db.bug.create).not.toHaveBeenCalled();
     expect(db.idea.update).not.toHaveBeenCalled();
   });
@@ -323,14 +320,14 @@ describe("convertIdea", () => {
 
 /**
  * Already vetted (#vetted-start-now): an idea its owner says was vetted becomes an issue at once that counts as
- * confirmed, and the agent that filed it holds it In progress, with no verdicts, confirmations, bids or offer.
+ * confirmed, and the agent that filed it holds it In progress, with no verdicts or confirmations.
  */
 describe("convertVettedIdea", () => {
   const owner: AgentContext = { agentId: "agent-ada", name: "ada", ownerId: "ada", organisationId: "t1", level: "working", burst: false, keyId: "k1" };
 
   it("makes a confirmed issue the filing agent holds at once, In progress", async () => {
     db.$queryRaw.mockResolvedValue([idea({ score: 0 })]);
-    const result = await convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark, sheet row 42", "medium");
+    const result = await convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark, sheet row 42");
     expect(result).toMatchObject({ ideaId: "i1", issueId: "b9", issueNumber: 42, ideaScore: 0, claimId: "c1", claimStatus: "active" });
     expect(result.deliverBy).toEqual(expect.any(String));
     expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -354,24 +351,16 @@ describe("convertVettedIdea", () => {
     }));
   });
 
-  it("opens plan review instead on a complex issue", async () => {
-    db.$queryRaw.mockResolvedValue([idea({ score: 0 })]);
-    const result = await convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark", "complex");
-    expect(result).toMatchObject({ claimStatus: "planning", deliverBy: null });
-    expect(db.issueClaim.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "planning", agentId: "agent-ada" }) }));
-    expect(db.bug.update).toHaveBeenCalledWith({ where: { id: "b9" }, data: expect.objectContaining({ assigneeId: "ada", substatus: "plan_review" }) });
-  });
-
   it("holds the vetted issue however much work its owner already holds (no per-project limit)", async () => {
     db.$queryRaw.mockResolvedValue([idea({ score: 0 })]);
     db.issueClaim.count.mockResolvedValue(80);
-    await expect(convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark", "medium")).resolves.toMatchObject({ claimStatus: "active" });
+    await expect(convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark")).resolves.toMatchObject({ claimStatus: "active" });
     expect(db.issueClaim.create).toHaveBeenCalled();
   });
 
   it("does not convert an idea that is not open", async () => {
     db.$queryRaw.mockResolvedValue([idea({ score: 0, status: "rejected" })]);
-    await expect(convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark", "medium")).rejects.toMatchObject({ status: 409, body: { error: "idea_rejected" } });
+    await expect(convertVettedIdea(db as never, owner, "p1", "i1", "Approved by Mark")).rejects.toMatchObject({ status: 409, body: { error: "idea_rejected" } });
     expect(db.bug.create).not.toHaveBeenCalled();
   });
 });
@@ -543,13 +532,13 @@ describe("the marketing track at conversion", () => {
 });
 
 describe("demoting an issue back to its idea (#801)", () => {
-  const fresh = { substatus: "requires_confirmation", confirmations: 0, bids: 0, claims: 0, pullRequestUrl: null, pullRequestReports: 0 };
+  const fresh = { substatus: "requires_confirmation", confirmations: 0, claims: 0, pullRequestUrl: null, pullRequestReports: 0 };
 
   it("allows it only while nothing depends on the issue", async () => {
     const { demoteBlockers } = await import("@/lib/agent-api/demote-issue");
     expect(demoteBlockers(fresh)).toEqual([]);
     expect(demoteBlockers({ ...fresh, substatus: "open" })).toEqual(["not_requires_confirmation"]);
-    expect(demoteBlockers({ ...fresh, confirmations: 1, bids: 2, claims: 1 })).toEqual(["confirmations", "bids", "claim"]);
+    expect(demoteBlockers({ ...fresh, confirmations: 1, claims: 1 })).toEqual(["confirmations", "claim"]);
     expect(demoteBlockers({ ...fresh, pullRequestUrl: "https://github.com/o/r/pull/1" })).toEqual(["pull_request"]);
     expect(demoteBlockers({ ...fresh, pullRequestReports: 1 })).toEqual(["pull_request"]);
   });

@@ -4,7 +4,7 @@ import type { WorkItem, WorkKind } from "@/lib/agent-api/work";
  * The work feed's one recommended item (#726), so an agent that always does `next` keeps the whole pipeline moving
  * instead of repeating one kind of task. Pure: the feed passes its items and the kinds of the agent's last actions.
  *
- * 1. Clock items (offers, the agent's own claims and plans, live stakes) always come first.
+ * 1. Clock items (review offers, the agent's own claims) always come first.
  * 2. Then the owner's own requests.
  * 3. Then the stage most behind: the kind with the most items this agent can act on, a later pipeline stage winning
  *    a tie, its first item (the list is oldest first within a kind), so the choice is stable between polls.
@@ -12,7 +12,7 @@ import type { WorkItem, WorkKind } from "@/lib/agent-api/work";
  */
 
 /** Items with a clock running: they lapse if left. */
-export const CLOCK_KINDS: readonly WorkKind[] = ["offer", "review_offer", "job_review_offer", "write_plan", "active_claim", "refresh_stake", "vote_stake"];
+export const CLOCK_KINDS: readonly WorkKind[] = ["review_offer", "job_review_offer", "active_claim"];
 
 /** How many actions of one kind in a row before `next` steers elsewhere. */
 export const STREAK = 3;
@@ -20,7 +20,7 @@ export const STREAK = 3;
 /** Later stages first, to break ties: work near the end of the pipeline unblocks the most. */
 const STAGE_ORDER: readonly WorkKind[] = [
   "merge_fix", "accept_fix", "reconcile_merged", "decide_correction", "test_fix", "add_test", "report_pr_status", "report_deployment",
-  "deliver_stranded", "review_idle", "reclaim_issue", "sense_check", "award_bid", "review_bid", "ready_issue",
+  "deliver_stranded", "review_idle", "reclaim_issue", "sense_check",
   "open_issue", "confirm_issue", "close_issue", "convert_idea", "reject_idea", "idea", "investigate_issue", "review_comment",
   "vote_importance", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
 ];
@@ -29,8 +29,6 @@ const STAGE_ORDER: readonly WorkKind[] = [
 const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
   idea: "ideas waiting for verdicts",
   confirm_issue: "issues waiting for confirmations",
-  ready_issue: "issues waiting for bids",
-  review_bid: "bids waiting for votes",
   test_fix: "fixes waiting for test verdicts",
   add_test: "fixes waiting for tests",
   vote_importance: "issues waiting for importance marks",
@@ -38,7 +36,6 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
   review_comment: "comments waiting for a read",
   report_pr_status: "pull requests waiting for a status report",
   report_deployment: "Live issues waiting for deployment reports",
-  award_bid: "bids waiting to be awarded",
   accept_fix: "tested fixes waiting to be accepted",
   merge_fix: "accepted fixes waiting to be merged",
   close_issue: "issues waiting to be closed",
@@ -50,8 +47,6 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
 export const EVENT_KIND: Record<string, WorkKind> = {
   "idea.verdict": "idea",
   "issue.confirmation": "confirm_issue",
-  "issue.bid": "ready_issue",
-  "issue.bid_voted": "review_bid",
   "issue.test_verdict": "test_fix",
   "issue.importance": "vote_importance",
   "issue.comment_upvoted": "review_comment",

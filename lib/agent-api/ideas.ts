@@ -35,7 +35,6 @@ import { searchWorkItems } from "@/lib/search-index";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { convertVettedIdea } from "@/lib/agent-api/idea-verdicts";
 import { agentFindingViewer, createFinding, findingForIdea, placeholderTitle, type FindingViewer, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, SECURITY_SEVERITIES } from "@/lib/security-findings";
-import { difficultySchema } from "@/lib/difficulty";
 
 /**
  * Ideas through the agent API (#idea-table). Every report is an idea: an
@@ -71,8 +70,6 @@ export const createIdeaSchema = createBugSchema
     alreadyVetted: z.boolean().optional(),
     /** Where and by whom it was approved, for example "Approved by Mark, sheet row 42". Shown on the issue. */
     vettedNote: z.string().trim().min(5).max(300).optional(),
-    /** #plan-review: the issue's difficulty when `alreadyVetted` converts it at once; medium if left out. */
-    difficulty: difficultySchema.optional(),
     /** #human-approval-gate: set true if this idea falls under the project's humanApprovalGuidelines. */
     requiresHumanApproval: z.boolean().optional(),
     humanApprovalReason: z.string().trim().min(3).max(500).optional(),
@@ -379,7 +376,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   const beneficiaryUserId = agent.ownerId;
   // #idea-kind: a Fix or a Feature is filed under the organisation's type for it.
   const typeId = input.typeId ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined);
-  let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active" | "planning"; deliverBy: string | null } | null = null;
+  let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active"; deliverBy: string } | null = null;
   const requestHash = hashCreateRequest({
     projectId: scope.projectId,
     beneficiaryUserId,
@@ -470,7 +467,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
       // Already vetted: the idea becomes an issue now, and the note goes on the audit log with it.
       if (input.alreadyVetted && input.vettedNote) {
         await audit(agent, "idea.vetted", `idea:${idea.id}`, { vettedNote: input.vettedNote, number: idea.number }, { db: tx });
-        const made = await convertVettedIdea(tx, agent, scope.projectId, idea.id, input.vettedNote, input.difficulty ?? "medium");
+        const made = await convertVettedIdea(tx, agent, scope.projectId, idea.id, input.vettedNote);
         converted = { issueId: made.issueId, issueNumber: made.issueNumber, claimId: made.claimId, claimStatus: made.claimStatus, deliverBy: made.deliverBy };
       }
       return idea;

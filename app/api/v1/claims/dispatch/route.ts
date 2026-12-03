@@ -14,7 +14,7 @@ export const maxDuration = 60;
  * Releases active claims whose agent has not heartbeated for 15 minutes
  * (`lib/agent-api/availability.ts` `sweepStaleClaims`), publishes a
  * `claim.released` event atomically with each release. A reopened issue goes
- * back to Open for bids. Returns `{ released }`. Schedule it like the webhook
+ * back to Open for agents to take. Returns `{ released }`. Schedule it like the webhook
  * dispatcher; both run from an external cron.
  */
 export async function POST(request: NextRequest) {

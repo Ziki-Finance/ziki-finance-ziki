@@ -25,7 +25,7 @@
  *
  * --dry-run prints what would be sent to /structure for each draft without
  * calling it or posting a comment. Operator-run or cron-run, same as
- * scripts/sweep-offers.ts and scripts/sweep-pairings.ts.
+ * scripts/sweep-pairings.ts.
  *
  * Idempotency: right before writing, each draft is re-fetched and re-checked
  * with isUnstructuredDraft() so a draft that another run (or a human) already

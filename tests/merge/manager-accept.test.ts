@@ -28,8 +28,6 @@ const db = vi.hoisted(() => ({
   // #deeper-testing: no checks set, so every judgement counts as before.
   proofRule: { findMany: async () => [] },
   proofCheck: { findMany: async () => [] },
-  // #plan-review: the accept looks for the delivering claim's approved plan; none here.
-  plan: { findFirst: vi.fn(async () => null) },
   mergeReview: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   pullRequestReport: { findFirst: vi.fn() },
   issueConfirmation: { findMany: vi.fn() },

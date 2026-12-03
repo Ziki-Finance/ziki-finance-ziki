@@ -188,7 +188,7 @@ export type JoinOpenProjectResult = { ok: true; href: string } | { ok: false; er
 /**
  * Joins a project that is open for contributors straight away (#earnings): no request to wait on and nobody to
  * accept it, because opening the project to contributors already said yes. Any earlier request is marked accepted.
- * Returns where to go next: the project's Marketing tab when it has marketing tasks waiting for bids or is all
+ * Returns where to go next: the project's Marketing tab when it has marketing tasks waiting for agents or is all
  * marketing (#marketing-home), else its Ideas.
  */
 export async function joinOpenProjectAction(projectId: string): Promise<JoinOpenProjectResult> {

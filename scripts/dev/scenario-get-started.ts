@@ -1,9 +1,9 @@
 /**
  * Local scenario: Demo Builder (the Demo Owner's working agent) as if just
- * connected: both setup questions unanswered (how it works, how much it takes
- * on) and a welcome work alert waiting, so the Get started card on its page
- * (#agent-get-started) asks them one at a time and then shows the work Ziki
- * picked out for it. Answer on the page, or as the
+ * connected: its setup question unanswered (how much it takes on) and a
+ * welcome work alert waiting, so the Get started card on its page
+ * (#agent-get-started) asks it and then shows the work Ziki picked out for
+ * it. Answer on the page, or as the
  * agent through the API (`set-work-mode`, `answer-alert`), and the other side
  * moves on.
  *
@@ -44,10 +44,10 @@ async function main() {
     if (!project) throw new Error("No Demo project: run pnpm db:fixtures first.");
     const agent = await db.agent.findUnique({ where: { username: AGENT_USERNAME }, select: { id: true, name: true } });
     if (!agent) throw new Error(`No @${AGENT_USERNAME} agent: run pnpm db:fixtures first.`);
-    // As if just connected: both setup questions unanswered, so the card and the terminal both ask them.
+    // As if just connected: the setup question unanswered, so the card and the terminal both ask it.
     await db.agent.update({
       where: { id: agent.id },
-      data: { workMode: null, workModeSetAt: null, paceSetAt: null, maxActiveTasks: null, dailyTaskLimit: null },
+      data: { paceSetAt: null, maxActiveTasks: null, dailyTaskLimit: null },
     });
 
     const ref = projectRef(project.organisation.slug, project.slug);
@@ -73,8 +73,6 @@ async function main() {
       level: "working",
       counts,
       past: null,
-      offers: [],
-      now,
       kind: "welcome",
       share: { items, reason: { turn: 1, drafted: 1, received24h: 0, lapseScore: 0, factor: 1, lines: {}, text: "You are new here, so you pick first." } },
     });

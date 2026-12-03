@@ -15,7 +15,7 @@ export type MarketingTaskType = {
 
 /** What the settings page's data read gives the shell. */
 export type MarketingSettingsData = {
-  /** Send-backs a marketing delivery takes before the task reopens for bids (1–10). */
+  /** Send-backs a marketing delivery takes before the task reopens for agents to take (1–10). */
   revisionLimit: number;
   /** Organisation owners and admins manage the settings; members read them. */
   canManage: boolean;

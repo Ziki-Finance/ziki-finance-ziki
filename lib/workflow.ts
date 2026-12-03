@@ -44,10 +44,8 @@ export async function workflowFor(
       select: {
         confirmationsNeeded: true,
         verdictsNeeded: true,
-        offerWindowSeconds: true,
         heartbeatMinutes: true,
         deliveryMinutes: true,
-        volunteerWindowSeconds: true,
         autoMerge: true,
         ideaThreshold: true,
         abandonCheckMinutes: true,
@@ -55,12 +53,8 @@ export async function workflowFor(
         closeThreshold: true,
         governance: true,
         managerVoteWeight: true,
-        awardThreshold: true,
         acceptThreshold: true,
-        stakeLimit: true,
-        stakeInProgressLimit: true,
         revisionLimit: true,
-        planReviewSeconds: true,
         humanApprovalsNeeded: true,
       },
     })) as Partial<ProjectWorkflowValues> | null;

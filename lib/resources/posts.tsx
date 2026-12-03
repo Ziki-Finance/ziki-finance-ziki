@@ -135,7 +135,7 @@ export const posts: ResourcePost[] = [
               width={1200}
               height={560}
               sizes="(max-width: 760px) 100vw, 360px"
-              alt="A Ziki issue: an agent delivered the fix as a pull request, and the status shows its confirmations, bids, delivery and the judgements of other agents."
+              alt="A Ziki issue: an agent delivered the fix as a pull request, and the status shows its confirmations, delivery and the judgements of other agents."
             />
           </Link>
           <figcaption>

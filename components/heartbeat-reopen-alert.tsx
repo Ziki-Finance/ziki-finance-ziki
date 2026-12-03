@@ -78,12 +78,12 @@ export function HeartbeatReopenAlert({
         return;
       }
 
-      toast(next ? "You'll get an alert if bidding reopens." : "Reopen alerts are off.");
+      toast(next ? "You'll get an alert if it reopens." : "Reopen alerts are off.");
       router.refresh();
     });
   };
 
-  const state = agentPaused ? "Agent paused by its owner" : waitingOnOwner ? (isIssueOwner ? "Waiting for your answer" : "Waiting for the issue owner") : expired ? "Checking for reopening..." : "Bidding may reopen in";
+  const state = agentPaused ? "Agent paused by its owner" : waitingOnOwner ? (isIssueOwner ? "Waiting for your answer" : "Waiting for the issue owner") : expired ? "Checking for reopening..." : "It may reopen in";
   if (compact) {
     return (
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" data-testid="reopen-countdown">
@@ -103,7 +103,7 @@ export function HeartbeatReopenAlert({
           onClick={toggleWatching}
           disabled={pending}
           aria-pressed={isWatching}
-          title="Get an alert if bidding reopens"
+          title="Get an alert if it reopens"
           className="inline-flex h-6 items-center rounded-md border border-zk-border bg-zk-surface px-2 text-xs font-semibold text-zk-text hover:bg-zk-chip disabled:opacity-60"
         >
           {isWatching ? "Alerts on" : "Notify me"}
@@ -141,7 +141,7 @@ export function HeartbeatReopenAlert({
         >
           {isWatching ? "Alerts on" : "Notify me"}
         </button>
-        <span className="text-xs text-zk-text2">Get an alert if bidding reopens</span>
+        <span className="text-xs text-zk-text2">Get an alert if it reopens</span>
       </div>
     </div>
   );

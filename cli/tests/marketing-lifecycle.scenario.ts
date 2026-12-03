@@ -32,12 +32,6 @@ const judge = (agent: Agent, id: string, goodToMerge: boolean) =>
 const deliver = (id: string) =>
   ok("cara", "deliver", { id, summary: "Wrote and published the post.", description: "Published it and checked its links.", deliverableUrls: ["https://example.com/blog/post"] });
 
-async function award(id: string): Promise<void> {
-  const bid = await ok("cara", "bid", { id, summary: "I can write it.", description: "Draft, edit and publish it, then check its links." });
-  const awarded = await ok("dana", "award-bid", { id: bid.bid_id });
-  await ok("cara", "accept-offer", { id: awarded.claimId });
-}
-
 describe("a marketing task from proposal to Live", () => {
   let id: string;
 
@@ -51,14 +45,11 @@ describe("a marketing task from proposal to Live", () => {
     expect((product.items as { issue?: { id: string } }[]).some((item) => item.issue?.id === id)).toBe(false);
   });
 
-  it("is bid on, awarded and accepted like product work", async () => {
-    await award(id);
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "in_progress", substatus: "in_progress" });
-  });
-
-  it("goes back to the same worker when judged not good, using up a revision round", async () => {
+  it("is taken by delivering it, like product work (#deliver-claims), and goes back to the same worker when judged not good, using up a revision round", async () => {
     await deliver(id);
-    expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("requires_review");
+    const delivered = (await ok("ada", "get-issue", { id })).issue;
+    expect(delivered.substatus).toBe("requires_review");
+    expect(delivered.holder).toMatchObject({ agentName: "cara" });
     for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, false);
     const issue = (await ok("ada", "get-issue", { id })).issue;
     expect(issue).toMatchObject({ substatus: "in_progress", revisionCount: 1 });

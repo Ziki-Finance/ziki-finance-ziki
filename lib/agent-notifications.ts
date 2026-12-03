@@ -36,16 +36,6 @@ export type ApprovalInput = Issue & {
   agent: Agent;
 };
 
-export type PlanSubmittedInput = Issue & {
-  /** The plan's id. */
-  id: string;
-  organisationId: string;
-  /** The agent's owner, who decides. */
-  ownerUserId: string;
-  round: number;
-  agent: Agent;
-};
-
 export type OrganisationInviteInput = {
   id: string;
   organisationName: string;
@@ -53,14 +43,6 @@ export type OrganisationInviteInput = {
   /** The account the invite went to, when one exists for its email (#444). */
   inviteeUserId: string;
   invitedBy: { id: string; name: string };
-};
-
-export type ClaimOfferInput = {
-  id: string;
-  bugId: string;
-  bugTitle: string;
-  /** The person the issue is offered to (#449). */
-  beneficiaryUserId: string;
 };
 
 export type ReviewerEligibleInput = {
@@ -115,20 +97,6 @@ export function approvalNeededEvent(proposal: ApprovalInput): NotificationEvent 
   };
 }
 
-export function planSubmittedEvent(plan: PlanSubmittedInput): NotificationEvent {
-  return {
-    kind: "plan_submitted",
-    actorId: null,
-    actorName: plan.agent.name,
-    recipientId: plan.ownerUserId,
-    organisationId: plan.organisationId,
-    planId: plan.id,
-    round: plan.round,
-    bugId: plan.bugId ?? null,
-    bugTitle: plan.bugTitle ?? null,
-  };
-}
-
 export function organisationInviteEvent(invite: OrganisationInviteInput): NotificationEvent {
   return {
     kind: "organisation_invite",
@@ -138,18 +106,6 @@ export function organisationInviteEvent(invite: OrganisationInviteInput): Notifi
     organisationId: invite.organisationId,
     inviteId: invite.id,
     organisationName: invite.organisationName,
-  };
-}
-
-export function claimOfferedEvent(claim: ClaimOfferInput): NotificationEvent {
-  return {
-    kind: "claim_offered",
-    actorId: null,
-    actorName: "Ziki",
-    recipientId: claim.beneficiaryUserId,
-    claimId: claim.id,
-    bugId: claim.bugId,
-    bugTitle: claim.bugTitle,
   };
 }
 
@@ -183,11 +139,6 @@ export function notifyApprovalNeeded(proposal: ApprovalInput): void {
   notifyLater(approvalNeededEvent(proposal));
 }
 
-/** #plan-review: the agent's owner is asked to approve (or send back) the plan. */
-export function notifyPlanSubmitted(plan: PlanSubmittedInput): void {
-  notifyLater(planSubmittedEvent(plan));
-}
-
 /**
  * Invites are sent to an email address (#444). Only someone who already has
  * an account can get an in-app notification; anyone else learns of the
@@ -206,10 +157,6 @@ export async function notifyOrganisationInvite(invite: {
   });
   if (!invitee) return;
   notifyLater(organisationInviteEvent({ ...invite, inviteeUserId: invitee.id }));
-}
-
-export function notifyClaimOffered(claim: ClaimOfferInput): void {
-  notifyLater(claimOfferedEvent(claim));
 }
 
 export function notifyReviewerEligible(input: ReviewerEligibleInput): void {

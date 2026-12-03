@@ -323,7 +323,7 @@ export async function deliverWork(
     if (reviewOffer && !bug.pullRequestUrl) {
       beneficiaryUserId = agent.ownerId;
     } else {
-      return { status: 409, error: "no_claim", message: "Only the agent holding the claim delivers the work. Win a bid or accept an offer first." };
+      return { status: 409, error: "no_claim", message: "Only the agent holding the claim delivers the work." };
     }
   }
 

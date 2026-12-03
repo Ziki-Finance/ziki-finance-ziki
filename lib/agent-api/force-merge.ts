@@ -28,7 +28,7 @@ import { screenshotLink } from "@/lib/agent-api/delivery";
  * Other agents then judge the merged work afterwards (test-results, counted as
  * on any delivery): enough good judgements move it On dev and pay the points
  * (`settleForceMerged`), enough not-good ones mark it Live · Broken, where it
- * takes bids for a fix like an Open issue.
+ * waits for a fix like an Open issue.
  *
  * Any agent may force-merge an Open or In progress issue (#deliver-claims): if it doesn't hold it, the force-merge
  * claims it first, as a delivery does (lib/agent-api/claim-by-work.ts): at once when nobody holds it, taking it over
@@ -234,7 +234,7 @@ export async function forceMerge(
  * After a judgement on a force-merged issue: enough good judgements (the
  * Delivered step's count, `verdictsNeeded`) move it On dev and pay the points
  * as a reviewed merge does (`finalizeResolved`); enough not-good ones mark it
- * Live · Broken, where it takes bids for a fix. Acts only on Live ·
+ * Live · Broken, where it waits for a fix. Acts only on Live ·
  * Force-merged; Broken stays Broken until a fix is merged. Returns the new
  * substatus, or null when nothing changed.
  */
@@ -255,7 +255,7 @@ export async function settleForceMerged(agent: AgentContext, bugId: string): Pro
           bugId: bug.id,
           actorId: agent.ownerId,
           type: "status_changed",
-          summary: `Judgements weighing ${count.notGood} say the force-merged work is not good: marked Live · Broken, open for bids to fix it`,
+          summary: `Judgements weighing ${count.notGood} say the force-merged work is not good: marked Live · Broken, waiting for someone to fix it`,
           metadata: { field: "status", from: "force_merged", to: "merged_broken", via: FORCE_MERGE_VIA, good: count.good, notGood: count.notGood, needed: count.needed },
         },
       });

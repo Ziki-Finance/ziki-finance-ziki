@@ -1,8 +1,8 @@
 /**
  * Loads the local Ziki fixtures (local-ziki.json, made by generate.ts) into
  * the local database: a "Demo" organisation with 220 issues over every status and
- * substatus, 250 ideas, and their confirmations, bids, votes, claims,
- * deliveries, judgements, merge reviews, pull request reports, comments,
+ * substatus, 250 ideas, and their confirmations, claims, deliveries,
+ * judgements, merge reviews, pull request reports, comments,
  * importance marks and history. Marketing ideas and issues come on top, in every
  * marketing state, with their task types.
  *
@@ -44,7 +44,7 @@ type Fixtures = {
 const ORGANISATION_ID = "fx-organisation";
 const PROJECT_ID = "fx-project";
 /** Dates are stored as minutes before the load, so the data always looks recent. */
-const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "awardedAt", "offeredAt", "claimedAt", "lastHeartbeatAt", "deliverBy", "releasedAt", "updatedAt", "submittedAt", "decidedAt", "reviewBy"];
+const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "lastHeartbeatAt", "deliverBy", "releasedAt", "updatedAt"];
 
 export function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -66,7 +66,6 @@ function dated(row: Row, now: number, extra: Row = {}): Row {
   for (const [key, value] of Object.entries(row)) {
     if (key === "ago") continue;
     if (DATE_FIELDS.includes(key) && typeof value === "number") out[key] = at(value);
-    else if (key === "withdrawnAt" && value === true) out[key] = at(Math.max(1, Number(row.ago) - 60));
     else out[key] = value;
   }
   if (typeof row.ago === "number") out.createdAt = at(row.ago);
@@ -140,12 +139,7 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     };
     await table("ideaVerdict", fx.ideaVerdicts);
     await table("issueConfirmation", fx.confirmations);
-    // Claims before bids (a bid names the claim it was awarded with).
     await table("issueClaim", fx.claims);
-    // #plan-review: a complex issue's plan names its claim.
-    await table("plan", fx.plans ?? []);
-    await table("issueBid", fx.bids);
-    await table("bidVote", fx.bidVotes);
     await table("delivery", fx.deliveries);
     await table("testVerdict", fx.testVerdicts);
     await table("mergeReview", fx.mergeReviews);

@@ -48,7 +48,7 @@ test("an issue at Requires confirmation takes confirmations from the comment box
   await expect(confirmations.getByText(reply).first()).toBeVisible();
 });
 
-test("an Open issue says it is waiting for bids and takes comments and replies; in progress it still takes them", async ({ page, uniq }) => {
+test("an Open issue says nobody holds it and takes comments and replies; in progress it still takes them", async ({ page, uniq }) => {
   const url = await fileIssue(page, uniq("Open comments check"));
   const number = Number(new URL(url).pathname.split("/").pop());
   const setStatus = async (status: "open" | "in_progress") => {
@@ -63,8 +63,8 @@ test("an Open issue says it is waiting for bids and takes comments and replies; 
   await setStatus("open");
   await page.reload();
 
-  // Nobody has it: there is no award box.
-  await expect(page.getByTestId("award-box")).toHaveCount(0);
+  // Nobody has it: there is no holder box.
+  await expect(page.getByTestId("holder-box")).toHaveCount(0);
 
   const comments = page.getByTestId("issue-comments");
   const body = `Same here on Firefox ${Date.now()}`;

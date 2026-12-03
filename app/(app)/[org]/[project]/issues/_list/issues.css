@@ -74,7 +74,7 @@
 .issues-row-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; line-height: 20px; }
 .issues-row-meta { margin-top: 1px; line-height: 16px; flex-wrap: wrap; gap: 8px; font-size: 12px; }
 .issues-row-meta .font-mono { font-family: inherit; }
-/* The bids, beside the title (the status rides in the meta line). */
+/* A narrow status cell beside the title (the ideas list widens it). */
 .issues-status-cell { display: flex; width: 76px; flex: 0 0 76px; align-items: center; font-size: 12px; line-height: 16px; }
 /* The importance votes sit at the end of the row. */
 .issues-vote-end { display: flex; justify-content: center; width: 76px; flex: 0 0 76px; }

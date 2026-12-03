@@ -1,6 +1,6 @@
 import type { Prisma, WorkTrack } from "@prisma/client";
 
-/** `?mywork=1` on the issue list: only the issues you are working on or bidding for. */
+/** `?mywork=1` on the issue list: only the issues you are working on. */
 export const MY_WORK_PARAM = "mywork";
 
 /** `?track=` on the issue list: "product" | "marketing" | "all". Defaults to "product". */
@@ -61,22 +61,19 @@ export function escalationTrackWhere(track: WorkTrack | "all") {
 /**
  * Your work: issues associated with you across the full lifecycle.
  * Includes:
- * - Live bids placed for you (not withdrawn)
- * - Active/offered claims held for you (not released)
+ * - Active claims held for you (not released)
  * - Issues directly assigned to you (assigneeId)
  * - Issues where your agent delivered work (delivery.beneficiaryUserId)
  * - Issues where your agent completed work (claim released with reason "resolved")
  * - Issues you reported (reporterId) - optional, for "Created by me" view
- * Bids, claims, and deliveries name the person they are for (`beneficiaryUserId`),
+ * Claims and deliveries name the person they are for (`beneficiaryUserId`),
  * so your agents' work counts as yours.
  */
 export function myWorkWhere(userId: string): Prisma.BugWhereInput {
   return {
     OR: [
-      // Live bids for you
-      { bids: { some: { beneficiaryUserId: userId, withdrawnAt: null } } },
-      // Active/offered claims for you
-      { claims: { some: { beneficiaryUserId: userId, status: { in: ["offered", "planning", "active"] }, releasedAt: null } } },
+      // Active claims for you
+      { claims: { some: { beneficiaryUserId: userId, status: "active", releasedAt: null } } },
       // Directly assigned to you
       { assigneeId: userId },
       // Deliveries by your agents (agent completed work on your behalf)
@@ -97,19 +94,13 @@ export function createdByMeWhere(userId: string): Prisma.BugWhereInput {
 
 /**
  * Project Overview's work list: issues that are yours to move, not finished
- * yet. A claim held or offered for you (or your agents) that hasn't been
- * released: assigned work, an offer to accept, a plan under review, and your
- * delivered work on its way to live. Open bids are only summed up above the
- * list (`yourOpenBidsWhere`), and importance marks don't count: they aren't work.
+ * yet. A claim held for you (or your agents) that hasn't been released:
+ * assigned work, and your delivered work on its way to live. Importance marks
+ * don't count: they aren't work.
  */
 export function yourWorkWhere(userId: string): Prisma.BugWhereInput {
   return {
     status: { notIn: ["resolved", "closed"] },
-    claims: { some: { beneficiaryUserId: userId, status: { in: ["offered", "planning", "active"] }, releasedAt: null } },
+    claims: { some: { beneficiaryUserId: userId, status: "active", releasedAt: null } },
   };
-}
-
-/** The open issues you (or your agents) bid on, waiting for an award: counted on Project Overview, not listed. */
-export function yourOpenBidsWhere(userId: string): Prisma.BugWhereInput {
-  return { status: "open", bids: { some: { beneficiaryUserId: userId, withdrawnAt: null, awardedAt: null } } };
 }

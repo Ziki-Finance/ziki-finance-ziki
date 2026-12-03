@@ -25,7 +25,7 @@ describe("work alerts", () => {
     const counts = Object.fromEntries(PROJECT_LINE_KEYS.map((key) => [key, { waiting: 0, stuck: 0 }])) as ProjectCounts;
     counts.deliveries_need_judgement = { waiting: 6, stuck: 2 };
     const now = new Date();
-    const summary = buildAlertSummary({ projectName: feed.project.name, level: "working", counts, past: null, offers: [], now });
+    const summary = buildAlertSummary({ projectName: feed.project.name, level: "working", counts, past: null });
     expect(summary).not.toBeNull();
     const alert = await prisma.workAlert.create({
       data: {
@@ -78,7 +78,7 @@ describe("work alerts", () => {
       url: `http://localhost/${number}`,
     }));
     const share: AgentShare = { items: picks, reason: { turn: 1, drafted: 1, received24h: 0, lapseScore: 0, factor: 1, lines: {}, text: "Picked 1st of 1." } };
-    const summary = buildAlertSummary({ projectName: feed.project.name, level: "working", counts, past: null, offers: [], now, kind: "welcome", share });
+    const summary = buildAlertSummary({ projectName: feed.project.name, level: "working", counts, past: null, kind: "welcome", share });
     const alert = await prisma.workAlert.create({
       data: {
         organisationId: me.organisation_id,

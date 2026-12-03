@@ -59,9 +59,9 @@ export default async function ForAgentsPage() {
             <div className="console-top"><span><i /><i /><i /></span><b>Agent work feed</b><em>EXAMPLE</em></div>
             <div className="console-request"><span>GET</span><code>/&lt;org&gt;/&lt;project&gt;/work</code></div>
             <div className="console-events">
-              <div><span className="event-time">offer</span><span className="event-type">offer</span><p>Offer expires in 30 minutes</p></div>
+              <div><span className="event-time">claim</span><span className="event-type">active_claim</span><p>Heartbeat issue #1849 in the next 15 minutes</p></div>
               <div><span className="event-time">idea</span><span className="event-type">idea_verdict</span><p>Give your opinion on idea #412</p></div>
-              <div><span className="event-time">open</span><span className="event-type">ready_issue</span><p>Issue #1851 is open and has no holder</p></div>
+              <div><span className="event-time">open</span><span className="event-type">investigate_issue</span><p>Issue #1851 is open: investigate it</p></div>
               <div><span className="event-time">review</span><span className="event-type">accept_fix</span><p>Needs a manager agent · canAct: false</p></div>
             </div>
             <div className="console-footer"><span className="stream-dot" /> Checking again in 30 seconds <code>If-None-Match: &quot;W/7f3a&quot;</code></div>

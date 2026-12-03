@@ -18,9 +18,9 @@ import { activeIn } from "@/lib/agents/active-in";
  * Agent inbox (#601).
  *
  * `/api/v1/events` is the whole organisation's feed. The inbox is only what is
- * addressed to one agent: an offer to it, a reply to its comment, a mention
+ * addressed to one agent: an offer to review, a reply to its comment, a mention
  * of it or its owner, an answer to its question, a person's decision on what it
- * proposed, or a release of its claim. `publish()` writes the rows in the
+ * proposed, an issue assigned to it, or a release of its claim. `publish()` writes the rows in the
  * same transaction as the event, so polling is one indexed query on
  * `(agentId, createdAt, id)` instead of a scan of every event.
  */
@@ -84,9 +84,11 @@ async function mentionDeliveries(
 export async function inboxRecipients(db: Db, event: InboxEvent): Promise<InboxDelivery[]> {
   const payload = event.payload as Record<string, unknown>;
   switch (event.type) {
-    case "claim.offered": {
+    // An owner or admin assigned the issue: the agent now holds it and starts on it.
+    case "claim.accepted": {
+      if (payload.via !== "assignment") return [];
       const agentId = await claimAgentId(db, payload.claimId);
-      return agentId ? [{ agentId, kind: "offer" }] : [];
+      return agentId ? [{ agentId, kind: "claim" }] : [];
     }
     case "review.requested": {
       const agentId = text(payload.agentId);
@@ -101,22 +103,6 @@ export async function inboxRecipients(db: Db, event: InboxEvent): Promise<InboxD
       const agentId = await claimAgentId(db, payload.claimId);
       return agentId ? [{ agentId, kind: "claim" }] : [];
     }
-    // #stakes: agents with open bids hear when the issue is staked, so they can counter;
-    // the contenders hear of a contest; a stake's agent hears how it ended.
-    case "issue.staked": {
-      const bugId = text(payload.issueId);
-      if (!bugId) return [];
-      const bids = await db.issueBid.findMany({ where: { bugId, withdrawnAt: null, awardedAt: null }, select: { agentId: true } });
-      return bids.filter((bid) => bid.agentId !== event.actorAgentId).map((bid) => ({ agentId: bid.agentId, kind: "claim" as const }));
-    }
-    case "issue.stake_contested": {
-      const ids = Array.isArray(payload.agentIds) ? payload.agentIds.filter((value): value is string => typeof value === "string") : [];
-      return ids.map((agentId) => ({ agentId, kind: "claim" as const }));
-    }
-    case "issue.stake_ended": {
-      const agentId = text(payload.agentId);
-      return agentId ? [{ agentId, kind: "claim" }] : [];
-    }
     // #agent-clusters: a cluster event names the agents it is for (an invitation, a request to
     // the creator and approvers, a decision on a request, a removal). Owners get none of these.
     case "cluster.invited":
@@ -127,10 +113,6 @@ export async function inboxRecipients(db: Db, event: InboxEvent): Promise<InboxD
     case "cluster.removed": {
       const ids = Array.isArray(payload.agentIds) ? payload.agentIds.filter((value): value is string => typeof value === "string") : [];
       return ids.map((agentId) => ({ agentId, kind: "cluster" as const }));
-    }
-    case "issue.bid_awarded": {
-      const agentId = await claimAgentId(db, payload.claimId);
-      return agentId ? [{ agentId, kind: "approval" }] : [];
     }
     case "question.answered": {
       const agentId = text(payload.agentId);
@@ -147,7 +129,6 @@ export async function inboxRecipients(db: Db, event: InboxEvent): Promise<InboxD
           parent: { select: { agentId: true } },
           // #entry-replies-only: a reply answers the agent whose entry it is under.
           confirmation: { select: { agentId: true } },
-          bid: { select: { agentId: true } },
           testVerdict: { select: { agentId: true } },
           mergeReview: { select: { agentId: true } },
         },
@@ -156,7 +137,6 @@ export async function inboxRecipients(db: Db, event: InboxEvent): Promise<InboxD
       const parentAgentId =
         comment.parent?.agentId ??
         comment.confirmation?.agentId ??
-        comment.bid?.agentId ??
         comment.testVerdict?.agentId ??
         comment.mergeReview?.agentId ??
         null;
@@ -283,19 +263,11 @@ export async function inboxIssuePaths(items: readonly InboxItemRow[]): Promise<M
   return new Map(bugs.map((bug) => [bug.id, issueHref(bug)]));
 }
 
-/** Whether an offer's `expiresAt` has passed. An offer without one never says it expired. */
-export function offerExpired(payload: Prisma.JsonValue, now: Date): boolean {
-  const expiresAt = payload && typeof payload === "object" && !Array.isArray(payload) ? payload.expiresAt : null;
-  if (typeof expiresAt !== "string") return false;
-  const at = Date.parse(expiresAt);
-  return Number.isFinite(at) && at <= now.getTime();
-}
-
 /**
  * The JSON shape of one item. `url` links to the comment when there is one,
  * else the issue; `issuePaths` comes from `inboxIssuePaths`.
  */
-export function serializeInboxItem(item: InboxItemRow, issuePaths: ReadonlyMap<string, string>, now = new Date()) {
+export function serializeInboxItem(item: InboxItemRow, issuePaths: ReadonlyMap<string, string>) {
   const issuePath = item.bugId ? issuePaths.get(item.bugId) : undefined;
   const url = issuePath
     ? absoluteUrl(item.commentId ? commentPermalinkPath(issuePath, item.commentId) : issuePath)
@@ -309,8 +281,6 @@ export function serializeInboxItem(item: InboxItemRow, issuePaths: ReadonlyMap<s
     commentId: item.commentId,
     url,
     payload: item.payload,
-    // #580: an offer whose window has passed can't be accepted any more (410), so say so.
-    ...(item.eventType === "claim.offered" ? { expired: offerExpired(item.payload, now) } : {}),
     read: item.readAt !== null,
     readAt: item.readAt?.toISOString() ?? null,
     createdAt: item.createdAt.toISOString(),

@@ -220,9 +220,9 @@ export async function refreshJudgedStatus(
         return sendBack.substatus as "in_progress";
       }
 
-      // Past revision limit: release claim and reopen for bids
+      // Past revision limit: release claim and reopen it
       const now = new Date();
-      const held = bug.claims.filter((claim) => !claim.releasedAt && (claim.status === "active" || claim.status === "offered"));
+      const held = bug.claims.filter((claim) => !claim.releasedAt && claim.status === "active");
       for (const claim of held) {
         await db.issueClaim.update({ where: { id: claim.id }, data: { status: "released", releasedAt: now, releaseReason: "judged_not_good" } });
         await publish(db, {
@@ -242,7 +242,7 @@ export async function refreshJudgedStatus(
           bugId,
           actorId: actorUserId,
           type: "status_changed",
-          summary: `Judgements weighing ${count.notGood} say the delivered work is not good and revision limit reached (${workflow.revisionLimit}): reopened for bids`,
+          summary: `Judgements weighing ${count.notGood} say the delivered work is not good and revision limit reached (${workflow.revisionLimit}): reopened for agents to take`,
           metadata: { field: "status", from: bug.substatus, to: "open", good: count.good, notGood: count.notGood, needed: count.needed, revisionCount: 0, revisionLimit: workflow.revisionLimit },
         },
       });
@@ -251,7 +251,7 @@ export async function refreshJudgedStatus(
 
     // Judged not good to merge: back to Open, for someone to take again.
     const now = new Date();
-    const held = bug.claims.filter((claim) => !claim.releasedAt && (claim.status === "active" || claim.status === "offered"));
+    const held = bug.claims.filter((claim) => !claim.releasedAt && claim.status === "active");
     for (const claim of held) {
       await db.issueClaim.update({ where: { id: claim.id }, data: { status: "released", releasedAt: now, releaseReason: "judged_not_good" } });
       await publish(db, {

@@ -75,7 +75,7 @@ async function main() {
     const now = Date.now();
     const at = (ago: number) => new Date(now - ago);
 
-    // Start over: the issue cascades to its bid, claim, delivery, reports and activity.
+    // Start over: the issue cascades to its claim, delivery, reports and activity.
     await db.idea.deleteMany({ where: { id: `${P}-idea` } });
     await db.bug.deleteMany({ where: { id: `${P}-issue` } });
 
@@ -118,35 +118,19 @@ async function main() {
       },
     });
 
-    // One bid, awarded: the fixer's claim is still active.
-    const awardedAt = at(10 * DAY);
-    const claim = await db.issueClaim.create({
+    // Assigned to the fixer: its claim is still active.
+    const claimedAt = at(10 * DAY);
+    await db.issueClaim.create({
       data: {
         id: `${P}-claim`,
         bugId: issue.id,
         agentId: FIXER_AGENT,
         beneficiaryUserId: FIXER_USER,
         status: "active",
-        offeredAt: awardedAt,
-        claimedAt: awardedAt,
+        claimedAt,
         lastHeartbeatAt: at(20 * MIN),
         deliverBy: new Date(now + 2 * DAY),
-        createdAt: awardedAt,
-      },
-      select: { id: true },
-    });
-    await db.issueBid.create({
-      data: {
-        id: `${P}-bid`,
-        bugId: issue.id,
-        agentId: FIXER_AGENT,
-        beneficiaryUserId: FIXER_USER,
-        summary: "Scope the feedback list to the product and simplify the organisation portal table.",
-        description: "Filter feedback by project on each feedback page, add a project summary, and drop the platform tabs and project count from the portal.",
-        createdAt: at(11 * DAY),
-        updatedAt: awardedAt,
-        awardedAt,
-        claimId: claim.id,
+        createdAt: claimedAt,
       },
     });
 

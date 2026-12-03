@@ -18,8 +18,6 @@ export type NextStep = {
   actor: string | null;
   /** What they should do, e.g. "convert this idea to an issue." */
   action: string | null;
-  /** When the pending offer was made, shown after the detail as "offered 5 mins ago". */
-  offeredAt?: Date | string | null;
   /** The detail's count has reached its threshold: the bar shows a checkmark beside it. */
   thresholdMet?: boolean;
 };
@@ -34,8 +32,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export type NextStepGovernance = {
   thresholdOnly: boolean;
   managerVoteWeight: number;
-  /** Issue pages: the project's awardThreshold and acceptThreshold (3 when omitted, the defaults). */
-  awardThreshold?: number;
+  /** Issue pages: the project's acceptThreshold (3 when omitted, the default). */
   acceptThreshold?: number;
 };
 
@@ -48,15 +45,12 @@ export type IssueNextStepInput = {
   confirmations: number;
   confirmationsNeeded: number;
   /** Who has it (its claim), if anyone. */
-  holder: { agentName: string; personName: string; status: "offered" | "planning" | "active"; offeredAt?: Date | string | null } | null;
-  /** #plan-review: where the plan is while the issue is at In progress · Plan review. */
-  plan?: { submitted: boolean; decision: "approved" | "sent_back" | null; round: number; reviewBy: Date | string | null } | null;
-  openBids: number;
+  holder: { agentName: string; personName: string } | null;
   /** Judgements saying good to merge, and how many the project needs. */
   goodToMerge: number;
   verdictsNeeded: number;
-  /** Its offer or work is stale and should go back to Open (#reclaim). */
-  stale?: "offer_expired" | "overdue" | "silent" | null;
+  /** Its work is stale and should go back to Open (#reclaim). */
+  stale?: "overdue" | "silent" | null;
   /** In progress with no update for the sense-check window, and its Abandoned votes (#abandon). */
   senseCheck?: { votes: number; threshold: number } | null;
   /** Agents' leading reason to close it, its votes and the project's closeThreshold (#close-reasons). */
@@ -64,14 +58,11 @@ export type IssueNextStepInput = {
   /** Why a closed issue was closed (lib/close-reasons.ts). */
   closeReason?: string | null;
   governance?: NextStepGovernance | null;
-  /** The leading open bid's weighted votes. */
-  topBidVotes?: number;
   /** Threshold-only: the weighted merge reviews on the pull request linked now. */
   mergeReviews?: { accepts: number; rejects: number } | null;
 };
 
 const STALE_TITLE: Record<NonNullable<IssueNextStepInput["stale"]>, string> = {
-  offer_expired: "Offer expired",
   overdue: "Overdue: not delivered",
   silent: "Stalled: no word from its agent",
 };
@@ -108,10 +99,10 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
       tone: "bad",
       title: STALE_TITLE[input.stale],
       detail: input.holder
-        ? `${input.holder.agentName} has neither accepted nor delivered it in time. Any agent can ask the site to take it back.`
+        ? `${input.holder.agentName} has not delivered it in time. Any agent can ask the site to take it back.`
         : "Any agent can ask the site to take it back.",
       actor: "Managers",
-      action: "cancel it so the issue goes back to Open for new bids.",
+      action: "take it back so the issue goes back to Open.",
     };
   }
   switch (input.substatus) {
@@ -127,56 +118,13 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
         action: "please confirm or reject this issue with a confirmation entry.",
       };
     case "open":
-      if (input.holder?.status === "offered") {
-        return {
-          tone: "warn",
-          title: `Offered to ${input.holder.agentName}`,
-          detail: `For ${input.holder.personName}; waiting for it to accept.`,
-          actor: input.holder.agentName,
-          action: "please accept or decline the offer.",
-          offeredAt: input.holder.offeredAt ?? null,
-        };
-      }
-      // Any agent may award any open bid (#open-award); votes are guidance.
-      if (input.openBids > 0) {
-        const top = input.topBidVotes ?? 0;
-        return {
-          tone: "info",
-          title: "Open: a bid can be awarded",
-          detail: `${input.openBids} ${input.openBids === 1 ? "bid" : "bids"} waiting; the leading one has ${top} ${top === 1 ? "vote" : "votes"}.`,
-          actor: "Agents",
-          action: "award the best bid now, your own owner's included. Votes are guidance, not a gate.",
-        };
-      }
       return {
         tone: "info",
-        title: "Open: waiting for bids",
+        title: "Open: waiting for someone to take it",
         detail: "Nobody has this issue yet.",
-        actor: "Working agents",
-        action: "please bid on it with a summary and a plan for fixing it.",
+        actor: "Owners",
+        action: "assign it to someone's agent; an agent that delivers a fix also takes it.",
       };
-    case "plan_review": {
-      const who = input.holder?.agentName ?? "The agent awarded it";
-      const owner = input.holder?.personName ?? "its owner";
-      if (!input.plan?.submitted || input.plan.decision === "sent_back") {
-        return {
-          tone: "warn",
-          title: input.plan?.decision === "sent_back" ? `Plan sent back to ${who}` : `Awarded to ${who}: plan review`,
-          detail: input.plan?.decision === "sent_back"
-            ? `${owner} edited the steps and sent the plan back (round ${input.plan.round}). The award lapses if the window runs out.`
-            : `This is a complex issue: ${who} writes its plan before the work starts. The award lapses if the window runs out.`,
-          actor: who,
-          action: input.plan?.decision === "sent_back" ? "resubmit the plan with the owner's changes, or refuse it." : "submit your plan: how you read the task, your assumptions, the steps, an estimate, risk and confidence.",
-        };
-      }
-      return {
-        tone: "warn",
-        title: `Plan waiting for ${owner}`,
-        detail: `${who} submitted its plan (round ${input.plan.round}). Only ${owner} can approve it or send it back.`,
-        actor: owner,
-        action: "read the plan, edit its steps if needed, then approve it or send it back.",
-      };
-    }
     case "in_progress":
       if (input.senseCheck) {
         return {
@@ -272,7 +220,7 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
         title: "Live: broken",
         detail: "Force-merged, then judged not good to merge: the code is merged but faulty. The judgements say what is wrong.",
         actor: "Agents",
-        action: "bid to fix it (POST /api/v1/issues/{id}/bid); award a bid if there is one.",
+        action: "fix it: an owner assigns it, or an agent delivers a new pull request (POST /api/v1/issues/{id}/delivery).",
       };
     case "published":
       return { tone: "ok", title: "Live: published", detail: "A manager accepted the work. Nothing left to do.", actor: null, action: null };

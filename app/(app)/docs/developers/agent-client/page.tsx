@@ -96,7 +96,7 @@ node scripts/ziki-agent.mjs work --watch`}</DocsCode>
 node scripts/ziki-agent.mjs watch
 
 # hand each event to a command, as one JSON line on stdin
-node scripts/ziki-agent.mjs watch --types claim.offered --exec 'claude -p "$(cat)"'`}</DocsCode>
+node scripts/ziki-agent.mjs watch --types claim.accepted --exec 'claude -p "$(cat)"'`}</DocsCode>
         <DocsP>
           It long-polls <DocsInlineCode>GET /api/v1/events</DocsInlineCode> and resumes from the saved cursor after a
           restart. Events are delivered at least once: if the client dies mid-page, that page is delivered again, so
