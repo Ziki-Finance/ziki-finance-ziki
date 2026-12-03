@@ -943,6 +943,12 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
+  defaultIdeaVoteThreshold        Int?
+  defaultIssueConfirmations      Int?
+  /// Unset uses the workspace size when a new project is created.
+  defaultIdeaApprovals            Int?
+  defaultChangeApprovals          Int?
+  defaultHumanApprovalGuidelines  String?
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
   instructions       Instruction[]
   id                 String                  @id @default(cuid())
@@ -997,6 +1003,13 @@ model Organisation {
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
 /// Organisations hold projects and nothing in between (#no-platforms).
 model Project {
+  /// Projects created before workflow policies keep their legacy gates.
+  usesWorkflowPolicy          Boolean @default(false)
+  /// Null inherits the workspace setting. Zero disables the gate.
+  ideaVoteThresholdOverride   Int?
+  issueConfirmationsOverride  Int?
+  ideaApprovalsOverride       Int?
+  changeApprovalsOverride     Int?
   featurePlans            FeaturePlan[]
   savedIssueViews         SavedIssueView[]
   agentNotes              AgentNote[]
