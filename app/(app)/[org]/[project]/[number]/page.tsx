@@ -840,7 +840,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // Its own block only while confirming is the step (#issue-confirmations): past Requires confirmation the
   // confirmations stay under Activity, where one can still be added while it is unconfirmed.
   // Before work starts, the confirmations read as comments in the Comments tab; once it starts, under Activity.
-  const confirmationsUpFront = confirming && (bug.substatus === "requires_confirmation" || bug.status === "open");
+  const confirmationsUpFront = !bug.isDeleted && bug.status === "open" && Boolean(confirmationsData?.entries.length);
   // Moved on (a bid can be awarded first, #open-award) but nobody has confirmed it yet: the Status says so.
   const unconfirmedPast = confirming && bug.substatus !== "requires_confirmation";
   // Anyone may confirm their own issue (#confirmation-weights): it counts 1.
