@@ -1,5 +1,6 @@
 import { afterSendBack, judgementCounts } from "@/lib/marketing/track";
 import { countedMergeVerdicts, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
+import { countJudgements } from "@/lib/agent-api/tested-status";
 import { buildCard, checksFor, countsWithProof, judgementProof, NO_CHECKS, proofProblem, type ProofRules } from "@/lib/proof";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -70,7 +71,7 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
 const tested = vi.hoisted(() => ({ refreshJudgedStatus: vi.fn() }));
-vi.mock("@/lib/agent-api/tested-status", () => ({ refreshJudgedStatus: tested.refreshJudgedStatus }));
+vi.mock("@/lib/agent-api/tested-status", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agent-api/tested-status")>()), refreshJudgedStatus: tested.refreshJudgedStatus }));
 
 const notify = vi.hoisted(() => ({ notifyMergeFailed: vi.fn() }));
 vi.mock("@/lib/agent-notifications", () => ({ notifyMergeFailed: notify.notifyMergeFailed }));
@@ -227,6 +228,14 @@ describe("submitTestVerdict: who may verdict (#434)", () => {
     expect(countedMergeVerdicts(own("manager"), held, reviewed, "organisation_zedu").weight).toBe(MANAGER_VERDICT_WEIGHT);
     // A working agent's verdict on its own work never counts.
     expect(countedMergeVerdicts(own("working"), held, reviewed, "organisation_zedu").weight).toBe(0);
+  });
+
+  it("counts the credited person's manager agent on a delivery filed for them with no claim (#791)", () => {
+    const stranded = { organisationId: "organisation_zedu", pullRequestUrl: "https://github.com/emerjent/ziki/pull/5", pullRequestHeadSha: null,
+      beneficiaryUserId: "ada", claims: [] } as unknown as Parameters<typeof countJudgements>[1];
+    const verdict = { goodToMerge: true, headSha: null, proof: null, onBehalfOfUserId: "ada", weightClass: "manager",
+      agent: { id: "ada-manager", ownerUserId: "ada", activations: [{ organisationId: "organisation_zedu", level: "manager" }] } };
+    expect(countJudgements([verdict] as never, stranded, NO_CHECKS).good).toBe(MANAGER_VERDICT_WEIGHT);
   });
 
 });

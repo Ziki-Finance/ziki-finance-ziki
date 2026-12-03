@@ -77,7 +77,7 @@ export async function strandedDelivery(bugId: string, db: Db = prisma, now: Date
   if (!creditedUserId) return null;
 
   const checks = checksFor(await loadProofRules(db, bug.organisationId), bug);
-  const { good } = countJudgements(verdicts, bug, [creditedUserId], checks);
+  const { good } = countJudgements(verdicts, bug, checks);
   const { verdictsNeeded } = await workflowFor(bug.projectId, db);
   return { pullRequestUrl, creditedUserId, linkedAt, goodVerdicts: good, needed: verdictsNeeded };
 }

@@ -6,7 +6,6 @@ import { hasLevel, requireLevel } from "@/lib/agents/levels";
 import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { cursorOrderBy, cursorWhere, decodeCursor, MAX_PAGE_SIZE, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
-import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
 import { countJudgements, judgedBugSelect, judgementSelect, type Judgement } from "@/lib/agent-api/tested-status";
 import { checksFor, loadProofRules } from "@/lib/proof";
 import { strandedDelivery, type StrandedDelivery } from "@/lib/agent-api/stranded-delivery";
@@ -444,14 +443,9 @@ async function judgementsOn(
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: judgementSelect,
   });
-  // With no claim, whoever the deliveries on this pull request credit can't judge it (tested-status.ts).
-  const credited = deliveredClaim(bug)
-    ? []
-    : (await prisma.delivery.findMany({ where: { bugId: bug.id, pullRequestUrl: bug.pullRequestUrl! }, select: { beneficiaryUserId: true } }))
-      .map((delivery) => delivery.beneficiaryUserId);
   const checks = checksFor(await loadProofRules(prisma, bug.organisationId), bug);
-  const { good, notGood } = countJudgements(verdicts, bug, credited, checks);
-  const goodAtHead = headSha ? countJudgements(verdicts.filter((v) => sameCommit(v.headSha, headSha)), bug, credited, checks).good : null;
+  const { good, notGood } = countJudgements(verdicts, bug, checks);
+  const goodAtHead = headSha ? countJudgements(verdicts.filter((v) => sameCommit(v.headSha, headSha)), bug, checks).good : null;
   const byCaller = verdicts.some((v) => v.agent.ownerUserId === callerOwnerId || v.onBehalfOfUserId === callerOwnerId);
   return { counts: { good, notGood, needed, goodAtHead, headSha }, byCaller };
 }
