@@ -4,10 +4,11 @@ import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { prisma } from "@/lib/prisma";
 import { FINISHED_CHECK_STATUSES, ownershipProofRequired, TARGET_KIND_LABEL } from "@/lib/security-checks";
-import { OrgPageHeader, orgListCard } from "@/app/(app)/[org]/settings/org-ui";
+import { OrgPageHeader, orgListCard } from "@/app/(app)/[org]/old_settings/org-ui";
 import { OwnershipSteps } from "./ownership-steps";
 import { QuickScanLink } from "@/components/security-checks/quick-scan-link";
 import { readQuickScan } from "@/lib/security-checks/entry";
+import { refOf, settingsPath } from "@/lib/project-paths";
 
 export const metadata = { title: "Show it's yours" };
 
@@ -59,7 +60,7 @@ export default async function VerifySecurityTargetPage({ params }: { params: Pro
       ? await prisma.project.findMany({
           where: { organisationId: access.organisationId, archivedAt: null },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: { slug: true, githubInstallationId: true },
+          select: { slug: true, githubInstallationId: true, organisation: { select: { slug: true } } },
         })
       : [];
   const appConnected = projects.some((project) => project.githubInstallationId);
@@ -107,7 +108,7 @@ export default async function VerifySecurityTargetPage({ params }: { params: Pro
             kind={target.kind}
             value={target.value}
             token={target.ownershipToken}
-            github={{ connected: appConnected, settingsHref: settingsProject ? `/projects/${encodeURIComponent(settingsProject.slug)}/settings` : null }}
+            github={{ connected: appConnected, settingsHref: settingsProject ? settingsPath(refOf(settingsProject), "code") : null }}
           />
         )}
       </section>

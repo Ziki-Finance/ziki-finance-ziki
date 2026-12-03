@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Organisation membership (#425): reports are filed into the reporter's organisation,
- * someone with no membership can't file at all, an area from another project
- * is refused, and an issue in another organisation is "not found".
+ * someone with no membership can't file at all, and an issue in another
+ * organisation is "not found".
  */
 
 const membershipFindUnique = vi.hoisted(() => vi.fn());
@@ -17,7 +17,6 @@ const bugFindUnique = vi.hoisted(() => vi.fn());
 const bugCreate = vi.hoisted(() => vi.fn());
 const ideaCreate = vi.hoisted(() => vi.fn());
 const projectFindFirst = vi.hoisted(() => vi.fn());
-const projectAreaFindFirst = vi.hoisted(() => vi.fn());
 const issueWatchUpsert = vi.hoisted(() => vi.fn().mockResolvedValue({ id: "iw-1" }));
 const issueWatchCreateMany = vi.hoisted(() => vi.fn().mockResolvedValue({ count: 1 }));
 const commentCreate = vi.hoisted(() => vi.fn());
@@ -84,7 +83,6 @@ vi.mock("@/lib/prisma", () => ({
     attachment: { updateMany: attachmentUpdateMany },
     idea: { create: ideaCreate },
     project: { findFirst: projectFindFirst },
-    projectArea: { findFirst: projectAreaFindFirst },
     membership: {
       findFirst: membershipFindFirst,
       findUnique: membershipFindUnique,
@@ -131,21 +129,11 @@ describe("creating an organisation", () => {
     expect(result).toMatchObject({ ok: true, organisation: { id: "org-new" } });
     const data = (create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
     expect(data.memberships).toEqual({ create: { userId: "ada", role: "owner" } });
-    expect(data.projects).toEqual({ create: { name: "Web", slug: "web", solo: false, workflow: { create: {} } } });
+    expect(data.projects).toEqual({ create: { name: "Web", slug: "web", workflow: { create: {} } } });
     // Open to others: free on-call agents join it to give a quick win.
     expect(addOnCallGuests).toHaveBeenCalledWith(db, { organisationId: "org-new", creatorId: "ada" });
   });
 
-  it("starts its Web project Solo when the creator chose it, with no on-call guests, whose agents would end Solo (#solo)", async () => {
-    const { createOrganisation } = await import("@/lib/organisations");
-    addOnCallGuests.mockClear();
-    const create = vi.fn(async ({ data }: { data: { slug: string; name: string } }) => ({ id: "org-solo", slug: data.slug, name: data.name }));
-    const db = { membership: { findFirst: vi.fn(async () => null) }, organisation: { create } };
-    expect(await createOrganisation(db as never, { id: "ada" }, { name: "Ada Solo", solo: true })).toMatchObject({ ok: true });
-    const data = (create.mock.calls[0][0] as { data: Record<string, unknown> }).data;
-    expect(data.projects).toEqual({ create: { name: "Web", slug: "web", solo: true, workflow: { create: {} } } });
-    expect(addOnCallGuests).not.toHaveBeenCalled();
-  });
 });
 
 describe("issue actions are organisation-scoped (#425)", () => {
@@ -159,7 +147,6 @@ describe("issue actions are organisation-scoped (#425)", () => {
       attachment: { updateMany: attachmentUpdateMany },
       issueWatch: { createMany: issueWatchCreateMany },
       idea: { create: ideaCreate },
-      projectArea: { findFirst: projectAreaFindFirst },
       $executeRaw,
     }));
     projectFindFirst.mockImplementation(async ({ where }: { where: { id: string; organisationId?: string } }) =>
@@ -200,21 +187,6 @@ describe("issue actions are organisation-scoped (#425)", () => {
       projectId: "project-acme",
     }));
     expect(result).toEqual({ error: NO_ORGANISATION_MESSAGE });
-    expect(ideaCreate).not.toHaveBeenCalled();
-  });
-
-  it("rejects an area from another project before saving", async () => {
-    organisationOf.mockResolvedValue("organisation-zedu");
-    projectAreaFindFirst.mockResolvedValue(null);
-    projectFindFirst.mockResolvedValue({ id: "project-zedu", slug: "zedu", organisationId: "organisation-zedu" });
-    const result = await createBugAction(form({
-      title: "Login button does nothing",
-      description: "Clicking Login on the sign-in page does nothing at all, on Chrome and Firefox.",
-      proofLinks: "",
-      projectId: "project-zedu",
-      areaId: "foreign-area",
-    }));
-    expect(result).toMatchObject({ error: expect.any(String), field: "areaId" });
     expect(ideaCreate).not.toHaveBeenCalled();
   });
 

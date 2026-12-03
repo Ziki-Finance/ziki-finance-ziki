@@ -27,7 +27,7 @@ const world = vi.hoisted(() => ({
   /** The issue (#price-lock): its last estimate long ago (so its price has settled) and its price not locked yet. */
   bug: { id: "bug", projectId: "proj", assigneeId: null as string | null, status: "open", payoutReleasedAt: null as Date | null, organisationId: "org", reporterId: "owner", isDeleted: false, reward: 0.01, rewardOverrideZik: null as number | null, rewardEstimatedAt: new Date(0) as Date | null, rewardFixedAt: null as Date | null, lockedPriceZik: null as number | null, zikiEstimateZik: null as number | null },
   /** The project the issue is in (#project-budget). */
-  project: { id: "proj", organisationId: "org", archivedAt: null as Date | null, budgetAlert: null as string | null, budgetPausedAt: null as Date | null, solo: false },
+  project: { id: "proj", organisationId: "org", archivedAt: null as Date | null, budgetAlert: null as string | null, budgetPausedAt: null as Date | null },
   /** How many planning-poker estimates the issue has; an issue has no price, and can't be funded, before three. */
   estimates: 3,
 }));
@@ -74,8 +74,8 @@ const db = vi.hoisted(() => {
       count: async ({ where }: { where: Where }) => world.rows.filter((r) => matches(r, where)).length,
     },
     bug: {
-      findUnique: async () => ({ ...world.bug, rewardEstimateCount: world.estimates, project: { budgetPausedAt: world.project.budgetPausedAt, solo: world.project.solo } }),
-      findUniqueOrThrow: async () => ({ ...world.bug, rewardEstimateCount: world.estimates, project: { budgetPausedAt: world.project.budgetPausedAt, solo: world.project.solo } }),
+      findUnique: async () => ({ ...world.bug, rewardEstimateCount: world.estimates, project: { budgetPausedAt: world.project.budgetPausedAt } }),
+      findUniqueOrThrow: async () => ({ ...world.bug, rewardEstimateCount: world.estimates, project: { budgetPausedAt: world.project.budgetPausedAt } }),
       findMany: async () => [{ ...world.bug, rewardEstimateCount: world.estimates }],
       update: async ({ data }: { data: Record<string, unknown> }) => Object.assign(world.bug, data),
     },
@@ -232,7 +232,7 @@ beforeEach(() => {
   world.estimates = 3;
   // A reward of $0.01 is a price of 10 Ziks.
   Object.assign(world.bug, { status: "open", payoutReleasedAt: null, reward: 0.01, rewardOverrideZik: null, rewardEstimatedAt: new Date(0), rewardFixedAt: null, lockedPriceZik: null, zikiEstimateZik: null, assigneeId: null });
-  Object.assign(world.project, { budgetAlert: null, archivedAt: null, budgetPausedAt: null, solo: false });
+  Object.assign(world.project, { budgetAlert: null, archivedAt: null, budgetPausedAt: null });
 });
 
 describe("Ziks arithmetic", () => {
@@ -475,15 +475,6 @@ describe("project budgets (#project-budget)", () => {
     await fundIssue("owner", "bug", 10, "request-u001");
     expect(await budgetBlock(db as never, "bug")).toBeNull();
     expect(await reserveForIssue(db as never, "bug")).toBe(0);
-  });
-
-  it("lets a Solo project's issues be awarded with no price or funding, and reserves nothing (#solo)", async () => {
-    world.project.solo = true;
-    world.estimates = 0;
-    expect(await budgetBlock(db as never, "bug")).toBeNull();
-    expect(await unaffordableIssueIds(db as never, "proj", ["bug"])).toEqual(new Set());
-    expect(await reserveForIssue(db as never, "bug")).toBe(0);
-    expect(world.rows).toHaveLength(0);
   });
 
   it("says why an issue can't be awarded: no price yet, a price still settling, or no funds", async () => {

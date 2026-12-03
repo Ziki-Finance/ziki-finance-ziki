@@ -12,9 +12,6 @@ export type TeamAgentWork = {
   /** The issue's address, `/<org>/<project>/<number>`. */
   path: string;
   title: string;
-  /** The project area (#609) the issue is in, which the Team page filters on. */
-  areaId: string | null;
-  areaName: string | null;
 };
 
 export type TeamAgent = {
@@ -71,8 +68,6 @@ export async function teamAgentsForMembers(
               number: true,
               project: { select: { slug: true, organisation: { select: { slug: true } } } },
               title: true,
-              areaId: true,
-              area: { select: { name: true } },
             },
           },
         },
@@ -114,8 +109,6 @@ export async function teamAgentsForMembers(
       id: bug.id,
       path: issueHref(bug),
       title: bug.title,
-      areaId: bug.areaId ?? null,
-      areaName: bug.area?.name ?? null,
     }));
     const seenTimes = [
       ...agent.apiKeys.map((key) => key.lastUsedAt),
@@ -177,8 +170,6 @@ export async function teamAssignedWorkForMembers(
       project: { select: { slug: true, organisation: { select: { slug: true } } } },
       title: true,
       assigneeId: true,
-      areaId: true,
-      area: { select: { name: true } },
     },
   });
   for (const bug of bugs) {
@@ -191,8 +182,6 @@ export async function teamAssignedWorkForMembers(
       id: bug.id,
       path: issueHref(bug),
       title: bug.title,
-      areaId: bug.areaId ?? null,
-      areaName: bug.area?.name ?? null,
     });
   }
   return result;

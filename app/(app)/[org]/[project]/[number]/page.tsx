@@ -400,7 +400,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         linkedIssue: { select: { number: true, title: true, isDeleted: true } },
         idea: { select: { id: true, number: true, rationale: true, convertedAt: true, _count: { select: { verdicts: true } } } },
         assignee: { select: { id: true, name: true, role: true, image: true } },
-        area: { select: { id: true, name: true } },
         project: { select: { slug: true, name: true, goal: true, siteUrl: true, marketingUrl: true, organisation: { select: { slug: true } } } },
         votes: { where: { userId }, select: { id: true, value: true }, take: 1 },
         // #285: both sides of a duplicate link.
@@ -467,10 +466,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     pastConfirmation ? loadOptional<IssueHold | null>("holder", null, () => currentHold(bug.id)) : Promise.resolve(null as IssueHold | null),
     // While Open, an open bid whose bidder is at the project's capacity says so (#bidder-capacity).
     loadOptional<BidEntryView[]>("bids", [], async () => {
-      const entries = await bidHistoryEntries({ id: bug.id, areaId: bug.areaId ?? null });
+      const entries = await bidHistoryEntries({ id: bug.id });
       const [records, lastSeen] = await Promise.all([
         bidderRecordsForBids(
-          { organisationId: bug.organisationId, areaId: bug.areaId ?? null, areaName: bug.area?.name ?? null },
+          { organisationId: bug.organisationId },
           entries,
         ).catch((error: unknown) => {
           logLoadFailure("[issue] bidder records query failed", error);
@@ -827,9 +826,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const sourceIdea = bug.idea;
   // #rewards: what solving it pays, and every estimate behind it (planning poker).
   const [rewardRow, rewardEstimates] = await Promise.all([
-    // A Solo project (#solo) has no prices, so its issues show no Reward panel.
     prisma.bug.findUnique({
-      where: { id: bug.id, project: { solo: false } },
+      where: { id: bug.id },
       select: { reward: true, rewardEstimateCount: true, rewardOverrideZik: true, rewardFixedAt: true, lockedPriceZik: true, zikiEstimateZik: true, zikiEstimateReason: true },
     }),
     loadOptional<Awaited<ReturnType<typeof rewardEstimatesFor>>>("reward estimates", [], () => rewardEstimatesFor(bug.id)),
@@ -1555,13 +1553,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               lastEditedAt={lastRevision?.editedAt ?? null}
               historyHref={issueHref(bug, "/history")}
               screenshots={descriptionScreenshots}
-              tags={
-                bug.area ? (
-                  <span title="Area" className="inline-flex items-center rounded-full bg-zk-chip px-2.5 py-0.5 text-xs font-semibold text-zk-text2 ring-1 ring-zk-border">
-                    {bug.area.name}
-                  </span>
-                ) : null
-              }
             >
 </EditableIssueDescription>
           </div>
@@ -2185,13 +2176,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             historyHref={issueHref(bug, "/history")}
             screenshots={descriptionScreenshots}
             details={bug.isDeleted ? null : <IssuePrioritySelect bugId={bug.id} priority={bug.priority} />}
-            tags={
-              bug.area ? (
-                <span title="Area" className="inline-flex items-center rounded-full bg-zk-chip px-2.5 py-0.5 text-xs font-semibold text-zk-text2 ring-1 ring-zk-border">
-                  {bug.area.name}
-                </span>
-              ) : null
-            }
           >
 </EditableIssueDescription>
 

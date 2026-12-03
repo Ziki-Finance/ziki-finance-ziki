@@ -26,7 +26,6 @@ import {
   defaultSortFor,
 } from "@/lib/mine-filter";
 import { TRACK_PARAM, parseTrackFilter } from "@/lib/my-work-filter";
-import { AREA_NONE, AREA_PARAM, parseProjectAreaFilter, type ProjectAreaOption } from "@/lib/project-area-filter";
 import {
   MIN_SUGGEST_LENGTH,
   type IssueSuggestion,
@@ -78,7 +77,6 @@ const FILTER_PARAMS = [
   TAGS_PARAM,
   "mine",
   "status",
-  AREA_PARAM,
   TRACK_PARAM,
 ];
 
@@ -117,13 +115,11 @@ function hrefWithChanges(
 
 export function IssueFilters({
   tagTypes = [],
-  areas = [],
   shortcutsEnabled = true,
   stageCounts,
   compact = false,
 }: {
   tagTypes?: TagType[];
-  areas?: ProjectAreaOption[];
   shortcutsEnabled?: boolean;
   /** Open issues in each intake stage, shown beside the Stage choices (#1054). */
   stageCounts?: Record<StageFilter, number>;
@@ -411,7 +407,6 @@ export function IssueFilters({
     params.get("sort"),
     defaultSortFor(parseMineFilter(params.get("mine"))),
   );
-  const currentArea = parseProjectAreaFilter(params.get(AREA_PARAM), areas) ?? "";
   const currentMine = parseMineFilter(params.get("mine")) ?? "";
   const currentTrack = parseTrackFilter(params.get(TRACK_PARAM));
 
@@ -422,7 +417,6 @@ export function IssueFilters({
     Boolean(params.get("status")),
     Boolean(currentMine),
     selectedNames.length > 0,
-    Boolean(currentArea),
     currentTrack !== "product",
   ].filter(Boolean).length;
 
@@ -619,16 +613,6 @@ export function IssueFilters({
                       ))}
                     </FilterSelect>
                   </div>
-                  {areas.length > 0 ? (
-                    <div>
-                      <label htmlFor="area" className={fieldLabelClass}>Area</label>
-                      <FilterSelect aria-label="Area" id="area" className={selectClass} value={currentArea} onValueChange={(value) => update(AREA_PARAM, value)}>
-                        <option value="">All</option>
-                        {areas.map((area) => <option key={area.id} value={area.id}>{area.name}</option>)}
-                        <option value={AREA_NONE}>No area</option>
-                      </FilterSelect>
-                    </div>
-                  ) : null}
                   <div>
                     <label htmlFor="track" className={fieldLabelClass}>Track</label>
                     <FilterSelect aria-label="Track" id="track" className={selectClass} value={currentTrack} onValueChange={(value) => update(TRACK_PARAM, value)}>
@@ -698,12 +682,6 @@ export function IssueFilters({
               <button type="button" onClick={() => removeTag(type.name)} aria-label={`Remove tag ${type.name}`} className="ml-0.5 rounded-full p-0.5 hover:bg-zk-chip">✕</button>
             </span>
           ))}
-          {currentArea ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-zk-border bg-zk-tint py-0.5 pl-2.5 pr-1.5 text-xs font-bold text-zk-accent">
-              Area: {currentArea === AREA_NONE ? "No area" : areas.find((area) => area.id === currentArea)?.name ?? currentArea}
-              <button type="button" onClick={() => update(AREA_PARAM, "")} aria-label="Remove area filter" className="ml-0.5 rounded-full p-0.5 hover:bg-zk-chip">✕</button>
-            </span>
-          ) : null}
           {currentTrack !== "product" ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-zk-border bg-zk-tint py-0.5 pl-2.5 pr-1.5 text-xs font-bold text-zk-accent">
               Track: {currentTrack === "marketing" ? "Marketing" : "All"}

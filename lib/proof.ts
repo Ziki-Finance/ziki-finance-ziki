@@ -7,9 +7,8 @@ import { sameCommit } from "@/lib/github/commit-sha";
  * Deeper testing (#deeper-testing): what a judgement must prove, and the
  * issue's test card.
  *
- * - An organisation's owners set checks for every issue and per issue type;
- *   a project's owners and admins add checks per area (`ProofRule`). With no
- *   rules at all the organisation works exactly as before: every judgement
+ * - An organisation's owners set checks for every issue and per issue type
+ *   (`ProofRule`). With no rules at all the organisation works exactly as before: every judgement
  *   counts and there is no card.
  * - A good-to-merge counts only with proof (an attachment) for every required
  *   check, on the delivered commit. A not-good-to-merge counts toward sending
@@ -162,13 +161,13 @@ export function proofProblem(
 }
 
 export type ProofRules = {
-  rules: { id: string; projectId: string | null; issueTypeId: string | null; projectAreaId: string | null; checks: string[] }[];
+  rules: { id: string; issueTypeId: string | null; checks: string[] }[];
   custom: { id: string; name: string; instructions: string; required: boolean }[];
 };
 
 export async function loadProofRules(db: Db, organisationId: string): Promise<ProofRules> {
   const [rules, custom] = await Promise.all([
-    db.proofRule.findMany({ where: { organisationId }, orderBy: { createdAt: "asc" }, select: { id: true, projectId: true, issueTypeId: true, projectAreaId: true, checks: true } }),
+    db.proofRule.findMany({ where: { organisationId }, orderBy: { createdAt: "asc" }, select: { id: true, issueTypeId: true, checks: true } }),
     db.proofCheck.findMany({ where: { organisationId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true, instructions: true, required: true } }),
   ]);
   return { rules, custom };
@@ -195,14 +194,11 @@ export type IssueChecks = { on: boolean; required: string[]; guidance: string[] 
 /** No checks: every judgement counts, as before (marketing work, and organisations with no rules). */
 export const NO_CHECKS: IssueChecks = { on: false, required: [], guidance: [] };
 
-/** The checks an issue needs: the organisation's for every issue and for its type, and its project's for its area. */
-export function checksFor(rules: ProofRules, bug: { projectId: string; typeId: string | null; areaId: string | null }): IssueChecks {
+/** The checks an issue needs: the organisation's for every issue and for its type. */
+export function checksFor(rules: ProofRules, bug: { typeId: string | null }): IssueChecks {
   const ids = new Set<string>();
   for (const rule of rules.rules) {
-    const applies = rule.projectId
-      ? rule.projectId === bug.projectId && rule.projectAreaId !== null && rule.projectAreaId === bug.areaId
-      : rule.issueTypeId === null || rule.issueTypeId === bug.typeId;
-    if (applies) rule.checks.forEach((id) => ids.add(id));
+    if (rule.issueTypeId === null || rule.issueTypeId === bug.typeId) rule.checks.forEach((id) => ids.add(id));
   }
   const known = [...ids].flatMap((id) => {
     const info = checkInfo(id, rules);
@@ -413,7 +409,6 @@ export const cardBugSelect = {
   organisationId: true,
   projectId: true,
   typeId: true,
-  areaId: true,
   priority: true,
   pullRequestUrl: true,
   pullRequestHeadSha: true,

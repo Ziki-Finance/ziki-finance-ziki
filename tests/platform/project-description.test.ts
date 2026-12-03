@@ -10,13 +10,13 @@ import { generateProjectDescriptionAction } from "@/app/actions/project-descript
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.user.mockResolvedValue({ id: "owner" }); mocks.org.mockResolvedValue("org"); mocks.admin.mockResolvedValue(true);
-  mocks.project.mockResolvedValue({ name: "Atlas", goal: null, organisation: { name: "Team" }, areas: [{ name: "Web" }], brief: null });
+  mocks.project.mockResolvedValue({ name: "Atlas", goal: null, organisation: { name: "Team" }, brief: null });
   mocks.rate.mockResolvedValue({ allowed: true }); mocks.generate.mockResolvedValue("Atlas helps teams plan their shared work.");
 });
 it("authorises an owner and returns a draft without writing a description", async () => {
   expect(await generateProjectDescriptionAction({ slug: "atlas", details: "A shared team planner" })).toEqual({ ok: true, description: "Atlas helps teams plan their shared work." });
   expect(mocks.project).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: "atlas", organisationId: "org", archivedAt: null, organisation: { archivedAt: null } } }));
-  expect(mocks.generate).toHaveBeenCalledWith(expect.objectContaining({ details: "A shared team planner", areas: ["Web"] }));
+  expect(mocks.generate).toHaveBeenCalledWith(expect.objectContaining({ details: "A shared team planner" }));
 });
 it("blocks non-admins before reading project data or calling AI", async () => {
   mocks.admin.mockResolvedValue(false);

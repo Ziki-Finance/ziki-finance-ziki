@@ -3,11 +3,13 @@ import { githubClientFor, GitHubError, type GitHubClient } from "@/lib/github/cl
 import { installationIdForPullRequest } from "@/lib/github/project-repositories";
 import { parseGitHubRepoUrl, parsePullRequestUrl, sameRepo, type RepoRef } from "@/lib/github/pull-request-url";
 import type { DeliveryReadiness, ReadinessCheck, ReadinessProject, ReadinessRepository } from "@/lib/github/repository-readiness-types";
+import { refOf, settingsPath } from "@/lib/project-paths";
 
 export type ReadinessProjectInput = {
   id: string;
   name: string;
   slug: string;
+  organisation: { slug: string };
   repoUrl: string | null;
   githubInstallationId: string | null;
   repositories: { url: string; label: string | null; branch: string | null; githubInstallationId: string | null }[];
@@ -154,7 +156,7 @@ export async function inspectProjectReadiness(project: ReadinessProjectInput): P
   // Repositories are sequential inside a project; the query batches projects.
   for (const input of inputs) repositories.push(await inspectRepository(project, input));
   return {
-    id: project.id, name: project.name, slug: project.slug, repositories,
+    id: project.id, name: project.name, slug: project.slug, settingsHref: settingsPath(refOf(project), "code"), repositories,
     deliveries: project.bugs.filter((bug) => bug.pullRequestUrl).map((bug) => ({ ...matchDeliveryRepository(project, bug.pullRequestUrl!), issueNumber: bug.number })),
   };
 }

@@ -231,7 +231,7 @@ describe("Live · Confirmed (#live-confirmed)", () => {
     coinAggregate.mockResolvedValue({ _sum: { amount: 5000 } });
 
     expect(await agentMoveIssueToProject(worker, scope, "bug-1", body)).toEqual({ issueId: "bug-1", number: 7, fromProjectId: "web", projectId: "desktop", heldZik: 5000 });
-    expect(bugUpdateMany).toHaveBeenCalledWith({ where: { id: "bug-1", projectId: "web" }, data: { projectId: "desktop", areaId: null } });
+    expect(bugUpdateMany).toHaveBeenCalledWith({ where: { id: "bug-1", projectId: "web" }, data: { projectId: "desktop" } });
     expect(activityCreateMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({ actorId: "owner-1", summary: expect.stringContaining("5,000 Ziks"), metadata: expect.objectContaining({ field: "project", from: "Web", to: "Desktop" }) })],
     });

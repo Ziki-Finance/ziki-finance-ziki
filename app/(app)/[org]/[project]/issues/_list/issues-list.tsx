@@ -100,7 +100,7 @@ import { parseTagFilter, serializeTags, tagTypeIds } from "@/lib/tag-filter";
 import { bugInOrganisation, isMissingOrganisationColumnError } from "@/lib/organisation-context";
 import { requireProject } from "@/lib/project-route";
 import { redirect } from "next/navigation";
-import { ideaPath, ideasPath, issuesPath, orgPath, orgRefOf, projectPath, refOf, type ProjectRef } from "@/lib/project-paths";
+import { ideaPath, ideasPath, issuesPath, orgPath, orgRefOf, projectPath, refOf, settingsPath, type ProjectRef } from "@/lib/project-paths";
 import { RichText } from "@/components/rich-text";
 import { isOrganisationAdmin } from "@/lib/organisation-role";
 import { cookies } from "next/headers";
@@ -116,7 +116,6 @@ import { mergePathOf } from "@/lib/merge-history";
 import { IssuesToolsToggle } from "@/components/issues-tools-toggle";
 import { LoadError } from "@/components/load-error";
 import { logLoadFailure } from "@/lib/load-error";
-import { AREA_PARAM, parseProjectAreaFilter, projectAreaFilterWhere } from "@/lib/project-area-filter";
 import { openIssueConfirmations, parseIssueStageView, type IssueStage } from "@/lib/issue-stage";
 import { issueHref } from "@/lib/issue-ref";
 import { loadProdConfirmations, loadProdConfirmers, type ProdConfirmation } from "@/lib/live-confirm-data";
@@ -361,7 +360,7 @@ const STAGE_GROUPS = [
   // and Open), and each row says which one it is at.
   { label: "New", statuses: [IDEAS_STATUS, REJECTED_IDEAS_STATUS] },
   // In Progress and Delivered (live included) each list all of their statuses together, the first value; the
-  // Status filter narrows them to one (#simple-lists). The Work queue keeps every status apart.
+  // Status filter narrows them to one (#simple-lists).
   { label: "In Progress", statuses: [PROGRESS_STATUS_FILTER, "open", "in_progress", "closed", POSSIBLY_DELIVERED] },
   { label: "Delivered", statuses: [DELIVERED_STATUS_FILTER, "done", "merge", ERROR_STATUS, "resolved"] },
 ] as const;
@@ -383,7 +382,6 @@ const FEATURE_ICON_PATH =
 type SearchParams = Promise<{
   q?: string | string[];
   status?: string | string[];
-  area?: string | string[];
   sort?: string | string[];
   page?: string | string[];
   deleted?: string | string[];
@@ -554,16 +552,9 @@ export async function IssuesList({
 
   // Tag filter (#102): issue types picked from the search box.
   // These lookups are filters only. Each one fails on its own.
-  const [tagTypes, areas, userPrefs] = await Promise.all([
+  const [tagTypes, userPrefs] = await Promise.all([
     // Cached, expired by the admin actions that change them (#297).
     loadOrEmpty("issue types", () => getIssueTypes(organisationId), []),
-    loadOrEmpty(
-      "project areas",
-      () => projectId
-        ? prisma.projectArea.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] })
-        : Promise.resolve([]),
-      [],
-    ),
     userId && prisma.user?.findUnique
       ? prisma.user
           .findUnique({
@@ -613,8 +604,6 @@ export async function IssuesList({
     const and = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
     where.AND = [...and, POSSIBLY_DELIVERED_WHERE];
   }
-  const selectedArea = parseProjectAreaFilter(params[AREA_PARAM], areas);
-  Object.assign(where, projectAreaFilterWhere(selectedArea));
   // My Work (?mywork=1): only the issues you bid on or are working on.
   const myWorkOn = parseMyWorkFilter(params[MY_WORK_PARAM]) && Boolean(userId);
   if (myWorkOn && userId) {
@@ -665,7 +654,7 @@ export async function IssuesList({
       || statusParam === REJECTED_STATUS || statusParam === POSSIBLY_DELIVERED
       || toSingleQueryParam(params.stage),
   );
-  const bugSearchExtraFilters = ["status", "substatus", "typeId", "areaId", "reporterId", "assigneeId", "duplicateOfId", "isBoosted", "isDeleted"]
+  const bugSearchExtraFilters = ["status", "substatus", "typeId", "reporterId", "assigneeId", "duplicateOfId", "isBoosted", "isDeleted"]
     .map((field) => typesenseFilter(field, (where as Record<string, unknown>)[field]))
     .filter((filter): filter is string => filter !== null);
   let typesenseBugSearch: { found: number } | null = null;
@@ -1080,7 +1069,7 @@ export async function IssuesList({
           label: item.name,
           href: overviewProjectHref(refOf(item)),
           selected: filterProject?.id === item.id,
-          settingsHref: isOrgAdmin ? `/projects/${encodeURIComponent(item.slug)}/settings` : undefined,
+          settingsHref: isOrgAdmin ? settingsPath(refOf(item)) : undefined,
         })),
       ]
     : [];
@@ -1246,7 +1235,6 @@ export async function IssuesList({
           orderBy: { createdAt: "desc" },
           take: 2,
         },
-        area: { select: { id: true, name: true } },
         // #rewards, #price-lock: what solving it pays, in $, and its price once agents have priced it.
         reward: true,
         rewardEstimateCount: true,
@@ -1296,7 +1284,7 @@ export async function IssuesList({
       pullRequestUrl: true, type: { select: { name: true } }, reporter: { select: { name: true, role: true, image: true } },
       assignee: { select: { name: true, role: true, image: true } },
       claims: { where: { status: { in: ["active", "offered", "planning"] }, releasedAt: null }, select: { status: true, claimedAt: true, createdAt: true, deliverBy: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 2 },
-      area: { select: { id: true, name: true } }, reward: true, rewardEstimateCount: true, rewardFixedAt: true, rewardOverrideZik: true, zikiEstimateZik: true, lockedPriceZik: true,
+      reward: true, rewardEstimateCount: true, rewardFixedAt: true, rewardOverrideZik: true, zikiEstimateZik: true, lockedPriceZik: true,
       duplicateOf: showDuplicates ? { select: { number: true } } : false,
       _count: { select: { comments: true, attachments: true, bids: { where: OPEN_BID_WHERE } } },
     }, orderBy: getBugOrderBy(currentSort, { boostFirst: !isWatchingView }), skip: pagination.skip, take: pagination.take })
@@ -1410,7 +1398,7 @@ export async function IssuesList({
           0,
         )
       : 0;
-  // Project Overview (#project-overview): your open bids, counted, not listed. Who delivered what this week is on the Work queue.
+  // Project Overview (#project-overview): your open bids, counted, not listed. The work done this week is on Settings.
   const openBidCount = isYourWorkView && organisationId && userId
     ? await loadOrEmpty("open bids", () => prisma.bug.count({ where: { ...bugInOrganisation(organisationId), ...(scopeProjectId ? { projectId: scopeProjectId } : {}), isDeleted: false, ...yourOpenBidsWhere(userId) } }), 0)
     : 0;
@@ -1757,7 +1745,7 @@ export async function IssuesList({
             {membershipRole && isOrganisationAdmin(membershipRole, effectiveRole) ? (
               <span className="flex items-baseline gap-4">
                 <Link href={projectPath(ref, "/budget")} className="text-xs font-bold text-zk-accent underline">Budget</Link>
-                <Link href={`/projects/${encodeURIComponent(activeProject.slug)}/settings`} className="text-xs font-bold text-zk-accent underline">Edit project settings</Link>
+                <Link href={settingsPath(project.ref, "notes")} className="text-xs font-bold text-zk-accent underline">Edit the brief</Link>
               </span>
             ) : null}
           </div>
@@ -1782,7 +1770,7 @@ export async function IssuesList({
         </div>
         {/* Project Overview has no filters. */}
         {isYourWorkView ? null : <Suspense fallback={<div className="h-8 w-36 rounded-lg bg-zk-chip" />}>
-          <IssueFilters compact tagTypes={tagTypes} areas={areas} shortcutsEnabled={shortcutsEnabled}
+          <IssueFilters compact tagTypes={tagTypes} shortcutsEnabled={shortcutsEnabled}
             stageCounts={isDeletedView ? undefined : { confirming: confirmingCount, ready: readyCount }} />
         </Suspense>}
         <div className="issues-actions flex flex-wrap items-center gap-2 print:hidden">
@@ -1903,7 +1891,7 @@ export async function IssuesList({
         ) : null}
 
         {/* Project Overview: who delivered what this week first, then the work you hold, then your open bids,
-            only counted, under the list. Goals are in the project's settings. */}
+            only counted, under the list. */}
 
 
 
@@ -2259,7 +2247,6 @@ export async function IssuesList({
                 q: qParam,
                 sort: sortParam,
                 tags: tagsParam,
-                area: selectedArea,
                 stage: stageView,
                 deleted: isDeletedView,
                 showDuplicates,
@@ -2336,7 +2323,7 @@ export async function IssuesList({
           {fundingButton}
           {canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null}
           <ProjectIconLinks
-            settingsHref={isOrgAdmin ? `/projects/${encodeURIComponent(slug)}/settings` : undefined}
+            settingsHref={isOrgAdmin ? settingsPath(project.ref) : undefined}
           />
         </div>
       </section>
@@ -2377,7 +2364,7 @@ export async function IssuesList({
         ) : null}
         {!isDeletedView ? (
           <ProjectIconLinks
-            settingsHref={isOrgAdmin ? `/projects/${encodeURIComponent(slug)}/settings` : undefined}
+            settingsHref={isOrgAdmin ? settingsPath(project.ref) : undefined}
           />
         ) : null}
       </div>

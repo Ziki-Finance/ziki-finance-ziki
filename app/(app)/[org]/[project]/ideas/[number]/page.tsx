@@ -114,7 +114,6 @@ export default async function IdeaPage({ params, searchParams }: {
       beneficiary: { select: { name: true, role: true, image: true } },
       createdByAgent: { select: { name: true, ownerUserId: true } },
       type: { select: { name: true } },
-      area: { select: { name: true } },
       issue: { select: { number: true, title: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
       attachments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -442,19 +441,13 @@ export default async function IdeaPage({ params, searchParams }: {
             ) : null}
           </section>
 
-          {idea.type || idea.area ? (
+          {idea.type ? (
             <section aria-label="Details" className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
               <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Details</span>
               {idea.type ? (
                 <div className="flex items-center gap-3 text-sm">
                   <span className="w-16 shrink-0 text-xs text-zk-muted">Type</span>
                   {idea.type.name}
-                </div>
-              ) : null}
-              {idea.area ? (
-                <div className="flex items-center gap-3 text-sm">
-                  <span className="w-16 shrink-0 text-xs text-zk-muted">Area</span>
-                  {idea.area.name}
                 </div>
               ) : null}
             </section>

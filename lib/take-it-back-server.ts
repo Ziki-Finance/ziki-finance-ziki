@@ -159,7 +159,7 @@ export async function createTakeItBack(input: {
       where: { id: input.issueId, isDeleted: false },
       select: {
         id: true, number: true, title: true, status: true, substatus: true, isDeleted: true,
-        organisationId: true, projectId: true, reporterId: true, assigneeId: true, areaId: true, typeId: true,
+        organisationId: true, projectId: true, reporterId: true, assigneeId: true, typeId: true,
         pullRequestUrl: true, updatedAt: true,
         project: { select: { slug: true, organisation: { select: { slug: true } } } },
       },
@@ -243,7 +243,6 @@ export async function createTakeItBack(input: {
         projectId: issue.projectId,
         reporterId: input.userId,
         beneficiaryUserId: issue.reporterId,
-        areaId: issue.areaId,
         typeId: issue.typeId,
         watches: { create: watchIds.map((userId) => ({ userId })) },
       },

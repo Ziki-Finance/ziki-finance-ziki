@@ -90,7 +90,6 @@ vi.mock("@/lib/prisma", () => ({
     deploymentReport: { findMany: vi.fn(async () => []) },
     idea: { count: ideaCount, findMany: ideaFindMany },
     ideaVerdict: { groupBy: ideaVerdictGroupBy, findMany: vi.fn(async () => []) },
-    projectArea: { findMany: vi.fn(async () => []) },
     user: { findUnique: vi.fn(async () => ({ keyboardShortcuts: true })) },
   },
 }));
@@ -129,7 +128,6 @@ const BUG = {
   type: null,
   reporter: { name: "Rita Reporter", role: "user", image: null },
   assignee: { name: "Bob Builder", role: "user", image: null },
-  area: null,
   project: { slug: "acme", organisation: { slug: "zedu" } },
   votes: [],
   _count: { comments: 3, attachments: 1 },

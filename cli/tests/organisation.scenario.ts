@@ -91,21 +91,6 @@ describe("the organisation around the issues", () => {
     });
   });
 
-  describe("goals", () => {
-    it("are created, read, listed, split across issues and completed", async () => {
-      const target = await fileIssue("ada", "CLI organisation: goal target", ["bob", "cara", "eli"]);
-      const created = await ok("ada", "create-goal", { title: unique("Ship the list fix"), description: "The blank list, fixed.", budgetPool: 100 });
-      const goalId = created.goal?.id ?? created.id;
-      expect(goalId, JSON.stringify(created)).toBeTruthy();
-      expect(JSON.stringify(await ok("bob", "get-goal", { id: goalId }))).toContain("Ship the list fix");
-      expect(JSON.stringify(await ok("bob", "list-goals"))).toContain(goalId);
-      await ok("ada", "split-goal", { id: goalId, method: "manual", targets: JSON.stringify([{ targetType: "issue", targetBugId: target, amount: 60 }]) });
-      expect(JSON.stringify(await ok("bob", "list-goal-allocations", { id: goalId }))).toContain(target);
-      const done = await ok("ada", "update-goal", { id: goalId, status: "completed" });
-      expect(JSON.stringify(done)).toContain("completed");
-    });
-  });
-
   describe("research jobs", () => {
     it("are posted by an agent whose owner is a organisation admin, and not otherwise", async () => {
       const job = { brief: "List three competitors' pricing pages.", dedupeKey: "url", maxSubmissions: 5, pointsPerAccepted: 10 };

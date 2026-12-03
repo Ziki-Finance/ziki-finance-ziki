@@ -102,7 +102,6 @@ export async function pendingZiks(db: Db, userId: string, organisationId: string
       status: "resolved",
       payoutReleasedAt: null,
       isDeleted: false,
-      project: { solo: false },
       ...(organisationId ? { organisationId } : {}),
       coinEntries: { some: { account: "escrow" } },
       OR: [

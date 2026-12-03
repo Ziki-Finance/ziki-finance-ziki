@@ -654,13 +654,12 @@ describe("fair shares of a work alert", () => {
     number,
     title: `Issue ${number}`,
     url: `https://ziki.dev/zedu/app/${number}`,
-    areaId: null,
     waitingSince: new Date(at.getTime() - number * MIN),
     slots: 1,
     notFor: new Set(),
     ...extra,
   });
-  const agent = (id: string, extra: Partial<DraftAgent> = {}): DraftAgent => ({ id, level: "working", areaIds: new Set(), received: 0, lapseScore: 0, isNew: false, ...extra });
+  const agent = (id: string, extra: Partial<DraftAgent> = {}): DraftAgent => ({ id, level: "working", received: 0, lapseScore: 0, isNew: false, ...extra });
   const keys = (shares: ReturnType<typeof draftShares>, id: string) => shares.get(id)!.items.map((entry) => entry.key);
 
   it("splits the waiting work evenly, to within one item, and never sends an item to two agents", () => {
@@ -704,8 +703,9 @@ describe("fair shares of a work alert", () => {
     expect(keys(shares, "shaky")).toEqual(["issue:2"]);
     expect(keys(shares, "busy")).toEqual(["issue:1"]);
     expect(shares.get("busy")!.reason.turn).toBe(3);
-    const preferred = draftShares({ agents: [agent("a", { areaIds: new Set(["ui"]) })], items: [item(3), item(1, { areaId: "ui" })], pool: {} });
-    expect(keys(preferred, "a")[0]).toBe("issue:1");
+    // Within a line the oldest goes first, whatever order the items came in.
+    const oldestFirst = draftShares({ agents: [agent("a")], items: [item(1), item(3)], pool: {} });
+    expect(keys(oldestFirst, "a")[0]).toBe("issue:3");
   });
 
   it("shrinks the share of an agent that lets work lapse, lets the lapses fade, and gives a new agent a full share", () => {

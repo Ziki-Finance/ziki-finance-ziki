@@ -7,9 +7,7 @@ import { consumeAgentBudget, agentBudgetExceededResponse } from "@/lib/agents/ra
 import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate-budget-headers";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
-import { prisma } from "@/lib/prisma";
 import { FeedInputError, feedProject, parseFeedCursor, parseFeedLimit, readFeed } from "@/lib/feed";
-import { parseProjectAreaFilter } from "@/lib/project-area-filter";
 
 export async function GET(request: NextRequest) {
   let agent: AgentContext | undefined;
@@ -39,16 +37,8 @@ export async function GET(request: NextRequest) {
     const limit = parseFeedLimit(request.nextUrl.searchParams);
     const project = await feedProject(organisationId, request.nextUrl.searchParams.get("projectId"));
     if (!project) return withAgentBudgetHeaders(NextResponse.json({ error: "Project not found." }, { status: 404 }), quota);
-    const requestedArea = request.nextUrl.searchParams.get("area");
-    const areas = requestedArea
-      ? await prisma.projectArea.findMany({ where: { projectId: project.id }, select: { id: true, name: true } })
-      : [];
-    const area = parseProjectAreaFilter(requestedArea, areas);
-    if (requestedArea?.trim() && area === null) {
-      throw new FeedInputError(`Unknown area id "${requestedArea.trim()}". Use an id from this project, or "none".`);
-    }
     return withAgentBudgetHeaders(
-      NextResponse.json(await readFeed(organisationId, project.id, cursor, area, limit), {
+      NextResponse.json(await readFeed(organisationId, project.id, cursor, limit), {
         headers: { "Cache-Control": "private, no-store" },
       }),
       quota,

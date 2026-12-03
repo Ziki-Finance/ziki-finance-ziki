@@ -106,7 +106,7 @@ describe("GitHub webhook signatures (#github-status)", () => {
 
 describe("repository readiness before delivery", () => {
   const project = (over: Partial<ReadinessProjectInput> = {}): ReadinessProjectInput => ({
-    id: "p1", name: "Mobile", slug: "mobile", repoUrl: "https://github.com/acme/mobile",
+    id: "p1", name: "Mobile", slug: "mobile", organisation: { slug: "acme" }, repoUrl: "https://github.com/acme/mobile",
     githubInstallationId: "17", repositories: [], bugs: [], ...over,
   });
   const get = vi.fn();

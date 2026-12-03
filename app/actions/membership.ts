@@ -14,7 +14,7 @@ export type MembershipActionResult = { error?: string; ok?: boolean };
 
 /** Members are listed in /org; a person's own organisations in /organisations. */
 function revalidateOrganisation() {
-  revalidatePath("/[org]/settings", "layout");
+  revalidatePath("/[org]/old_settings", "layout");
   revalidatePath("/organisations");
 }
 

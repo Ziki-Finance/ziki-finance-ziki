@@ -16,8 +16,6 @@ type Db = PrismaClient | Prisma.TransactionClient;
 
 export type BidderRecordScope = {
   organisationId: string;
-  areaId: string | null;
-  areaName: string | null;
 };
 
 export async function bidderRecordsForBids(
@@ -49,7 +47,6 @@ export async function bidderRecordsForBids(
             id: true,
             number: true,
             title: true,
-            areaId: true,
             project: { select: { slug: true, organisation: { select: { slug: true } } } },
           },
         },
@@ -73,7 +70,6 @@ export async function bidderRecordsForBids(
       path: issueHref(claim.bug),
       outcome: claim.releaseReason === FINISHED_RELEASE_REASON ? "finished" : "dropped",
       at: claim.releasedAt,
-      areaId: claim.bug.areaId,
       agentId: claim.agentId,
     });
   }
@@ -82,9 +78,8 @@ export async function bidderRecordsForBids(
     agentsByUser.get(agent.ownerUserId)?.push({ id: agent.id, name: agent.name, username: agent.username });
   }
 
-  const area = scope.areaId ? { id: scope.areaId, name: scope.areaName ?? "this area" } : null;
   for (const userId of userIds) {
-    records.set(userId, summarizeBidderRecord(events.get(userId) ?? [], agentsByUser.get(userId) ?? [], area));
+    records.set(userId, summarizeBidderRecord(events.get(userId) ?? [], agentsByUser.get(userId) ?? []));
   }
   return records;
 }

@@ -25,7 +25,6 @@ export type PriorityNowIssue = {
   number: number;
   title: string;
   priority: string;
-  areaId: string | null;
   difficulty: string;
   openBids: number;
   /** The live offer or plan review holding it, if any: who it is offered to. */
@@ -65,7 +64,6 @@ export async function priorityNow(
         number: true,
         title: true,
         priority: true,
-        areaId: true,
         difficulty: true,
         _count: { select: { bids: { where: OPEN_BID_WHERE } } },
         claims: {
@@ -83,7 +81,6 @@ export async function priorityNow(
         number: row.number,
         title: row.title,
         priority: row.priority,
-        areaId: row.areaId,
         difficulty: row.difficulty,
         openBids: row._count.bids,
         offer: hold

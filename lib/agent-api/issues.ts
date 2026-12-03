@@ -13,7 +13,6 @@ import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate
 import { commentSchema, statusSchema, substatusSchema, commentLabel } from "@/lib/validations/issue";
 import { rewardView } from "@/lib/agent-api/reward-estimates";
 import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
-import { parseProjectAreaFilter, projectAreaFilterWhere } from "@/lib/project-area-filter";
 import { currentHold } from "@/lib/issue-holders";
 import { currentPlan } from "@/lib/agent-api/plan";
 import { OPEN_BID_WHERE } from "@/lib/open-bids";
@@ -261,7 +260,7 @@ export const issueSelect = {
   assignee: { select: { id: true, name: true } },
   // #marketing-assets: the marketing asset it is on, or null.
   assetId: true,
-  createdByAgentId: true, projectId: true, areaId: true, createdAt: true, updatedAt: true, proofLinks: true,
+  createdByAgentId: true, projectId: true, createdAt: true, updatedAt: true, proofLinks: true,
   voteCount: true,
   // #idea-table: the idea this issue was converted from.
   idea: { select: { id: true, number: true, score: true, convertedAt: true } },
@@ -271,24 +270,11 @@ export const issueSelect = {
   // the verdict and merge gates read.
   pullRequestUrl: true,
   pullRequestHeadSha: true,
-  area: { select: { id: true, name: true, slug: true } },
   // #rewards: what solving it pays, in $, and how far the estimating has got.
   reward: true, rewardEstimateCount: true, rewardFixedAt: true, lockedPriceZik: true, zikiEstimateZik: true,
   // #live-confirmed: when someone approved the live work, and who (a person; a manager agent approves for its owner).
   liveConfirmedAt: true, liveConfirmedById: true,
 } satisfies Prisma.BugSelect;
-
-/**
- * #409: the shared parsers turn an unknown id into "no filter" so a stale web
- * link shows everything. An API client that sends a mistyped id must be told,
- * not handed the whole backlog.
- */
-export function requireKnownFilter(name: "area", raw: string | null, parsed: string | null): string | null {
-  if (raw?.trim() && parsed === null) {
-    throw new IssueApiError(422, `Unknown ${name} id "${raw.trim()}". Use an id from this project, or "none".`);
-  }
-  return parsed;
-}
 
 /**
  * `?pullRequestUrl=` on the issue list (#787): the issues whose linked pull request is that one, however the link was
@@ -327,10 +313,6 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
   }
   // #787: the issues linked to one pull request, to find what a merged pull request delivered.
   const pullRequest = pullRequestFilter(params.get("pullRequestUrl"));
-  const requestedArea = params.get("area");
-  const areas = requestedArea
-    ? await prisma.projectArea.findMany({ where: { projectId: scope.projectId }, select: { id: true, name: true } })
-    : [];
   const cursorRaw = params.get("cursor");
   const cursor = decodeCursor(cursorRaw);
   if (cursorRaw !== null && !cursor) throw new IssueApiError(400, "Invalid cursor.");
@@ -349,18 +331,15 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
     ...(status ? { status } : {}),
     ...(substatus ? { substatus } : {}),
     ...(assigneeId !== undefined ? { assigneeId } : {}),
-    ...projectAreaFilterWhere(requireKnownFilter("area", requestedArea, parseProjectAreaFilter(requestedArea, areas))),
     ...(pullRequest ? { AND: [pullRequest] } : {}),
   };
   let rows;
   if (q && boundSearchTerm(q).length >= 3) {
     try {
-      const selectedArea = requireKnownFilter("area", requestedArea, parseProjectAreaFilter(requestedArea, areas));
       const filters = [
         ...(status ? [`status:=${status}`] : []),
         ...(substatus ? [`substatus:=${substatus}`] : []),
         ...(assigneeId === null ? ["hasAssignee:=false"] : typeof assigneeId === "string" ? [`assigneeId:=${assigneeId}`] : []),
-        ...(selectedArea === "none" ? ["hasArea:=false"] : selectedArea ? [`areaId:=${selectedArea}`] : []),
         // Typesense supports numeric ranges, not string range filters. Fetch
         // through the cursor timestamp, then apply the full (time, id) cursor
         // predicate in PostgreSQL before counting the page.

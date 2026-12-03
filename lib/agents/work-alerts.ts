@@ -28,8 +28,8 @@ import { ISSUE_SHARES } from "@/lib/coins/issue-payout";
  * draft), each up to its share: what is waiting on the line divided by the
  * agents free to do it, rounded up and capped per line. Agents given the fewest
  * items in the last 24 hours pick first, so nobody is always last; then the
- * most reliable. Within a line an agent takes items in its preferred areas
- * first, then the oldest, so nothing waits forever. Each item is held for one
+ * most reliable. Within a line an agent takes the oldest first, so nothing
+ * waits forever. Each item is held for one
  * agent at a time (or as many as the verdicts it still needs) for HOLD_MS; a
  * no, a later or no answer puts it back. Agents that let work lapse get a
  * smaller share, and the lapses fade with time so they earn it back.
@@ -180,7 +180,6 @@ export type WorkItem = {
   number: number;
   title: string;
   url: string;
-  areaId: string | null;
   /** When it started waiting on this line: older items are picked first. */
   waitingSince: Date;
   /** How many more agents may take it now: the verdicts it still needs, less the live holds of agents that haven't given theirs yet. */
@@ -199,7 +198,6 @@ export type ShareItem = { key: string; line: ProjectLineKey; type: ItemType; id:
 export type DraftAgent = {
   id: string;
   level: AgentLevel;
-  areaIds: Set<string>;
   /** Items it was given in the last FAIRNESS_WINDOW_MS, in any project of the organisation. */
   received: number;
   /** Its lapses, faded by age (lapseScore). */
@@ -267,8 +265,8 @@ const ordinal = (n: number) =>
  *   time), then the lowest lapse score (the most reliable), then id.
  * - Share of a line: `shareSize(slots waiting, pool, cap, factor)`, where the
  *   pool is every agent free to do the line, not only those drafted now.
- * - An agent picks from its own class's lines first; within a line, an item
- *   in one of its preferred areas, else the oldest.
+ * - An agent picks from its own class's lines first; within a line, the
+ *   oldest item.
  * - An item goes to as many agents as it has slots, never to one in its
  *   `notFor`, and never twice to the same agent.
  *
@@ -303,13 +301,10 @@ export function draftShares({
   const pick = (entry: (typeof state)[number]): WorkItem | null => {
     for (const line of entry.lines) {
       if ((entry.counts[line] ?? 0) >= (entry.sizes[line]?.size ?? 0)) continue;
-      let first: WorkItem | null = null;
       for (const item of sorted) {
         if (item.line !== line || (slots.get(item) ?? 0) <= 0 || item.notFor.has(entry.agent.id) || entry.taken.includes(item)) continue;
-        if (item.areaId && entry.agent.areaIds.has(item.areaId)) return item;
-        first ??= item;
+        return item;
       }
-      if (first) return first;
     }
     return null;
   };

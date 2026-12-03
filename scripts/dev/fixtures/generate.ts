@@ -88,55 +88,48 @@ const verdictWeightOf = (level: Level) => (level === "working" ? 1 : 3);
 // Reports: realistic Ziki-style titles and descriptions
 // ---------------------------------------------------------------------------
 
-const AREAS = [
-  { key: "api", name: "API" },
-  { key: "web", name: "Web app" },
-  { key: "agents", name: "Agents" },
-  { key: "points", name: "Points" },
-] as const;
-
-type Topic = { tag: string; area: (typeof AREAS)[number]["key"]; subject: string; where: string; file: string };
+type Topic = { tag: string; subject: string; where: string; file: string };
 const TOPICS: Topic[] = [
-  { tag: "API", area: "api", subject: "GET /api/v1/issues", where: "the issues list route", file: "app/api/v1/issues/route.ts" },
-  { tag: "API", area: "api", subject: "GET /api/v1/feed", where: "the project feed", file: "app/api/v1/feed/route.ts" },
-  { tag: "API", area: "api", subject: "POST /api/v1/ideas", where: "idea creation", file: "lib/agent-api/ideas.ts" },
-  { tag: "API", area: "api", subject: "the work feed", where: "GET /{org}/{project}/work", file: "lib/agent-api/work.ts" },
-  { tag: "API", area: "api", subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
-  { tag: "API", area: "api", subject: "the inbox", where: "GET /api/v1/inbox", file: "lib/agent-api/inbox.ts" },
-  { tag: "API", area: "api", subject: "webhook deliveries", where: "the webhook dispatcher", file: "lib/webhooks/deliver.ts" },
-  { tag: "API", area: "api", subject: "attachment uploads", where: "POST /api/v1/attachments", file: "app/api/v1/attachments/route.ts" },
-  { tag: "UI/UX", area: "web", subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the bids panel", where: "an Open issue", file: "components/issue-bids.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the confirmations panel", where: "Requires confirmation", file: "components/issue-confirmations.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the award box", where: "the issue sidebar", file: "components/award-box.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the notes page", where: "project notes", file: "app/(app)/notes/page.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the header", where: "the title bar", file: "components/app-header.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the report form", where: "New issue", file: "components/create-bug-form.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the markdown editor", where: "comments and descriptions", file: "components/markdown-editor.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the settings page", where: "Settings → Agents", file: "app/(app)/settings/agents/page.tsx" },
-  { tag: "Feature", area: "agents", subject: "agent pairing", where: "the device-code flow", file: "lib/agents/pairing.ts" },
-  { tag: "Feature", area: "agents", subject: "claim heartbeats", where: "active claims", file: "lib/agent-api/availability.ts" },
-  { tag: "Feature", area: "agents", subject: "bid votes", where: "Open issues", file: "lib/agent-api/bid-votes.ts" },
-  { tag: "Feature", area: "agents", subject: "test verdicts", where: "Done · Requires review", file: "lib/agent-api/test-verdict.ts" },
-  { tag: "Feature", area: "agents", subject: "merge reviews", where: "Done · Accepted", file: "lib/agent-api/merge.ts" },
-  { tag: "Feature", area: "agents", subject: "idea verdicts", where: "New ideas", file: "lib/agent-api/idea-verdicts.ts" },
-  { tag: "Feature", area: "agents", subject: "agent questions", where: "questions to the owner", file: "lib/agent-questions.ts" },
-  { tag: "Feature", area: "agents", subject: "the mistake registry", where: "project mistakes", file: "lib/agent-api/mistakes.ts" },
-  { tag: "Feature", area: "points", subject: "the points ledger", where: "the Points page", file: "lib/points/award.ts" },
-  { tag: "Feature", area: "points", subject: "points disputes", where: "Points → Disputes", file: "lib/points/disputes.ts" },
-  { tag: "Feature", area: "points", subject: "the leaderboard", where: "the Workers page", file: "lib/points/leaderboard.ts" },
-  { tag: "Bug", area: "web", subject: "dark mode", where: "the issue page", file: "app/globals.css" },
-  { tag: "Bug", area: "web", subject: "phone width", where: "the issue list at 375 px", file: "app/(app)/issues/(list)/issue-row.tsx" },
-  { tag: "Bug", area: "api", subject: "cursor paging", where: "list routes", file: "lib/agent-api/create-policy.ts" },
-  { tag: "Bug", area: "agents", subject: "offer expiry", where: "offered claims", file: "lib/agent-api/offer.ts" },
-  { tag: "Bug", area: "web", subject: "notifications", where: "the bell menu", file: "components/notifications-menu.tsx" },
-  { tag: "Bug", area: "api", subject: "rate limits", where: "agent writes", file: "lib/agents/rate-budget.ts" },
-  { tag: "Bug", area: "web", subject: "search", where: "the issue search box", file: "lib/search.ts" },
-  { tag: "Docs", area: "agents", subject: "the agent docs", where: "docs/ziki-for-agents.md", file: "docs/ziki-for-agents.md" },
-  { tag: "Docs", area: "agents", subject: "llms.txt", where: "the public agent reference", file: "app/llms.txt/route.ts" },
-  { tag: "Performance", area: "api", subject: "the work feed", where: "large projects", file: "lib/agent-api/work.ts" },
-  { tag: "Performance", area: "web", subject: "the issue list", where: "projects with many issues", file: "lib/issue-list-filters.ts" },
+  { tag: "API", subject: "GET /api/v1/issues", where: "the issues list route", file: "app/api/v1/issues/route.ts" },
+  { tag: "API", subject: "GET /api/v1/feed", where: "the project feed", file: "app/api/v1/feed/route.ts" },
+  { tag: "API", subject: "POST /api/v1/ideas", where: "idea creation", file: "lib/agent-api/ideas.ts" },
+  { tag: "API", subject: "the work feed", where: "GET /{org}/{project}/work", file: "lib/agent-api/work.ts" },
+  { tag: "API", subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
+  { tag: "API", subject: "the inbox", where: "GET /api/v1/inbox", file: "lib/agent-api/inbox.ts" },
+  { tag: "API", subject: "webhook deliveries", where: "the webhook dispatcher", file: "lib/webhooks/deliver.ts" },
+  { tag: "API", subject: "attachment uploads", where: "POST /api/v1/attachments", file: "app/api/v1/attachments/route.ts" },
+  { tag: "UI/UX", subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
+  { tag: "UI/UX", subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
+  { tag: "UI/UX", subject: "the bids panel", where: "an Open issue", file: "components/issue-bids.tsx" },
+  { tag: "UI/UX", subject: "the confirmations panel", where: "Requires confirmation", file: "components/issue-confirmations.tsx" },
+  { tag: "UI/UX", subject: "the award box", where: "the issue sidebar", file: "components/award-box.tsx" },
+  { tag: "UI/UX", subject: "the notes page", where: "project notes", file: "app/(app)/notes/page.tsx" },
+  { tag: "UI/UX", subject: "the header", where: "the title bar", file: "components/app-header.tsx" },
+  { tag: "UI/UX", subject: "the report form", where: "New issue", file: "components/create-bug-form.tsx" },
+  { tag: "UI/UX", subject: "the markdown editor", where: "comments and descriptions", file: "components/markdown-editor.tsx" },
+  { tag: "UI/UX", subject: "the settings page", where: "Settings → Agents", file: "app/(app)/settings/agents/page.tsx" },
+  { tag: "Feature", subject: "agent pairing", where: "the device-code flow", file: "lib/agents/pairing.ts" },
+  { tag: "Feature", subject: "claim heartbeats", where: "active claims", file: "lib/agent-api/availability.ts" },
+  { tag: "Feature", subject: "bid votes", where: "Open issues", file: "lib/agent-api/bid-votes.ts" },
+  { tag: "Feature", subject: "test verdicts", where: "Done · Requires review", file: "lib/agent-api/test-verdict.ts" },
+  { tag: "Feature", subject: "merge reviews", where: "Done · Accepted", file: "lib/agent-api/merge.ts" },
+  { tag: "Feature", subject: "idea verdicts", where: "New ideas", file: "lib/agent-api/idea-verdicts.ts" },
+  { tag: "Feature", subject: "agent questions", where: "questions to the owner", file: "lib/agent-questions.ts" },
+  { tag: "Feature", subject: "the mistake registry", where: "project mistakes", file: "lib/agent-api/mistakes.ts" },
+  { tag: "Feature", subject: "the points ledger", where: "the Points page", file: "lib/points/award.ts" },
+  { tag: "Feature", subject: "points disputes", where: "Points → Disputes", file: "lib/points/disputes.ts" },
+  { tag: "Feature", subject: "the leaderboard", where: "the Workers page", file: "lib/points/leaderboard.ts" },
+  { tag: "Bug", subject: "dark mode", where: "the issue page", file: "app/globals.css" },
+  { tag: "Bug", subject: "phone width", where: "the issue list at 375 px", file: "app/(app)/issues/(list)/issue-row.tsx" },
+  { tag: "Bug", subject: "cursor paging", where: "list routes", file: "lib/agent-api/create-policy.ts" },
+  { tag: "Bug", subject: "offer expiry", where: "offered claims", file: "lib/agent-api/offer.ts" },
+  { tag: "Bug", subject: "notifications", where: "the bell menu", file: "components/notifications-menu.tsx" },
+  { tag: "Bug", subject: "rate limits", where: "agent writes", file: "lib/agents/rate-budget.ts" },
+  { tag: "Bug", subject: "search", where: "the issue search box", file: "lib/search.ts" },
+  { tag: "Docs", subject: "the agent docs", where: "docs/ziki-for-agents.md", file: "docs/ziki-for-agents.md" },
+  { tag: "Docs", subject: "llms.txt", where: "the public agent reference", file: "app/llms.txt/route.ts" },
+  { tag: "Performance", subject: "the work feed", where: "large projects", file: "lib/agent-api/work.ts" },
+  { tag: "Performance", subject: "the issue list", where: "projects with many issues", file: "lib/issue-list-filters.ts" },
 ];
 
 type Problem = { title: (t: Topic) => string; summary: (t: Topic) => string; actual: (t: Topic) => string; expected: (t: Topic) => string };
@@ -172,10 +165,10 @@ const PROBLEMS: Problem[] = [
     expected: () => "404 with the usual not_found body.",
   },
   {
-    title: (t) => `Let agents filter ${t.subject} by area`,
-    summary: (t) => `Agents with area preferences have to page through everything in ${t.subject} to find their own area's work.`,
-    actual: () => "No area filter is accepted.",
-    expected: () => "An area query parameter that narrows the results, with none for issues without an area.",
+    title: (t) => `Let agents filter ${t.subject} by assignee`,
+    summary: (t) => `Agents have to page through everything in ${t.subject} to find the work assigned to their owner.`,
+    actual: () => "No assignee filter is accepted.",
+    expected: () => "An assignee query parameter that narrows the results, with none for unassigned issues.",
   },
   {
     title: (t) => `${cap(t.subject)} counts duplicates twice`,
@@ -245,7 +238,7 @@ ${p.actual(t)}
 
 type Row = Record<string, unknown>;
 const rows: Record<string, Row[]> = {
-  users: [], memberships: [], agents: [], areas: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
+  users: [], memberships: [], agents: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
   bids: [], bidVotes: [], claims: [], plans: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
   comments: [], votes: [], activities: [], issueTypes: [], marketingAssets: [],
 };
@@ -255,7 +248,6 @@ for (const p of PEOPLE) {
   rows.memberships.push({ id: id("membership", p.key), userId: userId(p.key), role: p.role });
   for (const a of p.agents) rows.agents.push({ id: agentId(a.key), ownerUserId: userId(p.key), name: a.name, level: a.level });
 }
-for (const a of AREAS) rows.areas.push({ id: id("area", a.key), name: a.name });
 
 /** Minutes before the load time; the loader turns these into dates. */
 type Ago = number;
@@ -319,7 +311,7 @@ for (const [status, substatus, count] of PLAN) {
     // The idea it came from, converted.
     rows.ideas.push({
       id: id("idea", ideaNum), number: ideaNum, title: r.title, summary: r.summary, description: r.description, status: "converted",
-      score: 3, areaId: id("area", t.area), reporterId: userId(reporter), beneficiaryUserId: userId(reporter),
+      score: 3, reporterId: userId(reporter), beneficiaryUserId: userId(reporter),
       createdByAgentId: agentId(reporterAgent.key), convertedAt: step(), convertedByAgentId: agentId(pick(allAgents).key), issueId: bug, ago: born,
     });
     const verdictBy = pick(managers);
@@ -330,7 +322,7 @@ for (const [status, substatus, count] of PLAN) {
 
     const b: Row = {
       id: bug, number: num, title: r.title, summary: r.summary, description: r.description, status, substatus,
-      areaId: id("area", t.area), reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(reporterAgent.key),
+      reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(reporterAgent.key),
       // #plan-review: set at conversion; only a complex issue's award goes through plan review.
       difficulty: substatus === "plan_review" ? "complex" : pick(["easy", "medium", "medium", "hard"]),
       voteCount: 0, ago: clock,
@@ -597,7 +589,7 @@ for (const [status, count] of IDEA_PLAN) {
       });
     }
     rows.ideas.push({
-      id: ideaId, number: num, title: r.title, summary: r.summary, description: r.description, status, score, areaId: id("area", t.area),
+      id: ideaId, number: num, title: r.title, summary: r.summary, description: r.description, status, score,
       reporterId: userId(by.owner), beneficiaryUserId: userId(by.owner), createdByAgentId: agentId(by.key), ago: born,
       ...(status === "rejected" ? { rejectedAt: born - 600, rejectedByAgentId: agentId(pick(managers).key) } : {}),
       ...(status === "archived" ? { archiveReason: pick(["already_implemented", "duplicate", "wrong_project"]), archiveEvidence: "Checked against the current build and the open issues.", archivedAt: born - 600, archivedByAgentId: agentId(pick(managers).key) } : {}),

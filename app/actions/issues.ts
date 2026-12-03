@@ -9,7 +9,6 @@ import { fieldError, fromZodError } from "@/lib/form-errors";
 import { redirect } from "next/navigation";
 import {
   activityCreateData,
-  areaChangedSummary,
   assigneeChangedSummary,
   boostedSummary,
   commentedSummary,
@@ -97,7 +96,6 @@ import {
   RATE_LIMIT_MESSAGE,
 } from "@/lib/rate-limit";
 import { publish } from "@/lib/agent-api/events";
-import { convertSoloIdeas } from "@/lib/projects/solo";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { CommentPlacementError, placeComment, type CommentPlacement } from "@/lib/comment-placement";
 import { acceptedFixGate, releaseAcceptedFix } from "@/lib/accepted-fix";
@@ -238,7 +236,6 @@ export async function createBugAction(
     description: formData.get("description"),
     typeId: formData.get("typeId") || "",
     assigneeId: "",
-    areaId: formData.get("areaId") || "",
     proofLinks: formData.get("proofLinks") || "",
   });
 
@@ -317,10 +314,6 @@ export async function createBugAction(
     }
   }
 
-  const areaId = parsed.data.areaId && parsed.data.areaId.length > 0
-    ? parsed.data.areaId
-    : null;
-
   // The marketing asset it is on (#marketing-assets): one of this organisation's, under the idea's type.
   const assetRaw = formData.get("assetId");
   let assetId: string | null = null;
@@ -348,14 +341,6 @@ export async function createBugAction(
   // #502: mentions resolve only to members of the idea's organisation.
   const description = await resolveOrganisationMentions(prisma, organisationId, structured?.description ?? parsed.data.description);
 
-  if (areaId) {
-    const area = await prisma.projectArea.findFirst({
-      where: { id: areaId, projectId },
-      select: { id: true },
-    });
-    if (!area) return fieldError("areaId", "Area not found in this project.");
-  }
-
   let idea: { id: string; number: number };
   try {
     idea = await prisma.$transaction(async (tx) => {
@@ -374,7 +359,6 @@ export async function createBugAction(
           assetId,
           // Proof links can point at the exploit, so a private finding keeps them in its description.
           proofLinks: severity ? [] : parsed.data.proofLinks,
-          areaId,
         },
         select: { id: true, number: true },
       });
@@ -427,8 +411,6 @@ export async function createBugAction(
     throw error;
   }
 
-  // #solo: in a Solo project the idea becomes an issue at once (security reports keep their own flow).
-  if (!severity) await convertSoloIdeas({ ideaId: idea.id }).catch(() => 0);
   revalidatePath("/[org]/[project]", "layout");
   // The Marketing assistant files drafts from its chat and stays on it (#marketing-assistant).
   if (formData.get("stay") === "true") return { ok: true, href: ideaPath(refOf(targetProject), idea.number), ideaNumber: idea.number, ideaId: idea.id };
@@ -450,7 +432,6 @@ export async function updateBugAction(
     where: { id: bugId, ...bugInOrganisation(organisationId) },
     include: {
       assignee: { select: { id: true, name: true } },
-      area: { select: { id: true, name: true } },
       type: { select: { id: true, name: true } },
     },
   });
@@ -519,7 +500,6 @@ export async function updateBugAction(
     }
   }
 
-  const areaRaw = formData.get("areaId");
   const typeRaw = formData.get("typeId");
   const parsed = updateBugSchema.safeParse({
     status: requestedStatus,
@@ -529,11 +509,6 @@ export async function updateBugAction(
         : typeRaw || undefined
       : undefined,
     assigneeId: targetAssigneeId,
-    areaId: admin
-      ? areaRaw === "" || areaRaw === "none"
-        ? null
-        : areaRaw || undefined
-      : undefined,
   });
 
   if (!parsed.success) {
@@ -577,7 +552,6 @@ export async function updateBugAction(
     substatus?: Substatus;
     typeId?: string | null;
     assigneeId?: string | null;
-    areaId?: string | null;
     isBoosted?: boolean;
     boostedAt?: Date | null;
     priority?: string;
@@ -587,9 +561,6 @@ export async function updateBugAction(
   if (admin) {
     if (parsed.data.typeId !== undefined) {
       data.typeId = parsed.data.typeId === "" ? null : parsed.data.typeId;
-    }
-    if (parsed.data.areaId !== undefined) {
-      data.areaId = parsed.data.areaId === "" ? null : parsed.data.areaId;
     }
   }
   if (parsed.data.assigneeId !== undefined) {
@@ -684,25 +655,6 @@ export async function updateBugAction(
         to: toName,
       },
     });
-  }
-
-  if (data.areaId !== undefined) {
-    let toName: string | null = null;
-    if (data.areaId) {
-      const area = await prisma.projectArea.findFirst({
-        where: { id: data.areaId, projectId: existing.projectId },
-        select: { id: true, name: true },
-      });
-      if (!area) return { error: "Area not found in this project." };
-      toName = area.name;
-    }
-    if (data.areaId !== existing.areaId) {
-      pending.push({
-        type: "area_changed",
-        summary: areaChangedSummary(existing.area?.name ?? null, toName),
-        metadata: { field: "area", from: existing.area?.name ?? null, to: toName },
-      });
-    }
   }
 
   if (data.priority !== undefined && data.priority !== existing.priority) {

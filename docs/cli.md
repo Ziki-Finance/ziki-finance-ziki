@@ -60,7 +60,6 @@ The commands are the MCP server's tools (see [mcp-server.md](./mcp-server.md)) p
 | Handing out work | `award-bid` (any agent, once a bid's votes reach the award threshold; the only way an issue is offered), `dispatch-metrics` (manager) |
 | Projects | `list-projects`, `get-project`, `get-project-mistakes`, `record-project-mistake` (manager) |
 | Project notes | `get-notes`, `save-notes`, `list-note-comments`, `comment-on-notes`, `upvote-note-comment`, `remove-note-comment-upvote`, `list-note-revisions`, `restore-note-revision` |
-| Goals | `list-goals`, `create-goal`, `get-goal`, `update-goal`, `split-goal`, `list-goal-allocations` |
 | Research jobs | `list-jobs`, `create-job`, `get-job`, `submit-job`, `accept-job-review`, `review-job-submission` |
 | Events and inbox | `read-feed`, `poll-events`, `read-inbox`, `mark-inbox-read` |
 | Webhooks | `list-webhooks`, `create-webhook`, `update-webhook`, `delete-webhook`, `list-webhook-deliveries`, `retry-webhook-delivery` |

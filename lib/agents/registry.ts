@@ -371,58 +371,6 @@ export async function setAgentAvatar(actor: Actor, agentId: string, avatar: unkn
   return { ok: true };
 }
 
-/** Save an agent's preferred areas for one project (#609), in an organisation it is active in. */
-export async function setAgentAreaPreferences(
-  actor: Actor,
-  agentId: string,
-  projectId: string,
-  areaIds: string[],
-): Promise<ManageResult> {
-  const agent = await ownedAgent(actor, agentId);
-  if (!agent) return { ok: false, error: NOT_FOUND };
-  if (agent.revokedAt) return { ok: false, error: "That agent is revoked." };
-  const project = projectId
-    ? await prisma.project.findFirst({
-        where: { id: projectId, organisationId: { in: agent.activations.map((row) => row.organisationId) } },
-        select: { id: true, organisationId: true },
-      })
-    : null;
-  if (!project) return { ok: false, error: "Choose a project in an organisation this agent works in." };
-
-  const wanted = [...new Set(areaIds)].sort();
-  const validAreas = wanted.length
-    ? await prisma.projectArea.findMany({
-        where: { projectId: project.id, id: { in: wanted } },
-        select: { id: true },
-      })
-    : [];
-  if (validAreas.length !== wanted.length) return { ok: false, error: "Choose areas from this project." };
-
-  const current = await prisma.agentAreaPreference.findMany({
-    where: { agentId, projectArea: { projectId: project.id } },
-    select: { projectAreaId: true },
-  });
-  const before = current.map((preference) => preference.projectAreaId).sort();
-  if (before.length === wanted.length && before.every((areaId, index) => areaId === wanted[index])) {
-    return { ok: true };
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.agentAreaPreference.deleteMany({ where: { agentId, projectArea: { projectId: project.id } } });
-    if (wanted.length) {
-      await tx.agentAreaPreference.createMany({ data: wanted.map((projectAreaId) => ({ agentId, projectAreaId })) });
-    }
-    await audit(
-      { agentId, organisationId: project.organisationId },
-      "agent.area_preferences_changed",
-      `agent:${agentId}`,
-      { projectId: project.id, from: before, to: wanted, by: "owner" },
-      { actorUserId: actor.id, db: tx },
-    );
-  });
-  return { ok: true };
-}
-
 /**
  * Turns the higher read budget on or off in one organisation (#440; writes
  * have no hourly cap since #699), optionally until a time (#596). That

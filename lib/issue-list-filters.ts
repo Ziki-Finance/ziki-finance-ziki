@@ -11,7 +11,6 @@ import {
 import { parseTagFilter, tagTypeIds } from "@/lib/tag-filter";
 import { parseBugSort, type BugSortOption } from "@/lib/issues-sort";
 import { DUPLICATES_PARAM, duplicatesWhere, parseShowDuplicates } from "@/lib/duplicates";
-import { parseProjectAreaFilter, projectAreaFilterWhere, type ProjectAreaOption } from "@/lib/project-area-filter";
 
 export type RawParams = Record<string, string | string[] | undefined>;
 
@@ -38,15 +37,12 @@ export function parseBugListFilters({
   userId,
   canSeeDeleted,
   tagTypes = [],
-  areas = [],
 }: {
   params: RawParams;
   userId: string | undefined;
   /** Only admins may list deleted issues; everyone else gets the live ones. */
   canSeeDeleted: boolean;
   tagTypes?: readonly TagType[];
-  /** Areas belonging to the active project, so stale/foreign ids mean no filter. */
-  areas?: readonly ProjectAreaOption[];
 }): ParsedBugFilters {
   const q = toSingleQueryParam(params.q);
   const status = toSingleQueryParam(params.status);
@@ -75,8 +71,6 @@ export function parseBugListFilters({
   if (statusWhere !== undefined) {
     where.status = statusWhere;
   }
-
-  Object.assign(where, projectAreaFilterWhere(parseProjectAreaFilter(params.area, areas)));
 
 
   if (q?.trim()) {

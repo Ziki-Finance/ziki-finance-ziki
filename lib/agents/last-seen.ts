@@ -9,7 +9,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * A bidder not seen for this long is stale (#bidder-last-active): agents poll
  * their work feed about every 30 seconds, so one quiet for 15 minutes isn't
  * running and won't answer an offer in time. The same window says an agent is
- * online on the Work queue's Online tab.
+ * online on the Settings page's agent lists.
  */
 export const STALE_AFTER_MS = AGENT_WORKING_WINDOW_MS;
 

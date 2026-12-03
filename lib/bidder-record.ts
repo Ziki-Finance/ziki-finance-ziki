@@ -11,7 +11,6 @@ export type BidderOutcomeEvent = {
   path: string;
   outcome: BidderOutcome;
   at: Date;
-  areaId: string | null;
   agentId: string | null;
 };
 
@@ -42,8 +41,6 @@ export type BidderRecordView = {
   finished: number;
   dropped: number;
   finishRate: number;
-  areaName: string | null;
-  areaFixes: number;
   recent: BidderRecordTask[];
   recentFinished: number;
   agents: BidderRecordAgent[];
@@ -74,7 +71,6 @@ function latestOutcome(events: BidderOutcomeEvent[]): BidderOutcomeEvent[] {
 export function summarizeBidderRecord(
   events: BidderOutcomeEvent[],
   agents: BidderAgentInfo[],
-  area: { id: string; name: string } | null,
 ): BidderRecordView {
   const outcomes = latestOutcome(events);
   const finished = outcomes.filter((event) => event.outcome === "finished").length;
@@ -112,8 +108,6 @@ export function summarizeBidderRecord(
     finished,
     dropped,
     finishRate: total === 0 ? 0 : Math.round((finished / total) * 100),
-    areaName: area?.name ?? null,
-    areaFixes: area ? outcomes.filter((event) => event.outcome === "finished" && event.areaId === area.id).length : 0,
     recent,
     recentFinished: recent.filter((task) => task.outcome === "finished").length,
     agents: breakdown,

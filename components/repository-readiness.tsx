@@ -91,7 +91,7 @@ export function RepositoryReadiness({ initial }: { initial: ReadinessResult }) {
       return <section key={project.id} aria-labelledby={`project-${project.id}`} className="rounded-2xl border border-zk-border bg-zk-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h2 id={`project-${project.id}`} className="text-xl font-bold">{project.name}</h2><p className="text-sm text-zk-text2">{readinessState(checks)}</p></div>
-          <Link href={`/projects/${encodeURIComponent(project.slug)}/settings?section=github`} className="text-sm font-semibold text-zk-accent underline">Project repository settings<span className="sr-only"> for {project.name}</span></Link>
+          <Link href={project.settingsHref} className="text-sm font-semibold text-zk-accent underline">Project repository settings<span className="sr-only"> for {project.name}</span></Link>
         </div>
         {project.repositories.map((repository, index) => <div key={`${repository.name}-${index}`} className="mt-4 rounded-xl border border-zk-border p-4">
           <h3 className="font-bold">{repository.label}</h3>

@@ -75,7 +75,7 @@ vi.mock("@/app/actions/human-steps", () => ({
   approveDeliveredWorkAction: vi.fn(),
   confirmLiveWorkAction: vi.fn(),
 }));
-vi.mock("@/app/(app)/[org]/[project]/notes/actions", () => ({ voteNoteCommentAction: vi.fn() }));
+vi.mock("@/app/(app)/[org]/[project]/settings/notes/actions", () => ({ voteNoteCommentAction: vi.fn() }));
 
 
 vi.mock("@/app/(app)/questions/actions", () => ({
@@ -113,11 +113,11 @@ afterEach(() => {
 });
 
 describe("repository readiness administration", () => {
-  const initial: ReadinessResult = { ok: true, report: { organisationId: "org1", checkedAt: "2026-11-07T10:00:00.000Z", projects: [{
-    id: "p1", name: "Mobile", slug: "mobile", repositories: [{ label: "Main repository", name: "acme/mobile", url: "https://github.com/acme/mobile", defaultBranch: "main", deliveryBranch: "main", checks: [
+  const initial = { ok: true, report: { organisationId: "org1", checkedAt: "2026-11-07T10:00:00.000Z", projects: [{
+    id: "p1", name: "Mobile", slug: "mobile", settingsHref: "/acme/mobile/settings/code", repositories: [{ label: "Main repository", name: "acme/mobile", url: "https://github.com/acme/mobile", defaultBranch: "main", deliveryBranch: "main", checks: [
       { key: "repository", code: "repository_exists", state: "pass", message: "Repository is accessible on GitHub." },
     ] }], deliveries: [],
-  }] } };
+  }] } } satisfies ReadinessResult;
   const wrongDelivery: DeliveryReadinessResult = { ok: true, delivery: { url: "https://github.com/acme/desktop/pull/9", check: { key: "delivery repository", state: "fail", code: "wrong_repository", message: "Delivery would fail with 422 wrong_repository." } } };
   beforeEach(() => {
     vi.mocked(recheckRepositories).mockReset();

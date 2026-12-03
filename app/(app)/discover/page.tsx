@@ -109,10 +109,6 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
           slug: true,
         },
       },
-      areas: {
-        orderBy: { name: "asc" },
-        select: { name: true, slug: true },
-      },
       _count: {
         select: {
           bugs: { where: OPEN_ISSUES_WHERE },

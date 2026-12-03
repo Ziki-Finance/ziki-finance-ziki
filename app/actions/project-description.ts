@@ -15,13 +15,13 @@ export async function generateProjectDescriptionAction(raw: { slug: string; deta
   if (!organisationId || !await isAdminOfOrganisation(user, organisationId)) return { ok: false, error: "Only organisation owners and admins can draft a project description." };
   const project = await prisma.project.findFirst({
     where: { slug: parsed.data.slug, organisationId, archivedAt: null, organisation: { archivedAt: null } },
-    select: { name: true, goal: true, organisation: { select: { name: true } }, areas: { select: { name: true }, take: 12 }, brief: { select: { product: true, audience: true } } },
+    select: { name: true, goal: true, organisation: { select: { name: true } }, brief: { select: { product: true, audience: true } } },
   });
   if (!project) return { ok: false, error: "Project not found." };
   if (project.goal?.trim()) return { ok: false, error: "This project already has a description. Edit it directly instead." };
   if (!parsed.data.details && !project.brief?.product?.trim() && !project.brief?.audience?.trim()) return { ok: false, error: "Tell Ziki what the project does and who it is for, so it can draft an accurate description." };
   const limit = await consumeRateLimit(`project-description:${user.id}`, { max: 5, windowMs: 10 * 60_000 });
   if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
-  const description = await generateProjectDescription({ name: project.name, organisation: project.organisation.name, areas: project.areas.map(area => area.name), brief: project.brief ? { product: project.brief.product?.slice(0, 2000) ?? null, audience: project.brief.audience?.slice(0, 2000) ?? null } : null, details: parsed.data.details });
+  const description = await generateProjectDescription({ name: project.name, organisation: project.organisation.name, brief: project.brief ? { product: project.brief.product?.slice(0, 2000) ?? null, audience: project.brief.audience?.slice(0, 2000) ?? null } : null, details: parsed.data.details });
   return description ? { ok: true, description } : { ok: false, error: "Ziki's description assistant is unavailable. You can still write and save a description yourself." };
 }

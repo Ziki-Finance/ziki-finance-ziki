@@ -25,6 +25,8 @@ export type ReadinessProject = {
   id: string;
   name: string;
   slug: string;
+  /** Its Settings › Code tab: `/<org>/<project>/settings/code`. */
+  settingsHref: string;
   repositories: ReadinessRepository[];
   /** URL matching only; the interactive checker also verifies the PR's actual base on GitHub. */
   deliveries: DeliveryReadiness[];

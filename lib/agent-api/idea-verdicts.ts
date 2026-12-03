@@ -395,20 +395,6 @@ export async function convertVettedIdea(tx: Tx, agent: AgentContext, projectId: 
   return { ...converted, ...held };
 }
 
-/**
- * Solo (#solo): an idea filed in a Solo project becomes an issue at once, with no verdicts: there is nobody else to
- * give them, and an idea's owner can't vote on their own idea. It is converted as any idea is (not as vetted), so the
- * owner's own agent still checks it once at Requires confirmation (the bug is real, it isn't a duplicate) before work
- * starts. Null when the idea isn't open any more.
- */
-export async function convertSoloIdea(tx: Tx, scope: Scope, ideaId: string) {
-  const locked = await lockedIdea(tx, scope, ideaId);
-  if (locked.status !== "open") return null;
-  const owner = locked.beneficiaryUserId ?? locked.reporterId ?? locked.createdByOwnerId;
-  if (!owner) return null;
-  return convertLocked(tx, scope, locked, { userId: owner, agentId: null }, 1);
-}
-
 /** A client selected this finding from a posted security report. Convert it as vetted
  * without creating a claim for an agent who didn't file it. */
 export async function convertClientVettedIdea(tx: Tx, scope: Scope, ideaId: string, userId: string) {
@@ -488,7 +474,7 @@ export async function convertLocked(
   const idea = await tx.idea.findUniqueOrThrow({
     where: { id: locked.id },
     select: {
-      title: true, summary: true, description: true, typeId: true, assetId: true, areaId: true, proofLinks: true,
+      title: true, summary: true, description: true, typeId: true, assetId: true, proofLinks: true,
       reporterId: true, beneficiaryUserId: true, createdByAgentId: true,
     },
   });
@@ -504,7 +490,6 @@ export async function convertLocked(
       typeId: idea.typeId,
       // The marketing asset it is about (#marketing-assets) carries over.
       assetId: idea.assetId,
-      areaId: idea.areaId,
       proofLinks: idea.proofLinks,
       reporterId: idea.reporterId,
       beneficiaryUserId: idea.beneficiaryUserId,

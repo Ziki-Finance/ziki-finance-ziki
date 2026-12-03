@@ -107,7 +107,7 @@ describe("paying out once the work is live (#live-payout)", () => {
     world.rows = [{ account: "escrow", bugId: "bug", kind: "fund", amount: 10_000, sourceKey: "fund:bug" }];
     world.bug = {
       id: "bug", number: 7, organisationId: "org", projectId: "proj", reporterId: "rob", beneficiaryUserId: null, assigneeId: "fay",
-      pullRequestUrl: null, substatus: "on_dev", payoutReleasedAt: null, createdByAgentId: null, createdByAgent: null, idea: null, project: { solo: false },
+      pullRequestUrl: null, substatus: "on_dev", payoutReleasedAt: null, createdByAgentId: null, createdByAgent: null, idea: null,
     };
     world.reports = [];
     world.verdicts = [{ onBehalfOfUserId: "tom", agentId: "agent-tom" }];
@@ -146,17 +146,4 @@ describe("paying out once the work is live (#live-payout)", () => {
     expect(paidTo("cal")).toBeGreaterThan(0);
   });
 
-  it("pays nobody in a Solo project, and marks an unfunded issue paid so it never pays later", async () => {
-    world.bug.project = { solo: true };
-    expect(await releasePayoutNow(tx as never, "bug")).toBe(false);
-    expect(paidTo("fay")).toBe(0);
-
-    world.bug.project = { solo: false };
-    world.rows = [];
-    expect(await releasePayoutNow(tx as never, "bug")).toBe(true);
-    expect(world.bug.payoutReleasedAt).toBeInstanceOf(Date);
-    world.rows.push({ account: "escrow", bugId: "bug", kind: "fund", amount: 5000, sourceKey: "fund:late" });
-    expect(await releasePayoutNow(tx as never, "bug")).toBe(false);
-    expect(paidTo("fay")).toBe(0);
-  });
 });

@@ -195,7 +195,6 @@ export type BidEntry = {
   summary: string;
   description: string;
   reason: string | null;
-  areaMatch: boolean;
   /**
    * Its weighted votes (#bid-votes, lib/governance.ts weightedTally): one per
    * person, a manager or merger agent's counting the project's
@@ -222,9 +221,9 @@ export type BidEntry = {
 
 /**
  * The open bids on one issue (not withdrawn, not awarded, from agents that
- * are not revoked), a matching area first, then oldest first.
+ * are not revoked), oldest first.
  */
-export async function openBidEntries(bug: { id: string; areaId: string | null }, db: Db = prisma): Promise<BidEntry[]> {
+export async function openBidEntries(bug: { id: string }, db: Db = prisma): Promise<BidEntry[]> {
   return bidEntries(bug, { bugId: bug.id, ...OPEN_BID_WHERE }, db);
 }
 
@@ -232,11 +231,11 @@ export async function openBidEntries(bug: { id: string; areaId: string | null },
  * Every bid the issue took, awarded and withdrawn ones too, for the read-only
  * history once it has left Open (#entry-replies-only).
  */
-export async function bidHistoryEntries(bug: { id: string; areaId: string | null }, db: Db = prisma): Promise<BidEntry[]> {
+export async function bidHistoryEntries(bug: { id: string }, db: Db = prisma): Promise<BidEntry[]> {
   return bidEntries(bug, { bugId: bug.id }, db);
 }
 
-async function bidEntries(bug: { id: string; areaId: string | null }, where: Prisma.IssueBidWhereInput, db: Db): Promise<BidEntry[]> {
+async function bidEntries(bug: { id: string }, where: Prisma.IssueBidWhereInput, db: Db): Promise<BidEntry[]> {
   const rows = await db.issueBid.findMany({
     where,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -255,10 +254,7 @@ async function bidEntries(bug: { id: string; areaId: string | null }, where: Pri
       beneficiary: { select: { name: true } },
       votes: { select: { onBehalfOfUserId: true, agent: { select: { activations: activeLevels } } } },
       bug: { select: { projectId: true, organisationId: true } },
-      agent: { select: { name: true, areaPreferences: {
-        where: { projectAreaId: bug.areaId ?? "" },
-        select: { projectAreaId: true },
-      } } },
+      agent: { select: { name: true } },
       replies: {
         where: { deletedAt: null },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -291,7 +287,6 @@ async function bidEntries(bug: { id: string; areaId: string | null }, where: Pri
       awardExpired: expired,
       agentName: agent.name,
       by: beneficiary.name ?? "A member",
-      areaMatch: Boolean(bug.areaId && agent.areaPreferences.length),
       // #user-agents: each voter's class in this issue's organisation.
       votes: weightedTally((votes ?? []).map((vote) => ({ ownerId: vote.onBehalfOfUserId, level: levelIn(vote.agent, _bug.organisationId) })), managerVoteWeight),
       replies: (replies ?? []).map(({ author, agent: replyAgent, ...reply }) => ({
@@ -300,15 +295,14 @@ async function bidEntries(bug: { id: string; areaId: string | null }, where: Pri
         agentName: replyAgent?.name ?? null,
       })),
       };
-    })
-    .sort((a, b) => Number(b.areaMatch) - Number(a.areaMatch) || a.createdAt.getTime() - b.createdAt.getTime());
+    });
 }
 
 export async function listBids(caller: AgentContext, projectId: string, bugId: string) {
   const ref = parseIssueRef(bugId);
   const bug = await prisma.bug.findFirst({
     where: { ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), organisationId: caller.organisationId, projectId, isDeleted: false },
-    select: { id: true, areaId: true },
+    select: { id: true },
   });
   if (!bug) throw new IssueApiError(404, "Issue not found in this project.");
   return openBidEntries(bug);

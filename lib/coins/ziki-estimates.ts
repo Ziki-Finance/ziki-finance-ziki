@@ -79,8 +79,6 @@ export async function sweepZikiEstimates(now: Date = new Date()): Promise<{ chec
       rewardEstimateCount: { lt: MIN_ESTIMATES_TO_AWARD },
       zikiEstimatedAt: null,
       createdAt: { lte: new Date(now.getTime() - ZIKI_ESTIMATE_AFTER_MS) },
-      // A Solo project (#solo) has no prices.
-      project: { solo: false },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: PER_SWEEP,

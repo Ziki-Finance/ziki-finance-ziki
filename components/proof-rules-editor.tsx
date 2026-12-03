@@ -14,7 +14,7 @@ import {
   type ProofActionResult,
 } from "@/app/actions/proof-rules";
 
-export type ProofRuleView = { id: string; issueTypeId: string | null; projectAreaId: string | null; checks: string[] };
+export type ProofRuleView = { id: string; issueTypeId: string | null; checks: string[] };
 export type ProofCheckView = { id: string; name: string; proof: string; required: boolean; custom: boolean };
 type Scope = { id: string; name: string };
 
@@ -42,22 +42,19 @@ const quiet = "rounded-full border border-dashed border-zk-border px-3 py-1.5 te
 
 /**
  * The rules for what a judgement must prove (#deeper-testing), as sentences:
- * "Every issue must show …", "Fix issues also need …", "Issues in Web app also
- * need …". `projectId` null edits the organisation's rules (every issue and per
- * type, plus the checks owners write); a project id edits its rules per area.
- * Without `editable` it only shows them.
+ * "Every issue must show …", "Fix issues also need …": the organisation's rules
+ * (every issue and per type, plus the checks owners write). Without `editable`
+ * it only shows them.
  */
 export function ProofRulesEditor({
-  projectId,
   rules,
   checks,
   scopes,
   editable,
 }: {
-  projectId: string | null;
   rules: ProofRuleView[];
   checks: ProofCheckView[];
-  /** The organisation's issue types, or the project's areas. */
+  /** The organisation's issue types. */
   scopes: Scope[];
   editable: boolean;
 }) {
@@ -76,8 +73,8 @@ export function ProofRulesEditor({
   // The check just added snaps into its sentence; the ones already there stay still.
   const [snapped, setSnapped] = useState<string | null>(null);
   const name = (id: string) => checks.find((c) => c.id === id)?.name ?? "Deleted check";
-  const scopeName = (rule: ProofRuleView) => scopes.find((s) => s.id === (rule.issueTypeId ?? rule.projectAreaId))?.name ?? "—";
-  const taken = (scopeId: string | null) => rules.some((r) => (r.issueTypeId ?? r.projectAreaId) === scopeId);
+  const scopeName = (rule: ProofRuleView) => scopes.find((s) => s.id === rule.issueTypeId)?.name ?? "—";
+  const taken = (scopeId: string | null) => rules.some((r) => r.issueTypeId === scopeId);
 
   return (
     <div className="flex flex-col gap-4">
@@ -87,17 +84,15 @@ export function ProofRulesEditor({
           <li key={rule.id} className="flex flex-col gap-2.5 py-3">
             <div className="flex items-start justify-between gap-3">
               <p className="m-0 text-[15px] font-bold text-zk-text">
-                {!rule.issueTypeId && !rule.projectAreaId ? (
+                {!rule.issueTypeId ? (
                   "Every issue must show"
                 ) : (
                   <>
-                    {rule.projectAreaId ? "Issues in " : ""}
-                    <span className="rounded-md bg-zk-tint px-1.5 text-zk-accent">{scopeName(rule)}</span>
-                    {rule.issueTypeId ? " issues" : ""} also need
+                    <span className="rounded-md bg-zk-tint px-1.5 text-zk-accent">{scopeName(rule)}</span> issues also need
                   </>
                 )}
               </p>
-              {editable && (rule.issueTypeId || rule.projectAreaId || rule.checks.length === 0) ? (
+              {editable && (rule.issueTypeId || rule.checks.length === 0) ? (
                 <button type="button" aria-label="Remove this rule" title="Remove this rule" disabled={pending} onClick={() => run(() => deleteProofRuleAction(rule.id))} className="p-1 text-zk-muted hover:text-zk-bad-fg">
                   <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6" />
@@ -172,20 +167,18 @@ export function ProofRulesEditor({
       {editable ? (
         adding ? (
           <div className="flex flex-col gap-2">
-            <p className="m-0 text-sm font-semibold text-zk-text">{projectId ? "New rule for issues in an area…" : "New rule for every issue, or for issues of a type…"}</p>
+            <p className="m-0 text-sm font-semibold text-zk-text">New rule for every issue, or for issues of a type…</p>
             <div className="flex flex-wrap gap-2">
-              {projectId === null ? (
-                <button type="button" disabled={pending || taken(null)} className={`${quiet} disabled:opacity-40`} onClick={() => run(async () => { setAdding(false); return addProofRuleAction({ projectId: null }); })}>
-                  Every issue{taken(null) ? <span className="font-normal text-zk-muted"> · has a rule</span> : null}
-                </button>
-              ) : null}
+              <button type="button" disabled={pending || taken(null)} className={`${quiet} disabled:opacity-40`} onClick={() => run(async () => { setAdding(false); return addProofRuleAction({}); })}>
+                Every issue{taken(null) ? <span className="font-normal text-zk-muted"> · has a rule</span> : null}
+              </button>
               {scopes.map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   disabled={pending || taken(s.id)}
                   className={`${quiet} disabled:opacity-40`}
-                  onClick={() => run(async () => { setAdding(false); return addProofRuleAction(projectId ? { projectId, projectAreaId: s.id } : { projectId: null, issueTypeId: s.id }); })}
+                  onClick={() => run(async () => { setAdding(false); return addProofRuleAction({ issueTypeId: s.id }); })}
                 >
                   {s.name}
                   {taken(s.id) ? <span className="font-normal text-zk-muted"> · has a rule</span> : null}
@@ -193,7 +186,7 @@ export function ProofRulesEditor({
               ))}
             </div>
             <p className="m-0 text-xs text-zk-muted">
-              {projectId ? "Areas come from this project's Areas settings." : "Types come from Organisation › Issue types. Add one there and it shows up here."}
+              Types come from Organisation › Issue types. Add one there and it shows up here.
             </p>
             <button type="button" onClick={() => setAdding(false)} className="self-start text-sm font-semibold text-zk-muted">
               Cancel
@@ -206,7 +199,7 @@ export function ProofRulesEditor({
         )
       ) : null}
 
-      {editable && projectId === null ? <WrittenChecks checks={checks.filter((c) => c.custom)} pending={pending} run={run} /> : null}
+      {editable ? <WrittenChecks checks={checks.filter((c) => c.custom)} pending={pending} run={run} /> : null}
       {error ? <p role="alert" className="m-0 text-sm text-zk-bad-fg">{error}</p> : null}
     </div>
   );

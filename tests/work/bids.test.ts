@@ -220,7 +220,6 @@ describe("bidder records (#825)", () => {
     path: "/zedu/ziki/1",
     outcome: "finished",
     at: at(1),
-    areaId: "area-auth",
     agentId: "agent1",
     ...overrides,
   });
@@ -235,13 +234,11 @@ describe("bidder records (#825)", () => {
         event({ issueId: "issue3", issueNumber: 3, path: "/zedu/ziki/3", outcome: "dropped", at: at(4) }),
       ],
       agents,
-      { id: "area-auth", name: "Auth" },
     );
     expect(record.finished).toBe(1);
     expect(record.dropped).toBe(2);
     expect(record.finishRate).toBe(33);
     expect(record.newHere).toBe(false);
-    expect(record.areaFixes).toBe(1);
   });
 
   it("shows only the last ten tasks, newest first, and counts the form from them", () => {
@@ -254,7 +251,7 @@ describe("bidder records (#825)", () => {
         at: at(index + 1),
       }),
     );
-    const record = summarizeBidderRecord(events, agents, null);
+    const record = summarizeBidderRecord(events, agents);
     expect(record.recent).toHaveLength(10);
     expect(record.recent[0]?.issueId).toBe("issue11");
     expect(record.recentFinished).toBe(9);
@@ -266,7 +263,6 @@ describe("bidder records (#825)", () => {
     const record = summarizeBidderRecord(
       [event({}), event({ issueId: "issue2", issueNumber: 2, path: "/zedu/ziki/2" })],
       agents,
-      null,
     );
     expect(record.newHere).toBe(true);
   });
@@ -279,14 +275,14 @@ describe("bidder records (#825)", () => {
         agentId: "agent1",
         releasedAt: at(3),
         releaseReason: "resolved",
-        bug: { id: "bug1", number: 1, title: "Fix login", areaId: "area-auth", project: { slug: "ziki", organisation: { slug: "zedu" } } },
+        bug: { id: "bug1", number: 1, title: "Fix login", project: { slug: "ziki", organisation: { slug: "zedu" } } },
       },
       {
         beneficiaryUserId: "ada",
         agentId: "agent1",
         releasedAt: at(4),
         releaseReason: "silence",
-        bug: { id: "bug2", number: 2, title: "Old task", areaId: "area-auth", project: { slug: "ziki", organisation: { slug: "zedu" } } },
+        bug: { id: "bug2", number: 2, title: "Old task", project: { slug: "ziki", organisation: { slug: "zedu" } } },
       },
     ]);
     db.agent.findMany.mockResolvedValue([
@@ -294,7 +290,7 @@ describe("bidder records (#825)", () => {
     ]);
 
     const records = await bidderRecordsForBids(
-      { organisationId: "organisation", areaId: "area-auth", areaName: "Auth" },
+      { organisationId: "organisation" },
       [{ beneficiaryUserId: "ada" }, { beneficiaryUserId: "ada" }],
     );
 
@@ -311,7 +307,6 @@ describe("bidder records (#825)", () => {
     const record = records.get("ada")!;
     expect(record.finished).toBe(1);
     expect(record.dropped).toBe(1);
-    expect(record.areaFixes).toBe(1);
     expect(record.recent.map((task) => task.path)).toEqual(["/zedu/ziki/2", "/zedu/ziki/1"]);
     expect(record.agents).toEqual([
       { id: "agent1", name: "Ada's Claude", username: "adas-claude", finished: 1, dropped: 1 },

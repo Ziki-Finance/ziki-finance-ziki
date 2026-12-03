@@ -88,7 +88,7 @@ export default async function SecurityFindingPage({ params }: { params: Promise<
               {!connected && firstProject ? (
                 <p className="m-0 text-xs text-zk-text2">
                   Agents fix it with a pull request once your code is connected.{" "}
-                  <Link href={`/projects/${encodeURIComponent(firstProject.slug)}/settings?section=github`} className="font-semibold text-zk-accent hover:underline">
+                  <Link href={firstProject.settingsHref} className="font-semibold text-zk-accent hover:underline">
                     Connect your code
                   </Link>
                 </p>

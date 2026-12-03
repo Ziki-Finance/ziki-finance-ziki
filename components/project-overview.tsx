@@ -6,7 +6,7 @@ import { ProjectOverviewJoinButton } from "@/components/project-overview-join-bu
 import { ProjectJoinRequestButton } from "@/components/project-join-request-button";
 import { ProjectPendingJoinRequestsBanner } from "@/components/project-pending-join-requests";
 import { Badge } from "@/components/ui/badge";
-import { issuesPath, marketingPath, orgHomePath, projectRef } from "@/lib/project-paths";
+import { issuesPath, marketingPath, orgHomePath, projectRef, settingsPath } from "@/lib/project-paths";
 import { publicIssuesPath, publicContributePath } from "@/lib/public-project-paths";
 import { safeHref } from "@/lib/rich-text";
 import type { ProjectOverviewData } from "@/lib/project-overview";
@@ -155,7 +155,7 @@ export function ProjectOverviewView({
             ) : null}
             {data.canManage ? (
               <Link
-                href={`/projects/${encodeURIComponent(project.slug)}/settings`}
+                href={settingsPath(ref)}
                 aria-label="Project settings"
                 title="Project settings"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zk-border text-zk-text2 hover:bg-zk-chip hover:text-zk-text"

@@ -62,7 +62,7 @@ const ACTION_LABELS: Record<string, string> = {
   "issue.pull_request_reported": "Reported the pull request on",
 };
 
-/** The action in plain words; an unknown one is spelled out, e.g. "goal.split" → "Goal split". */
+/** The action in plain words; an unknown one is spelled out, e.g. "webhook.created" → "Webhook created". */
 export function agentActionLabel(action: string): string {
   const known = ACTION_LABELS[action];
   if (known) return known;

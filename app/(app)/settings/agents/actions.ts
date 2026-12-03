@@ -7,7 +7,7 @@ import type { AgentLevel } from "@prisma/client";
 import { consumePairingLimit } from "@/lib/agents/rate-limit";
 import { approvePairing, findPendingPairing } from "@/lib/agents/pairing";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
-import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, revokeAgent, setAgentAreaPreferences, setAgentLevel } from "@/lib/agents/registry";
+import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, revokeAgent, setAgentLevel } from "@/lib/agents/registry";
 import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { parseWorkSettings } from "@/lib/agents/work-mode";
@@ -89,7 +89,7 @@ export async function setAgentLevelAction(agentId: unknown, level: unknown, orga
     revalidatePath("/agents/mine");
     revalidatePath("/settings/team");
     revalidatePath("/workers");
-    revalidatePath("/[org]/settings", "layout");
+    revalidatePath("/[org]/old_settings", "layout");
     revalidatePath("/users/[id]", "page");
   }
   return result;
@@ -100,7 +100,7 @@ const NO_ORGANISATION = "Open an organisation first.";
 /** Where an agent works changed: the pages that list agents. */
 function revalidateAgentPlaces() {
   revalidatePath("/agents/mine");
-  revalidatePath("/[org]/settings", "layout");
+  revalidatePath("/[org]/old_settings", "layout");
   revalidatePath("/agent/[username]", "layout");
 }
 
@@ -124,24 +124,6 @@ export async function deactivateAgentAction(agentId: unknown, organisationId: un
   const user = await requireUser();
   const result = await deactivateAgent(user, agentId, organisationId);
   if (result.ok) revalidateAgentPlaces();
-  return result;
-}
-
-export async function setAgentAreaPreferencesAction(
-  agentId: unknown,
-  projectId: unknown,
-  areaIds: unknown,
-): Promise<AgentActionResult> {
-  if (
-    typeof agentId !== "string" || typeof projectId !== "string" || !projectId ||
-    !Array.isArray(areaIds) || areaIds.length > 25 ||
-    areaIds.some((areaId) => typeof areaId !== "string" || areaId.length > 191)
-  ) {
-    return { ok: false, error: "Choose a project and valid areas." };
-  }
-  const user = await requireUser();
-  const result = await setAgentAreaPreferences(user, agentId, projectId, areaIds);
-  if (result.ok) revalidatePath("/agents/mine");
   return result;
 }
 
