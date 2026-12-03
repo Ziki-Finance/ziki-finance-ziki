@@ -107,3 +107,28 @@ describe("the owner withdraws an issue", () => {
     expect(await refused("ada", "withdraw-issue", { id }, 409)).toMatchObject({ error: "already_closed" });
   });
 });
+
+describe("done elsewhere names what did the work, at any stage (#786)", () => {
+  let id: string;
+  let other: string;
+  let otherNumber: number;
+
+  beforeAll(async () => {
+    other = await fileIssue("ada", "CLI close reasons: add a note button", ["bob", "cara", "eli"]);
+    id = await fileIssue("ada", "CLI close reasons: a button to add notes", ["bob", "cara", "eli"]);
+    otherNumber = (await ok("ada", "get-issue", { id: other })).issue.number;
+  });
+
+  it("refuses done elsewhere without what did the work", async () => {
+    await refused("dana", "close-issue", { id, reason: "done_elsewhere", evidence: "Already built." }, 422);
+  });
+
+  it("closes it, naming the pull request and the issue that did the work", async () => {
+    const pullRequestUrl = "https://github.com/example/app/pull/343";
+    const closed = await ok("dana", "close-issue", {
+      id, reason: "done_elsewhere", evidence: `PR 343 for #${otherNumber} added the note button.`,
+      doneBy: JSON.stringify({ pullRequestUrl, issue: otherNumber }),
+    });
+    expect(closed).toMatchObject({ status: "closed", closeReason: "done_elsewhere", doneBy: { issueId: other, pullRequestUrl } });
+  });
+});

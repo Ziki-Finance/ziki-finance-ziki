@@ -17,6 +17,7 @@ import { isDone } from "@/lib/issue-state";
 import { parseIssueRef, resolveIssueRef } from "@/lib/issue-ref";
 import { workflowFor } from "@/lib/workflow";
 import { DuplicateLinkRefused, linkDuplicate } from "@/lib/duplicate-link";
+import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import {
   closeReasonLabel,
   closeTallies,
@@ -63,6 +64,23 @@ const evidenceField = z
 /** The issue that owns the same work: its number (`12`, `#12`) or id. */
 const duplicateOfField = z.union([z.number().int().positive(), z.string().trim().min(1).max(191)]);
 
+/**
+ * #786: what did the work of an issue closed as done elsewhere: the pull request (a GitHub pull request address)
+ * and/or the issue (its number or id), at least one.
+ */
+const doneByField = z
+  .object({
+    pullRequestUrl: z
+      .string()
+      .trim()
+      .max(2048)
+      .refine((url) => parsePullRequestUrl(url) !== null, "pullRequestUrl must be a GitHub pull request address (https://github.com/owner/repo/pull/123).")
+      .optional(),
+    issue: duplicateOfField.optional(),
+  })
+  .strict()
+  .refine((by) => by.pullRequestUrl !== undefined || by.issue !== undefined, "Name what did the work: doneBy.pullRequestUrl and/or doneBy.issue.");
+
 type IssueSink = { addIssue: (issue: { code: "custom"; path: string[]; message: string }) => void };
 
 /** `duplicateOf` goes with reason duplicate, and only with it. */
@@ -75,6 +93,21 @@ function duplicateRule(body: { reason: string; duplicateOf?: unknown }, ctx: Iss
   }
 }
 
+/** `doneBy` goes with reason done_elsewhere, and only with it (#786). */
+function doneByRule(body: { reason: string; doneBy?: unknown }, ctx: IssueSink) {
+  if (body.reason === "done_elsewhere" && body.doneBy === undefined) {
+    ctx.addIssue({ code: "custom", path: ["doneBy"], message: "Done elsewhere names what did the work: doneBy.pullRequestUrl and/or doneBy.issue." });
+  }
+  if (body.reason !== "done_elsewhere" && body.doneBy !== undefined) {
+    ctx.addIssue({ code: "custom", path: ["doneBy"], message: "doneBy only goes with reason done_elsewhere." });
+  }
+}
+
+function closeRules(body: { reason: string; duplicateOf?: unknown; doneBy?: unknown }, ctx: IssueSink) {
+  duplicateRule(body, ctx);
+  doneByRule(body, ctx);
+}
+
 export const closeSuggestionSchema = z
   .object({
     reason: z.enum(VOTED_CLOSE_REASONS),
@@ -82,20 +115,22 @@ export const closeSuggestionSchema = z
     description: entryDescription.optional(),
     evidence: evidenceField,
     duplicateOf: duplicateOfField.optional(),
+    doneBy: doneByField.optional(),
   })
   .strict()
-  .superRefine(duplicateRule);
+  .superRefine(closeRules);
 
 export const closeIssueSchema = z
   .object({
     reason: z.enum(VOTED_CLOSE_REASONS),
     evidence: evidenceField,
     duplicateOf: duplicateOfField.optional(),
+    doneBy: doneByField.optional(),
     /** The summary of the caller's own suggestion, when the close records it (#one-call-close). */
     summary: entrySummary.optional(),
   })
   .strict()
-  .superRefine(duplicateRule);
+  .superRefine(closeRules);
 
 /** The fresh reproduction that reopens an issue closed as not reproducible, e.g. a new request id. */
 export const reopenIssueSchema = z.object({ evidence: evidenceField }).strict();
@@ -168,6 +203,29 @@ async function duplicateTarget(tx: Prisma.TransactionClient, organisationId: str
   return live.id;
 }
 
+/** What did the work (#786), resolved: the other issue's id and the pull request address. */
+export type DoneBy = { issueId: string | null; pullRequestUrl: string | null };
+
+async function doneByTarget(
+  tx: Prisma.TransactionClient,
+  organisationId: string,
+  bugId: string,
+  raw: { pullRequestUrl?: string; issue?: string | number } | undefined,
+): Promise<DoneBy | null> {
+  if (!raw) return null;
+  let issueId: string | null = null;
+  if (raw.issue !== undefined) {
+    const target = await resolveIssueRef(tx, parseIssueRef(String(raw.issue).replace(/^#/, "")), { organisationId });
+    const live = target && await tx.bug.findFirst({ where: { id: target.id, organisationId, isDeleted: false }, select: { id: true } });
+    if (!live || live.id === bugId) {
+      const message = "doneBy.issue must name another issue in this organisation.";
+      throw new IssueApiError(422, message, { error: "invalid_done_by", message, field: "doneBy.issue" });
+    }
+    issueId = live.id;
+  }
+  return { issueId, pullRequestUrl: raw.pullRequestUrl ?? null };
+}
+
 /** The suggestions' votes for one reason on an issue, added up. */
 export async function closeTally(bugId: string, reason: CloseReason, db: Db = prisma): Promise<number> {
   const total = await db.closeSuggestion.aggregate({ where: { bugId, reason }, _sum: { votes: true } });
@@ -189,10 +247,12 @@ export async function suggestClose(agent: AgentContext, projectId: string, issue
   const weight = voteWeight(agent.level, workflow.managerVoteWeight);
   // The status before the close, for the owner's notice (#your-decisions).
   let from: Status = "open";
+  let holderIds: string[] = [];
 
   const result = await prisma.$transaction(async (tx) => {
     const fresh = await lockedIssue(tx, bug.id);
     const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
+    const doneBy = await doneByTarget(tx, agent.organisationId, bug.id, input.doneBy);
     from = fresh.status;
     const fields = {
       reason: input.reason,
@@ -220,15 +280,16 @@ export async function suggestClose(agent: AgentContext, projectId: string, issue
       actorAgentId: agent.agentId,
       bugId: bug.id,
       projectId,
-      payload: { issueId: bug.id, issueNumber: bug.number, reason: input.reason, evidence: input.evidence, duplicateOfId, votes, threshold: closeThreshold },
+      payload: { issueId: bug.id, issueNumber: bug.number, reason: input.reason, evidence: input.evidence, duplicateOfId, ...(doneBy ? { doneBy } : {}), votes, threshold: closeThreshold },
     });
     const reached = votes >= closeThreshold;
     // Threshold-only (#vote-governance): the suggestion that reaches the threshold closes it.
     if (reached && isThresholdOnly(workflow)) {
       const decision = thresholdDecision({ userId: agent.ownerId, agentId: agent.agentId }, votes, closeThreshold);
       const closed = await closeInTransaction(tx, agentActor(agent), projectId, bug, fresh, {
-        reason: input.reason, evidence: input.evidence, duplicateOfId, votes, threshold: closeThreshold, decision,
+        reason: input.reason, evidence: input.evidence, duplicateOfId, doneBy, votes, threshold: closeThreshold, decision,
       });
+      holderIds = closed.releasedHolderIds;
       return { issueId: bug.id, issueNumber: bug.number, reason: input.reason, votes, threshold: closeThreshold, queued: false, closed: true, releasedClaimIds: closed.releasedClaimIds };
     }
     return { issueId: bug.id, issueNumber: bug.number, reason: input.reason, votes, threshold: closeThreshold, queued: reached, closed: false, releasedClaimIds: [] as string[] };
@@ -245,6 +306,7 @@ export async function suggestClose(agent: AgentContext, projectId: string, issue
     await tellOwnerOfDecision(agent, bug.id, from, {
       reason: result.reason, evidence: input.evidence, votes: result.votes, threshold: result.threshold,
     });
+    if (result.reason === "done_elsewhere") await tellHoldersDoneElsewhere(agent, bug.id, from, holderIds);
   }
   return result;
 }
@@ -296,6 +358,40 @@ async function tellOwnerOfDecision(
   }
 }
 
+/**
+ * #786: tells the people whose live claim a done-elsewhere close released that the work was done elsewhere, naming
+ * what did it, so they stop and close their own pull request (Ziki never writes to GitHub). A failure here never
+ * undoes the close.
+ */
+async function tellHoldersDoneElsewhere(agent: AgentContext, bugId: string, from: Status, holderIds: string[]) {
+  if (!holderIds.length) return;
+  try {
+    const bug = await prisma.bug.findUnique({
+      where: { id: bugId },
+      select: { title: true, reporterId: true, doneByPullRequestUrl: true, doneByIssue: { select: { number: true, title: true } } },
+    });
+    if (!bug) return;
+    const what = [
+      bug.doneByIssue ? `issue #${bug.doneByIssue.number} ${bug.doneByIssue.title}` : null,
+      bug.doneByPullRequestUrl ? `pull request ${bug.doneByPullRequestUrl}` : null,
+    ].filter(Boolean).join(" and ");
+    notifyLater({
+      kind: "status_changed",
+      actorId: agent.ownerId,
+      actorName: agent.name,
+      bugId,
+      bugTitle: bug.title,
+      reporterId: bug.reporterId,
+      from,
+      to: "closed",
+      recipientIds: holderIds,
+      note: `This issue was closed as done elsewhere: ${what} already did the work, so your claim was released. Stop work on it and close your own pull request if you opened one.`,
+    });
+  } catch (error) {
+    logger.error("[close] holder notice failed", { bugId, error });
+  }
+}
+
 function duplicateRefused(error: unknown): never {
   if (error instanceof DuplicateLinkRefused) {
     throw new IssueApiError(409, error.message, { error: "duplicate_refused", message: error.message, field: "duplicateOf" });
@@ -321,6 +417,7 @@ export async function closeInTransaction(
     reason: CloseReason;
     evidence: string | null;
     duplicateOfId?: string | null;
+    doneBy?: DoneBy | null;
     votes?: number;
     threshold?: number;
     decision?: ThresholdDecision;
@@ -331,9 +428,13 @@ export async function closeInTransaction(
     if (!input.duplicateOfId) throw new IssueApiError(422, "A duplicate names the issue that owns the same work.", { error: "invalid_duplicate", field: "duplicateOf" });
     await linkDuplicate(tx, { organisationId: actor.organisationId, bugId: bug.id, targetId: input.duplicateOfId, actorId: actor.userId }).catch(duplicateRefused);
   }
+  if (reason === "done_elsewhere" && !input.doneBy) {
+    throw new IssueApiError(422, "Done elsewhere names what did the work.", { error: "invalid_done_by", field: "doneBy" });
+  }
+  const doneBy = reason === "done_elsewhere" ? input.doneBy ?? null : null;
   const claims = await tx.issueClaim.findMany({
     where: { bugId: bug.id, status: { in: ["offered", "planning", "active"] }, releasedAt: null },
-    select: { id: true, agentId: true, beneficiaryUserId: true },
+    select: { id: true, agentId: true, beneficiaryUserId: true, agent: { select: { ownerUserId: true } } },
   });
   const now = new Date();
   if (claims.length) {
@@ -348,6 +449,9 @@ export async function closeInTransaction(
       ...moveTo("closed"),
       closeReason: reason,
       closeEvidence: evidence,
+      // #786: what did the work; cleared by any other close.
+      doneByIssueId: doneBy?.issueId ?? null,
+      doneByPullRequestUrl: doneBy?.pullRequestUrl ?? null,
       closedAt: now,
       closeAgreedAt: null,
       // A finished issue shouldn't stay pinned above open work (#256).
@@ -369,6 +473,7 @@ export async function closeInTransaction(
       metadata: {
         field: "status", from: fresh.substatus, to: "closed", via: reason, evidence,
         ...(input.duplicateOfId ? { duplicateOfId: input.duplicateOfId } : {}),
+        ...(doneBy ? { doneByIssueId: doneBy.issueId, doneByPullRequestUrl: doneBy.pullRequestUrl } : {}),
         ...(input.votes !== undefined ? { votes: input.votes } : {}),
         agentId: actor.agentId, agentName: actor.agentName,
         // Who cast the deciding vote is the actor above; this says no manager closed it.
@@ -388,7 +493,11 @@ export async function closeInTransaction(
       actorAgentId: claim.agentId,
       bugId: bug.id,
       projectId,
-      payload: { claimId: claim.id, issueId: bug.id, projectId, beneficiaryUserId: claim.beneficiaryUserId, reason: "closed" },
+      payload: {
+        claimId: claim.id, issueId: bug.id, projectId, beneficiaryUserId: claim.beneficiaryUserId, reason: "closed",
+        // #786: the holder's own pull request duplicates work done elsewhere; its author closes it (Ziki never writes to GitHub).
+        ...(doneBy ? { closeReason: reason, doneBy } : {}),
+      },
     });
   }
   await publish(tx, {
@@ -400,12 +509,18 @@ export async function closeInTransaction(
     payload: {
       issueId: bug.id, issueNumber: bug.number, from: fresh.status, reason, evidence,
       ...(input.duplicateOfId ? { duplicateOfId: input.duplicateOfId } : {}),
+      ...(doneBy ? { doneBy } : {}),
       ...(input.votes !== undefined ? { votes: input.votes, threshold: input.threshold } : {}),
       ...(reason === "withdrawn" ? { withdrawnByUserId: actor.userId } : {}),
       ...(input.decision ?? {}),
     },
   });
-  return { releasedClaimIds: claims.map((claim) => claim.id), closedAt: now };
+  return {
+    releasedClaimIds: claims.map((claim) => claim.id),
+    // The people whose live claim the close released, to be told (#786).
+    releasedHolderIds: [...new Set(claims.map((claim) => claim.beneficiaryUserId ?? claim.agent?.ownerUserId).filter((id): id is string => !!id))],
+    closedAt: now,
+  };
 }
 
 /**
@@ -433,6 +548,7 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
     const fresh = await lockedIssue(tx, bug.id);
     from = fresh.status;
     const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
+    const doneBy = await doneByTarget(tx, agent.organisationId, bug.id, input.doneBy);
     let votes = await closeTally(bug.id, reason, tx);
     if (votes < closeThreshold) {
       const weight = voteWeight(agent.level, workflow.managerVoteWeight);
@@ -465,7 +581,7 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
       throw new IssueApiError(409, message, { error: "below_threshold", message, reason, votes, threshold: closeThreshold });
     }
     const closed = await closeInTransaction(tx, agentActor(agent), projectId, bug, fresh, {
-      reason, evidence: input.evidence, duplicateOfId, votes, threshold: closeThreshold,
+      reason, evidence: input.evidence, duplicateOfId, doneBy, votes, threshold: closeThreshold,
     });
     return {
       issueId: bug.id,
@@ -474,16 +590,20 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
       closeReason: reason,
       closeEvidence: input.evidence,
       duplicateOfId,
+      ...(doneBy ? { doneBy } : {}),
       votes,
       threshold: closeThreshold,
       releasedClaimIds: closed.releasedClaimIds,
+      releasedHolderIds: closed.releasedHolderIds,
     };
   });
   await audit(agent, "issue.closed", `issue:${bug.id}`, { reason, evidence: input.evidence, votes: result.votes, releasedClaimIds: result.releasedClaimIds }, { bugId: bug.id });
   await tellOwnerOfDecision(agent, bug.id, from, {
     reason, evidence: input.evidence, votes: result.votes, threshold: result.threshold,
   });
-  return result;
+  const { releasedHolderIds, ...response } = result;
+  if (reason === "done_elsewhere") await tellHoldersDoneElsewhere(agent, bug.id, from, releasedHolderIds);
+  return response;
 }
 
 /**

@@ -34,7 +34,8 @@ async function withWatchers(event: NotificationEvent): Promise<NotificationEvent
     });
     return {
       ...event,
-      recipientIds: await watchersFor(prisma, event.bugId, [event.reporterId, bug?.assigneeId]),
+      // Anyone the sender names (#786: released claim holders) is told too.
+      recipientIds: await watchersFor(prisma, event.bugId, [event.reporterId, bug?.assigneeId, ...(event.recipientIds ?? [])]),
     };
   }
   return event;

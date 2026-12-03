@@ -21,6 +21,7 @@ import { sitePageUrl } from "@/lib/marketing/site-reader";
 import { parseEstimate, rewardView } from "@/lib/agent-api/reward-estimates";
 import { leadSchema } from "@/lib/validations/lead";
 import { joinAnswersSchema } from "@/lib/validations/join-questions";
+import { closeIssueSchema } from "@/lib/agent-api/close-suggestions";
 
 /** Invalid payloads and unsafe input are rejected before they reach the database or the page. */
 const valid = { title: "Login button broken", description: "Clicking sign in does nothing on mobile." };
@@ -386,5 +387,21 @@ describe("plain-text summaries (#1491, #1510)", () => {
     expect(sentenceCount("Fixes the list, e.g. on Safari. Also covers the v1.2 page.tsx path.")).toBe(2);
     expect(sentenceCount("Works vs. the old API. Tested on U.S. builds. And more.")).toBe(3);
     expect(sentenceCount("One sentence only")).toBe(1);
+  });
+});
+
+describe("closing as done elsewhere (#786)", () => {
+  const base = { reason: "done_elsewhere", evidence: "PR 343 already added the note button." };
+
+  it("needs what did the work, and only with that reason", () => {
+    expect(closeIssueSchema.safeParse(base).success).toBe(false);
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: {} }).success).toBe(false);
+    expect(closeIssueSchema.safeParse({ ...base, reason: "superseded", doneBy: { issue: 12 } }).success).toBe(false);
+  });
+
+  it("takes a GitHub pull request address and/or an issue, nothing else", () => {
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: { pullRequestUrl: "https://example.com/pull/1" } }).success).toBe(false);
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: { pullRequestUrl: "https://github.com/emerjent/ziki/pull/343" } }).success).toBe(true);
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: { issue: 740 } }).success).toBe(true);
   });
 });
