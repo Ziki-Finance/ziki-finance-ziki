@@ -31,6 +31,7 @@ import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 import { FRESH_LOGIN_EMAIL, loadFreshOrganisation } from "./fresh";
 import { loadWorkOrganisations } from "./work-organisations";
+import { LEGACY_WORKFLOW_GATES } from "../../../lib/workflow-config";
 import { loadProjectsOrganisation } from "./projects-organisation";
 
 type Row = Record<string, unknown>;
@@ -114,7 +115,7 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
       // so they start at 1 and the rows go in in number order.
       data: { id: ORGANISATION_ID, slug: fx.organisation.slug, name: fx.organisation.name, description: "Local fixtures: issues in every state, from scripts/dev/fixtures.", nextNumber: 1 },
     });
-    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, workflow: { create: {} }, brief: { create: fx.brief } } });
+    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, workflow: { create: { ...LEGACY_WORKFLOW_GATES } }, brief: { create: fx.brief } } });
     await db.projectArea.createMany({ data: fx.areas.map((a) => ({ id: String(a.id), projectId: PROJECT_ID, name: String(a.name), slug: String(a.id).replace(/^fx-area-/, "") })) });
     await db.membership.createMany({ data: fx.memberships.map((m) => withUsers({ ...m, organisationId: ORGANISATION_ID })) as never });
     // Each fixture agent works in the Demo organisation, with its class there.

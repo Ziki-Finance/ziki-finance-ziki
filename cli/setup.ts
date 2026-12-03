@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { insertAgentWithKey } from "@/lib/agents/registry";
 import { generateApiKey } from "@/lib/agents/keys";
 import { sealSecret } from "@/lib/secret-box";
+import { LEGACY_WORKFLOW_GATES } from "@/lib/workflow-config";
 import { localDatabaseUrl } from "./env";
 import type { Keyring, KeyringAgent } from "./keyring";
 
@@ -95,11 +96,12 @@ export async function setupSandbox(options: { reset: boolean; serverUrl: string 
     (await prisma.project.create({
       data: { organisationId: organisation.id, slug: SANDBOX.projectSlug, name: SANDBOX.name, workflow: { create: {} } },
     }));
-  // Work in progress is up for a sense check at once (#abandon), so the scenarios need not wait two hours.
+  // Work in progress is up for a sense check at once (#abandon), so the scenarios need not wait two hours. The
+  // scenarios walk the voted lifecycle, so the sandbox keeps the gates projects had before #workflow-gates.
   await prisma.projectWorkflow.upsert({
     where: { projectId: project.id },
-    update: { abandonCheckMinutes: 0 },
-    create: { projectId: project.id, abandonCheckMinutes: 0 },
+    update: { abandonCheckMinutes: 0, ...LEGACY_WORKFLOW_GATES },
+    create: { projectId: project.id, abandonCheckMinutes: 0, ...LEGACY_WORKFLOW_GATES },
   });
 
   const agents: Record<string, KeyringAgent> = {};

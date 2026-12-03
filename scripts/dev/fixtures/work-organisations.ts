@@ -14,6 +14,7 @@
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
 import { loadMarketing } from "./marketing";
+import { LEGACY_WORKFLOW_GATES } from "../../../lib/workflow-config";
 
 /**
  * What the issue is to the Demo owner, the kinds of Your Work:
@@ -109,7 +110,7 @@ export async function loadWorkOrganisations(db: PrismaClient, ownerId: string, n
         description: "Local fixtures: the Demo owner's assigned work (scripts/dev/fixtures/work-organisations.ts).",
         nextNumber: 1,
         memberships: { create: { userId: ownerId, role: "owner" } },
-        projects: { create: { id: projectId, slug: ws.slug, name: ws.name, workflow: { create: {} } } },
+        projects: { create: { id: projectId, slug: ws.slug, name: ws.name, workflow: { create: { ...LEGACY_WORKFLOW_GATES } } } },
       },
     });
     // The owner's agent, set up so it may work, holds the claims.

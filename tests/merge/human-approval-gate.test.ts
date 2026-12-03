@@ -8,7 +8,7 @@ import {
   canUserApproveHumanGate,
   recordHumanApproval,
 } from "@/lib/human-approval";
-import { DEFAULT_PROJECT_WORKFLOW, workflowSettingsSchema, workflowValues } from "@/lib/workflow-config";
+import { DEFAULT_PROJECT_WORKFLOW, workflowGatesSchema, workflowValues } from "@/lib/workflow-config";
 
 const ideaFindUnique = vi.hoisted(() => vi.fn());
 const ideaFindFirst = vi.hoisted(() => vi.fn());
@@ -40,6 +40,8 @@ vi.mock("@/lib/workflow", () => ({
   workflowFor,
 }));
 
+vi.mock("@/lib/projects/ready-ideas", () => ({ convertReadyIdeas: vi.fn(async () => 0) }));
+
 describe("Human Approval Gate (Criticality Policy)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -52,21 +54,40 @@ describe("Human Approval Gate (Criticality Policy)", () => {
     expect(effectiveHumanApprovalGuidelines("Block all auth changes")).toBe("Block all auth changes");
   });
 
-  it("defaults humanApprovalsNeeded to 1 and validates bounds 1..10", () => {
+  it("defaults humanApprovalsNeeded to 1 for a project with no row, and takes 0 (off) to 10 (#workflow-gates)", () => {
     expect(workflowValues(null).humanApprovalsNeeded).toBe(1);
     expect(workflowValues({ humanApprovalsNeeded: 2 }).humanApprovalsNeeded).toBe(2);
+    for (const value of [0, 2, 10, null]) expect(workflowGatesSchema.safeParse({ humanApprovalsNeeded: value }).success).toBe(true);
+    for (const value of [-1, 11]) expect(workflowGatesSchema.safeParse({ humanApprovalsNeeded: value }).success).toBe(false);
+  });
 
-    const valid = workflowSettingsSchema.safeParse({
-      ...DEFAULT_PROJECT_WORKFLOW,
-      humanApprovalsNeeded: 2,
+  it("holds every idea for the project's idea approvals, flagged or not, but not an issue (#workflow-gates)", async () => {
+    workflowFor.mockResolvedValue({ ...DEFAULT_PROJECT_WORKFLOW, ideaApprovalsNeeded: 2, humanApprovalsNeeded: 1 });
+    ideaFindUnique.mockResolvedValue({ projectId: "proj-1", requiresHumanApproval: false, humanApprovalReason: null, humanApprovals: [{ userId: "user-2", decision: "approved" }] });
+    await expect(assertHumanApprovalSatisfied(tx as never, { kind: "idea", id: "idea-1" })).rejects.toMatchObject({
+      status: 409,
+      body: expect.objectContaining({ error: "human_approval_required", approvalsCount: 1, needed: 2 }),
     });
-    expect(valid.success).toBe(true);
+    // A person converting it as vetted themself is that decision; a flag would still hold it.
+    await expect(assertHumanApprovalSatisfied(tx as never, { kind: "idea", id: "idea-1" }, undefined, { everyIdea: false })).resolves.toMatchObject({ required: false, satisfied: true });
 
-    const invalidZero = workflowSettingsSchema.safeParse({
-      ...DEFAULT_PROJECT_WORKFLOW,
-      humanApprovalsNeeded: 0,
-    });
-    expect(invalidZero.success).toBe(false);
+    bugFindUnique.mockResolvedValue({ projectId: "proj-1", requiresHumanApproval: false, humanApprovalReason: null, humanApprovals: [] });
+    await expect(assertHumanApprovalSatisfied(tx as never, { kind: "issue", id: "bug-1" })).resolves.toMatchObject({ required: false, satisfied: true });
+  });
+
+  it("lets a member approve an unflagged idea that the idea approvals hold, but never its filer", async () => {
+    workflowFor.mockResolvedValue({ ...DEFAULT_PROJECT_WORKFLOW, ideaApprovalsNeeded: 1 });
+    ideaFindFirst.mockResolvedValue({ id: "idea-1", organisationId: "org-1", projectId: "proj-1", reporterId: "user-1" });
+    ideaFindUnique.mockResolvedValue({ projectId: "proj-1", requiresHumanApproval: false, humanApprovalReason: null, humanApprovals: [] });
+    membershipFindUnique.mockResolvedValue({ userId: "user-2" });
+    projectMembershipFindUnique.mockResolvedValue(null);
+    humanApprovalUpsert.mockResolvedValue({});
+    await expect(recordHumanApproval({ userId: "user-2", target: { kind: "idea", id: "idea-1" }, decision: "approved" })).resolves.toMatchObject({ required: true });
+    expect(humanApprovalUpsert).toHaveBeenCalledTimes(1);
+    await expect(recordHumanApproval({ userId: "user-1", target: { kind: "idea", id: "idea-1" }, decision: "approved" })).rejects.toMatchObject({ status: 403 });
+    // Off (0): nothing to approve.
+    workflowFor.mockResolvedValue({ ...DEFAULT_PROJECT_WORKFLOW, ideaApprovalsNeeded: 0 });
+    await expect(recordHumanApproval({ userId: "user-2", target: { kind: "idea", id: "idea-1" }, decision: "approved" })).rejects.toMatchObject({ status: 409 });
   });
 
   it("allows normal bug fixes without human approval", async () => {

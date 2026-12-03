@@ -316,6 +316,22 @@ describe("convertIdea", () => {
     expect(db.bug.create).not.toHaveBeenCalled();
     expect(db.idea.update).not.toHaveBeenCalled();
   });
+
+  it("follows the project's gates (#workflow-gates): no vote gate converts at any score, no confirmations starts the issue Open", async () => {
+    const organisation = { defaultIdeaThreshold: null, defaultIdeaApprovalsNeeded: null, defaultConfirmationsNeeded: null, defaultHumanApprovalsNeeded: null, _count: { memberships: 1 } };
+    // A new project's row: every gate inherits; a one-member organisation's built-in default has them all off.
+    db.projectWorkflow.findUnique.mockResolvedValue({ ideaThreshold: null, ideaApprovalsNeeded: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { solo: false, organisation } });
+    db.$queryRaw.mockResolvedValue([idea({ score: 0 })]);
+    await expect(convertIdea(agentOf("working"), "p1", "7", "medium")).resolves.toMatchObject({ issueId: "b9", ideaThreshold: 0 });
+    expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "open", substatus: "open" }) }));
+
+    // The organisation asks for votes: below them the idea stays an idea.
+    db.bug.create.mockClear();
+    resetWorkflowCache();
+    db.projectWorkflow.findUnique.mockResolvedValue({ ideaThreshold: null, ideaApprovalsNeeded: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { solo: false, organisation: { ...organisation, defaultIdeaThreshold: 2 } } });
+    await expect(convertIdea(agentOf("working"), "p1", "7", "medium")).rejects.toMatchObject({ status: 409, body: { error: "below_threshold", ideaThreshold: 2 } });
+    expect(db.bug.create).not.toHaveBeenCalled();
+  });
 });
 
 /**

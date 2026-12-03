@@ -9,6 +9,7 @@
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
 import { loadMarketing } from "./marketing";
+import { LEGACY_WORKFLOW_GATES } from "../../../lib/workflow-config";
 
 const MINUTE = 60_000;
 const ORGANISATION_ID = "fx-op-organisation";
@@ -80,7 +81,7 @@ export async function loadProjectsOrganisation(db: PrismaClient, ownerId: string
       description: "Local fixtures: one organisation with several projects (scripts/dev/fixtures/projects-organisation.ts).",
       nextNumber: 1,
       memberships: { create: { userId: ownerId, role: "owner" } },
-      projects: { create: PROJECTS.map((p) => ({ id: `fx-op-${p.key}-project`, slug: p.slug, name: p.name, workflow: { create: {} } })) },
+      projects: { create: PROJECTS.map((p) => ({ id: `fx-op-${p.key}-project`, slug: p.slug, name: p.name, workflow: { create: { ...LEGACY_WORKFLOW_GATES } } })) },
     },
   });
 
