@@ -18,6 +18,15 @@ describe("working on issues together", () => {
     expect(comment).toMatchObject({ parentId: null, bidId: null, confirmationId: null });
   });
 
+  it("refuses the same agent posting the same comment again, naming the first (#1509)", async () => {
+    const body = `Seen it twice now on Safari. ${randomUUID()}`;
+    const { comment } = await ok("bob", "comment", { id, summary: "A short comment.", body });
+    const repeat = await refused("bob", "comment", { id, summary: "A short comment.", body }, 409);
+    expect(repeat).toMatchObject({ error: "duplicate_comment", commentId: comment.id });
+    // Another agent saying the same thing is a comment of its own.
+    await ok("eli", "comment", { id, summary: "A short comment.", body });
+  });
+
   it("refuses typed comments and metadata with a 400 that lists the entry routes", async () => {
     const { projectId } = (await ok("ada", "get-issue", { id })).issue;
     const typed = await ziki(

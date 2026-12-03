@@ -588,6 +588,9 @@ async function normalizeOrganisationMentions(db: Prisma.TransactionClient, organ
   return normalizeMentions(body, new Map(users.map((user) => [user.id, user.name])));
 }
 
+/** How long an exact repeat of an agent's own comment on the same issue is refused (#1509). */
+export const REPEAT_COMMENT_WINDOW_MS = 60 * 60_000;
+
 export async function commentOnAgentIssue(agent: AgentContext, request: NextRequest, issueRef: string) {
   const raw = await issueJson(request);
   // Comments have no type or metadata. Say why, instead of the bare
@@ -618,6 +621,15 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
     }
     parentAuthorId = placement.parentAuthorId;
     const body = await normalizeOrganisationMentions(tx, scope.organisationId, input.body);
+    // #1509: the same agent posting the same text on the same issue again within the hour is a repeat, not a comment.
+    const repeat = await tx.comment.findFirst({
+      where: { bugId, agentId: agent.agentId, body, deletedAt: null, createdAt: { gte: new Date(Date.now() - REPEAT_COMMENT_WINDOW_MS) } },
+      select: { id: true, createdAt: true },
+    });
+    if (repeat) {
+      const message = "You already posted this exact comment on this issue within the last hour. Edit or reply to it instead of posting it again.";
+      throw new IssueApiError(409, message, { error: "duplicate_comment", message, commentId: repeat.id, postedAt: repeat.createdAt.toISOString() });
+    }
     const created = await tx.comment.create({
       data: {
         bugId,
