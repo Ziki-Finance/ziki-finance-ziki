@@ -12,6 +12,9 @@ export type IssueHold = {
   id: string;
   agentName: string;
   personName: string;
+  /** The person the agent works for, as the issue's assignee. */
+  personId: string;
+  personImage: string | null;
   via: HoldVia;
   /** Who handed it out, when a person or manager did. */
   dispatcherName: string | null;
@@ -98,7 +101,7 @@ export async function currentHold(bugId: string, db: Db = prisma): Promise<Issue
       deliverBy: true,
       waitingOnOwnerSince: true,
       agent: { select: { name: true } },
-      beneficiary: { select: { name: true } },
+      beneficiary: { select: { id: true, name: true, image: true } },
       dispatcher: { select: { name: true } },
       awardedBid: { select: { id: true } },
       bug: { select: { projectId: true, pullRequestUrl: true } },
@@ -123,6 +126,8 @@ export async function currentHold(bugId: string, db: Db = prisma): Promise<Issue
     id: claim.id,
     agentName: claim.agent.name,
     personName: claim.beneficiary.name,
+    personId: claim.beneficiary.id,
+    personImage: claim.beneficiary.image,
     via: claim.awardedBid ? "bid" : claim.dispatcher ? "assigned" : claim.offeredAt ? "offer" : "claim",
     dispatcherName: claim.dispatcher?.name ?? null,
     status: claim.status,

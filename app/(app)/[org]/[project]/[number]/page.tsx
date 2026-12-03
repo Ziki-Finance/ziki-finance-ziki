@@ -54,14 +54,15 @@ import { StatusProgress } from "@/components/status-progress";
 import { IssueComments } from "@/components/comment-thread";
 import { AgentSteerPanel } from "@/components/agent-steer-panel";
 import { CommentComposer } from "@/components/comment-composer";
-import { AwardBox } from "@/components/award-box";
+import { HeartbeatReopenAlert } from "@/components/heartbeat-reopen-alert";
+import { ProgressEvent } from "@/components/progress-event";
 import { FundIssueSection } from "@/components/coins/fund-issue-section";
 import { dollarsToZiks } from "@/lib/coins/math";
 import { currentPriceZik } from "@/lib/coins/budget";
 import { PlanReviewCard, type PlanCardView } from "@/components/plan-review-card";
 import { currentPlan, planDeadline, type PlanView } from "@/lib/agent-api/plan";
 import { difficultyLabel } from "@/lib/difficulty";
-import { AwardStep, IdeaStep, IssueTimeline, TimelineStep, type AwardStepView } from "@/components/issue-timeline";
+import { AwardStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type AwardStepView } from "@/components/issue-timeline";
 import { currentHold, shownAssignee, type IssueHold } from "@/lib/issue-holders";
 import { isOpenBid } from "@/lib/open-bids";
 import {
@@ -92,7 +93,7 @@ import { AttachmentList, type AttachmentView } from "@/components/attachment-lis
 import { ChooseRedesignButton } from "@/components/choose-redesign-button";
 import { isOrganisationAdminRole } from "@/lib/agents/membership";
 import type { OrganisationRole } from "@/lib/organisation-role";
-import { AgentChip, UserNameWithBadges } from "@/components/user-name-with-badges";
+import { AgentChip, PersonWithAgent, UserNameWithBadges } from "@/components/user-name-with-badges";
 import { fetchVoterSummary } from "@/lib/voter-summaries";
 import { createEmptyVoterSummary } from "@/lib/voters";
 import {
@@ -133,7 +134,7 @@ import { DecisionCard } from "@/components/decision-card";
 import { decisionFor } from "@/lib/your-decision";
 import { agentInstructionsFor } from "@/lib/agent-instructions";
 import { countedJudgements } from "@/lib/agent-api/tested-status";
-import { DeliveredBanner, type DeliveredBannerProps } from "@/components/delivered-banner";
+import { DeliveredBanner, DeliveryEvents, type DeliveredBannerProps } from "@/components/delivered-banner";
 import { BackToList } from "@/components/back-to-list";
 import { issueNextStep } from "@/lib/next-step";
 import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
@@ -840,6 +841,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // entries, and so does one whose work started before it was confirmed, until
   // it is (`takesConfirmations`); afterwards they stay, read-only, under the comments.
   const confirming = !bug.isDeleted && takesConfirmations(bug.substatus, confirmationsData?.confirmed ?? pastConfirmation);
+  // Its own block only until the work starts (#issue-confirmations): once an agent is on it, the confirmations stay
+  // under Activity, where one can still be added while it is unconfirmed.
+  const confirmationsUpFront = confirming && (bug.substatus === "requires_confirmation" || bug.substatus === "open");
   // Anyone may confirm their own issue (#confirmation-weights): it counts 1.
   const confirmationBlock: ConfirmationBlock = null;
   // #close-reasons: the issue's owner may withdraw it while it is not closed or live.
@@ -848,6 +852,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // An Open issue that nothing holds (no active claim, no live offer; `hold`
   // is currentHold) has no assignee to show: that one is stale (#stale-assignee).
   const assignee = shownAssignee(bug.status, bug.assignee, Boolean(hold));
+  // The agent working on it now, and the person it works for (#stale-assignee); an offer not yet taken isn't held.
+  const heldBy = hold?.status === "active" || hold?.status === "planning" ? hold : null;
   const canUpdateStatus = canTriage || isAssignee;
   const canEdit =
     canEditTicket({
@@ -928,7 +934,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       const githubNote = (githubSendBack?.metadata as { note?: unknown } | null)?.note;
       const githubReason = typeof githubNote === "string" ? githubNote.split("\n").find((line) => line.trim())?.trim() ?? null : null;
       sentBack = githubSendBack && (!rejected || new Date(githubSendBack.createdAt) >= new Date(rejected.updatedAt))
-        ? { reason: `Sent back from the GitHub status: ${githubReason ?? "GitHub can't merge it yet."}`, at: githubSendBack.createdAt }
+        ? { reason: `Sent back from the GitHub status: ${githubReason ?? "GitHub can't merge it yet."}`, at: githubSendBack.createdAt, viaGitHub: true }
         : rejected
         ? { reason: `${rejected.agentName} for ${rejected.by} rejected it for merging: ${rejected.summary}`, at: rejected.updatedAt }
         : notGood.length > 0
@@ -1862,13 +1868,25 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     : timelineReviews.length + timelineVerdicts.length + timelineDeliveries.length
       + (!planReviewing && planCard?.decision === "approved" ? 1 : 0)
       + (awardClaim ? 1 : 0)
+      + (deliveredBanner?.sentBack ? 1 : 0)
       + bidList.length
-      + (confirmationsCard && !confirming ? confirmationsData?.entries.length ?? 0 : 0);
+      + (confirmationsCard && !confirmationsUpFront ? confirmationsData?.entries.length ?? 0 : 0);
   // The agents' steps on the issue (#comment-tabs): the timeline of awards, bids, deliveries,
   // judgements and reviews. They sit under the comments' Agents tab.
   const agentTimeline = conversationHasContent ? (
     <div id="conversation" className="mb-4 scroll-mt-24">
                   <IssueTimeline>
+                    {/* The latest delivery was sent back: the newest step, so the delivery below doesn't read as where it stands. */}
+                    {deliveredBanner?.sentBack ? (
+                      <TimelineStep>
+                        <section aria-labelledby="sent-back-heading" data-testid="sent-back-step">
+                          <StepTitle id="sent-back-heading" title="Sent back" at={deliveredBanner.sentBack.at} />
+                          <p className="m-0 rounded-xl border border-zk-warn-bd bg-zk-warn-bg px-3 py-2.5 text-[13px] text-zk-text">
+                            {deliveredBanner.sentBack.reason}
+                          </p>
+                        </section>
+                      </TimelineStep>
+                    ) : null}
                     {mergeReviewing || timelineReviews.length > 0 ? (
                       <>
                         {currentStage === "ready" ? (
@@ -1898,7 +1916,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     ) : null}
                     {timelineDeliveries.length > 0 ? (
                       <TimelineStep>
-                        <DeliveriesPanel at={firstAt(timelineDeliveries)} bugId={bug.id} deliveries={timelineDeliveries} canReply={!bug.isDeleted && delivering} />
+                        <DeliveriesPanel at={firstAt(timelineDeliveries)} bugId={bug.id} deliveries={timelineDeliveries} canReply={!bug.isDeleted && delivering} sentBack={Boolean(deliveredBanner?.sentBack)} />
                       </TimelineStep>
                     ) : null}
                     {/* #plan-review: the approved plan stays on the issue, above the award, as what the delivery is judged against. */}
@@ -1924,7 +1942,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                         />
                       </TimelineStep>
                     ) : null}
-                    {confirmationsCard && !confirming ? (
+                    {confirmationsCard && !confirmationsUpFront ? (
                       <TimelineStep>{confirmationsCard}</TimelineStep>
                     ) : null}
                     {sourceIdea ? (
@@ -2195,9 +2213,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
 
 
-          {deliveredBanner ? <DeliveredBanner {...deliveredBanner} /> : null}
-
-          {githubPanel ? <GitHubStatusPanel {...githubPanel} /> : null}
           {previewCard ? <PreviewCard {...previewCard} /> : null}
 
           {testCard ? (
@@ -2213,7 +2228,17 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
 
               {/* Who has the issue, while it is the latest thing (In progress); the timeline below keeps the award after that. */}
-              {(hold?.status === "active" || hold?.status === "planning") && bug.status === "in_progress" ? <AwardBox hold={hold} agentPaused={Boolean(workingAgent?.pausedAt)} bugId={bug.id} isWatching={isWatchingIssue} isIssueOwner={bug.reporterId === user.id} /> : null}
+              {/* Who has it is under People; while no pull request is linked, when bidding may reopen (#heartbeat). */}
+              {(hold?.status === "active" || hold?.status === "planning") && bug.status === "in_progress" && !hold.hasPullRequest ? (
+                <HeartbeatReopenAlert
+                  bugId={bug.id}
+                  releaseAt={hold.releaseAt?.toISOString() ?? null}
+                  isWatching={isWatchingIssue}
+                  isIssueOwner={bug.reporterId === user.id}
+                  paused={hold.waitingOnOwner}
+                  agentPaused={Boolean(workingAgent?.pausedAt)}
+                />
+              ) : null}
 
 
               {/* #plan-review: the plan is the latest thing while the issue is at In progress · Plan review. */}
@@ -2237,7 +2262,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
 
               {/* While it awaits confirmation, its confirmations are the decision being made: in view, not under a tab. */}
-              {confirming && confirmationsCard ? <div className="mb-4">{confirmationsCard}</div> : null}
+              {confirmationsUpFront && confirmationsCard ? <div className="mb-4">{confirmationsCard}</div> : null}
               {/* Comments, with the agents' steps (bids, award, deliveries) under their Activity tab; every comment, a person's or an agent's, under Comments (#comment-tabs). */}
               {takesComments || commentCount > 0 || agentTimeline ? (
                 <section
@@ -2311,6 +2336,54 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
         {/* SIDE RAIL */}
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
+          {/* People first (#people): who reported it and who has it, each "Person (agent)" on one line. */}
+          <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
+            <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="w-16 shrink-0 text-xs text-zk-muted">Reporter</span>
+              <PersonWithAgent
+                name={bug.reporter.name}
+                agentName={bug.createdByAgent?.name ?? null}
+                image={bug.reporter.image}
+                userId={bug.reporterId}
+              />
+            </div>
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">Assignee</span>
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
+                {/* Whoever holds the claim is the assignee (#stale-assignee): the claim is the one record of who has the work. */}
+                {heldBy ? (
+                  <PersonWithAgent
+                    name={heldBy.personName}
+                    agentName={heldBy.agentName}
+                    image={heldBy.personImage}
+                    userId={heldBy.personId}
+                    organisationRole={organisationRoles[heldBy.personId] ?? null}
+                  />
+                ) : assignee ? (
+                  <PersonWithAgent
+                    name={assignee.name}
+                    image={assignee.image}
+                    userId={assignee.id}
+                    role={assignee.role}
+                    organisationRole={organisationRoles[assignee.id] ?? null}
+                  />
+                ) : (
+                  <span className="text-xs text-zk-muted">Unassigned</span>
+                )}
+                {/* Only an unassigned issue offers Assign to me (and your own, Unassign). */}
+                {canSelfAssign && !heldBy && (!assignee || isAssignee) ? (
+                  <SelfAssignButton
+                    bugId={bug.id}
+                    isAssignedToMe={isAssignee}
+                    variant="ghost"
+                    size="xs"
+                  />
+                ) : null}
+              </div>
+            </div>
+          </section>
+
           {/* #rewards: the ticket's Ziks reward first, compact: the values with yours highlighted, then (#price-lock)
               where its funding stands, and the ask to fund it once it is priced. */}
           {rewardRow ? (
@@ -2361,6 +2434,31 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   delivered: testVerdictList.length,
                   done: mergeReviewList.length,
                 }}
+                events={
+                  /* How it came to be at this step, newest first: the delivery, GitHub's read, the send-back (#delivered-banner, #github-status). */
+                  deliveredBanner?.sentBack || githubPanel || (heldBy && bug.status === "in_progress") ? (
+                    <>
+                      {/* What it waits on now, in amber: who has it and what they still owe (#status-progress). */}
+                      {heldBy && bug.status === "in_progress" ? (
+                        <ProgressEvent
+                          ariaLabel="Now"
+                          testId="progress-now"
+                          tone="warn"
+                          label={deliveredBanner?.sentBack ? `Back with ${heldBy.agentName}` : heldBy.status === "planning" ? `${heldBy.agentName}'s plan under review` : `${heldBy.agentName} is working on it`}
+                          caption={
+                            <>
+                              {deliveredBanner?.sentBack
+                                ? deliveredBanner.sentBack.viaGitHub ? "To fix what GitHub found and deliver again" : "To fix it and deliver again"
+                                : heldBy.hasPullRequest ? "Pull request open, not delivered yet" : "Not delivered yet"}
+                              {heldBy.deliverBy ? <> · due <LocalTime date={heldBy.deliverBy} /></> : null}
+                            </>
+                          }
+                        />
+                      ) : null}
+                      <DeliveryEvents delivery={deliveredBanner} github={githubPanel ? <GitHubStatusPanel {...githubPanel} /> : null} />
+                    </>
+                  ) : undefined
+                }
                 live={liveFix ? { caption: liveFix.check.fact === "released" ? `${liveFactLabel(liveFix.check)}, ${liveConfirmLabel(liveFix.check)}` : liveFactLabel(liveFix.check) } : undefined}
               />
             ) : null}
@@ -2384,55 +2482,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 </ConfirmSubmitButton>
               </form>
             ) : null}
-          </section>
-
-          {/* People, compact: one row each, label on the left. */}
-          <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
-            <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">Reporter</span>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                {/* One line: a long name truncates rather than dropping under the avatar. */}
-                <UserNameWithBadges
-                  name={bug.reporter.name}
-                  image={bug.reporter.image}
-                  avatar="sm"
-                  className="min-w-0 !flex-nowrap text-xs"
-                  userId={bug.reporterId}
-                />
-                {/* The agent that filed it, quietly under the name. */}
-                {bug.createdByAgent ? <PersonAgent name={bug.createdByAgent.name} /> : null}
-              </div>
-            </div>
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">Assignee</span>
-              <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-                {assignee ? (
-                  <UserNameWithBadges
-                    name={assignee.name}
-                    role={assignee.role}
-                    organisationRole={organisationRoles[assignee.id] ?? null}
-                    image={assignee.image}
-                    avatar="sm"
-                    className="min-w-0 !flex-nowrap text-xs"
-                    userId={assignee.id}
-                  />
-                ) : (
-                  <span className="text-xs text-zk-muted">Unassigned</span>
-                )}
-                {/* The agent doing the work for the assignee, quietly under the name. */}
-                {assignee && hold?.agentName ? <PersonAgent name={hold.agentName} /> : null}
-                {/* Only an unassigned issue offers Assign to me (and your own, Unassign). */}
-                {canSelfAssign && (!assignee || isAssignee) ? (
-                  <SelfAssignButton
-                    bugId={bug.id}
-                    isAssignedToMe={isAssignee}
-                    variant="ghost"
-                    size="xs"
-                  />
-                ) : null}
-              </div>
-            </div>
           </section>
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it
@@ -2477,15 +2526,4 @@ function proofNote(state: JudgementProofState, missing: string[]): { label: stri
     case "no_fail_proof":
       return { label: "Doesn't count · no proof of what fails", tone: "warn" };
   }
-}
-
-/** The agent acting for a person in the People card: one quiet line under their name, "via 🤖 name". */
-function PersonAgent({ name }: { name: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1 pl-8 text-[11px] leading-4 text-zk-muted" title={`Agent: ${name}`}>
-      via
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01" /></svg>
-      <span className="truncate font-medium text-zk-text2">{name}</span>
-    </span>
-  );
 }

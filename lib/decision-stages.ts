@@ -71,7 +71,8 @@ export const decisionStageInfo: Record<
     notReached: "Starts once an agent takes the issue.",
   },
   delivered: {
-    label: "Requires review",
+    // The step is the delivery; the status it puts the issue in is Done · Requires review (the step's caption).
+    label: "Delivered",
     entry: ["judgement", "judgements"],
     description: "Judgements of the delivered work: good or not good to merge",
     emptyTitle: "Not judged yet",

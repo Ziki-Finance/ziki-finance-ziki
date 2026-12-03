@@ -2,7 +2,7 @@ import { LocalTime } from "@/components/local-time";
 import { HeartbeatReopenAlert } from "@/components/heartbeat-reopen-alert";
 import type { HoldVia, IssueHold } from "@/lib/issue-holders";
 
-const VIA_TEXT: Record<HoldVia, string> = {
+const HOLD_VIA_TEXT: Record<HoldVia, string> = {
   bid: "won its bid",
   assigned: "assigned",
   offer: "accepted an offer",
@@ -10,7 +10,7 @@ const VIA_TEXT: Record<HoldVia, string> = {
 };
 
 function viaText(hold: IssueHold): string {
-  return hold.via === "assigned" && hold.dispatcherName ? `assigned by ${hold.dispatcherName}` : VIA_TEXT[hold.via];
+  return hold.via === "assigned" && hold.dispatcherName ? `assigned by ${hold.dispatcherName}` : HOLD_VIA_TEXT[hold.via];
 }
 
 function BigIcon({ children }: { children: React.ReactNode }) {

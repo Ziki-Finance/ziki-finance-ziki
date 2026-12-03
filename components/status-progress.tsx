@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from "react";
 import { decisionStageInfo, pipelineStages, type DecisionStage } from "@/lib/decision-stages";
 
 /** Most steps the side rail's progress shows. */
@@ -13,12 +14,18 @@ export function StatusProgress({
   setback = false,
   entryCounts = {},
   live,
+  events,
 }: {
   currentStage: DecisionStage;
   setback?: boolean;
   entryCounts?: Partial<Record<DecisionStage, number>>;
   /** On a Live issue: where its fix really is, in place of the Live step's count. */
   live?: { caption: string };
+  /**
+   * How the issue came to be at its current step (a delivery, the pull request on GitHub, a send-back), newest first:
+   * steps of their own just below it, so the line reads upward in the order things happened. Each a `ProgressEvent`.
+   */
+  events?: ReactNode;
 }) {
   const steps = pipelineStages(currentStage);
   const current = steps.indexOf(currentStage);
@@ -33,9 +40,11 @@ export function StatusProgress({
     const state: NodeState = at < current ? "done" : at > current ? "todo" : setback ? "warn" : "now";
     const count = entryCounts[stage];
     const [one, many] = decisionStageInfo[stage].entry;
+    const counted = count !== undefined && (state !== "todo" || count > 0) ? `${count} ${count === 1 ? one : many}` : null;
+    // Delivered says what it waits for: review, by judgements.
     const caption = stage === "live" && live
       ? live.caption
-      : count !== undefined && (state !== "todo" || count > 0) ? `${count} ${count === 1 ? one : many}` : null;
+      : stage === "delivered" ? (counted ? `Requires review · ${counted}` : "Requires review") : counted;
     return { key: stage as string, state, label: decisionStageInfo[stage].label, caption };
   });
   if (folded.length > 0) {
@@ -46,7 +55,10 @@ export function StatusProgress({
   return (
     <ol aria-label="Progress" className="m-0 mt-1 flex list-none flex-col p-0">
       {nodes.map((node, index) => (
-        <Node key={node.key} state={node.state} label={node.label} caption={node.caption} last={index === nodes.length - 1} />
+        <Fragment key={node.key}>
+          <Node state={node.state} label={node.label} caption={node.caption} last={index === nodes.length - 1 && !(node.key === currentStage && events)} />
+          {node.key === currentStage ? events : null}
+        </Fragment>
       ))}
     </ol>
   );
