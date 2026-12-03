@@ -5,6 +5,8 @@ import { createProjectAction, type ProjectActionResult } from "@/app/(app)/proje
 import { PROJECT_NAME_MAX } from "@/app/(app)/projects/validation";
 import { ProjectRewardRulesSection } from "@/components/project-reward-rules-section";
 import { SoloChoice } from "@/components/solo-choice";
+import { WorkflowGateFields } from "@/components/workflow-gate-fields";
+import type { WorkflowGateValues } from "@/lib/workflow-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,7 +19,7 @@ import type { ProjectRewardConfig } from "@/lib/rewards/config";
  * opens the new project. `soloBlockedReason` says why Solo can't be chosen in this
  * organisation (someone else already works in it). Open is the default.
  */
-export function NewProjectButton({ orgSlug, defaults = null, soloBlockedReason = null }: { orgSlug?: string; defaults?: ProjectRewardConfig | null; soloBlockedReason?: string | null }) {
+export function NewProjectButton({ orgSlug, defaults = null, soloBlockedReason = null, inheritedGates = null }: { orgSlug?: string; defaults?: ProjectRewardConfig | null; soloBlockedReason?: string | null; inheritedGates?: WorkflowGateValues | null }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -53,14 +55,14 @@ export function NewProjectButton({ orgSlug, defaults = null, soloBlockedReason =
           </button>
           <h2 id="new-project-title" className="m-0 mb-4 text-base font-bold text-zk-text">New project</h2>
           {/* Mounted only while open, so each opening starts with an empty form. */}
-          {open ? <NewProjectForm orgSlug={orgSlug} defaults={defaults} soloBlockedReason={soloBlockedReason} onCancel={close} /> : null}
+          {open ? <NewProjectForm orgSlug={orgSlug} defaults={defaults} soloBlockedReason={soloBlockedReason} inheritedGates={inheritedGates} onCancel={close} /> : null}
         </div>
       </dialog>
     </>
   );
 }
 
-function NewProjectForm({ orgSlug, defaults, soloBlockedReason, onCancel }: { orgSlug?: string; defaults: ProjectRewardConfig | null; soloBlockedReason: string | null; onCancel: () => void }) {
+function NewProjectForm({ orgSlug, defaults, soloBlockedReason, inheritedGates, onCancel }: { orgSlug?: string; defaults: ProjectRewardConfig | null; soloBlockedReason: string | null; inheritedGates: WorkflowGateValues | null; onCancel: () => void }) {
   // Open to other people's agents by default, as projects always were; Solo when chosen and allowed.
   const [solo, setSolo] = useState(false);
   const [visibility, setVisibility] = useState<"private" | "public">("private");
@@ -183,6 +185,19 @@ function NewProjectForm({ orgSlug, defaults, soloBlockedReason, onCancel }: { or
         ) : null}
       </fieldset>
       )}
+
+      {/* #workflow-gates: the project follows the organisation's gates unless they are changed here or in its settings. */}
+      {inheritedGates ? (
+        <details className="rounded-xl border border-zk-border bg-zk-card p-3.5">
+          <summary className="cursor-pointer text-xs font-semibold text-zk-text">Workflow gates</summary>
+          <p className="mt-2 text-xs text-zk-muted">
+            What ideas and new issues wait for. Each follows the organisation&apos;s setting unless you change it.
+          </p>
+          <div className="mt-3">
+            <WorkflowGateFields idPrefix="new-project" stored={{}} inherited={inheritedGates} inheritLabel="Organisation setting" />
+          </div>
+        </details>
+      ) : null}
 
       {/* Solo pays nobody (#solo), so there is nothing to say about what the work pays. */}
       {solo ? null : <ProjectRewardRulesSection disabled={pending} defaults={defaults} />}

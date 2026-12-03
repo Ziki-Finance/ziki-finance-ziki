@@ -1,3 +1,4 @@
+import { organisationWorkflowGates } from "@/lib/workflow";
 import { prisma } from "@/lib/prisma";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { projectFirstTarget, requireOrg } from "@/lib/project-route";
@@ -35,6 +36,7 @@ export default async function OrganisationHome({ params }: Props) {
   if (first) redirect(issuesPath(orgRef(organisation.slug), "your_work"));
   // #solo: a new project can be Solo only while nobody else works in the organisation.
   const soloBlocked = await organisationSoloBlock(prisma, organisation.id);
+  const { inherited: inheritedGates } = await organisationWorkflowGates(organisation.id);
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-4 py-16 text-center">
@@ -43,7 +45,7 @@ export default async function OrganisationHome({ params }: Props) {
         A project is one product inside {organisation.name}, such as a web app. Create the first one to start.
       </p>
       <div className="flex justify-center">
-        <NewProjectButton orgSlug={organisation.slug} soloBlockedReason={soloBlocked ? SOLO_BLOCK_MESSAGE[soloBlocked] : null} />
+        <NewProjectButton orgSlug={organisation.slug} soloBlockedReason={soloBlocked ? SOLO_BLOCK_MESSAGE[soloBlocked] : null} inheritedGates={inheritedGates} />
       </div>
     </div>
   );

@@ -25,6 +25,7 @@ import { DEFAULT_PROJECT_NAME } from "@/lib/organisations";
 import { defaultProjectNameFor, readProductKinds, type ProductKind } from "@/lib/product-kinds";
 import { organisationSoloBlock, setSolo, SOLO_BLOCK_MESSAGE } from "@/lib/projects/solo";
 import { invalidateWorkflow } from "@/lib/workflow";
+import { WORKFLOW_GATES, gateFromForm, workflowGatesSchema } from "@/lib/workflow-config";
 
 export type ProjectActionResult = {
   error?: string;
@@ -400,6 +401,9 @@ export async function createProjectAction(
     contributorGuidelines,
   });
   if (!parsed.success) return fromZodError(parsed.error, "Check the project settings.");
+  // #workflow-gates: any gate set on the form; the rest follow the organisation's.
+  const gates = workflowGatesSchema.safeParse(Object.fromEntries(WORKFLOW_GATES.map((gate) => [gate, gateFromForm(formData, gate)])));
+  if (!gates.success) return fromZodError(gates.error, "Check the workflow gates.");
 
   const existing = await prisma.project.findMany({
     where: { organisationId },
@@ -430,7 +434,7 @@ export async function createProjectAction(
         contributorGuidelines: parsed.data.contributorGuidelines,
         rewardConfig: rewardConfig ?? undefined,
         solo,
-        workflow: { create: {} },
+        workflow: { create: gates.data },
       },
       select: { id: true },
     });

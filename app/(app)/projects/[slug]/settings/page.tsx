@@ -27,6 +27,8 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { Button } from "@/components/ui/button";
 import { deleteProjectAction, setProjectArchivedAction } from "@/app/(app)/projects/actions";
 import { workflowValues } from "@/lib/workflow-config";
+import { organisationWorkflowGates } from "@/lib/workflow";
+import { effectiveHumanApprovalGuidelines } from "@/lib/human-approval-defaults";
 import { previewSettingsValues } from "@/lib/validations/preview-settings";
 import { getPlatformRewardConfig } from "@/lib/rewards/platform";
 import { projectDefaultsFromPlatform } from "@/lib/rewards/config";
@@ -147,6 +149,13 @@ export default async function ProjectSettingsPage({
   const { github, section: rawSection } = await searchParams;
   const section = parseSection(rawSection, github);
   const workflow = workflowValues(project.workflow);
+  const organisationGates = await organisationWorkflowGates(organisationId);
+  const gates = {
+    ideaThreshold: project.workflow?.ideaThreshold ?? null,
+    ideaApprovalsNeeded: project.workflow?.ideaApprovalsNeeded ?? null,
+    confirmationsNeeded: project.workflow?.confirmationsNeeded ?? null,
+    humanApprovalsNeeded: project.workflow?.humanApprovalsNeeded ?? null,
+  };
   const areas = section === "areas"
     ? await prisma.projectArea.findMany({
         where: { projectId: project.id },
@@ -225,7 +234,7 @@ export default async function ProjectSettingsPage({
                 <h2 className="m-0 text-lg font-bold text-zk-text">Details &amp; rewards</h2>
                 <span className="text-[13px] text-zk-muted">What the project is, where it lives, and what its work pays.</span>
               </div>
-              <ProjectSettingsForm project={project} defaults={platformDefaults} />
+              <ProjectSettingsForm project={project} defaults={platformDefaults} inheritedHumanApprovalGuidelines={effectiveHumanApprovalGuidelines(null, organisationGates.guidelines)} />
             </section>
           ) : null}
           {/* #solo: just the owner and their own agents, or other people's agents too. */}
@@ -305,7 +314,7 @@ export default async function ProjectSettingsPage({
                 <h2 id="workflow-heading" className="m-0 text-lg font-bold text-zk-text">Workflow</h2>
                 <span className="text-[13px] text-zk-muted">The gates agents work under in this project. Changes are audited.</span>
               </div>
-              <WorkflowSettingsForm slug={project.slug} workflow={workflow} />
+              <WorkflowSettingsForm slug={project.slug} workflow={workflow} gates={gates} inheritedGates={organisationGates.inherited} />
             </section>
           ) : null}
 

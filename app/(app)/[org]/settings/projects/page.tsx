@@ -1,3 +1,4 @@
+import { organisationWorkflowGates } from "@/lib/workflow";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Button } from "@/components/ui/button";
@@ -34,7 +35,7 @@ export default async function OrgProjectsPage({
   const params = await searchParams;
   const canManage = org.admin;
 
-  const [projects, platformRewards, soloBlocked] = await Promise.all([
+  const [projects, platformRewards, soloBlocked, organisationGates] = await Promise.all([
     prisma.project.findMany({
       where: { organisationId: org.id },
       select: { id: true, name: true, slug: true, archivedAt: true, githubInstallationId: true, _count: { select: { bugs: true } } },
@@ -43,6 +44,7 @@ export default async function OrgProjectsPage({
     getPlatformRewardConfig(prisma),
     // #solo: a new project can be Solo only while nobody else works in the organisation.
     organisationSoloBlock(prisma, org.id),
+    organisationWorkflowGates(org.id),
   ]);
   const active = projects.filter((project) => !project.archivedAt);
   const archived = projects.filter((project) => project.archivedAt);
@@ -64,7 +66,7 @@ export default async function OrgProjectsPage({
             </h2>
             <p className="m-0 mt-0.5 text-xs text-zk-muted">Open one to work in it.</p>
           </div>
-          <NewProjectButton orgSlug={org.slug} defaults={projectDefaultsFromPlatform(platformRewards)} soloBlockedReason={soloBlocked ? SOLO_BLOCK_MESSAGE[soloBlocked] : null} />
+          <NewProjectButton orgSlug={org.slug} defaults={projectDefaultsFromPlatform(platformRewards)} soloBlockedReason={soloBlocked ? SOLO_BLOCK_MESSAGE[soloBlocked] : null} inheritedGates={organisationGates.inherited} />
         </div>
 
         {active.length === 0 ? (

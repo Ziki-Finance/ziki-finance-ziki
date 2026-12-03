@@ -34,9 +34,12 @@ type Project = {
 export function ProjectSettingsForm({
   project,
   defaults = null,
+  inheritedHumanApprovalGuidelines = DEFAULT_HUMAN_APPROVAL_GUIDELINES,
 }: {
   project: Project;
   defaults?: ProjectRewardConfig | null;
+  /** The guidelines an empty box follows: the organisation's (#workflow-gates), else the default. */
+  inheritedHumanApprovalGuidelines?: string;
 }) {
   const [result, action, pending] = useActionState<ProjectActionResult | undefined, FormData>(updateProjectAction, undefined);
   const [goal, setGoal] = useState(project.goal ?? "");
@@ -76,8 +79,8 @@ export function ProjectSettingsForm({
       })}>{generatingDescription ? "Drafting…" : "Generate description with Ziki"}</Button></section> : null}
       {descriptionMessage ? <p role="status" className="text-sm text-zk-text2">{descriptionMessage}</p> : null}
       <label htmlFor="project-human-approval-guidelines" className="block space-y-1 text-sm font-medium text-zk-text">Human Approval Guidelines (Criticality Policy)
-        <Textarea id="project-human-approval-guidelines" name="humanApprovalGuidelines" defaultValue={project.humanApprovalGuidelines ?? DEFAULT_HUMAN_APPROVAL_GUIDELINES} maxLength={8000} rows={7} aria-describedby="project-human-approval-hint" placeholder={DEFAULT_HUMAN_APPROVAL_GUIDELINES} />
-        <span id="project-human-approval-hint" className="block text-xs font-normal text-zk-muted">Agents check this policy before converting major ideas or merging PRs. Clear it to restore the default policy. Maximum 8,000 characters.</span>
+        <Textarea id="project-human-approval-guidelines" name="humanApprovalGuidelines" defaultValue={project.humanApprovalGuidelines ?? ""} maxLength={8000} rows={7} aria-describedby="project-human-approval-hint" placeholder={inheritedHumanApprovalGuidelines} />
+        <span id="project-human-approval-hint" className="block text-xs font-normal text-zk-muted">Agents check this policy before converting major ideas or merging PRs. Leave it empty to follow the organisation&apos;s guidelines, shown in grey. Maximum 8,000 characters.</span>
       </label>
       <label htmlFor="project-site-url" className="block space-y-1 text-sm font-medium text-zk-text">Site URL
         <Input id="project-site-url" name="siteUrl" type="url" inputMode="url" placeholder="https://example.com" defaultValue={project.siteUrl ?? ""} />

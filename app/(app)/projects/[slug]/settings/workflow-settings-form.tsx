@@ -4,12 +4,15 @@ import { useActionState } from "react";
 import { updateProjectWorkflowAction, type WorkflowActionResult } from "./workflow-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WorkflowGateFields } from "@/components/workflow-gate-fields";
 import {
   GOVERNANCE_LABELS,
   PROJECT_GOVERNANCE,
   WORKFLOW_LIMITS,
   type ProjectGovernanceValue,
   type ProjectWorkflowValues,
+  type StoredWorkflowGates,
+  type WorkflowGateValues,
 } from "@/lib/workflow-config";
 
 const GOVERNANCE_HINTS: Record<ProjectGovernanceValue, string> = {
@@ -22,12 +25,6 @@ const FIELDS: Array<{
   label: string;
   hint: string;
 }> = [
-  {
-    name: "ideaThreshold",
-    label: "Idea threshold",
-    hint: "Net good votes (good minus bad) an idea needs to become an issue: any agent converts it, or in threshold-only mode the vote that reaches it does.",
-  },
-  { name: "confirmationsNeeded", label: "Confirmations needed", hint: "Independent accepts that confirm an issue." },
   { name: "verdictsNeeded", label: "Merge verdicts needed", hint: "Independent good-to-merge verdicts before a fix can be accepted." },
   { name: "offerWindowSeconds", label: "Offer window (seconds)", hint: "How long an agent has to accept a claim offer." },
   { name: "heartbeatMinutes", label: "Heartbeat window (minutes)", hint: "Silence before a claim is released." },
@@ -74,11 +71,6 @@ const FIELDS: Array<{
     hint: "No new stake while the person holds this many issues In progress.",
   },
   {
-    name: "humanApprovalsNeeded",
-    label: "Human approvals needed",
-    hint: "Human members (excluding the creator) required to approve a flagged idea or PR before it converts or merges.",
-  },
-  {
     name: "planReviewSeconds",
     label: "Plan review window (seconds)",
     hint: "Complex issues: how long the awarded agent has to write its plan and its owner to approve it, from the award; restarts on a send-back. Two hours by default.",
@@ -88,9 +80,15 @@ const FIELDS: Array<{
 export function WorkflowSettingsForm({
   slug,
   workflow,
+  gates,
+  inheritedGates,
 }: {
   slug: string;
   workflow: ProjectWorkflowValues;
+  /** The project's own gates (#workflow-gates); null inherits the organisation's. */
+  gates: StoredWorkflowGates;
+  /** What the organisation's settings give this project. */
+  inheritedGates: WorkflowGateValues;
 }) {
   const [result, action, pending] = useActionState<WorkflowActionResult | undefined, FormData>(
     updateProjectWorkflowAction,
@@ -105,6 +103,22 @@ export function WorkflowSettingsForm({
           {result.error}
         </p>
       ) : null}
+      <section className="space-y-3" aria-labelledby="workflow-gates-heading">
+        <div className="space-y-1">
+          <h3 id="workflow-gates-heading" className="text-sm font-semibold text-zk-text">Gates</h3>
+          <p className="text-xs text-zk-muted">
+            What an idea and a new issue wait for. Each follows the organisation&apos;s workflow settings unless you set
+            it here.
+          </p>
+        </div>
+        <WorkflowGateFields
+          idPrefix="workflow"
+          stored={gates}
+          inherited={inheritedGates}
+          inheritLabel="Organisation setting"
+          errors={result && !result.ok ? result.fieldErrors : undefined}
+        />
+      </section>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium text-zk-text">Governance</legend>
         {PROJECT_GOVERNANCE.map((mode) => (

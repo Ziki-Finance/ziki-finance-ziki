@@ -7,15 +7,21 @@ import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { currentOrganisationIdFor, NO_ORGANISATION_MESSAGE } from "@/lib/organisation-context";
 import { prisma } from "@/lib/prisma";
 import { invalidateWorkflow } from "@/lib/workflow";
-import { DEFAULT_PROJECT_WORKFLOW, workflowSettingsSchema, workflowValues } from "@/lib/workflow-config";
+import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
+import {
+  DEFAULT_PROJECT_WORKFLOW,
+  WORKFLOW_GATES,
+  gateFromForm,
+  workflowGatesSchema,
+  workflowSettingsSchema,
+  workflowValues,
+} from "@/lib/workflow-config";
 
 export type WorkflowActionResult =
   | { ok: true }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 const NUMERIC_FIELDS = [
-  "ideaThreshold",
-  "confirmationsNeeded",
   "verdictsNeeded",
   "offerWindowSeconds",
   "heartbeatMinutes",
@@ -30,7 +36,6 @@ const NUMERIC_FIELDS = [
   "stakeLimit",
   "stakeInProgressLimit",
   "planReviewSeconds",
-  "humanApprovalsNeeded",
 ] as const;
 
 async function projectSettingsAccess(slug: string) {
@@ -48,7 +53,10 @@ async function projectSettingsAccess(slug: string) {
   return { ok: true as const, user, organisationId, project };
 }
 
-/** Save one project's workflow dials (#595). Organisation owners/admins only. */
+/**
+ * Save one project's workflow dials (#595) and gates (#workflow-gates: each the project's own number, 0 for off, or
+ * null to follow the organisation). Organisation owners/admins only.
+ */
 export async function updateProjectWorkflowAction(
   _previous: WorkflowActionResult | undefined,
   formData: FormData,
@@ -61,24 +69,21 @@ export async function updateProjectWorkflowAction(
     autoMerge: formData.get("autoMerge") === "on",
     governance: formData.get("governance"),
   };
-  for (const field of NUMERIC_FIELDS) {
-    const rawValue = formData.get(field);
-    raw[field] =
-      field === "humanApprovalsNeeded" && rawValue === null
-        ? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded
-        : Number(rawValue);
-  }
+  for (const field of NUMERIC_FIELDS) raw[field] = Number(formData.get(field));
+  const rawGates = Object.fromEntries(WORKFLOW_GATES.map((gate) => [gate, gateFromForm(formData, gate)]));
 
   const parsed = workflowSettingsSchema.safeParse(raw);
-  if (!parsed.success) {
+  const parsedGates = workflowGatesSchema.safeParse(rawGates);
+  if (!parsed.success || !parsedGates.success) {
+    const issues = [...(parsedGates.error?.issues ?? []), ...(parsed.error?.issues ?? [])];
     const fieldErrors: Record<string, string> = {};
-    for (const issue of parsed.error.issues) {
+    for (const issue of issues) {
       const field = typeof issue.path[0] === "string" ? issue.path[0] : "";
       if (field && !fieldErrors[field]) fieldErrors[field] = issue.message;
     }
     return {
       ok: false,
-      error: parsed.error.issues[0]?.message ?? "Check the workflow settings.",
+      error: issues[0]?.message ?? "Check the workflow settings.",
       fieldErrors,
     };
   }
@@ -90,14 +95,23 @@ export async function updateProjectWorkflowAction(
       changes[field] = { from: current[field], to: parsed.data[field] };
     }
   }
+  // The gates as stored: null is "the organisation's", not a default number. A project with no row works by the
+  // defaults (lib/workflow.ts); a gate the form left out stays as it is.
+  for (const gate of WORKFLOW_GATES) {
+    const to = parsedGates.data[gate];
+    if (to === undefined) continue;
+    const from = access.project.workflow ? (access.project.workflow[gate] ?? null) : DEFAULT_PROJECT_WORKFLOW[gate];
+    if (from !== to) changes[gate] = { from, to };
+  }
+  const data = { ...parsed.data, ...parsedGates.data };
 
   if (Object.keys(changes).length > 0) {
     try {
       await prisma.$transaction(async (tx) => {
         await tx.projectWorkflow.upsert({
           where: { projectId: access.project.id },
-          update: parsed.data,
-          create: { projectId: access.project.id, ...parsed.data },
+          update: data,
+          create: { projectId: access.project.id, ...data },
         });
         await tx.projectAuditEvent.create({
           data: {
@@ -114,6 +128,8 @@ export async function updateProjectWorkflowAction(
       return { ok: false, error: "Couldn't save the workflow settings. Try again." };
     }
     invalidateWorkflow(access.project.id);
+    // A gate lowered or turned off can leave ideas with nothing left to wait for.
+    await convertReadyIdeas({ projectId: access.project.id }).catch(() => 0);
   }
 
   revalidatePath(`/projects/${encodeURIComponent(access.project.slug)}/settings`);

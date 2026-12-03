@@ -12,6 +12,8 @@ const ORG_SECTIONS = [
   { section: "agents", label: "Agents", icon: "M4 8h16v12H4zM12 4v4M9 14h.01M15 14h.01" },
   { section: "projects", label: "Projects", icon: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" },
   { section: "types", label: "Issue types", icon: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01" },
+  // #workflow-gates: what ideas and new issues wait for, which projects follow unless they set their own.
+  { section: "workflow", label: "Workflow", icon: "M5 3v4M3 5h4M6 17v4M4 19h4M13 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" },
   // #deeper-testing: what every project must prove. Owners only.
   { section: "checks", label: "Checks", icon: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11", ownerOnly: true },
 ] as const;
