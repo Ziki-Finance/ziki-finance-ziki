@@ -3,7 +3,7 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { audit } from "@/lib/agents/audit";
 import { absoluteUrl } from "@/lib/site-url";
 import { agentEditHref, agentPageHref } from "@/lib/header-nav";
-import { WORK_PACES, WORK_PACE_CAPS, WORK_PACE_HINTS, WORK_PACE_LABELS, paceOf, type WorkPace } from "@/lib/agents/work-pace";
+import { WORK_CAP_MAX, WORK_PACES, WORK_PACE_CAPS, WORK_PACE_HINTS, WORK_PACE_LABELS, paceOf, type WorkPace } from "@/lib/agents/work-pace";
 import { setupWorkModeSchema } from "@/lib/validations/agent-work-mode";
 
 /**
@@ -23,7 +23,6 @@ import { setupWorkModeSchema } from "@/lib/validations/agent-work-mode";
  */
 
 /** The largest cap an owner may type; anything above is the same as no cap. */
-export const WORK_CAP_MAX = 1000;
 
 export type WorkSettings = {
   maxActiveTasks: number | null;
