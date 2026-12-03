@@ -80,7 +80,14 @@ describe("durable delivery attempts", () => {
     await processDelivery("delivery-a");
     expect(db.webhookDelivery.findUnique).not.toHaveBeenCalled();
     expect(mocks.request).not.toHaveBeenCalled();
-    expect(db.webhookDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: "pending", OR: expect.any(Array) }) }));
+    expect(db.webhookDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ status: { in: ["pending", "failed"] }, OR: expect.any(Array) }) }));
+  });
+  it("reports a delivery that failed an attempt as failed until its next try (#501)", async () => {
+    status = 500;
+    await processDelivery("delivery-a");
+    expect(db.webhookDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "failed", attemptCount: 1, lastError: "HTTP 500", nextAttemptAt: expect.any(Date) }),
+    }));
   });
   it("does not send events outside the subscription filter (#512)", async () => {
     const filtered = delivery();
