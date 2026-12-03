@@ -17,8 +17,8 @@ function summaryOf(body: string): string {
 /**
  * A comment on the issue itself. Only an Open issue takes these
  * (lib/comment-placement.ts); every other stage takes its entries. While the
- * issue still takes confirmations, a toggle beside the button makes the
- * comment your confirmation too (#issue-confirmations): the comment is the
+ * issue still takes confirmations, a toggle beside the button posts the text
+ * as your confirmation instead (#issue-confirmations): the text is the
  * description and its first sentences the summary.
  */
 export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; canConfirm?: boolean }) {
@@ -36,11 +36,7 @@ export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; 
     data.set("body", body);
     const confirming = canConfirm && confirm;
     startTransition(async () => {
-      const result = await addCommentAction(bugId, data);
-      if (result.error) {
-        setError(result.error);
-        return;
-      }
+      // With the toggle on, the text is your confirmation: it shows among the comments, so it isn't posted twice.
       if (confirming) {
         const entry = new FormData();
         entry.set("verdict", "confirm");
@@ -48,7 +44,13 @@ export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; 
         entry.set("description", body);
         const given = await giveConfirmationAction(bugId, entry);
         if (given.error) {
-          setError(`Your comment is posted, but the confirmation wasn't saved: ${given.error}`);
+          setError(given.error);
+          return;
+        }
+      } else {
+        const result = await addCommentAction(bugId, data);
+        if (result.error) {
+          setError(result.error);
           return;
         }
       }
@@ -94,7 +96,7 @@ export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; 
           disabled={pending}
           className="inline-flex h-9 shrink-0 items-center rounded-full bg-zk-chip px-4 text-[13px] font-bold text-zk-text2 transition hover:bg-zk-border hover:text-zk-text disabled:opacity-50"
         >
-          {pending ? "Posting…" : confirm && canConfirm ? "Comment and confirm" : "Comment"}
+          {pending ? "Posting…" : confirm && canConfirm ? "Confirm" : "Comment"}
         </button>
       </div>
       {error ? (
