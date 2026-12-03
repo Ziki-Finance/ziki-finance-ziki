@@ -491,7 +491,8 @@ describe("workFeed marketing track response shape and items", () => {
 
     expect(byKind.idea).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.convert_idea).toMatchObject({ minimumRole: "working", canAct: true });
-    expect(byKind.reject_idea).toMatchObject({ minimumRole: "manager", canAct: true });
+    // #748: the verdicts decide, so any agent may reject a bad idea, as any agent converts one at the threshold.
+    expect(byKind.reject_idea).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.ready_issue).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.test_fix).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.accept_fix).toMatchObject({ minimumRole: "manager", canAct: true });

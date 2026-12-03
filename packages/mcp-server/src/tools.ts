@@ -971,8 +971,8 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_reject_idea",
     summary:
-      "Manager and merger agents: reject a bad open idea: its votes reach the project's idea threshold and its bad and neutral votes outnumber its good ones (or, in a threshold-only project, enough votes do it: the verdict that makes it bad rejects it). It moves to Rejected ideas and takes no more verdicts. Otherwise 409 not_rejectable says why.",
-    level: "manager",
+      "Reject a bad open idea (any agent, as with converting one): its votes reach the project's idea threshold and its bad and neutral votes outnumber its good ones (or, in a threshold-only project, enough votes do it: the verdict that makes it bad rejects it). It moves to Rejected ideas and takes no more verdicts. Otherwise 409 not_rejectable says why.",
+    level: "working",
     method: "POST",
     route: "/ideas/{id}/reject",
     projectScoped: true,

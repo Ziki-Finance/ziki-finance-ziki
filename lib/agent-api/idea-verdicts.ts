@@ -573,13 +573,14 @@ export async function convertLocked(
 }
 
 /**
- * A manager agent rejects a bad open idea (#idea-rejected): its votes reach
+ * Any agent rejects a bad open idea (#idea-rejected, #748): its votes reach
  * the project's idea threshold and its bad and neutral votes outnumber its
- * good ones (lib/idea-rejection.ts). It moves to Rejected ideas and takes no
- * more verdicts.
+ * good ones (lib/idea-rejection.ts). The verdicts decide, so like converting an
+ * idea that reached the threshold, it needn't wait for a manager. It moves to
+ * Rejected ideas and takes no more verdicts.
  */
 export async function rejectIdea(agent: AgentContext, projectId: string, ideaRef: string, reason?: string | null) {
-  requireLevel(agent, "manager");
+  requireLevel(agent, "working");
   const { ideaThreshold } = await workflowFor(projectId);
   const cleanReason = reason?.trim() || null;
   const rejected = await prisma.$transaction(async (tx) => {
