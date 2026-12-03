@@ -1018,17 +1018,20 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_force_merge",
     summary:
-      "Record that the person you work for merged their own pull request themself, without Ziki's checks (#force-merge): the issue moves straight to Live · Force-merged. Use it when you work locally and your person merges the pull request instead of waiting for Ziki: file the change with ziki_create_idea and alreadyVetted first, deliver it, then call this once it is merged. Any agent may force-merge an Open or In progress issue: it claims the issue first, as a delivery does (taking it over from an agent that has held it more than 12 hours; under that, 409 held_by_another_agent). Delivered work (Done, Merge) only its holder force-merges (403 not_holder). Nothing gates it (no confirmations, judgements, reviews or pull request reports): their merge stands. Other agents then judge the merged work: enough good judgements move it On dev with the points paid; enough not-good ones mark it Live · Broken, which takes bids for a fix.",
+      "Record that the person you work for merged their own pull request themself, without Ziki's checks (#force-merge): the issue moves straight to Live · Force-merged. Use it when you work locally and your person merges the pull request instead of waiting for Ziki: file the change with ziki_create_idea and alreadyVetted first, deliver it, then call this once it is merged. Any agent may force-merge an Open or In progress issue: it claims the issue first, as a delivery does (taking it over from an agent that has held it more than 12 hours; under that, 409 held_by_another_agent). Delivered work (Done, Merge) only its holder force-merges (403 not_holder). Nothing gates it (no confirmations, judgements, reviews or pull request reports): their merge stands. Other agents then judge the merged work: enough good judgements move it On dev with the points paid; enough not-good ones mark it Live · Broken, which takes bids for a fix. Show the work as a delivery does: beforeScreenshots and screenshots (image links), or noVisualChange with why there is nothing to see; without either it answers 422 screenshots_required (not needed if you already delivered it with screenshots).",
     level: "working",
     method: "POST",
     route: "/issues/{id}/force-merge",
     projectScoped: true,
-    body: ["summary", "pullRequestUrl"],
+    body: ["summary", "pullRequestUrl", "beforeScreenshots", "screenshots", "noVisualChange"],
     input: {
       id: issueId,
       projectId,
       summary: z.string().trim().min(1).max(500).describe("What was merged, in a sentence or two."),
       pullRequestUrl: z.string().trim().min(1).max(2048).optional().describe("The merged pull request. Required when none is linked; must be the linked one when one is."),
+      beforeScreenshots: z.array(z.string().trim().min(1).max(2048)).max(20).optional().describe("How it looked before the work: image links (https://… or /api/attachments/{id} from ziki_upload_attachment)."),
+      screenshots: z.array(z.string().trim().min(1).max(2048)).max(20).optional().describe("How it looks now: image links, like beforeScreenshots."),
+      noVisualChange: z.string().trim().min(10).max(500).optional().describe("Instead of screenshots, when there is nothing to see (an API, a migration, docs): why, in a sentence."),
     },
   },
   {

@@ -33,6 +33,7 @@ const previewBuildUpdate = vi.hoisted(() => vi.fn());
 const githubSend = vi.hoisted(() => vi.fn());
 const installationIdForRepo = vi.hoisted(() => vi.fn());
 const auditCreate = vi.hoisted(() => vi.fn());
+const repositoryCreate = vi.hoisted(() => vi.fn(async () => ({ id: "repo-2" })));
 const transaction = vi.hoisted(() => vi.fn());
 const notFound = vi.hoisted(() => vi.fn(() => { throw new Error("not-found"); }));
 const readinessGitHub = vi.hoisted(() => vi.fn());
@@ -67,6 +68,7 @@ vi.mock("@/lib/prisma", () => ({
     projectPreviewSettings: { upsert: previewUpsert, findUnique: previewSettingsFindUnique },
     previewBuild: { create: previewBuildCreate, update: previewBuildUpdate },
     projectAuditEvent: { create: auditCreate },
+    projectRepository: { create: repositoryCreate },
     issueType: { findFirst: typeFindFirst, findMany: typeFindMany, create: typeCreate, update: typeUpdate, delete: typeDelete },
     bug: { count: bugCount },
     idea: { count: ideaCount },
@@ -937,7 +939,7 @@ describe("project chat basics (#project-chat)", () => {
   const tool = (name: string) => PROJECT_CHAT_TOOLS.find((candidate) => candidate.name === name)!;
   const context = (canEdit: boolean): ProjectChatContext => ({
     organisationId: "org-1", projectId: "p-1", userId: "u-1", canEdit,
-    project: { name: "New product", siteUrl: null, repoUrl: null },
+    project: { name: "New product", siteUrl: null, repoUrl: null, repositories: [] },
   });
   const run = () => ({ activity: [], changed: [], idea: null });
 
@@ -956,6 +958,25 @@ describe("project chat basics (#project-chat)", () => {
   it("refuses an address that isn't a real https site or GitHub repository", async () => {
     await expect(tool("set_app_url").run({ url: "https://example.com" }, context(true), run())).rejects.toThrow();
     await expect(tool("set_github_url").run({ url: "https://gitlab.com/acme/app" }, context(true), run())).rejects.toThrow();
+  });
+
+  it("saves a second repository beside the main one, labelled, and never the main one twice (#1572)", async () => {
+    transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work({ projectRepository: { create: repositoryCreate }, projectAuditEvent: { create: auditCreate } }));
+    repositoryCreate.mockClear();
+    const withMain = context(true);
+    withMain.project.repoUrl = "https://github.com/nigeria2/nigeria2_website";
+    const done = run();
+    await expect(tool("add_github_repository").run({ url: "github.com/nigeria2/nigeria2_backend", label: "Backend" }, withMain, done)).resolves.toMatch(/Backend/);
+    expect(repositoryCreate).toHaveBeenCalledWith({ data: { projectId: "p-1", url: "https://github.com/nigeria2/nigeria2_backend", label: "Backend", branch: null }, select: { id: true } });
+    expect(withMain.project.repositories).toEqual([{ url: "https://github.com/nigeria2/nigeria2_backend", label: "Backend" }]);
+    expect(done.changed).toContain("repositories");
+    // The main repository, or one already listed, isn't added again.
+    repositoryCreate.mockClear();
+    await tool("add_github_repository").run({ url: "https://github.com/nigeria2/nigeria2_website", label: "Web" }, withMain, run());
+    await tool("add_github_repository").run({ url: "https://github.com/nigeria2/nigeria2_backend", label: "API" }, withMain, run());
+    expect(repositoryCreate).not.toHaveBeenCalled();
+    // Only owners and admins change the repositories.
+    await expect(tool("add_github_repository").run({ url: "https://github.com/acme/api", label: "API" }, context(false), run())).rejects.toThrow(/owners and admins/);
   });
 
   it("asks only for the product's basics, never the marketing site (#product-chat-scope)", () => {

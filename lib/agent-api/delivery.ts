@@ -53,7 +53,7 @@ import { deliveryReceiptSchema, storedReceipt, type DeliveryReceipt } from "@/li
  */
 
 /** A screenshot: a web link to the image (an upload's /api/attachments/{id} address, or any https link). */
-const screenshotLink = z.string().trim().min(1).max(2048).regex(/^(https?:\/\/|\/api\/attachments\/)/i, "A screenshot is a link to the image: https://… or /api/attachments/{id}.");
+export const screenshotLink = z.string().trim().min(1).max(2048).regex(/^(https?:\/\/|\/api\/attachments\/)/i, "A screenshot is a link to the image: https://… or /api/attachments/{id}.");
 
 /** The shape both tracks share; which fields it may carry is decided by the issue's track. */
 export const deliveryBodySchema = z

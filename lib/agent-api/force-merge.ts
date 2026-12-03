@@ -15,6 +15,7 @@ import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { countedReviewers, creditedDeliveryUsers, finalizeResolved, mergeBugSelect } from "@/lib/agent-api/merge";
 import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
 import { countedJudgements } from "@/lib/agent-api/tested-status";
+import { screenshotLink } from "@/lib/agent-api/delivery";
 
 /**
  * Force-merge (#force-merge). A person working locally with their own LLM may
@@ -33,6 +34,11 @@ import { countedJudgements } from "@/lib/agent-api/tested-status";
  * claims it first, as a delivery does (lib/agent-api/claim-by-work.ts): at once when nobody holds it, taking it over
  * from an agent that has held it more than 12 hours, refused under that. Delivered work (Done, Merge) is force-merged
  * only by the agent holding it, so the delivering agent keeps the credit.
+ *
+ * Screenshots (#1575): like a delivery, a force-merge shows the work before and after, as image links
+ * (`beforeScreenshots`, `screenshots`), or says why there is nothing to see (`noVisualChange`: an API, a migration,
+ * docs). They are kept as the agent's delivery on the issue, so the Work Feed, the opened card and the judges see them
+ * exactly as for any delivery. An agent that already delivered the work with screenshots needn't send them again.
  */
 
 /** The steps a force-merge can come from: not yet Live. */
@@ -43,9 +49,25 @@ export const forceMergeBodySchema = z
   .object({
     pullRequestUrl: z.string().trim().min(1).max(2048).optional(),
     summary: z.string().trim().min(1).max(500),
+    /** How it looked before the work: image links, at least one, unless `noVisualChange`. */
+    beforeScreenshots: z.array(screenshotLink).max(20).optional(),
+    /** How it looks now: image links, at least one, unless `noVisualChange`. */
+    screenshots: z.array(screenshotLink).max(20).optional(),
+    /** Why there is nothing to see (an API, a migration, docs), in place of screenshots. */
+    noVisualChange: z.string().trim().min(10, "Say in a sentence why there is nothing to see.").max(500).optional(),
     projectId: z.string().optional(),
   })
   .strict();
+
+/** Whether a force-merge shows its work: before and after screenshots, or the reason there is nothing to see. Pure. */
+export function forceMergeEvidence(
+  input: { beforeScreenshots?: string[]; screenshots?: string[]; noVisualChange?: string },
+  delivered: { beforeScreenshots: string[]; screenshots: string[] } | null,
+): "sent" | "delivered" | "missing" {
+  if (input.noVisualChange || ((input.beforeScreenshots?.length ?? 0) > 0 && (input.screenshots?.length ?? 0) > 0)) return "sent";
+  if (delivered && delivered.beforeScreenshots.length > 0 && delivered.screenshots.length > 0) return "delivered";
+  return "missing";
+}
 
 /** The issue moved while the force-merge ran: the transaction rolls back (the claim it took included). */
 class ForceMergeRace extends Error {}
@@ -66,7 +88,7 @@ export type ForceMergeResult =
         pullRequestUrl: string;
       };
     }
-  | { status: 403 | 404 | 409 | 422; body: { error: string; message: string } };
+  | { status: 403 | 404 | 409 | 422; body: { error: string; message: string; field?: string } };
 
 const fail = (status: 403 | 404 | 409 | 422, error: string, message: string): ForceMergeResult => ({ status, body: { error, message } });
 
@@ -74,7 +96,7 @@ export async function forceMerge(
   agent: AgentContext,
   scope: { organisationId: string; projectId: string },
   issueRef: string,
-  input: { pullRequestUrl?: string; summary: string },
+  input: { pullRequestUrl?: string; summary: string; beforeScreenshots?: string[]; screenshots?: string[]; noVisualChange?: string },
 ): Promise<ForceMergeResult> {
   if (input.pullRequestUrl !== undefined && !parsePullRequestUrl(input.pullRequestUrl)) {
     return fail(422, "invalid_url", "That is not a GitHub pull request URL.");
@@ -120,6 +142,23 @@ export async function forceMerge(
   const ref = parsePullRequestUrl(pullRequestUrl);
   if (repo && ref && !sameRepo(ref, repo)) return fail(422, "wrong_repository", "That pull request is not in this project's repositories.");
 
+  // #1575: show the work, as a delivery does.
+  const delivered = await prisma.delivery.findUnique({
+    where: { bugId_agentId: { bugId: bug.id, agentId: agent.agentId } },
+    select: { beforeScreenshots: true, screenshots: true },
+  });
+  const evidence = forceMergeEvidence(input, delivered);
+  if (evidence === "missing") {
+    return {
+      status: 422,
+      body: {
+        error: "screenshots_required",
+        message: "Show the work: send beforeScreenshots and screenshots (image links: https://… or /api/attachments/{id}), or noVisualChange with why there is nothing to see.",
+        field: "screenshots",
+      },
+    };
+  }
+
   const moved = await prisma.$transaction(async (tx) => {
     const claim = held ?? await claimForWork(tx, agent, { id: bug.id, projectId: bug.projectId }, takeOver ?? [], "force_merge");
     const changed = await tx.bug.updateMany({
@@ -131,6 +170,21 @@ export async function forceMerge(
       },
     });
     if (changed.count !== 1) throw new ForceMergeRace();
+
+    // The screenshots, kept as this agent's delivery on the issue, so every view shows them as a delivery's.
+    if (evidence === "sent") {
+      const shown = {
+        beforeScreenshots: input.beforeScreenshots ?? [],
+        screenshots: input.screenshots ?? [],
+        pullRequestUrl,
+      };
+      const description = input.noVisualChange ? `No visual change: ${input.noVisualChange}` : input.summary;
+      await tx.delivery.upsert({
+        where: { bugId_agentId: { bugId: bug.id, agentId: agent.agentId } },
+        create: { bugId: bug.id, agentId: agent.agentId, beneficiaryUserId: claim.beneficiaryUserId, summary: input.summary, description, ...shown },
+        update: input.noVisualChange ? { description, pullRequestUrl } : shown,
+      });
+    }
 
     await tx.bugActivity.create({
       data: {

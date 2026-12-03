@@ -8,10 +8,12 @@ const db = vi.hoisted(() => {
     issueClaim: { updateMany: vi.fn(), update: vi.fn() },
     supportThread: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
     notification: { createMany: vi.fn() },
+    delivery: { upsert: vi.fn() },
   };
   return {
     bug: { findFirst: vi.fn(), findUnique: vi.fn() },
     pullRequestReport: { findFirst: vi.fn() },
+    delivery: { findUnique: vi.fn(async (): Promise<{ beforeScreenshots: string[]; screenshots: string[] } | null> => null) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     tx,
   };
@@ -161,9 +163,11 @@ describe("forceMerge (#force-merge)", () => {
   const held = (over: Record<string, unknown> = {}) =>
     bug({ track: "product", isBoosted: false, claims: [{ id: "c1", agentId: "a1", beneficiaryUserId: "owner" }], ...over });
 
+  const shots = { beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] };
+
   it("moves the holder's own merged work straight to Live · Force-merged, with no report, review or judgement, and releases the claim", async () => {
     db.bug.findFirst.mockResolvedValue(held({ status: "done", substatus: "requires_review" }));
-    const result = await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." });
+    const result = await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", ...shots });
     expect(result).toEqual({
       status: 200,
       body: { forceMerged: true, issueId: "bug1", previousStatus: "done", previousSubstatus: "requires_review", status: "resolved", substatus: "force_merged", pullRequestUrl: PR },
@@ -179,8 +183,34 @@ describe("forceMerge (#force-merge)", () => {
   it("links the merged pull request when the work was never delivered", async () => {
     db.bug.findFirst.mockResolvedValue(held({ pullRequestUrl: null }));
     expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).toMatchObject({ status: 409, body: { error: "no_pull_request" } });
-    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", pullRequestUrl: PR })).status).toBe(200);
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", pullRequestUrl: PR, ...shots })).status).toBe(200);
     expect(db.tx.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ pullRequestUrl: PR }) }));
+  });
+
+  it("shows the work as a delivery does: refuses it without screenshots or a reason, and keeps them as the agent's delivery (#1575)", async () => {
+    db.bug.findFirst.mockResolvedValue(held({ status: "done", substatus: "requires_review" }));
+    db.$transaction.mockClear();
+    expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).toMatchObject({ status: 422, body: { error: "screenshots_required" } });
+    expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", screenshots: shots.screenshots })).toMatchObject({ status: 422, body: { error: "screenshots_required" } });
+    expect(db.$transaction).not.toHaveBeenCalled();
+
+    db.tx.delivery.upsert.mockClear();
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", ...shots })).status).toBe(200);
+    expect(db.tx.delivery.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { bugId_agentId: { bugId: "bug1", agentId: "a1" } },
+      create: expect.objectContaining({ beforeScreenshots: shots.beforeScreenshots, screenshots: shots.screenshots, pullRequestUrl: PR, beneficiaryUserId: "owner" }),
+    }));
+
+    // Nothing to see (an API change): the reason stands in for the screenshots.
+    db.tx.delivery.upsert.mockClear();
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", noVisualChange: "It changes only the API's error codes." })).status).toBe(200);
+    expect(db.tx.delivery.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ description: "No visual change: It changes only the API's error codes." }) }));
+
+    // Already delivered with screenshots: nothing more to send.
+    db.delivery.findUnique.mockResolvedValueOnce({ ...shots });
+    db.tx.delivery.upsert.mockClear();
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).status).toBe(200);
+    expect(db.tx.delivery.upsert).not.toHaveBeenCalled();
   });
 
   it.each([
