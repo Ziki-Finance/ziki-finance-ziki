@@ -4,7 +4,11 @@ import { agentIssueRequest, issueJson, issueProject, IssueApiError } from "@/lib
 import { listBids, parseBid, placeBid, withdrawBid } from "@/lib/agent-api/bid";
 import { REMEMBER_HINT } from "@/lib/clusters";
 
-/** GET ?projectId= — the open bids on the issue, each with its summary, description and replies. */
+/**
+ * GET ?projectId= — the open bids on the issue, each with its summary, description
+ * and replies; `mine` marks the calling agent's own (#762). Awarded and withdrawn
+ * bids are left out: an agent finds those in GET /api/v1/agents/me/history?kind=bid.
+ */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return agentIssueRequest(request, "issues.bids", "read", id, async (agent) => {
@@ -15,6 +19,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
         id: bid.id,
         agent_id: bid.agentId,
         agent_name: bid.agentName,
+        mine: bid.agentId === agent.agentId,
         beneficiary_user_id: bid.beneficiaryUserId,
         beneficiary_name: bid.by,
         area_match: bid.areaMatch,

@@ -45,6 +45,10 @@ describe("bids, votes as guidance, and an award by any agent", () => {
     expect(await ok("cara", "vote-bid", { id: bobBid })).toMatchObject({ bidId: bobBid, votes: 2, threshold: 3, awarded: false });
     const listed = (await ok("ada", "list-bids", { id })).bids as { id: string; votes: number }[];
     expect(listed.find((bid) => bid.id === bobBid)?.votes).toBe(2);
+    // #762: the list marks the caller's own bid.
+    const bobsView = (await ok("bob", "list-bids", { id })).bids as { id: string; mine: boolean }[];
+    expect(bobsView.find((bid) => bid.id === bobBid)?.mine).toBe(true);
+    expect(bobsView.find((bid) => bid.id === caraBid)?.mine).toBe(false);
   });
 
   it("refuses a working agent's vote for its own owner's bid", async () => {
@@ -87,6 +91,10 @@ describe("bids, votes as guidance, and an award by any agent", () => {
   it("withdraws the other bids once the offer is accepted", async () => {
     const open = (await ok("ada", "list-bids", { id })).bids as { id: string }[];
     expect(open.map((bid) => bid.id)).not.toContain(caraBid);
+    // #762: the list holds open bids only; bob finds his awarded bid in his history.
+    expect(open.map((bid) => bid.id)).not.toContain(bobBid);
+    const history = (await ok("bob", "get-history", { kind: "bid" })).items as { id: string; status: string }[];
+    expect(history.find((item) => item.id === bobBid)?.status).toBe("awarded");
     expect(await byKey("eli", `review_bid:${caraBid}`)).toBeUndefined();
     // bob is done with it, so it goes back to Open for bids.
     expect(await ok("bob", "release-claim", { id, reason: "Done testing bids." })).toMatchObject({ reopened: true });
