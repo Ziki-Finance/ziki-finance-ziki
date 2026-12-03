@@ -98,9 +98,8 @@ import {
 import { publish } from "@/lib/agent-api/events";
 import { convertSoloIdeas } from "@/lib/projects/solo";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
-import { firstPullRequestLink } from "@/lib/github/pr-mention";
 import { CommentPlacementError, placeComment, type CommentPlacement } from "@/lib/comment-placement";
-import { acceptedFixGate, releaseAcceptedFix, standingAcceptance } from "@/lib/accepted-fix";
+import { acceptedFixGate, releaseAcceptedFix } from "@/lib/accepted-fix";
 import { latestPullRequestReport, reportedClosedUnmerged } from "@/lib/agent-api/pull-request-report";
 import { isFormerNameOf } from "@/lib/github/former-repos";
 import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
@@ -1172,7 +1171,6 @@ export async function editProofLinksAction(
     select: {
       id: true,
       proofLinks: true,
-      pullRequestUrl: true,
       reporterId: true,
       assigneeId: true,
       isDeleted: true,
@@ -1209,24 +1207,14 @@ export async function editProofLinksAction(
     return { ok: true };
   }
 
-  const accepted = await standingAcceptance(prisma, bugId);
-  const nextPullRequest = firstPullRequestLink(proofLinks);
-  if (accepted && existing.pullRequestUrl && nextPullRequest !== existing.pullRequestUrl) {
-    return {
-      error:
-        "This issue's accepted fix is bound to a different pull request — link the accepted one again.",
-    };
-  }
-
-  const updatePullRequest = !accepted && nextPullRequest !== existing.pullRequestUrl;
-
+  // #725: proof links are evidence only. They never set the issue's pull request, which comes from a delivery
+  // (with its claim) or the repair route, so editing them can't tie an unrelated merged PR to the issue.
   await prisma.$transaction(async (tx) => {
     await tx.bug.update({
       where: { id: bugId },
       data: {
         proofLinks,
         updatedAt: new Date(),
-        ...(updatePullRequest ? { pullRequestUrl: nextPullRequest } : {}),
       },
     });
 
@@ -1234,7 +1222,7 @@ export async function editProofLinksAction(
       bugId,
       type: "issue.updated",
       actorUserId: userId,
-      payload: issueChangePayload({ proofLinks, ...(updatePullRequest ? { pullRequestUrl: nextPullRequest } : {}) }),
+      payload: issueChangePayload({ proofLinks }),
     });
 
     await tx.bugActivity.create({
@@ -1251,19 +1239,6 @@ export async function editProofLinksAction(
       },
     });
 
-    if (updatePullRequest) {
-      await tx.bugActivity.create({
-        data: {
-          bugId,
-          actorId: userId,
-          type: "edited",
-          summary: nextPullRequest
-            ? `linked PR ${nextPullRequest}`
-            : `unlinked PR ${existing.pullRequestUrl}`,
-          metadata: { field: "pullRequestUrl", pullRequestUrl: nextPullRequest, via: "proofLinks" },
-        },
-      });
-    }
   });
 
   revalidatePath("/[org]/[project]", "layout");
@@ -1420,6 +1395,11 @@ export async function editPullRequestUrlAction(
   const latestReport = !samePullRequest
     ? await latestPullRequestReport(bugId, nextPullRequestUrl)
     : null;
+  // #725: link work still to be judged. A pull request already reported merged would resolve the issue on code
+  // nobody delivered or tested for it.
+  if (latestReport?.state === "merged") {
+    return fieldError("pullRequestUrl", "That pull request is already merged. Link the open pull request that fixes this issue.");
+  }
   const nextHeadSha = samePullRequest
     ? existing.pullRequestHeadSha
     : (latestReport?.headSha ?? null);

@@ -345,6 +345,20 @@ describe("editPullRequestUrlAction (#edit-pr-link)", () => {
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it("refuses to link a pull request already reported merged (#725)", async () => {
+    (requireUser as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "reporter-1", role: "user" });
+    db.prisma.bug.findUnique.mockResolvedValue({
+      id: "bug-1", status: "open", pullRequestUrl: null, pullRequestHeadSha: null, proofLinks: [], reporterId: "reporter-1",
+      assigneeId: null, isDeleted: false, project: { repoUrl: "https://github.com/emerjent/ziki" }, claims: [], deliveries: [],
+    });
+    db.prisma.agentAuditEvent.findFirst.mockResolvedValue(null);
+    db.prisma.pullRequestReport.findFirst.mockResolvedValue({ id: "r9", state: "merged", pullRequestUrl: "https://github.com/emerjent/ziki/pull/9", createdAt: new Date(), headSha: "sha-9" });
+    const form = new FormData();
+    form.set("pullRequestUrl", "https://github.com/emerjent/ziki/pull/9");
+    expect(await editPullRequestUrlAction("bug-1", form)).toMatchObject({ field: "pullRequestUrl", error: expect.stringContaining("already merged") });
+    expect(db.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   describe("an accepted fix (#replacement-pr)", () => {
     const OLD = "https://github.com/emerjent/ziki/pull/1";
     const NEXT = "https://github.com/emerjent/ziki/pull/3";
