@@ -13,6 +13,7 @@ import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate
 import { commentSchema, statusSchema, substatusSchema, commentLabel } from "@/lib/validations/issue";
 import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
 import { currentHolds } from "@/lib/issue-holders";
+import { refreshIssueClaims } from "@/lib/agent-api/claims";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
 import { cursorOrderBy, cursorWhere, decodeCursor, LIMIT_RANGE_ERROR, pageSize, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
@@ -418,8 +419,12 @@ export function securityJson(row: FindingRow | null, viewer: FindingViewer | nul
 export async function readAgentIssue(scope: Scope, id: string, viewer: FindingViewer | null = null) {
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const ref = parseIssueRef(id);
+  const where = { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false };
+  // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
+  const found = await prisma.bug.findFirst({ where, select: { id: true } });
+  if (found) await refreshIssueClaims(found.id);
   const issue = await prisma.bug.findFirst({
-    where: { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false },
+    where,
     select: { ...issueSelect, voteCount: true, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
       select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },

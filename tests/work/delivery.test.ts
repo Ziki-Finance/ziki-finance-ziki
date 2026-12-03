@@ -153,6 +153,8 @@ describe("deliverWork: any agent delivers a linked pull request on its author's 
   });
 
   it("warns before delivering a different pull request while the linked one is still open (#other-open-prs)", async () => {
+    // A claim holder delivering another pull request: only an agent with a claim gets this far (#claims).
+    db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "claim-working", beneficiaryUserId: "dana" });
     const result = await deliverWork(agent("working"), "bug1", body("https://github.com/emerjent/ziki/pull/700"));
     expect(result).toMatchObject({ status: 409, error: "other_open_pull_requests", otherPullRequests: [PR] });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();

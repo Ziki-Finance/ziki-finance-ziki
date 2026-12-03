@@ -281,7 +281,7 @@ describe("component accessibility (axe)", () => {
     expect(screen.getByText(stuckContext.summary)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "#42 Fix the login" })).toHaveAttribute("href", stuckContext.issue.href);
     expect(screen.getByRole("link", { name: "Open issue" })).toHaveAttribute("href", stuckContext.issue.href);
-    expect(screen.getByText(/Last heard from/)).toBeInTheDocument();
+    expect(screen.getByText(/Opened to other agents/)).toBeInTheDocument();
 
     rerender(<AgentSideCard agent={agent} />);
     expect(screen.queryByRole("status", { name: "Stuck status" })).not.toBeInTheDocument();

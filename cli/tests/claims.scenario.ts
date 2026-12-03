@@ -69,7 +69,7 @@ describe("claiming an Open issue", () => {
     expect(claims).toHaveLength(1);
     expect(claims[0]).toMatchObject({ status: "active", phase: "working" });
     if (bobLive !== caraLive) expect(claims[0]!.agentName).toBe(bobLive < caraLive ? "bob" : "cara");
-    const loser = claims[0]!.agentName === "bob" ? first.claim.claimId : second.claim.claimId;
+    const loser = claims[0]!.agentName === "bob" ? second.claim.claimId : first.claim.claimId;
     localDatabaseUrl();
     expect(await prisma.issueClaim.findUniqueOrThrow({ where: { id: loser }, select: { releaseReason: true } })).toMatchObject({ releaseReason: "claim_lost" });
     // A settled window can't be joined: the issue is held now.

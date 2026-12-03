@@ -470,7 +470,7 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
 
   it("credits the agent whose delivery was accepted once, and releases the other claims as superseded (#claims)", async () => {
     marketingReady();
-    db.delivery.findFirst.mockResolvedValue({ agentId: "agent-cara" });
+    db.delivery.findFirst.mockResolvedValue({ agentId: "agent-cara", updatedAt: new Date(0), pullRequestUrl: null });
     db.issueClaim.findMany.mockResolvedValue([
       { id: "claim-first", agentId: "agent-first", status: "active", beneficiaryUserId: "fay" },
       { id: "claim-cara", agentId: "agent-cara", status: "active", beneficiaryUserId: "cara" },

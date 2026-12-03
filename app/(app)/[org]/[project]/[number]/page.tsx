@@ -57,6 +57,7 @@ import { claimClockView } from "@/lib/claim-clock";
 import { ProgressEvent } from "@/components/progress-event";
 import { HoldStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
 import { currentHolds, shownAssignee, type ClaimHold } from "@/lib/issue-holders";
+import { refreshIssueClaims } from "@/lib/agent-api/claims";
 import { isClaimable } from "@/lib/agent-api/claims";
 import {
   claimDecisionKind,
@@ -362,6 +363,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // #801: an issue demoted back to its idea; its address leads to the idea.
   const demoted = await prisma.bug.findUnique({ where: { id }, select: { demotedToIdea: { select: { number: true } } } });
   if (demoted?.demotedToIdea) redirect(`${ideaPath(projectRef(org, projectSlug), demoted.demotedToIdea.number)}${queryString(query)}`);
+
+  // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
+  await refreshIssueClaims(id).catch((error) => console.error("[issue] claim refresh failed", error));
 
   // The list page already proved the issue row itself can be read. Comments,
   // the activity log, watches and attachments are newer tables. One of them

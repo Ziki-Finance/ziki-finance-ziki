@@ -95,7 +95,7 @@ describe("GET /api/v1/claims (#643)", () => {
     // Only this owner's live claims, on issues in the key's organisation and the asked project.
     expect(db.issueClaim.findMany.mock.calls[0][0].where).toMatchObject({
       beneficiaryUserId: "owner-a",
-      status: "active",
+      status: { in: ["requested", "active"] },
       releasedAt: null,
       bug: { organisationId: "org-a", projectId: "project-1", isDeleted: false },
     });

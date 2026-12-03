@@ -18,7 +18,8 @@ const notifyLater = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/notify", () => ({ notifyLater }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
-vi.mock("@/lib/agents/audit", () => ({ audit: vi.fn() }));
+const audit = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/agents/audit", () => ({ audit }));
 
 import { claimIssue } from "@/lib/agent-api/claims";
 import { CLAIM_WINDOW_MS } from "@/lib/claim-clock";
@@ -140,7 +141,8 @@ describe("work limits (#agent-work-mode)", () => {
       error: "pace_already_set",
       message: expect.stringContaining("Light"),
     });
-    expect(setup.agentAuditEvent.create).toHaveBeenCalledTimes(1);
+    // Recorded once, for the pace that was saved.
+    expect(audit.mock.calls.filter((call) => call[1] === "agent.work_mode_set")).toHaveLength(1);
   });
 
   it("refuses an agent taking work at its owner's caps", async () => {
