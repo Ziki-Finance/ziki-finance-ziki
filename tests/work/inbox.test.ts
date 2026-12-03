@@ -6,7 +6,11 @@ const db = vi.hoisted(() => ({
   bug: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
   agentQuestion: { findMany: vi.fn() },
   notification: { updateMany: vi.fn(), count: vi.fn(), findMany: vi.fn(), createMany: vi.fn() },
-  membership: { count: vi.fn(), findFirst: vi.fn() },
+  membership: { count: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
+  projectMembership: { findMany: vi.fn() },
+  project: { findMany: vi.fn() },
+  projectWorkflow: { findUnique: vi.fn() },
+  idea: { findMany: vi.fn() },
   agent: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
   supportThread: {
     findFirst: vi.fn(),
@@ -45,6 +49,8 @@ import { NotificationsView } from "@/app/(app)/inbox/notifications-view";
 import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { createSupportThreadAction } from "@/app/actions/support-threads";
+import { ideasAwaitingApproval } from "@/lib/idea-approvals";
+import { resetWorkflowCache } from "@/lib/workflow";
 import {
   createSupportThread,
   addRequesterMessage,
@@ -888,5 +894,57 @@ describe("Support Threads Domain Logic", () => {
       expect(result.threadId).toBe("thread-1");
       expect(db.supportThread.create).toHaveBeenCalled();
     });
+  });
+});
+
+describe("ideas waiting on a person's approval (#workflow-gates)", () => {
+  const organisation = { defaultIdeaThreshold: null, defaultIdeaApprovalsNeeded: null, defaultConfirmationsNeeded: null, defaultHumanApprovalsNeeded: null, _count: { memberships: 3 } };
+  const gates = (ideaApprovalsNeeded: number, humanApprovalsNeeded: number) =>
+    db.projectWorkflow.findUnique.mockResolvedValue({ ideaThreshold: 0, confirmationsNeeded: 0, ideaApprovalsNeeded, humanApprovalsNeeded, project: { solo: false, organisation } });
+  const row = (id: string, approvals: string[], extra: Record<string, unknown> = {}) => ({
+    id, number: 7, title: "Add dark mode", track: "product", createdAt: new Date("2026-12-01T10:00:00Z"), projectId: "p1",
+    requiresHumanApproval: false, humanApprovalReason: null, humanApprovals: approvals.map((userId) => ({ userId })),
+    project: { slug: "web", name: "Web", organisation: { slug: "acme" } }, ...extra,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetWorkflowCache();
+    db.membership.findUnique.mockResolvedValue({ userId: "approver" });
+    db.projectMembership.findMany.mockResolvedValue([]);
+    db.project.findMany.mockResolvedValue([{ id: "p1" }]);
+  });
+
+  it("lists ideas still short of their approvals, never the person's own or ones they decided", async () => {
+    gates(1, 1);
+    db.idea.findMany.mockResolvedValue([row("waiting", []), row("approved-by-someone", ["other"])]);
+    await expect(ideasAwaitingApproval("approver", "organisation-a")).resolves.toEqual([
+      expect.objectContaining({ id: "waiting", approvals: 0, needed: 1 }),
+    ]);
+    expect(db.idea.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ status: "open", reporterId: { not: "approver" }, humanApprovals: { none: { userId: "approver" } }, OR: [{ projectId: "p1" }] }),
+    }));
+  });
+
+  it("asks only about flagged ideas when every idea needs none, and nothing when both are off", async () => {
+    gates(0, 1);
+    db.idea.findMany.mockResolvedValue([row("flagged", [], { requiresHumanApproval: true })]);
+    await expect(ideasAwaitingApproval("approver", "organisation-a")).resolves.toEqual([expect.objectContaining({ id: "flagged", needed: 1 })]);
+    expect(db.idea.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ OR: [{ projectId: "p1", requiresHumanApproval: true }] }) }));
+
+    resetWorkflowCache();
+    db.idea.findMany.mockClear();
+    gates(0, 0);
+    await expect(ideasAwaitingApproval("approver", "organisation-a")).resolves.toEqual([]);
+    expect(db.idea.findMany).not.toHaveBeenCalled();
+  });
+
+  it("covers only the projects a person outside the organisation is a member of", async () => {
+    gates(1, 1);
+    db.membership.findUnique.mockResolvedValue(null);
+    db.projectMembership.findMany.mockResolvedValue([{ projectId: "p1" }]);
+    db.idea.findMany.mockResolvedValue([]);
+    await ideasAwaitingApproval("contributor", "organisation-a");
+    expect(db.project.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: { in: ["p1"] } }) }));
   });
 });

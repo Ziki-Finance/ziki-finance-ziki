@@ -21,6 +21,7 @@ import { firstProjectRefFor } from "@/lib/project-route";
 import { organisationsForUser } from "@/lib/organisations";
 import type { OrganisationRole } from "@/lib/organisation-role";
 import { countPendingEscalations } from "@/lib/agent-questions";
+import { countIdeasAwaitingApproval } from "@/lib/idea-approvals";
 import { loadOwnAgents } from "@/lib/dashboard-overview";
 import { AgentsDock, type DockAgent } from "@/components/agents-dock";
 import { appVersionLabel } from "@/lib/deployed-version";
@@ -220,7 +221,12 @@ export default async function AppLayout({
   const dockOrganisationId = organisationId;
   if (organisationId) {
     try {
-      pendingEscalationsCount = await countPendingEscalations(user.id, organisationId);
+      // #workflow-gates: ideas waiting on this person's approval are waiting escalations too.
+      const [questions, ideas] = await Promise.all([
+        countPendingEscalations(user.id, organisationId),
+        countIdeasAwaitingApproval(user.id, organisationId),
+      ]);
+      pendingEscalationsCount = questions + ideas;
     } catch (error) {
       console.error("[layout] pending escalations count failed", error);
     }

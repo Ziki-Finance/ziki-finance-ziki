@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationIdFor, notificationInOrganisation } from "@/lib/organisation-context";
 import { countPendingEscalations } from "@/lib/agent-questions";
+import { countIdeasAwaitingApproval } from "@/lib/idea-approvals";
 import { parseInboxTrack } from "@/lib/my-work-filter";
 import { countOpenRequestsForUser } from "@/lib/support-threads";
 import { NotificationsView } from "./notifications-view";
@@ -31,7 +32,13 @@ export default async function InboxPage({ searchParams }: { searchParams?: Promi
   const organisationId = await currentOrganisationIdFor(user.id);
   const [unread, waiting, openRequestsCount] = await Promise.all([
     prisma.notification.count({ where: { userId: user.id, readAt: null, ...notificationInOrganisation(organisationId, false) } }),
-    organisationId ? countPendingEscalations(user.id, organisationId).catch(() => 0) : Promise.resolve(0),
+    organisationId
+      ? Promise.all([
+          countPendingEscalations(user.id, organisationId).catch(() => 0),
+          // #workflow-gates: ideas waiting on this person's approval count as waiting escalations.
+          countIdeasAwaitingApproval(user.id, organisationId).catch(() => 0),
+        ]).then(([questions, ideas]) => questions + ideas)
+      : Promise.resolve(0),
     organisationId ? countOpenRequestsForUser(user.id, organisationId).catch(() => 0) : Promise.resolve(0),
   ]);
   const track = parseInboxTrack(params.track);

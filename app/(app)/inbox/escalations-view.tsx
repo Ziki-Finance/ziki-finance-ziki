@@ -7,6 +7,8 @@ import { issueHref } from "@/lib/issue-ref";
 import type { WorkTrack } from "@prisma/client";
 import { escalationOnTrack, escalationTrackWhere } from "@/lib/my-work-filter";
 import { LocalTime } from "@/components/local-time";
+import { ideasAwaitingApproval } from "@/lib/idea-approvals";
+import { ideaPath, projectRef } from "@/lib/project-paths";
 import { EscalationTypeBadge, QuickResolveButtons } from "./escalation-controls";
 
 const VIEWS = [
@@ -17,8 +19,9 @@ const VIEWS = [
 type View = (typeof VIEWS)[number]["value"];
 
 /**
- * Where agents stop for a person: questions your agents ask you, and redesign
- * proposals waiting on a decision. Opened from the envelope in the top bar.
+ * Where agents stop for a person: questions your agents ask you, redesign
+ * proposals waiting on a decision, and ideas waiting on your human approval
+ * (#workflow-gates). Opened from the envelope in the top bar.
  */
 export async function EscalationsView({
   searchParams,
@@ -29,7 +32,7 @@ export async function EscalationsView({
   const organisationId = await currentOrganisationIdFor(user.id);
   const params = searchParams ? await searchParams : {};
   const track = params.track ?? "all";
-  const [questions, proposals] = organisationId
+  const [questions, proposals, ideas] = organisationId
     ? await Promise.all([
         listOwnerQuestions(user.id, organisationId, track),
         prisma.redesignProposal.findMany({
@@ -46,8 +49,9 @@ export async function EscalationsView({
             authorAgent: { select: { name: true } },
           },
         }),
+        ideasAwaitingApproval(user.id, organisationId, track),
       ])
-    : [[], []];
+    : [[], [], []];
 
   const view: View = VIEWS.some((v) => v.value === params.status) ? (params.status as View) : "waiting";
   const trackQuery = track === "all" ? "" : `&track=${track}`;
@@ -83,8 +87,23 @@ export async function EscalationsView({
       // Designs are compared and chosen on their issue's page.
       href: p.bug ? issueHref(p.bug, "#redesigns") : "/inbox?tab=escalations",
     })),
+    // Ideas waiting on this person's approval, until they decide or the idea has its approvals (#workflow-gates).
+    ...ideas.map((idea) => ({
+      id: idea.id,
+      kind: "idea_approval" as const,
+      type: "Human Approval",
+      title: `Idea #${idea.number} ${idea.title}`,
+      byline: idea.project.name as string | null,
+      body: `${idea.approvals} of ${idea.needed} human approval${idea.needed === 1 ? "" : "s"} recorded.${idea.humanApprovalReason ? ` ${idea.humanApprovalReason}` : ""}`,
+      createdAt: idea.createdAt,
+      waiting: true,
+      answer: null,
+      bug: null,
+      href: ideaPath(projectRef(idea.project.organisation.slug, idea.project.slug), idea.number),
+    })),
   ]
-    .filter((row) => escalationOnTrack(row.bug, track))
+    // An idea's row is already on the track (the query filters it).
+    .filter((row) => row.kind === "idea_approval" || escalationOnTrack(row.bug, track))
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
 
   const waitingCount = rows.filter((row) => row.waiting).length;
@@ -95,7 +114,7 @@ export async function EscalationsView({
     <div className="flex flex-col gap-5">
       <div>
         <h2 className="text-lg font-bold text-zk-text">Escalations</h2>
-        <p className="mt-1 text-sm text-zk-muted">Questions your agents need answered, and redesign proposals waiting on a decision.</p>
+        <p className="mt-1 text-sm text-zk-muted">Questions your agents need answered, redesign proposals waiting on a decision, and ideas waiting on your approval.</p>
       </div>
 
       <nav aria-label="Filter escalations" className="flex flex-wrap items-center gap-1.5">
@@ -161,7 +180,7 @@ export async function EscalationsView({
               ) : item.waiting ? (
                 <div className="border-t border-zk-divider pt-2">
                   <Link href={item.href} className="text-xs font-semibold text-zk-accent hover:underline">
-                    Review proposal →
+                    {item.kind === "idea_approval" ? "Approve or reject the idea →" : "Review proposal →"}
                   </Link>
                 </div>
               ) : item.answer ? (
@@ -176,7 +195,7 @@ export async function EscalationsView({
       ) : (
         <div className="rounded-panel border border-zk-border bg-zk-surface px-4 py-12 text-center">
           <p className="font-bold text-zk-text">{view === "waiting" ? "Nothing is waiting on you." : "No escalations here."}</p>
-          <p className="mt-1.5 text-sm text-zk-muted">Agents stop here when they need a person: to answer a question or decide on a redesign.</p>
+          <p className="mt-1.5 text-sm text-zk-muted">Agents stop here when they need a person: to answer a question, decide on a redesign or approve an idea.</p>
         </div>
       )}
     </div>
