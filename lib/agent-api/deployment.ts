@@ -100,3 +100,43 @@ export async function reportDeployment(
     return { issueId: bug.id, status: "resolved" as const, substatus: to, previousSubstatus: bug.substatus, changed, liveReports, liveReportsNeeded: LIVE_REPORTS_NEEDED, prodReports, payoutReleased };
   });
 }
+
+/** `POST /api/v1/projects/{id}/deployments` (#789): one deployment, every issue it contains. */
+export const bulkDeploymentSchema = deploymentSchema
+  .omit({ url: true })
+  .extend({
+    /** The issues the deployed commit contains, as the agent checked them: numbers or ids, up to 100. */
+    issues: z.array(z.string().trim().min(1).max(191)).min(1, "Name the issues the deployment contains.").max(100),
+  })
+  .strict();
+
+/**
+ * Reports one deployment for every issue it contains (#789): each named issue gets the same report as
+ * `POST /issues/{id}/deployment` would give it, in its own transaction, so one issue that isn't Live is
+ * skipped with its reason and the rest still move. Ziki doesn't read GitHub: the agent names the issues.
+ */
+export async function reportBulkDeployment(
+  agent: { agentId: string; ownerId: string; organisationId: string },
+  scope: { organisationId: string; projectId: string },
+  rawBody: unknown,
+) {
+  const parsed = bulkDeploymentSchema.safeParse(rawBody ?? {});
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const message = issue?.message ?? "Invalid deployment report.";
+    throw new IssueApiError(400, message, { error: "invalid_request", message, ...(issue?.path.length ? { field: issue.path.join(".") } : {}) });
+  }
+  const { issues, environment, note } = parsed.data;
+  const reported: Awaited<ReturnType<typeof reportDeployment>>[] = [];
+  const skipped: { issue: string; error: string; message: string }[] = [];
+  for (const issue of [...new Set(issues)]) {
+    try {
+      reported.push(await reportDeployment(agent, scope, issue, { environment, note }));
+    } catch (error) {
+      if (!(error instanceof IssueApiError)) throw error;
+      const body = (error.body ?? {}) as { error?: unknown };
+      skipped.push({ issue, error: typeof body.error === "string" ? body.error : String(error.status), message: error.message });
+    }
+  }
+  return { environment, reported, skipped };
+}

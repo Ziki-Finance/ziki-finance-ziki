@@ -106,6 +106,13 @@ describe("pull request state, reported by agents", () => {
     expect(await feedItem("bob", "report_deployment", id)).toBeUndefined();
   });
 
+  it("reports one deployment for every issue it contains, skipping one that isn't Live (#789)", async () => {
+    const projectId = (await ok("ada", "whoami")).projects[0].id;
+    const result = await ok("bob", "report-deployments", { id: projectId, environment: "prod", note: "Production health reports 9f2c7aa.", issues: [id, "999999"] });
+    expect(result.reported).toEqual([expect.objectContaining({ issueId: id, substatus: "on_prod" })]);
+    expect(result.skipped).toEqual([expect.objectContaining({ issue: "999999" })]);
+  });
+
   it("a manager agent approves it live for its owner, as the Work Feed's Approve does (#live-confirmed)", async () => {
     expect((await refused("bob", "approve-live-work", { id }, 403)).error).toBe("insufficient_level");
     expect(await ok("dana", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: false });
