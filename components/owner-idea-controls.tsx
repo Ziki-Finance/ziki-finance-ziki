@@ -11,6 +11,7 @@ const ARCHIVE_CHOICES = [
   { value: "already_implemented", label: "It's already done" },
   { value: "duplicate", label: "Someone suggested it already" },
   { value: "wrong_project", label: "It belongs in another project" },
+  { value: "no_content", label: "There's nothing in it to act on" },
 ] as const;
 
 /**

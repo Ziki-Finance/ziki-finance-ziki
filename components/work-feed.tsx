@@ -1,5 +1,6 @@
 "use client";
 
+import { ThumbPreview } from "@/components/thumb-preview";
 import Link from "next/link";
 import type React from "react";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
@@ -438,13 +439,16 @@ export function IssueThumb({ item }: { item: Pick<WorkFeedItem, "title" | "files
     </span>
   );
   if (!src) return tile;
+  // #1567: resting the pointer on the picture shows it larger, beside it.
   return (
-    <SafeImg
-      src={src}
-      alt=""
-      fallback={tile}
-      className="h-11 w-14 shrink-0 overflow-hidden rounded-control border border-zk-border bg-zk-bg object-cover object-top"
-    />
+    <ThumbPreview src={src}>
+      <SafeImg
+        src={src}
+        alt=""
+        fallback={tile}
+        className="h-11 w-14 shrink-0 overflow-hidden rounded-control border border-zk-border bg-zk-bg object-cover object-top"
+      />
+    </ThumbPreview>
   );
 }
 

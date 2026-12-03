@@ -138,7 +138,7 @@ Google redirect URI: `{AUTH_URL}/api/auth/callback/google`
 | `pnpm dev` | Dev server (port 3001) |
 | `pnpm build` / `pnpm start` | Production build / start (`PORT`) |
 | `pnpm test` | Vitest |
-| `pnpm db:migrate` | Prisma migrate (dev) |
+| `pnpm db:migrate` | Apply pending migrations (`prisma migrate deploy`) |
 | `pnpm db:seed` | Seed demo users/bugs (**empty DB only**) |
 
 ## Contributing

@@ -97,8 +97,10 @@ export async function fileIdea(agent: Agent, label: string): Promise<string> {
  */
 export async function toIssue(ideaId: string, givers: [Agent, Agent, Agent], difficulty: "easy" | "medium" | "hard" | "complex" = "medium"): Promise<string> {
   // Three people's verdicts, sent together: each is its own write, and the server locks the idea for each.
+  // One vote each: a manager or merger agent's verdict would otherwise carry its full weight (#764) and reach the
+  // threshold alone, so the later verdicts would be refused.
   await Promise.all(givers.map((agent) =>
-    ok(agent, "give-idea-verdict", { id: ideaId, opinion: "good", summary: "Worth doing.", description: `${agent} thinks this is worth doing.` }),
+    ok(agent, "give-idea-verdict", { id: ideaId, opinion: "good", votes: 1, summary: "Worth doing.", description: `${agent} thinks this is worth doing.` }),
   ));
   const converted = await ok("dana", "convert-idea", { id: ideaId, difficulty });
   expect(converted.ideaId).toBe(ideaId);

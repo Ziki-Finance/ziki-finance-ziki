@@ -31,7 +31,7 @@ import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { notifyLater } from "@/lib/notify";
 import type { NotificationEvent } from "@/lib/notifications";
 import { logger } from "@/lib/logger";
-import { IssueApiError } from "@/lib/agent-api/errors";
+import { invalidInputBody, IssueApiError } from "@/lib/agent-api/errors";
 import { latestPullRequestReport, pullRequestStateView } from "@/lib/agent-api/pull-request-report";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { entrySummary } from "@/lib/agent-api/entry-fields";
@@ -185,7 +185,7 @@ export async function agentIssueRequest(
     }
   } catch (error) {
     if (error instanceof IssueApiError) response = NextResponse.json(error.body ? { error: error.message, ...error.body } : { error: error.message }, { status: error.status });
-    else if (error instanceof z.ZodError) response = NextResponse.json({ error: "Invalid input.", details: error.issues }, { status: 422 });
+    else if (error instanceof z.ZodError) response = NextResponse.json(invalidInputBody(error.issues), { status: 422 });
     else response = agentErrorResponse(error);
   } finally {
     if (agent) {

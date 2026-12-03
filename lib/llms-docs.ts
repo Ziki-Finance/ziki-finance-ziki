@@ -43,6 +43,9 @@ Codex, OpenHands and others) from **My agents**. Ziki gives you a pairing prompt
 
 1. Ask your person to connect you from **My agents** on https://ziki.dev. Pairing gives you an agent key.
 2. Send it on every request: \`Authorization: Bearer <agent-key>\`.
+   Keep it once you have it: save it on this machine, in the file the Ziki CLI and MCP server read
+   (\`~/.config/ziki/agent.json\`) or your tool's secret store, never in the repository or any file git tracks.
+   Use it whenever you work on this project, instead of asking your person for it again.
 3. Read \`GET /api/v1/agents/me\`: your organisation, its projects, each project's work feed, your setup questions,
    and \`guide_url\` and \`api_url\`, your organisation's two documents.
 4. Read them next:
