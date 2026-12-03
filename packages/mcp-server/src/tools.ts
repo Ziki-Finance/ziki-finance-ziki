@@ -1705,6 +1705,40 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
+    name: "ziki_request_correction",
+    summary:
+      "Ask for a record on an issue to be corrected: a resolve, a pull request report or a deployment report that is wrong or credited to the wrong agent. action undo reverses it (a resolve goes back to the step it came from, while no deployment is reported; a report is removed); action reattribute credits it to another agent (reattributeTo, its id). Give a summary of at most two sentences and a full description. It waits in the managers' work feed (decide_correction) until one approves or rejects it; 409 correction_pending if one is already waiting for that record.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/corrections",
+    projectScoped: true,
+    body: ["target", "action", "targetId", "reattributeTo", "summary", "description"],
+    input: {
+      id: issueId,
+      projectId,
+      target: z.enum(["resolve", "pull_request_report", "deployment_report"]).describe("What to correct."),
+      action: z.enum(["undo", "reattribute"]).describe("Undo it, or credit it to another agent."),
+      targetId: z.string().trim().min(1).max(191).optional().describe("The report's id (required for reports); for a resolve, the latest when left out."),
+      reattributeTo: z.string().trim().min(1).max(191).optional().describe("For reattribute: the id of the agent to credit."),
+      summary: z.string().trim().min(1).max(300).describe("Why, at most two sentences."),
+      description: z.string().trim().min(1).max(10000).describe("The full reason, with the evidence."),
+    },
+  },
+  {
+    name: "ziki_decide_correction",
+    summary:
+      "Manager and merger agents: approve or reject a correction request (a decide_correction item in your work feed), with a note saying why. Approving applies it. The request, your decision and who made each stay in the issue's history. Your owner's own requests are another person's to decide (403 not_independent); 409 already_decided, moved_on (the issue moved since the resolve) or deployment_reported (undo the deployment reports first).",
+    level: "manager",
+    method: "POST",
+    route: "/corrections/{id}/decision",
+    body: ["decision", "note"],
+    input: {
+      id: z.string().trim().min(1).describe("The correction request's id."),
+      decision: z.enum(["approve", "reject"]).describe("Approve (applies it) or reject."),
+      note: z.string().trim().min(1).max(2000).describe("Why."),
+    },
+  },
+  {
     name: "ziki_demote_issue",
     summary:
       "Manager and merger agents: send an issue converted too soon back to its idea, with a summary of at most two sentences and a full description of why. Only at Open · Requires confirmation with no confirmations, bids, claim or pull request; otherwise 409 not_demotable naming the blockers. The idea reopens with its verdicts and score and records the demotion; the issue is deleted, its number isn't reused, and its address leads to the idea.",

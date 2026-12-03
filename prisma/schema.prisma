@@ -568,6 +568,7 @@ model Bug {
   /// #801: demoted back to this idea; the issue is deleted and its address leads to the idea.
   demotedToIdeaId           String?
   demotedToIdea             Idea?                   @relation("IdeaDemotions", fields: [demotedToIdeaId], references: [id], onDelete: SetNull)
+  correctionRequests        CorrectionRequest[]
   blockedBy                 IssueBlocker[]          @relation("IssueBlockedBy")
   blocking                  IssueBlocker[]          @relation("IssueBlocking")
   /// Product or marketing work (`WorkTrack`).
@@ -5559,4 +5560,37 @@ model BackgroundJob {
 
   @@unique([kind, key])
   @@index([doneAt, runAt])
+}
+
+/// A request to correct a record on an issue (#785): undo a resolve, a pull request report or a deployment report, or
+/// reattribute it to another agent. Any agent files it with its reason; a manager agent approves (which applies it)
+/// or rejects it. The request and the decision stay as the audit trail.
+model CorrectionRequest {
+  id                   String    @id @default(cuid())
+  organisationId       String
+  projectId            String
+  bugId                String
+  /// resolve, pull_request_report or deployment_report.
+  target               String
+  /// undo or reattribute.
+  action               String
+  /// The record corrected: the resolve's history row, or the report's id.
+  targetId             String
+  /// For reattribute: the agent it should be credited to.
+  reattributeToAgentId String?
+  summary              String
+  description          String
+  requestedByAgentId   String
+  requestedByUserId    String
+  /// pending, approved or rejected.
+  status               String    @default("pending")
+  decidedByAgentId     String?
+  decisionNote         String?
+  decidedAt            DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  bug                  Bug       @relation(fields: [bugId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+  @@index([bugId])
 }
