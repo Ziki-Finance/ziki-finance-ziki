@@ -1,4 +1,5 @@
 import { parseTrackFilter, trackFilter } from "@/lib/marketing/track";
+import { isRemovedFromProject, REMOVED_FROM_PROJECT } from "@/lib/agents/agent-removal";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { GUEST_BLOCKED_ACTIONS, GUEST_BLOCKED_MESSAGE } from "@/lib/agents/guest-access";
 import { NextResponse, type NextRequest } from "next/server";
@@ -232,6 +233,8 @@ export async function issueProject(agent: AgentContext, params: URLSearchParams,
   const projectId = idSchema.parse(given || ticket!.projectId);
   const project = await prisma.project.findFirst({ where: { id: projectId, organisationId: agent.organisationId }, select: { id: true } });
   if (!project) throw new IssueApiError(404, "Project not found.");
+  // #agent-removal: unless an organisation admin removed the agent from this one.
+  if (await isRemovedFromProject(agent.agentId, project.id)) throw new IssueApiError(403, REMOVED_FROM_PROJECT);
   // #user-agents: a key works in every project of its organisation, never another organisation's.
   return { organisationId: agent.organisationId, projectId: project.id };
 }

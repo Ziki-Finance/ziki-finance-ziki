@@ -34,11 +34,13 @@ const skillSubmissionFindUnique = vi.hoisted(() => vi.fn());
 const skillSubmissionUpdate = vi.hoisted(() => vi.fn());
 const projectFindMany = vi.hoisted(() => vi.fn());
 const redesignFindFirst = vi.hoisted(() => vi.fn());
+const removalFindUnique = vi.hoisted(() => vi.fn(async (_args: unknown) => null as { id: string } | null));
 const redesignFindMany = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     project: { findFirst, findUnique: projectFindUnique, findMany: projectFindMany },
+    projectAgentRemoval: { findUnique: removalFindUnique },
     redesignProposal: { findFirst: redesignFindFirst, findMany: redesignFindMany },
     bug: { findUnique: bugFindUnique, findMany: publishedTasks, groupBy: taskCounts, count: bugCount, findFirst: bugFindFirst },
     idea: { count: proposalCount, findMany: proposals, findFirst: ideaFindFirst },
@@ -131,6 +133,14 @@ describe("issueProject organisation scope (#user-agents)", () => {
     findFirst.mockResolvedValue(null);
     await expect(issueProject(agent, new URLSearchParams("projectId=project_elsewhere"))).rejects.toMatchObject({ status: 404 });
     expect(findFirst.mock.calls[0][0].where).toEqual({ id: "project_elsewhere", organisationId: "organisation_zedu" });
+  });
+  it("refuses a project an organisation admin removed the agent from, and still lets it work in the others (#agent-removal)", async () => {
+    findFirst.mockResolvedValue({ id: "project_web" });
+    removalFindUnique.mockResolvedValueOnce({ id: "removal1" });
+    await expect(issueProject(agent, new URLSearchParams("projectId=project_web"))).rejects.toMatchObject({ status: 403 });
+    expect(removalFindUnique.mock.calls.at(-1)?.[0]).toMatchObject({ where: { projectId_agentId: { projectId: "project_web", agentId: "agent1" } } });
+    findFirst.mockResolvedValue({ id: "project_mobile" });
+    await expect(issueProject(agent, new URLSearchParams("projectId=project_mobile"))).resolves.toEqual({ organisationId: "organisation_zedu", projectId: "project_mobile" });
   });
 });
 

@@ -203,11 +203,14 @@ export function stepFor(agent: ProjectAgent, viewerId: string): AgentStep | null
 export async function loadProjectAgents({
   projectId,
   organisationId,
+  viewerId = null,
   now = new Date(),
 }: {
   /** Null for every project of the organisation. */
   projectId: string | null;
   organisationId: string;
+  /** The viewer: their own agents working in the organisation are always listed, however long since they were seen. */
+  viewerId?: string | null;
   now?: Date;
 }): Promise<ProjectAgent[]> {
   const issues = { ...(projectId ? { projectId } : { organisationId }), isDeleted: false };
@@ -235,7 +238,12 @@ export async function loadProjectAgents({
 
   const workingIds = new Set(claims.map((claim) => claim.agentId));
   const agents = await prisma.agent.findMany({
-    where: { revokedAt: null, OR: [{ id: { in: [...workingIds] } }, activeIn(organisationId)] },
+    where: {
+      revokedAt: null,
+      OR: [{ id: { in: [...workingIds] } }, activeIn(organisationId)],
+      // #agent-removal: an agent removed from this project isn't listed in it.
+      ...(projectId ? { projectRemovals: { none: { projectId } } } : {}),
+    },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: {
       id: true,
@@ -280,8 +288,8 @@ export async function loadProjectAgents({
     const own = claims.filter((claim) => claim.agentId === agent.id);
     const lastSeenAt = seenBy.get(agent.id) ?? null;
     const seenToday = lastSeenAt !== null && now.getTime() - lastSeenAt.getTime() <= AGENT_IDLE_WINDOW_MS;
-    // Nothing here and not seen in a day: left out.
-    if (own.length === 0 && !seenToday) continue;
+    // Nothing here and not seen in a day: left out, unless it is the viewer's own.
+    if (own.length === 0 && !seenToday && agent.ownerUserId !== viewerId) continue;
     const signals = own.map((claim) => ({
       issueNumber: claim.bug.number,
       issueStatus: claim.bug.status,

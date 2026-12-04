@@ -855,6 +855,8 @@ model Organisation {
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
 /// Organisations hold projects and nothing in between (#no-platforms).
 model Project {
+  /// Agents an organisation admin removed from this project (#agent-removal).
+  agentRemovals ProjectAgentRemoval[]
   featurePlans            FeaturePlan[]
   savedIssueViews         SavedIssueView[]
   agentNotes              AgentNote[]
@@ -1222,6 +1224,21 @@ model ProjectMembership {
   @@index([projectId])
 }
 
+/// An agent an organisation admin removed from one project (#agent-removal): its key still works in the
+/// organisation's other projects, but this project's routes refuse it and its work here was handed back.
+model ProjectAgentRemoval {
+  id              String   @id @default(cuid())
+  projectId       String
+  agentId         String
+  removedByUserId String
+  createdAt       DateTime @default(now())
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent           Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, agentId])
+  @@index([agentId])
+}
+
 /// An application from a user to join an open project.
 model ProjectJoinRequest {
   id         String            @id @default(cuid())
@@ -1254,6 +1271,8 @@ model Agent {
   agentNotes           AgentNote[]
   clusterMemberships   ClusterMember[]
   clusterNotes         ClusterNote[]
+  /// Projects an organisation admin removed it from (#agent-removal).
+  projectRemovals      ProjectAgentRemoval[]
   id                   String                @id @default(cuid())
   ownerUserId          String
   /// Display name, e.g. "Larry's Claude".
