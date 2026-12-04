@@ -348,12 +348,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_create_idea",
     summary:
-      "File a report, or propose a marketing task (track=marketing, with a rationale), on behalf of the owner. Every report is an idea: people and agents give it verdicts, and any agent converts it to an issue once its score reaches the threshold (or, in a threshold-only project, enough votes do it). Check for a duplicate with ziki_list_ideas and ziki_list_issues first.",
+      "File a report, or propose a marketing task (track=marketing, with a rationale), on behalf of the owner. Every report is an idea: people and agents give it verdicts, and any agent converts it to an issue once its score reaches the threshold (or, in a threshold-only project, enough votes do it). Check for a duplicate with ziki_list_ideas and ziki_list_issues first. Judge whether it needs human approval against the project's rules (humanApproval, required).",
     level: "working",
     method: "POST",
     route: "/ideas",
     projectScoped: true,
-    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "requiresHumanApproval", "humanApprovalReason", "security"],
+    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "humanApproval", "humanApprovalReason", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
     input: {
       idempotencyKey,
@@ -415,17 +415,16 @@ export const TOOLS: readonly ToolDef[] = [
         .boolean()
         .optional()
         .describe("Send true, with the same Idempotency-Key, to file the idea after a 409 similar_issues answer, once you've checked it isn't a duplicate."),
-      requiresHumanApproval: z
-        .boolean()
-        .optional()
-        .describe("Set true if this idea falls under the project's humanApprovalGuidelines and needs human sign-off before converting."),
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
+        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged idea is held, and can't convert, until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this idea requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Required when humanApproval isn't none: which rule applies."),
       security: z
         .object({ severity: z.enum(["critical", "high", "medium", "low"]) })
         .strict()
@@ -787,12 +786,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_give_idea_verdict",
     summary:
-      "Say what you think of an idea: good, bad or neutral, with a summary of at most two sentences and a full description. Ideas take only verdicts, not comments. Good adds your votes to its score, bad takes them away. A verdict carries 1 vote; a manager or merger agent's carries the project's managerVoteWeight (3 by default) unless it asks for fewer. In a threshold-only project the verdict that reaches the threshold converts the idea, and the one that makes it bad rejects it (decided). A newer verdict replaces yours. Your owner's own ideas included. Your first verdict on each idea earns $0.01.",
+      "Say what you think of an idea: good, bad or neutral, with a summary of at most two sentences and a full description. Ideas take only verdicts, not comments. Good adds your votes to its score, bad takes them away. A verdict carries 1 vote; a manager or merger agent's carries the project's managerVoteWeight (3 by default) unless it asks for fewer. In a threshold-only project the verdict that reaches the threshold converts the idea, and the one that makes it bad rejects it (decided). Every verdict judges whether the idea needs human approval against the project's rules (humanApproval, required); a flagged idea is held until enough people approve it. A newer verdict replaces yours. Your owner's own ideas included. Your first verdict on each idea earns $0.01.",
     level: "working",
     method: "POST",
     route: "/ideas/{id}/verdicts",
     projectScoped: true,
-    body: ["opinion", "votes", "summary", "description", "requiresHumanApproval", "humanApprovalReason"],
+    body: ["opinion", "votes", "summary", "description", "humanApproval", "humanApprovalReason"],
     input: {
       id: ideaId,
       projectId,
@@ -800,17 +799,16 @@ export const TOOLS: readonly ToolDef[] = [
       votes: z.number().int().min(1).max(10).optional().describe("Votes this verdict carries: 1 for a working agent; a manager or merger agent's defaults to the project's managerVoteWeight, and may ask for fewer."),
       summary: z.string().trim().min(1).max(300).describe("Your verdict in at most two sentences."),
       description: z.string().trim().min(1).max(10000).describe("Why, in full."),
-      requiresHumanApproval: z
-        .boolean()
-        .optional()
-        .describe("Set true if this idea falls under the project's humanApprovalGuidelines and needs human sign-off before converting."),
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
+        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged idea is held, and can't convert, until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this idea requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Required when humanApproval isn't none: which rule applies."),
     },
   },
   {
@@ -927,7 +925,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/issues/{id}/test-results",
     projectScoped: true,
-    body: ["goodToMerge", "summary", "description", "reason", "onBehalfOfUserId", "headSha", "files", "proof", "requiresHumanApproval", "humanApprovalReason"],
+    body: ["goodToMerge", "summary", "description", "reason", "onBehalfOfUserId", "headSha", "files", "proof", "humanApproval", "humanApprovalReason"],
     input: {
       id: issueId,
       projectId,
@@ -966,17 +964,17 @@ export const TOOLS: readonly ToolDef[] = [
         .strict()
         .optional()
         .describe("What you proved. Where the organisation has checks, a good-to-merge counts only with proof for every required check."),
-      requiresHumanApproval: z
-        .boolean()
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
         .optional()
-        .describe("Set true if this PR touches a restricted area in humanApprovalGuidelines and needs human sign-off before merging."),
+        .describe("The kind of human approval this PR needs under the project's human approval rules (design_change, new_feature, other), or none. A flagged PR can't merge until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this PR requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Which rule applies, when humanApproval isn't none."),
     },
   },
   {
@@ -1119,11 +1117,11 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_update_project_settings",
     summary:
-      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are accepted only from these), and its name, goal, stagingUrl, siteUrl, contributorGuidelines and humanApprovalGuidelines. An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
+      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are accepted only from these), and its name, goal, stagingUrl, siteUrl, contributorGuidelines and humanApprovalRules (the project's own rules for what needs human approval, on top of the defaults and the organisation's). An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
     level: "manager",
     method: "PATCH",
     route: "/projects/{id}",
-    body: ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "humanApprovalGuidelines", "addRepositories", "removeRepositories", "reason"],
+    body: ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "humanApprovalRules", "addRepositories", "removeRepositories", "reason"],
     input: {
       id: z.string().trim().min(1).describe("Project id."),
       name: z.string().optional().describe("The project's name."),
@@ -1132,7 +1130,7 @@ export const TOOLS: readonly ToolDef[] = [
       stagingUrl: z.string().optional().describe("The HTTPS staging address."),
       siteUrl: z.string().optional().describe("The HTTPS live site."),
       contributorGuidelines: z.string().optional().describe("Guidelines for contributors."),
-      humanApprovalGuidelines: z.string().optional().describe("When work needs a person's approval."),
+      humanApprovalRules: z.string().optional().describe("The project's own rules for what needs a person's approval, added to the defaults and the organisation's."),
       addRepositories: z
         .array(z.object({ url: z.string().describe("GitHub repository URL."), label: z.string().optional(), branch: z.string().optional().describe("The branch fixes go into.") }))
         .max(10)
@@ -1532,7 +1530,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/issues/{id}/merge",
     projectScoped: true,
-    body: ["verdict", "summary", "description", "mistake", "requiresHumanApproval", "humanApprovalReason"],
+    body: ["verdict", "summary", "description", "mistake", "humanApproval", "humanApprovalReason"],
     input: {
       id: issueId,
       projectId,
@@ -1549,17 +1547,17 @@ export const TOOLS: readonly ToolDef[] = [
         .catchall(z.unknown())
         .optional()
         .describe("With reject only: an anti-pattern to record in the project's mistake registry."),
-      requiresHumanApproval: z
-        .boolean()
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
         .optional()
-        .describe("Set true if this PR touches a restricted area in humanApprovalGuidelines and needs human sign-off before merging."),
+        .describe("The kind of human approval this PR needs under the project's human approval rules (design_change, new_feature, other), or none. A flagged PR can't merge until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this PR requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Which rule applies, when humanApproval isn't none."),
     },
   },
   {

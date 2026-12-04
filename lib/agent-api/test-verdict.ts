@@ -1,3 +1,4 @@
+import { HUMAN_APPROVAL_JUDGEMENTS } from "@/lib/human-approval-defaults";
 import { refreshIssueRatings } from "@/lib/agents/profile";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -98,8 +99,8 @@ export const testVerdictBodySchema = z.object({
    * for every required check (GET /api/v1/issues/{id}/test-card lists them).
    */
   proof: proofSchema.optional(),
-  /** #human-approval-gate: flag this PR as requiring human sign-off per the project's humanApprovalGuidelines. */
-  requiresHumanApproval: z.boolean().optional(),
+  /** #human-approval-gate: the kind of human approval this PR needs under the project's rules, or `none`. */
+  humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
   humanApprovalReason: z.string().trim().min(3).max(500).optional(),
 });
 
@@ -460,10 +461,10 @@ export async function submitTestVerdict(
       });
 
       await handleTestVerdictSubmitted(tx, { bugId: bug.id, agentId: agent.agentId, organisationId: bug.organisationId, pullRequestUrl }).catch(() => null);
-      if (body.requiresHumanApproval) {
+      if (body.humanApproval && body.humanApproval !== "none") {
         await tx.bug.update({
           where: { id: bug.id },
-          data: { requiresHumanApproval: true, humanApprovalReason: body.humanApprovalReason ?? body.summary },
+          data: { humanApprovalKind: body.humanApproval, humanApprovalReason: body.humanApprovalReason ?? body.summary },
         });
       }
       return { status: 201 as const, verdict };

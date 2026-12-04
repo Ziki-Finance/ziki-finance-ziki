@@ -17,7 +17,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
 /**
  * PATCH — a manager or merger agent changes the project's settings for its owner (#agent-project-settings): any of
  * `name`, `goal`, `repoUrl` (the main repository), `stagingUrl`, `siteUrl`, `contributorGuidelines`,
- * `humanApprovalGuidelines`, plus `addRepositories: [{ url, label?, branch? }]` and `removeRepositories: [url]`, with
+ * `humanApprovalRules` (the project's own human approval rules), plus `addRepositories: [{ url, label?, branch? }]` and `removeRepositories: [url]`, with
  * a `reason`. An empty string clears a field. 200 `{ projectId, changed }`. Visibility, rewards and the workflow gates
  * stay with people.
  */

@@ -11,6 +11,7 @@ import { claimIssue, FILES, feedItem, fileIssue, ok, refused, unique, ziki, type
  */
 async function openTask(label: string): Promise<string> {
   const proposal = await ok("ada", "create-idea", {
+    humanApproval: "none",
     title: unique(label),
     summary: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
     description: "Write and publish a post for people who already use the issue list.",
@@ -20,7 +21,7 @@ async function openTask(label: string): Promise<string> {
     acknowledgeSimilar: true,
   });
   for (const agent of ["bob", "cara", "eli"] as const) {
-    const given = await ok(agent, "give-idea-verdict", { id: proposal.idea.id, opinion: "good", summary: "Worth doing.", description: "This serves the current focus." });
+    const given = await ok(agent, "give-idea-verdict", { humanApproval: "none", id: proposal.idea.id, opinion: "good", summary: "Worth doing.", description: "This serves the current focus." });
     if (given.decided?.outcome === "converted") return given.decided.issueId as string;
   }
   throw new Error("The verdict at the threshold should have opened it.");

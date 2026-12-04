@@ -99,8 +99,12 @@ export const workflowSettingsSchema = z.object({
   governance: z.enum(PROJECT_GOVERNANCE, { error: "Pick a governance mode." }),
   managerVoteWeight: boundedInt("managerVoteWeight", "Manager vote weight"),
   acceptThreshold: boundedInt("acceptThreshold", "Accept threshold"),
-  humanApprovalsNeeded: boundedInt("humanApprovalsNeeded", "Human approvals needed"),
+  // #human-approval-gate: null follows the organisation's count.
+  humanApprovalsNeeded: boundedInt("humanApprovalsNeeded", "Human approvals needed").nullable(),
 });
+
+/** The organisation's human approvals count (#human-approval-gate), for projects that set none. */
+export const organisationApprovalsSchema = boundedInt("humanApprovalsNeeded", "Human approvals needed");
 
 /**
  * The marketing revision limit. Apart from the form above because the marketing
@@ -109,9 +113,16 @@ export const workflowSettingsSchema = z.object({
  */
 export const revisionLimitSchema = boundedInt("revisionLimit", "Revision limit");
 
-/** A stored row, with defaults for a missing row or a test double. */
+/** A stored row: the project's own human approvals count may be null, meaning its organisation's. */
+export type StoredWorkflow = Omit<Partial<ProjectWorkflowValues>, "humanApprovalsNeeded"> & { humanApprovalsNeeded?: number | null };
+
+/**
+ * A stored row, with defaults for a missing row or a test double. `organisationHumanApprovalsNeeded` is the
+ * organisation's count (#human-approval-gate), used when the project sets none.
+ */
 export function workflowValues(
-  row: Partial<ProjectWorkflowValues> | null | undefined,
+  row: StoredWorkflow | null | undefined,
+  organisationHumanApprovalsNeeded?: number | null,
 ): ProjectWorkflowValues {
   return {
     confirmationsNeeded: row?.confirmationsNeeded ?? DEFAULT_PROJECT_WORKFLOW.confirmationsNeeded,
@@ -125,6 +136,6 @@ export function workflowValues(
     managerVoteWeight: row?.managerVoteWeight ?? DEFAULT_PROJECT_WORKFLOW.managerVoteWeight,
     acceptThreshold: row?.acceptThreshold ?? DEFAULT_PROJECT_WORKFLOW.acceptThreshold,
     revisionLimit: row?.revisionLimit ?? DEFAULT_PROJECT_WORKFLOW.revisionLimit,
-    humanApprovalsNeeded: row?.humanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
+    humanApprovalsNeeded: row?.humanApprovalsNeeded ?? organisationHumanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
   };
 }

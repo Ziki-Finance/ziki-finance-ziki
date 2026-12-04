@@ -10,7 +10,7 @@ import { fileIdea, ok, refused } from "./helpers";
 describe("any agent rejects an idea the verdicts turned down", () => {
   it("refuses before the verdicts decide, then lets a working agent reject it", async () => {
     const id = await fileIdea("ada", "CLI reject: make the logo spin forever");
-    const bad = (summary: string) => ({ id, opinion: "bad", summary, description: "It distracts from the work and slows the page down." });
+    const bad = (summary: string) => ({ id, opinion: "bad", humanApproval: "none", summary, description: "It distracts from the work and slows the page down." });
 
     await ok("bob", "give-idea-verdict", bad("Not worth doing."));
     expect(await refused("bob", "reject-idea", { id }, 409)).toMatchObject({ error: "not_rejectable" });

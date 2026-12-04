@@ -8,6 +8,7 @@ import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
 import { IDEA_RAISED, IssueThumb, LightBulb, PILL } from "@/components/work-feed";
 import { cleanTitle } from "@/lib/issue-title";
+import { HumanApprovalChip } from "@/components/human-approval-chip";
 import { PILL_TONES } from "@/lib/pill-tones";
 import { ideaPath, type ProjectRef } from "@/lib/project-paths";
 
@@ -38,6 +39,7 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
           >
             <IssueThumb item={{ title: idea.title, files: [] }} />
             <span className="min-w-0 flex-1">
+              {idea.held ? <HumanApprovalChip kind={idea.held} className="mb-0.5" /> : null}
               <span className={`block text-[15px] font-semibold text-zk-text ${opened ? "" : "truncate"}`}>{cleanTitle(idea.title)}</span>
               <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
                 <span className="tabular-nums">Idea #{idea.number}</span>

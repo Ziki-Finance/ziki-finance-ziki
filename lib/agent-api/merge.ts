@@ -25,6 +25,7 @@ import { reopenOriginalAfterRevert } from "@/lib/take-it-back-server";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { recordMistake, recordMistakeSchema, type RecordMistakeInput } from "@/lib/agent-api/mistakes";
 import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
+import { HUMAN_APPROVAL_JUDGEMENTS, type HumanApprovalJudgement } from "@/lib/human-approval-defaults";
 import { prGate, type PrGate } from "@/lib/agent-api/pr-gate";
 import { gateReport, latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
@@ -180,7 +181,8 @@ export const mergeReviewBodySchema = z.object({
   description: entryDescription,
   mistake: recordMistakeSchema.omit({ bugId: true }).optional(),
   projectId: z.string().optional(),
-  requiresHumanApproval: z.boolean().optional(),
+  /** #human-approval-gate: with `verdict: "reject"`, the kind of human approval the pull request needs (or `none`). */
+  humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
   humanApprovalReason: z.string().trim().min(3).max(500).optional(),
 });
 
@@ -189,7 +191,7 @@ export type MergeReviewInput = {
   summary: string;
   description: string;
   mistake?: Omit<RecordMistakeInput, "bugId">;
-  requiresHumanApproval?: boolean;
+  humanApproval?: HumanApprovalJudgement;
   humanApprovalReason?: string;
 };
 
@@ -200,7 +202,7 @@ export function parseMergeReview(
   const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const parsed = mergeReviewBodySchema.safeParse(body);
   if (parsed.success) {
-    const { verdict, summary, description, mistake, requiresHumanApproval, humanApprovalReason } = parsed.data;
+    const { verdict, summary, description, mistake, humanApproval, humanApprovalReason } = parsed.data;
     return {
       ok: true,
       review: {
@@ -208,7 +210,7 @@ export function parseMergeReview(
         summary,
         description,
         ...(mistake ? { mistake } : {}),
-        ...(requiresHumanApproval !== undefined ? { requiresHumanApproval } : {}),
+        ...(humanApproval !== undefined ? { humanApproval } : {}),
         ...(humanApprovalReason ? { humanApprovalReason } : {}),
       },
     };
@@ -1003,8 +1005,8 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
       where: { id: bug.id },
       data: {
         ...moveTo("in_progress"),
-        ...(review.requiresHumanApproval
-          ? { requiresHumanApproval: true, humanApprovalReason: review.humanApprovalReason ?? review.summary }
+        ...(review.humanApproval && review.humanApproval !== "none"
+          ? { humanApprovalKind: review.humanApproval, humanApprovalReason: review.humanApprovalReason ?? review.summary }
           : {}),
       },
     });

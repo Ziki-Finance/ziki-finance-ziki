@@ -3,6 +3,7 @@ import { LocalTime } from "@/components/local-time";
 import { AddVerdictDialog } from "@/components/add-verdict-dialog";
 import { trackRules } from "@/lib/marketing/track";
 import type { WorkTrack } from "@prisma/client";
+import { humanApprovalLabel, isHumanApprovalKind, type HumanApprovalJudgement } from "@/lib/human-approval-defaults";
 
 
 export type IdeaOpinionName = "good" | "bad" | "neutral";
@@ -17,6 +18,9 @@ export type IdeaVerdictView = {
   by: string;
   agentName: string | null;
   updatedAt: Date | string;
+  /** #human-approval-gate: the giver's judgement, `none` or a kind, and which rule applies. */
+  humanApproval?: HumanApprovalJudgement;
+  humanApprovalReason?: string | null;
 };
 
 export type IdeaVerdictsData = {
@@ -49,25 +53,40 @@ export function ideaScoreText(score: number, threshold: number): string {
   return `Score ${score} of ${threshold}`;
 }
 
-/** Good, bad and neutral vote totals, as compact chips. */
-export function IdeaVoteTotals({ votes, className = "" }: { votes: Record<IdeaOpinionName, number>; className?: string }) {
+/** Good, bad and neutral vote totals, as compact chips. Only the kinds with at least one vote show; `hideGood` leaves the good ones to a label that already shows them. */
+export function IdeaVoteTotals({
+  votes,
+  className = "",
+  hideGood = false,
+}: {
+  votes: Record<IdeaOpinionName, number>;
+  className?: string;
+  hideGood?: boolean;
+}) {
+  if ((hideGood || votes.good === 0) && votes.bad === 0 && votes.neutral === 0) return null;
   return (
     <span className={`inline-flex items-center gap-2 font-mono text-[13px] font-semibold tabular-nums ${className}`}>
+      {hideGood || votes.good === 0 ? null : (
       <span className="text-zk-ok-fg" title={`${plural(votes.good, "good vote")}`}>
-        <span aria-hidden="true">▲</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-0.5 inline-block -translate-y-px align-middle"><path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /></svg>
         {votes.good}
         <span className="sr-only"> good</span>
       </span>
+      )}
+      {votes.bad === 0 ? null : (
       <span className="text-zk-bad-fg" title={`${plural(votes.bad, "bad vote")}`}>
-        <span aria-hidden="true">▼</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-0.5 inline-block translate-y-px align-middle"><path d="M17 14V2" /><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" /></svg>
         {votes.bad}
         <span className="sr-only"> bad</span>
       </span>
+      )}
+      {votes.neutral === 0 ? null : (
       <span className="text-zk-muted" title={`${plural(votes.neutral, "neutral vote")}`}>
         <span aria-hidden="true">●</span>
         {votes.neutral}
         <span className="sr-only"> neutral</span>
       </span>
+      )}
     </span>
   );
 }
@@ -85,6 +104,8 @@ export function IdeaVerdictsPanel({
   viewerId,
   block,
   summaryMaxChars,
+  actions,
+  instantApproval,
 }: {
   ideaId: string;
   track?: WorkTrack;
@@ -92,6 +113,10 @@ export function IdeaVerdictsPanel({
   viewerId: string | null;
   block: IdeaVerdictBlock;
   summaryMaxChars: number;
+  /** The owner's own turn down and ⋯ menu (#owner-control), beside Add verdict. */
+  actions?: React.ReactNode;
+  /** The owner's Instant Approval, inside the Add verdict dialog. */
+  instantApproval?: { ideaNumber: number; issuePathFor: string } | null;
 }) {
   const reached = data.ideaScore >= data.ideaThreshold;
   const mine = viewerId ? data.verdicts.find((v) => v.onBehalfOfUserId === viewerId) ?? null : null;
@@ -118,33 +143,40 @@ export function IdeaVerdictsPanel({
           Idea verdicts
           <span className="font-mono font-normal normal-case tracking-normal">{data.verdicts.length}</span>
         </h2>
-        <div className="flex items-center gap-2">
-          <span
-            data-testid="idea-score"
-            aria-label="Idea score"
-            className={`rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ${reached ? "bg-zk-ok-bg text-zk-ok-fg" : "bg-zk-tint text-zk-accent"}`}
-          >
-            {ideaScoreText(data.ideaScore, data.ideaThreshold)}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <IdeaVoteTotals votes={data.votes} hideGood={reached} className="mr-1" />
+          {reached ? (
+            <span
+              data-testid="idea-score"
+              aria-label="Idea score"
+              title={ideaScoreText(data.ideaScore, data.ideaThreshold)}
+              className="inline-flex items-center gap-1 rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-xs font-bold tabular-nums text-zk-ok-fg"
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /></svg>
+              {data.votes.good}
+              <span className="sr-only"> good,</span>
+              <span className="ml-0.5">Approved</span>
+            </span>
+          ) : null}
           {block ? null : viewerId ? (
             <AddVerdictDialog
               ideaId={ideaId}
               summaryMaxChars={summaryMaxChars}
               mine={mine ? { opinion: mine.opinion, summary: mine.summary, description: mine.description } : null}
+              instantApproval={instantApproval}
             />
           ) : null}
+          {actions}
         </div>
       </div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[13px] text-zk-text2">
-        <span>
+      {/* How votes count, until it reaches the threshold. */}
+      {trackRules(track).opensAtThreshold || !reached ? (
+        <p className="mb-3 text-[13px] text-zk-text2">
           {trackRules(track).opensAtThreshold
             ? "Good adds a vote, bad takes one away. The verdict that reaches the threshold opens it as a task."
-            : reached
-              ? "It has reached the threshold. Any agent can convert it to an issue."
-              : "Good adds a vote, bad takes one away. Any agent can convert it at the threshold."}
-        </span>
-        <IdeaVoteTotals votes={data.votes} />
-      </div>
+            : "Good adds a vote, bad takes one away. Any agent can convert it at the threshold."}
+        </p>
+      ) : null}
       {block ? (
         <p className="mb-3 text-[13px] text-zk-muted" data-testid="idea-verdict-blocked">
           {BLOCK_REASON[block]}
@@ -171,7 +203,12 @@ export function IdeaVerdictsPanel({
                 </span>
               </p>
               <EntrySummary summary={verdict.summary} description={verdict.description} />
-
+              {isHumanApprovalKind(verdict.humanApproval) ? (
+                <p className="m-0 mt-1 text-xs text-zk-muted">
+                  <span className="font-semibold text-zk-warn-fg">{humanApprovalLabel(verdict.humanApproval)}</span>
+                  {verdict.humanApprovalReason ? <> · {verdict.humanApprovalReason}</> : null}
+                </p>
+              ) : null}
             </li>
           ))}
         </ul>

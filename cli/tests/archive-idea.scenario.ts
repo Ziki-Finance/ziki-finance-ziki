@@ -44,7 +44,7 @@ describe("a manager archives an obsolete idea", () => {
   });
 
   it("takes no more verdicts and can't be archived twice", async () => {
-    const verdict = await refused("bob", "give-idea-verdict", { id, opinion: "good", summary: "Worth doing.", description: "Bob thinks so." }, 409);
+    const verdict = await refused("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", summary: "Worth doing.", description: "Bob thinks so." }, 409);
     expect(verdict).toMatchObject({ error: "idea_archived" });
     expect(await refused("eli", "archive-idea", { id, reason: "wrong_project", evidence: "Belongs elsewhere." }, 409)).toMatchObject({ error: "idea_archived" });
   });

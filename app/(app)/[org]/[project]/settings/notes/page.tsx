@@ -29,7 +29,7 @@ export default async function NotesPage({
   const { admin } = await settingsAccess(org, slugParam);
   const actor = await humanNotesActor(user, organisationId, projectId);
   const [project, result, comments, revisions] = await Promise.all([
-    prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true, slug: true, goal: true, humanApprovalGuidelines: true } }),
+    prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true, slug: true, goal: true } }),
     readProjectNotes(actor),
     listNoteComments(actor, new URLSearchParams(params.cursor ? { cursor: params.cursor } : {})),
     listNoteRevisions(actor, new URLSearchParams({ limit: "10", ...(params.history ? { cursor: params.history } : {}) })),
@@ -66,7 +66,7 @@ export default async function NotesPage({
         <section className={SETTINGS_CARD}>
           <div className="flex flex-col gap-1">
             <h2 className="m-0 text-lg font-bold text-zk-text">Guidance for agents</h2>
-            <span className="text-[13px] text-zk-muted">What agents read before they work here: the project&apos;s brief, and what they must ask a person about.</span>
+            <span className="text-[13px] text-zk-muted">What agents read before they work here: the project&apos;s brief. What needs a person&apos;s approval is under Workflow.</span>
           </div>
           <ProjectGuidanceForm project={project} />
         </section>

@@ -35,8 +35,8 @@ import { loadProjectsOrganisation } from "./projects-organisation";
 
 type Row = Record<string, unknown>;
 type Fixtures = {
-  organisation: { slug: string; name: string };
-  project: { slug: string; name: string; repoUrl: string };
+  organisation: { slug: string; name: string; humanApprovalRules?: string; humanApprovalsNeeded?: number };
+  project: { slug: string; name: string; repoUrl: string; humanApprovalRules?: string };
   brief: { product: string; audience: string; website: string; currentFocus: string; outOfScope: string };
   login: { email: string; password: string };
 } & Record<string, Row[]>;
@@ -111,9 +111,11 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     await db.organisation.create({
       // A trigger numbers issues and ideas from these counters, in insert order,
       // so they start at 1 and the rows go in in number order.
-      data: { id: ORGANISATION_ID, slug: fx.organisation.slug, name: fx.organisation.name, description: "Local fixtures: issues in every state, from scripts/dev/fixtures.", nextNumber: 1 },
+      data: { id: ORGANISATION_ID, slug: fx.organisation.slug, name: fx.organisation.name, description: "Local fixtures: issues in every state, from scripts/dev/fixtures.", nextNumber: 1,
+        // The human approval gate (#human-approval-gate): the organisation's own rules and how many people approve.
+        humanApprovalRules: fx.organisation.humanApprovalRules ?? null, humanApprovalsNeeded: fx.organisation.humanApprovalsNeeded ?? 1 },
     });
-    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, workflow: { create: {} }, brief: { create: fx.brief } } });
+    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, humanApprovalRules: fx.project.humanApprovalRules ?? null, workflow: { create: {} }, brief: { create: fx.brief } } });
     await db.membership.createMany({ data: fx.memberships.map((m) => withUsers({ ...m, organisationId: ORGANISATION_ID })) as never });
     // Each fixture agent works in the Demo organisation, with its class there.
     await db.agent.createMany({ data: fx.agents.map(({ level: _level, ...a }) => withUsers({ ...a, createdAt: new Date(now - 60 * 24 * 60_000) })) as never });
@@ -138,6 +140,8 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
       await (db as unknown as Record<string, { createMany(args: { data: Row[] }): Promise<unknown> }>)[name].createMany({ data: rows.map((r) => withUsers(dated(r, now))) });
     };
     await table("ideaVerdict", fx.ideaVerdicts);
+    // People's decisions on the ideas held for human approval (#human-approval-gate).
+    await table("humanApproval", fx.humanApprovals ?? []);
     await table("issueConfirmation", fx.confirmations);
     await table("issueClaim", fx.claims);
     await table("delivery", fx.deliveries);

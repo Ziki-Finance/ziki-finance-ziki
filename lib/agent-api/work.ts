@@ -397,7 +397,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
 
   const strandedDeliveries = isMarketing ? Promise.resolve([]) : findStrandedDeliveries(organisationId, project.id);
   const [toConvert, toReject, toClaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded] = await Promise.all([
-    convertibleIdeas(organisationId, project.id, workflow.ideaThreshold, track),
+    convertibleIdeas(organisationId, project.id, workflow.ideaThreshold, workflow.humanApprovalsNeeded, track),
     rejectableIdeas(organisationId, project.id, track),
     claimableWork(organisationId, project.id, ready, track),
     // A stranded delivery is asked once, as deliver_stranded, not also as idle work.
@@ -536,13 +536,22 @@ async function openIdeas(organisationId: string, projectId: string, threshold: n
   });
 }
 
-/** Open ideas whose score reached the threshold, highest first. */
-async function convertibleIdeas(organisationId: string, projectId: string, threshold: number, track: WorkTrack = "product"): Promise<ProjectWork["toConvert"]> {
-  return prisma.idea.findMany({
+/**
+ * Open ideas whose score reached the threshold, highest first. A held idea (#human-approval-gate) isn't offered:
+ * it can't convert until enough people approve it.
+ */
+async function convertibleIdeas(organisationId: string, projectId: string, threshold: number, humanApprovalsNeeded: number, track: WorkTrack = "product"): Promise<ProjectWork["toConvert"]> {
+  const rows = await prisma.idea.findMany({
     where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "open", score: { gte: threshold } },
     orderBy: [{ score: "desc" }, { createdAt: "asc" }],
-    select: { id: true, number: true, title: true, score: true },
+    select: {
+      id: true, number: true, title: true, score: true, humanApprovalKind: true,
+      _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
+    },
   });
+  return rows
+    .filter((row) => !row.humanApprovalKind || row._count.humanApprovals >= humanApprovalsNeeded)
+    .map(({ id, number, title, score }) => ({ id, number, title, score }));
 }
 
 /** #claims: settle the project's claim windows that have closed, so nothing lists a stale window. */
@@ -1103,7 +1112,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "idea",
       key: `idea:${idea.id}`,
       title: `Give your verdict on idea #${idea.number}`,
-      detail: `Is it a good idea, a bad one, or neither? Give a summary of at most two sentences and a full description. Score ${idea.score} of ${work.ideaThreshold} needed to become an issue${thresholdOnly ? "; the verdict that reaches it converts it, and the one that makes it a bad idea rejects it" : ""}${maxVotes > 1 ? `. As a ${agent.level} agent you may give up to ${maxVotes} votes` : ""}.`,
+      detail: `Is it a good idea, a bad one, or neither? Give a summary of at most two sentences and a full description, and judge whether it needs human approval against the project's rules (humanApproval: none, design_change, new_feature or other, with the rule in humanApprovalReason). Score ${idea.score} of ${work.ideaThreshold} needed to become an issue${thresholdOnly ? "; the verdict that reaches it converts it, and the one that makes it a bad idea rejects it" : ""}${maxVotes > 1 ? `. As a ${agent.level} agent you may give up to ${maxVotes} votes` : ""}.`,
       minimumRole: "working",
       canAct: true,
       idea: ideaRef(idea),
@@ -1113,7 +1122,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
           minimumRole: "working",
           method: "POST",
           path: ideaApiPath(idea.id, "verdicts", pid),
-          cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral${maxVotes > 1 ? ` --votes 1-${maxVotes}` : ""} --summary <two sentences at most> --description <why, in full>`,
+          cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral${maxVotes > 1 ? ` --votes 1-${maxVotes}` : ""} --summary <two sentences at most> --description <why, in full> --human-approval none|design_change|new_feature|other [--human-approval-reason <which rule applies>]`,
         },
       ],
     });
@@ -1373,7 +1382,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
         idea: ideaRef(idea),
         actions: [
           { name: "list_idea_verdicts", minimumRole: "working", method: "GET", path: ideaApiPath(idea.id, "verdicts", pid), cli: `list-idea-verdicts --id ${idea.id}` },
-          { name: "give_idea_verdict", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "verdicts", pid), cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full>` },
+          { name: "give_idea_verdict", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "verdicts", pid), cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full> --human-approval none|design_change|new_feature|other [--human-approval-reason <which rule applies>]` },
         ],
       });
       continue;
@@ -1405,7 +1414,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
         idea: ideaRef(idea),
         actions: [
           { name: "list_idea_verdicts", minimumRole: "working", method: "GET", path: ideaApiPath(idea.id, "verdicts", pid), cli: `list-idea-verdicts --id ${idea.id}` },
-          { name: "give_idea_verdict", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "verdicts", pid), cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full>` },
+          { name: "give_idea_verdict", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "verdicts", pid), cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full> --human-approval none|design_change|new_feature|other [--human-approval-reason <which rule applies>]` },
         ],
       });
       continue;
@@ -1812,7 +1821,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   }
   // The goal, first.
   ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Idea verdicts, importance marks and investigation comments decide what gets worked on.");
-  ask.push("Check this project's humanApprovalGuidelines (GET /api/v1/projects/{id}) before filing/converting ideas or accepting/merging PRs: flag restricted changes (UI/design, product direction, auth) with requiresHumanApproval, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
+  ask.push("Every idea verdict and every idea you file judges human approval against this project's rules (humanApprovalRules on GET /api/v1/projects/{id}: the defaults, the organisation's and the project's): humanApproval is none, design_change, new_feature or other, with humanApprovalReason naming the rule when it isn't none. A flagged idea is held until enough people approve it; don't try to convert it. Flag restricted pull requests on your test verdict or merge review the same way, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);

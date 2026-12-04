@@ -70,10 +70,15 @@ export async function giveIdeaVerdictAction(
     opinion: formData.get("opinion") ?? undefined,
     summary: formData.get("summary") ?? "",
     description: formData.get("description") ?? "",
+    // #human-approval-gate: the person's judgement against the rules, as every verdict carries.
+    humanApproval: formData.get("humanApproval") || undefined,
+    humanApprovalReason: String(formData.get("humanApprovalReason") ?? "").trim() || undefined,
   });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     if (issue?.path[0] === "opinion") return { error: "Pick good, bad or neutral." };
+    if (issue?.path[0] === "humanApproval") return { error: "Say whether it needs human approval, and of which kind." };
+    if (issue?.path[0] === "humanApprovalReason") return { error: "Say which rule applies, in 3 to 500 characters." };
     return { error: issue?.message ?? "Check your verdict and try again." };
   }
 
@@ -122,7 +127,8 @@ export async function quickIdeaVerdictAction(ideaId: string, opinion: "good" | "
   const organisationId = idea.organisationId;
 
   try {
-    const input = ideaVerdictSchema.parse({ opinion, ...QUICK_VERDICT[opinion] });
+    // A one-tap vote flags nothing: a person who sees a need for human approval gives the full verdict on the idea's page.
+    const input = ideaVerdictSchema.parse({ opinion, ...QUICK_VERDICT[opinion], humanApproval: "none" });
     const given = await giveIdeaVerdict({ organisationId, userId: user.id }, idea.projectId, idea.id, input);
     revalidatePath("/[org]/[project]", "layout");
     return { ok: true, replaced: given.replaced, ideaScore: given.ideaScore, ideaThreshold: given.ideaThreshold };

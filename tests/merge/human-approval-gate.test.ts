@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import {
-  DEFAULT_HUMAN_APPROVAL_GUIDELINES,
-  effectiveHumanApprovalGuidelines,
+  DEFAULT_HUMAN_APPROVAL_RULES_TEXT,
+  effectiveHumanApprovalRules,
   getHumanApprovalSummary,
   assertHumanApprovalSatisfied,
   canUserApproveHumanGate,
@@ -44,15 +44,17 @@ describe("Human Approval Gate (Criticality Policy)", () => {
     workflowFor.mockResolvedValue({ ...DEFAULT_PROJECT_WORKFLOW, humanApprovalsNeeded: 1 });
   });
 
-  it("uses DEFAULT_HUMAN_APPROVAL_GUIDELINES when custom text is null or blank, and preserves custom text", () => {
-    expect(effectiveHumanApprovalGuidelines(null)).toBe(DEFAULT_HUMAN_APPROVAL_GUIDELINES);
-    expect(effectiveHumanApprovalGuidelines("   ")).toBe(DEFAULT_HUMAN_APPROVAL_GUIDELINES);
-    expect(effectiveHumanApprovalGuidelines("Block all auth changes")).toBe("Block all auth changes");
+  it("keeps the default rules in force and adds the organisation's, then the project's, by source", () => {
+    expect(effectiveHumanApprovalRules({ organisation: "  ", project: null })).toMatchObject({ organisation: null, project: null, text: expect.stringContaining(DEFAULT_HUMAN_APPROVAL_RULES_TEXT) });
+    const rules = effectiveHumanApprovalRules({ organisation: "Org rule", project: "Project rule" });
+    expect(rules.text.indexOf(DEFAULT_HUMAN_APPROVAL_RULES_TEXT)).toBeLessThan(rules.text.indexOf("Org rule"));
+    expect(rules.text.indexOf("Org rule")).toBeLessThan(rules.text.indexOf("Project rule"));
   });
 
-  it("defaults humanApprovalsNeeded to 1 and validates bounds 1..10", () => {
+  it("defaults humanApprovalsNeeded to the organisation's, then 1, and validates bounds 1..10", () => {
     expect(workflowValues(null).humanApprovalsNeeded).toBe(1);
     expect(workflowValues({ humanApprovalsNeeded: 2 }).humanApprovalsNeeded).toBe(2);
+    expect(workflowValues({ humanApprovalsNeeded: null }, 3).humanApprovalsNeeded).toBe(3);
 
     const valid = workflowSettingsSchema.safeParse({
       ...DEFAULT_PROJECT_WORKFLOW,
@@ -70,7 +72,7 @@ describe("Human Approval Gate (Criticality Policy)", () => {
   it("allows normal bug fixes without human approval", async () => {
     bugFindUnique.mockResolvedValue({
       projectId: "proj-1",
-      requiresHumanApproval: false,
+      humanApprovalKind: null,
       humanApprovalReason: null,
       humanApprovals: [],
     });
@@ -83,7 +85,7 @@ describe("Human Approval Gate (Criticality Policy)", () => {
   it("blocks flagged ideas until humanApprovalsNeeded human approvals are recorded", async () => {
     ideaFindUnique.mockResolvedValue({
       projectId: "proj-1",
-      requiresHumanApproval: true,
+      humanApprovalKind: "design_change",
       humanApprovalReason: "Changes default navigation tab",
       humanApprovals: [{ userId: "user-2", decision: "approved" }],
     });
@@ -134,13 +136,13 @@ describe("Human Approval Gate (Criticality Policy)", () => {
       organisationId: "org-1",
       projectId: "proj-1",
       reporterId: "user-1",
-      requiresHumanApproval: true,
+      humanApprovalKind: "other",
     });
     membershipFindUnique.mockResolvedValue({ userId: "user-2" });
     projectMembershipFindUnique.mockResolvedValue(null);
     bugFindUnique.mockResolvedValue({
       projectId: "proj-1",
-      requiresHumanApproval: true,
+      humanApprovalKind: "other",
       humanApprovalReason: "UI redesign",
       humanApprovals: [{ userId: "user-2", decision: "approved" }],
     });
@@ -162,7 +164,7 @@ describe("Human Approval Gate (Criticality Policy)", () => {
       organisationId: "org-1",
       projectId: "proj-1",
       reporterId: "user-1",
-      requiresHumanApproval: true,
+      humanApprovalKind: "other",
     });
 
     await expect(
@@ -177,7 +179,7 @@ describe("Human Approval Gate (Criticality Policy)", () => {
   it("counts only approved decisions toward humanApprovalsNeeded", async () => {
     bugFindUnique.mockResolvedValue({
       projectId: "proj-1",
-      requiresHumanApproval: true,
+      humanApprovalKind: "other",
       humanApprovalReason: "Auth flow change",
       humanApprovals: [
         { userId: "user-2", decision: "rejected" },

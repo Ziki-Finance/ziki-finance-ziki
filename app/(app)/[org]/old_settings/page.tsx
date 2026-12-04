@@ -7,7 +7,11 @@ import {
   deleteOrganisationAction,
   renameOrganisationAction,
   setOrganisationArchivedAction,
+  updateOrganisationHumanApprovalAction,
 } from "@/app/(app)/organisations/actions";
+import { prisma } from "@/lib/prisma";
+import { DEFAULT_HUMAN_APPROVAL_RULES_TEXT } from "@/lib/human-approval-defaults";
+import { WORKFLOW_LIMITS } from "@/lib/workflow-config";
 import { loadOrg } from "./org-context";
 import { OrgMessages, OrgPageHeader, ReadOnlyNote, oneParam, orgCard } from "./org-ui";
 
@@ -16,7 +20,10 @@ export const metadata: Metadata = { title: "Organisation settings" };
 const fieldClass =
   "min-w-0 flex-1 rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 text-sm text-zk-text";
 
-/** Rename, archive or delete the organisation. Owners (and the site super admin) only. */
+/**
+ * Rename, archive or delete the organisation: owners (and the site super admin) only. Its human approval rules and
+ * count: owners and admins (#human-approval-gate).
+ */
 export default async function OrgSettingsPage({
   searchParams,
 }: {
@@ -25,6 +32,11 @@ export default async function OrgSettingsPage({
   const { org } = await loadOrg();
   if (!org) return null;
   const params = await searchParams;
+  // #human-approval-gate: the organisation's own rules and approvals count.
+  const approval = await prisma.organisation.findUnique({
+    where: { id: org.id },
+    select: { humanApprovalRules: true, humanApprovalsNeeded: true },
+  });
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -66,6 +78,61 @@ export default async function OrgSettingsPage({
           </form>
         ) : (
           <p className="mt-1 text-sm text-zk-text2">{org.name}</p>
+        )}
+      </section>
+
+      <section aria-labelledby="org-human-approval" className={orgCard}>
+        <h3 id="org-human-approval" className="text-base font-semibold text-zk-text">
+          Human approval
+        </h3>
+        <p className="mt-1 text-sm text-zk-text2">
+          Agents judge every idea against these rules when they give a verdict. An idea that needs a person&apos;s approval (a design change, a new feature, or something else) is held on each project&apos;s Design Changes tab until enough people approve it.
+        </p>
+        <div className="mt-3 rounded-xl border border-zk-border bg-zk-tint/50 p-3">
+          <p className="m-0 text-xs font-bold tracking-[0.06em] text-zk-muted uppercase">Default rules, always in force</p>
+          <p className="m-0 mt-1 whitespace-pre-line text-[13px] text-zk-text2">{DEFAULT_HUMAN_APPROVAL_RULES_TEXT}</p>
+        </div>
+        {org.admin ? (
+          <form action={updateOrganisationHumanApprovalAction} className="mt-3 space-y-3">
+            <input type="hidden" name="organisationId" value={org.id} />
+            <label htmlFor="organisation-human-approval-rules" className="block space-y-1 text-sm font-medium text-zk-text">
+              {org.name}&apos;s rules
+              <textarea
+                id="organisation-human-approval-rules"
+                name="humanApprovalRules"
+                defaultValue={approval?.humanApprovalRules ?? ""}
+                maxLength={8000}
+                rows={5}
+                placeholder="- New feature: anything that adds a paid plan."
+                className="block w-full rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text"
+              />
+              <span className="block text-xs font-normal text-zk-muted">Added to the defaults in every project. Each project can add its own in Settings › Workflow.</span>
+            </label>
+            <label htmlFor="organisation-human-approvals-needed" className="block space-y-1 text-sm font-medium text-zk-text">
+              Approvals needed
+              <input
+                id="organisation-human-approvals-needed"
+                name="humanApprovalsNeeded"
+                type="number"
+                inputMode="numeric"
+                min={WORKFLOW_LIMITS.humanApprovalsNeeded.min}
+                max={WORKFLOW_LIMITS.humanApprovalsNeeded.max}
+                step={1}
+                required
+                defaultValue={approval?.humanApprovalsNeeded ?? 1}
+                className="block w-24 rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 text-sm text-zk-text"
+              />
+              <span className="block text-xs font-normal text-zk-muted">People (not the idea&apos;s creator) who must approve a held idea or pull request, in projects that don&apos;t set their own.</span>
+            </label>
+            <Button type="submit" variant="secondary">
+              Save human approval
+            </Button>
+          </form>
+        ) : (
+          <div className="mt-3 space-y-1 text-sm text-zk-text2">
+            {approval?.humanApprovalRules ? <p className="m-0 whitespace-pre-line">{approval.humanApprovalRules}</p> : <p className="m-0">No rules of its own.</p>}
+            <p className="m-0">Approvals needed: <span className="tabular-nums">{approval?.humanApprovalsNeeded ?? 1}</span></p>
+          </div>
         )}
       </section>
 
