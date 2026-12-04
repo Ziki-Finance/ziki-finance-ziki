@@ -89,7 +89,7 @@ export async function loadAgentStuckContext({
   const bug = claim?.bug ?? null;
   const claimHeld = Boolean(claim && bug && !bug.isDeleted && bug.status === "in_progress");
   const clockInput = claim ? { ...claim, pausedAt: agent.pausedAt } : null;
-  const stalled = Boolean(claimHeld && clockInput && isClaimStalled({ claim: clockInput, pullRequestUrl: bug?.pullRequestUrl ?? null, now }));
+  const stalled = Boolean(claimHeld && clockInput && isClaimStalled({ claim: clockInput, now }));
   const status = classifyAgentStatus({
     hasUnansweredQuestion: agent.questions.length > 0,
     hasStalledClaim: stalled,

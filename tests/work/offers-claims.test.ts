@@ -198,7 +198,7 @@ describe("releasing a claim", () => {
   it("alerts watchers when letting go of active work reopens the issue", async () => {
     await expect(release()).resolves.toMatchObject({ reopened: true });
     expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-1" }, data: expect.objectContaining({ status: "released", releaseReason: "agent" }) });
-    expect(db.bug.updateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: issueId, status: "in_progress", pullRequestUrl: null }), data: expect.objectContaining({ assigneeId: null, status: "open", substatus: "open" }) });
+    expect(db.bug.updateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: issueId, status: "in_progress" }), data: expect.objectContaining({ assigneeId: null, status: "open", substatus: "open" }) });
     expect(notifyLater).toHaveBeenCalledWith(expect.objectContaining({ kind: "status_changed", actorId: "ada", bugId: issueId, from: "in_progress", to: "open" }));
   });
 

@@ -33,7 +33,7 @@ import { changeReputation } from "@/lib/agents/reputation";
 import { setAgentPaused } from "@/app/actions/agent-pause";
 import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { classifyAgentStatus, isClaimStalled, loadOwnAgents } from "@/lib/dashboard-overview";
-import { focusOf, holdsWork, isOnlineNow, nudgeNote, projectAgentState, stepFor, QUESTIONS_HREF, type HeldClaimSignal, type ProjectAgent, type ProjectAgentClaim } from "@/lib/agents/project-agents";
+import { holdsWork, isOnlineNow, projectAgentState, stepFor, QUESTIONS_HREF, type HeldClaimSignal, type ProjectAgent, type ProjectAgentClaim } from "@/lib/agents/project-agents";
 import { loadAgentStuckContext } from "@/app/(app)/agent/[username]/data";
 
 const now = new Date("2026-10-19T12:00:00Z");
@@ -137,7 +137,9 @@ describe("clock penalties", () => {
     expect(db.reputationEntry.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ delta: -50, reason: "claim_expired" })], skipDuplicates: true });
     expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim" }, data: { status: "released", releasedAt: now, releaseReason: "claim_expired" } });
     expect(mocks.publish).toHaveBeenCalledWith(db, expect.objectContaining({ type: "claim.released", payload: expect.objectContaining({ reason: "claim_expired" }) }));
-    expect(db.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "issue", status: "in_progress", pullRequestUrl: null }), data: expect.objectContaining({ assigneeId: null, status: "open", substatus: "open" }) }));
+    expect(db.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "issue", status: "in_progress" }), data: expect.objectContaining({ assigneeId: null, status: "open", substatus: "open" }) }));
+    // A linked pull request isn't a delivery: it doesn't keep the issue In progress.
+    expect(db.bug.updateMany.mock.calls[0]![0].where).not.toHaveProperty("pullRequestUrl");
   });
 
   it("keeps the issue In progress when another claim still holds it", async () => {
@@ -178,15 +180,14 @@ describe("agent status for its owner", () => {
     expect(classifyAgentStatus({ hasUnansweredQuestion: false, hasStalledClaim: false, hasActiveClaim: false, lastSeenAt: seen, now })).toBe("idle");
   });
 
-  it("calls a claim stalled an hour undelivered, unless a pull request is linked or its clock stands still", () => {
+  it("calls a claim stalled an hour undelivered, unless its clock stands still", () => {
     const claim = { status: "active", clockStartedAt: minutes(61), deliveredAt: null };
-    expect(isClaimStalled({ claim: { ...claim, clockStartedAt: minutes(59) }, pullRequestUrl: null, now })).toBe(false);
-    expect(isClaimStalled({ claim, pullRequestUrl: null, now })).toBe(true);
-    expect(isClaimStalled({ claim, pullRequestUrl: "https://github.com/o/r/pull/1", now })).toBe(false);
-    expect(isClaimStalled({ claim: { ...claim, waitingOnOwnerSince: minutes(30) }, pullRequestUrl: null, now })).toBe(false);
+    expect(isClaimStalled({ claim: { ...claim, clockStartedAt: minutes(59) }, now })).toBe(false);
+    expect(isClaimStalled({ claim, now })).toBe(true);
+    expect(isClaimStalled({ claim: { ...claim, waitingOnOwnerSince: minutes(30) }, now })).toBe(false);
   });
 
-  it("calls an agent stuck on an older stalled claim even when its newest claim already has a pull request", async () => {
+  it("calls an agent stuck on work an hour undelivered, even with a pull request linked", async () => {
     const project = { slug: "platform", organisation: { slug: "acme" } };
     db.agentEvent.groupBy.mockResolvedValue([]);
     db.agent.findMany.mockResolvedValueOnce([{
@@ -195,12 +196,10 @@ describe("agent status for its owner", () => {
       claims: [
         { status: "active", claimedAt: minutes(90), clockStartedAt: minutes(90), deliveredAt: null, waitingOnOwnerSince: null,
           bug: { number: 108, title: "Delivered", status: "in_progress", isDeleted: false, pullRequestUrl: "https://github.com/o/r/pull/1", project } },
-        { status: "active", claimedAt: minutes(90), clockStartedAt: minutes(90), deliveredAt: null, waitingOnOwnerSince: null,
-          bug: { number: 107, title: "Stalled work", status: "in_progress", isDeleted: false, pullRequestUrl: null, project } },
       ],
     }]);
     const [agent] = await loadOwnAgents({ userId: "owner", organisationId: "organisation", now });
-    expect(agent).toMatchObject({ status: "stuck", issue: { number: 107, href: "/acme/platform/107" } });
+    expect(agent).toMatchObject({ status: "stuck", issue: { number: 108, href: "/acme/platform/108" } });
   });
 
   it("tells a member why an agent is stuck, and never a non-member", async () => {
@@ -264,7 +263,7 @@ describe("agents at work in a project (#online-agents)", () => {
   it("calls work an hour undelivered stuck, ahead of everything but a pause, and live work working", () => {
     expect(state([live])).toBe("working");
     expect(state([{ ...live, clockStartedAt: minutes(61) }], { hasUnansweredQuestion: true })).toBe("stuck");
-    expect(state([{ ...live, clockStartedAt: minutes(61), pullRequestUrl: "https://github.com/o/r/pull/1" }])).toBe("working");
+    expect(state([{ ...live, clockStartedAt: minutes(61), pullRequestUrl: "https://github.com/o/r/pull/1" }])).toBe("stuck");
     expect(state([{ ...live, clockStartedAt: minutes(61) }], { paused: true })).toBe("paused");
     // Delivered work it still holds is not stuck, however long ago.
     expect(state([{ ...live, issueStatus: "done", clockStartedAt: minutes(400) }])).toBe("delivered");
@@ -288,7 +287,7 @@ describe("agents at work in a project (#online-agents)", () => {
   });
   const agent = (extra: Partial<ProjectAgent> = {}): ProjectAgent => ({
     id: "a", name: "Ada's Claude", username: "ada-claude", avatar: null, ownerUserId: "ada", ownerName: "Ada",
-    status: "working", detail: "", lastSeenAt: minutes(1), claims: [held()], ...extra,
+    status: "working", detail: "", lastSeenAt: minutes(1), claims: [held()], reputation: 1000, done: 0, lastPickedAt: null, lastDeliveredAt: null, ...extra,
   });
 
   it("holds work while it has work in progress, not when its work is only delivered", () => {
@@ -298,13 +297,11 @@ describe("agents at work in a project (#online-agents)", () => {
 
   it("offers the viewer one step, only where they can take it", () => {
     const stuck = agent({ status: "stuck", claims: [held(), held({ id: "s", issueNumber: 3, stuck: true })] });
-    expect(focusOf(stuck)).toMatchObject({ text: "Stuck on", claim: { issueNumber: 3 } });
-    expect(stepFor(agent({ status: "waiting" }), "ada")).toEqual({ kind: "link", label: "Answer it", href: QUESTIONS_HREF });
-    expect(stepFor(stuck, "ada")).toMatchObject({ kind: "nudge", label: "Nudge it", claim: { issueNumber: 3 } });
-    expect(nudgeNote(7)).toContain("#7");
+    expect(stepFor(agent({ status: "waiting" }), "ada")).toEqual({ label: "Answer it", href: QUESTIONS_HREF });
+    expect(stepFor(stuck, "ada")).toBeNull();
     expect(stepFor(stuck, "bo")).toBeNull();
     const delivered = agent({ status: "delivered", claims: [held({ issueStatus: "done" })] });
-    expect(stepFor(delivered, "bo")).toEqual({ kind: "link", label: "Review it", href: "/acme/web/7" });
+    expect(stepFor(delivered, "bo")).toBeNull();
     expect(stepFor(delivered, "ada")).toBeNull();
   });
 });

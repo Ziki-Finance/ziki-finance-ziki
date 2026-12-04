@@ -52,8 +52,7 @@ import { type AgentDecision } from "@/components/issue-agent-activity";
 import { StatusProgress } from "@/components/status-progress";
 import { IssueComments } from "@/components/comment-thread";
 import { CommentComposer } from "@/components/comment-composer";
-import { ClaimClock } from "@/components/claim-clock";
-import { claimClockView } from "@/lib/claim-clock";
+import { ClaimClockBox } from "@/components/claim-clock-box";
 import { ProgressEvent } from "@/components/progress-event";
 import { HoldStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
 import { currentHolds, shownAssignee, type ClaimHold } from "@/lib/issue-holders";
@@ -100,7 +99,9 @@ import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { YourTurnCard, type YourTurn } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
-import { AssignToItem, ClaimForMyAgentItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { ownerMove } from "@/lib/owner-moves";
+import { clockActionFor } from "@/lib/clock-actions";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { CopyIssueSummaryButton } from "@/components/copy-issue-summary-button";
 import { EditableIssueDescription } from "@/components/editable-issue-description";
@@ -764,6 +765,15 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const assignee = shownAssignee(bug.status, bug.assignee, Boolean(hold));
   // The agent working on it now, and the person it works for (#stale-assignee).
   const heldBy = hold;
+  // #claims: the Clock counts up from when the issue got to its current step (or was added).
+  const stepSince =
+    (
+      await prisma.bugActivity.findFirst({
+        where: { bugId: bug.id, type: "status_changed", metadata: { path: ["to"], equals: bug.substatus } },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      })
+    )?.createdAt ?? bug.createdAt;
   const canUpdateStatus = canTriage || isAssignee;
   const canEdit =
     canEditTicket({
@@ -1984,6 +1994,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
                 {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
                 {myWorkingAgent ? <StopMyAgentItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
+                {/* #owner-control: the owner closes it here, not from the Status chip. */}
+                {canTriage && ownerMove(bug.substatus, "closed") ? <CloseIssueItem bugId={bug.id} /> : null}
                 {canDeleteHere ? (
                   <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
                 ) : null}
@@ -2138,8 +2150,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 at={bug.createdAt}
               />
             </div>
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">{holds.length ? "Claimed by" : "Assignee"}</span>
+            <div className={`flex min-w-0 gap-3 ${holds.length > 1 ? "items-start" : "items-center"}`}>
+              <span className={`w-16 shrink-0 text-xs text-zk-muted ${holds.length > 1 ? "pt-1" : ""}`}>Claimed by</span>
               <div className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5">
                 {/* The claims are the one record of who has the work (#claims): each live claim on its own row, the
                     ones waiting in the claim window muted. Without a claim, an assignee shows as before (#stale-assignee). */}
@@ -2163,11 +2175,32 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     userId={assignee.id}
                   />
                 ) : (
-                  <span className="text-xs text-zk-muted">Nobody yet</span>
+                  <span className="text-sm text-zk-muted">Nobody</span>
                 )}
               </div>
             </div>
           </section>
+
+          {/* The claim clocks (#claims): where the issue stands on them, always. */}
+          {!bug.isDeleted ? (
+            <ClaimClockBox
+              bugId={bug.id}
+              status={bug.status}
+              substatus={bug.substatus}
+              stepSince={stepSince}
+              action={clockActionFor(bug.substatus, {
+                number: bug.number,
+                title: bug.title,
+                issueUrl: absoluteUrl(issueHref(bug)),
+                guideUrl: absoluteUrl(`/${bug.project.organisation.slug}/ziki.md`),
+                apiUrl: absoluteUrl(`/${bug.project.organisation.slug}/ziki-api.md`),
+              })}
+              holding={holding}
+              claimants={claimants}
+              isWatching={isWatchingIssue}
+              now={new Date()}
+            />
+          ) : null}
 
           {/* Status: workflow state, when it was opened, and whether it is an idea or an issue (#687). */}
           <section aria-label="Status" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
@@ -2216,9 +2249,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                           tone="muted"
                           label={`Claimed by ${claimants.map((claim) => claim.agentName).join(", ")}`}
                           caption="Waiting for the claim window to close"
-                          footer={
-                            <ClaimClock compact bugId={bug.id} claim={claimClockView(claimants[0]!)} isWatching={isWatchingIssue} isIssueOwner={bug.reporterId === user.id} />
-                          }
                         />
                       ) : null}
                       {/* What it waits on now, in amber: who has it and what they still owe (#status-progress). */}
@@ -2238,12 +2268,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                                 ? deliveredBanner.sentBack.viaGitHub ? "To fix what GitHub found and deliver again" : "To fix it and deliver again"
                                 : bug.pullRequestUrl ? "Pull request open, not delivered yet" : "Not delivered yet"}
                             </>
-                          }
-                          footer={
-                            /* While no pull request is linked, the claim's clock (#claims): 30-minute warning, an hour to open to others. */
-                            !bug.pullRequestUrl ? (
-                              <ClaimClock compact bugId={bug.id} claim={claimClockView(heldBy)} isWatching={isWatchingIssue} isIssueOwner={bug.reporterId === user.id} />
-                            ) : null
                           }
                         />
                       ) : null}

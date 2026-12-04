@@ -28,6 +28,8 @@ export type ClaimHold = {
   claimedAt: Date | null;
   createdAt: Date;
   windowEndsAt: Date | null;
+  /** When its clocks started: it began holding the issue, or its delivered work was sent back. */
+  clockStartedAt: Date | null;
   warnAt: Date | null;
   reopenAt: Date | null;
   expireAt: Date | null;
@@ -115,6 +117,7 @@ export async function currentHolds(bugId: string, db: Db = prisma, now = new Dat
       claimedAt: claim.claimedAt,
       createdAt: claim.createdAt,
       windowEndsAt: clock.windowEndsAt,
+      clockStartedAt: claim.clockStartedAt,
       warnAt: clock.warnAt,
       reopenAt: clock.reopenAt,
       expireAt: clock.expireAt,

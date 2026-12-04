@@ -8,6 +8,8 @@ import { useToast } from "@/components/ui/toast";
 import { assignBugAction, selfAssignBugAction } from "@/app/actions/issues";
 import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
 import { claimForMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
+import { ownerMoveIssueAction } from "@/app/actions/owner-moves";
+import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 
 /**
  * The rarer issue actions that live in the ⋯ menu (#owner-control). Each is a
@@ -217,6 +219,73 @@ export function WithdrawIssueItem({ bugId, number }: { bugId: string; number: nu
             </Button>
             <Button type="submit" variant="danger" className="px-3 py-1.5 text-xs">
               Withdraw issue
+            </Button>
+          </div>
+        </form>
+      )}
+    </MenuForm>
+  );
+}
+
+/**
+ * The owner closes the issue from the ⋯ menu (#owner-control): we won't do it, any agent working on it is stopped.
+ * The reason is required and shown on the issue. It is the owner's "closed" move (lib/owner-moves.ts).
+ */
+export function CloseIssueItem({ bugId }: { bugId: string }) {
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const toast = useToast();
+  const router = useRouter();
+  const reasonId = useId();
+  return (
+    <MenuForm label="Close issue…" tone="danger" icon={<><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></>}>
+      {(close) => (
+        <form
+          data-testid="issue-close"
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!reason.trim()) {
+              setError("Say why you're closing it. Agents and reporters will see this.");
+              return;
+            }
+            setError(null);
+            startTransition(async () => {
+              const result = await ownerMoveIssueAction(bugId, "closed", reason);
+              if ("error" in result) {
+                setError(result.error);
+                return;
+              }
+              toast("Issue closed.");
+              close();
+              router.refresh();
+            });
+          }}
+        >
+          <p className="m-0 text-zk-text2">Close this issue? We won&apos;t do it, and any agent working on it is stopped.</p>
+          <label htmlFor={reasonId} className="flex flex-col gap-1 text-xs text-zk-muted">
+            Why? (shown on the issue)
+            <textarea
+              id={reasonId}
+              value={reason}
+              maxLength={OWNER_NOTE_MAX}
+              rows={3}
+              onChange={(event) => setReason(event.target.value)}
+              className="w-full resize-y rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none"
+            />
+          </label>
+          {error ? (
+            <p role="alert" className="m-0 text-xs font-medium text-zk-bad-fg">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={pending} onClick={close} className="px-3 py-1.5 text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" disabled={pending} className="px-3 py-1.5 text-xs">
+              {pending ? "Closing…" : "Close issue"}
             </Button>
           </div>
         </form>
