@@ -187,9 +187,16 @@ describe("password reset and sign-up", () => {
 
 describe("logout of an expired session", () => {
   it("clears the active role and signs out to the login page", async () => {
-    await sessionExpired();
+    await sessionExpired(new Request("https://ziki.dev/session-expired"));
     expect(deleteCookieMock).toHaveBeenCalledWith(ACTIVE_ROLE_COOKIE_NAME);
     expect(signOut).toHaveBeenCalledWith({ redirectTo: "/login?expired=1" });
+  });
+
+  it("comes back to the page that found it stale once they sign in, but never to another site", async () => {
+    await sessionExpired(new Request("https://ziki.dev/session-expired?callbackUrl=%2Fsettings%2Fagents%2Fpair%3Fcode%3DABCD-2345"));
+    expect(signOut).toHaveBeenLastCalledWith({ redirectTo: "/login?expired=1&callbackUrl=%2Fsettings%2Fagents%2Fpair%3Fcode%3DABCD-2345" });
+    await sessionExpired(new Request("https://ziki.dev/session-expired?callbackUrl=%2F%2Fevil.example"));
+    expect(signOut).toHaveBeenLastCalledWith({ redirectTo: "/login?expired=1" });
   });
 });
 

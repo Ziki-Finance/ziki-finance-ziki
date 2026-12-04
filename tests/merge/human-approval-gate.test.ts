@@ -104,23 +104,20 @@ describe("Human Approval Gate (Criticality Policy)", () => {
     expect(satisfied.approvalsCount).toBe(1);
   });
 
-  it("prevents the creator or non-members from approving the human gate", async () => {
+  it("lets the creator approve their own item, and refuses non-members", async () => {
+    membershipFindUnique.mockResolvedValue({ userId: "user-1" });
+    projectMembershipFindUnique.mockResolvedValue(null);
     const creatorCheck = await canUserApproveHumanGate(tx as never, {
       userId: "user-1",
-      creatorId: "user-1",
       organisationId: "org-1",
       projectId: "proj-1",
     });
-    expect(creatorCheck).toEqual({
-      allowed: false,
-      reason: "The creator cannot approve their own human-approval gate.",
-    });
+    expect(creatorCheck).toEqual({ allowed: true });
 
     membershipFindUnique.mockResolvedValue(null);
     projectMembershipFindUnique.mockResolvedValue(null);
     const nonMemberCheck = await canUserApproveHumanGate(tx as never, {
       userId: "user-3",
-      creatorId: "user-1",
       organisationId: "org-1",
       projectId: "proj-1",
     });
@@ -135,7 +132,6 @@ describe("Human Approval Gate (Criticality Policy)", () => {
       id: "bug-1",
       organisationId: "org-1",
       projectId: "proj-1",
-      reporterId: "user-1",
       humanApprovalKind: "other",
     });
     membershipFindUnique.mockResolvedValue({ userId: "user-2" });
@@ -158,22 +154,29 @@ describe("Human Approval Gate (Criticality Policy)", () => {
     expect(summary.satisfied).toBe(true);
   });
 
-  it("rejects recordHumanApproval with 403 when the creator tries to approve their own item", async () => {
+  it("lets the person who filed an idea approve it themself, which releases it at the default of one approval", async () => {
     ideaFindFirst.mockResolvedValue({
       id: "idea-1",
       organisationId: "org-1",
       projectId: "proj-1",
-      reporterId: "user-1",
       humanApprovalKind: "other",
     });
+    membershipFindUnique.mockResolvedValue({ userId: "user-1" });
+    projectMembershipFindUnique.mockResolvedValue(null);
+    ideaFindUnique.mockResolvedValue({
+      projectId: "proj-1",
+      humanApprovalKind: "other",
+      humanApprovalReason: "New page",
+      humanApprovals: [{ userId: "user-1", decision: "approved" }],
+    });
 
-    await expect(
-      recordHumanApproval({
-        userId: "user-1",
-        target: { kind: "idea", id: "idea-1" },
-        decision: "approved",
-      }),
-    ).rejects.toBeInstanceOf(IssueApiError);
+    const summary = await recordHumanApproval({
+      userId: "user-1",
+      target: { kind: "idea", id: "idea-1" },
+      decision: "approved",
+    });
+    expect(humanApprovalUpsert).toHaveBeenCalled();
+    expect(summary.satisfied).toBe(true);
   });
 
   it("counts only approved decisions toward humanApprovalsNeeded", async () => {

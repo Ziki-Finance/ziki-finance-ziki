@@ -66,7 +66,6 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "tasks",
   "workstream",
   "work",
-  "redesigns",
   "security",
   "settings",
   "team",

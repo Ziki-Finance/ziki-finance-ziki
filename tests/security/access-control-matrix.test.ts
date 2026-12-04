@@ -219,7 +219,6 @@ function issueFile(projectId: string, visibility: Visibility, extra: Record<stri
     bug: { isDeleted: false, organisationId: "org-acme", projectId, project: { visibility } },
     idea: null,
     comment: null,
-    redesignProposal: null,
     securityFinding: null,
     ...extra,
   };

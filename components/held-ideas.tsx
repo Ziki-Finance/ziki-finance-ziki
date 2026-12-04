@@ -19,7 +19,6 @@ export type HeldIdeaRow = {
   href: string;
   projectName: string | null;
   myDecision: "approved" | "rejected" | null;
-  mine: boolean;
 };
 
 /**
@@ -69,18 +68,14 @@ function HeldIdeaItem({ idea }: { idea: HeldIdeaRow }) {
         {error ? <span role="alert" className="mt-1 block text-xs text-zk-bad-fg">{error}</span> : null}
         </span>
       </Link>
-      {idea.mine ? (
-        <span className="shrink-0 text-xs text-zk-muted">Yours: others approve it</span>
-      ) : (
-        <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" disabled={pending || idea.myDecision === "approved"} onClick={() => decide("approved")}>
-            {idea.myDecision === "approved" ? "Approved" : "Approve"}
-          </Button>
-          <Button type="button" variant="secondary" disabled={pending || idea.myDecision === "rejected"} onClick={() => decide("rejected")}>
-            {idea.myDecision === "rejected" ? "Rejected" : "Reject"}
-          </Button>
-        </div>
-      )}
+      <div className="flex shrink-0 items-center gap-2">
+        <Button type="button" disabled={pending || idea.myDecision === "approved"} onClick={() => decide("approved")}>
+          {idea.myDecision === "approved" ? "Approved" : "Approve"}
+        </Button>
+        <Button type="button" variant="secondary" disabled={pending || idea.myDecision === "rejected"} onClick={() => decide("rejected")}>
+          {idea.myDecision === "rejected" ? "Rejected" : "Reject"}
+        </Button>
+      </div>
     </li>
   );
 }

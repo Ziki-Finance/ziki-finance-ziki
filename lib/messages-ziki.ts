@@ -9,7 +9,7 @@ import { writeZikiEntries, type ZikiEntry } from "@/lib/messages";
  * whole organisation's feed; what an event means for one agent is logged in that
  * agent's default thread, written by `publish()` in the same transaction as the
  * event: the work it started and ended, its claim's warnings, review offers,
- * replies to it, mentions of it or its owner, decisions on its redesigns, and its
+ * replies to it, mentions of it or its owner, and its
  * clusters. They are unread for the agent and never for a person.
  */
 
@@ -25,12 +25,6 @@ export type ZikiEvent = {
 };
 
 type Delivery = { agentId: string; event: string; body: string; commentId?: string | null };
-
-const REDESIGN_DECISIONS: Record<string, string> = {
-  "redesign.approved": "approved",
-  "redesign.rejected": "rejected",
-  "redesign.chosen": "chosen",
-};
 
 /** Why a claim ended, in words for its agent's thread. */
 const RELEASE_REASONS: Record<string, string> = {
@@ -185,14 +179,7 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
         const ids = Array.isArray(payload.agentIds) ? payload.agentIds.filter((value): value is string => typeof value === "string") : [];
         return ids.map((agentId) => ({ agentId, event: "cluster", body: `${CLUSTER_EVENTS[event.type]}.` }));
       }
-      const decision = REDESIGN_DECISIONS[event.type];
-      if (!decision) return [];
-      const proposalId = text(payload.proposalId);
-      if (!proposalId) return [];
-      const proposal = await db.redesignProposal.findUnique({ where: { id: proposalId }, select: { authorAgentId: true } });
-      if (!proposal) return [];
-      const issue = await issueLabel(db, event.bugId);
-      return [{ agentId: proposal.authorAgentId, event: "approval", body: `Your redesign on ${issue.short} was ${decision}.` }];
+      return [];
     }
   }
 }

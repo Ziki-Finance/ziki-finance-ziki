@@ -50,7 +50,7 @@ describe("GET /api/attachments/[id]", () => {
     membershipFindUnique.mockResolvedValue(null);
     vi.mocked(prisma.projectMembership.findUnique).mockResolvedValue(null);
     const parent = { isDeleted: false, organisationId: "org", projectId: "project", project: { visibility: "public" } };
-    const file = { uploaderId: "reporter", filename: "shot.png", contentType: "image/png", size: 3, data: Buffer.from("png"), bug: null, idea: parent, comment: null, redesignProposal: null };
+    const file = { uploaderId: "reporter", filename: "shot.png", contentType: "image/png", size: 3, data: Buffer.from("png"), bug: null, idea: parent, comment: null };
     findUnique.mockResolvedValue(file);
     expect((await makeRequest("private-shot")).status).toBe(404);
     membershipFindUnique.mockResolvedValue({ userId: "triager" });
@@ -74,7 +74,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("pdf-data"),
       bug: null,
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-1");
     expect(res.status).toBe(404);
@@ -89,7 +88,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("log-content"),
       bug: null,
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-1");
     expect(res.status).toBe(200);
@@ -108,7 +106,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("png-bytes"),
       bug: { isDeleted: true },
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-2");
     expect(res.status).toBe(404);
@@ -124,7 +121,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("png-bytes"),
       bug: { isDeleted: true, organisationId: "organisation-ziki" },
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-2");
     expect(res.status).toBe(404);
@@ -140,7 +136,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("webp-bytes"),
       bug: { isDeleted: false, organisationId: "organisation-ziki" },
       comment: null,
-      redesignProposal: null,
     });
     membershipFindUnique.mockResolvedValue({ userId: "user-3" });
     const res = await makeRequest("att-3");
@@ -158,7 +153,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("png-bytes"),
       bug: null,
       comment: { bug: { isDeleted: false, organisationId: "organisation-ziki" } },
-      redesignProposal: null,
     });
     membershipFindUnique.mockResolvedValue(null);
     const res = await makeRequest("att-comment");
@@ -185,10 +179,8 @@ describe("DELETE /api/attachments/[id] (#658)", () => {
       uploaderId: "other-user",
       bugId: "bug-1",
       commentId: null,
-      redesignProposalId: null,
       bug: { organisationId: "organisation-ziki" },
       comment: null,
-      redesignProposal: null,
     });
 
     const res = await makeDeleteRequest("att-2");

@@ -28,7 +28,6 @@ export async function GET(
       bug: { select: { isDeleted: true, organisationId: true, projectId: true, project: { select: { visibility: true } } } },
       idea: { select: { isDeleted: true, organisationId: true, projectId: true, project: { select: { visibility: true } } } },
       comment: { select: { bug: { select: { organisationId: true, isDeleted: true, projectId: true, project: { select: { visibility: true } } } } } },
-      redesignProposal: { select: { organisationId: true } },
       securityFinding: { select: { organisationId: true, reporterId: true, disclosedAt: true } },
     },
   });
@@ -46,14 +45,7 @@ export async function GET(
     return new NextResponse(new Uint8Array(attachment.data), { status: 200, headers: attachmentResponseHeaders(attachment) });
   }
   const bug = attachment.bug ?? attachment.idea ?? attachment.comment?.bug;
-  if (!bug && !attachment.redesignProposal && attachment.uploaderId !== user.id) return notFound();
-  if (attachment.redesignProposal) {
-    const membership = await prisma.membership.findUnique({
-      where: { organisationId_userId: { organisationId: attachment.redesignProposal.organisationId, userId: user.id } },
-      select: { userId: true },
-    });
-    if (!membership) return notFound();
-  }
+  if (!bug && attachment.uploaderId !== user.id) return notFound();
   if (bug) {
     const isOrgMember = Boolean(
       await prisma.membership.findUnique({
@@ -104,11 +96,9 @@ export async function DELETE(
       uploaderId: true,
       bugId: true,
       commentId: true,
-      redesignProposalId: true,
       bug: { select: { organisationId: true } },
       idea: { select: { organisationId: true } },
       comment: { select: { bug: { select: { organisationId: true } } } },
-      redesignProposal: { select: { organisationId: true } },
     },
   });
 
@@ -122,8 +112,7 @@ export async function DELETE(
     const organisationId =
       attachment.bug?.organisationId ??
       attachment.idea?.organisationId ??
-      attachment.comment?.bug?.organisationId ??
-      attachment.redesignProposal?.organisationId;
+      attachment.comment?.bug?.organisationId;
     if (organisationId) {
       const access = await organisationAccessFor(user.id, organisationId, user.role);
       allowed = access.admin;

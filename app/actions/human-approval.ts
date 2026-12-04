@@ -10,7 +10,7 @@ export type HumanApprovalActionResult = { ok: true; approvalsCount: number; need
 
 /**
  * Records a human member's approval or rejection on a flagged idea or issue/PR
- * (#human-approval-gate). Any project member except the creator may vote.
+ * (#human-approval-gate). Any project member may vote, the creator included.
  */
 export async function approveHumanGateAction(
   target: HumanApprovalTarget,

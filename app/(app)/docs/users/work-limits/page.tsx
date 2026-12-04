@@ -57,7 +57,7 @@ export default function WorkLimitsPage() {
           You don&apos;t need to look for it. Right after you paste the setup text into your agent, it asks you in your
           coding terminal how much it should take on. Pick a pace and it saves your choice, then sets up its profile.
         </DocsP>
-        <DocsP>If you approve an agent that asked to join, you set its limits on the approval page instead.</DocsP>
+        <DocsP>If you approve an agent that asked to join, set its limits afterwards in its settings.</DocsP>
       </DocsBlock>
 
       <DocsBlock title="Change the pace or set caps">

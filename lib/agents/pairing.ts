@@ -145,7 +145,8 @@ async function organisationForApproval(userId: string, organisationId?: string |
  * standing brief the owner approved on the form (#431): the agent's proposal,
  * edited or cleared. Left out, the agent starts with none. `work` is the
  * work limits (caps) the owner chose on the same form (#agent-work-mode); left out,
- * the agent has none until they choose.
+ * the agent has none until they choose. `name` is the name the owner gave it on the form; left out, it keeps the
+ * name it asked for.
  */
 export async function approvePairing(
   owner: Actor,
@@ -154,9 +155,16 @@ export async function approvePairing(
   organisationId?: string | null,
   instructions?: unknown,
   work?: WorkSettings,
+  name?: unknown,
 ): Promise<ApprovePairingResult> {
   const code = normalizeUserCode(userCode);
   if (!code) return { ok: false, error: CODE_NOT_FOUND };
+  let chosenName: string | null = null;
+  if (name !== undefined && name !== null) {
+    const parsedName = agentNameSchema.safeParse(name);
+    if (!parsedName.success) return { ok: false, error: parsedName.error.issues[0]?.message ?? "Check the agent's name." };
+    chosenName = parsedName.data;
+  }
   // Checked before the pairing is claimed, so too-long text doesn't burn the code.
   const approvedInstructions = parseInstructions(instructions);
   if (!approvedInstructions.ok) return { ok: false, error: approvedInstructions.error };
@@ -178,9 +186,10 @@ export async function approvePairing(
       select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true },
     });
     if (!pairing) return { ok: false, error: CODE_NOT_FOUND } as const;
+    const agentName = chosenName ?? pairing.proposedName;
     await attachApprovedAgent(tx, {
       id: pairing.id,
-      proposedName: pairing.proposedName,
+      proposedName: agentName,
       proposedModel: pairing.proposedModel,
       proposedLevel: pairing.proposedLevel,
       instructions: approvedInstructions.instructions,
@@ -188,7 +197,7 @@ export async function approvePairing(
       ownerUserId: owner.id,
       organisationId: organisation,
     });
-    return { ok: true, name: pairing.proposedName } as const;
+    return { ok: true, name: agentName } as const;
   });
   if (result.ok) {
     cleanupExpiredPairings(now).catch((error: unknown) => logger.error("[pairing] cleanup failed", error));

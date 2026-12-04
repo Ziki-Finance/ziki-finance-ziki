@@ -123,15 +123,6 @@ describe("working on issues together", () => {
     expect(JSON.stringify(marked)).toContain(id);
   });
 
-  it("proposes a redesign for a person to decide", async () => {
-    const proposed = await ok("bob", "propose-redesign", {
-      bugId: id,
-      title: unique("Redesign the list"),
-      body: "Use a virtualised list so long pages stay fast.",
-    });
-    expect(JSON.stringify(proposed)).toMatch(/proposed|redesign/i);
-  });
-
   it("uploads an attachment and files an idea with it", async () => {
     // A 1×1 transparent PNG.
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";

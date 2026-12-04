@@ -15,7 +15,7 @@ import { databaseHost, migrationDatabaseUrl } from "./migration-database-url.mjs
  * missing issue reference column, scripts/sql/ensure-bug-duplicates.sql adds
  * Bug.duplicateOfId, and scripts/sql/ensure-agent-key-project-scope.sql adds
  * AgentApiKey.projectId and AgentPairing.projectId. scripts/sql/ensure-shipped-agent-schema.sql
- * adds the personal-agent columns and redesign preview columns.
+ * adds the personal-agent columns.
  * None of them drop anything.
  */
 
@@ -723,29 +723,16 @@ try {
   );
 }
 
-// Issue pages select RedesignProposal.previewUrl. The header
-// creates a personal agent, which writes Agent.defaultProjectId and
+// The header creates a personal agent, which writes Agent.defaultProjectId and
 // AgentApiKey.sealedKey. A stuck earlier migration never reaches those files,
 // and the signed-in app then crashes on the missing relation.
 try {
-  console.log("[db:migrate] Ensuring redesign status value exists...");
-  runPrisma(
-    "db execute --schema prisma/schema.prisma --file scripts/sql/ensure-redesign-status.sql",
-    true,
-  );
-} catch (enumError) {
-  console.error(
-    "[db:migrate] Could not add RedesignStatus superseded:",
-    enumError instanceof Error ? enumError.message.split("\n")[0] : enumError,
-  );
-}
-try {
-  console.log("[db:migrate] Ensuring personal agent columns and redesign preview exist...");
+  console.log("[db:migrate] Ensuring personal agent columns exist...");
   runPrisma(
     "db execute --schema prisma/schema.prisma --file scripts/sql/ensure-shipped-agent-schema.sql",
     true,
   );
-  console.log("[db:migrate] Personal agent columns and redesign preview are present.");
+  console.log("[db:migrate] Personal agent columns are present.");
   for (const name of [redesignPreviewMigration, defaultProjectKeyMigration]) {
     recordApplied(name);
   }
@@ -759,7 +746,7 @@ try {
   }
 } catch (shippedSchemaError) {
   console.error(
-    "[db:migrate] Could not add personal agent columns or redesign preview:",
+    "[db:migrate] Could not add personal agent columns:",
     shippedSchemaError instanceof Error ? shippedSchemaError.message : String(shippedSchemaError),
   );
 }

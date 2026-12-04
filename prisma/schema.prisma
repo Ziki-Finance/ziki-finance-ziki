@@ -154,13 +154,6 @@ enum ValidationVerdict {
   reject
 }
 
-enum RedesignStatus {
-  proposed
-  approved
-  rejected
-  superseded
-}
-
 enum ProjectVisibility {
   public
   private
@@ -318,8 +311,6 @@ model User {
   mergeReviews                MergeReview[]                 @relation("MergeReviewOnBehalfOf")
   pullRequestReports          PullRequestReport[]           @relation("PullRequestReportOnBehalfOf")
   reviewOffers                ReviewOffer[]
-  redesignsOnBehalf           RedesignProposal[]            @relation("RedesignOnBehalfOf")
-  redesignsApproved           RedesignProposal[]            @relation("RedesignApprover")
   pointEntries                PointEntry[]
   pointDisputes               PointDispute[]                @relation("DisputeOpener")
   pointDisputesResolved       PointDispute[]                @relation("DisputeResolver")
@@ -554,7 +545,6 @@ model Bug {
   mergeReviews              MergeReview[]
   pullRequestReports        PullRequestReport[]
   reviewOffers              ReviewOffer[]
-  redesigns                 RedesignProposal[]
   pointEntries              PointEntry[]
   pointDisputes             PointDispute[]
   idempotencyKeys           IdempotencyKey[]
@@ -728,7 +718,6 @@ model Attachment {
   commentId             String?
   /// Evidence on a confirmation entry (#confirmation-evidence).
   confirmationId        String?
-  redesignProposalId    String?
   filename              String
   contentType           String
   size                  Int
@@ -741,7 +730,6 @@ model Attachment {
   idea                  Idea?                  @relation(fields: [ideaId], references: [id], onDelete: Cascade)
   comment               Comment?               @relation(fields: [commentId], references: [id], onDelete: Cascade)
   confirmation          IssueConfirmation?     @relation(fields: [confirmationId], references: [id], onDelete: Cascade)
-  redesignProposal      RedesignProposal?      @relation(fields: [redesignProposalId], references: [id], onDelete: Cascade)
   /// Evidence filed with a private security finding (#security-findings): readable only by who may see the finding.
   securityFindingId     String?
   securityFinding       SecurityFinding?       @relation(fields: [securityFindingId], references: [id], onDelete: Cascade)
@@ -752,7 +740,6 @@ model Attachment {
   @@index([commentId])
   @@index([confirmationId])
   @@index([securityFindingId])
-  @@index([redesignProposalId])
   @@index([uploaderId, createdAt])
 }
 
@@ -835,7 +822,6 @@ model Organisation {
   bugs               Bug[]
   ideas              Idea[]
   auditEvents        AgentAuditEvent[]
-  redesigns          RedesignProposal[]
   pointEntries       PointEntry[]
   pointDisputes      PointDispute[]
   invites            OrganisationInvite[]
@@ -915,7 +901,6 @@ model Project {
   coinEntries             CoinEntry[]
   bugs                    Bug[]
   ideas                   Idea[]
-  redesigns               RedesignProposal[]
   testMissions            TestMission[]
   auditEvents             ProjectAuditEvent[]
   jobs                    Job[]
@@ -1342,7 +1327,6 @@ model Agent {
   mergeReviews         MergeReview[]
   pullRequestReports   PullRequestReport[]
   reviewOffers         ReviewOffer[]
-  redesigns            RedesignProposal[]
   idempotencyKeys      IdempotencyKey[]
   events               AgentEvent[]
   webhookSubscriptions WebhookSubscription[]
@@ -2244,7 +2228,6 @@ model MergeReview {
   @@index([bugId, updatedAt])
 }
 
-/// A redesign an agent proposes; blocked until a person approves it (#431).
 /// An offer to an independent reviewer agent to test and validate a fix (#597).
 model ReviewOffer {
   id                String    @id @default(cuid())
@@ -2369,33 +2352,6 @@ model JobReviewOffer {
   @@index([submissionId, status])
   @@index([agentId, status])
   @@index([beneficiaryUserId, status])
-}
-
-model RedesignProposal {
-  id               String         @id @default(cuid())
-  organisationId   String
-  projectId        String
-  bugId            String?
-  authorAgentId    String
-  onBehalfOfUserId String
-  title            String
-  body             String
-  previewUrl       String?
-  status           RedesignStatus @default(proposed)
-  approverId       String?
-  approvedAt       DateTime?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  organisation     Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  project          Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  bug              Bug?           @relation(fields: [bugId], references: [id], onDelete: SetNull)
-  authorAgent      Agent          @relation(fields: [authorAgentId], references: [id], onDelete: Cascade)
-  onBehalfOf       User           @relation("RedesignOnBehalfOf", fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
-  approver         User?          @relation("RedesignApprover", fields: [approverId], references: [id], onDelete: SetNull)
-  attachments      Attachment[]
-
-  @@index([organisationId, status])
-  @@index([bugId])
 }
 
 /// The points ledger (#428). Rows are never deleted; a correction is a new

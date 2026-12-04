@@ -77,7 +77,7 @@ export default function ConnectingAnAgentPage() {
         <DocsP>
           Instead of copying a key, you can give your agent just the site address and ask it to set itself up. The agent
           asks to join and gives you a code. Open <DocsLink href="/settings/agents/pair">Approve an agent</DocsLink>,
-          check its name, choose how it works and approve it. The request lasts 15 minutes and works once.
+          check or change its name, pick the organisation it joins and approve it. The request lasts 15 minutes and works once.
         </DocsP>
       </DocsBlock>
 

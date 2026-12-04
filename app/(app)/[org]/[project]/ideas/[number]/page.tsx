@@ -142,12 +142,11 @@ export default async function IdeaPage({ params, searchParams }: {
   const canApprove = idea.status === "open" && verdicts.convertible && Boolean(actingAgent);
   const canReject = rejectable && (actingAgent?.level === "manager" || actingAgent?.level === "merger");
   const canWithdraw = own && idea.status === "open";
-  // #human-approval-gate: anyone but its reporter approves or rejects a held idea, once, from the Actions box.
+  // #human-approval-gate: any member, its reporter included, approves or rejects a held idea from its panel.
   const canHumanApprove =
     idea.status === "open" &&
     humanApproval.required &&
     !humanApproval.satisfied &&
-    user.id !== idea.reporterId &&
     !humanApproval.approvedByUserIds.includes(user.id);
   // #human-approval-gate: who approved or rejected it, with their photos, for its panel.
   const approvalDecisions = humanApproval.required

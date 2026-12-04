@@ -44,13 +44,12 @@ const hex = (n: number) => Array.from({ length: n }, () => "0123456789abcdef"[in
 // ---------------------------------------------------------------------------
 
 export const FIXTURE_PREFIX = "fx";
-// #human-approval-gate: the organisation adds its own rules and needs two people's approval, so a held idea can be
-// part-approved (1 of 2); the project adds a rule of its own.
+// #human-approval-gate: the organisation adds its own rules (one approval releases a held idea, the default); the
+// project adds a rule of its own.
 export const FIXTURE_ORGANISATION = {
   slug: "demo",
   name: "Demo",
   humanApprovalRules: "- New feature: anything that adds a paid plan, a price or a new email to customers.\n- Other: anything that changes what we store about people.",
-  humanApprovalsNeeded: 2,
 };
 export const FIXTURE_PROJECT = {
   slug: "demo",
