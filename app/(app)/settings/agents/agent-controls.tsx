@@ -4,26 +4,15 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteAgentAction, regenerateAgentKeyAction } from "./actions";
 import { Button } from "@/components/ui/button";
+import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
 import { agentBootstrapMessage } from "@/lib/agents/bootstrap-message";
 import { agentsDangerBtn, agentsMutedClass, agentsPrimaryBtn, agentsSecondaryBtn } from "./agents-ui";
 
-/**
- * Delete an agent: in its settings, or on the row of a revoked agent (which
- * has no settings left). Its key stops working; issues it filed stay.
- */
-export function AgentDeleteButton({
-  agentId,
-  agentName,
-  afterDelete,
-}: {
-  agentId: string;
-  agentName: string;
-  /** Where to go once it is deleted; stays on the page when left out. */
-  afterDelete?: string;
-}) {
+/** Asks, then deletes the agent fully (#agent-removal): every organisation, its keys, its claims handed back. */
+function useDeleteAgent(agentId: string, agentName: string, afterDelete?: string) {
   const toast = useToast();
   const confirm = useConfirm();
   const router = useRouter();
@@ -41,13 +30,48 @@ export function AgentDeleteButton({
       const result = await deleteAgentAction(agentId);
       toast(result.ok ? `${agentName} was deleted.` : result.error, result.ok ? "success" : "error");
       if (result.ok && afterDelete) router.push(afterDelete);
+      else if (result.ok) router.refresh();
     });
   }
+  return { remove, pending };
+}
 
+/**
+ * Delete an agent: in its settings, or on the row of a revoked agent (which
+ * has no settings left). Its key stops working; issues it filed stay.
+ */
+export function AgentDeleteButton({
+  agentId,
+  agentName,
+  afterDelete,
+}: {
+  agentId: string;
+  agentName: string;
+  /** Where to go once it is deleted; stays on the page when left out. */
+  afterDelete?: string;
+}) {
+  const { remove, pending } = useDeleteAgent(agentId, agentName, afterDelete);
   return (
     <Button type="button" onClick={remove} disabled={pending} className={agentsDangerBtn}>
       {pending ? "Deleting…" : "Delete agent"}
     </Button>
+  );
+}
+
+/** A row's ⋯ on Your agents (/agents/mine): delete the agent fully. */
+export function AgentRowDeleteMenu({ agentId, agentName }: { agentId: string; agentName: string }) {
+  const { remove, pending } = useDeleteAgent(agentId, agentName);
+  return (
+    <IssueActionsMenu plain>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={remove}
+        className="w-full cursor-pointer rounded-control px-3 py-2 text-left text-sm text-zk-bad-fg hover:bg-zk-chip disabled:opacity-60"
+      >
+        {pending ? "Deleting…" : "Delete agent"}
+      </button>
+    </IssueActionsMenu>
   );
 }
 

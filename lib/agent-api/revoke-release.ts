@@ -17,15 +17,15 @@ import { handOnAfterRelease } from "@/lib/agent-api/claims";
  */
 export async function releaseWorkOfRevokedAgent(
   tx: Prisma.TransactionClient,
-  input: { agentId: string; organisationId: string; actorUserId: string; now: Date },
+  input: { agentId: string; organisationId: string; actorUserId: string; now: Date; /** Only this project's work (#agent-removal). */ projectId?: string },
 ): Promise<{
   releasedClaims: number;
 }> {
-  const { agentId, organisationId, actorUserId, now } = input;
+  const { agentId, organisationId, actorUserId, now, projectId } = input;
   // Only this organisation's work: every caller hands back one organisation at a time, and an
   // on-call guest removed from a client's workspace keeps its work at home.
   const open = await tx.issueClaim.findMany({
-    where: { agentId, releasedAt: null, bug: { organisationId } },
+    where: { agentId, releasedAt: null, bug: { organisationId, ...(projectId ? { projectId } : {}) } },
     select: { id: true, bugId: true },
     orderBy: { bugId: "asc" },
   });

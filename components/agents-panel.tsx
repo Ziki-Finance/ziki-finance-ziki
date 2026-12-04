@@ -5,6 +5,10 @@ import { isOnlineNow, stepFor, type ProjectAgent, type ProjectAgentStatus } from
 import { agentPageHref } from "@/lib/header-nav";
 import { sortAgents, type AgentSort } from "@/lib/agents/agent-sort";
 import { AgentSortSelect } from "@/components/agent-sort-select";
+import { AgentRowMenu } from "@/components/agent-row-menu";
+
+/** What an organisation admin needs for each row's ⋯ menu (#agent-removal). */
+export type AgentsManage = { projectId: string; projectName: string; organisationId: string; /** An organisation admin: every row; else only the viewer's own agents, to remove from the project. */ admin: boolean };
 
 /** The first this many show; the rest sit behind "Show N more". */
 const SHOWN = 8;
@@ -84,7 +88,7 @@ function AgentCounts({ agent }: { agent: ProjectAgent }) {
   );
 }
 
-function AgentRow({ agent, viewerId, online, now }: { agent: ProjectAgent; viewerId: string; online: boolean; now: Date }) {
+function AgentRow({ agent, viewerId, online, now, manage }: { agent: ProjectAgent; viewerId: string; online: boolean; now: Date; manage?: AgentsManage }) {
   const step = stepFor(agent, viewerId);
   const owner = agent.ownerUserId === viewerId ? "You" : agent.ownerName;
   return (
@@ -112,13 +116,25 @@ function AgentRow({ agent, viewerId, online, now }: { agent: ProjectAgent; viewe
           {step.label}
         </Link>
       ) : null}
+      {manage && (manage.admin || agent.ownerUserId === viewerId) ? (
+        <AgentRowMenu
+          agentId={agent.id}
+          agentName={agent.name}
+          ownerName={agent.ownerName}
+          projectId={manage.projectId}
+          projectName={manage.projectName}
+          organisationId={manage.organisationId}
+          canRemoveFromOrganisation={manage.admin}
+          canRemoveOwner={manage.admin && agent.ownerUserId !== viewerId}
+        />
+      ) : null}
     </li>
   );
 }
 
 /** A list of agents, in the order given: the first SHOWN, the rest behind "Show N more". */
-function AgentList({ agents, viewerId, now }: { agents: ProjectAgent[]; viewerId: string; now: Date }) {
-  const row = (agent: ProjectAgent) => <AgentRow key={agent.id} agent={agent} viewerId={viewerId} online={isOnlineNow(agent, now)} now={now} />;
+function AgentList({ agents, viewerId, now, manage }: { agents: ProjectAgent[]; viewerId: string; now: Date; manage?: AgentsManage }) {
+  const row = (agent: ProjectAgent) => <AgentRow key={agent.id} agent={agent} viewerId={viewerId} online={isOnlineNow(agent, now)} now={now} manage={manage} />;
   return (
     <>
       <ul className="m-0 list-none divide-y divide-zk-divider p-0">{agents.slice(0, SHOWN).map(row)}</ul>
@@ -148,6 +164,7 @@ export function AgentsPanel({
   now,
   sort,
   showSort = false,
+  manage,
 }: {
   id: string;
   title: string;
@@ -158,6 +175,8 @@ export function AgentsPanel({
   sort: AgentSort;
   /** The Sort by control, at the heading's far end. */
   showSort?: boolean;
+  /** Organisation admins: each row's ⋯ menu to remove the agent (#agent-removal). */
+  manage?: AgentsManage;
 }) {
   const online = agents.filter((agent) => isOnlineNow(agent, now));
   const ordered = sortAgents(agents, sort);
@@ -172,7 +191,7 @@ export function AgentsPanel({
         {showSort && agents.length > 1 ? <AgentSortSelect value={sort} /> : null}
       </div>
       <div className="px-5 pb-3">
-        {agents.length === 0 ? <p className="m-0 py-2 text-sm text-zk-text2">{empty}</p> : <AgentList agents={ordered} viewerId={viewerId} now={now} />}
+        {agents.length === 0 ? <p className="m-0 py-2 text-sm text-zk-text2">{empty}</p> : <AgentList agents={ordered} viewerId={viewerId} now={now} manage={manage} />}
       </div>
     </section>
   );

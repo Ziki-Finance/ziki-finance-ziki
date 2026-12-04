@@ -12,7 +12,7 @@ import { AgentPortrait } from "@/components/agent-portrait";
 import { colorFor, faceColorKeyFor, lookFor, useDockPrefs } from "@/components/agents-dock-prefs";
 import { LocalTime } from "@/components/local-time";
 import { RelativeTime } from "@/components/relative-time";
-import { AgentDeleteButton } from "./agent-controls";
+import { AgentDeleteButton, AgentRowDeleteMenu } from "./agent-controls";
 import { ConnectAgentModalButton } from "./connect/connect-agent-modal";
 import { AgentRowKey } from "./agent-row-key";
 import { AgentActivationButton } from "./agent-activation-button";
@@ -218,7 +218,7 @@ export function ManageAgentsList({
                         />
                       ))
                     : null}
-                  {/* Two buttons: Copy key (above, one per live key) and Connect agent. A new key and Delete are in its settings. */}
+                  {/* Two buttons: Copy key (above, one per live key) and Connect agent. A new key is in its settings; Delete is in its ⋯. */}
                   {agent.revokedAt ? (
                     <AgentDeleteButton agentId={agent.id} agentName={agent.name} />
                   ) : organisation && !agent.activeHere ? (
@@ -238,6 +238,8 @@ export function ManageAgentsList({
                       className={agent.apiKeys.some((key) => key.apiKey) ? agentsSecondaryBtn : agentsPrimaryBtn}
                     />
                   )}
+                  {/* #agent-removal: delete it fully, from its ⋯ (a revoked agent has the button above). */}
+                  {agent.revokedAt ? null : <AgentRowDeleteMenu agentId={agent.id} agentName={agent.name} />}
                 </div>
               </li>
             );

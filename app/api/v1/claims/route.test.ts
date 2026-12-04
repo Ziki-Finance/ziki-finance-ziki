@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   agentActivation: { findUnique: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
   project: { findFirst: vi.fn() },
+  projectAgentRemoval: { findUnique: vi.fn(async () => null) },
   issueClaim: { findMany: vi.fn() },
 }));
 

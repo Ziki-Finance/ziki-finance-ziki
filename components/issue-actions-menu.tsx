@@ -10,7 +10,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 /** The panel's least width (its `min-w-[220px]`). */
 const PANEL_WIDTH = 220;
 
-export function IssueActionsMenu({ children }: { children: ReactNode }) {
+/** `plain`: the dots alone, with no circle around them (a row's menu in a list). */
+export function IssueActionsMenu({ children, plain = false }: { children: ReactNode; plain?: boolean }) {
   const [open, setOpen] = useState(false);
   // Which edge the panel lines up with: the button's right, unless that would run it off the left of the screen.
   const [alignLeft, setAlignLeft] = useState(false);
@@ -60,7 +61,9 @@ export function IssueActionsMenu({ children }: { children: ReactNode }) {
           if (rect) setAlignLeft(rect.right < PANEL_WIDTH + 16);
           setOpen((value) => !value);
         }}
-        className="inline-flex cursor-pointer h-10 w-10 items-center justify-center rounded-full border border-zk-border bg-zk-surface text-zk-text2 hover:bg-zk-chip hover:text-zk-text"
+        className={plain
+          ? "inline-flex cursor-pointer h-8 w-8 items-center justify-center text-zk-muted hover:text-zk-text"
+          : "inline-flex cursor-pointer h-10 w-10 items-center justify-center rounded-full border border-zk-border bg-zk-surface text-zk-text2 hover:bg-zk-chip hover:text-zk-text"}
       >
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="5" cy="12" r="2" />

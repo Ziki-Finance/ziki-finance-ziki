@@ -19,6 +19,7 @@ const db = vi.hoisted(() => ({
   ideaVerdict: { groupBy: vi.fn(async () => []) },
   category: { findMany: vi.fn() },
   project: { findFirst: vi.fn() },
+  projectAgentRemoval: { findUnique: vi.fn(async () => null) },
   projectWorkflow: { findUnique: vi.fn() },
   agentAuditEvent: { count: vi.fn() },
   $queryRaw: vi.fn(),
