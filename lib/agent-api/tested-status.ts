@@ -4,6 +4,7 @@ import { countedMergeVerdicts, deliveredClaim } from "@/lib/agent-api/merge-verd
 import { publish } from "@/lib/agent-api/events";
 import { workflowFor } from "@/lib/workflow";
 import { moveTo } from "@/lib/issue-substatus";
+import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { afterSendBack, judgementCounts } from "@/lib/marketing/track";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { checksFor, countsWithProof, loadCard, loadProofRules, NO_CHECKS, type IssueChecks, type TestCard } from "@/lib/proof";
@@ -40,7 +41,6 @@ export const judgedBugSelect = {
   pullRequestUrl: true,
   pullRequestHeadSha: true,
   typeId: true,
-  areaId: true,
   priority: true,
   assigneeId: true,
   beneficiaryUserId: true,
@@ -52,6 +52,7 @@ export const judgedBugSelect = {
       id: true,
       status: true,
       claimedAt: true,
+      deliveredAt: true,
       releasedAt: true,
       agentId: true,
       beneficiaryUserId: true,
@@ -66,6 +67,7 @@ export type JudgedBug = Prisma.BugGetPayload<{ select: typeof judgedBugSelect }>
 /** The judgements on the delivered pull request, oldest first, as the count reads them. */
 export const judgementSelect = {
   goodToMerge: true,
+  weightClass: true,
   headSha: true,
   proof: true,
   onBehalfOfUserId: true,
@@ -85,14 +87,12 @@ export type Judgement = Prisma.TestVerdictGetPayload<{ select: typeof judgementS
 export function countJudgements(
   verdicts: readonly Judgement[],
   bug: JudgedBug,
-  creditedUserIds: readonly string[],
   checks: IssueChecks,
 ): { good: number; notGood: number } {
+  // #791: only the agent that did the work is left out (the claim's, in countedMergeVerdicts). A delivery filed on
+  // someone's behalf with no claim leaves nobody out: the credited person's agents and the filer may judge it.
   const claim = deliveredClaim(bug);
-  const proven = verdicts.filter((v) => countsWithProof(v, checks, bug.pullRequestHeadSha));
-  const counted = claim
-    ? proven
-    : proven.filter((v) => !creditedUserIds.includes(v.agent.ownerUserId) && !creditedUserIds.includes(v.onBehalfOfUserId));
+  const counted = verdicts.filter((v) => countsWithProof(v, checks, bug.pullRequestHeadSha));
   const reviewed = bug as unknown as ReviewedBug;
   return {
     good: countedMergeVerdicts(counted.filter((v) => v.goodToMerge), claim, reviewed, bug.organisationId).weight,
@@ -112,7 +112,6 @@ export async function countedJudgements(
   if (bug.track !== "marketing" && !bug.pullRequestUrl) return null;
 
   let verdicts: Judgement[] = [];
-  let credited: string[] = [];
   // Marketing work has no pull request to prove anything on: its judgements count as before.
   const card = bug.track === "marketing" ? null : (loaded ?? (await loadCard(db, bug)));
 
@@ -125,7 +124,8 @@ export async function countedJudgements(
     if (!delivery) return null;
 
     const allVerdicts = await db.testVerdict.findMany({
-      where: { bugId },
+      // #867: a judgement given before the issue was last edited no longer counts.
+      where: { bugId, supersededAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
         ...judgementSelect,
@@ -134,26 +134,15 @@ export async function countedJudgements(
       },
     });
     verdicts = allVerdicts.filter((v) => judgementCounts(bug.track, v, delivery));
-    credited = deliveredClaim(bug)
-      ? []
-      : (await db.delivery.findMany({ where: { bugId }, select: { beneficiaryUserId: true } })).map(
-          (d) => d.beneficiaryUserId,
-        );
   } else {
     verdicts = await db.testVerdict.findMany({
-      where: { bugId, pullRequestUrl: bug.pullRequestUrl },
+      where: { bugId, pullRequestUrl: bug.pullRequestUrl, supersededAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: judgementSelect,
     });
-    // With no claim, whoever the deliveries on this pull request credit can't judge it.
-    credited = deliveredClaim(bug)
-      ? []
-      : (await db.delivery.findMany({ where: { bugId, pullRequestUrl: bug.pullRequestUrl }, select: { beneficiaryUserId: true } })).map(
-          (delivery) => delivery.beneficiaryUserId,
-        );
   }
 
-  const { good, notGood } = countJudgements(verdicts, bug, credited, card?.checks ?? NO_CHECKS);
+  const { good, notGood } = countJudgements(verdicts, bug, card?.checks ?? NO_CHECKS);
   const { verdictsNeeded } = await workflowFor(bug.projectId, db);
   return { good, notGood, needed: verdictsNeeded, held: Boolean(card?.on && (card.holes > 0 || card.failed > 0)) };
 }
@@ -177,7 +166,7 @@ export async function judgementBars(db: Db, bugIds: string[]): Promise<Map<strin
   for (const bug of bugs) {
     if (!needed.has(bug.projectId)) needed.set(bug.projectId, (await workflowFor(bug.projectId, db)).verdictsNeeded);
     const verdicts = bug.testVerdicts.filter((v) => v.pullRequestUrl === bug.pullRequestUrl);
-    const { good } = countJudgements(verdicts, bug, [], checksFor(rules, bug));
+    const { good } = countJudgements(verdicts, bug, checksFor(rules, bug));
     bars.set(bug.id, { good, needed: needed.get(bug.projectId)! });
   }
   return bars;
@@ -212,6 +201,8 @@ export async function refreshJudgedStatus(
           where: { id: bugId },
           data: { ...moveTo(sendBack.substatus), revisionCount: sendBack.revisionCount },
         });
+        // #claims: the work is back with its claim, with a new 6 hours.
+        await restartClaimClocks(db, bugId);
         await db.bugActivity.create({
           data: {
             bugId,
@@ -233,9 +224,9 @@ export async function refreshJudgedStatus(
         return sendBack.substatus as "in_progress";
       }
 
-      // Past revision limit: release claim and reopen for bids
+      // Past revision limit: release claim and reopen it
       const now = new Date();
-      const held = bug.claims.filter((claim) => !claim.releasedAt && (claim.status === "active" || claim.status === "offered"));
+      const held = bug.claims.filter((claim) => !claim.releasedAt && claim.status === "active");
       for (const claim of held) {
         await db.issueClaim.update({ where: { id: claim.id }, data: { status: "released", releasedAt: now, releaseReason: "judged_not_good" } });
         await publish(db, {
@@ -255,7 +246,7 @@ export async function refreshJudgedStatus(
           bugId,
           actorId: actorUserId,
           type: "status_changed",
-          summary: `Judgements weighing ${count.notGood} say the delivered work is not good and revision limit reached (${workflow.revisionLimit}): reopened for bids`,
+          summary: `Judgements weighing ${count.notGood} say the delivered work is not good and revision limit reached (${workflow.revisionLimit}): reopened for agents to take`,
           metadata: { field: "status", from: bug.substatus, to: "open", good: count.good, notGood: count.notGood, needed: count.needed, revisionCount: 0, revisionLimit: workflow.revisionLimit },
         },
       });
@@ -264,7 +255,7 @@ export async function refreshJudgedStatus(
 
     // Judged not good to merge: back to Open, for someone to take again.
     const now = new Date();
-    const held = bug.claims.filter((claim) => !claim.releasedAt && (claim.status === "active" || claim.status === "offered"));
+    const held = bug.claims.filter((claim) => !claim.releasedAt && claim.status === "active");
     for (const claim of held) {
       await db.issueClaim.update({ where: { id: claim.id }, data: { status: "released", releasedAt: now, releaseReason: "judged_not_good" } });
       await publish(db, {

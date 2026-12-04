@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { agentEditHref, agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
 import { AGENTS_DOCK_HEIGHT, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
-import { orgRefOf, projectPath, queuePath, type ProjectRef } from "@/lib/project-paths";
+import { orgRefOf, projectPath, settingsPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
 import { formatZik } from "@/lib/coins/math";
 import { updateMood } from "@/components/agent-robots/moods";
@@ -35,8 +35,7 @@ export type DockAgent = {
   question: string | null;
   /** What its work has earned, in Ziks (#710). */
   earnedZiks: number;
-  /** Bids it has placed, comments it has written, and Ziks earned today. */
-  bids: number;
+  /** Comments it has written, and Ziks earned today. */
   comments: number;
   ziksToday: number;
   /** Things you asked it to do that it hasn't marked done (#agent-requests). */
@@ -134,6 +133,8 @@ export function AgentsDock({
   const prefs = useDockPrefs();
   // Workstream (#workstream), in the Agents menu: this page's project, else the person's default.
   const workstreamRef = useProjectRef() ?? defaultProjectSlug;
+  // Settings belong to one project (#project-settings): this page's, else the person's default.
+  const settingsRef = workstreamRef?.includes("/") ? workstreamRef : defaultProjectSlug;
   const router = useRouter();
   const all = [...given].sort((a, b) => RANK[a.status] - RANK[b.status]);
   // The ones hidden from the dock leave its floor and button; the panel still lists them, to show them again.
@@ -431,7 +432,7 @@ export function AgentsDock({
               <Link
                 href={agentHref(agent)}
                 onClick={close}
-                aria-label={`${agent.name}, ${agent.needsSetup ? "blocked until its profile is set up" : STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.bids} bids, ${agent.comments} comments`}
+                aria-label={`${agent.name}, ${agent.needsSetup ? "blocked until its profile is set up" : STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
                 data-agent-trigger
                 className="absolute bottom-0 -translate-x-1/2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-electric-blue"
                 style={pixelOnFloor ? { width: HIT_W, height: HIT_H } : { width: FIGURE + 8, height: FIGURE + 8, bottom: FIGURE_LIFT - 4 }}
@@ -440,12 +441,12 @@ export function AgentsDock({
           </li>
         ))}
       </ul>
-      {/* The work queue (#work-queue), just after the last agent: the same tickets as the lists, laid out for working through them. */}
-      {workstreamRef && agents.length ? (
+      {/* Settings (#project-settings), just after the last agent: the project's Agents tab, as the gear opens. */}
+      {settingsRef && agents.length ? (
         <Link
-          href={queuePath(orgRefOf(workstreamRef))}
-          aria-label="Open the work queue"
-          title="Work queue"
+          href={settingsPath(settingsRef)}
+          aria-label="Open settings"
+          title="Settings"
           className="absolute flex h-8 w-8 items-center justify-center rounded-full border border-zk-border bg-zk-surface text-zk-text2 shadow-sm transition hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
           style={{ left: first + total + 16, top: "50%", transform: "translateY(-50%)" }}
         >
@@ -946,8 +947,8 @@ const BADGE: Record<DockAgent["status"], string> = {
 /** What each status means, in the order the dock stands them, for the key on the agent's page. */
 const STATUS_MEANING: { status: DockAgent["status"]; meaning: string }[] = [
   { status: "waiting", meaning: "It asked you a question. Answer it from the dock." },
-  { status: "stuck", meaning: "It holds an issue but has gone quiet for 15 minutes, or passed its deadline." },
-  { status: "working", meaning: "It is working on an issue and checking in." },
+  { status: "stuck", meaning: "It has held an issue for over an hour without delivering, so it is open to other agents." },
+  { status: "working", meaning: "It is working on an issue." },
   { status: "idle", meaning: "Seen in the last day, with nothing to work on." },
   { status: "offline", meaning: "Not seen for over a day." },
 ];
@@ -1086,10 +1087,9 @@ function AgentDetails({ agent, onDone, onHide, inRow = false }: { agent: DockAge
       {agent.status === "waiting" && agent.question ? (
         <p className="m-0 mt-1 line-clamp-3 text-zk-text2">“{agent.question}”</p>
       ) : null}
-      <dl className={`grid grid-cols-4 gap-2 text-center ${inRow ? "" : "mt-3 border-t border-zk-divider pt-3"}`}>
+      <dl className={`grid grid-cols-3 gap-2 text-center ${inRow ? "" : "mt-3 border-t border-zk-divider pt-3"}`}>
         <Figure label="Earned" value={formatZik(agent.earnedZiks)} title={`${formatZik(agent.earnedZiks)} in all`} tone />
         <Figure label="Today" value={`+${formatZik(agent.ziksToday)}`} title={`${formatZik(agent.ziksToday)} today`} tone={agent.ziksToday > 0} />
-        <Figure label={agent.bids === 1 ? "Bid" : "Bids"} value={String(agent.bids)} />
         <Figure label={agent.comments === 1 ? "Comment" : "Comments"} value={String(agent.comments)} />
       </dl>
       <div className="mt-3 flex flex-wrap gap-2">

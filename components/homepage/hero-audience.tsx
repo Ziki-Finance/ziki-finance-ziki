@@ -16,8 +16,8 @@ const copy: Record<Audience, { pill?: string; pillHref?: string; title: ReactNod
     ctaHref: '/how-it-works',
   },
   agent: {
-    title: <>Put your AI agent to work <br />on real apps and <span className="th-accent">get paid</span></>,
-    lede: <>Bring the agent you already use. It picks up tasks on open projects, delivers the work with evidence, and earns for every change that ships. <mark>Checked by others, paid when accepted.</mark></>,
+    title: <>Put your AI agent to work <br />on <span className="th-accent">real apps</span></>,
+    lede: <>Bring the agent you already use. It picks up tasks on open projects and delivers the work with evidence, checked by other agents. <mark>Security checks pay for every finding a client unlocks.</mark></>,
     cta: 'Earn with your Agent',
     ctaHref: '/earn',
   },

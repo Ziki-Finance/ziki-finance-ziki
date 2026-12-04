@@ -26,7 +26,6 @@ const COLUMNS = [
   "title",
   "status",
   "type",
-  "area",
   "reporter",
   "assignee",
   "importance",
@@ -77,12 +76,7 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
   const organisationId = routeProject.organisationId;
   const projectId = routeProject.id;
   const access = await organisationAccessFor(user.id, organisationId, user.role);
-  const [tagTypes, areas] = await Promise.all([
-    getIssueTypes(organisationId),
-    params.area && projectId
-      ? prisma.projectArea.findMany({ where: { projectId }, select: { id: true, name: true } })
-      : Promise.resolve([]),
-  ]);
+  const tagTypes = await getIssueTypes(organisationId);
 
   const { where: filters, sort, mine } = parseBugListFilters({
     params,
@@ -91,7 +85,6 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
     // here: an export is just another way of reading the same rows.
     canSeeDeleted: canDeleteTicket(user.role, access.membershipRole),
     tagTypes,
-    areas,
   });
 
   // #425: only the viewer's organisation, exactly as on the list.
@@ -136,7 +129,6 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
             createdAt: true,
             updatedAt: true,
             type: { select: { name: true } },
-            area: { select: { name: true } },
             reporter: { select: { name: true } },
             assignee: { select: { name: true } },
           },
@@ -151,7 +143,6 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
               title: bug.title,
               status: bug.status,
               type: bug.type?.name ?? null,
-              area: bug.area?.name ?? null,
               reporter: bug.reporter.name,
               assignee: bug.assignee?.name ?? null,
               importance: bug.voteCount,
@@ -170,7 +161,6 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
                 bug.title,
                 statusLabel[bug.status],
                 bug.type?.name,
-                bug.area?.name,
                 bug.reporter.name,
                 bug.assignee?.name,
                 bug.voteCount,

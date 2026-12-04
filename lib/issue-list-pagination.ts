@@ -1,6 +1,5 @@
 import { DUPLICATES_PARAM, SHOW_DUPLICATES } from "@/lib/duplicates";
 import { SHOW_RESOLVED, SHOW_RESOLVED_PARAM } from "@/lib/issue-state";
-import { AREA_PARAM } from "@/lib/project-area-filter";
 import { TAGS_PARAM } from "@/lib/tag-filter";
 
 /**
@@ -15,7 +14,6 @@ export type IssueListFilterValues = {
   q: string | undefined;
   sort: string | undefined;
   tags: string | undefined;
-  area: string | null | undefined;
   stage: string | null | undefined;
   deleted: boolean;
   showDuplicates: boolean;
@@ -30,7 +28,6 @@ export function issueListPaginationParams(values: IssueListFilterValues): Record
     ["mine", values.mine],
     ["q", values.q],
     [TAGS_PARAM, values.tags],
-    [AREA_PARAM, values.area],
     ["stage", values.stage],
     ["deleted", values.deleted ? "true" : undefined],
     [DUPLICATES_PARAM, values.showDuplicates ? SHOW_DUPLICATES : undefined],

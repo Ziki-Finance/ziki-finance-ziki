@@ -24,7 +24,7 @@ export async function clearStaleAssignee(
   actor: { userId: string; agentId: string | null },
 ): Promise<boolean> {
   if (bug.substatus !== "open" || !bug.assigneeId) return false;
-  if (await liveHold({ id: bug.id, projectId: bug.projectId }, tx)) return false;
+  if (await liveHold({ id: bug.id }, tx)) return false;
   const cleared = await tx.bug.updateMany({
     where: { id: bug.id, assigneeId: bug.assigneeId, substatus: "open" },
     data: { assigneeId: null },

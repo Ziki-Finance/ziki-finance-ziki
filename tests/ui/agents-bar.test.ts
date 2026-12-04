@@ -51,9 +51,9 @@ describe("dockVisibleOn: where the agents bar shows", () => {
     "/settings/agents",
     "/settings/agent/robo",
     "/projects/acme/settings",
-    "/zedu/settings",
-    "/zedu/settings/team",
-    "/zedu/settings/agents",
+    "/zedu/old_settings",
+    "/zedu/old_settings/team",
+    "/zedu/old_settings/agents",
     "/superadmin",
     "/superadmin/users",
     "/superadmin/orgs/acme",
@@ -137,7 +137,7 @@ describe("dockVisibleOn: where the agents bar shows", () => {
     },
   );
 
-  it.each(["/acme/issues/open", "/acme/new", "/acme/queue", "/acme/marketing", "/acme/marketing/assets/a1"])(
+  it.each(["/acme/issues/open", "/acme/new", "/acme/marketing", "/acme/marketing/assets/a1"])(
     "shows on the organisation-wide lists and Marketing (#project-filter, #org-marketing): %s",
     (path) => {
       expect(dockVisibleOn(path)).toBe(true);

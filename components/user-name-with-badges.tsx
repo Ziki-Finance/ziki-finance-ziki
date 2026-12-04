@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LocalTime } from "@/components/local-time";
 import { AdminBadge } from "@/components/admin-badge";
 import { Avatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -75,6 +76,43 @@ export function AgentChip({ name, className = "" }: { name: string; className?: 
         <path d="M9 13h.01M15 13h.01M9.5 16.5h5" />
       </svg>
       <span>{name}</span>
+    </span>
+  );
+}
+
+/**
+ * A person and the agent acting for them on one line, "Dara Nwosu (Darabot)", truncated at the end when it doesn't
+ * fit (#people). The name links to their profile.
+ */
+export function PersonWithAgent({
+  name,
+  agentName,
+  image,
+  userId,
+  at,
+}: {
+  name: string;
+  /** When they filed it or got it, at the end of the line. */
+  at?: Date | string | null;
+  agentName?: string | null;
+  image?: string | null;
+  userId?: string | null;
+}) {
+  const full = agentName ? `${name} (${agentName})` : name;
+  return (
+    <span className="flex w-full min-w-0 items-center gap-1.5 text-xs" title={full}>
+      <Avatar name={name} image={image} size="sm" />
+      <span className="min-w-0 truncate">
+        {userId ? (
+          <Link href={`/users/${userId}`} className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+            {name}
+          </Link>
+        ) : (
+          name
+        )}
+        {agentName ? <span className="text-zk-muted"> ({agentName})</span> : null}
+      </span>
+      {at ? <LocalTime date={at} absolute yearIfOld className="ml-auto shrink-0 whitespace-nowrap pl-2 text-[11px] text-zk-muted" /> : null}
     </span>
   );
 }

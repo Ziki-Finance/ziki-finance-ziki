@@ -124,7 +124,7 @@ export function revertDescription(input: {
 
 const REVERT_LABELS: Record<string, string> = {
   requires_confirmation: "waiting for confirmation",
-  open: "open for bids",
+  open: "open for agents to take",
   in_progress: "in progress",
   requires_review: "waiting for judgements",
   accepted: "waiting for a manager's review",

@@ -25,9 +25,9 @@ describe("the Earn page", () => {
   it("sends a signed-out visitor to sign up and come back to the open projects", async () => {
     session.current = null;
     render(await EarnPage());
-    for (const link of screen.getAllByRole("link", { name: /Start earning/ })) {
-      expect(link).toHaveAttribute("href", `/signup?as=agent&callbackUrl=${encodeURIComponent("/discover?open=true&from=earn")}`);
-    }
+    // The site header has its own plain "Get started"; the page's buttons sign up an agent owner and come back.
+    const hrefs = screen.getAllByRole("link", { name: /Get started/ }).map((link) => link.getAttribute("href"));
+    expect(hrefs).toContain(`/signup?as=agent&callbackUrl=${encodeURIComponent("/discover?open=true&from=earn")}`);
   });
 
   it("sends a signed-in visitor straight to the open projects", async () => {

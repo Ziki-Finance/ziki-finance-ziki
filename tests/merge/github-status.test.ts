@@ -106,7 +106,7 @@ describe("GitHub webhook signatures (#github-status)", () => {
 
 describe("repository readiness before delivery", () => {
   const project = (over: Partial<ReadinessProjectInput> = {}): ReadinessProjectInput => ({
-    id: "p1", name: "Mobile", slug: "mobile", repoUrl: "https://github.com/acme/mobile",
+    id: "p1", name: "Mobile", slug: "mobile", organisation: { slug: "acme" }, repoUrl: "https://github.com/acme/mobile",
     githubInstallationId: "17", repositories: [], bugs: [], ...over,
   });
   const get = vi.fn();
@@ -246,7 +246,6 @@ describe("a pull request closed without merging (docs/plans/github-pull-request-
     const { closedPullRequestMove } = await import("@/lib/github/apply");
     expect(closedPullRequestMove("requires_confirmation")).toBe("clear_link");
     expect(closedPullRequestMove("open")).toBe("clear_link");
-    expect(closedPullRequestMove("plan_review")).toBe("clear_link_keep_claim");
     expect(closedPullRequestMove("in_progress")).toBe("clear_link_keep_claim");
     for (const later of ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_prod", "force_merged", "closed"] as const) {
       expect(closedPullRequestMove(later)).toBeNull();
@@ -283,6 +282,18 @@ describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => 
     expect(pullRequestChanged(stored, { ...open, mergeable: null })).toBe(false);
     // A merged pull request stays merged; its head or checks no longer matter.
     expect(pullRequestChanged({ ...stored, state: "merged" }, { state: "merged", headSha: "zz", mergeable: null, checks: "none" })).toBe(false);
+  });
+
+  it("reads in full a pull request already closed while it is still linked to work not yet delivered", async () => {
+    const { needsFullRead } = await import("@/lib/github/sweep");
+    const closed = { state: "closed" as const, headSha: "a1", mergeable: null, checks: "none" as const };
+    const storedClosed = { state: "closed", headSha: "a1", mergeable: null, checks: "none" };
+    // Closed before the rule shipped: nothing changes any more, yet the dead link must still be cleared.
+    expect(needsFullRead(storedClosed, closed, "open")).toBe(true);
+    expect(needsFullRead(storedClosed, closed, "in_progress")).toBe(true);
+    // Delivered or finished work keeps its link: nothing to do while nothing changes.
+    expect(needsFullRead(storedClosed, closed, "requires_review")).toBe(false);
+    expect(needsFullRead(storedClosed, closed, "on_staging")).toBe(false);
   });
 
   it("maps GitHub's answer to Ziki's states, and a missing pull request to not found", async () => {

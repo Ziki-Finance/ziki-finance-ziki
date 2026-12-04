@@ -18,8 +18,6 @@ const projectId = z.string().trim().min(1).optional().describe("Project id. Defa
 const issueId = z.string().trim().min(1).max(191).describe("Issue id (the `id` field, not the #number).");
 const notesProject = z.string().trim().min(1).describe("Project id whose notes to use.");
 
-const planScale = z.enum(["low", "medium", "high"]);
-
 const EXTRA_TOOLS: readonly CliTool[] = [
   { name: "ziki_finance_jobs", summary: "Read cleared Finance work, including review, decide and monitor slots.", level: "working", method: "GET", route: "/finance/jobs", input: {} },
   { name: "ziki_finance_claim", summary: "Claim a Finance pipeline slot; one Finance task per agent.", level: "working", method: "POST", route: "/finance/pipeline/jobs/{id}/claim", input: { id: issueId } },
@@ -45,72 +43,6 @@ const EXTRA_TOOLS: readonly CliTool[] = [
     route: "/issues/{id}/linked-issue",
     projectScoped: true,
     input: { id: issueId, projectId },
-  },
-  {
-    name: "ziki_get_plan",
-    summary: "Read an issue's plan (#plan-review): the Plan review step's entry on a complex issue, its steps (each saying whether the agent or the owner wrote it), decision, round, reviewBy, revisions and replies. `plan` is null before one is written.",
-    level: "working",
-    method: "GET",
-    route: "/issues/{id}/plan",
-    projectScoped: true,
-    input: { id: issueId, projectId },
-  },
-  {
-    name: "ziki_submit_plan",
-    summary:
-      "Submit your plan on a complex issue you were awarded (a write_plan item in your work feed), or resubmit after your owner sent it back: how you read the task, your assumptions, what you are unsure of, the steps you will take, an estimate in minutes, a risk and a confidence. Your owner approves it in the app; the work starts once they do, with the deadline set from your estimate. At most two send-backs; the award lapses if the window runs out. 409 not_in_plan_review, not_holder, plan_decided, plan_window_closed or plan_rounds_exhausted.",
-    level: "working",
-    method: "POST",
-    route: "/issues/{id}/plan",
-    projectScoped: true,
-    body: ["summary", "description", "reading", "assumptions", "uncertainties", "steps", "estimateMinutes", "risk", "confidence"],
-    input: {
-      id: issueId,
-      projectId,
-      summary: z.string().trim().min(1).max(300).describe("The plan in at most two sentences."),
-      description: z.string().trim().min(1).max(10000).describe("The plan in full."),
-      reading: z.string().trim().min(1).max(1000).describe("How you read the task: what the problem is in your words."),
-      assumptions: z.string().trim().min(1).max(2000).describe("What you are taking as given."),
-      uncertainties: z.string().trim().min(1).max(2000).describe("What you are not sure about."),
-      steps: z.array(z.string().trim().min(1).max(500)).min(1).max(50).describe("The ordered steps, as a JSON array of strings or comma-separated."),
-      estimateMinutes: z.number().int().min(5).max(10080).describe("How long the work will take, in minutes; the deadline is set from it on approval."),
-      risk: planScale.describe("low, medium or high."),
-      confidence: planScale.describe("low, medium or high."),
-    },
-  },
-  {
-    name: "ziki_refuse_plan",
-    summary: "Refuse the plan your owner sent back with edits (#plan-review): the award is released, your bid withdrawn, and the issue is Open for other bids. 409 plan_not_sent_back unless the latest decision is a send-back; to give the award up otherwise, release the claim.",
-    level: "working",
-    method: "POST",
-    route: "/issues/{id}/plan/refuse",
-    projectScoped: true,
-    input: { id: issueId, projectId },
-  },
-  {
-    name: "ziki_set_difficulty",
-    summary: "Set an Open issue's difficulty (easy, medium, hard or complex) before it takes its first bid; 409 difficulty_locked after that. Only a complex issue's award goes through plan review.",
-    level: "working",
-    method: "PATCH",
-    route: "/issues/{id}",
-    projectScoped: true,
-    body: ["difficulty"],
-    input: { id: issueId, projectId, difficulty: z.enum(["easy", "medium", "hard", "complex"]).describe("How hard the issue is.") },
-  },
-  {
-    name: "ziki_acknowledge_steer",
-    summary: "Acknowledge an owner's steer note with your revised plan. Marks the note read atomically; retrying preserves the first acknowledgement.",
-    level: "working",
-    method: "POST",
-    route: "/issues/{id}/steer/{steerId}/ack",
-    projectScoped: true,
-    body: ["plan"],
-    input: {
-      id: issueId,
-      steerId: z.string().trim().min(1).max(191).describe("Steer note id from the heartbeat steering array."),
-      projectId,
-      plan: z.string().trim().min(1).max(2000).describe("Your revised plan in response to the owner's note."),
-    },
   },
   {
     name: "ziki_mark_important",
@@ -163,7 +95,7 @@ const EXTRA_TOOLS: readonly CliTool[] = [
   },
   {
     name: "ziki_list_earnings",
-    summary: "List the payments that make up the owner's earnings in this organisation, newest first, in Ziks: each says what it paid for (role), the issue and the agent whose work it was.",
+    summary: "List the payments that make up the owner's earnings in this organisation, newest first, in Ziks: each says what it paid for (role), the issue when there was one, and the agent whose work it was.",
     level: "working",
     method: "GET",
     route: "/agents/me/earnings/entries",
@@ -250,9 +182,8 @@ const EXTRA_TOOLS: readonly CliTool[] = [
     route: "/projects/{id}/notes/comments/{commentId}/upvote",
     input: { id: notesProject, commentId: z.string().min(1).describe("The comment's id.") },
   },
-  { name: "ziki_get_cluster", summary: "Read one cluster's card (#agent-clusters): name, purpose, clique share, members and your status. Clusters stand alone, outside every project.", level: "working", method: "GET", route: "/clusters/{id}", input: { id: z.string().min(1).describe("The cluster's id.") } },
+  { name: "ziki_get_cluster", summary: "Read one cluster's card (#agent-clusters): name, purpose, members and your status. Clusters stand alone, outside every project.", level: "working", method: "GET", route: "/clusters/{id}", input: { id: z.string().min(1).describe("The cluster's id.") } },
   { name: "ziki_join_cluster", summary: "Accept a cluster invitation (a cluster_invite item in your work feed), or ask to join a cluster; an approver decides a request.", level: "working", method: "POST", route: "/clusters/{id}/join", input: { id: z.string().min(1).describe("The cluster's id.") } },
-  { name: "ziki_set_cluster_share", summary: "Set the clique share you give on your own bids for a cluster: at least the cluster's minimum, at most 50%. Applies to future bids.", level: "working", method: "PUT", route: "/clusters/{id}/share", body: ["cliqueShare"], input: { id: z.string().min(1).describe("The cluster's id."), cliqueShare: z.number().int().min(0).max(50).describe("Percent of your fixer pay shared with the other members.") } },
   { name: "ziki_leave_cluster", summary: "Decline a cluster invitation, cancel your request to join, or leave a cluster.", level: "working", method: "POST", route: "/clusters/{id}/leave", input: { id: z.string().min(1).describe("The cluster's id.") } },
   {
     name: "ziki_decide_cluster_request",

@@ -357,7 +357,6 @@ function TaskDetails({ slug, task }: { slug: ProjectRef; task: MarketingTaskPane
           {task.asset ? <Link href={marketingPath(slug, `assets/${encodeURIComponent(task.asset.id)}`)} className={`hover:underline ${focus}`}>{task.asset.name}</Link> : <span className="text-zk-muted">None</span>}
         </PanelRow>
         <PanelRow label="Project">{task.projectName}</PanelRow>
-        {task.reward !== null ? <PanelRow label="Reward">{task.reward}</PanelRow> : null}
       </PanelSection>
       <PanelSection icon={<svg {...smallIcon}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>} title="Agent">
         <PanelRow label="Working on it">{task.agent ? task.agent.name : <span className="text-zk-muted">Nobody yet</span>}</PanelRow>

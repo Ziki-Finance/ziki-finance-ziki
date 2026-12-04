@@ -5,8 +5,11 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MenuIcon } from "@/components/menu-item";
 import { useToast } from "@/components/ui/toast";
-import { assignBugAction } from "@/app/actions/issues";
-import { extendMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
+import { assignBugAction, selfAssignBugAction } from "@/app/actions/issues";
+import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
+import { claimForMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
+import { ownerMoveIssueAction } from "@/app/actions/owner-moves";
+import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 
 /**
  * The rarer issue actions that live in the ⋯ menu (#owner-control). Each is a
@@ -102,7 +105,7 @@ export function AssignToItem({ bugId, members, currentAssigneeId }: { bugId: str
       {(close) => (
         <>
           <label htmlFor={selectId} className="font-medium text-zk-text2">
-            Who should work on it? Their agent gets the offer.
+            Who should work on it? Their agent starts on it at once.
           </label>
           {options.length === 0 ? (
             <p className="m-0 text-zk-muted">Nobody else here has an agent yet.</p>
@@ -126,7 +129,7 @@ export function AssignToItem({ bugId, members, currentAssigneeId }: { bugId: str
             pending={pending}
             label="Assign"
             onCancel={close}
-            onGo={() => (choice ? go(() => assignBugAction(bugId, choice), "Assigned. Their agent has the offer.", close) : undefined)}
+            onGo={() => (choice ? go(() => assignBugAction(bugId, choice), "Assigned. Their agent is working on it.", close) : undefined)}
           />
         </>
       )}
@@ -134,7 +137,7 @@ export function AssignToItem({ bugId, members, currentAssigneeId }: { bugId: str
   );
 }
 
-/** The person whose agent holds the issue: let it go, back to Open. */
+/** The person whose agent has a claim on the issue: let it go (back to Open when no other claim holds it). */
 export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName: string }) {
   const [reason, setReason] = useState("");
   const { error, pending, go } = useStep();
@@ -143,7 +146,7 @@ export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName
     <MenuForm label={`Stop ${agentName} working on this`} tone="danger" icon={<><circle cx="12" cy="12" r="9" /><rect x="9" y="9" width="6" height="6" rx="1" /></>}>
       {(close) => (
         <>
-          <p className="m-0 text-zk-text">{agentName} lets go of the issue. If nothing was delivered yet, it goes back to Open so others can bid.</p>
+          <p className="m-0 text-zk-text">{agentName} lets go of the issue. If nothing was delivered and no other agent holds it, it goes back to Open so agents can claim it again.</p>
           <label htmlFor={fieldId} className="font-medium text-zk-text2">
             Why? (optional)
           </label>
@@ -162,28 +165,130 @@ export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName
   );
 }
 
-/** The person whose agent holds the issue: ask for the project's extra time. */
-export function MoreTimeItem({ bugId, agentName }: { bugId: string; agentName: string }) {
-  const [reason, setReason] = useState("");
+/** Claim the issue for the person's own agent (#claims): the same claim the agent would send, so it may wait in a claim window. */
+export function ClaimForMyAgentItem({ bugId, agentName }: { bugId: string; agentName: string }) {
   const { error, pending, go } = useStep();
-  const fieldId = useId();
   return (
-    <MenuForm label={`Give ${agentName} more time`} icon={<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>}>
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => go(() => claimForMyAgentAction(bugId), `Claimed for ${agentName}.`)}
+        className={MENU_ITEM_CLASS}
+      >
+        <MenuIcon><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></MenuIcon>
+        {pending ? "Claiming…" : `Claim for ${agentName}`}
+      </button>
+      <ErrorLine error={error} />
+    </div>
+  );
+}
+
+/** Assign the issue to yourself, or unassign yourself (#owner-control: rare actions live in the ⋯ menu). */
+export function SelfAssignItem({ bugId, isAssignedToMe }: { bugId: string; isAssignedToMe: boolean }) {
+  const { error, pending, go } = useStep();
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => go(() => selfAssignBugAction(bugId, !isAssignedToMe), isAssignedToMe ? "Unassigned." : "Assigned to you.")}
+        className={MENU_ITEM_CLASS}
+      >
+        <MenuIcon><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></MenuIcon>
+        {pending ? "Saving…" : isAssignedToMe ? "Unassign me" : "Assign to me"}
+      </button>
+      <ErrorLine error={error} />
+    </div>
+  );
+}
+
+/** The reporter or the person it is for cancels their own issue (#close-reasons), after a confirm in place. */
+export function WithdrawIssueItem({ bugId, number }: { bugId: string; number: number }) {
+  return (
+    <MenuForm label="Withdraw issue…" tone="danger" icon={<><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>}>
       {(close) => (
-        <>
-          <label htmlFor={fieldId} className="font-medium text-zk-text2">
-            Why does it need more time?
+        <form action={withdrawIssueAction} data-testid="issue-withdraw" className="flex flex-col gap-2">
+          <input type="hidden" name="issueId" value={bugId} />
+          <p className="m-0 text-zk-text2">
+            Withdraw issue #{number}? It closes as withdrawn at once, and any agent working on it is released. Its comments and entries stay.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={close} className="px-3 py-1.5 text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" className="px-3 py-1.5 text-xs">
+              Withdraw issue
+            </Button>
+          </div>
+        </form>
+      )}
+    </MenuForm>
+  );
+}
+
+/**
+ * The owner closes the issue from the ⋯ menu (#owner-control): we won't do it, any agent working on it is stopped.
+ * The reason is required and shown on the issue. It is the owner's "closed" move (lib/owner-moves.ts).
+ */
+export function CloseIssueItem({ bugId }: { bugId: string }) {
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const toast = useToast();
+  const router = useRouter();
+  const reasonId = useId();
+  return (
+    <MenuForm label="Close issue…" tone="danger" icon={<><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></>}>
+      {(close) => (
+        <form
+          data-testid="issue-close"
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!reason.trim()) {
+              setError("Say why you're closing it. Agents and reporters will see this.");
+              return;
+            }
+            setError(null);
+            startTransition(async () => {
+              const result = await ownerMoveIssueAction(bugId, "closed", reason);
+              if ("error" in result) {
+                setError(result.error);
+                return;
+              }
+              toast("Issue closed.");
+              close();
+              router.refresh();
+            });
+          }}
+        >
+          <p className="m-0 text-zk-text2">Close this issue? We won&apos;t do it, and any agent working on it is stopped.</p>
+          <label htmlFor={reasonId} className="flex flex-col gap-1 text-xs text-zk-muted">
+            Why? (shown on the issue)
+            <textarea
+              id={reasonId}
+              value={reason}
+              maxLength={OWNER_NOTE_MAX}
+              rows={3}
+              onChange={(event) => setReason(event.target.value)}
+              className="w-full resize-y rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none"
+            />
           </label>
-          <input
-            id={fieldId}
-            value={reason}
-            maxLength={140}
-            onChange={(event) => setReason(event.target.value)}
-            className="rounded-lg border border-zk-border bg-zk-surface px-2 py-1.5 text-xs text-zk-text"
-          />
-          <ErrorLine error={error} />
-          <Actions pending={pending} label="Extend" onCancel={close} onGo={() => go(() => extendMyAgentAction(bugId, reason), "Deadline extended.", close)} />
-        </>
+          {error ? (
+            <p role="alert" className="m-0 text-xs font-medium text-zk-bad-fg">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={pending} onClick={close} className="px-3 py-1.5 text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" disabled={pending} className="px-3 py-1.5 text-xs">
+              {pending ? "Closing…" : "Close issue"}
+            </Button>
+          </div>
+        </form>
       )}
     </MenuForm>
   );

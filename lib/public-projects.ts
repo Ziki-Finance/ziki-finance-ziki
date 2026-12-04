@@ -139,7 +139,6 @@ export async function listOrgFeedbackProjects(orgSlug: string) {
           goal: true,
           visibility: true,
           acceptsGuestIdeas: true,
-          areas: { select: { slug: true, name: true } },
         },
       },
     },

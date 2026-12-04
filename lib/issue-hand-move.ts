@@ -5,8 +5,8 @@ import { moveTo, STATUS_OF } from "@/lib/issue-substatus";
 import { OWNER_NOTE_MAX, ownerMove } from "@/lib/owner-moves";
 import { activityCreateData, statusChangedSummary } from "@/lib/activity-log";
 import { publish } from "@/lib/agent-api/events";
+import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
-import { releasePayoutIfLive } from "@/lib/coins/issue-payout";
 import { notifyLater } from "@/lib/notify";
 import { HAND_CLOSE_REASONS, type HandCloseReason } from "@/lib/close-reasons";
 
@@ -29,8 +29,8 @@ export type HandMoveResult = { ok: true; from: Substatus; to: Substatus } | { ok
 /**
  * Moves an issue by hand (#owner-control, #manager-status): one of the moves `OWNER_MOVES` offers for where it is now.
  * An organisation's owner or admin does it from the issue's Status chip; a manager or merger agent does it with
- * `POST /api/v1/issues/{id}/status`. Moving it out of the work (back to Open, or Closed) stops the agent holding it;
- * into Live, it pays out once reported deployed, like any resolve. The history says who moved it, with their note.
+ * `POST /api/v1/issues/{id}/status`. Moving it out of the work (back to Open, or Closed) stops the agent holding it.
+ * The history says who moved it, with their note.
  * The caller checks who may; this checks the move and makes it.
  */
 export async function moveIssueByHand(
@@ -73,10 +73,12 @@ export async function moveIssueByHand(
     if (fresh.substatus !== existing.substatus) return false;
 
     await tx.bug.update({ where: { id: bugId }, data });
+    // #claims: delivered work sent back to In progress is back with its claim, with a new 6 hours.
+    if (target === "in_progress" && existing.status !== "in_progress") await restartClaimClocks(tx, bugId);
 
     if (leavesWork) {
       const claims = await tx.issueClaim.findMany({
-        where: { bugId, releasedAt: null, status: { in: ["offered", "planning", "active"] } },
+        where: { bugId, releasedAt: null, status: "active" },
         select: { id: true, agentId: true, beneficiaryUserId: true },
       });
       if (claims.length > 0) {
@@ -95,9 +97,6 @@ export async function moveIssueByHand(
         }
       }
     }
-
-    // Into Live (#one-payment): the issue's funded Ziks pay out once it's reported deployed, as with any resolve.
-    if (target === "resolved") await releasePayoutIfLive(tx, bugId);
 
     await tx.bugActivity.createMany({
       data: activityCreateData([

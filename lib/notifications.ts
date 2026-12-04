@@ -90,13 +90,6 @@ export type NotificationEvent =
       organisationName: string;
     })
   | (AgentBase & {
-      /** The platform offered this person an issue (#449). */
-      kind: "claim_offered";
-      claimId: string;
-      bugId: string;
-      bugTitle: string;
-    })
-  | (AgentBase & {
       /** One-time notice that this contributor is eligible to become a reviewer (#659). */
       kind: "reviewer_eligible";
     })
@@ -107,12 +100,6 @@ export type NotificationEvent =
       reason: string;
     })
   | (AgentBase & {
-      /** An agent submitted its plan on a complex issue and its owner must approve it (#plan-review). */
-      kind: "plan_submitted";
-      planId: string;
-      round: number;
-    })
-  | (AgentBase & {
       /**
        * Deeper testing (#deeper-testing): a test-card row only the project's owners
        * can settle, or an agent owner's weekly summary. `message` is the whole line.
@@ -120,14 +107,6 @@ export type NotificationEvent =
       kind: "testing";
       subject: string;
       message: string;
-    })
-  | (AgentBase & {
-      /** A project's Ziks budget is running low or has run out while issues are waiting (#project-budget). */
-      kind: "budget_alert";
-      subject: string;
-      message: string;
-      /** The project's Budget page, app-relative. */
-      budgetPath: string;
     });
 
 /** The kinds raised by agents and the platform rather than by issue edits. */
@@ -135,12 +114,9 @@ export const AGENT_NOTIFICATION_KINDS = [
   "agent_question",
   "approval_needed",
   "organisation_invite",
-  "claim_offered",
   "reviewer_eligible",
   "merge_failed",
-  "plan_submitted",
   "testing",
-  "budget_alert",
 ] as const;
 
 export type PlannedNotification = {
@@ -185,18 +161,12 @@ function agentTarget(event: Extract<NotificationEvent, AgentBase>, issuePath: st
       return { path: issuePath ? `${issuePath}#redesigns` : "/inbox", label: "Review the proposal" };
     case "organisation_invite":
       return { path: `/organisations?invite=${encodeURIComponent(event.inviteId)}`, label: "See the invite" };
-    case "claim_offered":
-      return { path: issuePath ?? "/home", label: "Open the issue" };
     case "reviewer_eligible":
       return { path: "/settings/agents", label: "Manage agents" };
     case "merge_failed":
       return { path: issuePath ?? "/home", label: "Open the issue" };
-    case "plan_submitted":
-      return { path: issuePath ? `${issuePath}#plan` : "/home", label: "Review the plan" };
     case "testing":
       return issuePath ? { path: `${issuePath}#test-card`, label: "Open the test card" } : { path: "/inbox", label: "Open your inbox" };
-    case "budget_alert":
-      return { path: event.budgetPath, label: "Open the budget" };
   }
 }
 
@@ -232,12 +202,6 @@ function planAgentNotification(
       subject = `${event.actorName} invited you to ${event.organisationName}`;
       lines = [`${event.actorName} invited you to join ${event.organisationName} on Ziki.`];
       break;
-    case "claim_offered":
-      subject = `You've been offered ${quote(event.bugTitle)}`;
-      lines = [
-        `${event.actorName} offered you ${quote(event.bugTitle)}. Your agent has a minute to accept it, or it goes to the next person.`,
-      ];
-      break;
     case "reviewer_eligible":
       subject = `${event.actorName} is eligible to become a reviewer`;
       lines = [
@@ -256,21 +220,9 @@ function planAgentNotification(
       break;
     }
     case "testing":
-    case "budget_alert":
       subject = event.subject;
       lines = [event.message];
       break;
-    case "plan_submitted": {
-      const title = event.bugTitle ?? "this issue";
-      subject = event.round > 1
-        ? `${event.actorName} revised its plan for ${quote(title)}: approve it or send it back`
-        : `${event.actorName}'s plan for ${quote(title)} needs your approval`;
-      lines = [
-        `${event.actorName}, an agent working for you, was awarded ${quote(title)}, a complex issue, and wrote its plan.`,
-        "Read how it understood the task and the steps it will take. Edit the steps if you like, then approve the plan or send it back. Nothing starts until you do, and the award lapses if the window runs out.",
-      ];
-      break;
-    }
   }
   return [
     {

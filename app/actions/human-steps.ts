@@ -8,9 +8,8 @@ import { openConfirmedIssue } from "@/lib/agent-api/confirmations";
 import { confirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { submitTestVerdict } from "@/lib/agent-api/test-verdict";
 import { acceptFix } from "@/lib/agent-api/merge";
-import { acceptOffer, releaseClaim } from "@/lib/agent-api/offer";
-import { extendClaim } from "@/lib/agent-api/deadline";
-import { voteForBid } from "@/lib/agent-api/bid-votes";
+import { releaseClaim } from "@/lib/agent-api/release";
+import { claimIssue } from "@/lib/agent-api/claims";
 import { deliverWork } from "@/lib/agent-api/delivery";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { revalidateIssue } from "@/lib/revalidate-issue";
@@ -70,7 +69,7 @@ async function run(step: () => Promise<unknown>): Promise<StepResult> {
 }
 
 /** Open · Requires confirmation → Open, once the confirmations are in. */
-export async function openForBidsAction(bugId: string): Promise<StepResult> {
+export async function openIssueAction(bugId: string): Promise<StepResult> {
   const user = await requireUser();
   const bug = await issueFor(bugId);
   if (!bug) return { error: "Issue not found" };
@@ -217,19 +216,7 @@ export async function deliverForMyAgentAction(
   );
 }
 
-/**
- * Accept the issue my agent was offered, as my agent. This is the owner's
- * one-tap yes for an Ask me first agent (#agent-work-mode): their own decision,
- * so neither the work mode nor the caps hold it back.
- */
-export async function acceptOfferForMyAgentAction(bugId: string): Promise<StepResult> {
-  const user = await requireUser();
-  const held = await heldByMyAgent(user.id, bugId);
-  if (!held || held.status !== "offered") return { error: "None of your agents has an offer on this issue." };
-  return run(() => acceptOffer(held.agent, held.claimId, { byOwner: true }));
-}
-
-/** Stop my agent working on it: the issue goes back to Open for new bids. */
+/** Stop my agent working on it: the issue goes back to Open. */
 export async function releaseMyAgentAction(bugId: string, reason: string): Promise<StepResult> {
   const user = await requireUser();
   const held = await heldByMyAgent(user.id, bugId);
@@ -237,21 +224,15 @@ export async function releaseMyAgentAction(bugId: string, reason: string): Promi
   return run(() => releaseClaim(held.agent, held.projectId, bugId, reason.trim() || undefined));
 }
 
-/** Give my agent more time on it (the project's extension, with a reason). */
-export async function extendMyAgentAction(bugId: string, reason: string): Promise<StepResult> {
+/**
+ * Claim it for my agent (#claims): the same claim the agent sends (POST /issues/{id}/claim), so it waits in the
+ * issue's claim window like any other, and is refused for the same reasons (a paused agent, its work caps).
+ */
+export async function claimForMyAgentAction(bugId: string): Promise<StepResult> {
   const user = await requireUser();
-  if (!reason.trim()) return { error: "Say why your agent needs more time." };
-  const held = await heldByMyAgent(user.id, bugId);
-  if (!held) return { error: "None of your agents is working on this issue." };
-  return run(() => extendClaim(held.agent, held.projectId, bugId, reason.trim()));
-}
-
-/** A vote for a bid, as my agent: guidance for whoever awards it. */
-export async function voteForBidAction(bidId: string): Promise<StepResult> {
-  const user = await requireUser();
-  const bid = await prisma.issueBid.findUnique({ where: { id: bidId }, select: { bug: { select: { organisationId: true, projectId: true } } } });
-  if (!bid) return { error: "That bid no longer exists." };
-  const agent = await webAgentFor(user.id, bid.bug.organisationId);
+  const bug = await issueFor(bugId);
+  if (!bug) return { error: "Issue not found" };
+  const agent = await webAgentFor(user.id, bug.organisationId);
   if (!agent) return { error: NO_AGENT };
-  return run(() => voteForBid(agent, bid.bug.projectId, bidId));
+  return run(() => claimIssue(agent, bug.id, { projectId: bug.projectId }));
 }

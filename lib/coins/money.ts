@@ -11,7 +11,6 @@ export type MoneyTotals = {
   bought: number;
   /** Ziks moved in from people's points earnings and welcome bonuses (#earnings-in-ziks): like a purchase, they come into the ledger from outside. */
   fromEarnings: number;
-  inEscrow: number;
   owedToEarners: number;
   /** Ziks people hold that they bought or were refunded and can only spend. */
   spendable: number;
@@ -24,9 +23,8 @@ export type MoneyTotals = {
   subscriptionCents: number;
   /** How many plan invoices that is. */
   subscriptionPayments: number;
-  /** Ziks owners have put behind whole projects, not yet reserved for an issue (#project-budget). */
-  inBudgets: number;
-  /** Everything the ledger holds in accounts: wallets + escrow + revenue + project budgets. */
+  /** Everything the ledger holds in accounts: wallets + revenue. The escrow and budget accounts are history, emptied
+   * when issue rewards were removed. */
   inLedger: number;
 };
 
@@ -67,7 +65,6 @@ export async function moneyTotals(db: PrismaClient): Promise<MoneyTotals> {
     bought: kind("purchase"),
     // Welcome bonuses come in from the points ledger too; they are spendable, not earned (counted in `spendable`).
     fromEarnings: roundZik(kind("earning") + kind("bonus")),
-    inEscrow: account("escrow"),
     owedToEarners,
     spendable,
     withdrawn,
@@ -77,8 +74,7 @@ export async function moneyTotals(db: PrismaClient): Promise<MoneyTotals> {
     pendingWithdrawals: zikOf(pending._sum.zik),
     subscriptionCents: plans._sum.amountCents ?? 0,
     subscriptionPayments: plans._count,
-    inBudgets: account("budget"),
-    inLedger: roundZik(account("wallet") + account("escrow") + account("revenue") + account("budget")),
+    inLedger: roundZik(account("wallet") + account("revenue")),
   };
 }
 

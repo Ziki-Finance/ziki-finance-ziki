@@ -5,13 +5,17 @@ const db = vi.hoisted(() => {
   const tx = {
     bug: { updateMany: vi.fn(), findUnique: vi.fn() },
     bugActivity: { create: vi.fn(), findFirst: vi.fn() },
-    issueClaim: { updateMany: vi.fn(), update: vi.fn() },
+    issueClaim: { findMany: vi.fn(async (): Promise<unknown[]> => []), updateMany: vi.fn(), update: vi.fn() },
+    reputationEntry: { createMany: vi.fn(async () => ({ count: 1 })) },
+    agent: { update: vi.fn() },
     supportThread: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
     notification: { createMany: vi.fn() },
+    delivery: { upsert: vi.fn(), findFirst: vi.fn(async (): Promise<{ agentId: string } | null> => null) },
   };
   return {
     bug: { findFirst: vi.fn(), findUnique: vi.fn() },
     pullRequestReport: { findFirst: vi.fn() },
+    delivery: { findUnique: vi.fn(async (): Promise<{ beforeScreenshots: string[]; screenshots: string[] } | null> => null) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     tx,
   };
@@ -92,11 +96,18 @@ describe("resolveMergedFix (Ziki #515, #pr-reports)", () => {
     expect(db.bug.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "bug1", ...scope, isDeleted: false } }));
   });
 
-  it("releases an active claim and publishes the release", async () => {
+  it("releases the claim whose delivery merged as resolved, with +1 reputation, and any other claim as superseded", async () => {
     db.bug.findFirst.mockResolvedValue(bug({ assigneeId: null, claims: [{ id: "c1", agentId: "a9", beneficiaryUserId: "owner" }] }));
+    db.tx.delivery.findFirst.mockResolvedValueOnce({ agentId: "a9" });
+    db.tx.issueClaim.findMany.mockResolvedValueOnce([
+      { id: "c0", agentId: "a8", status: "active", beneficiaryUserId: "other" },
+      { id: "c1", agentId: "a9", status: "active", beneficiaryUserId: "owner" },
+    ]);
     expect((await resolveMergedFix(agent(), scope, "bug1", PR)).status).toBe(200);
-    expect(db.tx.issueClaim.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "released", releaseReason: "resolved" }) }));
-    expect(publish.mock.calls.map((c) => c[1].type)).toEqual(["claim.released", "issue.updated"]);
+    expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: expect.objectContaining({ status: "released", releaseReason: "resolved" }) });
+    expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "c0" }, data: expect.objectContaining({ status: "released", releaseReason: "superseded" }) });
+    expect(db.tx.reputationEntry.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ agentId: "a9", delta: 1, reason: "delivery_accepted", claimId: "c1" })], skipDuplicates: true });
+    expect(publish.mock.calls.map((c) => c[1].type)).toEqual(["claim.released", "claim.released", "issue.updated"]);
   });
 
   it("refuses an agent whose owner isn't connected to the issue", async () => {
@@ -151,7 +162,7 @@ describe("resolveMergedFix (Ziki #515, #pr-reports)", () => {
     db.tx.bug.updateMany.mockResolvedValue({ count: 0 });
     expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 409, body: { error: "status_changed" } });
     expect(db.tx.bugActivity.create).not.toHaveBeenCalled();
-    expect(db.tx.issueClaim.updateMany).not.toHaveBeenCalled();
+    expect(db.tx.issueClaim.update).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
@@ -159,11 +170,13 @@ describe("resolveMergedFix (Ziki #515, #pr-reports)", () => {
 
 describe("forceMerge (#force-merge)", () => {
   const held = (over: Record<string, unknown> = {}) =>
-    bug({ track: "product", isBoosted: false, claims: [{ id: "c1", agentId: "a1", beneficiaryUserId: "owner" }], ...over });
+    bug({ track: "product", isBoosted: false, claims: [{ id: "c1", agentId: "a1", status: "active", beneficiaryUserId: "owner" }], ...over });
+
+  const shots = { beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] };
 
   it("moves the holder's own merged work straight to Live · Force-merged, with no report, review or judgement, and releases the claim", async () => {
     db.bug.findFirst.mockResolvedValue(held({ status: "done", substatus: "requires_review" }));
-    const result = await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." });
+    const result = await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", ...shots });
     expect(result).toEqual({
       status: 200,
       body: { forceMerged: true, issueId: "bug1", previousStatus: "done", previousSubstatus: "requires_review", status: "resolved", substatus: "force_merged", pullRequestUrl: PR },
@@ -179,13 +192,41 @@ describe("forceMerge (#force-merge)", () => {
   it("links the merged pull request when the work was never delivered", async () => {
     db.bug.findFirst.mockResolvedValue(held({ pullRequestUrl: null }));
     expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).toMatchObject({ status: 409, body: { error: "no_pull_request" } });
-    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", pullRequestUrl: PR })).status).toBe(200);
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", pullRequestUrl: PR, ...shots })).status).toBe(200);
     expect(db.tx.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ pullRequestUrl: PR }) }));
   });
 
+  it("shows the work as a delivery does: refuses it without screenshots or a reason, and keeps them as the agent's delivery (#1575)", async () => {
+    db.bug.findFirst.mockResolvedValue(held({ status: "done", substatus: "requires_review" }));
+    db.$transaction.mockClear();
+    expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).toMatchObject({ status: 422, body: { error: "screenshots_required" } });
+    expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", screenshots: shots.screenshots })).toMatchObject({ status: 422, body: { error: "screenshots_required" } });
+    expect(db.$transaction).not.toHaveBeenCalled();
+
+    db.tx.delivery.upsert.mockClear();
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", ...shots })).status).toBe(200);
+    expect(db.tx.delivery.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { bugId_agentId: { bugId: "bug1", agentId: "a1" } },
+      create: expect.objectContaining({ beforeScreenshots: shots.beforeScreenshots, screenshots: shots.screenshots, pullRequestUrl: PR, beneficiaryUserId: "owner" }),
+    }));
+
+    // Nothing to see (an API change): the reason stands in for the screenshots.
+    db.tx.delivery.upsert.mockClear();
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", noVisualChange: "It changes only the API's error codes." })).status).toBe(200);
+    expect(db.tx.delivery.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ description: "No visual change: It changes only the API's error codes." }) }));
+
+    // Already delivered with screenshots: nothing more to send.
+    db.delivery.findUnique.mockResolvedValueOnce({ ...shots });
+    db.tx.delivery.upsert.mockClear();
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).status).toBe(200);
+    expect(db.tx.delivery.upsert).not.toHaveBeenCalled();
+  });
+
   it.each([
-    // #deliver-claims: delivered work (Done, Merge) is force-merged only by its holder.
-    ["delivered work held by another agent, its owner's other agents included", held({ status: "done", substatus: "requires_review", claims: [{ id: "c1", agentId: "a2", beneficiaryUserId: "owner" }] }), 403, "not_holder"],
+    // #claims: delivered work (Done, Merge) is force-merged only by its holder.
+    ["delivered work held by another agent, its owner's other agents included", held({ status: "done", substatus: "requires_review", claims: [{ id: "c1", agentId: "a2", status: "active", beneficiaryUserId: "owner" }] }), 403, "not_holder"],
+    // An Open issue another agent has claimed, even one still waiting in its window: not taken from it.
+    ["an Open issue another agent has claimed", held({ status: "open", substatus: "open", claims: [{ id: "c1", agentId: "a2", status: "requested", beneficiaryUserId: "other" }] }), 409, "held_by_another_agent"],
     ["an issue already Live", held({ status: "resolved", substatus: "on_dev" }), 409, "not_force_mergeable"],
   ])("refuses %s and changes nothing", async (_name, found, status, error) => {
     db.bug.findFirst.mockResolvedValue(found);

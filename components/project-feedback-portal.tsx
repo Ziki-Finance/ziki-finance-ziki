@@ -151,11 +151,6 @@ export async function ProjectFeedbackPortal({ projectRef: ref, search }: { proje
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-zk-muted">
                       <span className="font-mono font-semibold text-zk-text2">#{issue.number}</span>
-                      {issue.area ? (
-                        <Badge className="border border-zk-border bg-zk-chip text-[11px] text-zk-text2">
-                          {issue.area.name}
-                        </Badge>
-                      ) : null}
                       <span>
                         Updated <LocalTime date={issue.updatedAt} />
                       </span>

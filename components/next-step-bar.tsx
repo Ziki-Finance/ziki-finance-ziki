@@ -1,4 +1,3 @@
-import { LocalTime } from "@/components/local-time";
 import type { NextStep, NextStepTone } from "@/lib/next-step";
 import { CopyAgentInstructions } from "@/components/copy-agent-instructions";
 
@@ -46,7 +45,7 @@ export function NextStepBar({ step, agentInstructions }: {
       <Icon tone={step.tone} />
       <div className="min-w-0 flex-1">
         <p className="m-0 text-[15px] font-extrabold text-zk-text">{step.title}</p>
-        {step.detail || step.offeredAt ? (
+        {step.detail ? (
           <p className="m-0 mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[13px] text-zk-text2">
             {step.thresholdMet ? (
               <svg role="img" aria-label="Threshold reached" viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-zk-ok-fg" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -54,11 +53,6 @@ export function NextStepBar({ step, agentInstructions }: {
               </svg>
             ) : null}
             {step.detail}
-            {step.offeredAt ? (
-              <span data-testid="next-step-offered-at">
-                {step.detail ? " " : ""}Offered <LocalTime date={step.offeredAt} />.
-              </span>
-            ) : null}
           </p>
         ) : null}
         {step.actor && step.action ? (

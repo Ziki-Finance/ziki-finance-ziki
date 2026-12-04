@@ -103,7 +103,7 @@ export async function fileIssue(page: Page, title: string) {
   } finally {
     await prisma.$disconnect();
   }
-  // The issue page: confirmations, bids, the next step and the actions menu.
+  // The issue page: confirmations, the next step and the actions menu.
   await page.goto(`${PROJECT}/${issueNumber}`);
   await expect(page.getByRole("heading", { level: 1, name: new RegExp(escapeRe(title)) })).toBeVisible();
   return page.url();

@@ -17,8 +17,8 @@ export function projectRef(orgSlug: string, projectSlug: string): ProjectRef {
 
 /**
  * Every project of an organisation, for the lists that show them all (#project-filter): with no project
- * picked, the lists live at `/<org>/issues/<status>`, `/<org>/ideas` and `/<org>/queue`, and picking one
- * moves them to `/<org>/<project>/…`. The list helpers (`issuesPath`, `ideasPath`, `queuePath`) take it like
+ * picked, the lists live at `/<org>/issues/<status>`, `/<org>/ideas`, and picking one
+ * moves them to `/<org>/<project>/…`. The list helpers (`issuesPath`, `ideasPath`) take it like
  * a project's ref; nothing else does.
  */
 export function orgRef(orgSlug: string): ProjectRef {
@@ -46,10 +46,10 @@ export function orgHomePath(orgSlug: string, query?: URLSearchParams | string): 
  * issue number. A project may not take one of these names, so
  * `/<a>/<b>/...` with such a `b` is always an old project-first address.
  */
-const PROJECT_PAGES = new Set(["goals", "marketing", "notes", "org", "projects", "tasks", "workstream", "work"]);
+const PROJECT_PAGES = new Set(["marketing", "org", "projects", "tasks", "workstream", "work"]);
 
 /**
- * `/<org>/issues/…`, `/<org>/new` (and its `rejected` and `drafts`), `/<org>/queue` and `/<org>/marketing/…` are the
+ * `/<org>/issues/…`, `/<org>/new` (and its `rejected` and `drafts`), `/<org>/marketing/…` are the
  * organisation-wide lists (#project-filter), not old addresses; an old `/<project>/issues/…` reaches
  * those pages, which send it on when no organisation has that slug. An idea, `/<project>/ideas/<number>`,
  * is still an old address.
@@ -144,9 +144,12 @@ export function issuesPath(slug: ProjectRef, status: string | null = "all", quer
   return withQuery(projectPath(slug, `/issues/${segment}`), query);
 }
 
-/** The Work queue: `/<org>/queue` for every project, `/<org>/<project>/queue` for one. */
-export function queuePath(slug: ProjectRef, query?: URLSearchParams | string): string {
-  return withQuery(projectPath(slug, "/queue"), query);
+/**
+ * A project's Settings (#project-settings): `/<org>/<project>/settings`, its Agents tab; the other tabs are
+ * `/<org>/<project>/settings/<tab>` (details, github, previews, workflow, areas, goals, checks, archive).
+ */
+export function settingsPath(slug: ProjectRef, tab = "", query?: URLSearchParams | string): string {
+  return withQuery(projectPath(slug, tab ? `/settings/${tab}` : "/settings"), query);
 }
 
 /** The ideas lists, the New tab: `/new` for new ideas, `/new/drafts` or `/new/rejected`. An idea's own page stays `/ideas/<number>`. */
@@ -160,12 +163,13 @@ export function ideaPath(slug: ProjectRef, number: number): string {
 }
 
 /**
- * The organisation's settings (#org-settings): `/<org>/settings` (General), `/<org>/settings/team`. They belong to the
- * organisation, so a project ref gives only its organisation.
+ * The organisation's old settings (#org-settings): `/<org>/old_settings` (General), `/<org>/old_settings/team`, while
+ * they are merged into a project's Settings. They belong to the organisation, so a project ref gives only its
+ * organisation.
  */
 export function orgPath(ref: ProjectRef | string, section = ""): string {
   const org = ref.split("/")[0];
-  return `/${org}/settings${section ? `/${section}` : ""}`;
+  return `/${org}/old_settings${section ? `/${section}` : ""}`;
 }
 
 /** `/<slug>/marketing`, or one of its sub-tabs. */
@@ -180,11 +184,6 @@ export function marketingPath(slug: ProjectRef, section = ""): string {
 /** Filing a new report (it starts as an idea). */
 export function newIssuePath(slug: ProjectRef, query?: URLSearchParams | string): string {
   return withQuery(projectPath(slug, "/issues/new"), query);
-}
-
-/** One goal's page with its split wizard and allocation ledger: `/<org>/<project>/goals/<id>`. */
-export function goalPath(slug: ProjectRef, goalId: string): string {
-  return projectPath(slug, `/goals/${encodeURIComponent(goalId)}`);
 }
 
 /** An organisation's forum discussion board: `/<org>/forum`. */

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTransition } from "react";
-import { setAgentPaused } from "@/app/actions/agent-steering";
+import { setAgentPaused } from "@/app/actions/agent-pause";
 import Link from "next/link";
 import type { AgentLevel } from "@prisma/client";
 import { AGENT_LEVEL_LABELS } from "@/lib/agents/levels";

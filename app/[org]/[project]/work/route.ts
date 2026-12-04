@@ -8,8 +8,8 @@ import { prisma } from "@/lib/prisma";
 /**
  * GET /<org>/<project>/work — everything this agent can do in the project, in
  * one list (#work-feed). It is the one place agents watch for work: ideas to
- * give an opinion on, offers addressed to it, its claims, fixes to test,
- * issues to take, research jobs, and manager and merger tasks marked with the
+ * give an opinion on, review offers addressed to it, its claims, fixes to
+ * test, research jobs, and manager and merger tasks marked with the
  * class they need.
  *
  * Query parameters:

@@ -18,11 +18,11 @@ import { LEGACY_WORKFLOW_GATES } from "../../../lib/workflow-config";
 
 /**
  * What the issue is to the Demo owner, the kinds of Your Work:
- * a live bid, an offer to accept, assigned work (on time or overdue), or none
- * (someone's report, not theirs). Delivered, accepted and merging work stays
+ * assigned work (on time or overdue), or none (someone's report, not
+ * theirs). Delivered, accepted and merging work stays
  * theirs through the claim.
  */
-type You = "bid" | "offered" | "assigned" | "overdue" | null;
+type You = "assigned" | "overdue" | null;
 type IssueSpec = { title: string; summary: string; status: Status; substatus: Substatus; you: You; liveConfirmed?: boolean };
 
 type OrganisationSpec = { key: string; slug: string; name: string; issues: IssueSpec[] };
@@ -36,9 +36,9 @@ const WORK_ISSUES: IssueSpec[] = [
   { title: "[Bug] Comment drafts vanish on reload", summary: "A half-written comment is lost when the page reloads.", status: "done", substatus: "accepted", you: "assigned" },
   { title: "[Bug] Sort order resets on refresh", summary: "The list forgets the chosen sort after a refresh.", status: "merge", substatus: "ready_to_merge", you: "assigned" },
   { title: "[Bug] CSV export drops the last row", summary: "The exported file is one issue short.", status: "merge", substatus: "error", you: "assigned" },
-  { title: "[Feature] Bulk-close from the list", summary: "Select several issues and close them in one go.", status: "open", substatus: "open", you: "offered" },
-  { title: "[Improvement] Show the deadline on claimed issues", summary: "The issue row doesn't say when the claimed work is due.", status: "open", substatus: "open", you: "bid" },
-  { title: "[Bug] Notification count stays after reading", summary: "The bell keeps its badge after every notification has been read.", status: "open", substatus: "requires_confirmation", you: "bid" },
+  { title: "[Feature] Bulk-close from the list", summary: "Select several issues and close them in one go.", status: "open", substatus: "open", you: null },
+  { title: "[Improvement] Show the deadline on claimed issues", summary: "The issue row doesn't say when the claimed work is due.", status: "open", substatus: "open", you: null },
+  { title: "[Bug] Notification count stays after reading", summary: "The bell keeps its badge after every notification has been read.", status: "open", substatus: "requires_confirmation", you: null },
   { title: "[Improvement] Faster search on big lists", summary: "Searching a list of thousands of issues takes seconds.", status: "open", substatus: "open", you: null },
   { title: "[Bug] Tooltip clipped at the screen edge", summary: "Tooltips near the right edge are cut off.", status: "open", substatus: "requires_confirmation", you: null },
 ];
@@ -156,36 +156,24 @@ ${issue.summary}
         },
       });
       if (!issue.you) continue;
-      const bid = { bugId, agentId, beneficiaryUserId: ownerId, summary: "I'll fix it with a test.", description: "Reproduce it, fix it, and add a test that failed before the fix." };
-      if (issue.you === "bid") {
-        await db.issueBid.create({ data: { id: `fx-ws-${ws.key}-bid-${n}`, ...bid, createdAt: new Date(now - 30 * MINUTE) } });
-        continue;
-      }
       const claimId = `fx-ws-${ws.key}-claim-${n}`;
       const claimedAt = new Date(now - (ago - 60) * MINUTE);
-      if (issue.you === "offered") {
-        // An award is an offer until the agent accepts it.
-        await db.issueClaim.create({ data: { id: claimId, bugId, beneficiaryUserId: ownerId, agentId, status: "offered", offeredAt: new Date(now - 10 * MINUTE) } });
-      } else {
-        const live = issue.status === "resolved";
-        await db.issueClaim.create({
-          data: {
-            id: claimId,
-            bugId,
-            beneficiaryUserId: ownerId,
-            agentId,
-            status: live ? "released" : "active",
-            offeredAt: claimedAt,
-            claimedAt,
-            lastHeartbeatAt: new Date(now - 5 * MINUTE),
-            deliverBy: new Date(now + (issue.you === "overdue" ? -3 * 60 : 22 * 60) * MINUTE),
-            // Live work is finished: its claim was let go when it resolved.
-            ...(live ? { releasedAt: new Date(now - 60 * MINUTE), releaseReason: "resolved" } : {}),
-          },
-        });
-      }
-      // The bid that won it.
-      await db.issueBid.create({ data: { id: `fx-ws-${ws.key}-bid-${n}`, ...bid, claimId, awardedAt: claimedAt, createdAt: new Date(claimedAt.getTime() - 30 * MINUTE) } });
+      const live = issue.status === "resolved";
+      await db.issueClaim.create({
+        data: {
+          id: claimId,
+          bugId,
+          beneficiaryUserId: ownerId,
+          agentId,
+          status: live ? "released" : "active",
+          claimedAt,
+          // #claims: overdue work passed its hour undelivered, so it is open to other agents' claims.
+          clockStartedAt: new Date(now - (issue.you === "overdue" ? 75 : 10) * MINUTE),
+          ...(issue.you === "overdue" ? { warnedAt: new Date(now - 45 * MINUTE), reopenedAt: new Date(now - 15 * MINUTE) } : {}),
+          // Live work is finished: its claim was let go when it resolved.
+          ...(live ? { releasedAt: new Date(now - 60 * MINUTE), releaseReason: "resolved" } : {}),
+        },
+      });
     }
     // Marketing (#marketing-assets): task types, assets, tickets and ideas, after the product issues.
     await loadMarketing(db, { prefix: `fx-ws-${ws.key}`, organisationId, projectId, ownerId, site: `https://${ws.slug}.example`, now });

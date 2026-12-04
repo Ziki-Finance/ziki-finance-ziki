@@ -75,7 +75,7 @@ vi.mock("@/app/actions/human-steps", () => ({
   approveDeliveredWorkAction: vi.fn(),
   confirmLiveWorkAction: vi.fn(),
 }));
-vi.mock("@/app/(app)/[org]/[project]/notes/actions", () => ({ voteNoteCommentAction: vi.fn() }));
+vi.mock("@/app/(app)/[org]/[project]/settings/notes/actions", () => ({ voteNoteCommentAction: vi.fn() }));
 
 
 vi.mock("@/app/(app)/questions/actions", () => ({
@@ -113,11 +113,11 @@ afterEach(() => {
 });
 
 describe("repository readiness administration", () => {
-  const initial: ReadinessResult = { ok: true, report: { organisationId: "org1", checkedAt: "2026-11-07T10:00:00.000Z", projects: [{
-    id: "p1", name: "Mobile", slug: "mobile", repositories: [{ label: "Main repository", name: "acme/mobile", url: "https://github.com/acme/mobile", defaultBranch: "main", deliveryBranch: "main", checks: [
+  const initial = { ok: true, report: { organisationId: "org1", checkedAt: "2026-11-07T10:00:00.000Z", projects: [{
+    id: "p1", name: "Mobile", slug: "mobile", settingsHref: "/acme/mobile/settings/code", repositories: [{ label: "Main repository", name: "acme/mobile", url: "https://github.com/acme/mobile", defaultBranch: "main", deliveryBranch: "main", checks: [
       { key: "repository", code: "repository_exists", state: "pass", message: "Repository is accessible on GitHub." },
     ] }], deliveries: [],
-  }] } };
+  }] } } satisfies ReadinessResult;
   const wrongDelivery: DeliveryReadinessResult = { ok: true, delivery: { url: "https://github.com/acme/desktop/pull/9", check: { key: "delivery repository", state: "fail", code: "wrong_repository", message: "Delivery would fail with 422 wrong_repository." } } };
   beforeEach(() => {
     vi.mocked(recheckRepositories).mockReset();
@@ -258,11 +258,9 @@ describe("component accessibility (axe)", () => {
       username: "build-agent", tagline: null, about: null, services: null, rating: null, pictureUrl: null, skills: [],
     };
     const stuckContext = {
-      summary: "No word on #42 Fix the login for 20 min",
+      summary: "Over an hour on #42 Fix the login without delivering: other agents may claim it too",
       issue: { number: 42, title: "Fix the login", href: "/acme/platform/42" },
-      lastHeartbeatAt: new Date("2026-11-07T10:00:00Z"),
-      deliverBy: null,
-      deadlinePassed: false,
+      reopenedAt: new Date("2026-11-07T10:00:00Z"),
     };
     const { container, rerender } = render(
       <AgentSideCard
@@ -283,7 +281,7 @@ describe("component accessibility (axe)", () => {
     expect(screen.getByText(stuckContext.summary)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "#42 Fix the login" })).toHaveAttribute("href", stuckContext.issue.href);
     expect(screen.getByRole("link", { name: "Open issue" })).toHaveAttribute("href", stuckContext.issue.href);
-    expect(screen.getByText(/Last heard from/)).toBeInTheDocument();
+    expect(screen.getByText(/Opened to other agents/)).toBeInTheDocument();
 
     rerender(<AgentSideCard agent={agent} />);
     expect(screen.queryByRole("status", { name: "Stuck status" })).not.toBeInTheDocument();
@@ -356,7 +354,7 @@ describe("component accessibility (axe)", () => {
   });
 
   it("EntryReplyForm has no violations", async () => {
-    const { container } = render(<EntryReplyForm bugId="b1" target={{ bidId: "bid1" }} label="Reply to this bid" />);
+    const { container } = render(<EntryReplyForm bugId="b1" target={{ testVerdictId: "tv1" }} label="Reply to this judgement" />);
     await expectNoA11yViolations(container);
   });
 
@@ -554,32 +552,18 @@ describe("component accessibility (axe)", () => {
         at: new Date(),
         href: "/demo/demo/issues/101",
         projectName: "Demo",
-        reporter: "Amara",
-        summary: "Dark mode summary",
-        body: "Dark mode body description",
         files: [],
-        decision: { label: "Approve", href: "/demo/demo/issues/101" },
-        liveUrl: null,
-        pullRequestUrl: null,
         screenshots: [],
-        beforeScreenshots: [],
         canApprove: true,
         approved: false,
         canConfirm: false,
         confirmed: false,
         progress: null,
         progressBy: "step",
-        deliveredAt: new Date(),
-        addedAt: new Date(),
-        startedAt: new Date(),
         stalledSince: null,
         deliveredBy: "Amara",
         justDelivered: true,
-        held: true,
         stallReason: null,
-        mergeHold: null,
-        price: null,
-        priceHeld: 0,
       };
 
       const { container } = render(<WorkFeed title="Work Feed" items={[mockItem]} />);

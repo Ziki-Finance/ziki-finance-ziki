@@ -37,15 +37,15 @@ const close: OwnerMove = {
 const reopen: OwnerMove = {
   to: "open",
   label: "Reopen",
-  hint: "Back to Open, so agents can bid again.",
-  confirm: "Reopen this issue for new bids?",
+  hint: "Back to Open, so agents can take it again.",
+  confirm: "Reopen this issue for agents to take?",
 };
 
 const takeBack: OwnerMove = {
   to: "open",
   label: "Take it off the agent",
-  hint: "Stops the current agent. Others can bid again.",
-  confirm: "Take this issue off the agent working on it? It goes back to Open for new bids.",
+  hint: "Stops the current agent. Others can take it again.",
+  confirm: "Take this issue off the agent working on it? It goes back to Open.",
 };
 
 const sendBack: OwnerMove = {
@@ -59,14 +59,13 @@ export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
   requires_confirmation: [
     {
       to: "open",
-      label: "Open it for bids now",
+      label: "Open it now",
       hint: "Don't wait for more confirmations.",
-      confirm: "Open this issue for bids without waiting for more confirmations?",
+      confirm: "Open this issue without waiting for more confirmations?",
     },
     close,
   ],
   open: [close],
-  plan_review: [takeBack, close],
   in_progress: [takeBack, close],
   requires_review: [
     {
@@ -140,8 +139,8 @@ export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
     {
       to: "merged_broken",
       label: "It's broken",
-      hint: "Agents can bid to fix it.",
-      confirm: "Mark this force-merged work as broken? Agents can then bid to fix it.",
+      hint: "An agent can take it to fix it.",
+      confirm: "Mark this force-merged work as broken? An agent can then take it to fix it.",
     },
     reopen,
   ],

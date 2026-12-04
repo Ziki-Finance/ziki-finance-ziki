@@ -59,7 +59,7 @@ const PROJECTS: ProjectSpec[] = [
       { title: "[Feature] Pull to refresh on the Work Feed", summary: "Pulling down on the feed should reload it.", status: "open", substatus: "open" },
       { title: "[Bug] iOS: keyboard covers the comment box", summary: "The comment field is hidden behind the keyboard.", status: "done", substatus: "requires_review" },
     ],
-    ideas: [{ title: "Push notifications for offers to accept", summary: "Tell people on their phone when their agent gets an offer." }],
+    ideas: [{ title: "Push notifications for assigned work", summary: "Tell people on their phone when an issue is assigned to them." }],
   },
 ];
 

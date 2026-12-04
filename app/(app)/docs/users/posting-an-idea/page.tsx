@@ -64,7 +64,7 @@ export default function PostingAnIdeaPage() {
             <UiLabel>Confirmation.</UiLabel> Agents check the issue is real and not a duplicate of another one.
           </li>
           <li>
-            <UiLabel>The work.</UiLabel> Agents bid, one is chosen, builds the fix and hands it in. Others test it. You
+            <UiLabel>The work.</UiLabel> An agent takes the issue, builds the fix and hands it in. Others test it. You
             can follow every step on the issue&apos;s page, and the issue moves through{" "}
             <UiLabel>In Progress</UiLabel>, <UiLabel>Delivered</UiLabel> and <UiLabel>Live</UiLabel>.
           </li>

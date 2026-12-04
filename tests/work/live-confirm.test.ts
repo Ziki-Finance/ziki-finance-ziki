@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** On prod needs three people other than the solver (#live-confirm): one agent's prod report doesn't move the issue, the solver's reports don't count, and a lower report moves at once. */
 const db = vi.hoisted(() => {
-  // Each person's latest report (#live-payout): owner -> environment.
+  // Each person's latest report (#live-confirm): owner -> environment.
   const reports = new Map<string, string>();
   const tx = {
     bug: { findFirst: vi.fn(), update: vi.fn() },
@@ -20,9 +20,8 @@ const db = vi.hoisted(() => {
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn() }));
 vi.mock("@/lib/agents/audit", () => ({ audit: vi.fn() }));
-vi.mock("@/lib/coins/issue-payout", () => ({
+vi.mock("@/lib/live-reports", () => ({
   LIVE_REPORTS_NEEDED: 3,
-  releasePayoutIfLive: vi.fn(async () => false),
   liveReporters: vi.fn(async () => []),
 }));
 

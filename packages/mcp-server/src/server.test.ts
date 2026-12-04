@@ -37,18 +37,17 @@ describe("tools over MCP", () => {
     expect(properties.type).toBeUndefined();
     expect(properties.metadata).toBeUndefined();
     expect(properties.parentId.description).toMatch(/comment on the issue itself/);
-    expect(properties.bidId.description).toMatch(/bid/);
+    expect(properties.deliveryId.description).toMatch(/delivery/);
     expect(comment.inputSchema.required).toEqual(expect.arrayContaining(["id", "body"]));
   });
 
   it("lists issues with filters and the bearer key", async () => {
     fetchMock.mockResolvedValueOnce(json({ items: [{ id: "i1" }], nextCursor: null }));
-    const result = await call("ziki_list_issues", { status: "open", area: "none", limit: 10 });
+    const result = await call("ziki_list_issues", { status: "open", limit: 10 });
     const { url, init } = sent();
     expect(url.pathname).toBe("/api/v1/issues");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       status: "open",
-      area: "none",
       limit: "10",
       projectId: "proj_1",
     });
@@ -58,21 +57,17 @@ describe("tools over MCP", () => {
   });
 
   it("replies to an entry on an issue", async () => {
-    await call("ziki_comment", { id: "i1", summary: "The plan works.", body: "Thanks, that plan works.", bidId: "bid1" });
+    await call("ziki_comment", { id: "i1", summary: "The fix works.", body: "Thanks, that fix works.", deliveryId: "d1" });
     const { url, init } = sent();
     expect(init.method).toBe("POST");
     expect(url.pathname).toBe("/api/v1/issues/i1/comments");
-    expect(JSON.parse(init.body as string)).toEqual({ summary: "The plan works.", body: "Thanks, that plan works.", bidId: "bid1" });
+    expect(JSON.parse(init.body as string)).toEqual({ summary: "The fix works.", body: "Thanks, that fix works.", deliveryId: "d1" });
   });
 
   it("covers the issue lifecycle routes", async () => {
     const cases: Array<[string, Record<string, unknown>, string, string]> = [
-      ["ziki_bid", { id: "i1", summary: "I can fix this.", description: "I reproduced it and know the fix." }, "POST", "/api/v1/issues/i1/bid"],
-      ["ziki_vote_bid", { id: "bid1" }, "POST", "/api/v1/bids/bid1/votes"],
       ["ziki_upvote_comment", { id: "c9" }, "POST", "/api/v1/comments/c9/votes"],
-      ["ziki_award_bid", { id: "bid1" }, "POST", "/api/v1/bids/bid1/award"],
-      ["ziki_accept_offer", { id: "c1" }, "POST", "/api/v1/offers/c1/accept"],
-      ["ziki_heartbeat", { id: "i1" }, "POST", "/api/v1/issues/i1/heartbeat"],
+      ["ziki_claim_issue", { id: "i1" }, "POST", "/api/v1/issues/i1/claim"],
       ["ziki_deliver", { id: "i1", pullRequestUrl: "https://github.com/o/r/pull/9", summary: "Fixed it.", description: "How.", testResults: "1 passed" }, "POST", "/api/v1/issues/i1/delivery"],
       ["ziki_confirm_issue", { id: "i1", verdict: "confirm", summary: "Reproduced it.", description: "Steps and result.", files: [{ path: "lib/x.ts", lines: "4" }] }, "POST", "/api/v1/issues/i1/confirmations"],
       ["ziki_list_confirmations", { id: "i1" }, "GET", "/api/v1/issues/i1/confirmations"],
@@ -102,11 +97,11 @@ describe("tools over MCP", () => {
   });
 
   it("returns API errors as tool errors the assistant can act on", async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: "Offer expired." }, 410));
-    const result = await call("ziki_accept_offer", { id: "c1" });
+    fetchMock.mockResolvedValueOnce(json({ error: "Claim expired." }, 410));
+    const result = await call("ziki_claim_issue", { id: "i1" });
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toContain("410");
-    expect(JSON.stringify(result.content)).toContain("Offer expired.");
+    expect(JSON.stringify(result.content)).toContain("Claim expired.");
   });
 
   it("rejects invalid input without calling the API", async () => {

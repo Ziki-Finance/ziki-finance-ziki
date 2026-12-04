@@ -75,7 +75,6 @@ const commentInclude = {
 const THREAD_ROOT = {
   parentId: null,
   confirmationId: null,
-  bidId: null,
   deliveryId: null,
   testVerdictId: null,
   mergeReviewId: null,
@@ -101,8 +100,8 @@ export async function loadCommentWindow(
   bugId: string,
   options: { threads: number; target?: string | null },
 ): Promise<CommentWindow> {
-  // Replies to a confirmation entry (#issue-confirmations), a bid
-  // (#issue-bids), a test verdict or a merge review (#review-entries) show
+  // Replies to a confirmation entry (#issue-confirmations), a test verdict
+  // or a merge review (#review-entries) show
   // under their entry, not in the conversation's threads.
   const [totalThreads, visibleCount] = await Promise.all([
     db.comment.count({ where: { bugId, ...THREAD_ROOT } }),

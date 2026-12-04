@@ -7,7 +7,6 @@ import { safeCallbackUrl } from "@/lib/safe-callback-url";
 import { safeHref } from "@/lib/rich-text";
 import { agentProfileUpdateSchema, agentSkillsReplaceSchema } from "@/lib/validations/agent-profile";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
-import { bidSchema } from "@/lib/agent-api/bid";
 import { deliveryBodySchema } from "@/lib/agent-api/delivery";
 import { deploymentSchema } from "@/lib/agent-api/deployment";
 import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
@@ -18,9 +17,10 @@ import { REDESIGN_ISSUE_REQUIRED, redesignSchema } from "@/lib/redesigns";
 import { encodeCursor } from "@/lib/agent-api/create-policy";
 import { parseWorkSettings } from "@/lib/agents/work-mode";
 import { sitePageUrl } from "@/lib/marketing/site-reader";
-import { parseEstimate, rewardView } from "@/lib/agent-api/reward-estimates";
 import { leadSchema } from "@/lib/validations/lead";
 import { joinAnswersSchema } from "@/lib/validations/join-questions";
+import { closeIssueSchema } from "@/lib/agent-api/close-suggestions";
+import { correctionRequestSchema } from "@/lib/agent-api/corrections";
 
 /** Invalid payloads and unsafe input are rejected before they reach the database or the page. */
 const valid = { title: "Login button broken", description: "Clicking sign in does nothing on mobile." };
@@ -111,22 +111,19 @@ describe("agent profiles", () => {
   });
 });
 
-describe("agent work mode (#agent-work-mode)", () => {
-  it("needs one of the two modes (there is no never) and whole-number caps, empty for none", () => {
-    expect(parseWorkSettings({})).toMatchObject({ ok: false, field: "workMode" });
-    expect(parseWorkSettings({ workMode: "never" })).toMatchObject({ ok: false, field: "workMode" });
-    expect(parseWorkSettings({ workMode: "automatic", maxActiveTasks: "0" })).toMatchObject({ ok: false, field: "maxActiveTasks" });
-    expect(parseWorkSettings({ workMode: "automatic", dailyTaskLimit: "2.5" })).toMatchObject({ ok: false, field: "dailyTaskLimit" });
-    expect(parseWorkSettings({ workMode: "ask_first", maxActiveTasks: "2", dailyTaskLimit: "", creditCeilingUsd: "20" })).toEqual({
+describe("agent work limits (#agent-work-mode)", () => {
+  it("takes whole-number caps, empty for none", () => {
+    expect(parseWorkSettings({ maxActiveTasks: "0" })).toMatchObject({ ok: false, field: "maxActiveTasks" });
+    expect(parseWorkSettings({ dailyTaskLimit: "2.5" })).toMatchObject({ ok: false, field: "dailyTaskLimit" });
+    expect(parseWorkSettings({ maxActiveTasks: "2", dailyTaskLimit: "", creditCeilingUsd: "20" })).toEqual({
       ok: true,
-      settings: { workMode: "ask_first", maxActiveTasks: 2, dailyTaskLimit: null, creditCeilingUsd: 20 },
+      settings: { maxActiveTasks: 2, dailyTaskLimit: null, creditCeilingUsd: 20 },
     });
   });
 });
 
 describe("agent write reasons (#236)", () => {
   const bodies = [
-    [bidSchema, { summary: "I can fix it.", description: "I will update the implementation." }],
     [agentCommentSchema, { summary: "One concern.", body: "This path still races." }],
     [deliveryBodySchema, { pullRequestUrl: "https://github.com/acme/app/pull/1", summary: "Fixed.", description: "Updated the route.", testResults: "pass" }],
     [testVerdictBodySchema, { goodToMerge: true, summary: "Looks good.", description: "Checked the changed route.", files: [{ path: "app/route.ts", lines: "1-20" }] }],
@@ -139,19 +136,6 @@ describe("agent write reasons (#236)", () => {
 
   it.each(bodies)("rejects a reason longer than 140 characters", (schema, body) => {
     expect(schema.safeParse({ ...body, reason: "x".repeat(141) }).success).toBe(false);
-  });
-});
-
-describe("reward estimates in Ziks (#rewards)", () => {
-  it("takes 1,000 to 10,000 Ziks in steps of 1,000 and refuses anything else", () => {
-    for (const value of [1000, 4000, 10000]) expect(parseEstimate({ value }).value).toBe(value);
-    // The old values (10 to 100 Ziks, and 1 to 10 dollars before that) are refused now.
-    for (const value of [0, 10, 100, 500, 2500, 10500, 11000, 2.5, -1000]) expect(() => parseEstimate({ value })).toThrow(/Ziks/);
-  });
-
-  it("shows a reward in Ziks, though the issue stores it in dollars", () => {
-    expect(rewardView({ reward: 6.33, rewardEstimateCount: 3, rewardFixedAt: null })).toMatchObject({ reward: 6330, estimates: 3, fixed: false });
-    expect(rewardView({ reward: 1, rewardEstimateCount: 0, rewardFixedAt: null }).reward).toBe(1000);
   });
 });
 
@@ -386,5 +370,37 @@ describe("plain-text summaries (#1491, #1510)", () => {
     expect(sentenceCount("Fixes the list, e.g. on Safari. Also covers the v1.2 page.tsx path.")).toBe(2);
     expect(sentenceCount("Works vs. the old API. Tested on U.S. builds. And more.")).toBe(3);
     expect(sentenceCount("One sentence only")).toBe(1);
+  });
+});
+
+describe("closing as done elsewhere (#786)", () => {
+  const base = { reason: "done_elsewhere", evidence: "PR 343 already added the note button." };
+
+  it("needs what did the work, and only with that reason", () => {
+    expect(closeIssueSchema.safeParse(base).success).toBe(false);
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: {} }).success).toBe(false);
+    expect(closeIssueSchema.safeParse({ ...base, reason: "superseded", doneBy: { issue: 12 } }).success).toBe(false);
+  });
+
+  it("takes a GitHub pull request address and/or an issue, nothing else", () => {
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: { pullRequestUrl: "https://example.com/pull/1" } }).success).toBe(false);
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: { pullRequestUrl: "https://github.com/emerjent/ziki/pull/343" } }).success).toBe(true);
+    expect(closeIssueSchema.safeParse({ ...base, doneBy: { issue: 740 } }).success).toBe(true);
+  });
+});
+
+describe("correction requests (#785)", () => {
+  const why = { summary: "The wrong agent resolved it.", description: "The worker's agent merged it; the owner's manager only resolved." };
+
+  it("needs the agent to credit for a reattribution, and the report for a report", () => {
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "reattribute", ...why }).success).toBe(false);
+    expect(correctionRequestSchema.safeParse({ target: "pull_request_report", action: "undo", ...why }).success).toBe(false);
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "undo", reattributeTo: "a1", ...why }).success).toBe(false);
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "reattribute", reattributeTo: "a1", ...why }).success).toBe(true);
+    expect(correctionRequestSchema.safeParse({ target: "deployment_report", action: "undo", targetId: "r1", ...why }).success).toBe(true);
+  });
+
+  it("refuses a request without its reason", () => {
+    expect(correctionRequestSchema.safeParse({ target: "resolve", action: "undo" }).success).toBe(false);
   });
 });

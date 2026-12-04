@@ -10,7 +10,7 @@ import { closeIssue, closeIssueSchema } from "@/lib/agent-api/close-suggestions"
  * "duplicate" | "not_planned", "evidence": "…", "duplicateOf"?: 12 }`
  * (`duplicateOf`, the issue that owns the work, with reason duplicate only).
  * Allowed once the suggestions for that reason reach the project's
- * `closeThreshold`. Any live claim or offer is released (reason `closed`);
+ * `closeThreshold`. Any live claim is released (reason `closed`);
  * a duplicate is marked a duplicate of the other issue. Withdrawn is the
  * owner's own (`POST /api/v1/issues/{id}/withdraw`).
  *

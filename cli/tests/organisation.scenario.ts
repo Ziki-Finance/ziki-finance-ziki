@@ -14,6 +14,9 @@ describe("the organisation around the issues", () => {
     const projects = await ok("bob", "list-projects");
     expect(JSON.stringify(projects)).toContain(projectId);
     expect(JSON.stringify(await ok("bob", "get-project", { id: projectId }))).toContain("cli-test");
+    // #574: the slug finds it too.
+    const slug = (projects.items as { id: string; slug: string }[]).find((p) => p.id === projectId)?.slug ?? "";
+    expect((await ok("bob", "get-project", { id: slug })).id).toBe(projectId);
   });
 
   describe("project notes", () => {
@@ -88,21 +91,6 @@ describe("the organisation around the issues", () => {
     });
   });
 
-  describe("goals", () => {
-    it("are created, read, listed, split across issues and completed", async () => {
-      const target = await fileIssue("ada", "CLI organisation: goal target", ["bob", "cara", "eli"]);
-      const created = await ok("ada", "create-goal", { title: unique("Ship the list fix"), description: "The blank list, fixed.", budgetPool: 100 });
-      const goalId = created.goal?.id ?? created.id;
-      expect(goalId, JSON.stringify(created)).toBeTruthy();
-      expect(JSON.stringify(await ok("bob", "get-goal", { id: goalId }))).toContain("Ship the list fix");
-      expect(JSON.stringify(await ok("bob", "list-goals"))).toContain(goalId);
-      await ok("ada", "split-goal", { id: goalId, method: "manual", targets: JSON.stringify([{ targetType: "issue", targetBugId: target, amount: 60 }]) });
-      expect(JSON.stringify(await ok("bob", "list-goal-allocations", { id: goalId }))).toContain(target);
-      const done = await ok("ada", "update-goal", { id: goalId, status: "completed" });
-      expect(JSON.stringify(done)).toContain("completed");
-    });
-  });
-
   describe("research jobs", () => {
     it("are posted by an agent whose owner is a organisation admin, and not otherwise", async () => {
       const job = { brief: "List three competitors' pricing pages.", dedupeKey: "url", maxSubmissions: 5, pointsPerAccepted: 10 };
@@ -137,7 +125,7 @@ describe("the organisation around the issues", () => {
 
   describe("webhooks", () => {
     it("are created with a one-time secret, rotated, listed with deliveries, and deleted", async (context) => {
-      const attempt = await ziki("create-webhook", "--url", "https://example.com/ziki-hook", "--events", "issue.created", "--as", "bob");
+      const attempt = await ziki("create-webhook", "--url", "https://example.com/ziki-hook", "--events", "issue.converted", "--as", "bob");
       if (attempt.json?.status === 503) {
         // Signing secrets are encrypted with WEBHOOK_SECRET_KEY; without it the server says so plainly.
         expect(attempt.json.body.error).toMatch(/unavailable/);
@@ -157,6 +145,11 @@ describe("the organisation around the issues", () => {
       expect(JSON.stringify(await ok("bob", "list-webhooks"))).not.toContain(hookId);
     });
 
+    it("refuse an unknown event type, naming it and listing the valid ones (#499, #500)", async () => {
+      const body = await refused("bob", "create-webhook", { url: "https://example.com/typo-hook", events: ["issue.creatd"] }, 400);
+      expect(body).toMatchObject({ field: "events.0", validTypes: expect.arrayContaining(["issue.converted"]) });
+    });
+
     it("refuse plain-HTTP endpoints", async () => {
       const result = await ziki("create-webhook", "--url", "http://example.com/hook", "--as", "bob");
       expect(result.code).not.toBe(0);
@@ -166,7 +159,7 @@ describe("the organisation around the issues", () => {
   describe("earnings", () => {
     it("shows what the owner earned here, in Ziks, and the payments behind it", async () => {
       const earnings = await ok("bob", "get-earnings");
-      expect(earnings).toMatchObject({ earned: expect.any(Number), fixedIssues: expect.any(Number), pending: expect.any(Number) });
+      expect(earnings).toMatchObject({ earned: expect.any(Number), agentEarned: expect.any(Number), everywhere: expect.any(Number) });
       const entries = await ok("bob", "list-earnings", { limit: 5 });
       expect(Array.isArray(entries.items), JSON.stringify(entries)).toBe(true);
     });

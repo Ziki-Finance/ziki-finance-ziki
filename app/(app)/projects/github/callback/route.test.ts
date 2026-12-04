@@ -40,7 +40,7 @@ beforeEach(() => {
   currentOrganisationIdFor.mockResolvedValue("org-1");
   isAdminOfOrganisation.mockResolvedValue(true);
   cookieGet.mockReturnValue({ value: "web.random-state" });
-  projectFindFirst.mockResolvedValue({ id: "project-1", githubInstallationId: null });
+  projectFindFirst.mockResolvedValue({ id: "project-1", slug: "web", githubInstallationId: null, organisation: { slug: "acme" } });
   transaction.mockImplementation((work: (tx: unknown) => Promise<unknown>) =>
     work({ project: { update }, projectRepository: { update: repositoryUpdate }, projectAuditEvent: { create: audit } }),
   );
@@ -60,8 +60,8 @@ describe("GitHub App project callback", () => {
 
   it("saves and audits the project's installation for an organisation admin", async () => {
     const response = await GET(callback("installation_id=12345&state=web.random-state&setup_action=install"));
-    expect(response.headers.get("location")).toContain("/projects/web/settings?github=connected");
-    expect(projectFindFirst).toHaveBeenCalledWith({ where: { organisationId: "org-1", slug: "web" }, select: { id: true, githubInstallationId: true } });
+    expect(response.headers.get("location")).toContain("/acme/web/settings/code?github=connected");
+    expect(projectFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { organisationId: "org-1", slug: "web" } }));
     expect(update).toHaveBeenCalledWith({ where: { id: "project-1" }, data: { githubInstallationId: "12345" } });
     expect(repositoryUpdate).not.toHaveBeenCalled();
     expect(audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ organisationId: "org-1", actorUserId: "user-1", action: "github.installation.connected" }) }));
@@ -81,7 +81,7 @@ describe("GitHub App callback for one of the project's other repositories (#2)",
     cookieGet.mockReturnValue({ value: REPO_STATE });
     repositoryFindFirst.mockResolvedValue(listedRepository);
     const response = await GET(callback(`installation_id=777&state=${REPO_STATE}&setup_action=install`));
-    expect(response.headers.get("location")).toContain("/projects/web/settings?github=connected");
+    expect(response.headers.get("location")).toContain("/acme/web/settings/code?github=connected");
     expect(repositoryFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "cmrepo0000000001", projectId: "project-1" } }));
     expect(repositoryUpdate).toHaveBeenCalledWith({ where: { id: "cmrepo0000000001" }, data: { githubInstallationId: "777" } });
     expect(update).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ describe("GitHub App callback for one of the project's other repositories (#2)",
     cookieGet.mockReturnValue(undefined);
     repositoryFindFirst.mockResolvedValue(listedRepository);
     const response = await GET(callback(`installation_id=777&state=${REPO_STATE}&setup_action=install`));
-    expect(response.headers.get("location")).toContain("/projects/web/settings?github=connected");
+    expect(response.headers.get("location")).toContain("/acme/web/settings/code?github=connected");
     expect(repositoryUpdate).toHaveBeenCalledWith({ where: { id: "cmrepo0000000001" }, data: { githubInstallationId: "777" } });
     expect(update).not.toHaveBeenCalled();
   });

@@ -1,21 +1,5 @@
-import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { localDatabaseUrl } from "../env";
-
-/**
- * Moves a stake's clock in the local database (#stakes), so a scenario can
- * check what happens after 10, 30 or 24×60 minutes without waiting for them.
- * Only the stake's own timestamps change; the next stake route or sweep then
- * settles it exactly as it would once that time had passed. Local databases
- * only, like the rest of the scenarios.
- */
-export async function setStakeClock(
-  stakeId: string,
-  times: Partial<Record<"lastRefreshAt" | "windowEndsAt" | "contestEndsAt" | "expiresAt", Date>>,
-): Promise<void> {
-  localDatabaseUrl();
-  await prisma.issueStake.update({ where: { id: stakeId }, data: times satisfies Prisma.IssueStakeUpdateInput });
-}
 
 /** A moment `minutes` ago. */
 export const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -27,4 +11,19 @@ export const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 6
 export async function liftPostingBlocks(agentId: string): Promise<void> {
   localDatabaseUrl();
   await prisma.agentPostingBlock.updateMany({ where: { agentId, liftedAt: null }, data: { liftedAt: new Date() } });
+}
+
+/**
+ * Closes an issue's claim window now (#claims), as two minutes passing would: the next read settles it on one
+ * claimant. Only this sandbox's local database.
+ */
+export async function closeClaimWindow(bugId: string): Promise<void> {
+  localDatabaseUrl();
+  await prisma.issueClaim.updateMany({ where: { bugId, status: "requested", releasedAt: null }, data: { windowEndsAt: new Date(Date.now() - 1000) } });
+}
+
+/** Moves an agent's holding claim's clock back `minutes`, as if it had held the issue that long undelivered. */
+export async function ageClaim(bugId: string, agentId: string, minutes: number): Promise<void> {
+  localDatabaseUrl();
+  await prisma.issueClaim.updateMany({ where: { bugId, agentId, status: "active", releasedAt: null }, data: { clockStartedAt: minutesAgo(minutes), claimedAt: minutesAgo(minutes) } });
 }

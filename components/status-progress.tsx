@@ -1,3 +1,4 @@
+import { Fragment, type ReactNode } from "react";
 import { decisionStageInfo, pipelineStages, type DecisionStage } from "@/lib/decision-stages";
 
 /** Most steps the side rail's progress shows. */
@@ -13,12 +14,21 @@ export function StatusProgress({
   setback = false,
   entryCounts = {},
   live,
+  events,
+  unconfirmed = false,
 }: {
   currentStage: DecisionStage;
   setback?: boolean;
   entryCounts?: Partial<Record<DecisionStage, number>>;
   /** On a Live issue: where its fix really is, in place of the Live step's count. */
   live?: { caption: string };
+  /**
+   * How the issue came to be at its current step (a delivery, the pull request on GitHub, a send-back), newest first:
+   * steps of their own just below it, so the line reads upward in the order things happened. Each a `ProgressEvent`.
+   */
+  events?: ReactNode;
+  /** Past Requires confirmation without being confirmed (an owner opened or assigned it first): that step shows, in amber, Needs confirmation. */
+  unconfirmed?: boolean;
 }) {
   const steps = pipelineStages(currentStage);
   const current = steps.indexOf(currentStage);
@@ -30,13 +40,16 @@ export function StatusProgress({
   // Newest first (#status-progress): the step it is at on top, the steps before it below, the folded ones last.
   const nodes = shown.map((stage, index) => {
     const at = start + index;
-    const state: NodeState = at < current ? "done" : at > current ? "todo" : setback ? "warn" : "now";
+    const owed = unconfirmed && stage === "confirm" && at < current;
+    const state: NodeState = owed ? "owed" : at < current ? "done" : at > current ? "todo" : setback ? "warn" : "now";
     const count = entryCounts[stage];
     const [one, many] = decisionStageInfo[stage].entry;
+    const counted = count !== undefined && (state !== "todo" || count > 0) ? `${count} ${count === 1 ? one : many}` : null;
+    // Delivered says what it waits for: review, by judgements.
     const caption = stage === "live" && live
       ? live.caption
-      : count !== undefined && (state !== "todo" || count > 0) ? `${count} ${count === 1 ? one : many}` : null;
-    return { key: stage as string, state, label: decisionStageInfo[stage].label, caption };
+      : stage === "delivered" ? (counted ? `Requires review · ${counted}` : "Requires review") : counted;
+    return { key: stage as string, state, label: owed ? "Needs confirmation" : decisionStageInfo[stage].label, caption };
   });
   if (folded.length > 0) {
     nodes.unshift({ key: "folded", state: "done", label: `${decisionStageInfo[folded[0]].label} → ${decisionStageInfo[folded.at(-1)!].label}`, caption: "Done" });
@@ -46,17 +59,21 @@ export function StatusProgress({
   return (
     <ol aria-label="Progress" className="m-0 mt-1 flex list-none flex-col p-0">
       {nodes.map((node, index) => (
-        <Node key={node.key} state={node.state} label={node.label} caption={node.caption} last={index === nodes.length - 1} />
+        <Fragment key={node.key}>
+          <Node state={node.state} label={node.label} caption={node.caption} last={index === nodes.length - 1 && !(node.key === currentStage && events)} />
+          {node.key === currentStage ? events : null}
+        </Fragment>
       ))}
     </ol>
   );
 }
 
-type NodeState = "done" | "now" | "warn" | "todo";
+/** `owed`: a step passed over that still has to happen (an issue worked on before it was confirmed), in amber. */
+type NodeState = "done" | "now" | "warn" | "owed" | "todo";
 
 function Node({ state, label, caption, last }: { state: NodeState; label: string; caption: string | null; last: boolean }) {
   // A done step is a solid green circle with a check; the others are hollow, on the panel's colour.
-  const ring = state === "now" ? "border-zk-ok-fg bg-zk-surface" : state === "warn" ? "border-zk-warn-fg bg-zk-surface" : state === "done" ? "border-zk-ok-fg bg-zk-ok-fg" : "border-zk-border bg-zk-surface";
+  const ring = state === "now" ? "border-zk-ok-fg bg-zk-surface" : state === "warn" || state === "owed" ? "border-zk-warn-fg bg-zk-surface" : state === "done" ? "border-zk-ok-fg bg-zk-ok-fg" : "border-zk-border bg-zk-surface";
   return (
     <li className="relative flex gap-3 pb-3 last:pb-0">
       {/* The line down to the step before it: green once this step is reached. */}
@@ -66,12 +83,12 @@ function Node({ state, label, caption, last }: { state: NodeState; label: string
           <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5 9-10" /></svg>
         ) : state === "now" ? (
           <span className="h-2 w-2 rounded-full bg-zk-ok-fg" />
-        ) : state === "warn" ? (
+        ) : state === "warn" || state === "owed" ? (
           <span className="h-2 w-2 rounded-full bg-zk-warn-fg" />
         ) : null}
       </span>
       <span className="min-w-0">
-        <span className={`block text-[13px] leading-5 ${state === "todo" ? "font-medium text-zk-muted" : "font-semibold text-zk-text"}`}>
+        <span className={`block text-[13px] leading-5 ${state === "todo" ? "font-medium text-zk-muted" : state === "owed" ? "font-semibold text-zk-warn-fg" : "font-semibold text-zk-text"}`}>
           {label}
           {state === "now" ? <span className="font-semibold text-zk-ok-fg"> (now)</span> : state === "warn" ? <span className="font-semibold text-zk-warn-fg"> (sent back)</span> : null}
         </span>

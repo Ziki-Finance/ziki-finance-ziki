@@ -12,7 +12,7 @@ import type { Prisma } from "@prisma/client";
 // Only the data needed for checks. Never select keys, sealed credentials, or
 // delivery descriptions. The UI explicitly labels linked PRs as a recent sample.
 const select = {
-  id: true, name: true, slug: true, repoUrl: true, githubInstallationId: true,
+  id: true, name: true, slug: true, repoUrl: true, githubInstallationId: true, organisation: { select: { slug: true } },
   repositories: {
     select: { url: true, label: true, branch: true, githubInstallationId: true },
     orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],

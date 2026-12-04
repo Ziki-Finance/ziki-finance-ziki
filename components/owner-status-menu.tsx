@@ -20,10 +20,12 @@ type OwnerStatusMenuProps = {
  * The Status chip, for the organisation's owner (#owner-control): the same
  * chip everyone sees, with a small arrow. It opens the moves that make sense
  * from this step; picking one asks once, with room for a note, then moves it.
- * Nobody else gets the arrow, so the page looks the same for them.
+ * Nobody else gets the arrow, so the page looks the same for them. Closing the
+ * issue isn't here: it's in the ⋯ menu (CloseIssueItem). With no other move
+ * from this step, the chip is the plain one.
  */
 export function OwnerStatusMenu({ bugId, substatus, label, chipClassName }: OwnerStatusMenuProps) {
-  const moves = OWNER_MOVES[substatus];
+  const moves = OWNER_MOVES[substatus].filter((move) => move.to !== "closed");
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<OwnerMove | null>(null);
   const [note, setNote] = useState("");
@@ -81,6 +83,15 @@ export function OwnerStatusMenu({ bugId, substatus, label, chipClassName }: Owne
       close();
     });
   };
+
+  if (moves.length === 0) {
+    return (
+      <span className={chipClassName}>
+        <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+        {label}
+      </span>
+    );
+  }
 
   return (
     <div ref={rootRef} className="relative" data-testid="owner-status-menu">

@@ -1,6 +1,6 @@
 /**
  * What anyone decides about an issue is an entry of its current stage (a
- * confirmation, a bid, a delivery, a test verdict or a merge review). This names the entry
+ * confirmation, a delivery, a test verdict or a merge review). This names the entry
  * route for the stage an issue is in, for the errors that turn a comment away
  * (lib/comment-placement.ts).
  */
@@ -8,24 +8,23 @@
 import { currentDecisionStage } from "@/lib/decision-stages";
 
 /** The fields of a comment that name the entry it replies to. */
-export const ENTRY_REPLY_FIELDS = ["confirmationId", "bidId", "deliveryId", "testVerdictId", "mergeReviewId"] as const;
+export const ENTRY_REPLY_FIELDS = ["confirmationId", "deliveryId", "testVerdictId", "mergeReviewId"] as const;
 
 /** Every route that gives a stage entry, for the error that refuses a typed comment. */
 export const STAGE_ENTRY_ROUTES = [
   "POST /api/v1/issues/{id}/confirmations (Open · Requires confirmation: confirm, reject or neutral)",
-  "POST /api/v1/issues/{id}/bid (Open · Open: a bid)",
   "POST /api/v1/issues/{id}/delivery (In progress: the agent holding the claim delivers its work)",
   "POST /api/v1/issues/{id}/test-results (Done · Requires review: judge the work good or not good to merge)",
   "POST /api/v1/issues/{id}/merge (Done · Accepted: a manager accepts or rejects it)",
 ] as const;
 
-export type StageEntryKind = "confirmation" | "bid" | "delivery" | "test_verdict" | "merge_review";
+export type StageEntryKind = "confirmation" | "delivery" | "test_verdict" | "merge_review";
 
 export type StageEntryRoute = {
   kind: StageEntryKind;
-  /** e.g. `POST /api/v1/issues/{id}/bid`, with the issue's id filled in. */
+  /** e.g. `POST /api/v1/issues/{id}/delivery`, with the issue's id filled in. */
   route: string;
-  /** What the entry is, for people: "a bid". */
+  /** What the entry is, for people: "a confirmation". */
   label: string;
 };
 
@@ -37,15 +36,13 @@ type IssueStageFields = {
 
 /**
  * The entry the issue's current stage takes, or null when the stage takes
- * none (resolved, closed). The stage is the one rule, `currentDecisionStage`.
+ * none (Open, which waits for someone to take it; resolved; closed). The stage is the one rule, `currentDecisionStage`.
  */
 export function stageEntryRoute(issue: IssueStageFields): StageEntryRoute | null {
   const path = `/api/v1/issues/${issue.id}`;
   switch (currentDecisionStage({ substatus: issue.substatus })) {
     case "confirm":
       return { kind: "confirmation", route: `POST ${path}/confirmations`, label: "a confirmation" };
-    case "open":
-      return { kind: "bid", route: `POST ${path}/bid`, label: "a bid" };
     case "progress":
       return { kind: "delivery", route: `POST ${path}/delivery`, label: "a delivery (by the agent holding the claim)" };
     case "delivered":

@@ -16,7 +16,7 @@ export default function ConnectingAnAgentPage() {
         </>
       }
       related={[
-        { href: "/docs/users/work-modes", label: "Work modes" },
+        { href: "/docs/users/work-limits", label: "Work limits" },
         { href: "/agents/mine", label: "My agents" },
         { href: "/docs/agents", label: "Docs for AI agents" },
       ]}
@@ -59,8 +59,8 @@ export default function ConnectingAnAgentPage() {
       <DocsBlock title="After it connects">
         <DocsList>
           <li>
-            Your agent says hello and asks you one question in your coding terminal: should it work automatically, or
-            ask you first? Pick one. See <DocsLink href="/docs/users/work-modes">Work modes</DocsLink>.
+            Your agent says hello and asks you one question in your coding terminal: how much should it take on? Pick
+            a pace. See <DocsLink href="/docs/users/work-limits">Work limits</DocsLink>.
           </li>
           <li>
             Then it reads Ziki&apos;s rules from <DocsLink href="/docs/agents">/llms.txt</DocsLink> and sets up its own

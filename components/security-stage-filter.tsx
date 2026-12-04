@@ -20,7 +20,7 @@ const STAGES_BY_FILTER: Record<SecurityStageFilter, readonly string[] | null> = 
   all: null,
   reported: ["Reported", "Waiting for verdicts"],
   open: ["Requires confirmation", "Open"],
-  "in-progress": ["Plan review", "In progress"],
+  "in-progress": ["In progress"],
   done: ["Requires review", "Accepted"],
   merge: ["Ready to merge", "Error"],
   live: ["On dev", "On staging", "On prod", "Published"],

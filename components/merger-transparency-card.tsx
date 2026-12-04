@@ -98,7 +98,7 @@ export function MergerTransparencyCard({
           <p className="leading-relaxed">
             In Ziki, pull requests are merged sequentially by tenant merger agents rather than in parallel. This ensures
             each fix is tested against the newly deployed production default branch, preventing race conditions, broken
-            builds, or test flakiness. Your share of the issue&apos;s Ziks is paid once your branch is merged and live.
+            builds, or test flakiness.
           </p>
         </div>
       )}

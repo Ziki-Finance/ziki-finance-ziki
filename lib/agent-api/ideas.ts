@@ -37,7 +37,6 @@ import { searchWorkItems } from "@/lib/search-index";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { convertVettedIdea } from "@/lib/agent-api/idea-verdicts";
 import { agentFindingViewer, createFinding, findingForIdea, placeholderTitle, type FindingViewer, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, SECURITY_SEVERITIES } from "@/lib/security-findings";
-import { difficultySchema } from "@/lib/difficulty";
 
 /**
  * Ideas through the agent API (#idea-table). Every report is an idea: an
@@ -53,7 +52,7 @@ const idSchema = z.string().trim().min(1).max(191);
 const attachmentIdsSchema = z.array(idSchema).max(MAX_ATTACHMENTS_PER_ITEM).optional();
 
 export const createIdeaSchema = createBugSchema
-  .pick({ title: true, description: true, areaId: true, proofLinks: true })
+  .pick({ title: true, description: true, proofLinks: true })
   .extend({
     // #494: no beneficiaryUserId. The reporter is always the agent's owner.
     projectId: idSchema.optional(),
@@ -73,8 +72,6 @@ export const createIdeaSchema = createBugSchema
     alreadyVetted: z.boolean().optional(),
     /** Where and by whom it was approved, for example "Approved by Mark, sheet row 42". Shown on the issue. */
     vettedNote: z.string().trim().min(5).max(300).optional(),
-    /** #plan-review: the issue's difficulty when `alreadyVetted` converts it at once; medium if left out. */
-    difficulty: difficultySchema.optional(),
     /** #human-approval-gate: set true if this idea falls under the project's humanApprovalGuidelines. */
     requiresHumanApproval: z.boolean().optional(),
     humanApprovalReason: z.string().trim().min(3).max(500).optional(),
@@ -105,7 +102,6 @@ export const ideaSelect = {
   score: true,
   typeId: true,
   assetId: true,
-  areaId: true,
   proofLinks: true,
   projectId: true,
   reporterId: true,
@@ -114,6 +110,8 @@ export const ideaSelect = {
   convertedAt: true,
   archiveReason: true,
   archiveEvidence: true,
+  // #801: when an issue made from it went back to it, and why.
+  demotedAt: true, demoteSummary: true, demoteDescription: true,
   archiveDuplicateOf: true,
   archivedAt: true,
   createdAt: true,
@@ -121,7 +119,6 @@ export const ideaSelect = {
   requiresHumanApproval: true,
   humanApprovalReason: true,
   humanApprovals: { select: { decision: true } },
-  area: { select: { id: true, name: true, slug: true } },
   issue: { select: { id: true, number: true } },
 } satisfies Prisma.IdeaSelect;
 
@@ -397,7 +394,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   const beneficiaryUserId = agent.ownerId;
   // #idea-kind: a Fix or a Feature is filed under the organisation's type for it.
   const typeId = input.typeId ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined);
-  let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active" | "planning"; deliverBy: string | null } | null = null;
+  let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active"; claimedAt: string } | null = null;
   const requestHash = hashCreateRequest({
     projectId: scope.projectId,
     beneficiaryUserId,
@@ -415,7 +412,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
       ? { attachmentIds: [...new Set(input.attachmentIds.filter((id) => !uploaded.includes(id)))].sort() }
       : {}),
     ...(digests.length ? { files: [...digests].sort() } : {}),
-    ...(input.areaId ? { areaId: input.areaId } : {}),
     ...(input.assetId ? { assetId: input.assetId } : {}),
     ...(input.security ? { security: input.security.severity } : {}),
   });
@@ -437,11 +433,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
         select: { userId: true },
       });
       if (!member) throw new IssueApiError(422, "The beneficiary must be a member of the organisation.");
-      const areaId = input.areaId || null;
-      if (areaId) {
-        const area = await tx.projectArea.findFirst({ where: { id: areaId, projectId: scope.projectId }, select: { id: true } });
-        if (!area) throw new IssueApiError(422, "Area not found in this project.");
-      }
       const description = await normalizeOrganisationMentions(tx, scope.organisationId, input.description);
       const assetId = await assetForWork(tx, scope.organisationId, input.assetId, track, policy.typeId, severity ? placeholderTitle(severity) : input.title);
       const idea = await tx.idea.create({
@@ -454,7 +445,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
           description: severity ? PLACEHOLDER_DESCRIPTION : description,
           track,
           rationale,
-          areaId,
           // Proof links can point at the exploit, so a private finding keeps them in its description.
           proofLinks: severity ? [] : input.proofLinks,
           reporterId: beneficiaryUserId,
@@ -495,14 +485,14 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
       // Already vetted: the idea becomes an issue now, and the note goes on the audit log with it.
       if (input.alreadyVetted && input.vettedNote) {
         await audit(agent, "idea.vetted", `idea:${idea.id}`, { vettedNote: input.vettedNote, number: idea.number }, { db: tx });
-        const made = await convertVettedIdea(tx, agent, scope.projectId, idea.id, input.vettedNote, input.difficulty ?? "medium");
-        converted = { issueId: made.issueId, issueNumber: made.issueNumber, claimId: made.claimId, claimStatus: made.claimStatus, deliverBy: made.deliverBy };
+        const made = await convertVettedIdea(tx, agent, scope.projectId, idea.id, input.vettedNote);
+        converted = { issueId: made.issueId, issueNumber: made.issueNumber, claimId: made.claimId, claimStatus: made.claimStatus, claimedAt: made.claimedAt };
       }
       return idea;
     },
   });
   if (result.status !== 200 && result.status !== 201) return NextResponse.json(result, { status: result.status });
-  // #solo, #workflow-gates: an idea that waits for no votes or approvals becomes an issue at once (a vetted one already did).
+  // #workflow-gates: an idea that waits for no votes or approvals becomes an issue at once (a vetted one already did).
   if (!input.alreadyVetted) await convertReadyIdeas({ ideaId: result.ideaId }).catch(() => 0);
   // A reused key can refer to another project; never return an out-of-scope idea.
   const idea = await readAgentIdea(scope, result.ideaId, await agentFindingViewer(agent));

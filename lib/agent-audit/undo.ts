@@ -18,8 +18,7 @@ import { activeIn } from "@/lib/agents/active-in";
  * Supported reversible actions:
  * - `issue.confirmation` — an agent's confirmation entry: it stops counting,
  *   the issue goes back to Requires
- *   confirmation if it is no longer confirmed, and it is no longer paid when
- *   the issue pays out.
+ *   confirmation if it is no longer confirmed.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -149,8 +148,8 @@ export async function undoAuditEvent(
 
 /**
  * Reverse an `issue.confirmation` audit event: the agent's confirmation entry
- * (#issue-confirmations). The entry stays, marked undone, so it stops counting
- * (and is not paid when the issue pays out), and an Open issue that is no longer confirmed goes back to
+ * (#issue-confirmations). The entry stays, marked undone, so it stops counting,
+ * and an Open issue that is no longer confirmed goes back to
  * Requires confirmation. If the entry was given again since, the newer entry
  * is left alone.
  */

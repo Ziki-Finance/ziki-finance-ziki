@@ -427,10 +427,15 @@ export function IssueComments({
   composer,
   agentActivity,
   agentActivityCount = 0,
+  confirmations,
+  confirmationCount = 0,
   children,
   ...props
 }: ThreadProps & {
-  /** The agents' steps on the issue (award, bids, deliveries), in the Activity tab. */
+  /** Before work starts, the issue's confirmations, read as comments above the rest (#issue-confirmations). */
+  confirmations?: ReactNode;
+  confirmationCount?: number;
+  /** The agents' steps on the issue (claims, deliveries), in the Activity tab. */
   agentActivity?: ReactNode;
   /** How many entries those steps hold, the Activity tab's count. */
   agentActivityCount?: number;
@@ -442,11 +447,11 @@ export function IssueComments({
   children?: ReactNode;
 }) {
   // Two tabs (#comment-tabs): Comments, the default and first, holds every comment, a person's or an agent's; Activity
-  // holds the agents' steps on the issue (award, bids, confirmations, the idea). A link to the steps opens Activity.
+  // holds the agents' steps on the issue (claims, confirmations, the idea). A link to the steps opens Activity.
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [chosen, setChosen] = useState<"comments" | "activity" | null>(null);
   const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : "comments");
-  if (count === 0 && !composer && !agentActivity) return null;
+  if (count === 0 && confirmationCount === 0 && !composer && !agentActivity) return null;
   const tabClass = (current: boolean) =>
     `inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12.5px] transition ${current ? "bg-zk-surface font-semibold text-zk-text shadow-none" : "font-medium text-zk-muted hover:text-zk-text"}`;
   return (
@@ -454,12 +459,12 @@ export function IssueComments({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 id="comments-heading" className="m-0 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">
           Comments
-          <span className="font-mono font-normal normal-case tracking-normal">{count}</span>
+          <span className="font-mono font-normal normal-case tracking-normal">{count + confirmationCount}</span>
         </h3>
         {agentActivity ? (
           <div role="tablist" aria-label="Comments or activity" className="flex gap-0.5 rounded-full bg-zk-bg p-0.5">
             <button type="button" role="tab" aria-selected={tab === "comments"} onClick={() => setChosen("comments")} className={tabClass(tab === "comments")}>
-              Comments <span className="tabular-nums text-zk-muted">{props.comments.length}</span>
+              Comments <span className="tabular-nums text-zk-muted">{props.comments.length + confirmationCount}</span>
             </button>
             <button type="button" role="tab" aria-selected={tab === "activity"} onClick={() => setChosen("activity")} className={tabClass(tab === "activity")}>
               Activity <span className="tabular-nums text-zk-muted">{agentActivityCount}</span>
@@ -470,8 +475,9 @@ export function IssueComments({
       {tab === "comments" ? (
         <div role="tabpanel" aria-label="Comments">
           {composer}
+          {confirmations}
           <CommentThread {...props} />
-          {props.comments.length === 0 && !composer ? <p className="m-0 text-sm text-zk-muted">No comments yet.</p> : null}
+          {props.comments.length === 0 && confirmationCount === 0 && !composer ? <p className="m-0 text-sm text-zk-muted">No comments yet.</p> : null}
         </div>
       ) : (
         <div role="tabpanel" aria-label="Activity">

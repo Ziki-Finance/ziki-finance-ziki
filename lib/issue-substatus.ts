@@ -6,20 +6,18 @@ import type { Status, Substatus } from "@prisma/client";
  * (`Bug.substatus`, the step it is at). The two always move together:
  * every write goes through `moveTo`, so `status` is always `STATUS_OF[substatus]`.
  *
- * - Open: Requires confirmation → Open (waiting for bids)
- * - In progress: Plan review (a complex issue's awarded agent writes its plan
- *   and its owner approves it, #plan-review) → In progress
+ * - Open: Requires confirmation → Open (waiting for someone to take it)
+ * - In progress
  * - Done: Requires review (delivered, being judged) → Accepted (judged good to merge)
  * - Merge: Ready to merge, or Error (the latest pull request report says it can't merge), or Awaiting release (merged
  *   into another branch, such as staging, not yet released to the default branch)
  * - Live (`resolved`): On dev → On staging → On prod (where agents report it is deployed), or Published (marketing work a manager accepted),
- *   or Force-merged (merged by the local coder outside Ziki's checks, judged afterwards, #force-merge) and Broken (judged faulty after a force-merge: takes bids for a fix)
+ *   or Force-merged (merged by the local coder outside Ziki's checks, judged afterwards, #force-merge) and Broken (judged faulty after a force-merge: waits for a fix like an Open issue)
  * - Closed
  */
 export const STATUS_OF = {
   requires_confirmation: "open",
   open: "open",
-  plan_review: "in_progress",
   in_progress: "in_progress",
   requires_review: "done",
   accepted: "done",
@@ -38,7 +36,7 @@ export const STATUS_OF = {
 /** Each main status's substatuses, in pipeline order. */
 export const SUBSTATUSES: Record<Status, readonly Substatus[]> = {
   open: ["requires_confirmation", "open"],
-  in_progress: ["plan_review", "in_progress"],
+  in_progress: ["in_progress"],
   done: ["requires_review", "accepted"],
   merge: ["ready_to_merge", "error", "awaiting_release"],
   resolved: ["on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken"],
@@ -46,17 +44,14 @@ export const SUBSTATUSES: Record<Status, readonly Substatus[]> = {
 };
 
 /**
- * Where an issue takes bids and awards (#open-award): Open, while it awaits
+ * Where an issue waits for someone to take it: Open, while it awaits
  * confirmation too, and Live · Broken, merged but faulty after a force-merge
  * (#force-merge), so someone fixes it.
  */
-export const BIDDING_SUBSTATUSES: readonly Substatus[] = ["requires_confirmation", "open", "merged_broken"];
+export const WAITING_SUBSTATUSES: readonly Substatus[] = ["requires_confirmation", "open", "merged_broken"];
 
-/** Where an award can be accepted and the work started: confirmed and open, or Live · Broken. */
-export const AWARDABLE_SUBSTATUSES: readonly Substatus[] = ["open", "merged_broken"];
-
-export function takesBids(substatus: Substatus): boolean {
-  return BIDDING_SUBSTATUSES.includes(substatus);
+export function isWaitingForWork(substatus: Substatus): boolean {
+  return WAITING_SUBSTATUSES.includes(substatus);
 }
 
 /** The data that moves an issue to `substatus`: both columns, set together. */

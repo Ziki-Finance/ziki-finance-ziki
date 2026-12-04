@@ -26,9 +26,6 @@ import { checksFor, loadProofRules } from "@/lib/proof";
  *   request, else the issue's last update), so its author delivers it first;
  * - someone is there to credit (`creditedUserId`): the active claim's
  *   beneficiary, else the assignee, else the owner of the agent that linked it.
- *
- * An issue another agent has held for under 12 hours still can't be delivered
- * by anyone else (#deliver-claims).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -65,7 +62,7 @@ export async function strandedDelivery(bugId: string, db: Db = prisma, now: Date
     select: { createdAt: true, agent: { select: { ownerUserId: true } } },
   });
   const verdicts = await db.testVerdict.findMany({
-    where: { bugId, pullRequestUrl },
+    where: { bugId, pullRequestUrl, supersededAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { ...judgementSelect, createdAt: true },
   });
@@ -77,7 +74,7 @@ export async function strandedDelivery(bugId: string, db: Db = prisma, now: Date
   if (!creditedUserId) return null;
 
   const checks = checksFor(await loadProofRules(db, bug.organisationId), bug);
-  const { good } = countJudgements(verdicts, bug, [creditedUserId], checks);
+  const { good } = countJudgements(verdicts, bug, checks);
   const { verdictsNeeded } = await workflowFor(bug.projectId, db);
   return { pullRequestUrl, creditedUserId, linkedAt, goodVerdicts: good, needed: verdictsNeeded };
 }

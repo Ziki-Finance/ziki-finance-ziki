@@ -1,4 +1,5 @@
 import { parseTrackFilter, trackFilter } from "@/lib/marketing/track";
+import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { GUEST_BLOCKED_ACTIONS, GUEST_BLOCKED_MESSAGE } from "@/lib/agents/guest-access";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -10,12 +11,9 @@ import { audit } from "@/lib/agents/audit";
 import { consumeAgentBudget, agentBudgetExceededResponse } from "@/lib/agents/rate-budget";
 import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate-budget-headers";
 import { commentSchema, statusSchema, substatusSchema, commentLabel } from "@/lib/validations/issue";
-import { rewardView } from "@/lib/agent-api/reward-estimates";
 import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
-import { parseProjectAreaFilter, projectAreaFilterWhere } from "@/lib/project-area-filter";
-import { currentHold } from "@/lib/issue-holders";
-import { currentPlan } from "@/lib/agent-api/plan";
-import { OPEN_BID_WHERE } from "@/lib/open-bids";
+import { currentHolds } from "@/lib/issue-holders";
+import { refreshIssueClaims } from "@/lib/agent-api/claims";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
 import { cursorOrderBy, cursorWhere, decodeCursor, LIMIT_RANGE_ERROR, pageSize, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
@@ -30,7 +28,7 @@ import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { notifyLater } from "@/lib/notify";
 import type { NotificationEvent } from "@/lib/notifications";
 import { logger } from "@/lib/logger";
-import { IssueApiError } from "@/lib/agent-api/errors";
+import { invalidInputBody, IssueApiError } from "@/lib/agent-api/errors";
 import { latestPullRequestReport, pullRequestStateView } from "@/lib/agent-api/pull-request-report";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { entrySummary } from "@/lib/agent-api/entry-fields";
@@ -145,9 +143,7 @@ export async function agentIssueRequest(
   request: NextRequest, action: string, level: AgentLevel | "read", target: string | null,
   run: (agent: AgentContext) => Promise<Response>,
   // `write` charges a `"read"` route that changes data (#515) to the write budget.
-  // `heartbeat` charges the claim-keeping-ping budget instead of write (#556), so an
-  // agent at its write cap can still heartbeat the claims it's actively working.
-  options: { budget?: "none" | "write" | "heartbeat" } = {},
+  options: { budget?: "none" | "write" } = {},
 ): Promise<Response> {
   let agent: AgentContext | undefined;
   let response: Response | undefined;
@@ -161,16 +157,14 @@ export async function agentIssueRequest(
     if (agent.guest && GUEST_BLOCKED_ACTIONS.has(action)) {
       throw new IssueApiError(403, GUEST_BLOCKED_MESSAGE, { error: "guest_not_allowed", message: GUEST_BLOCKED_MESSAGE });
     }
-    if (agent.pausedAt && action !== "claims.heartbeat" && (action === "work.read" || level !== "read" || options.budget === "write")) {
+    if (agent.pausedAt && (action === "work.read" || level !== "read" || options.budget === "write")) {
       throw new IssueApiError(423, "This agent is paused by its owner.");
     }
     if (options.budget === "none") {
       // Retired or non-working routes must not spend the caller's budget (#554).
       response = await run(agent);
     } else {
-      const budgetKind = options.budget === "heartbeat"
-        ? "heartbeat"
-        : level === "read" && options.budget !== "write" ? "read" : "write";
+      const budgetKind = level === "read" && options.budget !== "write" ? "read" : "write";
       const budget = await consumeAgentBudget(
         { id: agent.agentId, burst: agent.burst, burstUntil: agent.burstUntil ?? null },
         budgetKind,
@@ -184,7 +178,7 @@ export async function agentIssueRequest(
     }
   } catch (error) {
     if (error instanceof IssueApiError) response = NextResponse.json(error.body ? { error: error.message, ...error.body } : { error: error.message }, { status: error.status });
-    else if (error instanceof z.ZodError) response = NextResponse.json({ error: "Invalid input.", details: error.issues }, { status: 422 });
+    else if (error instanceof z.ZodError) response = NextResponse.json(invalidInputBody(error.issues), { status: 422 });
     else response = agentErrorResponse(error);
   } finally {
     if (agent) {
@@ -246,17 +240,21 @@ export async function issueProject(agent: AgentContext, params: URLSearchParams,
 
 type Scope = { organisationId: string; projectId: string };
 export const issueSelect = {
-  id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, difficulty: true, track: true,
+  id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, track: true,
   // Marketing work: the revision rounds used so far (D4).
   revisionCount: true,
   // D6: the related product issue a marketing issue links to, or null.
   linkedIssue: { select: { id: true, number: true, title: true } },
   // #close-reasons: why, on what evidence and when a closed issue was closed.
   closeReason: true, closeEvidence: true, closedAt: true,
+  // #786: what did the work of an issue closed as done elsewhere.
+  doneByIssueId: true, doneByPullRequestUrl: true,
   typeId: true, reporterId: true, assigneeId: true, beneficiaryUserId: true,
+  // #491: the assigned person's id and display name (never their email), or null.
+  assignee: { select: { id: true, name: true } },
   // #marketing-assets: the marketing asset it is on, or null.
   assetId: true,
-  createdByAgentId: true, projectId: true, areaId: true, createdAt: true, updatedAt: true, proofLinks: true,
+  createdByAgentId: true, projectId: true, createdAt: true, updatedAt: true, proofLinks: true,
   voteCount: true,
   // #idea-table: the idea this issue was converted from.
   idea: { select: { id: true, number: true, score: true, convertedAt: true } },
@@ -266,23 +264,28 @@ export const issueSelect = {
   // the verdict and merge gates read.
   pullRequestUrl: true,
   pullRequestHeadSha: true,
-  area: { select: { id: true, name: true, slug: true } },
-  // #rewards: what solving it pays, in $, and how far the estimating has got.
-  reward: true, rewardEstimateCount: true, rewardFixedAt: true, lockedPriceZik: true, zikiEstimateZik: true,
   // #live-confirmed: when someone approved the live work, and who (a person; a manager agent approves for its owner).
   liveConfirmedAt: true, liveConfirmedById: true,
 } satisfies Prisma.BugSelect;
 
 /**
- * #409: the shared parsers turn an unknown id into "no filter" so a stale web
- * link shows everything. An API client that sends a mistyped id must be told,
- * not handed the whole backlog.
+ * `?pullRequestUrl=` on the issue list (#787): the issues whose linked pull request is that one, however the link was
+ * written (any case, with or without a trailing `/files`, `#…` or `?…`). Null without the parameter; 422 for an address
+ * that isn't a GitHub pull request.
  */
-export function requireKnownFilter(name: "area", raw: string | null, parsed: string | null): string | null {
-  if (raw?.trim() && parsed === null) {
-    throw new IssueApiError(422, `Unknown ${name} id "${raw.trim()}". Use an id from this project, or "none".`);
+export function pullRequestFilter(raw: string | null): Prisma.BugWhereInput | null {
+  if (raw === null || !raw.trim()) return null;
+  const ref = parsePullRequestUrl(raw.trim());
+  if (!ref) {
+    throw new IssueApiError(422, "pullRequestUrl must be a GitHub pull request address, such as https://github.com/acme/app/pull/12.", { error: "invalid_request", field: "pullRequestUrl" });
   }
-  return parsed;
+  const canonical = `https://github.com/${ref.owner}/${ref.repo}/pull/${ref.number}`;
+  return {
+    OR: [
+      { pullRequestUrl: { equals: canonical, mode: "insensitive" } },
+      ...["/", "#", "?"].map((next) => ({ pullRequestUrl: { startsWith: `${canonical}${next}`, mode: "insensitive" as const } })),
+    ],
+  };
 }
 
 export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
@@ -300,10 +303,8 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
       assigneeId = parsed.data;
     }
   }
-  const requestedArea = params.get("area");
-  const areas = requestedArea
-    ? await prisma.projectArea.findMany({ where: { projectId: scope.projectId }, select: { id: true, name: true } })
-    : [];
+  // #787: the issues linked to one pull request, to find what a merged pull request delivered.
+  const pullRequest = pullRequestFilter(params.get("pullRequestUrl"));
   const cursorRaw = params.get("cursor");
   const cursor = decodeCursor(cursorRaw);
   if (cursorRaw !== null && !cursor) throw new IssueApiError(400, "Invalid cursor.");
@@ -322,17 +323,15 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
     ...(status ? { status } : {}),
     ...(substatus ? { substatus } : {}),
     ...(assigneeId !== undefined ? { assigneeId } : {}),
-    ...projectAreaFilterWhere(requireKnownFilter("area", requestedArea, parseProjectAreaFilter(requestedArea, areas))),
+    ...(pullRequest ? { AND: [pullRequest] } : {}),
   };
   let rows;
   if (q && boundSearchTerm(q).length >= 3) {
     try {
-      const selectedArea = requireKnownFilter("area", requestedArea, parseProjectAreaFilter(requestedArea, areas));
       const filters = [
         ...(status ? [`status:=${status}`] : []),
         ...(substatus ? [`substatus:=${substatus}`] : []),
         ...(assigneeId === null ? ["hasAssignee:=false"] : typeof assigneeId === "string" ? [`assigneeId:=${assigneeId}`] : []),
-        ...(selectedArea === "none" ? ["hasArea:=false"] : selectedArea ? [`areaId:=${selectedArea}`] : []),
         // Typesense supports numeric ranges, not string range filters. Fetch
         // through the cursor timestamp, then apply the full (time, id) cursor
         // predicate in PostgreSQL before counting the page.
@@ -374,13 +373,9 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
  * #importance: an issue's importance, read from `Bug.voteCount`, which keeps its
  * column name.
  */
-export function withImportance<T extends { voteCount: number; reward?: { toNumber(): number } | number; rewardEstimateCount?: number; rewardFixedAt?: Date | null }>(
-  row: T,
-): Omit<T, "voteCount" | "reward" | "rewardEstimateCount" | "rewardFixedAt"> & { importance: number; reward: ReturnType<typeof rewardView> | null } {
-  const { voteCount, reward, rewardEstimateCount, rewardFixedAt, ...rest } = row;
-  // #rewards: the reward in $, with how many estimates it averages and whether it is fixed.
-  const rewardJson = reward === undefined ? null : rewardView({ reward, rewardEstimateCount: rewardEstimateCount ?? 0, rewardFixedAt: rewardFixedAt ?? null });
-  return { ...rest, importance: voteCount, reward: rewardJson } as Omit<T, "voteCount" | "reward" | "rewardEstimateCount" | "rewardFixedAt"> & { importance: number; reward: ReturnType<typeof rewardView> | null };
+export function withImportance<T extends { voteCount: number }>(row: T): Omit<T, "voteCount"> & { importance: number } {
+  const { voteCount, ...rest } = row;
+  return { ...rest, importance: voteCount };
 }
 
 /** A comment's upvotes (#comment-votes) as `votes`, in place of Prisma's `_count`. */
@@ -421,24 +416,18 @@ export function securityJson(row: FindingRow | null, viewer: FindingViewer | nul
   };
 }
 
-/** The issue's plan as the issue read shows it: the entry's fields without its revisions and replies. */
-async function planSummary(bugId: string) {
-  const plan = await currentPlan(bugId);
-  if (!plan) return null;
-  const summary: Partial<typeof plan> = { ...plan };
-  delete summary.revisions;
-  delete summary.replies;
-  return summary;
-}
-
 export async function readAgentIssue(scope: Scope, id: string, viewer: FindingViewer | null = null) {
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const ref = parseIssueRef(id);
+  const where = { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false };
+  // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
+  const found = await prisma.bug.findFirst({ where, select: { id: true } });
+  if (found) await refreshIssueClaims(found.id);
   const issue = await prisma.bug.findFirst({
-    where: { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false },
+    where,
     select: { ...issueSelect, voteCount: true, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
-      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, bidId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
+      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
       // #645: metadata only; agents read the bytes at `url` (#722).
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -446,11 +435,11 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
     }, confirmations: {
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       select: confirmationSelect,
-    }, bids: {
-      // #issue-bids: the open bids (GET /issues/{id}/bid has their replies).
-      where: OPEN_BID_WHERE,
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, agentId: true, beneficiaryUserId: true, summary: true, description: true, createdAt: true, updatedAt: true },
+    }, rechecks: {
+      // #853: what agents found re-checking it after related code changed, newest first.
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 20,
+      select: { id: true, result: true, summary: true, description: true, commitSha: true, agentId: true, triggerBugId: true, trigger: { select: { number: true } }, updatedAt: true },
     }, _count: { select: { comments: { where: { deletedAt: null } } } } },
   });
   if (!issue) throw new IssueApiError(404, "Issue not found.");
@@ -462,10 +451,9 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
     // #722: each file with the URL an agent reads it from, with its key.
     attachments: (issue.attachments ?? []).map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })),
     confirmed,
-    // Who has the issue now (its claim), or null: the agent and the person it works for.
-    holder: await currentHold(issue.id),
-    // #plan-review: the current plan on a complex issue (steps, decision, round, reviewBy), or null.
-    plan: await planSummary(issue.id),
+    // #claims: every live claim on it, newest first: the agents waiting in its claim window or holding it, each with
+    // its clock (phase, windowEndsAt, warnAt, reopenAt, expireAt). Empty when nobody has it.
+    claims: await currentHolds(issue.id),
     // #live-confirmed: who approved the live work, or null.
     liveConfirmedBy: issue.liveConfirmedById
       ? await prisma.user.findUnique({ where: { id: issue.liveConfirmedById }, select: { id: true, name: true } })
@@ -507,7 +495,7 @@ export async function countAgentIssues(scope: Scope, params: URLSearchParams) {
 
 /** What a paged comment carries: the embedded read's fields plus who wrote it. */
 const commentSelect = {
-  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, bidId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true,
+  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true,
   author: { select: { id: true, name: true } },
   agent: { select: { id: true, name: true } },
   _count: { select: { votes: true } },
@@ -564,6 +552,9 @@ async function normalizeOrganisationMentions(db: Prisma.TransactionClient, organ
   return normalizeMentions(body, new Map(users.map((user) => [user.id, user.name])));
 }
 
+/** How long an exact repeat of an agent's own comment on the same issue is refused (#1509). */
+export const REPEAT_COMMENT_WINDOW_MS = 60 * 60_000;
+
 export async function commentOnAgentIssue(agent: AgentContext, request: NextRequest, issueRef: string) {
   const raw = await issueJson(request);
   // Comments have no type or metadata. Say why, instead of the bare
@@ -594,6 +585,15 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
     }
     parentAuthorId = placement.parentAuthorId;
     const body = await normalizeOrganisationMentions(tx, scope.organisationId, input.body);
+    // #1509: the same agent posting the same text on the same issue again within the hour is a repeat, not a comment.
+    const repeat = await tx.comment.findFirst({
+      where: { bugId, agentId: agent.agentId, body, deletedAt: null, createdAt: { gte: new Date(Date.now() - REPEAT_COMMENT_WINDOW_MS) } },
+      select: { id: true, createdAt: true },
+    });
+    if (repeat) {
+      const message = "You already posted this exact comment on this issue within the last hour. Edit or reply to it instead of posting it again.";
+      throw new IssueApiError(409, message, { error: "duplicate_comment", message, commentId: repeat.id, postedAt: repeat.createdAt.toISOString() });
+    }
     const created = await tx.comment.create({
       data: {
         bugId,
@@ -604,11 +604,9 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         body,
         reason: input.reason ?? null,
         confirmationId: placement.confirmationId,
-        bidId: placement.bidId,
         deliveryId: placement.deliveryId,
         testVerdictId: placement.testVerdictId,
         mergeReviewId: placement.mergeReviewId,
-        planId: placement.planId,
         parentId: placement.parentId,
       },
       select: {
@@ -622,7 +620,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         reason: true,
         parentId: true,
         confirmationId: true,
-        bidId: true,
         deliveryId: true,
         testVerdictId: true,
         mergeReviewId: true,

@@ -28,7 +28,7 @@ export async function askProjectChatAction(slug: ProjectRef, history: unknown): 
 
   const project = await prisma.project.findUnique({
     where: { id: context.project.id },
-    select: { name: true, siteUrl: true, repoUrl: true },
+    select: { name: true, siteUrl: true, repoUrl: true, repositories: { orderBy: { createdAt: "asc" }, select: { url: true, label: true } } },
   });
   if (!project) return { ok: false, error: "Project not found." };
 

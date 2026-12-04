@@ -15,14 +15,14 @@ import {
 
 /**
  * Write limits and abuse boundaries: an agent's writes have a per-minute
- * runaway guard, reads and heartbeats have their own counters, and sign-in
+ * runaway guard, reads have their own counter, and sign-in
  * limits can't be dodged by changing the email or the forwarded IP.
  */
 const MINUTE = 60 * 1000;
 const standard = { id: "agent-standard", burst: false };
 const WRITES = AGENT_RATE_BUDGETS.standard.write.max;
 
-async function spend(agent: { id: string; burst: boolean }, kind: "read" | "write" | "heartbeat", times: number, now: number) {
+async function spend(agent: { id: string; burst: boolean }, kind: "read" | "write", times: number, now: number) {
   for (let i = 0; i < times; i++) {
     const result = await consumeAgentBudget(agent, kind, now + i);
     if (!result.allowed) throw new Error(`rejected at request ${i + 1}`);
@@ -48,11 +48,10 @@ describe("agent write guard", () => {
     expect((await consumeAgentBudget(standard, "write", MINUTE + WRITES)).allowed).toBe(true);
   });
 
-  it("keeps writes, reads and heartbeats apart, and each agent apart", async () => {
+  it("keeps writes and reads apart, and each agent apart", async () => {
     await spend(standard, "write", WRITES, 0);
     expect((await consumeAgentBudget(standard, "write", 1000)).allowed).toBe(false);
     expect((await consumeAgentBudget(standard, "read", 1000)).allowed).toBe(true);
-    expect((await consumeAgentBudget(standard, "heartbeat", 1000)).allowed).toBe(true);
     expect((await consumeAgentBudget({ id: "other", burst: false }, "write", 1000)).allowed).toBe(true);
   });
 

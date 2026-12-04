@@ -7,13 +7,12 @@ import { reviewerConflict, ReviewerNotIndependentError, type ReviewedBug } from 
 import { hasLevel } from "@/lib/agents/levels";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { approvedPlanSummary } from "@/lib/agent-api/plan";
 import { publish } from "@/lib/agent-api/events";
 import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
+import { creditAcceptedWork, restartClaimClocks } from "@/lib/agent-api/claims";
 import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
 import { afterSendBack, judgementCounts, trackRules } from "@/lib/marketing/track";
-import { releasePayoutIfLive, releasePayoutNow } from "@/lib/coins/issue-payout";
 import { assertRedesignOpen } from "@/lib/redesigns";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
@@ -61,11 +60,10 @@ import { sameCommit } from "@/lib/github/commit-sha";
  * at the head Ziki has. The merge itself happens on GitHub, by the merger agent;
  * an independent agent then reports it merged, and resolving it
  * (`POST /issues/{id}/resolve`, lib/agent-api/reconcile-merged.ts) makes the
- * issue Live (`finalizeResolved`); it pays out once live (lib/coins/issue-payout.ts).
+ * issue Live (`finalizeResolved`).
  *
  * Marketing work (#M-API-5) has no pull request, merge or deploy (D1): a
- * manager's accept moves it from Done · Accepted straight to Live · Published
- * and pays out its funded Ziks at once (#one-payment).
+ * manager's accept moves it from Done · Accepted straight to Live · Published.
  */
 
 export const mergeBugSelect = {
@@ -90,6 +88,7 @@ export const mergeBugSelect = {
       id: true,
       status: true,
       claimedAt: true,
+      deliveredAt: true,
       releasedAt: true,
       agentId: true,
       beneficiaryUserId: true,
@@ -361,7 +360,7 @@ async function reviewFix(
   if (marketing) {
     // D1: a manager accepts Done · Accepted marketing work straight to Live ·
     // Published. No confirmation, redesign or pull request gate, and no
-    // deployment reports to wait for, so it pays out here.
+    // deployment reports to wait for.
     if (bug.substatus !== "accepted") {
       return {
         status: 409,
@@ -370,7 +369,7 @@ async function reviewFix(
         message: "Marketing work can be accepted once its reviewers approve it (Done · Accepted).",
       };
     }
-    const { reviewers, weight } = await countedMarketingReviewers(bug, claim, credited);
+    const { reviewers, weight } = await countedMarketingReviewers(bug, claim);
     const { verdictsNeeded } = workflow;
     if (weight < verdictsNeeded) {
       return {
@@ -446,7 +445,7 @@ async function reviewFix(
     };
   }
 
-  const { reviewers, weight, acceptedHeadSha } = await countedReviewers(bug, claim, credited);
+  const { reviewers, weight, acceptedHeadSha } = await countedReviewers(bug, claim);
 
   const { verdictsNeeded } = workflow;
   if (weight < verdictsNeeded) {
@@ -577,7 +576,7 @@ export function acceptBlock(gate: PrGate, conflictTodo?: string): AcceptBlock | 
     return {
       error: "already_merged",
       message: "The latest report says the pull request is merged into the default branch already.",
-      todo: "Resolve it instead (POST /api/v1/issues/{id}/resolve): that makes it Live, and it pays out once 3 people report it deployed.",
+      todo: "Resolve it instead (POST /api/v1/issues/{id}/resolve): that makes it Live.",
     };
   }
   if (gate.awaitingRelease) return { error: "awaiting_release", message: reason };
@@ -618,17 +617,16 @@ export async function creditedDeliveryUsers(
 export async function countedReviewers(
   bug: ReviewedBug & { id: string; organisationId: string; pullRequestUrl: string | null; pullRequestHeadSha: string | null },
   claim: MergeClaim,
-  credited: readonly string[],
 ): Promise<{ reviewers: string[]; weight: number; acceptedHeadSha: string | null }> {
   const [all, scope] = await Promise.all([
     prisma.testVerdict.findMany({
       // #526: only verdicts on the pull request linked now count; one on an
       // earlier PR, or with none, says nothing about this code.
-      where: { bugId: bug.id, goodToMerge: true, pullRequestUrl: bug.pullRequestUrl ?? "" },
+      where: { bugId: bug.id, goodToMerge: true, pullRequestUrl: bug.pullRequestUrl ?? "", supersededAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, goodToMerge: true, headSha: true, proof: true, onBehalfOfUserId: true, agent: { select: { id: true, ownerUserId: true, activations: activeLevels } } },
+      select: { id: true, goodToMerge: true, headSha: true, proof: true, onBehalfOfUserId: true, weightClass: true, agent: { select: { id: true, ownerUserId: true, activations: activeLevels } } },
     }),
-    prisma.bug.findUnique({ where: { id: bug.id }, select: { projectId: true, typeId: true, areaId: true } }),
+    prisma.bug.findUnique({ where: { id: bug.id }, select: { typeId: true } }),
   ]);
   // Where the organisation has checks, only judgements with proof count, and earn (lib/proof.ts).
   const checks = scope ? checksFor(await loadProofRules(prisma, bug.organisationId), scope) : NO_CHECKS;
@@ -636,12 +634,9 @@ export async function countedReviewers(
 
   // Checked again now, not only when submitted: a claim taken since, or a
   // verdict from the claim holder's own side, no longer counts. #489: the
-  // acceptance is bound to the code the reviewers signed off on.
-  // With no claim, nothing from or for the credited person counts, as in tested-status.ts countJudgements.
-  const countable = claim
-    ? verdicts
-    : verdicts.filter((v) => !credited.includes(v.agent.ownerUserId) && !credited.includes(v.onBehalfOfUserId));
-  return countedMergeVerdicts(countable, claim, bug, bug.organisationId, bug.pullRequestHeadSha ?? null);
+  // acceptance is bound to the code the reviewers signed off on. #791: only the claim's agent is left out
+  // (countedMergeVerdicts); with no claim, nobody is, as in tested-status.ts countJudgements.
+  return countedMergeVerdicts(verdicts, claim, bug, bug.organisationId, bug.pullRequestHeadSha ?? null);
 }
 
 /**
@@ -652,10 +647,9 @@ export async function countedReviewers(
 export async function countedMarketingReviewers(
   bug: ReviewedBug & { id: string; organisationId: string; track: WorkTrack },
   claim: MergeClaim,
-  credited: readonly string[],
 ): Promise<{ reviewers: string[]; weight: number }> {
   const verdicts = await prisma.testVerdict.findMany({
-    where: { bugId: bug.id, goodToMerge: true },
+    where: { bugId: bug.id, goodToMerge: true, supersededAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
@@ -663,6 +657,7 @@ export async function countedMarketingReviewers(
       pullRequestUrl: true,
       updatedAt: true,
       onBehalfOfUserId: true,
+      weightClass: true,
       agent: { select: { id: true, ownerUserId: true, activations: activeLevels } },
     },
   });
@@ -672,20 +667,15 @@ export async function countedMarketingReviewers(
     select: { updatedAt: true, pullRequestUrl: true },
   });
   const current = delivery ? verdicts.filter((verdict) => judgementCounts(bug.track, verdict, delivery)) : verdicts;
-  // With no claim, nothing from or for the credited person counts, as in
-  // tested-status.ts countJudgements.
-  const countable = claim
-    ? current
-    : current.filter((v) => !credited.includes(v.agent.ownerUserId) && !credited.includes(v.onBehalfOfUserId));
-  const { reviewers, weight } = countedMergeVerdicts(countable, claim, bug, bug.organisationId);
+  // #791: only the claim's agent is left out (countedMergeVerdicts), as in tested-status.ts countJudgements.
+  const { reviewers, weight } = countedMergeVerdicts(current, claim, bug, bug.organisationId);
   return { reviewers, weight };
 }
 
 /**
  * Finishes a marketing accept in the caller's transaction (#M-API-5, D1): the
- * issue moves to Live · Published, its claim is released, and its funded Ziks pay everyone who worked on it at
- * once (#one-payment): marketing work has no deployment reports to wait on. The audit row and the
- * `issue.accepted` event record it.
+ * issue moves to Live · Published and its claim is released: marketing work has no deployment reports to wait
+ * on. The audit row and the `issue.accepted` event record it.
  */
 async function acceptMarketing(
   tx: Prisma.TransactionClient,
@@ -716,13 +706,8 @@ async function acceptMarketing(
       },
     },
   });
-  await tx.issueClaim.updateMany({
-    where: { bugId: bug.id, status: "active", releasedAt: null },
-    data: { status: "released", releasedAt: new Date(), releaseReason: "accepted" },
-  });
-
-  // #one-payment: the issue's funded Ziks pay everyone who worked on it now: marketing work has no deployment reports to wait on.
-  const paid = await releasePayoutNow(tx, bug.id);
+  // #claims: the agent whose delivery is accepted gets the credit; every other claim is superseded.
+  await creditAcceptedWork(tx, bug, "accepted");
 
   const facts = {
     solverUserId,
@@ -731,7 +716,6 @@ async function acceptMarketing(
     track: "marketing" as const,
     mergeReviewId: saved.review.id,
     summary: saved.review.summary,
-    payoutReleased: paid,
   };
   await audit(agent, "issue.accepted", `bug:${bug.id}`, { ...facts, ...moved }, { bugId: bug.id, db: tx });
   await publish(tx, {
@@ -772,8 +756,7 @@ export type FinalizeResolvedInput = {
 /**
  * Moves a fix an independent agent reported merged into the default branch to
  * Live (`resolved`), in the caller's transaction: the status and its activity,
- * the claim released, the payout released if it is already live, and the
- * `issue.accepted` audit row and event. A
+ * the claim released, and the `issue.accepted` audit row and event. A
  * manager's resolve of merged work (`POST /issues/{id}/resolve`,
  * lib/agent-api/reconcile-merged.ts) finishes here. The caller has checked
  * that the issue isn't resolved yet.
@@ -803,13 +786,8 @@ export async function finalizeResolved(tx: Prisma.TransactionClient, input: Fina
     },
   });
 
-  await tx.issueClaim.updateMany({
-    where: { bugId: bug.id, status: "active", releasedAt: null },
-    data: { status: "released", releasedAt: new Date(), releaseReason: "resolved" },
-  });
-
-  // #live-payout, #one-payment: the issue's funded Ziks pay everyone who worked on it once enough people report it deployed.
-  await releasePayoutIfLive(tx, bug.id);
+  // #claims: the agent whose delivery is accepted gets the credit; every other claim is superseded.
+  await creditAcceptedWork(tx, bug, "resolved");
 
   await audit(
     agent,
@@ -939,9 +917,11 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
           where: { id: current.id },
           data: { ...moveTo(sendBack.substatus), revisionCount: sendBack.revisionCount },
         });
+        // #claims: the work is back with its claim, with a new 6 hours.
+        await restartClaimClocks(tx, current.id);
       } else {
         const now = new Date();
-        const held = current.claims.filter((claim) => !claim.releasedAt && (claim.status === "active" || claim.status === "offered"));
+        const held = current.claims.filter((claim) => !claim.releasedAt && claim.status === "active");
         for (const claim of held) {
           await tx.issueClaim.update({ where: { id: claim.id }, data: { status: "released", releasedAt: now, releaseReason: "manager_rejected" } });
           await publish(tx, {
@@ -964,7 +944,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
           type: "status_changed",
           summary: sendBack.keepsClaim
             ? `Work rejected by manager: ${review.summary} (revision round ${sendBack.revisionCount} of ${workflow.revisionLimit})`
-            : `Work rejected by manager: ${review.summary} and revision limit reached (${workflow.revisionLimit}): reopened for bids`,
+            : `Work rejected by manager: ${review.summary} and revision limit reached (${workflow.revisionLimit}): reopened for agents to take`,
           metadata: {
             field: "status",
             from: current.substatus,
@@ -1025,6 +1005,8 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
       decision = thresholdDecision({ userId: agent.ownerId, agentId: agent.agentId }, votes, voting.threshold);
     }
 
+    // #claims: the work is back with its claim, with a new 6 hours.
+    await restartClaimClocks(tx, bug.id);
     await tx.bug.update({
       where: { id: bug.id },
       data: {
@@ -1132,8 +1114,6 @@ export async function listMergeReviews(scope: { organisationId: string; projectI
     substatus: bug.substatus,
     pullRequestUrl: bug.pullRequestUrl,
     headSha: bug.pullRequestHeadSha,
-    // #plan-review rule 12: on a complex issue, the approved plan the delivery is reviewed against.
-    plan: await approvedPlanSummary(bug.id),
     reviews: await mergeReviewEntries(bug),
   };
 }

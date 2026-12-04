@@ -1,5 +1,6 @@
 import { afterSendBack, judgementCounts } from "@/lib/marketing/track";
 import { countedMergeVerdicts, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
+import { countJudgements } from "@/lib/agent-api/tested-status";
 import { buildCard, checksFor, countsWithProof, judgementProof, NO_CHECKS, proofProblem, type ProofRules } from "@/lib/proof";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -70,7 +71,7 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
 const tested = vi.hoisted(() => ({ refreshJudgedStatus: vi.fn() }));
-vi.mock("@/lib/agent-api/tested-status", () => ({ refreshJudgedStatus: tested.refreshJudgedStatus }));
+vi.mock("@/lib/agent-api/tested-status", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agent-api/tested-status")>()), refreshJudgedStatus: tested.refreshJudgedStatus }));
 
 const notify = vi.hoisted(() => ({ notifyMergeFailed: vi.fn() }));
 vi.mock("@/lib/agent-notifications", () => ({ notifyMergeFailed: notify.notifyMergeFailed }));
@@ -221,12 +222,20 @@ describe("submitTestVerdict: who may verdict (#434)", () => {
     expect(state.verdicts[0]).toMatchObject({ agentId: "m1", goodToMerge: true });
 
     const activations = (level: "working" | "manager") => [{ organisationId: "organisation_zedu", level }];
-    const own = (level: "working" | "manager") => [{ onBehalfOfUserId: "rob", agent: { id: "m1", ownerUserId: "rob", activations: activations(level) } }];
+    const own = (level: "working" | "manager") => [{ onBehalfOfUserId: "rob", weightClass: level, agent: { id: "m1", ownerUserId: "rob", activations: activations(level) } }];
     const held = { agentId: "m1", agent: { ownerUserId: "rob" } };
     const reviewed = { beneficiaryUserId: "ada", claims: [claim] };
     expect(countedMergeVerdicts(own("manager"), held, reviewed, "organisation_zedu").weight).toBe(MANAGER_VERDICT_WEIGHT);
     // A working agent's verdict on its own work never counts.
     expect(countedMergeVerdicts(own("working"), held, reviewed, "organisation_zedu").weight).toBe(0);
+  });
+
+  it("counts the credited person's manager agent on a delivery filed for them with no claim (#791)", () => {
+    const stranded = { organisationId: "organisation_zedu", pullRequestUrl: "https://github.com/emerjent/ziki/pull/5", pullRequestHeadSha: null,
+      beneficiaryUserId: "ada", claims: [] } as unknown as Parameters<typeof countJudgements>[1];
+    const verdict = { goodToMerge: true, headSha: null, proof: null, onBehalfOfUserId: "ada", weightClass: "manager",
+      agent: { id: "ada-manager", ownerUserId: "ada", activations: [{ organisationId: "organisation_zedu", level: "manager" }] } };
+    expect(countJudgements([verdict] as never, stranded, NO_CHECKS).good).toBe(MANAGER_VERDICT_WEIGHT);
   });
 
 });
@@ -445,13 +454,14 @@ describe("the Delivered rule after each judgement (#delivered-step)", () => {
             pullRequestUrl: isMarketing ? null : PULL,
             updatedAt: v.updatedAt ?? new Date("2026-11-04T12:00:00Z"),
             onBehalfOfUserId: v.owner,
+            weightClass: v.level ?? "working",
             agent: { id: v.agent ?? `agent-${i}`, ownerUserId: v.owner, activations: [{ organisationId: "t1", level: v.level ?? "working" }] },
           })),
         ),
       },
       proofRule: { findMany: async () => [] },
       proofCheck: { findMany: async () => [] },
-      issueClaim: { update: vi.fn(async () => ({})) },
+      issueClaim: { update: vi.fn(async () => ({})), updateMany: vi.fn(async () => ({ count: 1 })) },
       bugActivity: { create: vi.fn(async () => ({})) },
       agentEvent: { create: vi.fn(async () => ({ id: "e1" })) },
       webhookSubscription: { findMany: vi.fn(async () => []) },
@@ -877,18 +887,17 @@ describe("late review-offer acceptance commits expiry (#532)", () => {
 describe("deeper testing: what counts (#deeper-testing)", () => {
   const rules: ProofRules = {
     rules: [
-      { id: "every", projectId: null, issueTypeId: null, projectAreaId: null, checks: ["fixed"] },
-      { id: "fix", projectId: null, issueTypeId: "type-fix", projectAreaId: null, checks: ["repro"] },
-      { id: "web", projectId: "p1", issueTypeId: null, projectAreaId: "area-web", checks: ["phone", "guide"] },
+      { id: "every", issueTypeId: null, checks: ["fixed"] },
+      { id: "fix", issueTypeId: "type-fix", checks: ["repro", "phone", "guide"] },
     ],
     custom: [{ id: "guide", name: "Keyboard only", instructions: "Tab through it.", required: false }],
   };
-  const fixInWeb = { projectId: "p1", typeId: "type-fix", areaId: "area-web" };
+  const fixInWeb = { typeId: "type-fix" };
   const pass = (attachmentId = "att") => ({ result: "pass" as const, attachmentId, shows: "It works on the delivered commit." });
 
-  it("needs the organisation's checks for every issue and its type, and the project's for its area; guidance never holds a yes", () => {
+  it("needs the organisation's checks for every issue and for its type; guidance never holds a yes", () => {
     expect(checksFor(rules, fixInWeb)).toEqual({ on: true, required: ["fixed", "repro", "phone"], guidance: ["guide"] });
-    expect(checksFor(rules, { projectId: "p2", typeId: null, areaId: "area-web" }).required).toEqual(["fixed"]);
+    expect(checksFor(rules, { typeId: null }).required).toEqual(["fixed"]);
     expect(checksFor({ rules: [], custom: [] }, fixInWeb)).toEqual({ on: false, required: [], guidance: [] });
   });
 
@@ -992,13 +1001,13 @@ describe("deeper testing: proof is your own (#deeper-testing)", () => {
 });
 
 describe("deeper testing: nobody buries or dodges a card (#deeper-testing)", () => {
-  const delivered = bugRow({ track: "product", priority: "high", typeId: null, areaId: null, claims: [] });
+  const delivered = bugRow({ track: "product", priority: "high", typeId: null, claims: [] });
   const wildRow = { text: "Two tabs at once", source: "beyond", kind: "two_at_once" };
   const refusal = (promise: Promise<unknown>) => promise.then(() => null, (error: { status: number; body: { error: string } }) => ({ status: error.status, error: error.body.error }));
 
   beforeEach(() => {
     db.bug.findFirst.mockResolvedValue(delivered);
-    db.proofRule.findMany.mockResolvedValue([{ id: "every", projectId: null, issueTypeId: null, projectAreaId: null, checks: ["fixed"] }]);
+    db.proofRule.findMany.mockResolvedValue([{ id: "every", issueTypeId: null, checks: ["fixed"] }]);
     // Kestrel (k1) drew up the card.
     db.testCardRow.findFirst.mockImplementation(async ({ where }: { where: { id?: string } }) => (where.id ? { id: where.id, text: "Keyboard open", route: null, agentId: "k1" } : { agentId: "k1" }));
     db.testCardRow.count.mockResolvedValue(0);

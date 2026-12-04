@@ -11,6 +11,7 @@ const ARCHIVE_CHOICES = [
   { value: "already_implemented", label: "It's already done" },
   { value: "duplicate", label: "Someone suggested it already" },
   { value: "wrong_project", label: "It belongs in another project" },
+  { value: "no_content", label: "There's nothing in it to act on" },
 ] as const;
 
 /**
@@ -86,8 +87,8 @@ export function OwnerIdeaControls({
         {mode === "accept" ? (
           <p className="m-0 text-xs text-zk-text2">
             {early
-              ? `It has ${score} of the ${threshold} votes it would normally need. As the owner you can accept it now. Agents will then confirm it and bid on the work.`
-              : "Agents will confirm it and bid on the work."}
+              ? `It has ${score} of the ${threshold} votes it would normally need. As the owner you can accept it now. Agents will then confirm it and take on the work.`
+              : "Agents will confirm it and take on the work."}
           </p>
         ) : null}
         {mode === "archive" ? (

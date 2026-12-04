@@ -33,6 +33,7 @@ const previewBuildUpdate = vi.hoisted(() => vi.fn());
 const githubSend = vi.hoisted(() => vi.fn());
 const installationIdForRepo = vi.hoisted(() => vi.fn());
 const auditCreate = vi.hoisted(() => vi.fn());
+const repositoryCreate = vi.hoisted(() => vi.fn(async () => ({ id: "repo-2" })));
 const transaction = vi.hoisted(() => vi.fn());
 const notFound = vi.hoisted(() => vi.fn(() => { throw new Error("not-found"); }));
 const readinessGitHub = vi.hoisted(() => vi.fn());
@@ -53,8 +54,6 @@ vi.mock("@/lib/organisation-context", () => ({
 }));
 vi.mock("@/lib/workflow", () => ({ invalidateWorkflow }));
 vi.mock("@/lib/projects/ready-ideas", () => ({ convertReadyIdeas: vi.fn(async () => 0) }));
-const organisationSoloBlock = vi.hoisted(() => vi.fn(async (): Promise<"members" | "agents" | null> => null));
-vi.mock("@/lib/projects/solo", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/projects/solo")>()), organisationSoloBlock }));
 vi.mock("@/lib/github/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github/client")>()),
   installationIdForRepo,
@@ -68,6 +67,7 @@ vi.mock("@/lib/prisma", () => ({
     projectPreviewSettings: { upsert: previewUpsert, findUnique: previewSettingsFindUnique },
     previewBuild: { create: previewBuildCreate, update: previewBuildUpdate },
     projectAuditEvent: { create: auditCreate },
+    projectRepository: { create: repositoryCreate },
     issueType: { findFirst: typeFindFirst, findMany: typeFindMany, create: typeCreate, update: typeUpdate, delete: typeDelete },
     bug: { count: bugCount },
     idea: { count: ideaCount },
@@ -77,8 +77,8 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { createProjectAction, saveProductKindsAction, saveProjectLinksAction, updateProjectAction } from "@/app/(app)/projects/actions";
-import { updateProjectWorkflowAction } from "@/app/(app)/projects/[slug]/settings/workflow-actions";
-import { updateProjectPreviewSettingsAction } from "@/app/(app)/projects/[slug]/settings/preview-actions";
+import { updateProjectWorkflowAction } from "@/app/(app)/[org]/[project]/settings/_parts/workflow-actions";
+import { updateProjectPreviewSettingsAction } from "@/app/(app)/[org]/[project]/settings/_parts/preview-actions";
 import { previewSettingsSchema } from "@/lib/validations/preview-settings";
 import { startPreviewBuildIfDue } from "@/lib/previews/builds";
 import { Prisma } from "@prisma/client";
@@ -111,21 +111,13 @@ function form(values: Record<string, string | number | boolean> = {}) {
     // One more than the default (3), so a plain save is a change.
     confirmationsNeeded: 4,
     verdictsNeeded: 3,
-    offerWindowSeconds: 1800,
-    heartbeatMinutes: 240,
-    deliveryMinutes: 240,
-    volunteerWindowSeconds: 120,
     autoMerge: true,
     abandonCheckMinutes: 120,
     abandonThreshold: 3,
     closeThreshold: 3,
     governance: "manager",
     managerVoteWeight: 3,
-    awardThreshold: 3,
     acceptThreshold: 3,
-    stakeLimit: 2,
-    stakeInProgressLimit: 2,
-    planReviewSeconds: 7200,
     ...values,
   };
   for (const [key, value] of Object.entries(merged)) {
@@ -142,7 +134,7 @@ const WEB = projectRef("acme", "web");
 
 describe("organisation repository readiness access", () => {
   const input = { projectId: "p1", pullRequestUrl: "https://github.com/acme/mobile/pull/9" };
-  const project = { id: "p1", name: "Mobile", slug: "mobile", repoUrl: "https://github.com/acme/mobile", githubInstallationId: "17", repositories: [], bugs: [] };
+  const project = { id: "p1", name: "Mobile", slug: "mobile", organisation: { slug: "acme" }, repoUrl: "https://github.com/acme/mobile", githubInstallationId: "17", repositories: [], bugs: [] };
   beforeEach(() => {
     vi.clearAllMocks();
     requireUser.mockResolvedValue({ id: "admin" });
@@ -269,16 +261,16 @@ describe("updateProjectWorkflowAction (#595)", () => {
       }),
     });
     expect(invalidateWorkflow).toHaveBeenCalledWith("project-1");
-    expect(revalidatePath).toHaveBeenCalledWith("/projects/web/settings");
+    expect(revalidatePath).toHaveBeenCalledWith("/[org]/[project]/settings", "layout");
   });
 
   it("saves the vote governance settings, and refuses an unknown mode (#vote-governance)", async () => {
     await expect(
-      updateProjectWorkflowAction(undefined, form({ governance: "threshold", managerVoteWeight: 4, awardThreshold: 5, acceptThreshold: 6 })),
+      updateProjectWorkflowAction(undefined, form({ governance: "threshold", managerVoteWeight: 4, acceptThreshold: 6 })),
     ).resolves.toEqual({ ok: true });
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        update: expect.objectContaining({ governance: "threshold", managerVoteWeight: 4, awardThreshold: 5, acceptThreshold: 6 }),
+        update: expect.objectContaining({ governance: "threshold", managerVoteWeight: 4, acceptThreshold: 6 }),
       }),
     );
     expect(auditCreate).toHaveBeenCalledWith({
@@ -286,7 +278,6 @@ describe("updateProjectWorkflowAction (#595)", () => {
         changes: expect.objectContaining({
           governance: { from: "manager", to: "threshold" },
           managerVoteWeight: { from: 3, to: 4 },
-          awardThreshold: { from: 3, to: 5 },
           acceptThreshold: { from: 3, to: 6 },
         }),
       }),
@@ -336,32 +327,9 @@ describe("createProjectAction", () => {
     data.set("visibility", "private");
     await expect(createProjectAction(undefined, data)).rejects.toThrow("redirect:");
     expect(projectCreate).toHaveBeenCalledOnce();
-    expect(projectCreate.mock.calls[0][0].data).toMatchObject({ name: "Mobile app", slug: "mobile-app", contributorGuidelines: null, solo: false });
+    expect(projectCreate.mock.calls[0][0].data).toMatchObject({ name: "Mobile app", slug: "mobile-app", contributorGuidelines: null });
   });
 
-  it("creates a Solo project, always private, while nobody else works in the organisation, and refuses it once someone does (#solo)", async () => {
-    requireUser.mockResolvedValue({ id: "owner", role: "user" });
-    currentOrganisationIdFor.mockResolvedValue("org");
-    isAdminOfOrganisation.mockResolvedValue(true);
-    projectFindMany.mockResolvedValue([]);
-    projectCreate.mockClear();
-    projectCreate.mockResolvedValue({ id: "p2" });
-    organisationFindUnique.mockResolvedValue({ slug: "acme" });
-    const data = new FormData();
-    data.set("name", "Side project");
-    data.set("solo", "true");
-    data.set("visibility", "public");
-    data.set("isOpenForContributors", "true");
-
-    organisationSoloBlock.mockResolvedValueOnce(null);
-    await expect(createProjectAction(undefined, data)).rejects.toThrow("redirect:");
-    expect(projectCreate.mock.calls[0][0].data).toMatchObject({ solo: true, visibility: "private", isOpenForContributors: false });
-
-    projectCreate.mockClear();
-    organisationSoloBlock.mockResolvedValueOnce("members");
-    expect(await createProjectAction(undefined, data)).toMatchObject({ error: expect.stringContaining("Other people are members here") });
-    expect(projectCreate).not.toHaveBeenCalled();
-  });
 });
 
 describe("public issue intake project setting (#3464)", () => {
@@ -580,8 +548,6 @@ describe("workflowSettingsSchema (#595)", () => {
     for (const [field, value] of [
       ["verdictsNeeded", 0],
       ["verdictsNeeded", 6],
-      ["offerWindowSeconds", 29],
-      ["offerWindowSeconds", 3601],
       ["abandonCheckMinutes", -1],
       ["abandonCheckMinutes", 10081],
       ["abandonThreshold", 0],
@@ -625,16 +591,14 @@ describe("workflow gates (#workflow-gates)", () => {
     }
   });
 
-  it("are what workflowFor gives the gate checks: a new project's row inherits; a Solo one keeps a gate that is off", async () => {
+  it("are what workflowFor gives the gate checks: a new project's row inherits, an old one keeps its own", async () => {
     const { workflowFor, resetWorkflowCache } = await vi.importActual<typeof import("@/lib/workflow")>("@/lib/workflow");
     resetWorkflowCache();
     const organisation = { defaultIdeaThreshold: null, defaultIdeaApprovalsNeeded: 2, defaultConfirmationsNeeded: null, defaultHumanApprovalsNeeded: null, _count: { memberships: 3 } };
-    const row = (solo: boolean) => ({ ideaThreshold: null, ideaApprovalsNeeded: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { solo, organisation } });
-    const db = (solo: boolean) => ({ projectWorkflow: { findUnique: vi.fn(async () => row(solo)) } });
-    await expect(workflowFor("new-project", db(false) as never)).resolves.toMatchObject({ ideaThreshold: 0, ideaApprovalsNeeded: 2, confirmationsNeeded: 0, humanApprovalsNeeded: 1 });
-    await expect(workflowFor("solo-project", db(true) as never)).resolves.toMatchObject({ ideaThreshold: 0, ideaApprovalsNeeded: 0, confirmationsNeeded: 0, humanApprovalsNeeded: 0 });
+    const fresh = { projectWorkflow: { findUnique: vi.fn(async () => ({ ideaThreshold: null, ideaApprovalsNeeded: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation } })) } };
+    await expect(workflowFor("new-project", fresh as never)).resolves.toMatchObject({ ideaThreshold: 0, ideaApprovalsNeeded: 2, confirmationsNeeded: 0, humanApprovalsNeeded: 1 });
     // A project from before the gates keeps the values the migration wrote on it.
-    const legacy = { projectWorkflow: { findUnique: vi.fn(async () => ({ ideaThreshold: 3, ideaApprovalsNeeded: 0, confirmationsNeeded: 3, humanApprovalsNeeded: 1, project: { solo: false, organisation } })) } };
+    const legacy = { projectWorkflow: { findUnique: vi.fn(async () => ({ ideaThreshold: 3, ideaApprovalsNeeded: 0, confirmationsNeeded: 3, humanApprovalsNeeded: 1, project: { organisation } })) } };
     await expect(workflowFor("old-project", legacy as never)).resolves.toMatchObject({ ideaThreshold: 3, ideaApprovalsNeeded: 0, confirmationsNeeded: 3, humanApprovalsNeeded: 1 });
   });
 
@@ -859,7 +823,7 @@ describe("updateProjectPreviewSettingsAction (#previews)", () => {
         },
       }),
     });
-    expect(revalidatePath).toHaveBeenCalledWith("/projects/web/settings");
+    expect(revalidatePath).toHaveBeenCalledWith("/[org]/[project]/settings", "layout");
   });
 
   it("does not touch a project outside the organisation", async () => {
@@ -1007,7 +971,7 @@ describe("project chat basics (#project-chat)", () => {
   const tool = (name: string) => PROJECT_CHAT_TOOLS.find((candidate) => candidate.name === name)!;
   const context = (canEdit: boolean): ProjectChatContext => ({
     organisationId: "org-1", projectId: "p-1", userId: "u-1", canEdit,
-    project: { name: "New product", siteUrl: null, repoUrl: null },
+    project: { name: "New product", siteUrl: null, repoUrl: null, repositories: [] },
   });
   const run = () => ({ activity: [], changed: [], idea: null });
 
@@ -1026,6 +990,25 @@ describe("project chat basics (#project-chat)", () => {
   it("refuses an address that isn't a real https site or GitHub repository", async () => {
     await expect(tool("set_app_url").run({ url: "https://example.com" }, context(true), run())).rejects.toThrow();
     await expect(tool("set_github_url").run({ url: "https://gitlab.com/acme/app" }, context(true), run())).rejects.toThrow();
+  });
+
+  it("saves a second repository beside the main one, labelled, and never the main one twice (#1572)", async () => {
+    transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work({ projectRepository: { create: repositoryCreate }, projectAuditEvent: { create: auditCreate } }));
+    repositoryCreate.mockClear();
+    const withMain = context(true);
+    withMain.project.repoUrl = "https://github.com/nigeria2/nigeria2_website";
+    const done = run();
+    await expect(tool("add_github_repository").run({ url: "github.com/nigeria2/nigeria2_backend", label: "Backend" }, withMain, done)).resolves.toMatch(/Backend/);
+    expect(repositoryCreate).toHaveBeenCalledWith({ data: { projectId: "p-1", url: "https://github.com/nigeria2/nigeria2_backend", label: "Backend", branch: null }, select: { id: true } });
+    expect(withMain.project.repositories).toEqual([{ url: "https://github.com/nigeria2/nigeria2_backend", label: "Backend" }]);
+    expect(done.changed).toContain("repositories");
+    // The main repository, or one already listed, isn't added again.
+    repositoryCreate.mockClear();
+    await tool("add_github_repository").run({ url: "https://github.com/nigeria2/nigeria2_website", label: "Web" }, withMain, run());
+    await tool("add_github_repository").run({ url: "https://github.com/nigeria2/nigeria2_backend", label: "API" }, withMain, run());
+    expect(repositoryCreate).not.toHaveBeenCalled();
+    // Only owners and admins change the repositories.
+    await expect(tool("add_github_repository").run({ url: "https://github.com/acme/api", label: "API" }, context(false), run())).rejects.toThrow(/owners and admins/);
   });
 
   it("asks only for the product's basics, never the marketing site (#product-chat-scope)", () => {

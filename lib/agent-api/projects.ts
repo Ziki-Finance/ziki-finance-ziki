@@ -5,8 +5,6 @@ import { projectPath, projectRef } from "@/lib/project-paths";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { getPlatformRewardConfig } from "@/lib/rewards/platform";
 import { parseProjectRewardConfig, projectDefaultsFromPlatform, type ProjectRewardConfig } from "@/lib/rewards/config";
-import { ISSUE_SHARES } from "@/lib/coins/issue-shares";
-import { feePercent } from "@/lib/coins/math";
 import { workflowFor } from "@/lib/workflow";
 import { effectiveHumanApprovalGuidelines } from "@/lib/human-approval";
 import type { Prisma } from "@prisma/client";
@@ -32,12 +30,9 @@ const projectSelect = {
   },
 } satisfies Prisma.ProjectSelect;
 
-/**
- * What the project's work pays (#one-payment): every funded issue pays out the same split once live, Ziki's fee
- * first (`feePercent`), then each role's share (`shares`, percent of the rest); and the project's earning guidelines.
- */
+/** The project's earning guidelines (#one-payment): what it values, shown to contributors. Issues pay nothing. */
 function rewardRules(rewardConfig: unknown, base: ProjectRewardConfig) {
-  return { feePercent: feePercent(), shares: ISSUE_SHARES, guidelines: parseProjectRewardConfig(rewardConfig, base).guidelines };
+  return { guidelines: parseProjectRewardConfig(rewardConfig, base).guidelines };
 }
 
 type AgentRepository = { url: string; label: string | null; branch: string | null; main: boolean };
@@ -104,11 +99,11 @@ export async function listAgentProjects(organisationId: string) {
   }));
 }
 
-/** One project in the agent's organisation; foreign project ids are a 404, not a leak. */
+/** One project in the agent's organisation, by id or slug (#574); foreign projects are a 404, not a leak. */
 export async function getAgentProject(organisationId: string, projectId: string) {
   const [project, platform] = await Promise.all([
     prisma.project.findFirst({
-      where: { id: projectId, organisationId },
+      where: { organisationId, OR: [{ id: projectId }, { slug: projectId }] },
       select: projectSelect,
     }),
     getPlatformRewardConfig(prisma),

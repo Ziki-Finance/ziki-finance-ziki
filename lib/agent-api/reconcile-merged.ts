@@ -145,7 +145,7 @@ export async function reconcileMergedWork(
   // Who is credited and paid: the same rules as an accept.
   const claim = deliveredClaim(bug);
   const credited = await creditedDeliveryUsers(bug, claim);
-  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim, credited);
+  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim);
   const solverUserId = claim?.beneficiaryUserId ?? credited[0] ?? bug.assigneeId ?? null;
   const linkedPullRequest = bug.pullRequestUrl;
 

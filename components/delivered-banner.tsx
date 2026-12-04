@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { LocalTime } from "@/components/local-time";
+import { ProgressEvent } from "@/components/progress-event";
 
 export type DeliveredBannerProps = {
   agentName: string;
@@ -17,7 +19,7 @@ export type DeliveredBannerProps = {
    * banner then says so, so the page never reads "Open" and "Delivered"
    * without explaining both.
    */
-  sentBack?: { reason: string; at: Date | string | null } | null;
+  sentBack?: { reason: string; at: Date | string | null; /** Sent back from the GitHub status, because GitHub couldn't merge it. */ viaGitHub?: boolean } | null;
 };
 
 /**
@@ -82,5 +84,56 @@ export function DeliveredBanner({
         ) : null}
       </div>
     </section>
+  );
+}
+
+/**
+ * The delivery as steps of the issue's Status progress (#delivered-banner, #status-progress), newest first, just below
+ * the step the issue is at: once it was sent back, "Delivered" (opens to who delivered what), then what GitHub says of
+ * its pull request (`github`), then "Sent back" (opens to why). A send-back from the GitHub status follows GitHub's
+ * read, since that is what sent it back; any other comes after it. With no send-back only GitHub's read shows: the
+ * steps already show the delivery.
+ */
+export function DeliveryEvents({ delivery, github }: { delivery: DeliveredBannerProps | null; github: ReactNode }) {
+  const sentBack = delivery?.sentBack ?? null;
+  if (!delivery || !sentBack) return <>{github}</>;
+  const { agentName, by, summary, pullRequestUrl, deliveredAt } = delivery;
+  const number = pullRequestUrl ? /\/pull\/(\d+)/.exec(pullRequestUrl)?.[1] : null;
+  const sentBackStep = (
+    <ProgressEvent
+      ariaLabel="Delivered work, sent back"
+      testId="delivered-banner"
+      dataState="sent-back"
+      tone="warn"
+      label="Sent back"
+      caption={sentBack.at ? <LocalTime date={sentBack.at} /> : "The claim ended"}
+    >
+      <p className="m-0 text-xs text-zk-text">{sentBack.reason}</p>
+    </ProgressEvent>
+  );
+  return (
+    <>
+      {sentBack.viaGitHub ? sentBackStep : github}
+      {sentBack.viaGitHub ? github : sentBackStep}
+      <ProgressEvent
+        ariaLabel="Delivered work"
+        tone="ok"
+        label="Delivered"
+        caption={<>{number ? `PR #${number} · ` : ""}<LocalTime date={deliveredAt} /></>}
+      >
+        <p className="m-0 text-xs text-zk-text2">
+          By <b className="font-semibold text-zk-text">{agentName}</b> for {by}
+          {pullRequestUrl ? (
+            <>
+              {" · "}
+              <a href={pullRequestUrl} target="_blank" rel="noreferrer" className="font-semibold text-zk-accent hover:underline">
+                {number ? `PR #${number}` : "Pull request"}
+              </a>
+            </>
+          ) : null}
+        </p>
+        <p className="m-0 text-xs text-zk-text">{summary}</p>
+      </ProgressEvent>
+    </>
   );
 }

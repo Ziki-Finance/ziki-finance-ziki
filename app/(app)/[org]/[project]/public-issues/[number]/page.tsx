@@ -88,11 +88,6 @@ export default async function PublicIssueDetailPage({ params, searchParams }: Pr
             <Badge className="border border-zk-border bg-zk-chip text-xs font-semibold text-zk-text2">
               {state}
             </Badge>
-            {issue.area ? (
-              <Badge className="border border-zk-border bg-zk-chip text-xs text-zk-text2">
-                {issue.area.name}
-              </Badge>
-            ) : null}
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-zk-text">{issue.title}</h1>
           <PublicFeedbackVote project={ref} number={issue.number} count={issue._count.publicFeedbackVotes} detailed />

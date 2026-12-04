@@ -30,7 +30,7 @@ export default async function SuperadminOrgPage({ params }: { params: Params }) 
     }),
   ]);
 
-  // #one-payment: what each agent's work earned its owner here, in Ziks, from the issues that paid out.
+  // #one-payment: what each agent's work earned its owner here, in Ziks, from issues before issue rewards were removed.
   const earned = await agentEarnings(prisma, organisation.id, agents.map((agent) => agent.id));
   const rows = agents
     .map((agent) => ({ agentId: agent.id, agent, ziks: earned.get(agent.id) ?? 0 }))
@@ -67,7 +67,7 @@ export default async function SuperadminOrgPage({ params }: { params: Params }) 
       <section className="rounded-xl border border-zk-border bg-zk-surface p-5">
         <h2 className="text-base font-semibold text-zk-text">Agent earnings</h2>
         <p className="mt-1 text-sm text-zk-text2">
-          Ziks paid to owners for their agents&apos; work in this organisation, from funded issues that went live. Total:{" "}
+          Ziks paid to owners for their agents&apos; work in this organisation, from issues, before issue rewards were removed. Total:{" "}
           <b className="text-zk-text">{formatZik(total)}</b>
         </p>
         {rows.length === 0 ? (

@@ -1,5 +1,6 @@
 "use server";
 
+import { invalidateAfterEdit } from "@/lib/issue-edit";
 import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { revalidatePath } from "next/cache";
 import { activeIn } from "@/lib/agents/active-in";
@@ -8,7 +9,6 @@ import { fieldError, fromZodError } from "@/lib/form-errors";
 import { redirect } from "next/navigation";
 import {
   activityCreateData,
-  areaChangedSummary,
   assigneeChangedSummary,
   boostedSummary,
   commentedSummary,
@@ -88,7 +88,6 @@ import {
   NO_ORGANISATION_MESSAGE,
 } from "@/lib/organisation-context";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
-import { releasePayoutIfLive } from "@/lib/coins/issue-payout";
 import {
   checkRateLimit,
   consumeRateLimit,
@@ -98,9 +97,8 @@ import {
 import { publish } from "@/lib/agent-api/events";
 import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
-import { firstPullRequestLink } from "@/lib/github/pr-mention";
 import { CommentPlacementError, placeComment, type CommentPlacement } from "@/lib/comment-placement";
-import { acceptedFixGate, releaseAcceptedFix, standingAcceptance } from "@/lib/accepted-fix";
+import { acceptedFixGate, releaseAcceptedFix } from "@/lib/accepted-fix";
 import { latestPullRequestReport, reportedClosedUnmerged } from "@/lib/agent-api/pull-request-report";
 import { isFormerNameOf } from "@/lib/github/former-repos";
 import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
@@ -112,7 +110,7 @@ import {
   type MentionedAgent,
 } from "@/lib/agent-mentions";
 import { ideaPath, refOf } from "@/lib/project-paths";
-import { moveTo } from "@/lib/issue-substatus";
+import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
 import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity, placeholderTitle, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, isPrivateFinding, PRIVATE_FINDING_EDIT_MESSAGE } from "@/lib/security-findings";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
@@ -238,7 +236,6 @@ export async function createBugAction(
     description: formData.get("description"),
     typeId: formData.get("typeId") || "",
     assigneeId: "",
-    areaId: formData.get("areaId") || "",
     proofLinks: formData.get("proofLinks") || "",
   });
 
@@ -317,10 +314,6 @@ export async function createBugAction(
     }
   }
 
-  const areaId = parsed.data.areaId && parsed.data.areaId.length > 0
-    ? parsed.data.areaId
-    : null;
-
   // The marketing asset it is on (#marketing-assets): one of this organisation's, under the idea's type.
   const assetRaw = formData.get("assetId");
   let assetId: string | null = null;
@@ -348,14 +341,6 @@ export async function createBugAction(
   // #502: mentions resolve only to members of the idea's organisation.
   const description = await resolveOrganisationMentions(prisma, organisationId, structured?.description ?? parsed.data.description);
 
-  if (areaId) {
-    const area = await prisma.projectArea.findFirst({
-      where: { id: areaId, projectId },
-      select: { id: true },
-    });
-    if (!area) return fieldError("areaId", "Area not found in this project.");
-  }
-
   let idea: { id: string; number: number };
   try {
     idea = await prisma.$transaction(async (tx) => {
@@ -374,7 +359,6 @@ export async function createBugAction(
           assetId,
           // Proof links can point at the exploit, so a private finding keeps them in its description.
           proofLinks: severity ? [] : parsed.data.proofLinks,
-          areaId,
         },
         select: { id: true, number: true },
       });
@@ -427,7 +411,7 @@ export async function createBugAction(
     throw error;
   }
 
-  // #solo: in a Solo project the idea becomes an issue at once (security reports keep their own flow).
+  // #workflow-gates: an idea that waits for no votes or approvals becomes an issue at once (security reports keep their own flow).
   if (!severity) await convertReadyIdeas({ ideaId: idea.id }).catch(() => 0);
   revalidatePath("/[org]/[project]", "layout");
   // The Marketing assistant files drafts from its chat and stays on it (#marketing-assistant).
@@ -450,7 +434,6 @@ export async function updateBugAction(
     where: { id: bugId, ...bugInOrganisation(organisationId) },
     include: {
       assignee: { select: { id: true, name: true } },
-      area: { select: { id: true, name: true } },
       type: { select: { id: true, name: true } },
     },
   });
@@ -500,11 +483,6 @@ export async function updateBugAction(
     return { error: TICKET_ASSIGN_ERRORS.needsAgentClaim };
   }
 
-  // #plan-review: a complex issue is won by a bid and an approved plan; assigning it by hand would skip the plan.
-  if (targetAssigneeId && targetAssigneeId !== existing.assigneeId && existing.difficulty === "complex") {
-    return { error: "A complex issue can't be assigned by hand: it is won by a bid, and its plan is approved by the agent's owner." };
-  }
-
   if (targetAssigneeId !== undefined && targetAssigneeId !== existing.assigneeId) {
     if (
       !canAssignTicket({
@@ -519,7 +497,6 @@ export async function updateBugAction(
     }
   }
 
-  const areaRaw = formData.get("areaId");
   const typeRaw = formData.get("typeId");
   const parsed = updateBugSchema.safeParse({
     status: requestedStatus,
@@ -529,11 +506,6 @@ export async function updateBugAction(
         : typeRaw || undefined
       : undefined,
     assigneeId: targetAssigneeId,
-    areaId: admin
-      ? areaRaw === "" || areaRaw === "none"
-        ? null
-        : areaRaw || undefined
-      : undefined,
   });
 
   if (!parsed.success) {
@@ -577,7 +549,6 @@ export async function updateBugAction(
     substatus?: Substatus;
     typeId?: string | null;
     assigneeId?: string | null;
-    areaId?: string | null;
     isBoosted?: boolean;
     boostedAt?: Date | null;
     priority?: string;
@@ -587,9 +558,6 @@ export async function updateBugAction(
   if (admin) {
     if (parsed.data.typeId !== undefined) {
       data.typeId = parsed.data.typeId === "" ? null : parsed.data.typeId;
-    }
-    if (parsed.data.areaId !== undefined) {
-      data.areaId = parsed.data.areaId === "" ? null : parsed.data.areaId;
     }
   }
   if (parsed.data.assigneeId !== undefined) {
@@ -686,25 +654,6 @@ export async function updateBugAction(
     });
   }
 
-  if (data.areaId !== undefined) {
-    let toName: string | null = null;
-    if (data.areaId) {
-      const area = await prisma.projectArea.findFirst({
-        where: { id: data.areaId, projectId: existing.projectId },
-        select: { id: true, name: true },
-      });
-      if (!area) return { error: "Area not found in this project." };
-      toName = area.name;
-    }
-    if (data.areaId !== existing.areaId) {
-      pending.push({
-        type: "area_changed",
-        summary: areaChangedSummary(existing.area?.name ?? null, toName),
-        metadata: { field: "area", from: existing.area?.name ?? null, to: toName },
-      });
-    }
-  }
-
   if (data.priority !== undefined && data.priority !== existing.priority) {
     pending.push({
       type: "commented",
@@ -755,48 +704,33 @@ export async function updateBugAction(
         // The new assignee starts watching (#216).
         await ensureWatching(tx, bugId, [data.assigneeId]);
       }
-      // Admin assignment follows the offer flow: creating or
-      // reassigning an assignee produces an offered IssueClaim for that
-      // user's agent, as an awarded bid does. Releasing
-      // any prior active/offered claim first keeps the cap slot free.
+      // An owner or admin's assignment hands the issue straight to the assignee's agent: any claim on it is
+      // released, and their oldest agent active in the organisation holds it with an active claim at once, its
+      // clocks running (#claims). A waiting issue (Open, or Live · Broken) moves to In progress.
       const assigneeChanged =
         data.assigneeId !== undefined && data.assigneeId !== existing.assigneeId;
       if (assigneeChanged) {
-        // Release prior claims held by the previous assignee's agent.
-        if (existing.assigneeId && typeof tx.issueClaim?.updateMany === "function") {
-          const priorClaims =
-            typeof tx.issueClaim.findMany === "function"
-              ? await tx.issueClaim.findMany({
-                where: {
-                  bugId,
-                  beneficiaryUserId: existing.assigneeId,
-                  status: { in: ["offered", "planning", "active"] },
-                  releasedAt: null,
-                },
-                select: { id: true, agentId: true, beneficiaryUserId: true },
-              })
-              : [];
+        // Holding claims and claims waiting in a claim window (#claims) both give way to the assignment.
+        const priorClaims = await tx.issueClaim.findMany({
+          where: { bugId, releasedAt: null },
+          select: { id: true, agentId: true, beneficiaryUserId: true },
+        });
+        if (priorClaims.length > 0) {
           await tx.issueClaim.updateMany({
-            where: {
-              bugId,
-              beneficiaryUserId: existing.assigneeId,
-              status: { in: ["offered", "planning", "active"] },
-              releasedAt: null,
-            },
+            where: { id: { in: priorClaims.map((claim) => claim.id) } },
             data: { status: "released", releasedAt: new Date(), releaseReason: "reassigned" },
           });
-          for (const claim of priorClaims) {
-            await publish(tx, {
-              organisationId: existing.organisationId,
-              type: "claim.released",
-              actorAgentId: claim.agentId,
-              bugId,
-              payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: claim.beneficiaryUserId, reason: "reassigned" },
-            });
-          }
         }
-        // Create an offered claim for the new assignee's agent, if any.
-        if (data.assigneeId && typeof tx.issueClaim?.create === "function") {
+        for (const claim of priorClaims) {
+          await publish(tx, {
+            organisationId: existing.organisationId,
+            type: "claim.released",
+            actorAgentId: claim.agentId,
+            bugId,
+            payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: claim.beneficiaryUserId, reason: "reassigned" },
+          });
+        }
+        if (data.assigneeId) {
           const agent = await tx.agent.findFirst({
             // #user-agents: their oldest agent active in this organisation.
             where: { ownerUserId: data.assigneeId, revokedAt: null, ...activeIn(existing.organisationId) },
@@ -804,29 +738,39 @@ export async function updateBugAction(
             select: { id: true },
           });
           if (agent) {
+            const now = new Date();
+            // #claims: the assigned claim's clocks run from now, as any holding claim's.
             const claim = await tx.issueClaim.create({
               data: {
                 bugId,
                 beneficiaryUserId: data.assigneeId,
                 agentId: agent.id,
-                status: "offered",
-                offeredAt: new Date(),
+                status: "active",
+                claimedAt: now,
+                clockStartedAt: now,
                 dispatcherUserId: userId,
               },
             });
+            const from = data.substatus ?? existing.substatus;
+            if (!data.substatus && isWaitingForWork(from)) {
+              await tx.bug.update({ where: { id: bugId }, data: moveTo("in_progress") });
+              pending.push({
+                type: "status_changed",
+                summary: statusChangedSummary(from, "in_progress"),
+                metadata: { field: "status", from, to: "in_progress" },
+              });
+            }
             await publish(tx, {
               organisationId: existing.organisationId,
-              type: "claim.offered",
+              type: "claim.accepted",
               actorAgentId: agent.id,
               bugId,
-              payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: data.assigneeId },
+              projectId: existing.projectId,
+              payload: { claimId: claim.id, issueId: bugId, projectId: existing.projectId, beneficiaryUserId: data.assigneeId, via: "assignment", dispatcherUserId: userId },
             });
           }
         }
       }
-      // #live-payout, #one-payment: a resolved issue's funded Ziks pay everyone who worked on it once enough people
-      // report it deployed.
-      if (data.status === "resolved" && existing.status !== "resolved") await releasePayoutIfLive(tx, bugId);
       if (pending.length > 0) {
         await tx.bugActivity.createMany({
           data: activityCreateData(
@@ -1076,12 +1020,13 @@ export async function editBugContentAction(
         editedById: userId,
       },
     });
+    // #867: judgements given before the edit stop counting too.
+    await invalidateAfterEdit(tx, bugId, userId);
 
     // #713: Editing an issue voids its confirmations. The entries and their
     // replies stay (a person wrote them), but only entries given after the
     // latest edit count (lib/issue-stage.ts), so this revision clears them:
-    // each person gives theirs again to count, and only counted ones are paid
-    // when the issue pays out (#one-payment).
+    // each person gives theirs again to count.
 
     await tx.bug.update({
       where: { id: bugId },
@@ -1172,7 +1117,6 @@ export async function editProofLinksAction(
     select: {
       id: true,
       proofLinks: true,
-      pullRequestUrl: true,
       reporterId: true,
       assigneeId: true,
       isDeleted: true,
@@ -1209,24 +1153,14 @@ export async function editProofLinksAction(
     return { ok: true };
   }
 
-  const accepted = await standingAcceptance(prisma, bugId);
-  const nextPullRequest = firstPullRequestLink(proofLinks);
-  if (accepted && existing.pullRequestUrl && nextPullRequest !== existing.pullRequestUrl) {
-    return {
-      error:
-        "This issue's accepted fix is bound to a different pull request — link the accepted one again.",
-    };
-  }
-
-  const updatePullRequest = !accepted && nextPullRequest !== existing.pullRequestUrl;
-
+  // #725: proof links are evidence only. They never set the issue's pull request, which comes from a delivery
+  // (with its claim) or the repair route, so editing them can't tie an unrelated merged PR to the issue.
   await prisma.$transaction(async (tx) => {
     await tx.bug.update({
       where: { id: bugId },
       data: {
         proofLinks,
         updatedAt: new Date(),
-        ...(updatePullRequest ? { pullRequestUrl: nextPullRequest } : {}),
       },
     });
 
@@ -1234,7 +1168,7 @@ export async function editProofLinksAction(
       bugId,
       type: "issue.updated",
       actorUserId: userId,
-      payload: issueChangePayload({ proofLinks, ...(updatePullRequest ? { pullRequestUrl: nextPullRequest } : {}) }),
+      payload: issueChangePayload({ proofLinks }),
     });
 
     await tx.bugActivity.create({
@@ -1251,19 +1185,6 @@ export async function editProofLinksAction(
       },
     });
 
-    if (updatePullRequest) {
-      await tx.bugActivity.create({
-        data: {
-          bugId,
-          actorId: userId,
-          type: "edited",
-          summary: nextPullRequest
-            ? `linked PR ${nextPullRequest}`
-            : `unlinked PR ${existing.pullRequestUrl}`,
-          metadata: { field: "pullRequestUrl", pullRequestUrl: nextPullRequest, via: "proofLinks" },
-        },
-      });
-    }
   });
 
   revalidatePath("/[org]/[project]", "layout");
@@ -1308,7 +1229,7 @@ export async function editPullRequestUrlAction(
       isDeleted: true,
       project: { select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } },
       claims: {
-        where: { releasedAt: null, status: { in: ["active", "offered"] } },
+        where: { releasedAt: null, status: "active" },
         select: { status: true, beneficiaryUserId: true, agent: { select: { ownerUserId: true } } },
       },
       deliveries: {
@@ -1326,7 +1247,7 @@ export async function editPullRequestUrlAction(
   }
 
   const activeClaim = existing.claims.find(
-    (c) => c.status === "active" || c.status === "offered",
+    (c) => c.status === "active",
   );
   const holdsActiveClaim = existing.claims.some(
     (c) => c.beneficiaryUserId === userId || c.agent.ownerUserId === userId,
@@ -1420,6 +1341,11 @@ export async function editPullRequestUrlAction(
   const latestReport = !samePullRequest
     ? await latestPullRequestReport(bugId, nextPullRequestUrl)
     : null;
+  // #725: link work still to be judged. A pull request already reported merged would resolve the issue on code
+  // nobody delivered or tested for it.
+  if (latestReport?.state === "merged") {
+    return fieldError("pullRequestUrl", "That pull request is already merged. Link the open pull request that fixes this issue.");
+  }
   const nextHeadSha = samePullRequest
     ? existing.pullRequestHeadSha
     : (latestReport?.headSha ?? null);
@@ -1541,11 +1467,9 @@ export async function addCommentAction(
   const parsed = commentSchema.safeParse({
     body: formData.get("body"),
     confirmationId: formData.get("confirmationId") || undefined,
-    bidId: formData.get("bidId") || undefined,
     deliveryId: formData.get("deliveryId") || undefined,
     testVerdictId: formData.get("testVerdictId") || undefined,
     mergeReviewId: formData.get("mergeReviewId") || undefined,
-    planId: formData.get("planId") || undefined,
     parentId: formData.get("parentId") || undefined,
   });
 
@@ -1597,7 +1521,7 @@ export async function addCommentAction(
     if (error instanceof CommentPlacementError) return { error: error.message };
     throw error;
   }
-  const { confirmationId, bidId, deliveryId, testVerdictId, mergeReviewId, planId, parentId, parentAuthorId } = placement;
+  const { confirmationId, deliveryId, testVerdictId, mergeReviewId, parentId, parentAuthorId } = placement;
 
   // #603: only agents in this issue's organisation can be mentioned.
   const agents = await mentionedAgents(prisma, bug.organisationId, parsed.data.body);
@@ -1610,11 +1534,9 @@ export async function addCommentAction(
         authorId: userId,
         body: normalizedBody,
         confirmationId,
-        bidId,
         deliveryId,
         testVerdictId,
         mergeReviewId,
-        planId,
         parentId,
       },
       select: { id: true },
@@ -1890,9 +1812,9 @@ export async function deleteBugAction(bugId: string): Promise<ActionResult> {
         },
       });
       await closeSupportThreadsForIssue(tx, { bugId, reason: "issue_closed" });
-      // Release any unreleased claims on the soft-deleted issue (#627), a plan review's planning claim included.
+      // Release any unreleased claims on the soft-deleted issue (#627).
       await tx.issueClaim.updateMany({
-        where: { bugId, releasedAt: null, status: { in: ["active", "offered", "planning"] } },
+        where: { bugId, releasedAt: null, status: "active" },
         data: { status: "released", releasedAt: new Date(), releaseReason: "deleted" },
       });
       // Attachments stay with the hidden issue so a restore brings them back

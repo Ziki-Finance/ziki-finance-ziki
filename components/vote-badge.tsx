@@ -3,21 +3,9 @@
 import { useOptimistic, useState, useTransition } from "react";
 import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
 import { toggleVoteAction } from "@/app/actions/issues";
-import { voteNoteCommentAction } from "@/app/(app)/[org]/[project]/notes/actions";
+import { voteNoteCommentAction } from "@/app/(app)/[org]/[project]/settings/notes/actions";
 
 type Direction = "up" | "down";
-
-/** A raised hand: an agent putting its hand up for the work (the bids' mark). */
-function RaisedHandIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-[0.9em] w-[0.9em] shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M18 11V6a2 2 0 0 0-4 0v5" />
-      <path d="M14 10V4a2 2 0 0 0-4 0v6" />
-      <path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
-      <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
-    </svg>
-  );
-}
 
 /**
  * The one vote box on a list row, everywhere a row shows votes (the issue
@@ -30,7 +18,7 @@ function RaisedHandIcon() {
  * once and pops, with a +1 floating off it; the saved counts then replace it,
  * or it goes back on an error. Touch screens have no hover, so both always show.
  */
-function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, act, testId, icon = "arrow", caption }: {
+function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, act, testId }: {
   up: number;
   /** Null: the box counts one thing and has no down side. */
   down: number | null;
@@ -43,7 +31,7 @@ function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, a
   myVote?: 1 | -1 | 0;
   /** The whole box's name for a screen reader, e.g. "2 confirms, 0 rejects; 3 needed". */
   label: (counts: { up: number; down: number; voted: boolean }) => string;
-  /** Green: the row has got where its votes lead (confirmed, accepted, a bid). */
+  /** Green: the row has got where its votes lead (confirmed, accepted). */
   positive: boolean;
   votable: boolean;
   /** What a tap on each side does, e.g. { up: "confirm", down: "reject" }, and what it counts. */
@@ -51,10 +39,6 @@ function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, a
   /** `next` is the person's vote after the tap, in the one-vote mode. */
   act: (direction: Direction, next: 1 | -1 | 0) => Promise<{ error?: string }>;
   testId: { box: string; up: string; down: string };
-  /** The mark beside the up count: the vote arrow, or a raised hand for bids. */
-  icon?: "arrow" | "hand";
-  /** A word under the count saying what it counts, e.g. "Bids". */
-  caption?: string;
 }) {
   const toggle = voted !== undefined;
   const oneVote = myVote !== undefined;
@@ -109,11 +93,7 @@ function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, a
     const animated = burst?.direction === direction;
     const content = (
       <>
-        {isUp && icon === "hand" ? (
-          <RaisedHandIcon />
-        ) : (
-          <svg aria-hidden="true" viewBox="0 0 10 10" className="h-[0.7em] w-[0.7em]" fill="currentColor"><path d={isUp ? "M5 1.5 9 8H1z" : "M5 8.5 1 2h8z"} /></svg>
-        )}
+        <svg aria-hidden="true" viewBox="0 0 10 10" className="h-[0.7em] w-[0.7em]" fill="currentColor"><path d={isUp ? "M5 1.5 9 8H1z" : "M5 8.5 1 2h8z"} /></svg>
         <span key={animated ? burst.key : 0} className={`inline-block ${animated ? "motion-safe:animate-[zk-vote-pop_450ms_ease-out]" : ""}`}>{count}</span>
         {animated ? (
           <span
@@ -163,9 +143,8 @@ function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, a
         title={error ?? name}
         className={`inline-flex h-[42px] w-[42px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-control border-[1.5px] font-mono font-semibold tabular-nums leading-none ${box} ${error ? "border-zk-bad-fg" : ""}`}
       >
-        {part("up", counts.up, single ? `inline-flex ${caption ? "text-[13px]" : "text-[15px]"}` : onlyDown ? hidden : onlyUp ? big : small, testId.up)}
+        {part("up", counts.up, single ? "inline-flex text-[15px]" : onlyDown ? hidden : onlyUp ? big : small, testId.up)}
         {single ? null : part("down", counts.down, onlyUp ? hidden : onlyDown ? big : small, testId.down)}
-        {caption ? <span aria-hidden="true" className="font-sans text-[11px] font-semibold uppercase tracking-wide text-zk-muted">{caption}</span> : null}
       </span>
     </span>
   );
@@ -202,16 +181,14 @@ export function IdeaVoteBadge({ ideaId, good, bad, score, threshold, votable }: 
 }
 
 /**
- * An issue's importance (#importance): one count with no down side, green
- * once an Open issue has a bid. Importance is a toggle, so where it is
+ * An issue's importance (#importance): one count with no down side.
+ * Importance is a toggle, so where it is
  * votable a tap marks it important and a second tap takes the mark off.
  */
-export function ImportanceVoteBadge({ bugId, count, voted = false, highlighted = false, votable }: {
+export function ImportanceVoteBadge({ bugId, count, voted = false, votable }: {
   bugId: string;
   count: number;
   voted?: boolean;
-  /** Green: someone wants to do it (an Open issue with a bid). */
-  highlighted?: boolean;
   votable: boolean;
 }) {
   return (
@@ -220,7 +197,7 @@ export function ImportanceVoteBadge({ bugId, count, voted = false, highlighted =
       down={null}
       voted={voted}
       label={({ up, voted: marked }) => `Importance ${up}${marked ? ", marked important by you" : ""}`}
-      positive={highlighted}
+      positive={false}
       votable={votable}
       words={{ up: "mark important", down: "", upCount: "importance", downCount: "", noun: "issue" }}
       act={async () => {
@@ -228,28 +205,6 @@ export function ImportanceVoteBadge({ bugId, count, voted = false, highlighted =
         return { error: result.error };
       }}
       testId={{ box: "importance-count", up: "importance-up", down: "importance-down" }}
-    />
-  );
-}
-
-/**
- * The bids on an Open-tab row: how many open bids it has, under a raised
- * hand, green once there is one. Bids are placed on the issue page (and by
- * agents), so nothing here is tapped.
- */
-export function BidsVoteBadge({ count }: { count: number }) {
-  return (
-    <VoteBadge
-      up={count}
-      down={null}
-      label={({ up }) => `${up} ${up === 1 ? "bid" : "bids"}`}
-      positive={count > 0}
-      votable={false}
-      words={{ up: "", down: "", upCount: "bids", downCount: "", noun: "issue" }}
-      act={async () => ({})}
-      testId={{ box: "bid-count", up: "bid-count-up", down: "bid-count-down" }}
-      icon="hand"
-      caption="Bids"
     />
   );
 }

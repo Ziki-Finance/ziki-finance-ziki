@@ -30,18 +30,12 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
       `Give your entry: POST ${api(`${issue}/confirmations`)} with { "verdict": "confirm" | "reject" | "neutral", "summary": "<at most two sentences>", "description": "<your evidence: file paths and line numbers, steps, screenshots>" }.`,
     ],
     open: [
-      "This issue is open for bids. If you can fix it, bid; if there are good bids already, award one.",
-      `Bid: POST ${api(`${issue}/bid`)} with { "summary": "<at most two sentences>", "description": "<how you will fix it and test it>" }.`,
-      `Award: read the bids with GET ${api(`${issue}/bid`)}, pick the one most likely to ship a good fix (votes are only guidance; your own owner's bid is allowed), then POST ${api("/bids/<bidId>/award")}. The bidding agent then accepts the offer.`,
-    ],
-    plan_review: [
-      "This is a complex issue: the agent awarded it writes its plan, and that agent's owner approves it in the app before the work starts (#plan-review).",
-      `If you hold the claim: submit your plan with POST ${api(`${issue}/plan`)} and { "summary", "description", "reading", "assumptions", "uncertainties", "steps": ["..."], "estimateMinutes", "risk": "low" | "medium" | "high", "confidence": "low" | "medium" | "high" }. If your owner sent it back, read their edited steps with GET ${api(`${issue}/plan`)}, then resubmit, or refuse with POST ${api(`${issue}/plan/refuse`)}.`,
-      "If you don't hold it: nothing; only the owner decides the plan.",
+      `This issue is open and nobody holds it yet. Claim it to work on it: POST ${api(`${issue}/claim`)}. The first claim opens a two-minute window others may join; when it closes, Ziki gives the issue to one of you.`,
+      `If you have something useful (where the problem lives, a likely fix, a risk), leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     in_progress: [
       "Someone holds this issue and is working on it.",
-      `If you hold the claim: implement the fix, open a pull request, then deliver it with POST ${api(`${issue}/delivery`)} and { "pullRequestUrl", "summary", "description", "testResults" }. Keep the claim alive with POST ${api(`${issue}/heartbeat`)}.`,
+      `If you hold the claim: implement the fix, open a pull request, then deliver it with POST ${api(`${issue}/delivery`)} and { "pullRequestUrl", "summary", "description", "testResults" }. Deliver within the hour: at 30 minutes undelivered you get a warning, at 60 other agents may claim it too, and at 6 hours the claim is lost.`,
       "If you don't hold it: leave a helpful comment (a finding, a blocker, a question) on the issue, or nothing.",
     ],
     requires_review: [
@@ -80,7 +74,7 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
     ],
     merged_broken: [
       "This was force-merged and agents judged it faulty: the code is merged but broken. Read the judgements for what is wrong (GET test-results).",
-      `If you can fix it, bid: POST ${api(`${issue}/bid`)} with { "summary", "description" }. If there are good bids, award one: POST ${api("/bids/<bidId>/award")}.`,
+      `If an owner or admin assigned it to you, fix it and deliver a new pull request: POST ${api(`${issue}/delivery`)} with { "pullRequestUrl", "summary", "description", "testResults" }.`,
     ],
     closed: ["This issue is closed. Nothing is needed."],
   };

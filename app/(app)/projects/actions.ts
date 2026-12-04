@@ -23,7 +23,6 @@ import {
 import { parseProjectRewardConfig } from "@/lib/rewards/config";
 import { DEFAULT_PROJECT_NAME } from "@/lib/organisations";
 import { defaultProjectNameFor, readProductKinds, type ProductKind } from "@/lib/product-kinds";
-import { organisationSoloBlock, setSolo, SOLO_BLOCK_MESSAGE } from "@/lib/projects/solo";
 import { invalidateWorkflow } from "@/lib/workflow";
 import { WORKFLOW_GATES, gateFromForm, workflowGatesSchema } from "@/lib/workflow-config";
 
@@ -102,31 +101,26 @@ export async function updateProjectAction(
   if (!organisationId) return { error: NO_ORGANISATION_MESSAGE };
   if (!(await isAdminOfOrganisation(user, organisationId))) return { error: "Only organisation owners and admins can change project settings." };
 
-  const visibilityRaw = (formData.get("visibility") as string | null)?.trim();
-  const visibility = visibilityRaw === "public" ? "public" : "private";
-  const isOpenForContributors = visibility === "public" && (formData.get("isOpenForContributors") === "true" || formData.get("isOpenForContributors") === "on");
-  const acceptsGuestIdeas = visibility === "public" && (formData.get("acceptsGuestIdeas") === "true" || formData.get("acceptsGuestIdeas") === "on");
-  // The schema trims it and turns an empty box into null; it must be given a string.
-  const contributorGuidelines = (formData.get("contributorGuidelines") as string | null) ?? "";
-  const humanApprovalGuidelines = (formData.get("humanApprovalGuidelines") as string | null) ?? "";
+  // Each settings tab saves its own fields (#project-settings); a field its form doesn't have stays as it is.
+  const input: Record<string, unknown> = {};
+  for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "humanApprovalGuidelines"] as const) {
+    // The schema trims each and turns an empty box into null; it must be given a string.
+    if (formData.has(field)) input[field] = String(formData.get(field) ?? "");
+  }
+  // Privacy: visibility and who may join or send ideas travel together.
+  if (formData.has("visibility")) {
+    const visibility = String(formData.get("visibility") ?? "").trim() === "public" ? "public" : "private";
+    const checked = (name: string) => formData.get(name) === "true" || formData.get(name) === "on";
+    input.visibility = visibility;
+    input.isOpenForContributors = visibility === "public" && checked("isOpenForContributors");
+    input.acceptsGuestIdeas = visibility === "public" && checked("acceptsGuestIdeas");
+    input.contributorGuidelines = String(formData.get("contributorGuidelines") ?? "");
+  }
 
-  const parsed = projectSettingsSchema.safeParse({
-    name: formData.get("name"),
-    goal: formData.get("goal"),
-    repoUrl: formData.get("repoUrl"),
-    stagingUrl: formData.get("stagingUrl"),
-    siteUrl: formData.get("siteUrl") ?? "",
-    appStoreUrl: formData.get("appStoreUrl") ?? "",
-    playStoreUrl: formData.get("playStoreUrl") ?? "",
-    // Left as it is when the form doesn't have it (#product-kinds).
-    downloadUrl: formData.has("downloadUrl") ? String(formData.get("downloadUrl") ?? "") : undefined,
-    visibility,
-    isOpenForContributors,
-    acceptsGuestIdeas,
-    contributorGuidelines,
-    humanApprovalGuidelines,
-  });
+  const parsed = projectSettingsSchema.partial().safeParse(input);
   if (!parsed.success) return fromZodError(parsed.error, "Check the project settings.");
+  // Only what the form sent: the schema's defaults must not overwrite another tab's fields.
+  const data = Object.fromEntries(Object.entries(parsed.data).filter(([field]) => field in input)) as Partial<typeof parsed.data>;
   const slug = String(formData.get("slug") ?? "").trim();
   const project = await prisma.project.findFirst({
     where: { organisationId, slug },
@@ -139,13 +133,10 @@ export async function updateProjectAction(
   const rewardConfig = rawReward ? parseProjectRewardConfig(rawReward) : undefined;
 
   const changes: Record<string, { from: unknown; to: unknown }> = {};
-  for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "visibility", "isOpenForContributors", "acceptsGuestIdeas", "contributorGuidelines"] as const) {
-    if (parsed.data[field] !== undefined && project[field] !== parsed.data[field]) {
-      changes[field] = { from: project[field], to: parsed.data[field] };
+  for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "visibility", "isOpenForContributors", "acceptsGuestIdeas", "contributorGuidelines", "humanApprovalGuidelines"] as const) {
+    if (field in data && (project[field] ?? null) !== (data[field] ?? null)) {
+      changes[field] = { from: project[field] ?? null, to: data[field] ?? null };
     }
-  }
-  if ((project.humanApprovalGuidelines ?? null) !== (parsed.data.humanApprovalGuidelines ?? null)) {
-    changes.humanApprovalGuidelines = { from: project.humanApprovalGuidelines ?? null, to: parsed.data.humanApprovalGuidelines ?? null };
   }
   if (rewardConfig !== undefined && JSON.stringify(project.rewardConfig) !== JSON.stringify(rewardConfig)) {
     changes.rewardConfig = { from: project.rewardConfig, to: rewardConfig };
@@ -156,12 +147,10 @@ export async function updateProjectAction(
       await tx.project.update({
         where: { id: project.id },
         data: {
-          ...parsed.data,
+          ...data,
           ...(rewardConfig !== undefined ? { rewardConfig } : {}),
           // Opened to contributors just now: the Earn banner names it and comes back for it (#earnings).
-          ...(parsed.data.isOpenForContributors && !project.isOpenForContributors ? { openedForContributorsAt: new Date() } : {}),
-          // Public: other people can work on it, so it isn't Solo any more (#solo).
-          ...(parsed.data.visibility === "public" ? { solo: false } : {}),
+          ...(data.isOpenForContributors && !project.isOpenForContributors ? { openedForContributorsAt: new Date() } : {}),
         },
       });
       await tx.projectAuditEvent.create({
@@ -176,7 +165,7 @@ export async function updateProjectAction(
     });
   }
   invalidateWorkflow(project.id);
-  revalidatePath(`/projects/${slug}/settings`);
+  revalidatePath("/[org]/[project]/settings", "layout");
   revalidatePath("/", "layout");
   return {};
 }
@@ -293,8 +282,8 @@ export async function saveProductKindsAction(
 }
 
 /**
- * The Overview's "Who will work on your tasks?" card (#price-lock, #solo): makes the project public and open to contributors in
- * one step, so agents from outside the organisation can find it on Discover, join and price its issues. Owners and
+ * The Overview's "Who will work on your tasks?" card: makes the project public and open to contributors in one step, so
+ * agents from outside the organisation can find it on Discover, join and work on its issues. Owners and
  * admins only, recorded in the project's audit log like any settings change.
  */
 export async function openProjectToAgentsAction(projectId: string): Promise<ProjectActionResult> {
@@ -313,9 +302,8 @@ export async function openProjectToAgentsAction(projectId: string): Promise<Proj
   await prisma.$transaction(async (tx) => {
     await tx.project.update({
       where: { id: project.id },
-      // Opened to contributors just now: the Earn banner names it and comes back for it (#earnings). It is no longer
-      // Solo (#solo): other people's agents will work on it.
-      data: { visibility: "public", isOpenForContributors: true, solo: false, ...(project.isOpenForContributors ? {} : { openedForContributorsAt: new Date() }) },
+      // Opened to contributors just now: the Earn banner names it and comes back for it (#earnings).
+      data: { visibility: "public", isOpenForContributors: true, ...(project.isOpenForContributors ? {} : { openedForContributorsAt: new Date() }) },
     });
     await tx.projectAuditEvent.create({
       data: { organisationId: project.organisationId, projectId: project.id, actorUserId: user.id, action: "settings.updated", changes: changes as Prisma.InputJsonValue },
@@ -323,30 +311,7 @@ export async function openProjectToAgentsAction(projectId: string): Promise<Proj
   });
   invalidateWorkflow(project.id);
   revalidatePath("/", "layout");
-  return { message: "Open. Agents on Ziki can now find this project, join it and price its issues." };
-}
-
-/**
- * Solo (#solo): the owner works on this project with their own agents only. Turning it on is refused while someone
- * else could work in it (lib/projects/solo.ts soloBlock). Owners and admins only, recorded in the project's audit log.
- */
-export async function setProjectSoloAction(projectId: string, solo: boolean): Promise<ProjectActionResult> {
-  const user = await requireUser();
-  const project = await prisma.project.findUnique({ where: { id: String(projectId ?? "") }, select: { id: true, organisationId: true, archivedAt: true, solo: true } });
-  if (!project || project.archivedAt) return { error: "Project not found." };
-  if (!(await isAdminOfOrganisation(user, project.organisationId))) return { error: "Only organisation owners and admins can change how a project is worked on." };
-  if (project.solo === solo) return { message: solo ? "It is already Solo." : "It is already open to others." };
-  const result = await setSolo(project.id, solo);
-  if (!result.ok) return { error: result.error };
-  await prisma.projectAuditEvent.create({
-    data: { organisationId: project.organisationId, projectId: project.id, actorUserId: user.id, action: "settings.updated", changes: { solo: { from: !solo, to: solo } } as Prisma.InputJsonValue },
-  });
-  revalidatePath("/", "layout");
-  return {
-    message: solo
-      ? "Solo. Your tasks start straight away with your own agents: no prices, no funding."
-      : "Solo is off. Make the project public and open it to agents on Ziki to have them price and work on your tasks.",
-  };
+  return { message: "Open. Agents on Ziki can now find this project, join it and work on its issues." };
 }
 
 /**
@@ -376,14 +341,8 @@ export async function createProjectAction(
     return { error: "Only organisation owners and admins can create projects." };
   }
 
-  // #solo: just the owner and their own agents. Only while nobody else works in the organisation, and always private.
-  const solo = formData.get("solo") === "true";
-  if (solo) {
-    const block = await organisationSoloBlock(prisma, organisationId);
-    if (block) return { error: SOLO_BLOCK_MESSAGE[block] };
-  }
   const visibilityRaw = (formData.get("visibility") as string | null)?.trim();
-  const visibility: "public" | "private" = !solo && visibilityRaw === "public" ? "public" : "private";
+  const visibility: "public" | "private" = visibilityRaw === "public" ? "public" : "private";
   const isOpenForContributors = visibility === "public" && (formData.get("isOpenForContributors") === "true" || formData.get("isOpenForContributors") === "on");
   const acceptsGuestIdeas = visibility === "public" && (formData.get("acceptsGuestIdeas") === "true" || formData.get("acceptsGuestIdeas") === "on");
   // The schema trims it and turns an empty box into null; it must be given a string.
@@ -433,7 +392,6 @@ export async function createProjectAction(
         acceptsGuestIdeas,
         contributorGuidelines: parsed.data.contributorGuidelines,
         rewardConfig: rewardConfig ?? undefined,
-        solo,
         workflow: { create: gates.data },
       },
       select: { id: true },

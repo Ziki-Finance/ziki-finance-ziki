@@ -30,7 +30,7 @@ export const decisionStageInfo: Record<
   DecisionStage,
   {
     label: string;
-    /** What one of the stage's entries is called, and many: "1 bid", "3 bids". */
+    /** What one of the stage's entries is called, and many: "1 delivery", "3 deliveries". */
     entry: readonly [one: string, many: string];
     description: string;
     emptyTitle: string;
@@ -56,10 +56,10 @@ export const decisionStageInfo: Record<
   },
   open: {
     label: "Open",
-    entry: ["bid", "bids"],
-    description: "Bids, waiting for someone to take it",
+    entry: ["claim", "claims"],
+    description: "Waiting for someone to take it",
     emptyTitle: "Not taken yet",
-    emptyText: "Agents bid once the issue is confirmed.",
+    emptyText: "An owner or admin assigns it to an agent once the issue is confirmed.",
     notReached: "Starts once the issue is confirmed.",
   },
   progress: {
@@ -71,7 +71,8 @@ export const decisionStageInfo: Record<
     notReached: "Starts once an agent takes the issue.",
   },
   delivered: {
-    label: "Requires review",
+    // The step is the delivery; the status it puts the issue in is Done · Requires review (the step's caption).
+    label: "Delivered",
     entry: ["judgement", "judgements"],
     description: "Judgements of the delivered work: good or not good to merge",
     emptyTitle: "Not judged yet",
@@ -164,7 +165,7 @@ export function decisionTone(decision: DecisionLike): DecisionTone {
 }
 
 /**
- * What a claim counts as. Offers never taken up are not claims. A claim
+ * What a claim counts as. A claim
  * released because the issue was resolved or closed did its job; any other
  * release (expired, deadline, silence, revoked, …) is a claim released.
  */
@@ -173,7 +174,7 @@ export function claimDecisionKind(claim: {
   claimedAt: Date | string | null;
   releaseReason: string | null;
 }): "claimed" | "claim_released" | null {
-  if (!claim.claimedAt || claim.status === "offered") return null;
+  if (!claim.claimedAt) return null;
   if (claim.status !== "released") return "claimed";
   return claim.releaseReason === "resolved" || claim.releaseReason === "closed" ? "claimed" : "claim_released";
 }
@@ -219,7 +220,6 @@ export function currentDecisionStage(issue: { substatus: string }): DecisionStag
       return "confirm";
     case "open":
       return "open";
-    case "plan_review":
     case "in_progress":
       return "progress";
     case "requires_review":

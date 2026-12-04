@@ -92,7 +92,7 @@ describe("Public contributor directory & issue browsing (#985)", () => {
     expect(publicIssueDetailPath(ref, 17)).toBe("/ziki/desktop/public-issues/17");
   });
 
-  it("groups and filters public projects by Desktop, Web, Mobile, configured areas, and search query", () => {
+  it("groups and filters public projects by Desktop, Web, Mobile, and search query", () => {
     const projects = [
       {
         id: "p1",
@@ -102,7 +102,6 @@ describe("Public contributor directory & issue browsing (#985)", () => {
         isOpenForContributors: true,
         acceptsGuestIdeas: true,
         organisation: { name: "Ziki", slug: "ziki" },
-        areas: [{ slug: "sync", name: "Sync" }],
       },
       {
         id: "p2",
@@ -112,7 +111,6 @@ describe("Public contributor directory & issue browsing (#985)", () => {
         isOpenForContributors: false,
         acceptsGuestIdeas: false,
         organisation: { name: "Ziki", slug: "ziki" },
-        areas: [],
       },
     ];
 
@@ -121,11 +119,10 @@ describe("Public contributor directory & issue browsing (#985)", () => {
       ["desktop", 1],
       ["web", 1],
       ["mobile", 0],
-      ["sync", 1],
     ]);
 
     expect(filterDirectoryProjects(projects, { area: "desktop" }).map((p) => p.id)).toEqual(["p1"]);
-    expect(filterDirectoryProjects(projects, { area: "sync", query: "native" }).map((p) => p.id)).toEqual(["p1"]);
+    expect(filterDirectoryProjects(projects, { query: "native" }).map((p) => p.id)).toEqual(["p1"]);
     expect(filterDirectoryProjects(projects, { area: "web", openOnly: true })).toEqual([]);
   });
 

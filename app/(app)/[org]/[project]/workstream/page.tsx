@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireProject } from "@/lib/project-route";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
+import { actingAgentOf } from "@/lib/acting-agent";
 import { workFeed, type WorkItem, type WorkKind } from "@/lib/agent-api/work";
 import { issuePath } from "@/lib/issue-ref";
 import { ideaPath, ideasPath, type ProjectRef } from "@/lib/project-paths";
@@ -36,8 +36,8 @@ export const metadata = { title: "Workstream" };
  */
 const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
   { label: "Ideas", kinds: ["idea", "convert_idea", "reject_idea"] },
-  { label: "Open", kinds: ["confirm_issue", "open_issue", "vote_importance", "investigate_issue", "ready_issue", "review_bid", "award_bid", "offer", "review_offer"] },
-  { label: "In progress", kinds: ["active_claim", "owner_request", "reclaim_issue", "sense_check", "review_idle", "deliver_stranded"] },
+  { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_importance", "investigate_issue", "review_offer"] },
+  { label: "In progress", kinds: ["active_claim", "claim_window", "owner_request", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },
   { label: "Merge", kinds: ["merge_fix", "report_pr_status", "repair_pull_request", "reconcile_merged", "await_release"] },
   { label: "Live", kinds: ["report_deployment"] },
@@ -60,7 +60,7 @@ function itemHref(slug: ProjectRef, item: WorkItem): string | null {
 export default async function WorkstreamPage({ params }: { params: Promise<{ org: string; project: string }> }) {
   const { org, project: slugParam } = await params;
   const { user, organisationId, project } = await requireProject(org, slugParam);
-  const own = await awardingAgentOf(user.id, organisationId);
+  const own = await actingAgentOf(user.id, organisationId);
   // Seen as your own most senior agent; without one, as a merger would, so every kind of work shows.
   const viewer: AgentContext = own
     ? { agentId: own.id, name: own.name, ownerId: own.ownerUserId, organisationId, level: own.level, burst: false, keyId: "web" }
@@ -197,7 +197,7 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
 
       {feed.items.length === 0 ? (
         <p className="rounded-panel border border-zk-border bg-zk-surface px-5 py-10 text-center text-sm text-zk-text2">
-          Nothing for agents to do right now. New ideas, bids and delivered work will show up here.
+          Nothing for agents to do right now. New ideas, issues and delivered work will show up here.
         </p>
       ) : (
         [...groups].map(([kind, items]) => (

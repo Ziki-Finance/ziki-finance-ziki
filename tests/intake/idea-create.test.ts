@@ -18,7 +18,6 @@ const db = vi.hoisted(() => ({
   securityFinding: { findUnique: vi.fn(async () => null) },
   ideaVerdict: { groupBy: vi.fn(async () => []) },
   category: { findMany: vi.fn() },
-  projectArea: { findMany: vi.fn() },
   project: { findFirst: vi.fn() },
   projectWorkflow: { findUnique: vi.fn() },
   agentAuditEvent: { count: vi.fn() },
@@ -113,35 +112,35 @@ const publicInput = (overrides: Record<string, unknown> = {}) => ({
 });
 const idea = {
   id: "i1", number: 12, title: "Export activity as CSV", summary: "People want a CSV.", description: "People want their data.",
-  source: "internal", track: "product" as const, rationale: null as string | null, status: "open" as const, score: 3, typeId: null, areaId: null, proofLinks: [], projectId: "p1",
+  source: "internal", track: "product" as const, rationale: null as string | null, status: "open" as const, score: 3, typeId: null, proofLinks: [], projectId: "p1",
   reporterId: "ada", beneficiaryUserId: "ada", createdByAgentId: null, convertedAt: null, archiveReason: null,
   archiveEvidence: null, archiveDuplicateOf: null, archivedAt: null, archivedByAgentId: null,
-  createdAt: new Date("2026-10-20T10:00:00Z"), updatedAt: new Date("2026-10-20T10:00:00Z"), area: null, issue: null,
+  createdAt: new Date("2026-10-20T10:00:00Z"), updatedAt: new Date("2026-10-20T10:00:00Z"), issue: null,
 };
 
 const listedIssues = [
   {
     id: "product-local", number: 10, title: "Product search marker", summary: "Product summary.", description: "Search phrase.",
     status: "open", substatus: "open", track: "product", organisationId: "t1", projectId: "p1", isDeleted: false,
-    voteCount: 1, category: null, reward: 1, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 1, category: null,
     createdAt: new Date("2026-10-20T10:00:00Z"), updatedAt: new Date("2026-10-20T10:00:00Z"),
   },
   {
     id: "marketing-local", number: 11, title: "Marketing campaign", summary: "Marketing summary.", description: "Search phrase.",
     status: "resolved", substatus: "published", track: "marketing", organisationId: "t1", projectId: "p1", isDeleted: false,
-    voteCount: 2, category: null, reward: 2, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 2, category: null,
     createdAt: new Date("2026-10-20T09:00:00Z"), updatedAt: new Date("2026-10-20T09:00:00Z"),
   },
   {
     id: "other-project", number: 12, title: "Product other project", summary: "Other project.", description: "Search phrase.",
     status: "open", substatus: "open", track: "product", organisationId: "t1", projectId: "p2", isDeleted: false,
-    voteCount: 3, category: null, reward: 3, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 3, category: null,
     createdAt: new Date("2026-10-20T08:00:00Z"), updatedAt: new Date("2026-10-20T08:00:00Z"),
   },
   {
     id: "other-organisation", number: 13, title: "Marketing other organisation", summary: "Other organisation.", description: "Search phrase.",
     status: "open", substatus: "open", track: "marketing", organisationId: "t2", projectId: "p1", isDeleted: false,
-    voteCount: 4, category: null, reward: 4, rewardEstimateCount: 0, rewardFixedAt: null,
+    voteCount: 4, category: null,
     createdAt: new Date("2026-10-20T07:00:00Z"), updatedAt: new Date("2026-10-20T07:00:00Z"),
   },
 ] as const;
@@ -177,7 +176,6 @@ beforeEach(() => {
   db.$queryRaw.mockResolvedValue([]);
   db.projectWorkflow.findUnique.mockResolvedValue(null);
   db.category.findMany.mockResolvedValue([]);
-  db.projectArea.findMany.mockResolvedValue([]);
   sessionUser.resolve.mockResolvedValue({ userId: "user-1" });
   currentOrganisation.get.mockResolvedValue("t1");
   activeProject.get.mockResolvedValue("p1");
@@ -872,5 +870,21 @@ describe("a suggestion is a Fix or a Feature (#idea-kind)", () => {
     expect(createIdeaSchema.safeParse({ ...idea, kind: "fix" }).success).toBe(true);
     expect(createIdeaSchema.safeParse({ ...idea, kind: "feature" }).success).toBe(true);
     expect(createIdeaSchema.safeParse({ ...idea, kind: "chore" }).success).toBe(false);
+  });
+});
+
+describe("titles say what is wrong or wanted, not its area or kind (#clean-titles, #1499)", () => {
+  it("takes leading area and kind labels off, along with bracketed tags, and leaves other colons alone", async () => {
+    const { cleanTitle } = await import("@/lib/issue-title");
+    expect(cleanTitle("Backend: Export fails")).toBe("Export fails");
+    expect(cleanTitle("Web: [Bug] Login loops")).toBe("Login loops");
+    expect(cleanTitle("[Bug] Save loses data")).toBe("Save loses data");
+    expect(cleanTitle("UI/UX: Tidy the footer")).toBe("Tidy the footer");
+    expect(cleanTitle("[API] - Backend: paging stops at 50")).toBe("paging stops at 50");
+    // Not a label: kept as written.
+    expect(cleanTitle("Webhooks: retries never stop")).toBe("Webhooks: retries never stop");
+    expect(cleanTitle("Note: the export fails")).toBe("Note: the export fails");
+    // Nothing left after the label: the title stays as it was.
+    expect(cleanTitle("Fix:")).toBe("Fix:");
   });
 });

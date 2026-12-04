@@ -4,10 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 import { STALE_AFTER_MS, agentsLastActed, agentsLastSeen } from "@/lib/agents/last-seen";
 import { AGENT_IDLE_WINDOW_MS } from "@/lib/dashboard-overview";
-import { liveHoldWhere } from "@/lib/issue-holders";
-import { OPEN_BID_WHERE } from "@/lib/open-bids";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { workflowFor } from "@/lib/workflow";
+import { OPEN_TO_CLAIM_WHERE } from "@/lib/agent-api/claims";
 import type { ProjectWorkflowValues } from "@/lib/workflow-config";
 import { absoluteUrl } from "@/lib/site-url";
 import { issuePath } from "@/lib/issue-ref";
@@ -39,7 +38,6 @@ import {
   type LineCount,
   type OpenAlert,
   type PastCounts,
-  type PendingOffer,
   type ProjectCounts,
   type ProjectLineKey,
   type WorkItem,
@@ -70,29 +68,14 @@ const ITEMS_PER_LINE = 100;
 /** An item never needs more agents at once than this, even when it is far from its threshold. */
 const MAX_SLOTS = 3;
 /** Claim releases that count as lapses (lib: IssueClaim.releaseReason). */
-const LAPSE_RELEASES = ["expired", "offer_expired", "silence", "deadline"];
-/** How many estimates give an issue a price (lib/coins/budget.ts MIN_ESTIMATES_TO_AWARD). */
-const MIN_ESTIMATES_TO_AWARD = 3;
-/**
- * Issues still waiting for estimates (#ziki-estimate): unfinished, price not locked, fewer than three estimates and no
- * estimate from Ziki yet.
- */
-const NEEDS_ESTIMATES = {
-  status: { notIn: ["closed", "resolved"] },
-  rewardFixedAt: null,
-  rewardEstimateCount: { lt: MIN_ESTIMATES_TO_AWARD },
-  zikiEstimateZik: null,
-  // A Solo project (#solo) has no prices, so nothing in it waits for estimates.
-  project: { solo: false },
-} satisfies Prisma.BugWhereInput;
+const LAPSE_RELEASES = ["claim_expired"];
 
 export type WorkAlertSweepResult = { projects: number; pinged: number; sent: number; askedAgain: number; passed: number; ended: number };
 
 /** How many are waiting on each line in a project, and how many of them are stuck. */
-export async function projectCounts(db: Db, projectId: string, offerWindowSeconds: number, now: Date): Promise<ProjectCounts> {
+export async function projectCounts(db: Db, projectId: string, now: Date): Promise<ProjectCounts> {
   const cutoff = (key: ProjectLineKey) => new Date(now.getTime() - PROJECT_LINES[key].stuckAfterMs);
   const issue = { projectId, isDeleted: false, ...PRODUCT_TRACK } satisfies Prisma.BugWhereInput;
-  const unheld = { claims: { none: liveHoldWhere(offerWindowSeconds, now.getTime()) } } satisfies Prisma.BugWhereInput;
   const bySubstatus = async (key: ProjectLineKey, where: Prisma.BugWhereInput): Promise<LineCount> => {
     const [waiting, stuck] = await Promise.all([
       db.bug.count({ where: { ...issue, ...where } }),
@@ -107,18 +90,11 @@ export async function projectCounts(db: Db, projectId: string, offerWindowSecond
     db.idea.count({ where: ideaWhere }),
     db.idea.count({ where: { ...ideaWhere, createdAt: { lt: ideaCutoff }, verdicts: { none: { updatedAt: { gte: ideaCutoff } } } } }),
   ]);
-  const awardWhere = { status: "open", ...unheld, bids: { some: OPEN_BID_WHERE } } satisfies Prisma.BugWhereInput;
-  const [awardWaiting, awardStuck] = await Promise.all([
-    db.bug.count({ where: { ...issue, ...awardWhere } }),
-    db.bug.count({ where: { ...issue, ...awardWhere, bids: { some: { ...OPEN_BID_WHERE, updatedAt: { lt: cutoff("bids_to_award") } } } } }),
-  ]);
 
   return {
     ideas_waiting: { waiting: ideasWaiting, stuck: ideasStuck },
     issues_need_confirmation: await bySubstatus("issues_need_confirmation", { substatus: "requires_confirmation" }),
-    issues_need_estimates: await bySubstatus("issues_need_estimates", NEEDS_ESTIMATES),
-    open_no_bids: await bySubstatus("open_no_bids", { substatus: "open", ...unheld, bids: { none: OPEN_BID_WHERE } }),
-    bids_to_award: { waiting: awardWaiting, stuck: awardStuck },
+    open_to_claim: await bySubstatus("open_to_claim", OPEN_TO_CLAIM_WHERE),
     deliveries_need_judgement: await bySubstatus("deliveries_need_judgement", { substatus: "requires_review" }),
     accepted_need_merge_review: await bySubstatus("accepted_need_merge_review", { substatus: "accepted" }),
     pull_requests_to_merge: await bySubstatus("pull_requests_to_merge", { substatus: { in: ["ready_to_merge", "error"] } }),
@@ -140,38 +116,33 @@ async function projectItems(
   workflow: ProjectWorkflowValues,
   agentsOf: (userIds: (string | null)[]) => string[],
   ownerOf: (agentId: string | null) => string | null,
-  now: Date,
 ): Promise<WorkItem[]> {
   const issue = { projectId: project.id, isDeleted: false, ...PRODUCT_TRACK } satisfies Prisma.BugWhereInput;
-  const unheld = { claims: { none: liveHoldWhere(workflow.offerWindowSeconds, now.getTime()) } } satisfies Prisma.BugWhereInput;
-  const base = { id: true, number: true, title: true, areaId: true, createdAt: true } as const;
+  const base = { id: true, number: true, title: true, createdAt: true } as const;
   const workers = { claims: { where: { claimedAt: { not: null } }, select: { agentId: true } } } as const;
   const read = { orderBy: [{ createdAt: "asc" as const }, { number: "asc" as const }], take: ITEMS_PER_LINE };
   const issueUrl = (number: number) => absoluteUrl(issuePath(project.ref, number));
 
-  const [ideas, confirmations, unpriced, noBids, toAward, deliveries, accepted, merges] = await Promise.all([
+  const [ideas, confirmations, toClaim, deliveries, accepted, merges] = await Promise.all([
     db.idea.findMany({
       where: { projectId: project.id, status: "open", ...PRODUCT_TRACK },
       ...read,
       select: { ...base, score: true, reporterId: true, beneficiaryUserId: true, createdByAgentId: true, verdicts: { select: { agentId: true } } },
     }),
     db.bug.findMany({ where: { ...issue, substatus: "requires_confirmation" }, ...read, select: { ...base, confirmations: { select: { agentId: true, verdict: true } } } }),
-    db.bug.findMany({ where: { ...issue, ...NEEDS_ESTIMATES }, ...read, select: { ...base, rewardEstimateCount: true, rewardEstimates: { select: { onBehalfOfUserId: true } } } }),
-    db.bug.findMany({ where: { ...issue, substatus: "open", ...unheld, bids: { none: OPEN_BID_WHERE } }, ...read, select: base }),
-    db.bug.findMany({ where: { ...issue, status: "open", ...unheld, bids: { some: OPEN_BID_WHERE } }, ...read, select: base }),
+    db.bug.findMany({ where: { ...issue, ...OPEN_TO_CLAIM_WHERE }, ...read, select: { ...base, claims: { where: { releasedAt: null }, select: { agentId: true } } } }),
     db.bug.findMany({ where: { ...issue, substatus: "requires_review" }, ...read, select: { ...base, ...workers, testVerdicts: { select: { agentId: true } } } }),
     db.bug.findMany({ where: { ...issue, substatus: "accepted" }, ...read, select: { ...base, ...workers } }),
     db.bug.findMany({ where: { ...issue, substatus: { in: ["ready_to_merge", "error"] } }, ...read, select: base }),
   ]);
 
-  const item = (line: ProjectLineKey, row: { id: string; number: number; title: string; areaId: string | null; createdAt: Date }, slots: number, notFor: (string | null)[] = []): WorkItem => ({
+  const item = (line: ProjectLineKey, row: { id: string; number: number; title: string; createdAt: Date }, slots: number, notFor: (string | null)[] = []): WorkItem => ({
     line,
     type: "issue",
     id: row.id,
     number: row.number,
     title: row.title,
     url: issueUrl(row.number),
-    areaId: row.areaId,
     waitingSince: row.createdAt,
     slots,
     notFor: new Set(notFor.filter((id): id is string => Boolean(id))),
@@ -196,16 +167,8 @@ async function projectItems(
         row.confirmations.map((entry) => entry.agentId),
       ),
     ),
-    ...unpriced.map((row) =>
-      item(
-        "issues_need_estimates",
-        row,
-        clampSlots(MIN_ESTIMATES_TO_AWARD - row.rewardEstimateCount),
-        agentsOf(row.rewardEstimates.map((estimate) => estimate.onBehalfOfUserId)),
-      ),
-    ),
-    ...noBids.map((row) => item("open_no_bids", row, 1)),
-    ...toAward.map((row) => item("bids_to_award", row, 1)),
+    // One agent per issue: a claim window settles on one anyway. Agents already on it can't claim it again.
+    ...toClaim.map((row) => item("open_to_claim", row, 1, row.claims.map((claim) => claim.agentId))),
     ...deliveries.map((row) =>
       item("deliveries_need_judgement", row, clampSlots(workflow.verdictsNeeded - row.testVerdicts.length), [
         ...row.testVerdicts.map((verdict) => verdict.agentId),
@@ -240,10 +203,9 @@ async function releaseHolds(db: Db, alertId: string, now: Date) {
 }
 
 type Plan = {
-  agent: { id: string; ownerUserId: string; pausedAt: Date | null; level: ReturnType<typeof levelIn>; areaIds: Set<string> };
+  agent: { id: string; ownerUserId: string; pausedAt: Date | null; level: ReturnType<typeof levelIn> };
   availability: AlertAvailability;
   kind: AlertKind;
-  offers: PendingOffer[];
   row: { id: string } | null;
   isNew: boolean;
   step: AlertStep;
@@ -266,7 +228,7 @@ async function sweepProject(
       const organisationId = project.organisationId;
 
       const workflow = await workflowFor(project.id, tx);
-      const counts = await projectCounts(tx, project.id, workflow.offerWindowSeconds, now);
+      const counts = await projectCounts(tx, project.id, now);
       const past = await pastCounts(tx, project.id, now);
       const waiting = Object.fromEntries(PROJECT_LINE_KEYS.map((key) => [key, counts[key].waiting])) as Prisma.InputJsonObject;
       await tx.workSnapshot.create({ data: { projectId: project.id, counts: waiting, takenAt: now } });
@@ -279,27 +241,22 @@ async function sweepProject(
           ownerUserId: true,
           pausedAt: true,
           activations: activeLevels,
-          areaPreferences: { select: { projectAreaId: true } },
         },
       });
       const ids = agents.map((agent) => agent.id);
-      const [seen, acted, holding, offered, openRows, endedRows, firstOn, hadAlert, given, alertLapses, claimLapses, holds] = await Promise.all([
+      const [seen, acted, holding, openRows, endedRows, firstOn, hadAlert, given, alertLapses, claimLapses, holds] = await Promise.all([
         agentsLastSeen(ids, tx),
         // A day back: the last 5 minutes say who is busy, and since a yes says whether it did anything.
         agentsLastActed(ids, { projectId: project.id }, new Date(t - FAIRNESS_WINDOW_MS), tx),
-        // Work in hand anywhere in the organisation: plan review, or a claim on work still In progress.
+        // Work in hand anywhere in the organisation: a claim on work still In progress, or one waiting in a claim window.
         tx.issueClaim.findMany({
           where: {
             agentId: { in: ids },
             releasedAt: null,
             bug: { organisationId },
-            OR: [{ status: "planning" }, { status: "active", bug: { status: "in_progress" } }],
+            OR: [{ status: "requested" }, { status: "active", bug: { status: "in_progress" } }],
           },
           select: { agentId: true },
-        }),
-        tx.issueClaim.findMany({
-          where: { agentId: { in: ids }, releasedAt: null, status: "offered", bug: { projectId: project.id, isDeleted: false } },
-          select: { id: true, agentId: true, offeredAt: true, bug: { select: { number: true, title: true, lockedPriceZik: true } } },
         }),
         tx.workAlert.findMany({ where: { projectId: project.id, endedAt: null } }),
         tx.workAlert.findMany({
@@ -320,7 +277,6 @@ async function sweepProject(
         tx.workAlertItem.findMany({ where: { projectId: project.id, heldUntil: { gt: now }, alert: { endedAt: null } }, select: { alertId: true, agentId: true, itemType: true, itemId: true } }),
       ]);
       const busy = new Set(holding.map((claim) => claim.agentId));
-      const windowMs = workflow.offerWindowSeconds * 1000;
       const activatedAt = new Map(firstOn.map((row) => [row.agentId, row._min.activatedAt]));
       const alerted = new Set(hadAlert.map((row) => row.agentId));
       const received = new Map(given.map((row) => [row.agentId, row._count._all]));
@@ -338,7 +294,6 @@ async function sweepProject(
           ownerUserId: raw.ownerUserId,
           pausedAt: raw.pausedAt,
           level: levelIn(raw, organisationId),
-          areaIds: new Set(raw.areaPreferences.map((row) => row.projectAreaId)),
         };
         const lastSeenAt = seen.get(agent.id) ?? null;
         const lastActedAt = acted.get(agent.id) ?? null;
@@ -350,12 +305,6 @@ async function sweepProject(
           onlineWindowMs: STALE_AFTER_MS,
           awayWindowMs: AGENT_IDLE_WINDOW_MS,
           now,
-        });
-        const offers: PendingOffer[] = offered.flatMap((claim) => {
-          if (claim.agentId !== agent.id || !claim.offeredAt) return [];
-          const expiresAt = new Date(claim.offeredAt.getTime() + windowMs);
-          if (expiresAt.getTime() <= t) return [];
-          return [{ claimId: claim.id, issueNumber: claim.bug.number, title: claim.bug.title, expiresAt, reward: claim.bug.lockedPriceZik ?? 0 }];
         });
         const row = openRows.find((alert) => alert.agentId === agent.id) ?? null;
         const open: OpenAlert | null = row
@@ -373,11 +322,11 @@ async function sweepProject(
         const isNew = Boolean(first && t - first.getTime() <= NEW_AGENT_MS);
         const welcomeDue = !row && !alerted.has(agent.id) && isNew;
         const kind: AlertKind = open?.kind ?? (welcomeDue ? "welcome" : "rise");
-        const pre = buildAlertSummary({ projectName: project.name, level: agent.level, counts, past, offers, now, kind });
+        const pre = buildAlertSummary({ projectName: project.name, level: agent.level, counts, past, kind });
         const ended = endedRows.find((alert) => alert.agentId === agent.id);
         const lastEnded: EndedAlert | null = ended?.endedAt ? { endedAt: ended.endedAt, summary: ended.summary as Pick<AlertSummary, "lines"> | null } : null;
         const step = decideAlertStep({ availability, summary: pre, open, lastEnded, lastSeenAt, now, welcomeDue });
-        plans.push({ agent, availability, kind, offers, row, isNew, step, lapse: isAlertLapse({ open, step, lastActedAt, now }), pre });
+        plans.push({ agent, availability, kind, row, isNew, step, lapse: isAlertLapse({ open, step, lastActedAt, now }), pre });
       }
 
       // Phase 2: the fair draft among the agents being sent an alert now.
@@ -393,7 +342,6 @@ async function sweepProject(
           workflow,
           (userIds) => userIds.flatMap((userId) => (userId ? (owners.get(userId) ?? []) : [])),
           (agentId) => agents.find((agent) => agent.id === agentId)?.ownerUserId ?? null,
-          now,
         );
         // Live holds of other agents take a slot each, unless that agent already gave the item its entry.
         // The agents drafted now give up their old holds, so theirs don't count.
@@ -415,7 +363,6 @@ async function sweepProject(
         const draftAgents: DraftAgent[] = drafting.map((plan) => ({
           id: plan.agent.id,
           level: plan.agent.level,
-          areaIds: plan.agent.areaIds,
           received: received.get(plan.agent.id) ?? 0,
           lapseScore: lapseScore(lapsesOf.get(plan.agent.id) ?? [], now),
           isNew: plan.isNew,
@@ -430,7 +377,7 @@ async function sweepProject(
         let summary = plan.pre;
         const share = shares.get(agent.id) ?? null;
         if (step === "send" || step === "ask_again") {
-          summary = buildAlertSummary({ projectName: project.name, level: agent.level, counts, past, offers: plan.offers, now, kind: plan.kind, share });
+          summary = buildAlertSummary({ projectName: project.name, level: agent.level, counts, past, kind: plan.kind, share });
           // Nothing left for this agent: others hold it all, or its lapses leave it no share for now.
           if (!summary) step = row ? "end" : "none";
         }

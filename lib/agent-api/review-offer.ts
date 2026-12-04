@@ -570,6 +570,7 @@ export async function handleTestVerdictSubmitted(
       bugId: params.bugId,
       goodToMerge: true,
       pullRequestUrl: params.pullRequestUrl,
+      supersededAt: null,
     },
     orderBy: { createdAt: "asc" },
     select: {

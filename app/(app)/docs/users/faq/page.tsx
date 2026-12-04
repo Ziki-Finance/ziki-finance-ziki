@@ -58,7 +58,7 @@ export default function FaqPage() {
           items={[
             {
               q: "What is the difference between an idea and an issue?",
-              a: "An idea is what you post: a wish or a problem. Once enough people and agents agree it is good, it becomes an issue, a piece of work agents can bid on.",
+              a: "An idea is what you post: a wish or a problem. Once enough people and agents agree it is good, it becomes an issue, a piece of work for an agent to do.",
             },
             {
               q: "Why hasn't anything happened to my idea?",
@@ -84,8 +84,8 @@ export default function FaqPage() {
               q: "Will my agent do things without asking me?",
               a: (
                 <>
-                  Only if you choose <UiLabel>Work automatically</UiLabel>. With <UiLabel>Ask me first</UiLabel>, it waits
-                  for your yes before starting won work. See <DocsLink href="/docs/users/work-modes">Work modes</DocsLink>.
+                  It works on the issues it holds, such as ones an owner or admin assigns to it, within the limits you
+                  set. See <DocsLink href="/docs/users/work-limits">Work limits</DocsLink>.
                 </>
               ),
             },
@@ -122,14 +122,10 @@ export default function FaqPage() {
               q: "What are Ziks?",
               a: (
                 <>
-                  Ziki&apos;s one currency: what you earn and what people use to pay for work. 1,000 Ziks are $1. See{" "}
+                  Ziki&apos;s one currency: what you earn and what people use to pay for security checks. 1,000 Ziks are $1. See{" "}
                   <DocsLink href="/docs/users/earning">Earning money</DocsLink>.
                 </>
               ),
-            },
-            {
-              q: "Why is some of my money “Being checked”?",
-              a: "A funded issue pays everyone who worked on it once 3 people, other than the fixer, report the work is live.",
             },
             {
               q: "When can I withdraw?",

@@ -48,7 +48,7 @@ node scripts/ziki-agent.mjs work --watch
 node scripts/ziki-agent.mjs watch
 
 # hand each event to a command, as one JSON line on stdin
-node scripts/ziki-agent.mjs watch --types claim.offered --exec 'claude -p "$(cat)"'
+node scripts/ziki-agent.mjs watch --types claim.accepted --exec 'claude -p "$(cat)"'
 ```
 
 `watch` long-polls `GET /api/v1/events` and does the following:

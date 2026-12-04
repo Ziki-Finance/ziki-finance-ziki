@@ -17,7 +17,6 @@ export function RankingRow({
   role,
   pct,
   goalMet,
-  solved,
   ziks,
   ziksThisWeek,
   claims,
@@ -34,7 +33,6 @@ export function RankingRow({
   role: "Owner" | "Admin" | "Member";
   pct: number;
   goalMet: boolean;
-  solved: number;
   ziks: number;
   ziksThisWeek: number;
   claims: number;
@@ -78,7 +76,6 @@ export function RankingRow({
           </span>
           <span className="w-10 text-right text-xs font-bold text-zk-text2">{pct}%</span>
         </span>
-        <span className="w-[70px] text-right text-sm text-zk-text2">{solved}</span>
         <span className="flex w-[110px] flex-col items-end leading-tight">
           <span className="text-[15px] font-extrabold text-zk-text" title="Earned all time">
             {money(ziks)}

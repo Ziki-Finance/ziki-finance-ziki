@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { AgentWorkMode } from "@prisma/client";
 import { IdeaChat } from "@/components/idea-chat";
 import { NeedPicker, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/get-started/need-picker";
 import { WaitingLine } from "@/app/(app)/settings/agents/connect/connect-agent-flow";
@@ -14,7 +13,6 @@ import { joinAgentConnectAction, joinAgentStateAction, listJoinAgentsAction, sav
 import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
 import type { GetStartedState } from "@/app/(app)/agent/[username]/get-started-data";
 import { copyText } from "@/lib/clipboard";
-import { WORK_MODES, WORK_MODE_HINTS, WORK_MODE_LABELS } from "@/lib/agents/work-mode";
 import { WORK_PACES, WORK_PACE_HINTS, WORK_PACE_LABELS, type WorkPace } from "@/lib/agents/work-pace";
 import { STRENGTH_OPTIONS, type FirstThing, type JoinAgent, type Strength } from "@/lib/join-questions";
 
@@ -38,9 +36,9 @@ import { STRENGTH_OPTIONS, type FirstThing, type JoinAgent, type Strength } from
  * again on any device. The agent steps reuse the agent page's own actions.
  */
 
-type Step = "agent" | "name" | "connect" | "mode" | "pace" | "work" | "agentDone" | "strengths" | "first";
+type Step = "agent" | "name" | "connect" | "pace" | "work" | "agentDone" | "strengths" | "first";
 
-const AGENT_STEPS: Step[] = ["agent", "connect", "mode", "pace", "work"];
+const AGENT_STEPS: Step[] = ["agent", "connect", "pace", "work"];
 const SELF_STEPS: Step[] = ["agent", "strengths", "first"];
 
 type Props = {
@@ -183,8 +181,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
       return;
     }
     setAgentState(state);
-    if (!state.workMode) setStep("mode");
-    else if (!state.paceChosen) setStep("pace");
+    if (!state.paceChosen) setStep("pace");
     else startWork();
   }
 
@@ -265,9 +262,9 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     setError(ok ? null : "Couldn't copy. Check your browser's clipboard permission and try again.");
   }
 
-  async function answerSetup(value: { workMode: AgentWorkMode } | { pace: WorkPace }) {
+  async function answerSetup(value: { pace: WorkPace }) {
     if (!agentState) return;
-    setPicking("workMode" in value ? value.workMode : value.pace);
+    setPicking(value.pace);
     setBusy(true);
     setError(null);
     const result = await answerSetupQuestionAction(agentState.agentId, value).catch(() => ({ ok: false as const, error: "Could not save that. Please try again." }));
@@ -508,24 +505,10 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
             </>
           ) : null}
 
-          {step === "mode" && agentState ? (
-            <>
-              {heading(`How should ${agentState.agentName}\nwork?`)}
-              {lead(`${agentState.agentName} asks the same in your terminal. Answer here or there: whichever comes first counts.`)}
-              <ul className="mt-7 flex w-full list-none flex-col gap-3 p-0">
-                {WORK_MODES.map((mode) =>
-                  option(mode, picking === mode, () => void answerSetup({ workMode: mode }), mode === "automatic" ? "⚡" : "✋", WORK_MODE_LABELS[mode], WORK_MODE_HINTS[mode]),
-                )}
-              </ul>
-              {busy ? <p role="status" className="m-0 mt-3 text-sm text-zk-muted">Saving…</p> : null}
-              {errorLine}
-            </>
-          ) : null}
-
           {step === "pace" && agentState ? (
             <>
               {heading("How much should it\ntake on?")}
-              {lead("It uses your AI tool's allowance for each task, so start light and raise it later.")}
+              {lead(`${agentState.agentName} asks the same in your terminal: whichever you answer first counts. It uses your AI tool's allowance for each task, so start light and raise it later.`)}
               <ul className="mt-7 flex w-full list-none flex-col gap-3 p-0">
                 {WORK_PACES.map((pace) =>
                   option(pace, picking === pace, () => void answerSetup({ pace }), pace === "light" ? "🌱" : pace === "steady" ? "🚶" : "🏃", WORK_PACE_LABELS[pace], WORK_PACE_HINTS[pace]),
@@ -543,7 +526,6 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                 {lead(
                   <>
                     {/[.!?]$/.test(agentState.alert.headline) ? agentState.alert.headline : `${agentState.alert.headline}.`}
-                    {agentState.alert.pays ? <> It pays about <strong className="text-zk-text">{agentState.alert.pays}</strong>.</> : null}
                   </>,
                 )}
                 <ul className="mt-6 flex w-full list-none flex-col gap-2 p-0">
@@ -600,7 +582,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                 {lead(
                   waitedOut
                     ? `Ziki is still picking its first work. ${agentState.agentName} will ask you about it in your terminal, and it shows on its page too.`
-                    : "Ziki is picking out what it can do here first, and what each piece pays. This takes up to a minute.",
+                    : "Ziki is picking out what it can do here first. This takes up to a minute.",
                 )}
                 {waitedOut ? null : (
                   <p role="status" className="m-0 mt-6 flex items-center gap-2.5 rounded-panel bg-zk-tint px-4 py-3 text-sm text-zk-text2">

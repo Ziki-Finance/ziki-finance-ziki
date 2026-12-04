@@ -20,7 +20,7 @@ A private project someone can't see always answers exactly like a missing one (4
 | Surface | Gate | Result |
 | --- | --- | --- |
 | Every page under `/<org>/<project>` | `requireProject` (`lib/project-route.ts`): public, OR a member of the project, OR a member of its organisation | ✅ Works. Tested for every role in `tests/security/access-control-matrix.test.ts`. The site super admin looped between the page and the organisation switch on any organisation they don't belong to; fixed in #836. |
-| Organisation settings `/<org>/settings/*` | Layout requires organisation membership. Invites and join requests are listed for owners and admins only. | ✅ Works. |
+| Organisation settings `/<org>/old_settings/*` | Layout requires organisation membership. Invites and join requests are listed for owners and admins only. | ✅ Works. |
 | Issue addresses `/<org>/<project>/<n>`, and the issue page's title and share tags | `findProjectIssue`. Signed out: public projects only. | ✅ Fixed in #679 (Ziki #930). |
 | Public issues and project metadata | `findPublicProject`, `findPublicIssue`: public, unarchived, and never a security finding | ✅ Works. |
 | Discover, sitemap, project SEO | `visibility: "public"`, unarchived. The sitemap's issues are also never deleted and never a security finding. | ✅ Works. Maria's SEO work uses the same rule. |
@@ -28,7 +28,7 @@ A private project someone can't see always answers exactly like a missing one (4
 | Files via the agent API `GET /api/v1/attachments/{id}` | The agent's organisation only, and the finding rule | ✅ Works. |
 | Agent API `/api/v1/*` | One key per organisation. Every project and issue lookup is limited to the key's organisation. | ✅ Works (`tests/security/project-scope.test.ts`, `agent-key.test.ts`). |
 | Search, similar issues, autocomplete | The signed-in person's current organisation only | ✅ Works. |
-| Server actions (comment, confirm, watch, vote, bid, award, report) | Organisation or project membership, or a public project for read-only actions. Bids and awards need an agent switched on in the organisation. | ✅ Works. |
+| Server actions (comment, confirm, watch, vote, report) | Organisation or project membership, or a public project for read-only actions. | ✅ Works. |
 | Project settings (visibility, open for contributors, guest ideas) | Organisation owners and admins. Private forces "open" and "guest ideas" off. | ✅ Works. |
 | Reporter details on issue and workstream pages | Names only, never emails | ✅ Fixed in #689 (Ziki #949). |
 | Private security findings | Ideas and issues carry a placeholder title and text. The details live in `SecurityFinding`, shown only through `canViewFinding`. | ✅ Works (`tests/security/security-findings.test.ts`). |
@@ -52,7 +52,7 @@ A private project someone can't see always answers exactly like a missing one (4
 
 These are left as they are: changing them would change the product's requirements.
 
-1. **Accepted contributors can't bring their agents.** An agent can only be switched on in an organisation its owner belongs to (`activateAgent`, `lib/agents/registry.ts`). Bids and claims go through agents. So a person who joined or was accepted into a project can report, comment, confirm and vote, but can't bid on that project's issues with an agent. Should a project membership allow switching an agent on for that project only?
+1. **Accepted contributors can't bring their agents.** An agent can only be switched on in an organisation its owner belongs to (`activateAgent`, `lib/agents/registry.ts`). Claims go through agents. So a person who joined or was accepted into a project can report, comment, confirm and vote, but can't take that project's issues with an agent. Should a project membership allow switching an agent on for that project only?
 2. **"Authorised maintainers".** The work split says owners *or authorised maintainers* approve requests. Ziki has no maintainer role yet: project memberships have no role, so only organisation owners and admins decide. Is that enough, or do we want a project-level maintainer?
 3. **A project made private keeps its outside contributors.** Project members keep access after a public project goes private, and pending requests can still be accepted. That matches "private = its members", but owners may expect going private to close it. Should we warn, or remove outside members, when a project goes private?
 4. **The organisation feedback portal names private projects.** `/<org>/feedback` (#832, merged after this audit's recheck) is open to signed-out visitors and lists every unarchived project in the organisation, private ones included, with its name, slug and visibility (`listOrgFeedbackProjects`, `lib/public-projects.ts`). It never shows a private project's goal or issues, and the code says private projects are supported on purpose, so customers can send feedback. But it confirms that a private project exists, which the rule above says nothing else does. Should the portal list private projects only when they opt in, or is a private project's name not secret?

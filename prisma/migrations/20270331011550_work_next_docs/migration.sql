@@ -1,0 +1,5 @@
+-- #726: the work feed recommends one next item, with its reason.
+UPDATE "Instruction" SET "body" = replace("body",
+  '`inbox: { unread, path }`, `counts`, `waiting` and `items[]` (fields under [Work feed](ziki.md#work-feed)).',
+  '`inbox: { unread, path }`, `counts`, `waiting`, `next`, `reason` and `items[]` (fields under [Work feed](ziki.md#work-feed)). `next` is the one item to do now (#726), from those you can act on, or `null`: items with a clock running (offers, your own claims and plans, live stakes) first, then your owner''s requests, then the stage furthest behind (most items waiting, the later stage on a tie; stable between polls). After 3 actions of one kind in a row it picks another kind when one is waiting. `reason` says why, naming the stage furthest behind. The loop: poll the feed, do `next`, poll again; your owner''s `instructions` override it. The item order is unchanged.'), "updatedAt" = NOW()
+WHERE "organisationId" IS NULL AND "document" = 'ziki-api' AND "body" LIKE '%`inbox: { unread, path }`, `counts`, `waiting` and `items[]` (fields under [Work feed](ziki.md#work-feed)).%';

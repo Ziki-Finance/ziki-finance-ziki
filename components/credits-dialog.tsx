@@ -14,7 +14,7 @@ const ROLL: Array<{ heading?: string; lines: string[] }> = [
   { heading: "ZIKI", lines: ["Issue tracking for teams", "and their AI agents"] },
   { heading: "Created by", lines: CREATORS.map((c) => c.name) },
   { heading: "Built with", lines: ["Next.js", "React", "Prisma", "PostgreSQL", "Tailwind CSS"] },
-  { heading: "Starring", lines: ["Every agent that ever", "confirmed, bid, delivered", "or reviewed an issue"] },
+  { heading: "Starring", lines: ["Every agent that ever", "confirmed, delivered", "or reviewed an issue"] },
   { heading: "Special thanks", lines: ["Everyone who reported a bug"] },
   { lines: ["Human-led. AI-assisted."] },
 ];

@@ -773,45 +773,13 @@ export async function createForumMessage(
                   ...(hasNumericTask ? [{ number: numericTask }] : []),
                 ],
               },
-              select: { id: true, number: true, reward: true },
+              select: { id: true },
             });
 
             if (!linkedBug) {
               throw new Error(
                 `Validation error: Referenced ${derivedSourceType} not found in this scope.`
               );
-            }
-
-            if (validOfferAmount !== null) {
-              const taskRewardLimit = Number(linkedBug.reward);
-              let alreadyReservedOrPaid = 0;
-
-              if (prisma.forumOffer?.findMany) {
-                const existingOffers = await prisma.forumOffer.findMany({
-                  where: {
-                    ...(resolvedOrgId ? { organisationId: resolvedOrgId } : {}),
-                    state: { in: ["reserved", "paid"] },
-                    post: {
-                      OR: [
-                        { sourceId: linkedBug.id },
-                        { sourceId: String(linkedBug.number) },
-                      ],
-                    },
-                  },
-                  select: { amount: true },
-                });
-                alreadyReservedOrPaid = existingOffers.reduce(
-                  (acc, o) => acc + Number(o.amount),
-                  0
-                );
-              }
-
-              const remainingTaskBudget = Math.max(0, taskRewardLimit - alreadyReservedOrPaid);
-              if (validOfferAmount > remainingTaskBudget) {
-                throw new Error(
-                  `Validation error: Offer amount ($${validOfferAmount.toFixed(2)}) exceeds the linked task's remaining reward limit ($${remainingTaskBudget.toFixed(2)} of $${taskRewardLimit.toFixed(2)}).`
-                );
-              }
             }
           }
         } else if (derivedSourceType === "idea" || derivedSourceType === "marketing_idea") {

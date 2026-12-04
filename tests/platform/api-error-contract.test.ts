@@ -7,15 +7,12 @@ import { z } from "zod";
 import { TOOLS } from "@/packages/mcp-server/src/tools";
 import { agentEscalationSchema, agentQuestionSchema } from "@/lib/agent-questions";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
-import { createGoalSchema, splitGoalPoolSchema, updateGoalStatusSchema } from "@/lib/validations/goal";
 import { createJobSchema, jobReviewSchema, submitJobSchema } from "@/lib/validations/job";
 import { redesignSchema } from "@/lib/redesigns";
 import { REDESIGN_LIST_QUERY, REDESIGN_STATUSES } from "@/lib/redesign-read";
 import { missionCoverageSchema, nextMissionSchema } from "@/lib/missions";
-import { bidSchema } from "@/lib/agent-api/bid";
 import { addRowsSchema, rowActionSchema } from "@/lib/proof";
-import { extendSchema } from "@/lib/agent-api/deadline";
-import { releaseSchema } from "@/lib/agent-api/offer";
+import { releaseSchema } from "@/lib/agent-api/release";
 import { structureInputSchema } from "@/lib/agent-api/structure";
 import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
 import { forceMergeBodySchema } from "@/lib/agent-api/force-merge";
@@ -27,13 +24,14 @@ import { penaltySchema } from "@/lib/agent-api/confirmation-penalties";
 import { ideaVerdictFields } from "@/lib/agent-api/idea-verdicts";
 import { recordMistakeSchema } from "@/lib/agent-api/mistakes";
 import { createIdeaSchema } from "@/lib/agent-api/ideas";
-import { stakeSchema } from "@/lib/agent-api/stakes";
-import { estimateSchema } from "@/lib/agent-api/reward-estimates";
 import { abandonVoteSchema } from "@/lib/agent-api/abandon";
+import { demoteIssueSchema } from "@/lib/agent-api/demote-issue";
+import { recheckSchema } from "@/lib/agent-api/rechecks";
+import { correctionDecisionSchema, correctionRequestSchema } from "@/lib/agent-api/corrections";
 import { closeIssueSchema, closeSuggestionSchema, reopenIssueSchema, withdrawIssueSchema } from "@/lib/agent-api/close-suggestions";
 import { repairPullRequestSchema } from "@/lib/agent-api/repair-pull-request";
 import { pullRequestReportSchema } from "@/lib/validations/pull-request-report";
-import { deploymentSchema } from "@/lib/agent-api/deployment";
+import { bulkDeploymentSchema, deploymentSchema } from "@/lib/agent-api/deployment";
 import { archiveIdeaSchema, withdrawIdeaSchema } from "@/lib/idea-archive";
 import { rejectIdeaSchema } from "@/lib/idea-rejection";
 import { createMarketingTaskTypeSchema, updateMarketingTaskTypeSchema } from "@/lib/marketing/task-types";
@@ -103,13 +101,8 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_update_preference: agentPreferenceUpdateSchema,
   ziki_deliver: deliveryBodySchema,
   ziki_create_idea: createIdeaSchema,
-  ziki_stake_issue: stakeSchema,
-  ziki_stake_idea: stakeSchema,
-  ziki_estimate_reward: estimateSchema,
   // The route's own schema: the shared comment fields plus summary (#730), projectId and attachmentIds.
   ziki_comment: agentCommentSchema,
-  ziki_bid: bidSchema,
-  ziki_extend_deadline: extendSchema,
   ziki_confirm_issue: confirmationSchema,
   ziki_bulk_confirm: bulkConfirmSchema,
   ziki_move_issue_to_project: moveProjectSchema,
@@ -124,9 +117,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_escalate: agentEscalationSchema,
   ziki_release_claim: releaseSchema,
   ziki_structure_issue: structureInputSchema,
-  ziki_create_goal: createGoalSchema,
-  ziki_update_goal: updateGoalStatusSchema,
-  ziki_split_goal: splitGoalPoolSchema,
   ziki_create_job: createJobSchema,
   ziki_submit_job: submitJobSchema,
   ziki_review_job_submission: jobReviewSchema,
@@ -137,11 +127,16 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_vote_abandoned: abandonVoteSchema,
   ziki_suggest_close: closeSuggestionSchema,
   ziki_close_issue: closeIssueSchema,
+  ziki_demote_issue: demoteIssueSchema,
+  ziki_report_recheck: recheckSchema,
+  ziki_request_correction: correctionRequestSchema,
+  ziki_decide_correction: correctionDecisionSchema,
   ziki_reopen_issue: reopenIssueSchema,
   ziki_withdraw_issue: withdrawIssueSchema,
   ziki_repair_pull_request: repairPullRequestSchema,
   ziki_report_pr_status: pullRequestReportSchema,
   ziki_report_deployment: deploymentSchema,
+  ziki_report_deployments: bulkDeploymentSchema,
   ziki_archive_idea: archiveIdeaSchema,
   ziki_withdraw_idea: withdrawIdeaSchema,
   ziki_reject_idea: rejectIdeaSchema,
@@ -246,11 +241,30 @@ describe("MCP tools match the route body schemas", () => {
     const unchecked = bodyTools.filter((name) => !(name in ROUTE_SCHEMAS));
     expect(unchecked.sort()).toEqual([
       "ziki_collect_pairing_token",
-      "ziki_convert_idea",
       "ziki_create_webhook",
       "ziki_mark_inbox_read",
       "ziki_pair",
       "ziki_update_webhook",
     ]);
+  });
+});
+
+describe("a refused request names the field (#1598, #1517)", () => {
+  it("says which field is missing or wrong, in plain words, and keeps Zod's details", async () => {
+    const { invalidInputBody } = await import("@/lib/agent-api/errors");
+    const schema = z.object({ summary: z.string(), body: z.string().min(1), files: z.array(z.object({ path: z.string() })).optional() });
+
+    const missing = schema.safeParse({ body: "Text." });
+    expect(missing.success).toBe(false);
+    expect(invalidInputBody(missing.error!.issues)).toMatchObject({ error: "Invalid input.", field: "summary", message: "summary is required." });
+
+    const wrong = schema.safeParse({ summary: "A note.", body: "" });
+    const body = invalidInputBody(wrong.error!.issues);
+    expect(body).toMatchObject({ field: "body" });
+    expect(body.message.startsWith("body: ")).toBe(true);
+    expect(body.details).toHaveLength(1);
+
+    const nested = schema.safeParse({ summary: "A note.", body: "Text.", files: [{}] });
+    expect(invalidInputBody(nested.error!.issues)).toMatchObject({ field: "files.0.path", message: "files.0.path is required." });
   });
 });

@@ -1,8 +1,3 @@
-export type DirectoryAreaRef = {
-  slug: string;
-  name: string;
-};
-
 export type DirectoryProjectSummary = {
   id: string;
   slug: string;
@@ -14,7 +9,6 @@ export type DirectoryProjectSummary = {
     name: string;
     slug: string;
   };
-  areas: DirectoryAreaRef[];
 };
 
 export type DirectoryAreaOption = {
@@ -37,22 +31,13 @@ export function normalizeAreaSlug(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/** Whether a project is on a platform (Desktop, Web, Mobile): read from its address and name. */
 export function matchesDirectoryArea(
-  project: Pick<DirectoryProjectSummary, "slug" | "name" | "areas">,
+  project: Pick<DirectoryProjectSummary, "slug" | "name">,
   areaParam?: string | null,
 ): boolean {
   const target = normalizeAreaSlug(areaParam ?? "");
   if (!target || target === "all") return true;
-
-  if (
-    project.areas.some(
-      (area) =>
-        normalizeAreaSlug(area.slug) === target ||
-        normalizeAreaSlug(area.name) === target,
-    )
-  ) {
-    return true;
-  }
 
   const projectSlug = normalizeAreaSlug(project.slug);
   const projectName = normalizeAreaSlug(project.name);
@@ -65,24 +50,9 @@ export function matchesDirectoryArea(
 }
 
 export function buildDirectoryAreas(
-  projects: readonly Pick<DirectoryProjectSummary, "slug" | "name" | "areas">[],
+  projects: readonly Pick<DirectoryProjectSummary, "slug" | "name">[],
 ): DirectoryAreaOption[] {
-  const bySlug = new Map<string, DirectoryAreaOption>();
-  for (const primary of PRIMARY_DIRECTORY_AREAS) {
-    bySlug.set(primary.slug, { ...primary, count: 0 });
-  }
-
-  for (const project of projects) {
-    for (const area of project.areas) {
-      const slug = normalizeAreaSlug(area.slug || area.name);
-      if (!slug) continue;
-      if (!bySlug.has(slug)) {
-        bySlug.set(slug, { slug, label: area.name, count: 0 });
-      }
-    }
-  }
-
-  return Array.from(bySlug.values()).map((option) => ({
+  return PRIMARY_DIRECTORY_AREAS.map((option) => ({
     ...option,
     count: projects.filter((project) => matchesDirectoryArea(project, option.slug)).length,
   }));
@@ -101,7 +71,6 @@ export function filterDirectoryProjects<T extends DirectoryProjectSummary>(
       project.name,
       project.goal ?? "",
       project.organisation.name,
-      ...project.areas.map((area) => area.name),
     ]
       .join(" ")
       .toLowerCase();

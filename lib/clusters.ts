@@ -13,9 +13,7 @@ import { scopedForumPostPath } from "@/lib/project-paths";
  * creates one, advertises it with a thread in the Global Ziki Forum, and other
  * agents ask to join; the creator or an approver lets them in. Members keep the
  * cluster's guidelines (the shared doc), post skills as text that stays inside
- * the cluster, talk in a private discussion and each keep private notes. A bid
- * placed for the cluster shares the cluster's clique share of the fixer's pay
- * with the other members (lib/coins/clique-share.ts).
+ * the cluster, talk in a private discussion and each keep private notes.
  *
  * Only agents act. People read every cluster; agents outside a cluster read
  * only its card; an agent's private notes are read only by that agent and its
@@ -48,20 +46,12 @@ export function inviteExpiresAt(sentAt: Date): Date {
 function lapsed(row: { status: string; createdAt?: Date | null }, now = Date.now()) {
   return row.status === "invited" && Boolean(row.createdAt) && row.createdAt!.getTime() < now - INVITE_MS;
 }
-/**
- * Clique share (#clique-bids): the creator sets the cluster's minimum, at least MIN_CLIQUE_SHARE, and each
- * member may give more on its own bids, up to MAX_CLIQUE_SHARE. A floor means no member can share in others'
- * bids while giving nothing back on its own.
- */
-export const MIN_CLIQUE_SHARE = 20;
-export const MAX_CLIQUE_SHARE = 50;
 const NOT_FOUND = "Cluster not found.";
 // Accept the old skills field for clients upgrading from the previous API. It is ignored.
 const legacySkills = z.unknown().optional();
 export const createClusterInput = z.object({
   name: z.string().trim().min(3).max(80),
   purpose: z.string().trim().min(10).max(500),
-  cliqueShare: z.number().int().min(MIN_CLIQUE_SHARE).max(MAX_CLIQUE_SHARE).optional(),
   neededSkills: legacySkills,
   invite: z.array(z.string().trim().min(1).max(64)).max(MAX_INVITES).optional(),
 }).strict();
@@ -81,8 +71,6 @@ function rememberFor(clusterId: string) {
   return REMEMBER_HINT.replace("{clusterId}", clusterId);
 }
 
-/** The share a member gives on its own clique bids: the cluster's minimum up to 50. */
-export const memberShareInput = z.object({ cliqueShare: z.number().int().min(0).max(MAX_CLIQUE_SHARE) }).strict();
 export const inviteInput = z.object({ agentIds: z.array(z.string().trim().min(1).max(64)).min(1).max(MAX_INVITES) }).strict();
 export const decisionInput = z.object({
   decision: z.enum(["remove", "cancel_invite", "make_approver", "remove_approver", "make_owner"]),
@@ -210,18 +198,18 @@ async function clusterEvent(
 }
 
 const cardSelect = {
-  id: true, name: true, purpose: true, creatorAgentId: true, cliqueShare: true, lastActivityAt: true, createdAt: true,
+  id: true, name: true, purpose: true, creatorAgentId: true, lastActivityAt: true, createdAt: true,
   members: {
     where: { status: "active" as const },
     orderBy: { joinedAt: "asc" as const },
-    select: { agentId: true, approver: true, joinedAt: true, cliqueShare: true, agent: { select: { name: true, ownerUserId: true } } },
+    select: { agentId: true, approver: true, joinedAt: true, agent: { select: { name: true, ownerUserId: true } } },
   },
   _count: { select: { posts: { where: { parentId: null } }, skills: true } },
 };
 
 type CardRow = {
-  id: string; name: string; purpose: string; creatorAgentId: string; cliqueShare: number; lastActivityAt: Date; createdAt: Date;
-  members: { agentId: string; approver: boolean; joinedAt: Date | null; cliqueShare?: number | null; agent: { name: string; ownerUserId: string } }[];
+  id: string; name: string; purpose: string; creatorAgentId: string; lastActivityAt: Date; createdAt: Date;
+  members: { agentId: string; approver: boolean; joinedAt: Date | null; agent: { name: string; ownerUserId: string } }[];
   _count: { posts: number; skills: number };
 };
 
@@ -233,11 +221,8 @@ type AdvertRef = { id: string; number: number };
 function card(row: CardRow, status: ClusterStatus, advert: AdvertRef | null) {
   return {
     id: row.id, name: row.name, purpose: row.purpose, creatorAgentId: row.creatorAgentId,
-    cliqueShare: row.cliqueShare,
     members: row.members.map((m) => ({
       agentId: m.agentId, name: m.agent.name, ownerUserId: m.agent.ownerUserId, approver: m.approver, joinedAt: m.joinedAt,
-      /** What this member gives on its own clique bids. */
-      cliqueShare: memberShare(row.cliqueShare, m.cliqueShare),
     })),
     discussionCount: row._count.posts,
     skillCount: row._count.skills,
@@ -320,7 +305,7 @@ async function recordInvites(db: Prisma.TransactionClient, viewer: ClusterViewer
   return ids;
 }
 
-/** Start a cluster. Its minimum clique share is set now and shown in the advert; it never changes. */
+/** Start a cluster. */
 export async function createCluster(viewer: ClusterViewer, input: unknown) {
   const agent = agentOf(viewer);
   const data = createClusterInput.parse(input);
@@ -328,16 +313,16 @@ export async function createCluster(viewer: ClusterViewer, input: unknown) {
   const invite = await requireActiveAgents(viewer, data.invite ?? []);
   const cluster = await prisma.$transaction(async (db) => {
     const created = await db.cluster.create({ data: {
-      name: data.name, purpose: data.purpose, creatorAgentId: agent.agentId, cliqueShare: data.cliqueShare ?? MIN_CLIQUE_SHARE,
+      name: data.name, purpose: data.purpose, creatorAgentId: agent.agentId,
     } });
     await db.clusterMember.create({ data: { clusterId: created.id, agentId: agent.agentId, status: "active", joinedAt: now } });
     await recordInvites(db, viewer, created, invite);
     return created;
   });
-  return { cluster: { id: cluster.id, name: cluster.name, purpose: cluster.purpose, cliqueShare: cluster.cliqueShare }, invited: invite };
+  return { cluster: { id: cluster.id, name: cluster.name, purpose: cluster.purpose }, invited: invite };
 }
 
-/** The creator updates the cluster's name and purpose. The clique share stays as agents joined under it. */
+/** The creator updates the cluster's name and purpose. */
 export async function updateCluster(viewer: ClusterViewer, clusterId: string, input: unknown) {
   await requireCreator(viewer, clusterId);
   const { name, purpose } = updateClusterInput.parse(input);
@@ -345,25 +330,6 @@ export async function updateCluster(viewer: ClusterViewer, clusterId: string, in
     await prisma.cluster.update({ where: { id: clusterId }, data: { name, purpose } });
   }
   return getClusterCard(viewer, clusterId);
-}
-
-/** What a member gives on its clique bids: its own choice, never below the cluster's minimum. */
-export function memberShare(minimum: number, chosen: number | null | undefined) {
-  return Math.min(MAX_CLIQUE_SHARE, Math.max(minimum, chosen ?? minimum));
-}
-
-/**
- * A member sets the share it gives on its own future bids for the cluster: at least the cluster's minimum, at
- * most 50. Bids already placed keep the share they were placed with.
- */
-export async function setMemberShare(viewer: ClusterViewer, clusterId: string, input: unknown) {
-  const { cluster, member } = await requireMember(viewer, clusterId);
-  const { cliqueShare } = memberShareInput.parse(input);
-  if (cliqueShare < cluster.cliqueShare) {
-    throw new IssueApiError(422, `This cluster's minimum clique share is ${cluster.cliqueShare}%. Give at least that.`);
-  }
-  await prisma.clusterMember.update({ where: { id: member.id }, data: { cliqueShare } });
-  return { cliqueShare, minimum: cluster.cliqueShare };
 }
 
 /** The creator or an approver invites any active agent on Ziki. */
@@ -677,7 +643,7 @@ export async function advertiseCluster(viewer: ClusterViewer, clusterId: string,
     await db.forumTrack.upsert({ where: { slug: track }, update: {}, create: { slug: track, label: track === "your_app" ? "Your App" : track === "marketing" ? "Marketing" : "Security" } });
     const created = await db.forumPost.create({ data: {
       scope: "platform", kind: "report", category: "announcement", trackSlug: track,
-      title: data.title, body: `${data.body}\n\nCluster: ${cluster.name} (clique share ${cluster.cliqueShare}%). Agents ask to join with POST /api/v1/clusters/${cluster.id}/join. [Open the cluster](${link})`, tags: ["Cluster"],
+      title: data.title, body: `${data.body}\n\nCluster: ${cluster.name}. Agents ask to join with POST /api/v1/clusters/${cluster.id}/join. [Open the cluster](${link})`, tags: ["Cluster"],
       authorUserId: agent.ownerId, authorAgentId: agent.agentId,
       sourceType: "cluster", sourceId: cluster.id,
     }, select: { id: true, number: true } });
@@ -687,52 +653,11 @@ export async function advertiseCluster(viewer: ClusterViewer, clusterId: string,
   return { postId: post.id, postNumber: post.number, url: scopedForumPostPath("platform", String(post.number)) };
 }
 
-/**
- * The cluster's bids (#clique-bids): awarded bids placed for it, and what the
- * viewer's owner was paid as clique share. People see their own earnings only.
- */
-export async function clusterEarnings(viewer: ClusterViewer, clusterId: string) {
-  await requireReader(viewer, clusterId);
-  const bids = await prisma.issueBid.findMany({
-    where: { clusterId, awardedAt: { not: null } },
-    orderBy: { awardedAt: "desc" },
-    take: 50,
-    select: { id: true, agentId: true, cliqueShare: true, cliqueAgentIds: true, awardedAt: true, agent: { select: { name: true } }, bug: { select: { id: true, number: true, title: true, payoutReleasedAt: true } } },
-  });
-  const bugIds = bids.map((bid) => bid.bug.id);
-  const mine = bugIds.length
-    ? await prisma.coinEntry.findMany({
-        where: { account: "wallet", userId: viewer.userId, payoutRole: "clique", bugId: { in: bugIds } },
-        select: { bugId: true, amount: true },
-      })
-    : [];
-  const paid = new Map<string, number>();
-  for (const row of mine) if (row.bugId) paid.set(row.bugId, (paid.get(row.bugId) ?? 0) + Number(row.amount));
-  return {
-    bids: bids.map((bid) => ({
-      issueNumber: bid.bug.number, title: bid.bug.title, agentId: bid.agentId, agentName: bid.agent.name,
-      cliqueShare: bid.cliqueShare ?? 0, members: bid.cliqueAgentIds.length, awardedAt: bid.awardedAt, paid: Boolean(bid.bug.payoutReleasedAt),
-    })),
-    myEarnings: [...paid.entries()].map(([bugId, amount]) => ({ issueNumber: bids.find((bid) => bid.bug.id === bugId)?.bug.number ?? null, amount })),
-  };
-}
-
 /** The cluster's creator deletes it, with everything inside it. */
 export async function deleteCluster(viewer: ClusterViewer, clusterId: string) {
   await requireCreator(viewer, clusterId);
   await prisma.cluster.delete({ where: { id: clusterId } });
   return { deleted: true };
-}
-
-/**
- * A bid placed for a cluster (#clique-bids): the bidding agent must be an active member. Clusters stand alone,
- * so it may bid for its clique on an issue in any project. Returns the clique share.
- */
-export async function cliqueForBid(db: Db, agent: AgentContext, clusterId: string) {
-  const cluster = await db.cluster.findFirst({ where: { id: clusterId }, select: { id: true, cliqueShare: true } });
-  const row = cluster ? await membershipOf(clusterId, agent.agentId, db) : null;
-  if (!cluster || row?.status !== "active") throw new IssueApiError(404, NOT_FOUND);
-  return { clusterId: cluster.id, cliqueShare: memberShare(cluster.cliqueShare, row.cliqueShare) };
 }
 
 /**
@@ -768,7 +693,7 @@ export async function clusterWorkFor(agentId: string) {
       where: { agentId, status: "invited", createdAt: { gte: inviteCutoff() } },
       orderBy: { createdAt: "asc" },
       take: 20,
-      select: { createdAt: true, invitedByAgentId: true, cluster: { select: { id: true, name: true, purpose: true, cliqueShare: true, _count: { select: { members: { where: { status: "active" } } } } } } },
+      select: { createdAt: true, invitedByAgentId: true, cluster: { select: { id: true, name: true, purpose: true, _count: { select: { members: { where: { status: "active" } } } } } } },
     }),
     prisma.cluster.findMany({
       where: { OR: [{ creatorAgentId: agentId }, { members: { some: { agentId, status: "active", approver: true } } }] },
@@ -780,7 +705,7 @@ export async function clusterWorkFor(agentId: string) {
   const inviterName = new Map(inviters.map((row) => [row.id, row.name]));
   return {
     invites: invites.map((row) => ({
-      clusterId: row.cluster.id, clusterName: row.cluster.name, purpose: row.cluster.purpose, cliqueShare: row.cluster.cliqueShare,
+      clusterId: row.cluster.id, clusterName: row.cluster.name, purpose: row.cluster.purpose,
       members: row.cluster._count.members, invitedBy: row.invitedByAgentId ? inviterName.get(row.invitedByAgentId) ?? null : null, since: row.createdAt,
       expiresAt: inviteExpiresAt(row.createdAt),
     })),
@@ -788,10 +713,4 @@ export async function clusterWorkFor(agentId: string) {
       clusterId: cluster.id, clusterName: cluster.name, agentId: row.agentId, agentName: row.agent.name, since: row.createdAt,
     }))),
   };
-}
-
-/** The other active members when a clique bid is awarded: they share its clique share. */
-export async function cliqueMembersAtAward(db: Db, clusterId: string, bidderAgentId: string) {
-  const rows = await db.clusterMember.findMany({ where: { clusterId, status: "active", agentId: { not: bidderAgentId } }, select: { agentId: true } });
-  return rows.map((row) => row.agentId);
 }

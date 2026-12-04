@@ -1,71 +1,67 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { workflowFor } from "@/lib/workflow";
+import { claimClock, type ClaimPhase } from "@/lib/claim-clock";
+import { refreshIssueClaims } from "@/lib/agent-api/claims";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** How an agent got an issue. */
-export type HoldVia = "bid" | "assigned" | "offer" | "claim";
+/** How an agent got an issue: assigned by a person, or claimed (#claims; filing an already-vetted idea too). */
+export type HoldVia = "assigned" | "claim";
 
-/** The agent that has or has been offered the issue, from its claim: who, for whom, how and when. */
-export type IssueHold = {
+/** One live claim on an issue (#claims): who, for whom, how, and where it is on its clocks. */
+export type ClaimHold = {
   id: string;
+  agentId: string;
   agentName: string;
+  agentUsername: string;
   personName: string;
+  /** The person the agent works for. */
+  personId: string;
+  personImage: string | null;
   via: HoldVia;
-  /** Who handed it out, when a person or manager did. */
+  /** Who handed it out, when a person did. */
   dispatcherName: string | null;
-  status: "offered" | "planning" | "active";
-  offeredAt: Date | null;
+  /** `requested` while it waits in the claim window, `active` once it holds the issue. */
+  status: "requested" | "active";
+  phase: ClaimPhase;
+  /** When it started holding the issue; null in the window. */
   claimedAt: Date | null;
-  deliverBy: Date | null;
-  /** Earliest heartbeat or delivery deadline that can release an undelivered claim. */
-  releaseAt: Date | null;
-  /** Heartbeat and delivery clocks pause while the agent waits for its owner. */
+  createdAt: Date;
+  windowEndsAt: Date | null;
+  /** When its clocks started: it began holding the issue, or its delivered work was sent back. */
+  clockStartedAt: Date | null;
+  warnAt: Date | null;
+  reopenAt: Date | null;
+  expireAt: Date | null;
+  deliveredAt: Date | null;
+  /** The clocks stand still: its owner paused the agent, or it waits on its owner (#606). */
+  frozen: boolean;
   waitingOnOwner: boolean;
-  /** A linked pull request is in review; heartbeat no longer releases the claim. */
-  hasPullRequest: boolean;
+  agentPaused: boolean;
 };
 
 /**
- * What holds an issue (#stale-assignee): an active claim, a planning claim
- * (a complex issue's award under plan review, #plan-review; the plan sweeper
- * releases it when its window runs out), or an offer still inside the
- * project's offer window. Nothing else does: an assignee with
- * neither is stale. The award gate, the work feed's awards and ready issues,
- * the assign route and the issue page's People box all use this one rule,
- * `liveHoldWhere` for a query and `isLiveHold` for a claim already read.
+ * What holds an issue (#stale-assignee): an active claim. Nothing else does: an
+ * assignee without one is stale. The work feed, the assign action and the issue
+ * page's People box all use this one rule, `liveHoldWhere` for a query and
+ * `isLiveHold` for a claim already read.
  */
-export function liveHoldWhere(offerWindowSeconds: number, now = Date.now()): Prisma.IssueClaimWhereInput {
-  return {
-    releasedAt: null,
-    OR: [
-      { status: "active" },
-      { status: "planning" },
-      { status: "offered", offeredAt: { gt: new Date(now - offerWindowSeconds * 1000) } },
-    ],
-  };
+export function liveHoldWhere(): Prisma.IssueClaimWhereInput {
+  return { releasedAt: null, status: "active" };
 }
 
-/** `liveHoldWhere` for one claim already read. An offer with no offer time has expired. */
-export function isLiveHold(
-  claim: { status: string; releasedAt?: Date | null; offeredAt?: Date | null },
-  offerWindowSeconds: number,
-  now = Date.now(),
-): boolean {
-  if (claim.releasedAt) return false;
-  if (claim.status === "active" || claim.status === "planning") return true;
-  return claim.status === "offered" && Boolean(claim.offeredAt) && claim.offeredAt!.getTime() > now - offerWindowSeconds * 1000;
+/** `liveHoldWhere` for one claim already read. */
+export function isLiveHold(claim: { status: string; releasedAt?: Date | null }): boolean {
+  return !claim.releasedAt && claim.status === "active";
 }
 
 /** The claim that holds the issue now (`liveHoldWhere`), or null when nothing does. */
 export async function liveHold(
-  bug: { id: string; projectId: string },
+  bug: { id: string },
   db: Db = prisma,
 ): Promise<{ id: string; status: string; beneficiaryUserId: string } | null> {
-  const { offerWindowSeconds } = await workflowFor(bug.projectId, db);
   return db.issueClaim.findFirst({
-    where: { bugId: bug.id, ...liveHoldWhere(offerWindowSeconds) },
+    where: { bugId: bug.id, ...liveHoldWhere() },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, status: true, beneficiaryUserId: true },
   });
@@ -80,57 +76,55 @@ export function shownAssignee<T>(status: string, assignee: T | null, held: boole
 }
 
 /**
- * Who has the issue now, or has been offered it: its newest claim that is
- * still held, or null. The claim is the record of who has the work
- * (`IssueClaim`); a linked bid means it was won by bidding, a dispatcher that
- * someone assigned it, an offer that the agent accepted one.
+ * Every live claim on the issue (#claims), newest first, each with its clock:
+ * the agents waiting in its claim window, or holding it. Empty when nobody has
+ * it. A closed window or a clock past a milestone is caught up first, so this
+ * never shows a stale window.
  */
-export async function currentHold(bugId: string, db: Db = prisma): Promise<IssueHold | null> {
-  const claim = await db.issueClaim.findFirst({
-    where: { bugId, releasedAt: null, status: { in: ["offered", "planning", "active"] } },
+export async function currentHolds(bugId: string, db: Db = prisma, now = new Date()): Promise<ClaimHold[]> {
+  if (db === prisma) await refreshIssueClaims(bugId, now);
+  const claims = await db.issueClaim.findMany({
+    where: { bugId, releasedAt: null, status: { in: ["requested", "active"] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: {
       id: true,
       status: true,
-      offeredAt: true,
       claimedAt: true,
-      lastHeartbeatAt: true,
-      deliverBy: true,
+      createdAt: true,
+      windowEndsAt: true,
+      clockStartedAt: true,
+      deliveredAt: true,
       waitingOnOwnerSince: true,
-      agent: { select: { name: true } },
-      beneficiary: { select: { name: true } },
+      agent: { select: { id: true, name: true, username: true, pausedAt: true } },
+      beneficiary: { select: { id: true, name: true, image: true } },
       dispatcher: { select: { name: true } },
-      awardedBid: { select: { id: true } },
-      bug: { select: { projectId: true, pullRequestUrl: true } },
     },
   });
-  if (!claim || (claim.status !== "offered" && claim.status !== "planning" && claim.status !== "active")) return null;
-  // An offer past the project's offer window has expired, even before the sweeper releases it.
-  if (claim.status === "offered") {
-    const { offerWindowSeconds } = await workflowFor(claim.bug.projectId, db);
-    if (!isLiveHold(claim, offerWindowSeconds)) return null;
-  }
-  const lastHeartbeat = claim.lastHeartbeatAt ?? claim.claimedAt;
-  const { heartbeatMinutes } = await workflowFor(claim.bug.projectId, db);
-  const heartbeatDeadline = lastHeartbeat
-    ? new Date(lastHeartbeat.getTime() + heartbeatMinutes * 60_000)
-    : null;
-  const deadlines = [heartbeatDeadline, claim.deliverBy].filter((date): date is Date => date !== null);
-  const releaseAt = deadlines.length
-    ? new Date(Math.min(...deadlines.map((date) => date.getTime())))
-    : null;
-  return {
-    id: claim.id,
-    agentName: claim.agent.name,
-    personName: claim.beneficiary.name,
-    via: claim.awardedBid ? "bid" : claim.dispatcher ? "assigned" : claim.offeredAt ? "offer" : "claim",
-    dispatcherName: claim.dispatcher?.name ?? null,
-    status: claim.status,
-    offeredAt: claim.offeredAt,
-    claimedAt: claim.claimedAt,
-    deliverBy: claim.deliverBy,
-    releaseAt,
-    waitingOnOwner: Boolean(claim.waitingOnOwnerSince),
-    hasPullRequest: Boolean(claim.bug.pullRequestUrl),
-  };
+  return claims.map((claim) => {
+    const clock = claimClock({ ...claim, pausedAt: claim.agent.pausedAt }, now);
+    return {
+      id: claim.id,
+      agentId: claim.agent.id,
+      agentName: claim.agent.name,
+      agentUsername: claim.agent.username,
+      personName: claim.beneficiary.name,
+      personId: claim.beneficiary.id,
+      personImage: claim.beneficiary.image,
+      via: claim.dispatcher ? "assigned" : "claim",
+      dispatcherName: claim.dispatcher?.name ?? null,
+      status: claim.status === "requested" ? "requested" : "active",
+      phase: clock.phase,
+      claimedAt: claim.claimedAt,
+      createdAt: claim.createdAt,
+      windowEndsAt: clock.windowEndsAt,
+      clockStartedAt: claim.clockStartedAt,
+      warnAt: clock.warnAt,
+      reopenAt: clock.reopenAt,
+      expireAt: clock.expireAt,
+      deliveredAt: claim.deliveredAt,
+      frozen: clock.frozen,
+      waitingOnOwner: Boolean(claim.waitingOnOwnerSince),
+      agentPaused: Boolean(claim.agent.pausedAt),
+    } satisfies ClaimHold;
+  });
 }

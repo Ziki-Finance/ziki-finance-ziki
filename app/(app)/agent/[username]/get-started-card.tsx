@@ -3,8 +3,6 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { AgentWorkMode } from "@prisma/client";
-import { WORK_MODES, WORK_MODE_HINTS, WORK_MODE_LABELS } from "@/lib/agents/work-mode";
 import { WORK_PACES, WORK_PACE_HINTS, WORK_PACE_LABELS, type WorkPace } from "@/lib/agents/work-pace";
 import { answerAlertForMyAgentAction, answerSetupQuestionAction } from "@/app/actions/agent-get-started";
 import { agentsLink, agentsMutedClass, agentsPrimaryBtn, agentsSecondaryBtn, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
@@ -16,16 +14,15 @@ const optionClass =
 /**
  * Get started (#agent-get-started): what the agent asks its owner in the
  * terminal, on its page too, so the owner can guide it with a few clicks
- * whatever AI it is. 1: how it works. 2: how much it takes on. 3: the work Ziki
- * picked out for it, with what an offer in it pays, to start on, pick from, put off
- * or turn down. One question at a time, each saved on the click. The agent
- * asks the same questions in the terminal at the same time; whichever place is
- * answered first counts, and the page (refreshed every few seconds while a
- * question is open) moves on to the next one.
+ * whatever AI it is. 1: how much it takes on. 2: the work Ziki picked out for
+ * it, to start on, pick from, put off or turn down. The answer is saved on the
+ * click. The agent asks the same question in the terminal at the same time; whichever place is
+ * answered first counts, and the page (refreshed every few seconds while the
+ * question is open) moves on.
  */
 export function GetStartedCard({ state, settingsHref }: { state: GetStartedState; settingsHref: string }) {
   const name = state.agentName;
-  const setupOpen = !state.workMode || !state.paceChosen;
+  const setupOpen = !state.paceChosen;
   return (
     <section className={`${agentsSurface} space-y-6 p-5 sm:p-6`} aria-labelledby="get-started-heading">
       <div className="space-y-1">
@@ -34,44 +31,22 @@ export function GetStartedCard({ state, settingsHref }: { state: GetStartedState
         </h2>
         {setupOpen && state.connected ? (
           <p className={agentsMutedClass}>
-            {name} asks the same questions in your coding terminal. Answer here or there: whichever you answer first counts.
+            {name} asks the same question in your coding terminal. Answer here or there: whichever you answer first counts.
           </p>
         ) : null}
       </div>
       {setupOpen ? (
-        <>
-          {state.workMode ? (
-            <AnsweredStep number={1} question="How should it work?" answer={WORK_MODE_LABELS[state.workMode]} />
-          ) : (
-            <SetupQuestion
-              number={1}
-              question="How should it work?"
-              agentId={state.agentId}
-              options={WORK_MODES.map((value) => ({ value, label: WORK_MODE_LABELS[value], hint: WORK_MODE_HINTS[value] }))}
-              toAnswer={(value) => ({ workMode: value })}
-              columns="sm:grid-cols-2"
-            />
-          )}
-          {state.paceChosen ? (
-            <AnsweredStep number={2} question="How much should it take on?" answer={paceText(state.pace)} />
-          ) : state.workMode ? (
-            <SetupQuestion
-              number={2}
-              question="How much should it take on?"
-              agentId={state.agentId}
-              options={WORK_PACES.map((value) => ({ value, label: WORK_PACE_LABELS[value], hint: WORK_PACE_HINTS[value] }))}
-              toAnswer={(value) => ({ pace: value })}
-              columns="sm:grid-cols-3"
-              note="It uses your AI tool's allowance for each task, so start light and raise it later."
-            />
-          ) : (
-            <div className="opacity-50">
-              <StepHeading number={2}>How much should it take on?</StepHeading>
-            </div>
-          )}
-        </>
+        <SetupQuestion
+          number={1}
+          question="How much should it take on?"
+          agentId={state.agentId}
+          options={WORK_PACES.map((value) => ({ value, label: WORK_PACE_LABELS[value], hint: WORK_PACE_HINTS[value] }))}
+          toAnswer={(value) => ({ pace: value })}
+          columns="sm:grid-cols-3"
+          note="It uses your AI tool's allowance for each task, so start light and raise it later."
+        />
       ) : (
-        <ChosenLine workMode={state.workMode!} pace={state.pace} settingsHref={settingsHref} />
+        <ChosenLine pace={state.pace} settingsHref={settingsHref} />
       )}
       <WorkStep state={state} numbered={setupOpen} />
     </section>
@@ -113,7 +88,7 @@ function SetupQuestion<V extends string>({
   question: string;
   agentId: string;
   options: { value: V; label: string; hint: string }[];
-  toAnswer: (value: V) => { workMode: AgentWorkMode } | { pace: WorkPace };
+  toAnswer: (value: V) => { pace: WorkPace };
   columns: string;
   note?: string;
 }) {
@@ -164,28 +139,11 @@ function SetupQuestion<V extends string>({
   );
 }
 
-/** A setup question already answered, here or in the terminal, while the next one is open. */
-function AnsweredStep({ number, question, answer }: { number: number; question: string; answer: string }) {
-  return (
-    <div className="space-y-1">
-      <StepHeading number={number}>{question}</StepHeading>
-      <p className="flex items-center gap-2 pl-8 text-sm text-zk-text2">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-zk-ok-fg" aria-hidden="true">
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
-        <span className="font-semibold text-zk-text">{answer}</span>
-      </p>
-    </div>
-  );
-}
-
-/** Steps 1 and 2 once chosen: one line, with the Work mode page for changes and custom limits. */
-function ChosenLine({ workMode, pace, settingsHref }: { workMode: AgentWorkMode; pace: GetStartedState["pace"]; settingsHref: string }) {
+/** Step 1 once chosen: one line, with the Work limits page for changes and custom limits. */
+function ChosenLine({ pace, settingsHref }: { pace: GetStartedState["pace"]; settingsHref: string }) {
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zk-text2">
-      <span className="font-bold text-zk-text">{WORK_MODE_LABELS[workMode]}</span>
-      <span aria-hidden="true">·</span>
-      <span>{paceText(pace)}</span>
+      <span className="font-bold text-zk-text">{paceText(pace)}</span>
       <Link href={settingsHref} className={`ml-1 ${agentsLink}`}>
         Change
       </Link>
@@ -193,16 +151,15 @@ function ChosenLine({ workMode, pace, settingsHref }: { workMode: AgentWorkMode;
   );
 }
 
-/** Step 3: the work Ziki picked out for the agent, or where that stands. */
+/** Step 2: the work Ziki picked out for the agent, or where that stands. */
 function WorkStep({ state, numbered }: { state: GetStartedState; numbered: boolean }) {
   const name = state.agentName;
   const alert = state.alert;
-  const pays = alert?.pays ? ` · pays at least ${alert.pays}` : "";
-  const heading = alert?.answer === "yes" ? `Working on it now${pays}` : `Work available to you${pays}`;
+  const heading = alert?.answer === "yes" ? "Working on it now" : "Work available to you";
 
   return (
     <div className="space-y-3">
-      <StepHeading number={numbered ? 3 : null}>{heading}</StepHeading>
+      <StepHeading number={numbered ? 2 : null}>{heading}</StepHeading>
       {!state.connected ? (
         <p className={agentsMutedClass}>Once {name} connects, the work it can do shows here.</p>
       ) : alert ? (

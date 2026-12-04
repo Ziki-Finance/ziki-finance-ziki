@@ -6,9 +6,22 @@ import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { prisma } from "@/lib/prisma";
 import { getRequestOrigin } from "@/lib/auth-origin";
 import { logger } from "@/lib/logger";
+import { projectPath, projectRef, refOf } from "@/lib/project-paths";
 
 export const runtime = "nodejs";
 const STATE_COOKIE = "ziki_github_install_state";
+
+const RETURN_COOKIE = "ziki_github_install_org";
+const SLUG = /^[a-z0-9-]{1,48}$/;
+
+/**
+ * The project's Code settings tab (`/<org>/<project>/settings/code`), built from the organisation the connect step
+ * remembered and the project slug in the state, with no lookup, so a refused callback reads nothing; else /home.
+ */
+function githubSettingsUrl(org: string | undefined, slug: string, origin: string): URL {
+  if (!org || !SLUG.test(org) || !slug || !SLUG.test(slug)) return new URL("/home", origin);
+  return new URL(projectPath(projectRef(org, slug), "/settings/code"), origin);
+}
 
 export async function GET(request: NextRequest) {
   const origin = getRequestOrigin(request);
@@ -20,15 +33,15 @@ export async function GET(request: NextRequest) {
 
   const jar = await cookies();
   const expected = jar.get(STATE_COOKIE)?.value?.trim();
+  const returnOrg = jar.get(RETURN_COOKIE)?.value?.trim();
   jar.delete(STATE_COOKIE);
+  jar.delete(RETURN_COOKIE);
 
   const slugFromExpected = expected?.split(".", 1)[0] ?? "";
   const slugFromState = state.split(".", 1)[0] ?? "";
   const slug = slugFromExpected || slugFromState;
 
-  const settingsUrl = slug && /^[a-z0-9-]{1,48}$/.test(slug)
-    ? new URL(`/projects/${encodeURIComponent(slug)}/settings`, origin)
-    : new URL("/home", origin);
+  let settingsUrl = githubSettingsUrl(returnOrg, slug, origin);
 
   if (error) {
     logger.warn("[github] installation callback error from GitHub", { error, errorDescription: query.get("error_description") });
@@ -81,13 +94,15 @@ export async function GET(request: NextRequest) {
 
   const project = await prisma.project.findFirst({
     where: { organisationId, slug },
-    select: { id: true, githubInstallationId: true },
+    select: { id: true, slug: true, githubInstallationId: true, organisation: { select: { slug: true } } },
   });
   if (!project) {
     const response = NextResponse.redirect(new URL("/home", origin));
     response.cookies.delete(STATE_COOKIE);
     return response;
   }
+  // Signed in and allowed: the project's own address, even when the remembered organisation cookie is gone.
+  settingsUrl = new URL(projectPath(refOf(project), "/settings/code"), origin);
 
   if (repositoryId !== null) {
     const repository = /^[a-z0-9]{8,40}$/.test(repositoryId)

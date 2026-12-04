@@ -80,6 +80,7 @@ export async function findReadyToMergeIssues(
           select: {
             status: true,
             claimedAt: true,
+            deliveredAt: true,
             releasedAt: true,
             agentId: true,
             beneficiaryUserId: true,
@@ -88,12 +89,13 @@ export async function findReadyToMergeIssues(
           },
         },
         testVerdicts: {
-          where: { goodToMerge: true },
+          where: { goodToMerge: true, supersededAt: null },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: {
             id: true,
             headSha: true,
             onBehalfOfUserId: true,
+            weightClass: true,
             pullRequestUrl: true,
             agent: { select: { id: true, ownerUserId: true, activations: activeLevels } },
           },
@@ -163,6 +165,7 @@ export async function findReadyToMergeIssues(
         select: {
           status: true,
           claimedAt: true,
+          deliveredAt: true,
           releasedAt: true,
           agentId: true,
           beneficiaryUserId: true,
@@ -171,12 +174,13 @@ export async function findReadyToMergeIssues(
         },
       },
       testVerdicts: {
-        where: { goodToMerge: true },
+        where: { goodToMerge: true, supersededAt: null },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
           headSha: true,
           onBehalfOfUserId: true,
+          weightClass: true,
           pullRequestUrl: true,
           agent: { select: { id: true, ownerUserId: true, activations: activeLevels } },
         },

@@ -5,12 +5,11 @@ import { convertReadyIdea } from "@/lib/agent-api/idea-verdicts";
 import { workflowFor } from "@/lib/workflow";
 
 /**
- * Projects whose ideas wait for no votes: Solo ones (#solo), and those with no idea vote gate (#workflow-gates: an
+ * Projects whose ideas wait for no votes: those with no idea vote gate (#workflow-gates: an
  * idea threshold of 0, their own or, when they don't set one, their organisation's, whose unset default is 0).
  */
 const NO_VOTE_GATE: Prisma.ProjectWhereInput = {
   OR: [
-    { solo: true },
     { workflow: { ideaThreshold: 0 } },
     { workflow: { ideaThreshold: null }, organisation: { OR: [{ defaultIdeaThreshold: null }, { defaultIdeaThreshold: 0 }] } },
   ],

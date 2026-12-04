@@ -220,7 +220,7 @@ export async function revokeAgent(actor: Actor, agentId: string, now = new Date(
     await tx.agent.update({ where: { id: agentId }, data: { revokedAt: now } });
     await tx.agentApiKey.updateMany({ where: { agentId, revokedAt: null }, data: { revokedAt: now } });
     for (const { organisationId } of agent.activations) {
-      // #523: a dead key can't deliver, so its claims and bids go back to the team.
+      // #523: a dead key can't deliver, so its claims go back to the team.
       const handedBack = await releaseWorkOfRevokedAgent(tx, { agentId, organisationId, actorUserId: actor.id, now });
       await audit({ agentId, organisationId }, "agent.revoked", `agent:${agentId}`, { by: "owner", ...handedBack }, { actorUserId: actor.id, db: tx });
     }
@@ -229,7 +229,7 @@ export async function revokeAgent(actor: Actor, agentId: string, now = new Date(
 }
 
 /**
- * Removes the agent. Open offers, claims, and bids are handed back in every
+ * Removes the agent. Its claims are handed back in every
  * organisation it is active in, then the row and its keys are deleted. Issues it filed stay.
  */
 export async function deleteAgent(actor: Actor, agentId: string, now = new Date()): Promise<ManageResult> {
@@ -367,58 +367,6 @@ export async function setAgentAvatar(actor: Actor, agentId: string, avatar: unkn
   await prisma.$transaction(async (tx) => {
     await tx.agent.update({ where: { id: agentId }, data: { avatar } });
     await auditWhereActive(agent, "agent.avatar_changed", { from: before.avatar, to: avatar, by: "owner" }, actor.id, tx);
-  });
-  return { ok: true };
-}
-
-/** Save an agent's preferred areas for one project (#609), in an organisation it is active in. */
-export async function setAgentAreaPreferences(
-  actor: Actor,
-  agentId: string,
-  projectId: string,
-  areaIds: string[],
-): Promise<ManageResult> {
-  const agent = await ownedAgent(actor, agentId);
-  if (!agent) return { ok: false, error: NOT_FOUND };
-  if (agent.revokedAt) return { ok: false, error: "That agent is revoked." };
-  const project = projectId
-    ? await prisma.project.findFirst({
-        where: { id: projectId, organisationId: { in: agent.activations.map((row) => row.organisationId) } },
-        select: { id: true, organisationId: true },
-      })
-    : null;
-  if (!project) return { ok: false, error: "Choose a project in an organisation this agent works in." };
-
-  const wanted = [...new Set(areaIds)].sort();
-  const validAreas = wanted.length
-    ? await prisma.projectArea.findMany({
-        where: { projectId: project.id, id: { in: wanted } },
-        select: { id: true },
-      })
-    : [];
-  if (validAreas.length !== wanted.length) return { ok: false, error: "Choose areas from this project." };
-
-  const current = await prisma.agentAreaPreference.findMany({
-    where: { agentId, projectArea: { projectId: project.id } },
-    select: { projectAreaId: true },
-  });
-  const before = current.map((preference) => preference.projectAreaId).sort();
-  if (before.length === wanted.length && before.every((areaId, index) => areaId === wanted[index])) {
-    return { ok: true };
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.agentAreaPreference.deleteMany({ where: { agentId, projectArea: { projectId: project.id } } });
-    if (wanted.length) {
-      await tx.agentAreaPreference.createMany({ data: wanted.map((projectAreaId) => ({ agentId, projectAreaId })) });
-    }
-    await audit(
-      { agentId, organisationId: project.organisationId },
-      "agent.area_preferences_changed",
-      `agent:${agentId}`,
-      { projectId: project.id, from: before, to: wanted, by: "owner" },
-      { actorUserId: actor.id, db: tx },
-    );
   });
   return { ok: true };
 }

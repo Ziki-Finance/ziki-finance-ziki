@@ -27,17 +27,17 @@ export function bugSearchDocument(row: Bug): WorkItemDocument {
     description: row.description, status: row.status, substatus: row.substatus,
     substatusOrder: SUBSTATUS_ORDER.indexOf(row.substatus),
     typeId: row.typeId ?? undefined,
-    areaId: row.areaId ?? undefined,
     reporterId: row.reporterId ?? undefined, assigneeId: row.assigneeId ?? undefined,
     createdByAgentId: row.createdByAgentId ?? undefined,
     duplicateOfId: row.duplicateOfId ?? undefined,
-    hasType: row.typeId !== null, hasArea: row.areaId !== null,
-    // The live collection still requires hasMilestone until it is rebuilt; milestones are gone, so it is false.
+    // The live collection still requires hasArea, hasMilestone and reward until it is rebuilt; areas, milestones and
+    // issue rewards are gone, so they are false and 0.
+    hasType: row.typeId !== null, hasArea: false,
     hasMilestone: false, hasAssignee: row.assigneeId !== null,
     hasAgentCreator: row.createdByAgentId !== null, hasDuplicateOf: row.duplicateOfId !== null,
     hasBoostedAt: row.boostedAt !== null, isDeleted: row.isDeleted,
     isBoosted: row.isBoosted, boostedAt: epoch(row.boostedAt), voteCount: row.voteCount,
-    score: 0, reward: row.reward.toNumber(), createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
+    score: 0, reward: 0, createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
   };
 }
 
@@ -46,9 +46,9 @@ export function ideaSearchDocument(row: Idea): WorkItemDocument {
     id: documentId("idea", row.id), sourceId: row.id, kind: "idea", organisationId: row.organisationId,
     projectId: row.projectId, track: row.track, number: row.number, numberText: String(row.number), title: row.title,
     description: row.description, status: row.status, typeId: row.typeId ?? undefined,
-    areaId: row.areaId ?? undefined, substatusOrder: 0,
+    substatusOrder: 0,
     reporterId: row.reporterId ?? undefined, createdByAgentId: row.createdByAgentId ?? undefined,
-    hasType: row.typeId !== null, hasArea: row.areaId !== null,
+    hasType: row.typeId !== null, hasArea: false,
     hasMilestone: false, hasAssignee: false, hasAgentCreator: row.createdByAgentId !== null,
     hasDuplicateOf: false, hasBoostedAt: false, isDeleted: row.isDeleted, isBoosted: false,
     voteCount: 0, score: row.score, reward: 0, createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
@@ -65,8 +65,6 @@ export function bugSearchSort(sort: string, boostFirst = true): string {
     title_desc: "title:desc,sourceId:desc",
     status: "substatusOrder:asc,updatedAt:desc,sourceId:desc",
     status_desc: "substatusOrder:desc,updatedAt:desc,sourceId:desc",
-    reward: "reward:desc,voteCount:desc,sourceId:desc",
-    reward_low: "reward:asc,voteCount:desc,sourceId:desc",
   };
   const selectedSort = sorts[sort] ?? sorts.importance;
   // Typesense allows at most three sort fields. Preserve the app's boost
@@ -89,7 +87,7 @@ export function ideaSearchSort(sort: string): string {
 export function typesenseFilter(field: string, value: unknown): string | null {
   if (value === undefined) return null;
   const presenceFields: Record<string, string> = {
-    typeId: "hasType", areaId: "hasArea",
+    typeId: "hasType",
     assigneeId: "hasAssignee", createdByAgentId: "hasAgentCreator", duplicateOfId: "hasDuplicateOf", boostedAt: "hasBoostedAt",
   };
   const literal = (item: string | number | boolean) => typeof item === "string" && !/^[\w-]+$/.test(item)

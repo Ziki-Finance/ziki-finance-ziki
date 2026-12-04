@@ -19,10 +19,9 @@ import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { judgeBlockKind } from "@/lib/agent-api/judge-block";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { settleForceMerged } from "@/lib/agent-api/force-merge";
-import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
+import { deliveredClaim, verdictClass } from "@/lib/agent-api/merge-verdicts";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { approvedPlanSummary } from "@/lib/agent-api/plan";
 import { storedReceipt, type DeliveryReceipt } from "@/lib/delivery-receipt";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
 import { canSeeEvidenceFiles, evidenceFilesSchema, evidenceFilesView, uniqueEvidenceFiles, type EvidenceFilesView } from "@/lib/agent-api/evidence-files";
@@ -131,6 +130,7 @@ const reviewedBugSelect = {
     select: {
       status: true,
       claimedAt: true,
+      deliveredAt: true,
       releasedAt: true,
       agentId: true,
       beneficiaryUserId: true,
@@ -394,6 +394,9 @@ export async function submitTestVerdict(
             headSha,
             files: body.files ? uniqueEvidenceFiles(body.files) : [],
             proof,
+            weightClass: verdictClass(agent.level),
+            // #867: judging again after an edit makes it count again.
+            supersededAt: null,
             changedAt: new Date(),
           },
           select: verdictSelect,
@@ -444,6 +447,7 @@ export async function submitTestVerdict(
           headSha,
           files: body.files ? uniqueEvidenceFiles(body.files) : [],
           proof,
+          weightClass: verdictClass(agent.level),
         },
         select: verdictSelect,
       });
@@ -634,7 +638,7 @@ export async function listTestVerdicts(scope: { organisationId: string; projectI
   const ref = parseIssueRef(issueRef);
   const bug = await prisma.bug.findFirst({
     where: { ...scope, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) },
-    select: { id: true, number: true, pullRequestUrl: true, pullRequestHeadSha: true, organisationId: true, projectId: true, typeId: true, areaId: true, track: true },
+    select: { id: true, number: true, pullRequestUrl: true, pullRequestHeadSha: true, organisationId: true, projectId: true, typeId: true, track: true },
   });
   if (!bug) throw new IssueApiError(404, "Issue not found.", { error: "not_found", message: "Issue not found." });
   return {
@@ -642,8 +646,6 @@ export async function listTestVerdicts(scope: { organisationId: string; projectI
     issueNumber: bug.number,
     pullRequestUrl: bug.pullRequestUrl,
     headSha: bug.pullRequestHeadSha,
-    // #plan-review rule 12: on a complex issue, the approved plan the delivery is judged against.
-    plan: await approvedPlanSummary(bug.id),
     // #delivery-receipt: what the deliverer verified and left for testers; judge against it.
     receipt: await currentDeliveryReceipt(bug),
     // #deeper-testing: what a judgement must prove here and what to attach for each; none where the organisation has no checks.
@@ -652,7 +654,7 @@ export async function listTestVerdicts(scope: { organisationId: string; projectI
   };
 }
 
-async function checksToProve(bug: { organisationId: string; projectId: string; typeId: string | null; areaId: string | null; track: string }) {
+async function checksToProve(bug: { organisationId: string; typeId: string | null; track: string }) {
   if (bug.track === "marketing") return [];
   const rules = await loadProofRules(prisma, bug.organisationId);
   const { required, guidance } = checksFor(rules, bug);

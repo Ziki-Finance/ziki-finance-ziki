@@ -3,12 +3,11 @@ import { prisma } from "@/lib/prisma";
 import { buyZiksAction } from "@/app/actions/coins";
 import { EARNED_KINDS, hasEarnedZiks, walletSummary, zikOf } from "@/lib/coins/ledger";
 import { owedOf } from "@/lib/coins/loan";
-import { ZIKS_PER_DOLLAR, ZIK_PACKS, feePercent, formatUsd, formatZik, zikToCents } from "@/lib/coins/math";
+import { ZIKS_PER_DOLLAR, ZIK_PACKS, formatUsd, formatZik, zikToCents } from "@/lib/coins/math";
 import { stripeConfigured } from "@/lib/coins/stripe";
 import { paymentsAvailable } from "@/lib/coins/test-mode";
 import { ZIK_PLANS, discountedCents, findPlan } from "@/lib/coins/plans";
 import { discountPercentFor, liveSubscriptionOf, syncUserSubscriptions } from "@/lib/coins/subscription";
-import { ownedProjectBudgets } from "@/lib/coins/budget-view";
 import { safeReturnTo } from "@/lib/coins/return-to";
 import { PAYOUT_ROLE_LABELS } from "@/lib/coins/earned";
 import { WITHDRAW_MIN_ZIK, syncPayoutsEnabled } from "@/lib/coins/withdraw";
@@ -18,7 +17,6 @@ import { PAYOUT_TABS, financeHref, parseFinanceTab, type FinanceTab } from "@/li
 import { LocalTime } from "@/components/local-time";
 import { ZikiPlans } from "@/components/coins/ziki-plans";
 import { UrlNotice } from "@/components/coins/url-notice";
-import { BudgetStatusTag } from "@/components/coins/budget-status";
 import { ZikAmount } from "@/components/zik-symbol";
 import { PayoutsPanel } from "./payouts-panel";
 
@@ -27,7 +25,7 @@ const notice = "m-0 rounded-xl px-4 py-3 text-sm font-semibold";
 
 export type FinanceQuery = { tab?: string; bought?: string; subscribed?: string; payouts?: string; error?: string; returnTo?: string };
 
-/** What a ledger row says happened, for the activity list. */
+/** What a ledger row says happened, for the activity list. The issue and budget kinds are past rows, from before issue rewards were removed. */
 const KIND_LABEL = {
   purchase: "Bought Ziks",
   fund_issue: "Funded an issue",
@@ -68,8 +66,8 @@ const STATUS: Record<"paid" | "failed" | "pending", { label: string; tone: strin
 };
 
 /**
- * Finance (#finance), in Settings: your Ziks at the top, then one tab at a time. Buying Ziks, project budgets, your plan
- * and what you bought and spent; then withdrawing what you earned, your earnings, past withdrawals and how payouts
+ * Finance (#finance), in Settings: your Ziks at the top, then one tab at a time. Buying Ziks, your plan and what you
+ * bought and spent; then withdrawing what you earned, your earnings, past withdrawals and how payouts
  * work. Buying is Stripe Checkout (or instant in test mode); the wallet is only credited when the payment is confirmed.
  * Only earned Ziks can be withdrawn; bought ones are for spending.
  */
@@ -80,19 +78,18 @@ export async function FinancePanel({ userId, query }: { userId: string; query: F
   if (query.subscribed === "1" && stripe) await syncUserSubscriptions(userId).catch(() => undefined);
   if (query.payouts === "return" && stripe) await syncPayoutsEnabled(userId).catch(() => false);
 
-  const [subscription, discountPercent, wallet, entryRows, budgets, earner] = await Promise.all([
+  const [subscription, discountPercent, wallet, entryRows, earner] = await Promise.all([
     liveSubscriptionOf(userId),
     discountPercentFor(userId),
     walletSummary(prisma, userId),
     prisma.coinEntry.findMany({
-      // Buying and spending only; what was earned and withdrawn is under Earnings and Withdrawals.
+      // Buying and spending only (and Ziks given back from issues and budgets); what was earned and withdrawn is under
+      // Earnings and Withdrawals.
       where: { account: "wallet", userId, kind: { in: ["purchase", "fund_issue", "refund", "check_payment", "fund_budget", "budget_return"] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 20,
       select: { id: true, kind: true, sourceKey: true, amount: true, createdAt: true, bug: { select: { number: true, title: true } } },
     }),
-    // The projects this person can fund; a failed read just leaves them out.
-    ownedProjectBudgets(userId).catch(() => ({ projects: [], more: 0 })),
     hasEarnedZiks(prisma, userId).catch(() => false),
   ]);
   const entries = entryRows.map((entry) => ({ ...entry, amount: zikOf(entry.amount) }));
@@ -102,11 +99,9 @@ export async function FinancePanel({ userId, query }: { userId: string; query: F
   const owed = owedOf(wallet.balance);
   const plan = subscription ? findPlan(subscription.planId) : null;
   const bestDiscount = Math.max(...ZIK_PLANS.map((option) => option.discountPercent));
-  const ownsProjects = budgets.projects.length > 0;
 
   const tabs: { id: FinanceTab; label: string }[] = [
     { id: "buy", label: "Buy Ziks" },
-    ...(ownsProjects ? [{ id: "budgets" as const, label: "Project budgets" }] : []),
     { id: "plan", label: "Your plan" },
     { id: "activity", label: "Activity" },
     { id: "withdraw", label: "Withdraw" },
@@ -201,7 +196,7 @@ export async function FinancePanel({ userId, query }: { userId: string; query: F
           <div className="flex flex-col gap-1">
             <h2 className="m-0 text-lg font-bold text-zk-text">Buy Ziks</h2>
             <span className="text-[13px] text-zk-muted">
-              {discountPercent > 0 ? `Your ${plan?.label ?? ""} plan takes ${discountPercent}% off every pack.` : `Ziks fund issues and unlock security fixes. Every pack is its Ziks at ${ZIKS_PER_DOLLAR.toLocaleString("en-US")} to the dollar, straight into your wallet.`}
+              {discountPercent > 0 ? `Your ${plan?.label ?? ""} plan takes ${discountPercent}% off every pack.` : `Ziks unlock security fixes. Every pack is its Ziks at ${ZIKS_PER_DOLLAR.toLocaleString("en-US")} to the dollar, straight into your wallet.`}
             </span>
           </div>
           <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
@@ -240,31 +235,6 @@ export async function FinancePanel({ userId, query }: { userId: string; query: F
         </section>
       ) : null}
 
-      {tab === "budgets" ? (
-        <section className={card}>
-          <div className="flex flex-col gap-1">
-            <h2 className="m-0 text-lg font-bold text-zk-text">Project budgets</h2>
-            <span className="text-[13px] text-zk-muted">Put Ziks behind a whole project once, and each issue is paid from it as it is awarded.</span>
-          </div>
-          <ul className="m-0 list-none divide-y divide-zk-divider p-0">
-            {budgets.projects.map((project) => (
-              <li key={project.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
-                <span className="min-w-0 flex-1 text-sm font-semibold text-zk-text">
-                  {project.name}
-                  <span className="block text-xs font-normal text-zk-muted">{project.organisationName}</span>
-                </span>
-                <BudgetStatusTag status={project.status} />
-                {project.status !== "none" ? <span className="text-sm font-bold tabular-nums text-zk-text"><ZikAmount amount={project.available} /></span> : null}
-                <Link href={project.href} className="text-sm font-semibold text-zk-accent hover:underline">
-                  {project.status === "none" ? "Start a budget" : "Open"}
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {budgets.more > 0 ? <p className="m-0 text-xs text-zk-muted">And {budgets.more} more projects. Open one from its page.</p> : null}
-        </section>
-      ) : null}
-
       {tab === "plan" ? <ZikiPlans subscription={subscription} configured={configured} /> : null}
 
       {tab === "activity" ? (
@@ -274,7 +244,7 @@ export async function FinancePanel({ userId, query }: { userId: string; query: F
             <span className="text-[13px] text-zk-muted">What you bought and spent, newest first. What you earned is under Earnings.</span>
           </div>
           {entries.length === 0 ? (
-            <p className="m-0 rounded-xl border border-dashed border-zk-border px-5 py-8 text-center text-sm text-zk-muted">Nothing yet. Buy Ziks to fund an issue or unlock security fixes.</p>
+            <p className="m-0 rounded-xl border border-dashed border-zk-border px-5 py-8 text-center text-sm text-zk-muted">Nothing yet. Buy Ziks to unlock security fixes.</p>
           ) : (
             <ul className="m-0 list-none divide-y divide-zk-divider p-0">
               {entries.map((entry) => (
@@ -340,10 +310,10 @@ export async function FinancePanel({ userId, query }: { userId: string; query: F
         <section className={card}>
           <div className="flex flex-col gap-1">
             <h2 className="m-0 text-lg font-bold text-zk-text">Earnings</h2>
-            <span className="text-[13px] text-zk-muted">Everything you earned, newest first: your share of each funded issue you worked on, paid once it went live.</span>
+            <span className="text-[13px] text-zk-muted">Everything you earned, newest first: each security finding a client unlocked, and what you were paid for issues before issue rewards were removed.</span>
           </div>
           {payouts.earnings.length === 0 ? (
-            <p className="m-0 rounded-xl border border-dashed border-zk-border px-5 py-8 text-center text-sm text-zk-muted">Nothing earned yet. You are paid in Ziks when a funded issue you worked on goes live.</p>
+            <p className="m-0 rounded-xl border border-dashed border-zk-border px-5 py-8 text-center text-sm text-zk-muted">Nothing earned yet. You are paid in Ziks when a client unlocks a security finding you found.</p>
           ) : (
             <ul className="m-0 list-none divide-y divide-zk-divider p-0">
               {payouts.earnings.map((entry) => (
@@ -392,11 +362,11 @@ export async function FinancePanel({ userId, query }: { userId: string; query: F
         <section className={card}>
           <div className="flex flex-col gap-1">
             <h2 className="m-0 text-lg font-bold text-zk-text">How payouts work</h2>
-            <span className="text-[13px] text-zk-muted">From solving an issue to money in your bank.</span>
+            <span className="text-[13px] text-zk-muted">From a security finding to money in your bank.</span>
           </div>
           <ul className="m-0 list-disc space-y-2 pl-5 text-sm text-zk-text2">
-            <li>When a funded issue goes live, its Ziks, less Ziki&apos;s {feePercent()}% fee, are shared by everyone who worked on it: the fixer gets the biggest share, and the testers, the merge reviewer, the reporter, the confirmers, the estimators and whoever awarded the bid get theirs. They show under Earnings.</li>
-            <li>Only earned Ziks can be withdrawn. Ziks you bought are for funding issues and security checks.</li>
+            <li>When a client unlocks a security finding, its finder is paid its price in Ziks, less Ziki&apos;s fee. Issues pay nothing. What you earned shows under Earnings.</li>
+            <li>Only earned Ziks can be withdrawn. Ziks you bought are for security checks.</li>
             <li>Set up payouts once: you add your bank account with Stripe, and Ziki never sees your bank details.</li>
             <li>You can withdraw once you have {WITHDRAW_MIN_ZIK.toLocaleString("en-US")} earned Ziks (${WITHDRAW_THRESHOLD}). {ZIKS_PER_DOLLAR.toLocaleString("en-US")} Ziks are $1, and a withdrawal pays whole cents: the few Ziks short of a cent stay in your wallet.</li>
             <li>Stripe sends the money to your bank, usually within a few days. If a transfer fails, the Ziks come back to your wallet.</li>

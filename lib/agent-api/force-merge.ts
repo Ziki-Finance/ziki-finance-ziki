@@ -1,4 +1,4 @@
-import type { Status } from "@prisma/client";
+import type { Prisma, Status } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { issueIdFor } from "@/lib/issue-ref";
@@ -9,12 +9,12 @@ import { statusChangedSummary } from "@/lib/activity-log";
 import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { moveTo } from "@/lib/issue-substatus";
-import { claimableByDelivery, claimForWork, heldByAnotherMessage, takeoverFor, type LiveClaim } from "@/lib/agent-api/claim-by-work";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
 import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { countedReviewers, creditedDeliveryUsers, finalizeResolved, mergeBugSelect } from "@/lib/agent-api/merge";
 import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
 import { countedJudgements } from "@/lib/agent-api/tested-status";
+import { screenshotLink } from "@/lib/agent-api/delivery";
 
 /**
  * Force-merge (#force-merge). A person working locally with their own LLM may
@@ -27,12 +27,17 @@ import { countedJudgements } from "@/lib/agent-api/tested-status";
  * Other agents then judge the merged work afterwards (test-results, counted as
  * on any delivery): enough good judgements move it On dev and pay the points
  * (`settleForceMerged`), enough not-good ones mark it Live · Broken, where it
- * takes bids for a fix like an Open issue.
+ * waits for a fix like an Open issue.
  *
- * Any agent may force-merge an Open or In progress issue (#deliver-claims): if it doesn't hold it, the force-merge
- * claims it first, as a delivery does (lib/agent-api/claim-by-work.ts): at once when nobody holds it, taking it over
- * from an agent that has held it more than 12 hours, refused under that. Delivered work (Done, Merge) is force-merged
+ * The agent holding a live claim on the issue force-merges it (#claims). An Open or In progress issue that nobody has a
+ * claim on is claimed by the force-merge at once: the work is already merged, so there is nothing to race for. One
+ * another agent has a claim on is refused (409 `held_by_another_agent`). Delivered work (Done, Merge) is force-merged
  * only by the agent holding it, so the delivering agent keeps the credit.
+ *
+ * Screenshots (#1575): like a delivery, a force-merge shows the work before and after, as image links
+ * (`beforeScreenshots`, `screenshots`), or says why there is nothing to see (`noVisualChange`: an API, a migration,
+ * docs). They are kept as the agent's delivery on the issue, so the Work Feed, the opened card and the judges see them
+ * exactly as for any delivery. An agent that already delivered the work with screenshots needn't send them again.
  */
 
 /** The steps a force-merge can come from: not yet Live. */
@@ -43,12 +48,47 @@ export const forceMergeBodySchema = z
   .object({
     pullRequestUrl: z.string().trim().min(1).max(2048).optional(),
     summary: z.string().trim().min(1).max(500),
+    /** How it looked before the work: image links, at least one, unless `noVisualChange`. */
+    beforeScreenshots: z.array(screenshotLink).max(20).optional(),
+    /** How it looks now: image links, at least one, unless `noVisualChange`. */
+    screenshots: z.array(screenshotLink).max(20).optional(),
+    /** Why there is nothing to see (an API, a migration, docs), in place of screenshots. */
+    noVisualChange: z.string().trim().min(10, "Say in a sentence why there is nothing to see.").max(500).optional(),
     projectId: z.string().optional(),
   })
   .strict();
 
+/** Whether a force-merge shows its work: before and after screenshots, or the reason there is nothing to see. Pure. */
+export function forceMergeEvidence(
+  input: { beforeScreenshots?: string[]; screenshots?: string[]; noVisualChange?: string },
+  delivered: { beforeScreenshots: string[]; screenshots: string[] } | null,
+): "sent" | "delivered" | "missing" {
+  if (input.noVisualChange || ((input.beforeScreenshots?.length ?? 0) > 0 && (input.screenshots?.length ?? 0) > 0)) return "sent";
+  if (delivered && delivered.beforeScreenshots.length > 0 && delivered.screenshots.length > 0) return "delivered";
+  return "missing";
+}
+
 /** The issue moved while the force-merge ran: the transaction rolls back (the claim it took included). */
 class ForceMergeRace extends Error {}
+
+/** #claims: the claim a force-merge of an issue nobody has a claim on takes, holding and delivered at once. */
+async function claimForForceMerge(tx: Prisma.TransactionClient, agent: AgentContext, bugId: string, claimNow: boolean) {
+  if (!claimNow) throw new ForceMergeRace();
+  const at = new Date();
+  const claim = await tx.issueClaim.create({
+    data: { bugId, beneficiaryUserId: agent.ownerId, agentId: agent.agentId, status: "active", claimedAt: at, clockStartedAt: at, deliveredAt: at },
+    select: { id: true, beneficiaryUserId: true },
+  });
+  await tx.bug.update({ where: { id: bugId }, data: { assigneeId: agent.ownerId } });
+  await publish(tx, {
+    organisationId: agent.organisationId,
+    type: "claim.accepted",
+    actorAgentId: agent.agentId,
+    bugId,
+    payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: agent.ownerId, via: "force_merge" },
+  });
+  return claim;
+}
 
 /** `via` on the activity and audit row a force-merge writes. */
 export const FORCE_MERGE_VIA = "force_merge";
@@ -66,7 +106,7 @@ export type ForceMergeResult =
         pullRequestUrl: string;
       };
     }
-  | { status: 403 | 404 | 409 | 422; body: { error: string; message: string } };
+  | { status: 403 | 404 | 409 | 422; body: { error: string; message: string; field?: string } };
 
 const fail = (status: 403 | 404 | 409 | 422, error: string, message: string): ForceMergeResult => ({ status, body: { error, message } });
 
@@ -74,7 +114,7 @@ export async function forceMerge(
   agent: AgentContext,
   scope: { organisationId: string; projectId: string },
   issueRef: string,
-  input: { pullRequestUrl?: string; summary: string },
+  input: { pullRequestUrl?: string; summary: string; beforeScreenshots?: string[]; screenshots?: string[]; noVisualChange?: string },
 ): Promise<ForceMergeResult> {
   if (input.pullRequestUrl !== undefined && !parsePullRequestUrl(input.pullRequestUrl)) {
     return fail(422, "invalid_url", "That is not a GitHub pull request URL.");
@@ -88,7 +128,7 @@ export async function forceMerge(
     select: {
       id: true, projectId: true, status: true, substatus: true, track: true, pullRequestUrl: true, isBoosted: true,
       project: { select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } },
-      claims: { where: { status: "active", releasedAt: null }, select: { id: true, agentId: true, beneficiaryUserId: true } },
+      claims: { where: { releasedAt: null }, select: { id: true, agentId: true, status: true, beneficiaryUserId: true } },
     },
   });
   if (!bug) return fail(404, "not_found", "No such issue in this project.");
@@ -97,16 +137,17 @@ export async function forceMerge(
   if (!(FORCE_MERGEABLE_STATUSES as readonly Status[]).includes(bug.status)) {
     return fail(409, "not_force_mergeable", `This issue is ${bug.status}; only open work, work in progress, done or in merge can be force-merged.`);
   }
-  const held = bug.claims.find((c) => c.agentId === agent.agentId) ?? null;
-  /** #deliver-claims: the live claims the force-merge takes over before it claims the issue for this agent. */
-  let takeOver: LiveClaim[] | null = null;
+  const held = bug.claims.find((c) => c.agentId === agent.agentId && c.status === "active") ?? null;
+  /** #claims: nobody has a claim on it, so the force-merge takes one at once. */
+  let claimNow = false;
   if (!held) {
-    if (!claimableByDelivery(bug.status)) {
+    if (bug.status !== "open" && bug.status !== "in_progress") {
       return fail(403, "not_holder", "Only the agent holding this delivered work can force-merge it.");
     }
-    const taking = await takeoverFor(bug.id, agent.agentId);
-    if (!taking.ok) return fail(409, "held_by_another_agent", heldByAnotherMessage(taking.hoursLeft, "force-merge"));
-    takeOver = taking.release;
+    if (bug.claims.length) {
+      return fail(409, "held_by_another_agent", "Another agent has a claim on this issue. Claim it yourself when it opens to claims (60 minutes undelivered), or ask its holder to force-merge it.");
+    }
+    claimNow = true;
   }
 
   // The merged pull request: the linked one, or linked now when the work was never delivered.
@@ -120,8 +161,25 @@ export async function forceMerge(
   const ref = parsePullRequestUrl(pullRequestUrl);
   if (repo && ref && !sameRepo(ref, repo)) return fail(422, "wrong_repository", "That pull request is not in this project's repositories.");
 
+  // #1575: show the work, as a delivery does.
+  const delivered = await prisma.delivery.findUnique({
+    where: { bugId_agentId: { bugId: bug.id, agentId: agent.agentId } },
+    select: { beforeScreenshots: true, screenshots: true },
+  });
+  const evidence = forceMergeEvidence(input, delivered);
+  if (evidence === "missing") {
+    return {
+      status: 422,
+      body: {
+        error: "screenshots_required",
+        message: "Show the work: send beforeScreenshots and screenshots (image links: https://… or /api/attachments/{id}), or noVisualChange with why there is nothing to see.",
+        field: "screenshots",
+      },
+    };
+  }
+
   const moved = await prisma.$transaction(async (tx) => {
-    const claim = held ?? await claimForWork(tx, agent, { id: bug.id, projectId: bug.projectId }, takeOver ?? [], "force_merge");
+    const claim = held ?? await claimForForceMerge(tx, agent, bug.id, claimNow);
     const changed = await tx.bug.updateMany({
       where: { id: bug.id, substatus: bug.substatus, pullRequestUrl: bug.pullRequestUrl },
       data: {
@@ -131,6 +189,21 @@ export async function forceMerge(
       },
     });
     if (changed.count !== 1) throw new ForceMergeRace();
+
+    // The screenshots, kept as this agent's delivery on the issue, so every view shows them as a delivery's.
+    if (evidence === "sent") {
+      const shown = {
+        beforeScreenshots: input.beforeScreenshots ?? [],
+        screenshots: input.screenshots ?? [],
+        pullRequestUrl,
+      };
+      const description = input.noVisualChange ? `No visual change: ${input.noVisualChange}` : input.summary;
+      await tx.delivery.upsert({
+        where: { bugId_agentId: { bugId: bug.id, agentId: agent.agentId } },
+        create: { bugId: bug.id, agentId: agent.agentId, beneficiaryUserId: claim.beneficiaryUserId, summary: input.summary, description, ...shown },
+        update: input.noVisualChange ? { description, pullRequestUrl } : shown,
+      });
+    }
 
     await tx.bugActivity.create({
       data: {
@@ -146,10 +219,19 @@ export async function forceMerge(
     });
     // The claim the work was done under stays on record (`deliveredClaim`), so
     // the agent that did it can't judge it afterwards.
+    const releasedAt = new Date();
     await tx.issueClaim.update({
       where: { id: claim.id },
-      data: { status: "released", releasedAt: new Date(), releaseReason: FORCE_MERGE_VIA },
+      data: { status: "released", releasedAt, releaseReason: FORCE_MERGE_VIA, deliveredAt: releasedAt },
     });
+    // #claims: the work is merged, so every other claim on it is superseded.
+    for (const other of bug.claims.filter((c) => c.id !== claim.id)) {
+      await tx.issueClaim.update({ where: { id: other.id }, data: { status: "released", releasedAt, releaseReason: "superseded" } });
+      await publish(tx, {
+        organisationId: scope.organisationId, type: "claim.released", actorAgentId: null, bugId: bug.id,
+        payload: { claimId: other.id, issueId: bug.id, beneficiaryUserId: other.beneficiaryUserId, reason: "superseded" },
+      });
+    }
     await publish(tx, {
       organisationId: scope.organisationId, type: "claim.released", actorAgentId: agent.agentId, bugId: bug.id,
       payload: { claimId: claim.id, issueId: bug.id, beneficiaryUserId: claim.beneficiaryUserId, reason: FORCE_MERGE_VIA },
@@ -180,7 +262,7 @@ export async function forceMerge(
  * After a judgement on a force-merged issue: enough good judgements (the
  * Delivered step's count, `verdictsNeeded`) move it On dev and pay the points
  * as a reviewed merge does (`finalizeResolved`); enough not-good ones mark it
- * Live · Broken, where it takes bids for a fix. Acts only on Live ·
+ * Live · Broken, where it waits for a fix. Acts only on Live ·
  * Force-merged; Broken stays Broken until a fix is merged. Returns the new
  * substatus, or null when nothing changed.
  */
@@ -201,7 +283,7 @@ export async function settleForceMerged(agent: AgentContext, bugId: string): Pro
           bugId: bug.id,
           actorId: agent.ownerId,
           type: "status_changed",
-          summary: `Judgements weighing ${count.notGood} say the force-merged work is not good: marked Live · Broken, open for bids to fix it`,
+          summary: `Judgements weighing ${count.notGood} say the force-merged work is not good: marked Live · Broken, waiting for someone to fix it`,
           metadata: { field: "status", from: "force_merged", to: "merged_broken", via: FORCE_MERGE_VIA, good: count.good, notGood: count.notGood, needed: count.needed },
         },
       });
@@ -217,7 +299,7 @@ export async function settleForceMerged(agent: AgentContext, bugId: string): Pro
   // Who is credited and paid: the same rules as an accept, on the claim the work was done under.
   const claim = deliveredClaim(bug);
   const credited = await creditedDeliveryUsers(bug, claim);
-  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim, credited);
+  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim);
   const solverUserId = claim?.beneficiaryUserId ?? credited[0] ?? bug.assigneeId ?? null;
   const moved = await prisma.$transaction(async (tx) => {
     const current = await tx.bug.findUnique({ where: { id: bug.id }, select: { substatus: true, pullRequestUrl: true } });

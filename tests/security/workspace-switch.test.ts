@@ -43,7 +43,6 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: vi.fn(async ({ where }: { where: { id: string; organisationId: string } }) =>
         where.id === "project-zedu" && where.organisationId === "organisation-zedu" ? { id: "project-zedu", slug: "zedu" } : null),
     },
-    projectArea: { findFirst: vi.fn() },
     user: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     $transaction: vi.fn(),
     $executeRaw: vi.fn(),
@@ -66,7 +65,6 @@ const db = prisma as unknown as {
   bug: { findUnique: ReturnType<typeof vi.fn>; findFirst: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
   idea: { create: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
-  projectArea: { findFirst: ReturnType<typeof vi.fn> };
   $executeRaw: ReturnType<typeof vi.fn>;
 };
 

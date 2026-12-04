@@ -4,7 +4,6 @@ import type { AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
 import { liveHoldWhere } from "@/lib/issue-holders";
 import { openIssueConfirmations, type ConfirmationState } from "@/lib/issue-stage";
-import { workflowFor } from "@/lib/workflow";
 import type { Substatus, WorkTrack } from "@prisma/client";
 
 export type ClaimableIssue = {
@@ -21,9 +20,8 @@ export type ClaimableIssue = {
 /**
  * Scan for unassigned issues that are ready to be worked on.
  *
- * Ordered oldest first, so older issues are picked up first. An unassigned
- * issue whose earlier awards were released, or whose offer expired, is free
- * again (#bids-only-offers). Readiness comes from one bulk read (`openIssueConfirmations`), so the
+ * Ordered oldest first, so older issues are picked up first. An issue whose
+ * earlier claims were released is free again. Readiness comes from one bulk read (`openIssueConfirmations`), so the
  * database returns only ready rows and `limit` is never eaten by unconfirmed
  * ones (#714). Pass `confirmations` to reuse a read the caller already made.
  */
@@ -34,7 +32,6 @@ export async function findClaimableIssues(
   track: WorkTrack = "product",
 ): Promise<ClaimableIssue[]> {
   requireLevel(agent, "working");
-  const workflow = await workflowFor(projectId);
 
   if (track === "marketing") {
     // Marketing issues are ready as soon as they are open (no confirmation step).
@@ -45,7 +42,7 @@ export async function findClaimableIssues(
         ...trackFilter(track),
         status: "open",
         substatus: "open",
-        claims: { none: liveHoldWhere(workflow.offerWindowSeconds) },
+        claims: { none: liveHoldWhere() },
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
@@ -71,7 +68,7 @@ export async function findClaimableIssues(
       projectId,
       ...PRODUCT_TRACK,
       // Nothing holds it (liveHoldWhere); a stale assignee does not (#stale-assignee).
-      claims: { none: liveHoldWhere(workflow.offerWindowSeconds) },
+      claims: { none: liveHoldWhere() },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {

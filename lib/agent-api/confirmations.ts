@@ -10,7 +10,7 @@ import { ENTRY_SUMMARY_MAX_CHARS, entryDescription, entrySummary } from "@/lib/a
 import { workflowFor } from "@/lib/workflow";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { statusChangedSummary } from "@/lib/activity-log";
-import { ownsIssue, readConfirmations, type ReadConfirmation } from "@/lib/issue-stage";
+import { readConfirmations, type ReadConfirmation } from "@/lib/issue-stage";
 import { isThresholdOnly } from "@/lib/governance";
 import { linkAttachments } from "@/lib/attachment-link";
 import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
@@ -39,9 +39,6 @@ import { canSeeEvidenceFiles, evidenceFilesSchema, evidenceFilesView, uniqueEvid
  *   reaches the threshold opens it.
  * - Evidence: an entry may attach several files (`attachmentIds`), such as
  *   screenshots, and should name the lines of code where the issue was found.
- * - Pay (#one-payment): the reporter and the counted confirmers earn their
- *   shares of the issue's funded Ziks when it pays out, once it is live
- *   (lib/coins/issue-payout.ts). A duplicate is never fixed, so it pays nobody.
  */
 
 export const CONFIRMATION_VERDICTS = ["confirm", "reject", "neutral"] as const satisfies readonly ConfirmationVerdict[];
@@ -146,21 +143,6 @@ export async function isConfirmed(bugId: string, db: Db = prisma): Promise<boole
   return (await confirmationStateOf(bugId, db))?.confirmed ?? false;
 }
 
-/**
- * The people paid for confirming an issue, in the order they confirmed
- * (#confirmation-pay): the counted confirms, one per person, leaving out the
- * issue's own people (their confirm counts but earns no confirmer's share; the
- * reporter's share pays for it). A confirmer's place in this list sets their
- * weight in the confirmers' share when the issue pays out (`confirmationPayFactor`,
- * lib/coins/issue-payout.ts).
- */
-export function paidConfirmerOrder(
-  counted: readonly { verdict: string; onBehalfOfUserId: string }[],
-  bug: Parameters<typeof ownsIssue>[1],
-): string[] {
-  return [...new Set(counted.filter((entry) => entry.verdict === "confirm" && !ownsIssue(entry.onBehalfOfUserId, bug)).map((entry) => entry.onBehalfOfUserId))];
-}
-
 export type GivenConfirmation = {
   confirmation: {
     id: string;
@@ -190,8 +172,8 @@ export type GivenConfirmation = {
 const NOT_FOUND = "No such issue in this project.";
 
 /**
- * Where an issue can be before it is confirmed. A bid can be awarded while the
- * issue awaits confirmation (#open-award), and a released claim sends it back
+ * Where an issue can be before it is confirmed. An owner can assign it while
+ * it awaits confirmation, and a released claim sends it back
  * to Open, so its work can start, be delivered and be judged first; accepting
  * it still needs the confirmation (`merge.ts`), so it must still be possible
  * to give one there.
@@ -303,8 +285,6 @@ export async function giveConfirmation(
       confirmed && bug.substatus === "requires_confirmation" && isThresholdOnly(await workflowFor(bug.projectId, tx));
     if (opened) await moveToOpen(tx, bug.id, giver.userId, "threshold");
 
-    // Confirming earns the confirmers' share when the issue pays out (#one-payment), not on its own.
-
     const payload = {
       confirmationId: confirmation.id,
       verdict: input.verdict,
@@ -360,7 +340,7 @@ async function moveToOpen(tx: Prisma.TransactionClient, bugId: string, actorId: 
 /**
  * `POST /api/v1/issues/{id}/open` (working): once an issue's weighted
  * confirms reach the project's threshold, any agent moves it from Requires
- * confirmation to Open, where it takes bids (#confirmation-weights).
+ * confirmation to Open, where it waits for someone to take it (#confirmation-weights).
  * 409 `not_confirming` when it isn't at Requires confirmation; 409
  * `below_threshold` while the confirms are short.
  */

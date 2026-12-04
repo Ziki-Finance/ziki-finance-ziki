@@ -12,9 +12,6 @@ export type TeamAgentWork = {
   /** The issue's address, `/<org>/<project>/<number>`. */
   path: string;
   title: string;
-  /** The project area (#609) the issue is in, which the Team page filters on. */
-  areaId: string | null;
-  areaName: string | null;
 };
 
 export type TeamAgent = {
@@ -53,8 +50,8 @@ export async function teamAgentsForMembers(
       name: true,
       model: true,
       activations: activeLevels,
-      // #1123: any authenticated request counts as being seen, not only a
-      // claim heartbeat. requireAgent stamps lastUsedAt, at most once a minute.
+      // #1123: any authenticated request counts as being seen. requireAgent
+      // stamps lastUsedAt, at most once a minute.
       apiKeys: { where: { revokedAt: null, organisationId }, select: { lastUsedAt: true } },
       claims: {
         where: {
@@ -64,15 +61,12 @@ export async function teamAgentsForMembers(
         },
         select: {
           claimedAt: true,
-          lastHeartbeatAt: true,
           bug: {
             select: {
               id: true,
               number: true,
               project: { select: { slug: true, organisation: { select: { slug: true } } } },
               title: true,
-              areaId: true,
-              area: { select: { name: true } },
             },
           },
         },
@@ -114,12 +108,10 @@ export async function teamAgentsForMembers(
       id: bug.id,
       path: issueHref(bug),
       title: bug.title,
-      areaId: bug.areaId ?? null,
-      areaName: bug.area?.name ?? null,
     }));
     const seenTimes = [
       ...agent.apiKeys.map((key) => key.lastUsedAt),
-      ...agent.claims.map((claim) => claim.lastHeartbeatAt ?? claim.claimedAt),
+      ...agent.claims.map((claim) => claim.claimedAt),
     ];
     const lastSeen = seenTimes.reduce<Date | null>(
       (latest, seen) => (seen && (!latest || seen > latest) ? seen : latest),
@@ -177,8 +169,6 @@ export async function teamAssignedWorkForMembers(
       project: { select: { slug: true, organisation: { select: { slug: true } } } },
       title: true,
       assigneeId: true,
-      areaId: true,
-      area: { select: { name: true } },
     },
   });
   for (const bug of bugs) {
@@ -191,8 +181,6 @@ export async function teamAssignedWorkForMembers(
       id: bug.id,
       path: issueHref(bug),
       title: bug.title,
-      areaId: bug.areaId ?? null,
-      areaName: bug.area?.name ?? null,
     });
   }
   return result;

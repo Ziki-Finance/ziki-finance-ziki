@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, feedItem, FILES, fileIssue, offeredTo, ok, refused } from "./helpers";
+import { claimIssue, confirm, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
 
 /**
  * Pull request state, reported by agents (#pr-reports). Ziki never calls
@@ -26,13 +26,8 @@ describe("pull request state, reported by agents", () => {
   beforeAll(async () => {
     id = await fileIssue("ada", "PR status: Save fails on a slow network", ["bob", "cara", "eli"]);
     await confirm(id, ["bob", "cara"]);
-    const bid = await ok("cara", "bid", { id, summary: "I can fix Save.", description: "I will wait for the pending request and add a test." });
-    // dana's vote counts 3, the award threshold: any agent may then award the bid.
-    await ok("dana", "vote-bid", { id: bid.bid_id });
-    await ok("dana", "award-bid", { id: bid.bid_id });
-    const offer = await offeredTo(id);
-    expect(offer?.agent).toBe("cara");
-    await ok("cara", "accept-offer", { id: offer!.offerId });
+    // cara claims the Open issue (#claims), then delivers the fix.
+    await claimIssue("cara", id);
     await ok("cara", "deliver", { id, ...delivery });
   });
 
@@ -106,9 +101,42 @@ describe("pull request state, reported by agents", () => {
     expect(await feedItem("bob", "report_deployment", id)).toBeUndefined();
   });
 
+  it("reports one deployment for every issue it contains, skipping one that isn't Live (#789)", async () => {
+    const projectId = (await ok("ada", "whoami")).projects[0].id;
+    const result = await ok("bob", "report-deployments", { id: projectId, environment: "prod", note: "Production health reports 9f2c7aa.", issues: [id, "999999"] });
+    expect(result.reported).toEqual([expect.objectContaining({ issueId: id, substatus: "on_prod" })]);
+    expect(result.skipped).toEqual([expect.objectContaining({ issue: "999999" })]);
+  });
+
   it("a manager agent approves it live for its owner, as the Work Feed's Approve does (#live-confirmed)", async () => {
     expect((await refused("bob", "approve-live-work", { id }, 403)).error).toBe("insufficient_level");
     expect(await ok("dana", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: false });
     expect(await ok("eli", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: true });
+  });
+
+  it("asks for a re-check of an open issue confirmed in files the Live fix touched (#853)", async () => {
+    const related = await fileIssue("ada", "CLI rechecks: saving fires twice again", ["bob", "cara", "eli"]);
+    await confirm(related, ["bob", "cara"]);
+    expect(await feedItem("eli", "recheck_issue", related)).toBeTruthy();
+    const report = await ok("eli", "report-recheck", {
+      id: related, trigger: id, result: "possibly_fixed", commitSha: "9f2c7aa",
+      summary: "Saving fires once on main now.", description: "Ran the report's steps on 9f2c7aa: one request per save.",
+    });
+    expect(report).toMatchObject({ issueId: related, triggerIssueId: id, result: "possibly_fixed" });
+    expect(await feedItem("eli", "recheck_issue", related)).toBeUndefined();
+    expect((await ok("ada", "get-issue", { id: related })).issue.rechecks).toEqual([expect.objectContaining({ result: "possibly_fixed" })]);
+  });
+
+  it("corrects who resolved it: an agent requests, another person's manager approves (#785)", async () => {
+    const eli = (await ok("eli", "whoami")).id as string;
+    const why = { summary: "Eli merged and resolved this, not dana.", description: "The merge on GitHub and the resolve were eli's work; dana's agent only re-ran it." };
+    const request = await ok("cara", "request-correction", { id, target: "resolve", action: "reattribute", reattributeTo: eli, ...why });
+    expect(request).toMatchObject({ status: "pending", target: "resolve", action: "reattribute" });
+    expect((await refused("bob", "request-correction", { id, target: "resolve", action: "reattribute", reattributeTo: eli, ...why }, 409)).error).toBe("correction_pending");
+    expect(await feedItem("dana", "decide_correction", id)).toBeTruthy();
+    expect((await refused("bob", "decide-correction", { id: request.correctionId, decision: "approve", note: "Checked." }, 403)).error).toBe("insufficient_level");
+    const decided = await ok("dana", "decide-correction", { id: request.correctionId, decision: "approve", note: "The GitHub merge is eli's." });
+    expect(decided).toMatchObject({ status: "approved", reattributedTo: eli });
+    expect(await feedItem("dana", "decide_correction", id)).toBeUndefined();
   });
 });

@@ -19,7 +19,6 @@ import { agentMentionId } from "@/lib/mentions";
 import { requireUser } from "@/lib/auth-helpers";
 import { bugInOrganisation, currentOrganisationIdFor } from "@/lib/organisation-context";
 import { issueHref, issuePath, queryString } from "@/lib/issue-ref";
-import { takesBids } from "@/lib/issue-substatus";
 import { findProjectIssue, parseIssueNumber } from "@/lib/project-issue";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { LocalTime } from "@/components/local-time";
@@ -52,18 +51,13 @@ import { ActivityDrawer } from "@/components/activity-drawer";
 import { type AgentDecision } from "@/components/issue-agent-activity";
 import { StatusProgress } from "@/components/status-progress";
 import { IssueComments } from "@/components/comment-thread";
-import { AgentSteerPanel } from "@/components/agent-steer-panel";
 import { CommentComposer } from "@/components/comment-composer";
-import { AwardBox } from "@/components/award-box";
-import { FundIssueSection } from "@/components/coins/fund-issue-section";
-import { dollarsToZiks } from "@/lib/coins/math";
-import { currentPriceZik } from "@/lib/coins/budget";
-import { PlanReviewCard, type PlanCardView } from "@/components/plan-review-card";
-import { currentPlan, planDeadline, type PlanView } from "@/lib/agent-api/plan";
-import { difficultyLabel } from "@/lib/difficulty";
-import { AwardStep, IdeaStep, IssueTimeline, TimelineStep, type AwardStepView } from "@/components/issue-timeline";
-import { currentHold, shownAssignee, type IssueHold } from "@/lib/issue-holders";
-import { isOpenBid } from "@/lib/open-bids";
+import { ClaimClockBox } from "@/components/claim-clock-box";
+import { ProgressEvent } from "@/components/progress-event";
+import { HoldStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
+import { currentHolds, shownAssignee, type ClaimHold } from "@/lib/issue-holders";
+import { refreshIssueClaims } from "@/lib/agent-api/claims";
+import { isClaimable } from "@/lib/agent-api/claims";
 import {
   claimDecisionKind,
   currentDecisionStage,
@@ -72,12 +66,6 @@ import {
 } from "@/lib/decision-stages";
 import { IssueEscalations, type TicketEscalation } from "@/components/issue-escalations";
 import { listBugEscalations } from "@/lib/agent-questions";
-import { IssueBidsPanel, type BidEntryView } from "@/components/issue-bids";
-import { agentsLastSeen, isStale } from "@/lib/agents/last-seen";
-import { BidButton } from "@/components/bid-button";
-import { awardingAgentOf } from "@/lib/bid-award-permission";
-import { bidHistoryEntries } from "@/lib/agent-api/bid";
-import { bidderRecordsForBids } from "@/lib/bidder-record-data";
 import { testVerdictEntries } from "@/lib/agent-api/test-verdict";
 import { deliveryEntries } from "@/lib/agent-api/delivery";
 import { mergeReviewEntries } from "@/lib/agent-api/merge";
@@ -92,7 +80,7 @@ import { AttachmentList, type AttachmentView } from "@/components/attachment-lis
 import { ChooseRedesignButton } from "@/components/choose-redesign-button";
 import { isOrganisationAdminRole } from "@/lib/agents/membership";
 import type { OrganisationRole } from "@/lib/organisation-role";
-import { AgentChip, UserNameWithBadges } from "@/components/user-name-with-badges";
+import { AgentChip, PersonWithAgent, UserNameWithBadges } from "@/components/user-name-with-badges";
 import { fetchVoterSummary } from "@/lib/voter-summaries";
 import { createEmptyVoterSummary } from "@/lib/voters";
 import {
@@ -107,12 +95,13 @@ import { canEditTicket } from "@/lib/ticket-editing";
 import { DeleteIssueButton } from "@/components/delete-issue-button";
 import { RestoreIssueButton } from "@/components/restore-issue-button";
 import { canAssignTicket } from "@/lib/ticket-assignment";
-import { SelfAssignButton } from "@/components/self-assign-button";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { YourTurnCard, type YourTurn } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
-import { AssignToItem, MoreTimeItem, StopMyAgentItem } from "@/components/issue-menu-items";
+import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { ownerMove } from "@/lib/owner-moves";
+import { clockActionFor } from "@/lib/clock-actions";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { CopyIssueSummaryButton } from "@/components/copy-issue-summary-button";
 import { EditableIssueDescription } from "@/components/editable-issue-description";
@@ -133,15 +122,12 @@ import { DecisionCard } from "@/components/decision-card";
 import { decisionFor } from "@/lib/your-decision";
 import { agentInstructionsFor } from "@/lib/agent-instructions";
 import { countedJudgements } from "@/lib/agent-api/tested-status";
-import { DeliveredBanner, type DeliveredBannerProps } from "@/components/delivered-banner";
+import { DeliveredBanner, DeliveryEvents, type DeliveredBannerProps } from "@/components/delivered-banner";
 import { BackToList } from "@/components/back-to-list";
 import { issueNextStep } from "@/lib/next-step";
-import { staleHold, type StaleHold } from "@/lib/agent-api/stale-hold";
 import { senseCheck } from "@/lib/agent-api/abandon";
 import { closeSuggestionsFor, type CloseSuggestionsData } from "@/lib/agent-api/close-suggestions";
 import { CloseSuggestionsPanel } from "@/components/close-suggestions";
-import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
-import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
 import { closedLabel, closeReasonLabel, ownsIssue } from "@/lib/close-reasons";
 import { workflowFor } from "@/lib/workflow";
 import { isThresholdOnly } from "@/lib/governance";
@@ -164,8 +150,6 @@ import {
 } from "./issue-ui";
 import "./issue-detail.css";
 import { stateLabel } from "@/lib/labels";
-import { IssueRewardPanel } from "@/components/issue-reward-panel";
-import { rewardEstimatesFor } from "@/lib/agent-api/reward-estimates";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 
 type BugPageProps = {
@@ -182,12 +166,6 @@ const NO_COMMENTS: CommentWindow = {
 
 /** The flags listed under the status chip in the side rail (#close-reasons). */
 type StatusFlagTone = "bad" | "warn" | "info";
-
-const STALE_FLAG: Record<StaleHold["kind"], string> = {
-  offer_expired: "Stale: offer expired",
-  overdue: "Stale: overdue",
-  silent: "Stale: silent",
-};
 
 const FLAG_DOT: Record<StatusFlagTone, string> = {
   bad: "bg-zk-bad-fg",
@@ -218,6 +196,14 @@ function payloadReason(payload: unknown): string | null {
 function issueLoadError(reference: string) {
   return <LoadError title="This issue could not be loaded" reference={reference} />;
 }
+
+/** How each re-check result reads (#853). */
+const RECHECK_LABELS: Record<string, string> = {
+  still_reproducible: "Still reproducible",
+  possibly_fixed: "Possibly fixed",
+  no_longer_reproducible: "No longer reproducible",
+  feature_unused: "Feature no longer in use",
+};
 
 export async function generateMetadata({
   params,
@@ -375,6 +361,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     );
   }
   const id = lookup.issue.id;
+  // #801: an issue demoted back to its idea; its address leads to the idea.
+  const demoted = await prisma.bug.findUnique({ where: { id }, select: { demotedToIdea: { select: { number: true } } } });
+  if (demoted?.demotedToIdea) redirect(`${ideaPath(projectRef(org, projectSlug), demoted.demotedToIdea.number)}${queryString(query)}`);
+
+  // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
+  await refreshIssueClaims(id).catch((error) => console.error("[issue] claim refresh failed", error));
 
   // The list page already proved the issue row itself can be read. Comments,
   // the activity log, watches and attachments are newer tables. One of them
@@ -389,11 +381,18 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         linkedIssue: { select: { number: true, title: true, isDeleted: true } },
         idea: { select: { id: true, number: true, rationale: true, convertedAt: true, _count: { select: { verdicts: true } } } },
         assignee: { select: { id: true, name: true, role: true, image: true } },
-        area: { select: { id: true, name: true } },
         project: { select: { slug: true, name: true, goal: true, siteUrl: true, marketingUrl: true, organisation: { select: { slug: true } } } },
         votes: { where: { userId }, select: { id: true, value: true }, take: 1 },
         // #285: both sides of a duplicate link.
         duplicateOf: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
+        // #853: re-checks after related code changed, newest first.
+        rechecks: {
+          orderBy: { updatedAt: "desc" },
+          take: 10,
+          select: { id: true, result: true, summary: true, commitSha: true, updatedAt: true, trigger: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } } },
+        },
+        // #786: what did the work of an issue closed as done elsewhere.
+        doneByIssue: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
         duplicates: {
           where: { isDeleted: false },
           select: { id: true, number: true, title: true, status: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
@@ -441,48 +440,18 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     takeItBackViewFor({ issue: bug, membershipRole: membership?.role, appRole: user.role }),
   );
   // Once an issue is past Requires confirmation, the Conversation opens on who
-  // has it (its claims), then every bid it took (#issue-bids).
+  // has it (its claims).
   const pastConfirmation = bug.substatus !== "requires_confirmation";
-  // Bids come in from the start, while it awaits confirmation too.
-  const [hold, bidList, claimHistory, watchRow] = await Promise.all([
-    pastConfirmation ? loadOptional<IssueHold | null>("holder", null, () => currentHold(bug.id)) : Promise.resolve(null as IssueHold | null),
-    // While Open, an open bid whose bidder is at the project's capacity says so (#bidder-capacity).
-    loadOptional<BidEntryView[]>("bids", [], async () => {
-      const entries = await bidHistoryEntries({ id: bug.id, areaId: bug.areaId ?? null });
-      const [records, lastSeen] = await Promise.all([
-        bidderRecordsForBids(
-          { organisationId: bug.organisationId, areaId: bug.areaId ?? null, areaName: bug.area?.name ?? null },
-          entries,
-        ).catch((error: unknown) => {
-          logLoadFailure("[issue] bidder records query failed", error);
-          return null;
-        }),
-        // #bidder-last-active: when each bidder last checked in; one quiet past the stale window is greyed out.
-        agentsLastSeen(entries.map((entry) => entry.agentId)).catch((error: unknown) => {
-          logLoadFailure("[issue] bidder last seen query failed", error);
-          return null;
-        }),
-      ]);
-      const seenNow = new Date();
-      return entries.map((entry) => {
-        const agentLastSeenAt = lastSeen?.get(entry.agentId) ?? null;
-        return {
-          ...entry,
-          record: records?.get(entry.beneficiaryUserId),
-          agentLastSeenAt,
-          stale: lastSeen ? isStale(agentLastSeenAt, seenNow) : false,
-        };
-      });
-    }),
-    // Every offer or claim, newest first: the timeline's Award step (#issue-timeline) is the
-    // newest, held or since released; the Activity panel lists each award and release.
-    loadOptional<(AwardStepView & { id: string })[]>("award", [], async () => {
+  const [holds, claimHistory, watchRow] = await Promise.all([
+    pastConfirmation ? loadOptional<ClaimHold[]>("claims now", [], () => currentHolds(bug.id)) : Promise.resolve([] as ClaimHold[]),
+    // Every claim, newest first: the timeline's Taken step (#issue-timeline) is the
+    // newest, held or since released; the Activity panel lists each one and its release.
+    loadOptional<(HoldStepView & { id: string })[]>("claims", [], async () => {
       const claims = await prisma.issueClaim.findMany({
-        where: { bugId: bug.id, OR: [{ offeredAt: { not: null } }, { claimedAt: { not: null } }] },
+        where: { bugId: bug.id, claimedAt: { not: null } },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
           id: true,
-          offeredAt: true,
           claimedAt: true,
           releasedAt: true,
           agent: { select: { name: true } },
@@ -493,7 +462,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         id: claim.id,
         agentName: claim.agent.name,
         personName: claim.beneficiary.name,
-        offeredAt: claim.offeredAt,
         claimedAt: claim.claimedAt,
         releasedAt: claim.releasedAt,
       }));
@@ -504,21 +472,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     })),
   ]);
   const isWatchingIssue = watchRow?.watching ?? (bug.reporterId === user.id || bug.assigneeId === user.id);
-  const awardClaim: AwardStepView | null = claimHistory[0] ?? null;
-  // #plan-review: a complex issue's plan, while under review and after (what the delivery is judged against).
-  const planReviewing = bug.substatus === "plan_review" && !bug.isDeleted;
-  const planRecord: PlanView | null = pastConfirmation ? await loadOptional<PlanView | null>("plan", null, () => currentPlan(bug.id)) : null;
-  const planCard: PlanCardView | null = planRecord && (planReviewing ? planRecord.live : planRecord.decision === "approved")
-    ? {
-      id: planRecord.id, agentName: planRecord.agentName, ownerName: planRecord.ownerName, summary: planRecord.summary, description: planRecord.description,
-      reading: planRecord.reading, assumptions: planRecord.assumptions, uncertainties: planRecord.uncertainties,
-      steps: planRecord.steps.map(({ id, text, by }) => ({ id, text, by })), estimateMinutes: planRecord.estimateMinutes, risk: planRecord.risk, confidence: planRecord.confidence,
-      round: planRecord.round, sendBacksLeft: planRecord.sendBacksLeft, submittedAt: planRecord.submittedAt, decision: planRecord.decision, decidedAt: planRecord.decidedAt,
-      decisionNote: planRecord.decisionNote, reviewBy: planRecord.reviewBy, updatedAt: planRecord.updatedAt,
-      replies: planRecord.replies.map((reply) => ({ id: reply.id, label: reply.label, body: reply.body, authorName: reply.authorName, agentName: reply.agentName, createdAt: reply.createdAt })),
-    }
-    : null;
-  const planOwnerId = planReviewing ? (planRecord?.live ? planRecord.ownerId : null) : null;
+  const latestClaim: HoldStepView | null = claimHistory[0] ?? null;
 
   const [users, voterSummary, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions, escalations] =
     await Promise.all([
@@ -616,8 +570,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 claimedAt: true,
                 releasedAt: true,
                 releaseReason: true,
-                deliverBy: true,
-                extendedAt: true,
                 waitingOnOwnerSince: true,
                 agent: { select: { name: true, owner: { select: { name: true } } } },
                 beneficiary: { select: { name: true } },
@@ -717,8 +669,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   kind,
                   agentName: c.agent.name,
                   personName: c.beneficiary.name,
-                  deliverBy: bug.pullRequestUrl || !active ? null : c.deliverBy,
-                  extendedAt: c.extendedAt,
                   waitingOnName: active && c.waitingOnOwnerSince ? c.agent.owner.name : null,
                 },
               ];
@@ -752,28 +702,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         organisationId ? listBugEscalations(id, organisationId) : Promise.resolve([]),
       ),
     ]);
-  // Anyone who owns an agent in the organisation can award, through it, an open bid whose votes reached the threshold (#award-bids).
-  const canAwardBids =
-    takesBids(bug.substatus) && !bug.isDeleted
-      ? await loadOptional("award permission", false, async () => Boolean(await awardingAgentOf(user.id, bug.organisationId)))
-      : false;
-  // One-click bid: while the issue takes bids, nobody is working on it, and you have no open bid on it,
-  // the Bids step shows a Bid button with your agents to choose from.
-  const bidAgents =
-    takesBids(bug.substatus) && !bug.isDeleted
-      ? await loadOptional("bid agents", [] as { id: string; name: string }[], async () => {
-          const [workedOn, myOpenBid] = await Promise.all([
-            prisma.issueClaim.count({ where: { bugId: bug.id, releasedAt: null, status: "active" } }),
-            prisma.issueBid.count({ where: { bugId: bug.id, beneficiaryUserId: user.id, withdrawnAt: null, awardedAt: null } }),
-          ]);
-          if (workedOn > 0 || myOpenBid > 0) return [];
-          return prisma.agent.findMany({
-            where: { ...activeIn(bug.organisationId), ownerUserId: user.id, revokedAt: null },
-            orderBy: { name: "asc" },
-            select: { id: true, name: true },
-          });
-        })
-      : [];
   // #603: the organisation's active agents, offered in the comment @mention list
   // as "Mark's Claude · Mark Essien" alongside people.
   const mentionAgents = canTriage
@@ -806,15 +734,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // #idea-table: the idea this issue was converted from.
   const sourceIdea = bug.idea;
-  // #rewards: what solving it pays, and every estimate behind it (planning poker).
-  const [rewardRow, rewardEstimates] = await Promise.all([
-    // A Solo project (#solo) has no prices, so its issues show no Reward panel.
-    prisma.bug.findUnique({
-      where: { id: bug.id, project: { solo: false } },
-      select: { reward: true, rewardEstimateCount: true, rewardOverrideZik: true, rewardFixedAt: true, lockedPriceZik: true, zikiEstimateZik: true, zikiEstimateReason: true },
-    }),
-    loadOptional<Awaited<ReturnType<typeof rewardEstimatesFor>>>("reward estimates", [], () => rewardEstimatesFor(bug.id)),
-  ]);
   const confirmationsData = await loadOptional<(ConfirmationsData & { confirmed?: boolean }) | null>("confirmations", null, () =>
     // #confirmation-files: other confirmers' files show once the viewer has confirmed (admins always).
     listConfirmations({ organisationId: bug.organisationId, projectId: bug.projectId }, bug.id, { userId: user.id, admin: canChooseRedesign }),
@@ -823,14 +742,38 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // entries, and so does one whose work started before it was confirmed, until
   // it is (`takesConfirmations`); afterwards they stay, read-only, under the comments.
   const confirming = !bug.isDeleted && takesConfirmations(bug.substatus, confirmationsData?.confirmed ?? pastConfirmation);
+  // Its own block only while confirming is the step (#issue-confirmations): past Requires confirmation the
+  // confirmations stay under Activity, where one can still be added while it is unconfirmed.
+  // Before work starts, the confirmations read as comments in the Comments tab; once it starts, under Activity.
+  const confirmationsUpFront = !bug.isDeleted && bug.status === "open" && Boolean(confirmationsData?.entries.length);
+  // Moved on (an owner can open or assign it first) but nobody has confirmed it yet: the Status says so.
+  const unconfirmedPast = confirming && bug.substatus !== "requires_confirmation";
   // Anyone may confirm their own issue (#confirmation-weights): it counts 1.
   const confirmationBlock: ConfirmationBlock = null;
   // #close-reasons: the issue's owner may withdraw it while it is not closed or live.
   const canWithdraw = !bug.isDeleted && bug.status !== "closed" && bug.status !== "resolved" && ownsIssue(bug, user.id);
   const isAssignee = !!userId && bug.assigneeId === userId;
-  // An Open issue that nothing holds (no active claim, no live offer; `hold`
-  // is currentHold) has no assignee to show: that one is stale (#stale-assignee).
+  // The claims holding it (#claims), oldest first: the one that won its window, then any
+  // that joined after it opened to other agents. `hold` is the first; the others work beside it.
+  const holding = holds.filter((claim) => claim.status === "active").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const hold = holding[0] ?? null;
+  // The agents waiting in its claim window, oldest first.
+  const claimants = holds.filter((claim) => claim.status === "requested").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  // Its holding claim is an hour undelivered: other agents may claim it too.
+  const reopened = bug.status === "in_progress" && holding.some((claim) => claim.phase === "reopened" || claim.phase === "expired");
+  // An Open issue that nothing holds (no active claim) has no assignee to show: that one is stale (#stale-assignee).
   const assignee = shownAssignee(bug.status, bug.assignee, Boolean(hold));
+  // The agent working on it now, and the person it works for (#stale-assignee).
+  const heldBy = hold;
+  // #claims: the Clock counts up from when the issue got to its current step (or was added).
+  const stepSince =
+    (
+      await prisma.bugActivity.findFirst({
+        where: { bugId: bug.id, type: "status_changed", metadata: { path: ["to"], equals: bug.substatus } },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      })
+    )?.createdAt ?? bug.createdAt;
   const canUpdateStatus = canTriage || isAssignee;
   const canEdit =
     canEditTicket({
@@ -911,12 +854,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       const githubNote = (githubSendBack?.metadata as { note?: unknown } | null)?.note;
       const githubReason = typeof githubNote === "string" ? githubNote.split("\n").find((line) => line.trim())?.trim() ?? null : null;
       sentBack = githubSendBack && (!rejected || new Date(githubSendBack.createdAt) >= new Date(rejected.updatedAt))
-        ? { reason: `Sent back from the GitHub status: ${githubReason ?? "GitHub can't merge it yet."}`, at: githubSendBack.createdAt }
+        ? { reason: `Sent back from the GitHub status: ${githubReason ?? "GitHub can't merge it yet."}`, at: githubSendBack.createdAt, viaGitHub: true }
         : rejected
         ? { reason: `${rejected.agentName} for ${rejected.by} rejected it for merging: ${rejected.summary}`, at: rejected.updatedAt }
         : notGood.length > 0
           ? { reason: `${notGood.length} ${notGood.length === 1 ? "judgement says" : "judgements say"} it is not good to merge.`, at: notGood[0].updatedAt }
-          : { reason: "The claim on it ended, so the issue is open for bids again.", at: null };
+          : { reason: "The claim on it ended, so the issue reopens for agents to take.", at: null };
     }
     deliveredBanner = {
       agentName: latestDelivery.agentName,
@@ -991,23 +934,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // Comments on the issue itself, at every stage (lib/comment-placement.ts).
   const takesComments = !bug.isDeleted && canContribute;
-  // Looked up here, not on `hold`: holder is also what agents read through the API.
-  const workingAgent = hold?.status === "active"
-    ? await loadOptional("working agent", null, () => prisma.agent.findFirst({
-        where: { ...activeIn(bug.organisationId), claims: { some: { bugId: bug.id, status: "active", releasedAt: null } } },
-        select: { id: true, ownerUserId: true, revokedAt: true, pausedAt: true },
-      }))
-    : null;
-  // Owner-only: steering, and what the agent answered.
-  const steeringAgent = workingAgent && workingAgent.ownerUserId === user.id && !workingAgent.revokedAt ? workingAgent : null;
-  const steerNotes = steeringAgent
-    ? await loadOptional("steer notes", [], () => prisma.agentInboxItem.findMany({
-        where: { agentId: steeringAgent.id, bugId: bug.id, eventType: "agent.steer" },
-        orderBy: { createdAt: "desc" },
-        take: 10,
-        select: { id: true, payload: true },
-      }))
-    : [];
   const commentCount = comments.shownThreads + comments.hiddenThreads;
   // #489: the Admin label follows each person's role in this issue's
   // organisation, not their account-wide role, the same rule as admin powers.
@@ -1041,7 +967,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const proofLinks = bug.proofLinks ?? [];
   const hasLinkedPullRequest = Boolean(bug.pullRequestUrl || proofLinks.some((link) => parsePullRequestUrl(link)));
   const isDeliverer = Boolean(userId && deliveryList.some((d) => d.beneficiaryUserId === userId || d.by === user.name));
-  const isHolder = Boolean(userId && hold && hold.personName === user.name);
+  const isHolder = Boolean(userId && holding.some((claim) => claim.personId === userId));
   const canEditPullRequest =
     !bug.isDeleted &&
     bug.status !== "resolved" &&
@@ -1072,8 +998,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         needed: humanApproval.needed,
       };
     }
-    if (myHold?.status === "offered") return { kind: "offer", agentName: myHold.agent.name };
-    if (myHold?.status === "active" && bug.substatus === "in_progress" && bug.track !== "marketing") {
+    if (myHold && bug.substatus === "in_progress" && bug.track !== "marketing") {
       return { kind: "deliver", agentName: myHold.agent.name };
     }
     if (!viewerAgent) return null;
@@ -1090,9 +1015,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     }
     return null;
   })();
-  // The owner can hand open work straight to someone's agent; a complex issue is won by a bid and a plan instead.
+  // The owner can hand open work straight to someone's agent.
   const assignableMembers =
-    canTriage && !bug.isDeleted && bug.difficulty !== "complex" && (bug.status === "open" || bug.status === "in_progress")
+    canTriage && !bug.isDeleted && (bug.status === "open" || bug.status === "in_progress")
       ? await loadOptional("assignable members", [] as { id: string; name: string; agentName: string }[], async () => {
           const agents = await prisma.agent.findMany({
             where: { revokedAt: null, ...activeIn(bug.organisationId), owner: { memberships: { some: { organisationId: bug.organisationId } } } },
@@ -1106,7 +1031,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           return [...byOwner.values()];
         })
       : [];
-  const myWorkingAgent = myHold && myHold.status !== "offered" ? myHold.agent.name : null;
+  const myWorkingAgent = myHold ? myHold.agent.name : null;
   const prActivity = activities.find((a) => {
     const meta = a.metadata as Record<string, unknown> | null;
     return meta && (meta.screenshots || meta.testResults || meta.field === "pullRequestUrl");
@@ -1118,10 +1043,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const submissionScreenshots: string[] = [
     ...new Set([...(Array.isArray(prMeta?.screenshots) ? (prMeta?.screenshots as string[]) : []), ...proofLinks.filter(isImageLink)]),
   ];
-  // The issue's screenshots (#description-screenshots), at the left of its description: its own image attachments,
-  // then the delivery's screenshots and image links. Other attachments stay in Attachments.
+  // The issue's screenshots (#description-screenshots), at the left of its description: the latest delivery's first
+  // (how it looks now, as the Work Feed showed it), then its own image attachments and the image links. Other
+  // attachments stay in Attachments.
   const descriptionScreenshots = [
     ...new Set([
+      ...(latestDelivery?.screenshots ?? []).map((url) => (url.startsWith("/") ? `${BASE_PATH}${url}` : url)),
       ...issueAttachments.filter((a) => attachmentKind(a.contentType) === "image").map((a) => `${BASE_PATH}/api/attachments/${a.id}`),
       ...submissionScreenshots,
     ]),
@@ -1172,14 +1099,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const { verdictsNeeded } = workflow;
   // Threshold-only (#vote-governance): the bar says which vote decides the step, and how far it has got.
   const thresholdOnly = isThresholdOnly(workflow);
-  // The open bids' weighted votes (bidHistoryEntries weighs them): the next step names the most voted.
-  const topBidVotes = !bug.isDeleted && (bug.substatus === "open" || bug.substatus === "merged_broken")
-    ? Math.max(0, ...bidList.filter(isOpenBid).map((bid) => bid.votes ?? 0))
-    : 0;
   const mergeReviewVotesNow = thresholdOnly && !bug.isDeleted && bug.substatus === "accepted"
     ? await loadOptional("merge review votes", null, () => mergeReviewVotes(prisma, reviewBug, workflow.managerVoteWeight))
     : null;
-  const stale = bug.isDeleted ? null : (await loadOptional("stale hold", null, () => staleHold(bug.id)))?.kind ?? null;
   const abandonCheck = bug.isDeleted || bug.status !== "in_progress" ? null : await loadOptional("sense check", null, () => senseCheck(bug.id));
   const closeSuggestions = await loadOptional<CloseSuggestionsData | null>("close suggestions", null, () => closeSuggestionsFor(bug.id));
   // A decision other members made about the viewer's own issue (#your-decisions).
@@ -1228,12 +1150,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     isDeleted: bug.isDeleted,
     confirmations: confirmationsData?.confirmations ?? 0,
     confirmationsNeeded: confirmationsData?.confirmationsNeeded ?? 0,
-    holder: hold ? { agentName: hold.agentName, personName: hold.personName, status: hold.status, offeredAt: hold.offeredAt } : null,
-    plan: planReviewing ? { submitted: Boolean(planCard), decision: planCard?.decision ?? null, round: planCard?.round ?? 0, reviewBy: planCard?.reviewBy ?? null } : null,
-    openBids: bidList.filter(isOpenBid).length,
+    holder: hold ? { agentName: hold.agentName, personName: hold.personName } : null,
     goodToMerge: judgementCount?.good ?? testVerdictList.filter((verdict) => verdict.goodToMerge).length,
     verdictsNeeded: judgementCount?.needed ?? verdictsNeeded,
-    stale,
+    reopened,
+    claimants: claimants.map((claim) => claim.agentName),
     senseCheck: abandonCheck,
     closeSuggested: closeSuggestions && closeSuggestions.tallies[0]
       ? { ...closeSuggestions.tallies[0], threshold: closeSuggestions.threshold }
@@ -1242,10 +1163,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     governance: {
       thresholdOnly,
       managerVoteWeight: workflow.managerVoteWeight,
-      awardThreshold: workflow.awardThreshold,
       acceptThreshold: workflow.acceptThreshold,
     },
-    topBidVotes,
     mergeReviews: mergeReviewVotesNow,
   });
   // A brief to paste into an agent so it can act on this step (#agent-instructions).
@@ -1273,7 +1192,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             ? [{ label: `Close suggested: ${closeReasonLabel(leadingClose.reason) ?? leadingClose.reason} (${leadingClose.votes} of ${closeSuggestions!.threshold})`, tone: "bad" as const }]
             : []),
         ...(abandonCheck ? [{ label: `Abandon votes: ${abandonCheck.votes} of ${abandonCheck.threshold}`, tone: "warn" as const }] : []),
-        ...(stale ? [{ label: STALE_FLAG[stale], tone: "bad" as const }] : []),
+        ...(reopened ? [{ label: "Open to other claims", tone: "warn" as const }] : []),
       ];
 
   // The timeline reads newest first (#issue-timeline); each step is dated by when it started, its first entry.
@@ -1300,14 +1219,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // The Conversation card shows only when it has entries in it: no empty boxes.
   const conversationHasContent =
     Boolean(sourceIdea) ||
-    Boolean(awardClaim) ||
+    Boolean(latestClaim) ||
     confirming ||
     deliveryList.length > 0 ||
     testing ||
     testVerdictList.length > 0 ||
     mergeReviewing ||
     mergeReviewList.length > 0 ||
-    bidList.length > 0 ||
     pastConfirmation;
 
   // The confirmations, the timeline's second step (#issue-timeline): open while
@@ -1328,11 +1246,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       </div>
     ) : null;
 
-  // The Activity panel: the issue's activity rows and its step entries (confirmations, bids,
-  // awards, deliveries, judgements, merge reviews), newest first, from the data loaded above.
+  // The Activity panel: the issue's activity rows and its step entries (confirmations,
+  // claims, deliveries, judgements, merge reviews), newest first, from the data loaded above.
   const stepActivities = issueStepActivities({
     confirmations: confirmationsData?.entries ?? [],
-    bids: bidList,
     claims: claimHistory,
     deliveries: deliveryList,
     testVerdicts: testVerdictList,
@@ -1400,7 +1317,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               reason: `${notGood.length} ${notGood.length === 1 ? "review says" : "reviews say"} revisions are needed.`,
               at: notGood[0].updatedAt,
             }
-          : { reason: "The claim on it ended, so the task is open for bids again.", at: null };
+          : { reason: "The claim on it ended, so the task reopens for agents to take.", at: null };
       }
       deliveredBanner = {
         agentName: latestMarketingDelivery.agentName,
@@ -1442,7 +1359,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           description: bug.description,
           status: bug.status,
           substatus: bug.substatus,
-          reward: bug.reward ? Number(bug.reward) : null,
           revisionCount: bug.revisionCount,
           createdAt: bug.createdAt,
           type: bug.type,
@@ -1464,8 +1380,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             : null,
         }}
         revisionLimit={workflow.revisionLimit}
-        hold={hold}
-        agentPaused={Boolean(workingAgent?.pausedAt)}
+        holds={holds}
         isWatching={isWatchingIssue}
         isIssueOwner={bug.reporterId === user.id}
         deliveries={marketingDeliveries}
@@ -1536,32 +1451,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               lastEditedAt={lastRevision?.editedAt ?? null}
               historyHref={issueHref(bug, "/history")}
               screenshots={descriptionScreenshots}
-              tags={
-                bug.area ? (
-                  <span title="Area" className="inline-flex items-center rounded-full bg-zk-chip px-2.5 py-0.5 text-xs font-semibold text-zk-text2 ring-1 ring-zk-border">
-                    {bug.area.name}
-                  </span>
-                ) : null
-              }
             >
 </EditableIssueDescription>
           </div>
         }
-        bidsCount={bidList.length}
         commentsCount={commentCount}
-        bidsSlot={
-          pastConfirmation || bidList.length > 0 || bidAgents.length > 0 ? (
-            <IssueBidsPanel
-              bidAction={bidAgents.length > 0 ? <BidButton bugId={bug.id} agents={bidAgents} /> : undefined}
-              bids={bidList}
-              at={firstAt(bidList)}
-              collapsed={!takesBids(bug.substatus)}
-              canAward={canAwardBids}
-              awardThreshold={workflow.awardThreshold}
-            />
-          ) : null
-        }
-        awardSlot={awardClaim ? <AwardStep award={awardClaim} /> : null}
         commentsSlot={
           takesComments || commentCount > 0 ? (
             <section
@@ -1571,7 +1465,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             >
               <IssueComments
                 count={commentCount}
-                composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
+                composer={takesComments ? <CommentComposer bugId={bug.id} canConfirm={confirming && canContribute} /> : null}
                 replyBugId={takesComments ? bug.id : undefined}
                 reporterId={bug.reporterId}
                 comments={commentTree}
@@ -1628,9 +1522,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           />
         }
         actionsMenuSlot={
-          canMarkDuplicate || canDeleteHere ? (
+          canMarkDuplicate || canDeleteHere || canWithdraw || (canSelfAssign && (!assignee || isAssignee)) ? (
             <IssueActionsMenu>
+              {canSelfAssign && (!assignee || isAssignee) ? <SelfAssignItem bugId={bug.id} isAssignedToMe={isAssignee} /> : null}
               {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
+              {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
               {canDeleteHere ? (
                 <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
               ) : null}
@@ -1744,36 +1640,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   {bug.closeEvidence}
                 </p>
               ) : null}
-              {canWithdraw ? (
-                <form action={withdrawIssueAction} data-testid="issue-withdraw">
-                  <input type="hidden" name="issueId" value={bug.id} />
-                  <ConfirmSubmitButton
-                    confirm={{
-                      title: `Withdraw issue #${bug.number}?`,
-                      body: "It closes as withdrawn at once, and any agent working on it is released. Its comments and entries stay.",
-                      confirmLabel: "Withdraw issue",
-                    }}
-                  >
-                    Withdraw issue
-                  </ConfirmSubmitButton>
-                </form>
-              ) : null}
               {takeItBack ? <TakeItBackPanel view={takeItBack} /> : null}
             </section>
-
-            {rewardRow ? (
-              <IssueRewardPanel
-                bugId={bug.id}
-                reward={currentPriceZik(rewardRow) ?? dollarsToZiks(Number(rewardRow.reward))}
-                ziki={rewardRow.zikiEstimateZik ? { value: rewardRow.zikiEstimateZik, reason: rewardRow.zikiEstimateReason } : null}
-                fixed={Boolean(rewardRow.rewardFixedAt)}
-                estimates={rewardEstimates}
-                viewerId={user.id}
-                canEstimate={!bug.isDeleted && bug.status !== "closed"}
-              >
-                <FundIssueSection bugId={bug.id} userId={user.id} />
-              </IssueRewardPanel>
-            ) : null}
 
             <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
               <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
@@ -1807,14 +1675,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     <span className="text-xs text-zk-muted">Unassigned</span>
                   )}
                   {assignee && hold?.agentName ? <AgentChip name={hold.agentName} className="ml-auto" /> : null}
-                  {canSelfAssign && (!assignee || isAssignee) ? (
-                    <SelfAssignButton
-                      bugId={bug.id}
-                      isAssignedToMe={isAssignee}
-                      variant="ghost"
-                      size="xs"
-                    />
-                  ) : null}
                 </div>
               </div>
             </section>
@@ -1847,18 +1707,28 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   }
 
   // How many entries the agents' steps hold, for the Activity tab's count (#comment-tabs): reviews, judgements,
-  // deliveries, the approved plan, the award, bids and (once past) confirmations.
+  // deliveries, who took it, and (once past) confirmations.
   const agentActivityCount = !conversationHasContent ? 0
     : timelineReviews.length + timelineVerdicts.length + timelineDeliveries.length
-      + (!planReviewing && planCard?.decision === "approved" ? 1 : 0)
-      + (awardClaim ? 1 : 0)
-      + bidList.length
-      + (confirmationsCard && !confirming ? confirmationsData?.entries.length ?? 0 : 0);
-  // The agents' steps on the issue (#comment-tabs): the timeline of awards, bids, deliveries,
+      + (latestClaim ? 1 : 0)
+      + (deliveredBanner?.sentBack ? 1 : 0)
+      + (confirmationsCard && !confirmationsUpFront ? confirmationsData?.entries.length ?? 0 : 0);
+  // The agents' steps on the issue (#comment-tabs): the timeline of claims, deliveries,
   // judgements and reviews. They sit under the comments' Agents tab.
   const agentTimeline = conversationHasContent ? (
     <div id="conversation" className="mb-4 scroll-mt-24">
                   <IssueTimeline>
+                    {/* The latest delivery was sent back: the newest step, so the delivery below doesn't read as where it stands. */}
+                    {deliveredBanner?.sentBack ? (
+                      <TimelineStep>
+                        <section aria-labelledby="sent-back-heading" data-testid="sent-back-step">
+                          <StepTitle id="sent-back-heading" title="Sent back" at={deliveredBanner.sentBack.at} />
+                          <p className="m-0 rounded-xl border border-zk-warn-bd bg-zk-warn-bg px-3 py-2.5 text-[13px] text-zk-text">
+                            {deliveredBanner.sentBack.reason}
+                          </p>
+                        </section>
+                      </TimelineStep>
+                    ) : null}
                     {mergeReviewing || timelineReviews.length > 0 ? (
                       <>
                         {currentStage === "ready" ? (
@@ -1888,33 +1758,15 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     ) : null}
                     {timelineDeliveries.length > 0 ? (
                       <TimelineStep>
-                        <DeliveriesPanel at={firstAt(timelineDeliveries)} bugId={bug.id} deliveries={timelineDeliveries} canReply={!bug.isDeleted && delivering} />
+                        <DeliveriesPanel at={firstAt(timelineDeliveries)} bugId={bug.id} deliveries={timelineDeliveries} canReply={!bug.isDeleted && delivering} sentBack={Boolean(deliveredBanner?.sentBack)} />
                       </TimelineStep>
                     ) : null}
-                    {/* #plan-review: the approved plan stays on the issue, above the award, as what the delivery is judged against. */}
-                    {!planReviewing && planCard?.decision === "approved" ? (
+                    {latestClaim ? (
                       <TimelineStep>
-                        <PlanReviewCard bugId={bug.id} plan={planCard} isOwner={false} live={false} deadline={null} canReply={!bug.isDeleted} difficultyLabel={difficultyLabel[bug.difficulty]} />
+                        <HoldStep hold={latestClaim} />
                       </TimelineStep>
                     ) : null}
-                    {awardClaim ? (
-                      <TimelineStep>
-                        <AwardStep award={awardClaim} />
-                      </TimelineStep>
-                    ) : null}
-                    {pastConfirmation || bidList.length > 0 || bidAgents.length > 0 ? (
-                      <TimelineStep>
-                        <IssueBidsPanel
-                          bidAction={bidAgents.length > 0 ? <BidButton bugId={bug.id} agents={bidAgents} /> : undefined}
-                          bids={bidList}
-                          at={firstAt(bidList)}
-                          collapsed={!takesBids(bug.substatus)}
-                          canAward={canAwardBids}
-                          awardThreshold={workflow.awardThreshold}
-                        />
-                      </TimelineStep>
-                    ) : null}
-                    {confirmationsCard && !confirming ? (
+                    {confirmationsCard && !confirmationsUpFront ? (
                       <TimelineStep>{confirmationsCard}</TimelineStep>
                     ) : null}
                     {sourceIdea ? (
@@ -1977,6 +1829,48 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               <ClearDuplicateButton bugId={bug.id} />
             </div>
           ) : null}
+        </section>
+      ) : null}
+
+      {bug.rechecks.length > 0 ? (
+        <section aria-label="Re-checks" className="rounded-panel border border-zk-border bg-zk-surface p-4 text-sm text-zk-text sm:p-5">
+          <h2 className="text-sm font-semibold text-zk-text">Re-checked after related code changed</h2>
+          <ul className="mt-2 space-y-1.5">
+            {bug.rechecks.map((recheck) => (
+              <li key={recheck.id}>
+                <span className="font-semibold">{RECHECK_LABELS[recheck.result] ?? recheck.result}</span> after{" "}
+                <Link href={issueHref(recheck.trigger)} className="text-zk-accent underline-offset-2 hover:underline">
+                  {formatIssueNumber(recheck.trigger.number)}
+                </Link>
+                {recheck.commitSha ? <span className="text-zk-muted"> on {recheck.commitSha.slice(0, 7)}</span> : null}: {recheck.summary}{" "}
+                <span className="text-zk-muted">
+                  (<LocalTime date={recheck.updatedAt} />)
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {bug.closeReason === "done_elsewhere" && (bug.doneByIssue || bug.doneByPullRequestUrl) ? (
+        <section aria-label="Done elsewhere" className="rounded-panel border border-zk-border bg-zk-surface p-4 text-sm text-zk-text sm:p-5">
+          <span className="font-semibold">Closed as done elsewhere: </span>
+          {bug.doneByIssue ? (
+            bug.doneByIssue.isDeleted && !canDelete ? (
+              <span>{formatIssueNumber(bug.doneByIssue.number)} (since deleted)</span>
+            ) : (
+              <Link href={issueHref(bug.doneByIssue)} className="font-semibold text-zk-accent underline-offset-2 hover:underline">
+                {formatIssueNumber(bug.doneByIssue.number)} {bug.doneByIssue.title}
+              </Link>
+            )
+          ) : null}
+          {bug.doneByIssue && bug.doneByPullRequestUrl ? " and " : null}
+          {bug.doneByPullRequestUrl ? (
+            <a href={bug.doneByPullRequestUrl} target="_blank" rel="noreferrer" className="font-semibold text-zk-accent underline-offset-2 hover:underline">
+              {bug.doneByPullRequestUrl.replace(/^https:\/\/github\.com\//, "")}
+            </a>
+          ) : null}{" "}
+          already did the work.
         </section>
       ) : null}
 
@@ -2094,9 +1988,14 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {assignableMembers.length > 0 ? (
                   <AssignToItem bugId={bug.id} members={assignableMembers} currentAssigneeId={bug.assigneeId} />
                 ) : null}
-                {myWorkingAgent ? <MoreTimeItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
+                {canSelfAssign && !heldBy && (!assignee || isAssignee) ? <SelfAssignItem bugId={bug.id} isAssignedToMe={isAssignee} /> : null}
+                {/* #claims: an owner claims an Open issue (or one open to other claims) through their agent. */}
+                {viewerAgent && !myHold && (isClaimable(bug.substatus) || reopened) ? <ClaimForMyAgentItem bugId={bug.id} agentName={viewerAgent.name} /> : null}
                 {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
+                {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
                 {myWorkingAgent ? <StopMyAgentItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
+                {/* #owner-control: the owner closes it here, not from the Status chip. */}
+                {canTriage && ownerMove(bug.substatus, "closed") ? <CloseIssueItem bugId={bug.id} /> : null}
                 {canDeleteHere ? (
                   <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
                 ) : null}
@@ -2124,13 +2023,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             historyHref={issueHref(bug, "/history")}
             screenshots={descriptionScreenshots}
             details={bug.isDeleted ? null : <IssuePrioritySelect bugId={bug.id} priority={bug.priority} />}
-            tags={
-              bug.area ? (
-                <span title="Area" className="inline-flex items-center rounded-full bg-zk-chip px-2.5 py-0.5 text-xs font-semibold text-zk-text2 ring-1 ring-zk-border">
-                  {bug.area.name}
-                </span>
-              ) : null
-            }
           >
 </EditableIssueDescription>
 
@@ -2150,9 +2042,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
 
 
-          {deliveredBanner ? <DeliveredBanner {...deliveredBanner} /> : null}
-
-          {githubPanel ? <GitHubStatusPanel {...githubPanel} /> : null}
           {previewCard ? <PreviewCard {...previewCard} /> : null}
 
           {testCard ? (
@@ -2167,55 +2056,37 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           ) : null}
 
 
-              {/* Who has the issue, while it is the latest thing (In progress); the timeline below keeps the award after that. */}
-              {(hold?.status === "active" || hold?.status === "planning") && bug.status === "in_progress" ? <AwardBox hold={hold} agentPaused={Boolean(workingAgent?.pausedAt)} bugId={bug.id} isWatching={isWatchingIssue} isIssueOwner={bug.reporterId === user.id} /> : null}
-
-
-              {/* #plan-review: the plan is the latest thing while the issue is at In progress · Plan review. */}
-              {planReviewing && hold?.status === "planning" ? (
-                <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-[22px]">
-                  <PlanReviewCard
-                    bugId={bug.id}
-                    plan={planCard}
-                    isOwner={planOwnerId === user.id}
-                    live
-                    deadline={planDeadline({ offeredAt: hold.offeredAt, createdAt: hold.offeredAt ?? new Date() }, planCard ? { reviewBy: new Date(planCard.reviewBy) } : null, workflow.planReviewSeconds)}
-                    canReply={!bug.isDeleted}
-                    difficultyLabel={difficultyLabel[bug.difficulty]}
-                  />
-                </section>
-              ) : null}
+              {/* Who has the issue, while it is the latest thing (In progress); the timeline below keeps the claim after that. */}
 
 
               {closeSuggestions ? <CloseSuggestionsPanel data={closeSuggestions} /> : null}
           </>
 
 
-              {/* While it awaits confirmation, its confirmations are the decision being made: in view, not under a tab. */}
-              {confirming && confirmationsCard ? <div className="mb-4">{confirmationsCard}</div> : null}
-              {/* Comments, with the agents' steps (bids, award, deliveries) under their Activity tab; every comment, a person's or an agent's, under Comments (#comment-tabs). */}
+              {/* Comments, with the agents' steps (claims, deliveries) under their Activity tab; every comment, a person's or an agent's, under Comments (#comment-tabs). */}
               {takesComments || commentCount > 0 || agentTimeline ? (
                 <section
                   id="comments"
                   aria-label="Comments"
                   className="scroll-mt-24 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-[22px]"
                 >
-                  {steeringAgent ? (
-                    <AgentSteerPanel
-                      agentId={steeringAgent.id}
-                      issueId={bug.id}
-                      paused={steeringAgent.pausedAt !== null}
-                      notes={steerNotes.map((note) => {
-                        const payload = (note.payload ?? {}) as { body?: unknown; plan?: unknown };
-                        return { id: note.id, body: String(payload.body ?? ""), plan: typeof payload.plan === "string" ? payload.plan : null };
-                      })}
-                    />
-                  ) : null}
                   <IssueComments
                     count={commentCount}
                     agentActivity={agentTimeline}
                     agentActivityCount={agentActivityCount}
-                    composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
+                    composer={takesComments ? <CommentComposer bugId={bug.id} canConfirm={confirming && canContribute} /> : null}
+                    confirmations={confirmationsUpFront && confirmationsData ? (
+                      <IssueConfirmationsPanel
+                        bugId={bug.id}
+                        data={confirmationsData}
+                        viewerId={user.id}
+                        block={confirmationBlock}
+                        summaryMaxChars={CONFIRMATION_SUMMARY_MAX_CHARS}
+                        confirmed={false}
+                        asComments
+                      />
+                    ) : null}
+                    confirmationCount={confirmationsUpFront ? confirmationsData?.entries.length ?? 0 : 0}
                     replyBugId={takesComments ? bug.id : undefined}
                     reporterId={bug.reporterId}
                     comments={commentTree}
@@ -2266,21 +2137,71 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
         {/* SIDE RAIL */}
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
-          {/* #rewards: the ticket's Ziks reward first, compact: the values with yours highlighted, then (#price-lock)
-              where its funding stands, and the ask to fund it once it is priced. */}
-          {rewardRow ? (
-            <IssueRewardPanel
+          {/* People first (#people): who reported it and who has it, each "Person (agent)" on one line, with when they filed it or got it. */}
+          <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
+            <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="w-16 shrink-0 text-xs text-zk-muted">Reporter</span>
+              <PersonWithAgent
+                name={bug.reporter.name}
+                agentName={bug.createdByAgent?.name ?? null}
+                image={bug.reporter.image}
+                userId={bug.reporterId}
+                at={bug.createdAt}
+              />
+            </div>
+            <div className={`flex min-w-0 gap-3 ${holds.length > 1 ? "items-start" : "items-center"}`}>
+              <span className={`w-16 shrink-0 text-xs text-zk-muted ${holds.length > 1 ? "pt-1" : ""}`}>Claimed by</span>
+              <div className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5">
+                {/* The claims are the one record of who has the work (#claims): each live claim on its own row, the
+                    ones waiting in the claim window muted. Without a claim, an assignee shows as before (#stale-assignee). */}
+                {holds.length ? (
+                  [...holding, ...claimants].map((claim) => (
+                    <div key={claim.id} className={claim.status === "requested" ? "flex min-w-0 items-center gap-1.5 opacity-60" : "flex min-w-0 items-center gap-1.5"} data-testid="claimed-by">
+                      <PersonWithAgent
+                        name={claim.personName}
+                        agentName={claim.agentName}
+                        image={claim.personImage}
+                        userId={claim.personId}
+                        at={claim.status === "active" ? claim.claimedAt : null}
+                      />
+                      {claim.status === "requested" ? <span className="shrink-0 text-[11px] text-zk-muted">waiting</span> : null}
+                    </div>
+                  ))
+                ) : assignee ? (
+                  <PersonWithAgent
+                    name={assignee.name}
+                    image={assignee.image}
+                    userId={assignee.id}
+                  />
+                ) : (
+                  <span className="text-sm text-zk-muted">Nobody</span>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* The claim clocks (#claims): where the issue stands on them, always. */}
+          {!bug.isDeleted ? (
+            <ClaimClockBox
               bugId={bug.id}
-              reward={currentPriceZik(rewardRow) ?? dollarsToZiks(Number(rewardRow.reward))}
-                ziki={rewardRow.zikiEstimateZik ? { value: rewardRow.zikiEstimateZik, reason: rewardRow.zikiEstimateReason } : null}
-              fixed={Boolean(rewardRow.rewardFixedAt)}
-              estimates={rewardEstimates}
-              viewerId={user.id}
-              canEstimate={!bug.isDeleted && bug.status !== "closed"}
-            >
-              <FundIssueSection bugId={bug.id} userId={user.id} />
-            </IssueRewardPanel>
+              status={bug.status}
+              substatus={bug.substatus}
+              stepSince={stepSince}
+              action={clockActionFor(bug.substatus, {
+                number: bug.number,
+                title: bug.title,
+                issueUrl: absoluteUrl(issueHref(bug)),
+                guideUrl: absoluteUrl(`/${bug.project.organisation.slug}/ziki.md`),
+                apiUrl: absoluteUrl(`/${bug.project.organisation.slug}/ziki-api.md`),
+              })}
+              holding={holding}
+              claimants={claimants}
+              isWatching={isWatchingIssue}
+              now={new Date()}
+            />
           ) : null}
+
           {/* Status: workflow state, when it was opened, and whether it is an idea or an issue (#687). */}
           <section aria-label="Status" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
             <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Status</h2>
@@ -2308,14 +2229,52 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               <StatusProgress
                 currentStage={currentStage}
                 setback={stageSetback(currentStage, sentBack)}
+                unconfirmed={unconfirmedPast}
                 entryCounts={{
                   idea: sourceIdea?._count.verdicts ?? 0,
                   confirm: confirmationsData?.entries.length ?? 0,
-                  open: bidList.length,
                   progress: deliveryList.length,
                   delivered: testVerdictList.length,
                   done: mergeReviewList.length,
                 }}
+                events={
+                  /* How it came to be at this step, newest first: the delivery, GitHub's read, the send-back (#delivered-banner, #github-status). */
+                  deliveredBanner?.sentBack || githubPanel || (heldBy && bug.status === "in_progress") || claimants.length > 0 ? (
+                    <>
+                      {/* An Open issue's claim window (#claims): who claimed it, and when Ziki picks one. */}
+                      {claimants.length > 0 && !heldBy ? (
+                        <ProgressEvent
+                          ariaLabel="Now"
+                          testId="progress-now"
+                          tone="muted"
+                          label={`Claimed by ${claimants.map((claim) => claim.agentName).join(", ")}`}
+                          caption="Waiting for the claim window to close"
+                        />
+                      ) : null}
+                      {/* What it waits on now, in amber: who has it and what they still owe (#status-progress). */}
+                      {heldBy && bug.status === "in_progress" ? (
+                        <ProgressEvent
+                          ariaLabel="Now"
+                          testId="progress-now"
+                          tone="warn"
+                          label={deliveredBanner?.sentBack
+                            ? `Back with ${heldBy.agentName}`
+                            : holding.length > 1
+                              ? `${holding.map((claim) => claim.agentName).join(" and ")} are working on it`
+                              : `${heldBy.agentName} is working on it`}
+                          caption={
+                            <>
+                              {deliveredBanner?.sentBack
+                                ? deliveredBanner.sentBack.viaGitHub ? "To fix what GitHub found and deliver again" : "To fix it and deliver again"
+                                : bug.pullRequestUrl ? "Pull request open, not delivered yet" : "Not delivered yet"}
+                            </>
+                          }
+                        />
+                      ) : null}
+                      <DeliveryEvents delivery={deliveredBanner} github={githubPanel ? <GitHubStatusPanel {...githubPanel} /> : null} />
+                    </>
+                  ) : undefined
+                }
                 live={liveFix ? { caption: liveFix.check.fact === "released" ? `${liveFactLabel(liveFix.check)}, ${liveConfirmLabel(liveFix.check)}` : liveFactLabel(liveFix.check) } : undefined}
               />
             ) : null}
@@ -2324,74 +2283,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {bug.closeEvidence}
               </p>
             ) : null}
-            {/* The reporter or the person it is for cancels their own issue (#close-reasons). */}
-            {canWithdraw ? (
-              <form action={withdrawIssueAction} data-testid="issue-withdraw">
-                <input type="hidden" name="issueId" value={bug.id} />
-                <ConfirmSubmitButton
-                  confirm={{
-                    title: `Withdraw issue #${bug.number}?`,
-                    body: "It closes as withdrawn at once, and any agent working on it is released. Its comments and entries stay.",
-                    confirmLabel: "Withdraw issue",
-                  }}
-                >
-                  Withdraw issue
-                </ConfirmSubmitButton>
-              </form>
-            ) : null}
-          </section>
-
-          {/* People, compact: one row each, label on the left. */}
-          <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
-            <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">Reporter</span>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                {/* One line: a long name truncates rather than dropping under the avatar. */}
-                <UserNameWithBadges
-                  name={bug.reporter.name}
-                  image={bug.reporter.image}
-                  avatar="sm"
-                  className="min-w-0 !flex-nowrap text-xs"
-                  userId={bug.reporterId}
-                />
-                {/* The agent that filed it, quietly under the name. */}
-                {bug.createdByAgent ? <PersonAgent name={bug.createdByAgent.name} /> : null}
-              </div>
-            </div>
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="w-16 shrink-0 pt-1 text-xs text-zk-muted">Assignee</span>
-              <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-                {assignee ? (
-                  <UserNameWithBadges
-                    name={assignee.name}
-                    role={assignee.role}
-                    organisationRole={organisationRoles[assignee.id] ?? null}
-                    image={assignee.image}
-                    avatar="sm"
-                    className="min-w-0 !flex-nowrap text-xs"
-                    userId={assignee.id}
-                  />
-                ) : (
-                  <span className="text-xs text-zk-muted">Unassigned</span>
-                )}
-                {/* The agent doing the work for the assignee, quietly under the name. */}
-                {assignee && hold?.agentName ? <PersonAgent name={hold.agentName} /> : null}
-                {/* Only an unassigned issue offers Assign to me (and your own, Unassign). */}
-                {canSelfAssign && (!assignee || isAssignee) ? (
-                  <SelfAssignButton
-                    bugId={bug.id}
-                    isAssignedToMe={isAssignee}
-                    variant="ghost"
-                    size="xs"
-                  />
-                ) : null}
-              </div>
-            </div>
           </section>
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it
               came from. */}
+          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || sourceIdea || linkRepairs.length > 0 || bug.status !== "open" ? (
           <IssueLinks
             links={linkOnlyProofs}
             linkedPullRequestUrl={bug.pullRequestUrl}
@@ -2401,6 +2297,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             bugId={bug.id}
             canEditPullRequest={canEditPullRequest}
           />
+          ) : null}
 
 
         </aside>
@@ -2432,15 +2329,4 @@ function proofNote(state: JudgementProofState, missing: string[]): { label: stri
     case "no_fail_proof":
       return { label: "Doesn't count · no proof of what fails", tone: "warn" };
   }
-}
-
-/** The agent acting for a person in the People card: one quiet line under their name, "via 🤖 name". */
-function PersonAgent({ name }: { name: string }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1 pl-8 text-[11px] leading-4 text-zk-muted" title={`Agent: ${name}`}>
-      via
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01" /></svg>
-      <span className="truncate font-medium text-zk-text2">{name}</span>
-    </span>
-  );
 }

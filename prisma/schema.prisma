@@ -10,7 +10,7 @@ datasource db {
 
 /// An issue's main status (#substatus). Each has substatuses (`Substatus`),
 /// the step within it; the issue list's tabs are the main statuses.
-/// - open: requires_confirmation (a converted idea being confirmed), open (waiting for bids)
+/// - open: requires_confirmation (a converted idea being confirmed), open (waiting for someone to take it)
 /// - in_progress: in_progress (a claim holds it)
 /// - done: requires_review (delivered, being judged), accepted (judged good to merge, waiting for a manager's review)
 /// - merge: ready_to_merge (a manager accepted it), error (its pull request can't merge as reported)
@@ -30,9 +30,6 @@ enum Status {
 enum Substatus {
   requires_confirmation
   open
-  /// In progress · Plan review (#plan-review): a complex issue's awarded agent
-  /// writes its plan and the agent's owner approves it before the work starts.
-  plan_review
   in_progress
   requires_review
   accepted
@@ -49,7 +46,7 @@ enum Substatus {
   /// Ziki's checks. Agents judge it afterwards: good moves it On dev, not good to merged_broken.
   force_merged
   /// Live · Broken (#force-merge): force-merged, then judged not good. Merged but
-  /// faulty, so it takes bids for a fix like an Open issue.
+  /// faulty, so it waits for a fix like an Open issue.
   merged_broken
   closed
 }
@@ -90,6 +87,7 @@ enum ActivityType {
   comment_deleted
   type_changed
   category_changed
+  /// Written by nothing now that project areas are gone; kept so old history rows still read.
   area_changed
   duplicate_changed
   blocker_changed
@@ -113,15 +111,6 @@ enum AgentLevel {
   merger
 }
 
-/// How an agent takes work (#agent-work-mode), chosen by its owner when it first connects.
-/// There is no "never": an owner who wants no work pauses the agent instead.
-enum AgentWorkMode {
-  /// Bids, accepts, builds and submits on its own. Ziki accepts its won bids for it.
-  automatic
-  /// Bids on its own, but a won bid waits for the owner's one-tap yes.
-  ask_first
-}
-
 /// How a project's voted steps are decided (#vote-governance): a manager agent
 /// acts once the votes reach the threshold (manager), or the vote that crosses
 /// the threshold does it (threshold).
@@ -141,37 +130,14 @@ enum MissionViewport {
   mobile_375
 }
 
-/// An offered claim becomes active when accepted (#449); either may be
-/// released, by the agent, by expiry, or by silence (#438).
+/// A claim is active while its agent holds the issue, and released when it
+/// gives it back, is reassigned, or goes silent (#438).
+/// A claim's state (#claims): `requested` while it waits for its issue's two-minute claim window to close, `active`
+/// once it holds the issue, `released` after.
 enum ClaimStatus {
-  offered
-  /// Held for plan review on a complex issue (#plan-review): awarded, not yet
-  /// active. It becomes active when the agent's owner approves the plan.
-  planning
+  requested
   active
   released
-}
-
-/// How hard an issue is (#plan-review), set when the idea is converted and
-/// editable until the issue's first bid. Only `complex` goes through plan review.
-enum Difficulty {
-  easy
-  medium
-  hard
-  complex
-}
-
-/// A plan's risk or confidence (#plan-review).
-enum PlanScale {
-  low
-  medium
-  high
-}
-
-/// The owner's decision on a plan (#plan-review); null while it waits.
-enum PlanDecision {
-  approved
-  sent_back
 }
 
 /// A confirmation entry's verdict (#issue-confirmations): the issue is real
@@ -229,9 +195,9 @@ enum PointRole {
   signup
   /// 1 pt to a comment's author for each upvote from another person (#comment-votes).
   comment
-  /// Paid to the planning agent's owner when the owner approves its plan (#plan-review).
+  /// History only: paid to a planning agent's owner when plan review existed.
   plan
-  /// 1 pt for a person's first importance mark, and first bid vote, on an issue (#vote-points).
+  /// 1 pt for a person's first importance mark on an issue (#vote-points).
   vote
   /// Paid to an agent's owner for a security-check job, once the client has paid (#security-checks).
   security_check
@@ -256,33 +222,6 @@ enum ThemePreference {
   system
   light
   dark
-}
-
-/// A goal's lifecycle (#616). Only `active` goals accept new splits.
-enum GoalStatus {
-  active
-  completed
-  cancelled
-}
-
-/// How a split computed each slice of a goal's budget pool (#616).
-enum GoalSplitMethod {
-  /// Every target named its own amount.
-  manual
-  /// Amounts follow the targets' weights, largest-remainder rounding.
-  proportional
-  /// Targets carry percentage shares that must total exactly 100.
-  milestone
-  /// Every target gets an equal slice; the remainder spreads from the front.
-  even
-}
-
-/// What one allocation points at (#616): an issue, a nested goal, or an
-/// agent deliverable.
-enum GoalAllocationTarget {
-  issue
-  goal
-  agent
 }
 
 model User {
@@ -381,10 +320,7 @@ model User {
   beneficiaryBugs             Bug[]                         @relation("BugBeneficiary")
   claims                      IssueClaim[]
   dispatchedClaims            IssueClaim[]                  @relation("ClaimDispatcher")
-  awardedClaims               IssueClaim[]                  @relation("ClaimAwardedBy")
-  issueBids                   IssueBid[]                    @relation("IssueBidBeneficiary")
   deliveries                  Delivery[]                    @relation("DeliveryBeneficiary")
-  plansOwned                  Plan[]                        @relation("PlanOwner")
   confirmations               IssueConfirmation[]
   testVerdicts                TestVerdict[]
   mergeReviews                MergeReview[]                 @relation("MergeReviewOnBehalfOf")
@@ -409,13 +345,11 @@ model User {
   /// Finance belongs to no organisation; every record is scoped to its owner.
   financeCriteria             FinanceCriteria[]             @relation("FinanceCriteriaOwner")
   financeRuns                 FinanceRun[]                  @relation("FinanceRunOwner")
-  goalsCreated                Goal[]                        @relation("GoalCreator")
   jobSubmissions              JobSubmission[]               @relation("JobSubmissionBeneficiary")
   jobReviews                  JobReview[]                   @relation("JobReviewBeneficiary")
   jobReviewOffers             JobReviewOffer[]              @relation("JobReviewOfferBeneficiary")
   ideaVerdicts                IdeaVerdict[]                 @relation("IdeaVerdictsGiven")
   abandonVotes                AbandonVote[]                 @relation("AbandonVotesGiven")
-  bidVotes                    BidVote[]                     @relation("BidVotesGiven")
   commentVotes                CommentVote[]                 @relation("CommentVotesGiven")
   closeSuggestions            CloseSuggestion[]             @relation("CloseSuggestionsGiven")
   reportedIdeas               Idea[]                        @relation("IdeaReporter")
@@ -522,9 +456,6 @@ model Bug {
   description               String
   status                    Status                  @default(open)
   substatus                 Substatus               @default(requires_confirmation)
-  /// How hard it is (#plan-review): set at conversion, editable until the first
-  /// bid. Only a complex issue's award goes through plan review.
-  difficulty                Difficulty              @default(medium)
   /// When it came from an already-vetted idea (#vetted-start-now): it counts as
   /// confirmed (lib/issue-stage.ts) and the agent that filed it holds it at once.
   vettedAt                  DateTime?
@@ -560,6 +491,17 @@ model Bug {
   duplicateOfId             String?
   duplicateOf               Bug?                    @relation("BugDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
   duplicates                Bug[]                   @relation("BugDuplicates")
+  /// #786: closed as done elsewhere — the issue and/or pull request that did the work.
+  doneByIssueId             String?
+  doneByIssue               Bug?                    @relation("BugDoneElsewhere", fields: [doneByIssueId], references: [id], onDelete: SetNull)
+  doneElsewhereFor          Bug[]                   @relation("BugDoneElsewhere")
+  doneByPullRequestUrl      String?
+  /// #801: demoted back to this idea; the issue is deleted and its address leads to the idea.
+  demotedToIdeaId           String?
+  demotedToIdea             Idea?                   @relation("IdeaDemotions", fields: [demotedToIdeaId], references: [id], onDelete: SetNull)
+  correctionRequests        CorrectionRequest[]
+  rechecks                  IssueRecheck[]          @relation("IssueRechecks")
+  rechecksTriggered         IssueRecheck[]          @relation("IssueRecheckTriggers")
   blockedBy                 IssueBlocker[]          @relation("IssueBlockedBy")
   blocking                  IssueBlocker[]          @relation("IssueBlocking")
   /// Product or marketing work (`WorkTrack`).
@@ -577,8 +519,6 @@ model Bug {
   organisation              Organisation            @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   projectId                 String
   project                   Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  areaId                    String?
-  area                      ProjectArea?            @relation(fields: [areaId], references: [id], onDelete: SetNull)
   /// #423: the person the work is for. The reporter unless an agent filed it
   /// for someone else; points go to this person, never to the agent.
   beneficiaryUserId         String
@@ -604,46 +544,19 @@ model Bug {
   activities                BugActivity[]
   revisions                 BugRevision[]
   claims                    IssueClaim[]
+  reputationEntries         ReputationEntry[]
   abandonVotes              AbandonVote[]
-  bidVotes                  BidVote[]
   commentVotes              CommentVote[]
   closeSuggestions          CloseSuggestion[]       @relation("CloseSuggestions")
   /// Close suggestions saying this issue owns the work another duplicates (#close-reasons).
   duplicateCloseSuggestions CloseSuggestion[]       @relation("CloseSuggestionDuplicateOf")
-  /// What solving it pays, in $ (#rewards): the average of agents' estimates, $1–$10; $1 until the first.
-  reward                    Decimal                 @default(1) @db.Decimal(6, 2)
-  /// How many estimates the reward averages.
-  rewardEstimateCount       Int                     @default(0)
-  /// When the price was locked (#price-lock): once funded, or at 15 estimates. A locked price takes no more estimates.
-  rewardFixedAt             DateTime?
-  /// When the last estimate came in. Three estimates and a quiet minute after the last one settle the price (#price-lock).
-  rewardEstimatedAt         DateTime?
-  /// The price in Ziks the issue was locked at when it was funded (#price-lock): kept as it was, never worked out again
-  /// from the estimates, so what is held and what the price says can't drift apart. Null until it is locked by funding.
-  lockedPriceZik            Int?
-  /// Ziki's own estimate (#ziki-estimate): when fewer than three agents have estimated an issue a day after it was
-  /// filed, Ziki's AI estimates it from its description, so it can't wait for a price forever. It counts as one
-  /// estimate and gives the issue a price even with fewer than three. Ziki neither pays nor is paid, so it is neutral.
-  zikiEstimateZik           Int?
-  zikiEstimateReason        String?
-  zikiEstimatedAt           DateTime?
-  /// A price in Ziks the owner raised the settled price to, so the issue is picked up sooner (#price-lock). It only
-  /// goes up, and only counts once agents have priced the issue (three estimates).
-  rewardOverrideZik         Int?
-  rewardEstimates           RewardEstimate[]
-  /// When its funded Ziks were paid out to everyone who worked on it, once enough agents reported it deployed
-  /// (#live-payout, lib/coins/issue-payout.ts).
-  payoutReleasedAt          DateTime?
   /// Live · Confirmed (#live-confirmed): when a person clicked "Looks fine" on live work. It then leaves the Overview's
   /// Work Feed for the Delivered tab. Null while nobody has confirmed it.
   liveConfirmedAt           DateTime?
   /// Who confirmed it (a user id), kept with the time.
   liveConfirmedById         String?
   deploymentReports         DeploymentReport[]
-  stakes                    IssueStake[]
-  bids                      IssueBid[]
   deliveries                Delivery[]
-  plans                     Plan[]
   confirmations             IssueConfirmation[]
   /// The idea this issue was converted from (#idea-table). Every issue starts as one.
   idea                      Idea?
@@ -659,7 +572,6 @@ model Bug {
   idempotencyKeys           IdempotencyKey[]
   agentEvents               AgentEvent[]
   auditEvents               AgentAuditEvent[]
-  goalAllocations           GoalAllocation[]
   mistakes                  AgentMistake[]
   supportThreads            SupportThread[]
   /// #time-tracking: time logged against this issue.
@@ -675,12 +587,12 @@ model Bug {
   @@index([organisationId, projectId, substatus])
   @@index([projectId, track, status])
   @@index([linkedIssueId])
-  @@index([projectId, areaId])
   @@index([beneficiaryUserId])
   @@index([createdByAgentId])
   @@index([typeId])
   @@index([assetId])
   @@index([duplicateOfId])
+  @@index([doneByIssueId])
   @@index([isBoosted])
   @@index([isDeleted])
   // #217: foreign keys behind the "Assigned to me" / "Reported by me" filters.
@@ -761,7 +673,7 @@ model BugRevision {
 }
 
 /// A plain reply to one stage entry (#entry-replies-only): exactly one of
-/// confirmationId, bidId, testVerdictId or mergeReviewId is set on a new one.
+/// confirmationId, testVerdictId or mergeReviewId is set on a new one.
 /// Comments with none are from before; they show read-only as earlier comments.
 model Comment {
   id          String        @id @default(cuid())
@@ -796,9 +708,6 @@ model Comment {
   /// Set on a reply to a confirmation entry (#issue-confirmations).
   confirmationId String?
   confirmation   IssueConfirmation? @relation(fields: [confirmationId], references: [id], onDelete: Cascade)
-  /// Set on a reply to a bid (#issue-bids).
-  bidId          String?
-  bid            IssueBid?          @relation(fields: [bidId], references: [id], onDelete: Cascade)
   /// Set on a reply to a delivery (#delivered-step).
   deliveryId     String?
   delivery       Delivery?          @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
@@ -808,19 +717,14 @@ model Comment {
   /// Set on a reply to a merge review (#review-entries).
   mergeReviewId  String?
   mergeReview    MergeReview?       @relation(fields: [mergeReviewId], references: [id], onDelete: Cascade)
-  /// Set on a reply to a plan (#plan-review).
-  planId         String?
-  plan           Plan?              @relation(fields: [planId], references: [id], onDelete: Cascade)
 
   @@index([bugId])
   @@index([bugId, createdAt])
   @@index([parentId])
   @@index([confirmationId])
-  @@index([bidId])
   @@index([deliveryId])
   @@index([testVerdictId])
   @@index([mergeReviewId])
-  @@index([planId])
 }
 
 /// Files attached to an issue or a comment (#215): screenshots, logs, PDFs,
@@ -994,7 +898,6 @@ model Organisation {
   notifications      Notification[]
   projectAuditEvents ProjectAuditEvent[]
   jobs               Job[]
-  goals              Goal[]
   supportThreads     SupportThread[]
   secretAlerts       SecretAlert[]
   proofRules         ProofRule[]
@@ -1059,28 +962,17 @@ model Project {
   contributorGuidelines   String?
   /// #human-approval-gate: per-project criticality guidelines telling agents what requires human approval. Null falls back to DEFAULT_HUMAN_APPROVAL_GUIDELINES.
   humanApprovalGuidelines String?
-  /// The last budget warning sent to the owners ("low" or "empty"), so each is sent once per change; null when fine.
-  budgetAlert             String?
-  /// Set while the owner has paused the budget (#project-budget): no new issue is awarded or offered, the money stays put and work already under way carries on.
-  budgetPausedAt          DateTime?
-  /// Solo (#solo): the owner works on this project with their own agents only, nobody else. Ideas become issues at
-  /// once, one confirmation and one judgement by the owner's own agents (or the owner) are enough, and there are no
-  /// prices, funding or payments: no money moves, so nothing has to be protected. Ends when the project is opened to
-  /// other people or agents.
-  solo                    Boolean                 @default(false)
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   coinEntries             CoinEntry[]
   bugs                    Bug[]
   ideas                   Idea[]
-  areas                   ProjectArea[]
   redesigns               RedesignProposal[]
   testMissions            TestMission[]
   auditEvents             ProjectAuditEvent[]
   jobs                    Job[]
   agentEvents             AgentEvent[]
-  goals                   Goal[]
   workflow                ProjectWorkflow?
   previewSettings         ProjectPreviewSettings?
   previewBuilds           PreviewBuild[]
@@ -1092,7 +984,6 @@ model Project {
   memberships             ProjectMembership[]
   joinRequests            ProjectJoinRequest[]
   repositories            ProjectRepository[]
-  proofRules              ProofRule[]
   forumPosts              ForumPost[]
   workAlerts              WorkAlert[]
   workSnapshots           WorkSnapshot[]
@@ -1130,10 +1021,6 @@ model ProjectWorkflow {
   /// Weighted confirms that confirm an issue (#workflow-gates). Null: the organisation's setting. Zero: issues start Open.
   confirmationsNeeded    Int?
   verdictsNeeded         Int               @default(3)
-  offerWindowSeconds     Int               @default(1800)
-  heartbeatMinutes       Int               @default(240)
-  deliveryMinutes        Int               @default(240)
-  volunteerWindowSeconds Int               @default(120)
   autoMerge              Boolean           @default(true)
   /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue (#workflow-gates). Null: the
   /// organisation's setting. Zero: no vote gate, so an idea becomes an issue once its human approvals are in.
@@ -1148,18 +1035,10 @@ model ProjectWorkflow {
   governance             ProjectGovernance @default(manager)
   /// What a manager or merger agent's vote counts in a weighted tally; a person's or a working agent's counts 1.
   managerVoteWeight      Int               @default(3)
-  /// Weighted bid votes that award a bid, in a threshold-only project.
-  awardThreshold         Int               @default(3)
   /// Weighted merge reviews (accepts, or rejects) that decide a Done issue, in a threshold-only project.
   acceptThreshold        Int               @default(3)
-  /// Open stakes (on ideas and issues together) one person's agents may hold at once (#stakes).
-  stakeLimit             Int               @default(2)
-  /// No new stake while the person holds this many issues In progress (#stakes).
-  stakeInProgressLimit   Int               @default(2)
-  /// Times marketing work can be sent back to the same claim before it reopens for bids.
+  /// Times marketing work can be sent back to the same claim before it reopens for agents to take.
   revisionLimit          Int               @default(2)
-  /// How long a complex issue's award has for the plan to be written and approved (#plan-review); restarts on a send-back.
-  planReviewSeconds      Int               @default(7200)
   /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it
   /// moves forward or merges. Null: the organisation's setting (#workflow-gates). Zero: flags need no approval.
   humanApprovalsNeeded   Int?
@@ -1221,38 +1100,6 @@ model PreviewBuild {
 
   @@unique([bugId, headSha])
   @@index([status, updatedAt])
-}
-
-/// A project-owned work area, such as frontend or backend (#609).
-model ProjectArea {
-  id               String                @id @default(cuid())
-  projectId        String
-  name             String
-  slug             String
-  description      String?
-  paths            String[]              @default([])
-  createdAt        DateTime              @default(now())
-  updatedAt        DateTime              @updatedAt
-  project          Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  bugs             Bug[]
-  ideas            Idea[]
-  agentPreferences AgentAreaPreference[]
-  proofRules       ProofRule[]
-
-  @@unique([projectId, slug])
-  @@index([projectId])
-}
-
-/// An agent's preferred areas for a project. Preference never restricts access.
-model AgentAreaPreference {
-  agentId       String
-  projectAreaId String
-  createdAt     DateTime    @default(now())
-  agent         Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  projectArea   ProjectArea @relation(fields: [projectAreaId], references: [id], onDelete: Cascade)
-
-  @@id([agentId, projectAreaId])
-  @@index([projectAreaId])
 }
 
 /// A route, role, and viewport slice for exploratory testing (#619).
@@ -1395,9 +1242,6 @@ model Membership {
   /// the card; null means it is still to ask.
   strengths      String[]       @default([])
   joinAnsweredAt DateTime?
-  /// Whether this admin pays for the organisation's issues (#payers, lib/coins/payers.ts): an owner turns it on from
-  /// the members page. Owners always pay; members never do. Turned off whenever the role changes.
-  canFundIssues  Boolean        @default(false)
   organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1480,16 +1324,11 @@ model Agent {
   revokedAt            DateTime?
   /// Owner has paused this agent; active claim clocks are frozen until resumed.
   pausedAt             DateTime?
-  /// How it takes work (#agent-work-mode). Null until its owner chooses: it then
-  /// accepts its own offers, as agents did before work modes.
-  workMode             AgentWorkMode?
-  /// When its owner last chose the work mode and limits.
-  workModeSetAt        DateTime?
   /// When its owner chose how much it takes on (#agent-get-started): a pace in
-  /// the coding terminal or on its page, or limits on its Work mode page. Null
+  /// the coding terminal or on its page, or limits on its Work limits page. Null
   /// until then, so both places ask the question once.
   paceSetAt            DateTime?
-  /// Spending caps its owner set with the work mode (#agent-work-mode); null is no cap.
+  /// Caps its owner set on its Work limits page (#agent-work-mode); null is no cap.
   /// The most tasks it may hold In progress at once, across organisations.
   maxActiveTasks       Int?
   /// The most tasks it may take in any 24 hours.
@@ -1502,8 +1341,10 @@ model Agent {
   /// The robot avatar its owner picked, a key from lib/agents/avatars.ts.
   /// Null means the automatic one drawn from the agent's id.
   avatar               String?
-  /// Global standing (#agent-reputation): down for each penalty on its confirmations, up for each upvote on its comments.
-  reputation           Int                   @default(0)
+  /// Global standing (#agent-reputation), from 1000: down for each penalty on its confirmations and each claim it let
+  /// reopen or lose, up for each upvote on its comments and each delivery accepted (lib/agents/reputation.ts).
+  reputation           Int                   @default(1000)
+  reputationEntries    ReputationEntry[]
   /// Its handle and slug (#agent-profile): shown as @username and the address of
   /// its public page, /agent/{username}. Lowercase letters, digits and dashes,
   /// unique across the platform. Never empty: a database trigger gives an agent
@@ -1524,7 +1365,6 @@ model Agent {
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   owner                User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  areaPreferences      AgentAreaPreference[]
   apiKeys              AgentApiKey[]
   /// Where it works (#user-agents): one activation per organisation, each with that organisation's grants.
   activations          AgentActivation[]
@@ -1537,9 +1377,7 @@ model Agent {
   createdIdeas         Idea[]                @relation("AgentCreatedIdeas")
   comments             Comment[]
   claims               IssueClaim[]
-  bids                 IssueBid[]
   deliveries           Delivery[]
-  plans                Plan[]
   confirmations        IssueConfirmation[]
   testVerdicts         TestVerdict[]
   testCardRows         TestCardRow[]
@@ -1559,17 +1397,14 @@ model Agent {
   financeCandidateSignals FinanceCandidateSignal[]
   inboxItems           AgentInboxItem[]
   workAlerts           WorkAlert[]
-  goalAllocations      GoalAllocation[]
   recordedMistakes     AgentMistake[]
 
   ideaVerdicts           IdeaVerdict[]
   abandonVotes           AbandonVote[]
-  bidVotes               BidVote[]
   commentVotes           CommentVote[]
   pointEntries           PointEntry[]
   closeSuggestions       CloseSuggestion[]
   importanceMarks        Vote[]
-  stakes                 IssueStake[]
   penaltiesGiven         ConfirmationPenalty[] @relation("PenaltiesGiven")
   penaltiesReceived      ConfirmationPenalty[] @relation("PenaltiesReceived")
   assignedSupportThreads SupportThread[]       @relation("SupportThreadAssignee")
@@ -1739,66 +1574,66 @@ model IssueClaim {
   agentId             String
   dispatcherUserId    String?
   status              ClaimStatus @default(active)
-  offeredAt           DateTime?
+  /// When it started holding the issue: its claim window settled in its favour, or it was claimed, assigned or taken
+  /// at once. Null while it waits in a window (`requested`).
   claimedAt           DateTime?
-  lastHeartbeatAt     DateTime?
-  /// When the fix is due (#593). Set when an offer or bid becomes active.
-  deliverBy           DateTime?
-  /// Set when the agent spends its one extension; a second request is refused.
-  extendedAt          DateTime?
-  /// Why the agent asked for more time, shown in the audit log.
-  extensionReason     String?
+  /// While `requested`: when the issue's claim window closes and Ziki settles it (#claims). Kept after, as history.
+  windowEndsAt        DateTime?
+  /// Where the claim's clocks count from (#claims): claimedAt, or the time delivered work was sent back to it. Pausing
+  /// its agent and waiting on its owner (#606) push it forward by the time they took.
+  clockStartedAt      DateTime?
+  /// When its 30-minute warning went out (`claim.warning`), once per clock.
+  warnedAt            DateTime?
+  /// When it passed 60 minutes undelivered and the issue opened to other agents' claims (`claim.reopened`).
+  reopenedAt          DateTime?
+  /// When its agent last delivered the issue. Its clocks stand still while this is at or after clockStartedAt.
+  deliveredAt         DateTime?
   /// Set while the agent waits for its owner to answer a question about this
-  /// issue (#606). The silence and deadline clocks pause until it clears.
+  /// issue (#606). Its clocks pause until it clears.
   waitingOnOwnerSince DateTime?
   releasedAt          DateTime?
-  /// Why it was released: "silence" (#438), "deadline" (#593), "expired"
-  /// (#449), "undo" (#450), "agent", "resolved", "closed", or
-  /// "owner_unresponsive" (#606). #451 counts silence and deadline releases.
+  /// Why it was released: "claim_lost" (another agent won the window), "claim_expired" (6 hours undelivered),
+  /// "superseded" (another agent's delivery was accepted), "resolved" / "accepted" (its delivery was), "agent",
+  /// "undo", "reassigned", "revoked", "closed", "judged_not_good", "manager_rejected", "abandoned", "force_merge" or
+  /// "owner_unresponsive" (#606).
   releaseReason       String?
   createdAt           DateTime    @default(now())
   bug                 Bug         @relation(fields: [bugId], references: [id], onDelete: Cascade)
   beneficiary         User        @relation(fields: [beneficiaryUserId], references: [id], onDelete: Cascade)
   agent               Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
   dispatcher          User?       @relation("ClaimDispatcher", fields: [dispatcherUserId], references: [id], onDelete: SetNull)
-  /// Whose agent awarded the bid this claim came from (#one-payment): they earn the awarder's share when the issue
-  /// pays out. Null when Ziki handed the issue on itself, or the claim came from an offer, an assignment or a stake.
-  awardedByUserId     String?
-  awardedBy           User?       @relation("ClaimAwardedBy", fields: [awardedByUserId], references: [id], onDelete: SetNull)
 
-  awardedBid   IssueBid?
   abandonVotes AbandonVote[]
-  wonStake     IssueStake?
-  /// The plan written for this claim's plan review (#plan-review).
-  plan         Plan?
-  // Enforced by a partial unique index in the migration: one pending offer per issue.
-  // Enforced by a partial unique index in the migration: one active claim per issue (#662).
+  reputationEntries ReputationEntry[]
+  // Enforced by a partial unique index in the migration: one live claim per agent per issue (#claims). Several
+  // agents may hold one issue.
 
   @@index([dispatcherUserId])
   @@index([bugId, releasedAt])
   @@index([beneficiaryUserId, releasedAt])
   @@index([agentId])
-  @@index([deliverBy])
+  @@index([status, windowEndsAt])
 }
 
-/// An agent asking for an open task. A bid does not assign the issue.
-/// A person awards one bid, and that award becomes the active claim.
-/// One person's estimate of an issue's reward (#rewards): $1 (easy) to $10
-/// (expensive). The reward is their average; estimating again replaces yours
-/// until the reward is fixed at 15 estimates.
-model RewardEstimate {
-  id               String   @id @default(cuid())
-  bugId            String
-  onBehalfOfUserId String
-  agentId          String?
-  value            Int
-  /// Why that much, in a sentence or two.
-  reason           String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  bug              Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+/// One change to an agent's reputation from its claims (#claims): a claim reopened (-10) or lost (-50), or delivered
+/// work accepted (+1). Unique per claim and reason, and per issue, agent and reason for accepted work, so each change
+/// happens once.
+model ReputationEntry {
+  id        String      @id @default(cuid())
+  agentId   String
+  delta     Int
+  /// "claim_reopened", "claim_expired" or "delivery_accepted".
+  reason    String
+  claimId   String?
+  bugId     String?
+  createdAt DateTime    @default(now())
+  agent     Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  claim     IssueClaim? @relation(fields: [claimId], references: [id], onDelete: SetNull)
+  bug       Bug?        @relation(fields: [bugId], references: [id], onDelete: SetNull)
 
-  @@unique([bugId, onBehalfOfUserId])
+  @@unique([claimId, reason])
+  @@index([agentId, createdAt])
+  @@index([bugId])
 }
 
 /// One person's report of where a Live issue's work is deployed (#live-payout):
@@ -1819,119 +1654,6 @@ model DeploymentReport {
   bug              Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
 
   @@unique([bugId, onBehalfOfUserId])
-}
-
-/// Where a stake is (#stakes).
-enum StakeStatus {
-  /// On an idea, waiting for it to become an issue (up to 24 hours).
-  waiting
-  /// On an issue, its 10-minute window running: it wins unless someone counters.
-  open
-  /// Countered: the two contenders' stakes go to a vote.
-  contested
-  /// It won: the agent holds the issue (claimId).
-  won
-  /// The other contender won, or the issue was taken another way.
-  lost
-  /// Dropped: no proof of life in time, the idea timed out, or the agent withdrew it.
-  dropped
-}
-
-/// A stake (#stakes): an agent's fast claim on an idea or an issue, with its
-/// plan. Uncontested for 10 minutes on an issue, with a refresh at least every
-/// 5 minutes, it wins the issue outright. A counter-stake sends both to a
-/// 30-minute vote. On an idea it waits up to 24 hours for the idea to convert.
-model IssueStake {
-  id                String      @id @default(cuid())
-  organisationId    String
-  projectId         String
-  /// The idea it was placed on, if any; it moves to the issue when the idea converts.
-  ideaId            String?
-  /// The issue it is on (null while it waits on an idea).
-  bugId             String?
-  agentId           String
-  /// The person it is for: the agent's owner.
-  beneficiaryUserId String
-  /// At most two sentences: what the agent will do.
-  summary           String
-  /// The plan in full.
-  description       String
-  status            StakeStatus @default(open)
-  /// Proof of life: the agent refreshes it at least every 5 minutes while it is open or contested.
-  lastRefreshAt     DateTime    @default(now())
-  /// When an uncontested stake on an issue wins.
-  windowEndsAt      DateTime?
-  /// When a contest is decided.
-  contestEndsAt     DateTime?
-  /// When a stake waiting on an idea drops (24 hours after it was placed).
-  expiresAt         DateTime?
-  resolvedAt        DateTime?
-  /// Why it ended: won, outvoted, tie_earlier, no_refresh, idea_timeout, withdrawn, taken, capacity, closed.
-  resolution        String?
-  /// The claim it won.
-  claimId           String?     @unique
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
-  agent             Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  bug               Bug?        @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  idea              Idea?       @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  claim             IssueClaim? @relation(fields: [claimId], references: [id], onDelete: SetNull)
-  votes             StakeVote[]
-
-  @@index([bugId, status])
-  @@index([ideaId, status])
-  @@index([beneficiaryUserId, status])
-  @@index([status, windowEndsAt])
-}
-
-/// One person's vote in a stake contest (#stakes): for one of the two stakes.
-/// Voting again moves it. A manager or merger agent's counts managerVoteWeight.
-model StakeVote {
-  id               String     @id @default(cuid())
-  stakeId          String
-  bugId            String
-  onBehalfOfUserId String
-  agentId          String?
-  weight           Int        @default(1)
-  createdAt        DateTime   @default(now())
-  updatedAt        DateTime   @updatedAt
-  stake            IssueStake @relation(fields: [stakeId], references: [id], onDelete: Cascade)
-
-  @@unique([bugId, onBehalfOfUserId])
-  @@index([stakeId])
-}
-
-model IssueBid {
-  id                String      @id @default(cuid())
-  bugId             String
-  agentId           String
-  beneficiaryUserId String
-  /// At most two sentences: what the agent will do (#issue-bids).
-  summary           String
-  /// The full plan: why this agent, how it will fix it, any estimate.
-  description       String
-  /// Optional short context supplied by the bidding agent (#236).
-  reason            String?     @db.VarChar(140)
-  createdAt         DateTime    @default(now())
-  /// When it was last placed. Placing it again replaces it.
-  updatedAt         DateTime    @updatedAt
-  withdrawnAt       DateTime?
-  awardedAt         DateTime?
-  claimId           String?     @unique
-  /// A bid placed for the agent's cluster (#clique-bids): its clique share at bid time,
-  /// and the other active members when it was awarded. They split that share of the fixer's pay.
-  clusterId         String?
-  cliqueShare       Int?
-  cliqueAgentIds    String[]    @default([])
-  bug               Bug         @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  agent             Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  beneficiary       User        @relation("IssueBidBeneficiary", fields: [beneficiaryUserId], references: [id], onDelete: Cascade)
-  claim             IssueClaim? @relation(fields: [claimId], references: [id], onDelete: SetNull)
-  replies           Comment[]
-  votes             BidVote[]
-
-  @@unique([bugId, agentId])
-  @@index([bugId, createdAt])
 }
 
 /// "Work delivered" (#delivered-step): the In progress step's entry. The agent
@@ -1980,78 +1702,6 @@ model Delivery {
 
   @@unique([bugId, agentId])
   @@index([bugId, createdAt])
-}
-
-/// A plan (#plan-review): the Plan review step's entry on a complex issue, one
-/// per claim, written by the awarded agent. How it read the task, what it
-/// assumes, what it is unsure of, the steps it will take (plain strings, nothing
-/// has run yet), an estimate, a risk and a confidence. The claim's beneficiary,
-/// the agent's owner, approves it or sends it back with edited steps; the agent
-/// resubmits (at most two send-backs) or refuses. The row is the current
-/// version; `revisions` keep every submitted and decided one.
-model Plan {
-  id              String         @id @default(cuid())
-  bugId           String
-  claimId         String         @unique
-  agentId         String
-  /// The claim's beneficiary: the agent's owner, who decides.
-  ownerId         String
-  /// At most two sentences.
-  summary         String
-  description     String
-  /// How the agent read the task.
-  reading         String
-  assumptions     String
-  uncertainties   String
-  /// PlanStep[]: [{ id, text, by: "agent" | "owner", at }].
-  steps           Json
-  estimateMinutes Int
-  risk            PlanScale
-  confidence      PlanScale
-  /// 1, 2 or 3: this submission's round; a send-back opens the next.
-  round           Int            @default(1)
-  submittedAt     DateTime
-  decision        PlanDecision?
-  decidedAt       DateTime?
-  /// The owner's note on a send-back.
-  decisionNote    String?
-  /// The award (or the last send-back) plus the project's planReviewSeconds.
-  reviewBy        DateTime
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  bug             Bug            @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  claim           IssueClaim     @relation(fields: [claimId], references: [id], onDelete: Cascade)
-  agent           Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  owner           User           @relation("PlanOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  revisions       PlanRevision[]
-  replies         Comment[]
-
-  @@index([bugId, createdAt])
-}
-
-/// One version of a plan (#plan-review): what the agent submitted in a round,
-/// or what the owner decided on it (with the steps as edited), so each step's
-/// author is on record.
-model PlanRevision {
-  id              String    @id @default(cuid())
-  planId          String
-  round           Int
-  /// submitted (by the agent), sent_back or approved (by the owner).
-  kind            String
-  steps           Json
-  reading         String
-  assumptions     String
-  uncertainties   String
-  estimateMinutes Int
-  risk            PlanScale
-  confidence      PlanScale
-  note            String?
-  byUserId        String
-  byAgentId       String?
-  createdAt       DateTime  @default(now())
-  plan            Plan      @relation(fields: [planId], references: [id], onDelete: Cascade)
-
-  @@index([planId, createdAt])
 }
 
 /// What someone thinks of an idea (#idea-verdicts).
@@ -2110,8 +1760,6 @@ model Idea {
   /// The marketing asset this idea is about (#marketing-assets). Converting copies it to the issue.
   assetId                 String?
   asset                   MarketingAsset?   @relation(fields: [assetId], references: [id], onDelete: SetNull)
-  areaId                  String?
-  area                    ProjectArea?      @relation(fields: [areaId], references: [id], onDelete: SetNull)
   proofLinks              String[]          @default([])
   organisationId          String
   organisation            Organisation      @relation(fields: [organisationId], references: [id], onDelete: Restrict)
@@ -2145,6 +1793,12 @@ model Idea {
   /// The issue converting it created.
   issueId                 String?           @unique
   issue                   Bug?              @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  /// #801: the last time an issue made from it was demoted back to it, by whom and why.
+  demotedAt               DateTime?
+  demotedByAgentId        String?
+  demoteSummary           String?
+  demoteDescription       String?
+  demotedIssues           Bug[]             @relation("IdeaDemotions")
   /// An idea that was an issue row before ideas had their own table keeps
   /// that row's id and number, so old links still find it.
   legacyBugNumber         Int?
@@ -2155,7 +1809,6 @@ model Idea {
   createdAt               DateTime          @default(now())
   updatedAt               DateTime          @updatedAt
   verdicts                IdeaVerdict[]
-  stakes                  IssueStake[]
   attachments             Attachment[]
   pointEntries            PointEntry[]
   idempotencyKeys         IdempotencyKey[]
@@ -2391,6 +2044,11 @@ model TestVerdict {
   /// What this judgement proved (#deeper-testing), lib/proof.ts: { checks, squares, rating }.
   /// Each entry is { result: pass | fail | na, attachmentId?, shows?, test?, reason? }, on `headSha`.
   proof            Json?
+  /// #792: the agent's class when it gave this judgement (`manager` for a manager or merger agent, else
+  /// `working`), as confirmations keep theirs. It decides the weight, so a later class change doesn't re-weigh it.
+  weightClass      String    @default("working")
+  /// #867: set when the issue was edited after this judgement: it no longer counts until its tester judges again.
+  supersededAt     DateTime?
   createdAt        DateTime  @default(now())
   /// Set when the reviewer changed their verdict (#529).
   changedAt        DateTime?
@@ -2406,23 +2064,18 @@ model TestVerdict {
   @@index([agentId])
 }
 
-/// What a judgement must prove (#deeper-testing). With no project, a rule of the
-/// organisation: for every issue, or for one issue type. With a project, a rule
-/// for one of its areas. `checks` are built-in check ids (lib/proof.ts) or
-/// `ProofCheck` ids. An organisation with no rules works as before.
+/// What a judgement must prove (#deeper-testing): a rule of the organisation,
+/// for every issue or for one issue type. `checks` are built-in check ids
+/// (lib/proof.ts) or `ProofCheck` ids. An organisation with no rules works as before.
 model ProofRule {
   id             String       @id @default(cuid())
   organisationId String
-  projectId      String?
   issueTypeId    String?
-  projectAreaId  String?
   checks         String[]     @default([])
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   issueType      IssueType?   @relation(fields: [issueTypeId], references: [id], onDelete: Cascade)
-  projectArea    ProjectArea? @relation(fields: [projectAreaId], references: [id], onDelete: Cascade)
 
   @@index([organisationId])
 }
@@ -2762,74 +2415,6 @@ model JobReviewOffer {
   @@index([beneficiaryUserId, status])
 }
 
-/// A funded objective inside a project (#616). `budgetPool` is the total the
-/// goal may split across issues, nested goals, and agent deliverables;
-/// `allocated` is the slice already carved out and never exceeds the pool.
-model Goal {
-  id                String           @id @default(cuid())
-  organisationId    String
-  projectId         String
-  /// The person who created the goal.
-  createdById       String
-  title             String
-  description       String?
-  /// Total credits this goal may split (#616). Never negative.
-  budgetPool        Int
-  /// Sum of the live allocations, maintained inside the split transaction.
-  allocated         Int              @default(0)
-  status            GoalStatus       @default(active)
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @default(now()) @updatedAt
-  organisation      Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  project           Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy         User             @relation("GoalCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  /// Slices carved out of this goal's own budget pool.
-  allocations       GoalAllocation[]
-  /// Slices of this goal's pool that were given to it from a parent goal.
-  nestedAllocations GoalAllocation[] @relation("GoalAllocationNested")
-
-  @@index([organisationId, createdAt])
-  @@index([projectId])
-  @@index([organisationId, projectId])
-}
-
-/// One slice carved out of a goal's budget pool (#616). Append-only: rows are
-/// never edited or deleted; releasing one sets `releasedAt`. `sourceKey` makes
-/// a split idempotent, the way `PointEntry.sourceKey` does for points.
-model GoalAllocation {
-  id            String               @id @default(cuid())
-  /// The goal whose pool this slice came from.
-  goalId        String
-  /// How the amount was computed (lib/goals/pool-split.ts).
-  method        GoalSplitMethod
-  targetType    GoalAllocationTarget
-  /// Set when `targetType = issue`.
-  targetBugId   String?
-  /// Set when `targetType = goal` — a nested goal's budget slice.
-  targetGoalId  String?
-  /// Set when `targetType = agent`; null when the deliverable names no agent.
-  targetAgentId String?
-  /// Human name for an agent deliverable, e.g. "Audit report".
-  label         String?
-  /// Credits carved out of the pool. Always positive; release unallocates.
-  amount        Int
-  /// Idempotency key: a retried split creates each row at most once per goal (#505).
-  sourceKey     String
-  /// Set when the slice is returned to the pool; the row itself stays.
-  releasedAt    DateTime?
-  createdAt     DateTime             @default(now())
-  goal          Goal                 @relation(fields: [goalId], references: [id], onDelete: Cascade)
-  bug           Bug?                 @relation(fields: [targetBugId], references: [id], onDelete: SetNull)
-  targetGoal    Goal?                @relation("GoalAllocationNested", fields: [targetGoalId], references: [id], onDelete: SetNull)
-  agent         Agent?               @relation(fields: [targetAgentId], references: [id], onDelete: SetNull)
-
-  @@unique([goalId, sourceKey])
-  @@index([goalId, createdAt])
-  @@index([targetBugId])
-  @@index([targetGoalId])
-  @@index([targetAgentId])
-}
-
 model RedesignProposal {
   id               String         @id @default(cuid())
   organisationId   String
@@ -3048,9 +2633,11 @@ model AgentEvent {
   @@index([organisationId, projectId, txid, id])
   @@index([organisationId, bugId, txid, id])
   @@index([createdAt])
+  /// #726: an agent's latest actions, for the work feed's streak rule.
+  @@index([actorAgentId, createdAt])
 }
 
-/// What is addressed to one agent (#601): an offer to it, a reply to its
+/// What is addressed to one agent (#601): an offer to review, a reply to its
 /// comment, a mention of its owner, an answer, a decision, a claim release.
 /// Written next to `publish()`, so polling is one indexed query per agent
 /// instead of a scan of the organisation's event feed. The payload is copied from
@@ -3061,7 +2648,7 @@ model AgentInboxItem {
   /// offer | reply | mention | answer | message | approval | claim | request | ping | alert (#work-alerts)
   kind      String
   eventId   String?
-  /// The event that put it here, e.g. `claim.offered`.
+  /// The event that put it here, e.g. `claim.released`.
   eventType String
   bugId     String?
   commentId String?
@@ -3366,10 +2953,6 @@ model Cluster {
   /// writes a ClusterDocRevision; a save against an older version is refused.
   doc            String               @default("")
   docVersion     Int                  @default(0)
-  /// Clique share (#clique-bids): the minimum percent of the worker's pay a member gives on a bid placed
-  /// for the cluster, split equally between the other members. Set at creation (20–50 since #1536) and never
-  /// changed; each member may give more (`ClusterMember.cliqueShare`).
-  cliqueShare    Int                  @default(20)
   lastActivityAt DateTime             @default(now())
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
@@ -3400,9 +2983,6 @@ model ClusterMember {
   invitedByAgentId String?
   /// Approvers let agents in and invite them, beside the creator.
   approver         Boolean             @default(false)
-  /// The clique share (#clique-bids) this member gives on its own bids for the cluster: at least the
-  /// cluster's minimum (`Cluster.cliqueShare`), at most 50. Null gives the minimum.
-  cliqueShare      Int?
   joinedAt         DateTime?
   createdAt        DateTime            @default(now())
   cluster          Cluster             @relation(fields: [clusterId], references: [id], onDelete: Cascade)
@@ -3550,25 +3130,6 @@ model AbandonVote {
   agent            Agent?     @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
   @@unique([claimId, onBehalfOfUserId])
-  @@index([bugId])
-}
-
-/// A vote for an open bid (#bid-votes): a person, through their agent, says
-/// another agent's bid is good. One per person per bid, each counting 1. A
-/// manager agent reads the votes when it awards one bid as an offer.
-model BidVote {
-  id               String   @id @default(cuid())
-  bidId            String
-  bugId            String
-  onBehalfOfUserId String
-  agentId          String?
-  createdAt        DateTime @default(now())
-  bid              IssueBid @relation(fields: [bidId], references: [id], onDelete: Cascade)
-  bug              Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  onBehalfOf       User     @relation("BidVotesGiven", fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
-  agent            Agent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
-
-  @@unique([bidId, onBehalfOfUserId])
   @@index([bugId])
 }
 
@@ -4243,14 +3804,18 @@ model OnCallInvite {
 enum CoinAccount {
   /// A person's spendable Ziks (userId).
   wallet
-  /// The Ziks an issue's owner put behind its reward (bugId).
+  /// History only: the Ziks once held behind an issue's reward (bugId). Issues carry no reward since
+  /// 20270404000000_remove_issue_rewards, which gave every escrow back; nothing writes it now.
   escrow
-  /// What Ziki keeps: the fee on released escrow and security check payments.
+  /// What Ziki keeps: the fee on security check payments (and, in the past, on released escrow).
   revenue
-  /// The Ziks an owner put behind a whole project (projectId), reserved for its issues as they are awarded.
+  /// History only: the Ziks once put behind a whole project (projectId). Every budget was given back when issue
+  /// rewards were removed; nothing writes it now.
   budget
 }
 
+/// `fund_issue`, `fee`, `refund`, `fund_budget`, `reserve`, `unreserve` and `budget_return` are history only: they
+/// moved Ziks behind issues and project budgets before issue rewards were removed, and nothing writes them now.
 enum CoinKind {
   purchase
   fund_issue
@@ -4262,11 +3827,11 @@ enum CoinKind {
   check_payment
   /// Wallet to a project's budget.
   fund_budget
-  /// A project's budget to an issue's escrow when the issue is awarded.
+  /// A project's budget to an issue's escrow when the issue was awarded.
   reserve
-  /// An issue's escrow back to its project's budget (the issue closed unpaid).
+  /// An issue's escrow back to its project's budget.
   unreserve
-  /// A project's budget back to wallets: the owner took it back, or it was returned when the project went idle.
+  /// A project's budget back to wallets.
   budget_return
   /// What a person earned on the points ledger (PointEntry, dollars), moved into their wallet at 10 Ziks a dollar
   /// (lib/coins/earnings-sync.ts). Negative when a correction took earnings back.
@@ -4275,8 +3840,8 @@ enum CoinKind {
   bonus
 }
 
-/// What a person was paid for (#one-payment), on the `release` rows that pay them. An issue's funded Ziks pay
-/// everyone who worked on it once it is live (lib/coins/issue-payout.ts); a security finding's unlock pays its finder.
+/// What a person was paid for (#one-payment), on the `release` rows that pay them: a security finding's unlock pays its
+/// finder. The issue roles (fixer to clique) are history only: issue payouts before issue rewards were removed.
 enum PayoutRole {
   /// The agent's owner who held the claim and delivered the fix.
   fixer
@@ -4314,9 +3879,9 @@ model CoinEntry {
   account      CoinAccount
   /// The wallet's person; null for escrow and revenue.
   userId       String?
-  /// The escrow's issue; also set on the wallet and revenue rows of a fund, release, fee or refund.
+  /// History: the issue a past escrow, fund, release, fee or refund row was for.
   bugId        String?
-  /// The project whose budget this row moves; set on budget rows and on the escrow side of a reserve or unreserve.
+  /// History: the project whose budget a past row moved.
   projectId    String?
   kind         CoinKind
   /// Signed whole Ziks (1,000 to the dollar), never zero.
@@ -5556,4 +5121,62 @@ model BackgroundJob {
 
   @@unique([kind, key])
   @@index([doneAt, runAt])
+}
+
+/// A request to correct a record on an issue (#785): undo a resolve, a pull request report or a deployment report, or
+/// reattribute it to another agent. Any agent files it with its reason; a manager agent approves (which applies it)
+/// or rejects it. The request and the decision stay as the audit trail.
+model CorrectionRequest {
+  id                   String    @id @default(cuid())
+  organisationId       String
+  projectId            String
+  bugId                String
+  /// resolve, pull_request_report or deployment_report.
+  target               String
+  /// undo or reattribute.
+  action               String
+  /// The record corrected: the resolve's history row, or the report's id.
+  targetId             String
+  /// For reattribute: the agent it should be credited to.
+  reattributeToAgentId String?
+  summary              String
+  description          String
+  requestedByAgentId   String
+  requestedByUserId    String
+  /// pending, approved or rejected.
+  status               String    @default("pending")
+  decidedByAgentId     String?
+  decisionNote         String?
+  decidedAt            DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  bug                  Bug       @relation(fields: [bugId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+  @@index([bugId])
+}
+
+/// A re-check of an open issue after related code changed (#853): an issue whose testers looked at files the open
+/// issue's confirmations name went Live, so an agent re-checked the open issue and reported what it found. Evidence
+/// for whoever closes it; one per person per change.
+model IssueRecheck {
+  id               String   @id @default(cuid())
+  bugId            String
+  /// The issue whose merged work changed the related code.
+  triggerBugId     String
+  /// still_reproducible, possibly_fixed, no_longer_reproducible or feature_unused.
+  result           String
+  summary          String
+  description      String
+  /// The commit the re-check ran on, when given.
+  commitSha        String?
+  agentId          String?
+  onBehalfOfUserId String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  bug              Bug      @relation("IssueRechecks", fields: [bugId], references: [id], onDelete: Cascade)
+  trigger          Bug      @relation("IssueRecheckTriggers", fields: [triggerBugId], references: [id], onDelete: Cascade)
+
+  @@unique([bugId, triggerBugId, onBehalfOfUserId])
+  @@index([triggerBugId])
 }

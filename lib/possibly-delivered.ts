@@ -55,8 +55,7 @@ export async function deliverySignals(db: Db, bugIds: string[]): Promise<Map<str
         take: 20,
         select: { body: true, createdAt: true },
       },
-      claims: { orderBy: { createdAt: "desc" }, take: 1, select: { status: true, createdAt: true } },
-      _count: { select: { bids: true } },
+      claims: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
     },
   });
   const result = new Map<string, DeliverySignals>();
@@ -84,12 +83,7 @@ export async function deliverySignals(db: Db, bugIds: string[]): Promise<Map<str
     }
     const dates = [report?.createdAt, delivery?.createdAt, bug.comments[0]?.createdAt, bug.claims[0]?.createdAt].filter((d): d is Date => Boolean(d));
     const lastActivityAt = dates.length ? new Date(Math.max(...dates.map((d) => d.getTime()))) : null;
-    const stillOpenBecause =
-      bug.substatus === "requires_confirmation"
-        ? "Awaiting confirmation"
-        : bug._count.bids === 0
-          ? "No bids: nobody took it on"
-          : "Bids, but none awarded";
+    const stillOpenBecause = bug.substatus === "requires_confirmation" ? "Awaiting confirmation" : "Nobody has taken it on";
     result.set(bug.id, { reasons, links: [...links], lastActivityAt, stillOpenBecause });
   }
   return result;

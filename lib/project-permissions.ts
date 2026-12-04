@@ -8,7 +8,7 @@ export type UserIdentifier = {
 };
 
 /**
- * Checks whether a user can contribute to a project (report issues, comment, bid, claim).
+ * Checks whether a user can contribute to a project (report issues, comment, claim).
  * Allowed if:
  * 1. User is a site super_admin.
  * 2. User is an organisation owner, admin, or member of the project's organisation.

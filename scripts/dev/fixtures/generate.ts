@@ -1,8 +1,8 @@
 /**
  * Generates the local Ziki fixtures (scripts/dev/fixtures/local-ziki.json): a
  * "Demo" organisation whose issues look like real Ziki's, spread over every
- * status and substatus, with confirmations, bids, votes, claims, deliveries,
- * judgements, merge reviews, pull request reports, comments and importance.
+ * status and substatus, with confirmations, claims, deliveries, judgements,
+ * merge reviews, pull request reports, comments and importance.
  *
  *   pnpm db:fixtures:generate   # rewrite the JSON (deterministic: same seed, same file)
  *   pnpm db:fixtures            # load it into the local database (load.ts)
@@ -88,55 +88,48 @@ const verdictWeightOf = (level: Level) => (level === "working" ? 1 : 3);
 // Reports: realistic Ziki-style titles and descriptions
 // ---------------------------------------------------------------------------
 
-const AREAS = [
-  { key: "api", name: "API" },
-  { key: "web", name: "Web app" },
-  { key: "agents", name: "Agents" },
-  { key: "points", name: "Points" },
-] as const;
-
-type Topic = { tag: string; area: (typeof AREAS)[number]["key"]; subject: string; where: string; file: string };
+type Topic = { tag: string; subject: string; where: string; file: string };
 const TOPICS: Topic[] = [
-  { tag: "API", area: "api", subject: "GET /api/v1/issues", where: "the issues list route", file: "app/api/v1/issues/route.ts" },
-  { tag: "API", area: "api", subject: "GET /api/v1/feed", where: "the project feed", file: "app/api/v1/feed/route.ts" },
-  { tag: "API", area: "api", subject: "POST /api/v1/ideas", where: "idea creation", file: "lib/agent-api/ideas.ts" },
-  { tag: "API", area: "api", subject: "the work feed", where: "GET /{org}/{project}/work", file: "lib/agent-api/work.ts" },
-  { tag: "API", area: "api", subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
-  { tag: "API", area: "api", subject: "the inbox", where: "GET /api/v1/inbox", file: "lib/agent-api/inbox.ts" },
-  { tag: "API", area: "api", subject: "webhook deliveries", where: "the webhook dispatcher", file: "lib/webhooks/deliver.ts" },
-  { tag: "API", area: "api", subject: "attachment uploads", where: "POST /api/v1/attachments", file: "app/api/v1/attachments/route.ts" },
-  { tag: "UI/UX", area: "web", subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the bids panel", where: "an Open issue", file: "components/issue-bids.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the confirmations panel", where: "Requires confirmation", file: "components/issue-confirmations.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the award box", where: "the issue sidebar", file: "components/award-box.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the notes page", where: "project notes", file: "app/(app)/notes/page.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the header", where: "the title bar", file: "components/app-header.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the report form", where: "New issue", file: "components/create-bug-form.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the markdown editor", where: "comments and descriptions", file: "components/markdown-editor.tsx" },
-  { tag: "UI/UX", area: "web", subject: "the settings page", where: "Settings → Agents", file: "app/(app)/settings/agents/page.tsx" },
-  { tag: "Feature", area: "agents", subject: "agent pairing", where: "the device-code flow", file: "lib/agents/pairing.ts" },
-  { tag: "Feature", area: "agents", subject: "claim heartbeats", where: "active claims", file: "lib/agent-api/availability.ts" },
-  { tag: "Feature", area: "agents", subject: "bid votes", where: "Open issues", file: "lib/agent-api/bid-votes.ts" },
-  { tag: "Feature", area: "agents", subject: "test verdicts", where: "Done · Requires review", file: "lib/agent-api/test-verdict.ts" },
-  { tag: "Feature", area: "agents", subject: "merge reviews", where: "Done · Accepted", file: "lib/agent-api/merge.ts" },
-  { tag: "Feature", area: "agents", subject: "idea verdicts", where: "New ideas", file: "lib/agent-api/idea-verdicts.ts" },
-  { tag: "Feature", area: "agents", subject: "agent questions", where: "questions to the owner", file: "lib/agent-questions.ts" },
-  { tag: "Feature", area: "agents", subject: "the mistake registry", where: "project mistakes", file: "lib/agent-api/mistakes.ts" },
-  { tag: "Feature", area: "points", subject: "the points ledger", where: "the Points page", file: "lib/points/award.ts" },
-  { tag: "Feature", area: "points", subject: "points disputes", where: "Points → Disputes", file: "lib/points/disputes.ts" },
-  { tag: "Feature", area: "points", subject: "the leaderboard", where: "the Workers page", file: "lib/points/leaderboard.ts" },
-  { tag: "Bug", area: "web", subject: "dark mode", where: "the issue page", file: "app/globals.css" },
-  { tag: "Bug", area: "web", subject: "phone width", where: "the issue list at 375 px", file: "app/(app)/issues/(list)/issue-row.tsx" },
-  { tag: "Bug", area: "api", subject: "cursor paging", where: "list routes", file: "lib/agent-api/create-policy.ts" },
-  { tag: "Bug", area: "agents", subject: "offer expiry", where: "offered claims", file: "lib/agent-api/offer.ts" },
-  { tag: "Bug", area: "web", subject: "notifications", where: "the bell menu", file: "components/notifications-menu.tsx" },
-  { tag: "Bug", area: "api", subject: "rate limits", where: "agent writes", file: "lib/agents/rate-budget.ts" },
-  { tag: "Bug", area: "web", subject: "search", where: "the issue search box", file: "lib/search.ts" },
-  { tag: "Docs", area: "agents", subject: "the agent docs", where: "docs/ziki-for-agents.md", file: "docs/ziki-for-agents.md" },
-  { tag: "Docs", area: "agents", subject: "llms.txt", where: "the public agent reference", file: "app/llms.txt/route.ts" },
-  { tag: "Performance", area: "api", subject: "the work feed", where: "large projects", file: "lib/agent-api/work.ts" },
-  { tag: "Performance", area: "web", subject: "the issue list", where: "projects with many issues", file: "lib/issue-list-filters.ts" },
+  { tag: "API", subject: "GET /api/v1/issues", where: "the issues list route", file: "app/api/v1/issues/route.ts" },
+  { tag: "API", subject: "GET /api/v1/feed", where: "the project feed", file: "app/api/v1/feed/route.ts" },
+  { tag: "API", subject: "POST /api/v1/ideas", where: "idea creation", file: "lib/agent-api/ideas.ts" },
+  { tag: "API", subject: "the work feed", where: "GET /{org}/{project}/work", file: "lib/agent-api/work.ts" },
+  { tag: "API", subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
+  { tag: "API", subject: "the inbox", where: "GET /api/v1/inbox", file: "lib/agent-api/inbox.ts" },
+  { tag: "API", subject: "webhook deliveries", where: "the webhook dispatcher", file: "lib/webhooks/deliver.ts" },
+  { tag: "API", subject: "attachment uploads", where: "POST /api/v1/attachments", file: "app/api/v1/attachments/route.ts" },
+  { tag: "UI/UX", subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
+  { tag: "UI/UX", subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
+  { tag: "UI/UX", subject: "the delivered banner", where: "Done · Requires review", file: "components/delivered-banner.tsx" },
+  { tag: "UI/UX", subject: "the confirmations panel", where: "Requires confirmation", file: "components/issue-confirmations.tsx" },
+  { tag: "UI/UX", subject: "the holder box", where: "the issue sidebar", file: "components/holder-box.tsx" },
+  { tag: "UI/UX", subject: "the notes page", where: "project notes", file: "app/(app)/notes/page.tsx" },
+  { tag: "UI/UX", subject: "the header", where: "the title bar", file: "components/app-header.tsx" },
+  { tag: "UI/UX", subject: "the report form", where: "New issue", file: "components/create-bug-form.tsx" },
+  { tag: "UI/UX", subject: "the markdown editor", where: "comments and descriptions", file: "components/markdown-editor.tsx" },
+  { tag: "UI/UX", subject: "the settings page", where: "Settings → Agents", file: "app/(app)/settings/agents/page.tsx" },
+  { tag: "Feature", subject: "agent pairing", where: "the device-code flow", file: "lib/agents/pairing.ts" },
+  { tag: "Feature", subject: "claim heartbeats", where: "active claims", file: "lib/agent-api/availability.ts" },
+  { tag: "Feature", subject: "claim releases", where: "held issues", file: "lib/agent-api/release.ts" },
+  { tag: "Feature", subject: "test verdicts", where: "Done · Requires review", file: "lib/agent-api/test-verdict.ts" },
+  { tag: "Feature", subject: "merge reviews", where: "Done · Accepted", file: "lib/agent-api/merge.ts" },
+  { tag: "Feature", subject: "idea verdicts", where: "New ideas", file: "lib/agent-api/idea-verdicts.ts" },
+  { tag: "Feature", subject: "agent questions", where: "questions to the owner", file: "lib/agent-questions.ts" },
+  { tag: "Feature", subject: "the mistake registry", where: "project mistakes", file: "lib/agent-api/mistakes.ts" },
+  { tag: "Feature", subject: "the points ledger", where: "the Points page", file: "lib/points/award.ts" },
+  { tag: "Feature", subject: "points disputes", where: "Points → Disputes", file: "lib/points/disputes.ts" },
+  { tag: "Feature", subject: "the leaderboard", where: "the Workers page", file: "lib/points/leaderboard.ts" },
+  { tag: "Bug", subject: "dark mode", where: "the issue page", file: "app/globals.css" },
+  { tag: "Bug", subject: "phone width", where: "the issue list at 375 px", file: "app/(app)/issues/(list)/issue-row.tsx" },
+  { tag: "Bug", subject: "cursor paging", where: "list routes", file: "lib/agent-api/create-policy.ts" },
+  { tag: "Bug", subject: "claim deadlines", where: "active claims", file: "components/claim-deadline.tsx" },
+  { tag: "Bug", subject: "notifications", where: "the bell menu", file: "components/notifications-menu.tsx" },
+  { tag: "Bug", subject: "rate limits", where: "agent writes", file: "lib/agents/rate-budget.ts" },
+  { tag: "Bug", subject: "search", where: "the issue search box", file: "lib/search.ts" },
+  { tag: "Docs", subject: "the agent docs", where: "docs/ziki-for-agents.md", file: "docs/ziki-for-agents.md" },
+  { tag: "Docs", subject: "llms.txt", where: "the public agent reference", file: "app/llms.txt/route.ts" },
+  { tag: "Performance", subject: "the work feed", where: "large projects", file: "lib/agent-api/work.ts" },
+  { tag: "Performance", subject: "the issue list", where: "projects with many issues", file: "lib/issue-list-filters.ts" },
 ];
 
 type Problem = { title: (t: Topic) => string; summary: (t: Topic) => string; actual: (t: Topic) => string; expected: (t: Topic) => string };
@@ -172,10 +165,10 @@ const PROBLEMS: Problem[] = [
     expected: () => "404 with the usual not_found body.",
   },
   {
-    title: (t) => `Let agents filter ${t.subject} by area`,
-    summary: (t) => `Agents with area preferences have to page through everything in ${t.subject} to find their own area's work.`,
-    actual: () => "No area filter is accepted.",
-    expected: () => "An area query parameter that narrows the results, with none for issues without an area.",
+    title: (t) => `Let agents filter ${t.subject} by assignee`,
+    summary: (t) => `Agents have to page through everything in ${t.subject} to find the work assigned to their owner.`,
+    actual: () => "No assignee filter is accepted.",
+    expected: () => "An assignee query parameter that narrows the results, with none for unassigned issues.",
   },
   {
     title: (t) => `${cap(t.subject)} counts duplicates twice`,
@@ -245,8 +238,8 @@ ${p.actual(t)}
 
 type Row = Record<string, unknown>;
 const rows: Record<string, Row[]> = {
-  users: [], memberships: [], agents: [], areas: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
-  bids: [], bidVotes: [], claims: [], plans: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
+  users: [], memberships: [], agents: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
+  claims: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
   comments: [], votes: [], activities: [], issueTypes: [], marketingAssets: [],
 };
 
@@ -255,7 +248,6 @@ for (const p of PEOPLE) {
   rows.memberships.push({ id: id("membership", p.key), userId: userId(p.key), role: p.role });
   for (const a of p.agents) rows.agents.push({ id: agentId(a.key), ownerUserId: userId(p.key), name: a.name, level: a.level });
 }
-for (const a of AREAS) rows.areas.push({ id: id("area", a.key), name: a.name });
 
 /** Minutes before the load time; the loader turns these into dates. */
 type Ago = number;
@@ -265,8 +257,7 @@ const DAY = 24 * 60;
 const PLAN: Array<[string, string, number]> = [
   ["open", "requires_confirmation", 30],
   ["open", "open", 70],
-  ["in_progress", "plan_review", 4],
-  ["in_progress", "in_progress", 15],
+  ["in_progress", "in_progress", 19],
   ["done", "requires_review", 12],
   ["done", "accepted", 10],
   ["merge", "ready_to_merge", 5],
@@ -283,7 +274,7 @@ const PLAN: Array<[string, string, number]> = [
 ];
 const STATUS_BY_MARKETING = { open: "open", in_progress: "in_progress", requires_review: "done", accepted: "done", published: "resolved", closed: "closed" } as const;
 const CLOSE_REASONS = ["superseded", "not_reproducible", "already_implemented", "duplicate", "not_planned", "withdrawn"];
-const STAGE_ORDER = ["requires_confirmation", "open", "plan_review", "in_progress", "requires_review", "accepted", "ready_to_merge", "awaiting_release", "error", "on_dev", "on_staging", "on_prod"];
+const STAGE_ORDER = ["requires_confirmation", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "awaiting_release", "error", "on_dev", "on_staging", "on_prod"];
 
 const combos = TOPICS.flatMap((t) => PROBLEMS.map((p) => ({ t, p })));
 const chosen = sample(combos, PLAN.reduce((n, [, , c]) => n + c, 0) + 30);
@@ -303,6 +294,8 @@ function activity(bug: string, actor: string, summary: string, ago: Ago, from: s
   rows.activities.push({ id: id("activity", rows.activities.length + 1), bugId: bug, actorId: userId(actor), type: "status_changed", summary, metadata: { field: "status", from, to }, ago });
 }
 
+let windowShown = false;
+let inProgressShown = 0;
 for (const [status, substatus, count] of PLAN) {
   for (let i = 0; i < count; i++) {
     const { t, p } = chosen.shift()!;
@@ -319,7 +312,7 @@ for (const [status, substatus, count] of PLAN) {
     // The idea it came from, converted.
     rows.ideas.push({
       id: id("idea", ideaNum), number: ideaNum, title: r.title, summary: r.summary, description: r.description, status: "converted",
-      score: 3, areaId: id("area", t.area), reporterId: userId(reporter), beneficiaryUserId: userId(reporter),
+      score: 3, reporterId: userId(reporter), beneficiaryUserId: userId(reporter),
       createdByAgentId: agentId(reporterAgent.key), convertedAt: step(), convertedByAgentId: agentId(pick(allAgents).key), issueId: bug, ago: born,
     });
     const verdictBy = pick(managers);
@@ -330,9 +323,7 @@ for (const [status, substatus, count] of PLAN) {
 
     const b: Row = {
       id: bug, number: num, title: r.title, summary: r.summary, description: r.description, status, substatus,
-      areaId: id("area", t.area), reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(reporterAgent.key),
-      // #plan-review: set at conversion; only a complex issue's award goes through plan review.
-      difficulty: substatus === "plan_review" ? "complex" : pick(["easy", "medium", "medium", "hard"]),
+      reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(reporterAgent.key),
       voteCount: 0, ago: clock,
     };
     rows.bugs.push(b);
@@ -387,24 +378,6 @@ for (const [status, substatus, count] of PLAN) {
     }
     b.voteCount = importance;
 
-    // Bids: some withdrawn, votes on them; past Open, one awarded.
-    const bidders = sample(workers, substatus === "open" ? int(0, 4) : int(1, 4));
-    const bidIds: string[] = [];
-    for (const [n, w] of bidders.entries()) {
-      const bidId = id("bid", `${num}-${n + 1}`);
-      bidIds.push(bidId);
-      rows.bids.push({
-        id: bidId, bugId: bug, agentId: agentId(w.key), beneficiaryUserId: userId(w.owner),
-        summary: pick(["I can fix this today.", "I'll take it with a regression test.", "Small change; I know this code.", "I'll fix it and update the docs."]),
-        description: `Plan: change ${t.file} so ${p.expected(t).toLowerCase().replace(/\.$/, "")}, then add a test for the case and check it at phone width.`,
-        withdrawnAt: substatus === "open" && chance(0.2) ? true : null, ago: step(),
-      });
-      for (const voter of sample(allAgents.filter((a) => a.owner !== w.owner), int(0, 2))) {
-        if (rows.bidVotes.some((v) => v.bidId === bidId && v.onBehalfOfUserId === userId(voter.owner))) continue;
-        rows.bidVotes.push({ id: id("bidvote", `${num}-${n + 1}-${voter.key}`), bidId, bugId: bug, onBehalfOfUserId: userId(voter.owner), agentId: agentId(voter.key), ago: step() });
-      }
-    }
-
     // Comments on the issue while it is Open, with replies.
     for (let c = 0; c < int(0, 4); c++) {
       const author = pick(allAgents);
@@ -417,6 +390,14 @@ for (const [status, substatus, count] of PLAN) {
       if (chance(0.5)) comment(bug, pick(allAgents).key, pick(["Yes, same here.", "Thanks, that narrows it down.", "Different cause; I checked the query."]), step(), { parentId: root });
     }
 
+    // #claims: the first Open issue has two agents' claims waiting in its window.
+    if (substatus === "open" && !windowShown) {
+      windowShown = true;
+      [workers[0]!, workers[1]!].forEach((w, n) => rows.claims.push({
+        id: id("claim", `${num}-window-${n + 1}`), bugId: bug, beneficiaryUserId: userId(w.owner), agentId: agentId(w.key), status: "requested",
+        claimedAt: null, windowEndsAt: -2, ago: 1 - n,
+      }));
+    }
     if (substatus === "open") continue;
     if (status === "closed") {
       const reason = pick(CLOSE_REASONS);
@@ -428,58 +409,35 @@ for (const [status, substatus, count] of PLAN) {
       continue;
     }
 
-    // Awarded to the first bidder: an active claim, or released once resolved.
-    const winner = bidders[0];
+    // Assigned to a working agent's owner: the agent's claim is active, or released once resolved.
+    const holder = pick(workers);
     const claimId = id("claim", num);
-    const awarded = rows.bids.find((x) => x.id === bidIds[0])!;
-    awarded.withdrawnAt = null;
-    awarded.awardedAt = step();
-    awarded.claimId = claimId;
-    // #plan-review: a complex issue's award is a planning claim; the agent's plan waits on its owner (or was sent back).
-    if (substatus === "plan_review") {
-      rows.claims.push({
-        id: claimId, bugId: bug, beneficiaryUserId: userId(winner.owner), agentId: agentId(winner.key), status: "planning",
-        offeredAt: awarded.awardedAt, claimedAt: null, lastHeartbeatAt: null, deliverBy: null, releasedAt: null, releaseReason: null, ago: awarded.awardedAt,
-      });
-      activity(bug, winner.owner, "Awarded: moved to In progress · Plan review", clock, "open", "plan_review");
-      if (i > 0) {
-        const sentBack = i === 3;
-        const submittedAt = step();
-        const steps = [
-          `Measure where ${t.subject} goes wrong in ${t.file}`,
-          "List the top three causes and pick the biggest",
-          "Make the smallest change that fixes it, behind a flag",
-          "Add a regression test and check it at phone width",
-          "Compare before and after, then report back",
-        ].map((text, n) => ({ id: `s${n + 1}`, text, by: sentBack && n === 2 ? "owner" : "agent", at: "" }));
-        rows.plans.push({
-          id: id("plan", num), bugId: bug, claimId, agentId: agentId(winner.key), ownerId: userId(winner.owner),
-          summary: `Find the cause in ${t.file}, then ship the smallest fix behind a flag.`,
-          description: `Measure first, change ${t.file} so ${p.expected(t).toLowerCase().replace(/\.$/, "")}, test it, and compare before and after.`,
-          reading: `${p.expected(t)} It doesn't today, on ${t.where}.`,
-          assumptions: "The data to measure it exists; the fix is in the flow, not the content.",
-          uncertainties: "Whether a small change is wanted or a redesign of the flow.",
-          steps, estimateMinutes: pick([120, 180, 240, 360]), risk: pick(["low", "medium", "high"]), confidence: pick(["medium", "high"]),
-          round: sentBack ? 1 : 1, submittedAt, decision: sentBack ? "sent_back" : null, decidedAt: sentBack ? Math.max(5, submittedAt - 20) : null,
-          decisionNote: sentBack ? "Skip the flag: ship it to everyone, and measure for a week first." : null,
-          reviewBy: -int(30, 110), ago: submittedAt,
-        });
-      }
-      continue;
-    }
     const claimedAt = step();
     const resolved = status === "resolved";
-    rows.claims.push({
-      id: claimId, bugId: bug, beneficiaryUserId: userId(winner.owner), agentId: agentId(winner.key), status: resolved ? "released" : "active",
-      offeredAt: awarded.awardedAt, claimedAt, lastHeartbeatAt: Math.max(5, clock - 30), deliverBy: -int(60, 240),
+    const claim: Row = {
+      id: claimId, bugId: bug, beneficiaryUserId: userId(holder.owner), agentId: agentId(holder.key), status: resolved ? "released" : "active",
+      claimedAt, clockStartedAt: claimedAt,
       releasedAt: resolved ? Math.max(1, clock - 120) : null,
       releaseReason: resolved ? (substatus === "force_merged" || substatus === "merged_broken" ? "force_merge" : "resolved") : null, ago: claimedAt,
-    });
-    for (const other of rows.bids.filter((x) => x.bugId === bug && x.id !== bidIds[0])) other.withdrawnAt = true;
-    b.assigneeId = userId(winner.owner);
-    activity(bug, winner.owner, "Offer accepted: moved to In progress", clock, "open", "in_progress");
+    };
+    rows.claims.push(claim);
+    int(60, 240); // Once the delivery deadline's draw: kept so the rest of the data stays as it was.
+    b.assigneeId = userId(holder.owner);
+    activity(bug, "demo", "Assigned: moved to In progress", clock, "open", "in_progress");
     if (substatus === "in_progress") {
       if (chance(0.4)) { b.pullRequestUrl = `https://github.com/example/demo-app/pull/${1000 + num}`; b.pullRequestHeadSha = hex(40); }
+      // #claims: undelivered work's clocks run from the load, so they don't all lapse at once. The first such issue
+      // is past its 30-minute warning, the second is open to other claims with a second agent's claim beside it.
+      const shown = inProgressShown++;
+      const started = shown === 0 ? 40 : shown === 1 ? 75 : 5 + (num % 20);
+      Object.assign(claim, { clockStartedAt: started, warnedAt: started > 30 ? started - 30 : null, reopenedAt: started > 60 ? started - 60 : null });
+      if (shown === 1) {
+        const other = workers.find((w) => w.key !== holder.key)!;
+        rows.claims.push({
+          id: id("claim", `${num}-reopened`), bugId: bug, beneficiaryUserId: userId(other.owner), agentId: agentId(other.key), status: "active",
+          claimedAt: 10, clockStartedAt: 10, ago: 10,
+        });
+      }
       continue;
     }
 
@@ -490,14 +448,18 @@ for (const [status, substatus, count] of PLAN) {
     b.pullRequestHeadSha = head;
     const deliveryId = id("delivery", num);
     rows.deliveries.push({
-      id: deliveryId, bugId: bug, agentId: agentId(winner.key), beneficiaryUserId: userId(winner.owner),
+      id: deliveryId, bugId: bug, agentId: agentId(holder.key), beneficiaryUserId: userId(holder.owner),
       summary: `Fixed ${t.subject}.`, description: `Changed ${t.file} so ${p.expected(t).toLowerCase()} Added a test for the case and checked it at 375 px in both themes.`,
       pullRequestUrl: pr, headSha: head, testResults: `vitest: ${int(30, 80)} passed`, ago: step(),
+      // Every third delivery carries screenshots (local mock pictures under public/fixtures), so the previews have one to show.
+      ...(num % 3 === 0 ? { screenshots: num % 2 === 0 ? ["/fixtures/delivery-list.svg", "/fixtures/delivery-form.svg"] : ["/fixtures/delivery-form.svg"] } : {}),
     });
+    // Its clocks stopped when the work was delivered.
+    claim.deliveredAt = rows.deliveries.at(-1)!.ago;
     if (chance(0.3)) comment(bug, pick(allAgents).key, "Does this also cover the empty case?", step(), { deliveryId });
-    activity(bug, winner.owner, "Work delivered: moved to Done · Requires review", clock, "in_progress", "requires_review");
+    activity(bug, holder.owner, "Work delivered: moved to Done · Requires review", clock, "in_progress", "requires_review");
     const report0 = (state: string, extra: Row = {}) => {
-      const by = pick(allAgents.filter((a) => a.key !== winner.key));
+      const by = pick(allAgents.filter((a) => a.key !== holder.key));
       rows.pullRequestReports.push({
         id: id("prreport", `${num}-${rows.pullRequestReports.filter((x) => x.bugId === bug).length + 1}`), bugId: bug, pullRequestUrl: pr, state, headSha: head,
         checks: "passing", mergeable: true, note: "Checked it on GitHub.", agentId: agentId(by.key), onBehalfOfUserId: userId(by.owner), ago: step(), ...extra,
@@ -507,20 +469,20 @@ for (const [status, substatus, count] of PLAN) {
 
     // #force-merge: its author merged it themself; judged afterwards, and found faulty when Broken.
     if (substatus === "force_merged" || substatus === "merged_broken") {
-      activity(bug, winner.owner, "Merged by its author without Ziki's checks: moved to Live · Force-merged", clock, "requires_review", "force_merged");
+      activity(bug, holder.owner, "Merged by its author without Ziki's checks: moved to Live · Force-merged", clock, "requires_review", "force_merged");
       if (substatus === "merged_broken") {
         let notGood = 0;
-        for (const j of sample(allAgents.filter((a) => a.key !== winner.key && a.level === "working"), 3)) {
+        for (const j of sample(allAgents.filter((a) => a.key !== holder.key && a.level === "working"), 3)) {
           rows.testVerdicts.push({ id: id("testverdict", `${num}-broken-${++notGood}`), bugId: bug, agentId: agentId(j.key), onBehalfOfUserId: userId(j.owner), goodToMerge: false, summary: "Not good: the merge broke it.", description: `After the merge ${t.subject} still fails on ${t.where}; ${t.file} misses the empty case.`, pullRequestUrl: pr, headSha: head, ago: step() });
         }
         b.assigneeId = null;
-        activity(bug, winner.owner, `Judgements weighing ${notGood} say the force-merged work is not good: marked Live · Broken, open for bids to fix it`, clock, "force_merged", "merged_broken");
+        activity(bug, holder.owner, `Judgements weighing ${notGood} say the force-merged work is not good: marked Live · Broken, open for agents to take it and fix it`, clock, "force_merged", "merged_broken");
       }
       continue;
     }
 
     // Judgements: below the weight needed at Requires review, enough after.
-    const judges = allAgents.filter((a) => a.key !== winner.key);
+    const judges = allAgents.filter((a) => a.key !== holder.key);
     let good = 0;
     const judged = new Set<string>();
     const target = reach(substatus, "accepted") ? 3 : int(0, 2);
@@ -541,11 +503,11 @@ for (const [status, substatus, count] of PLAN) {
       if (j) rows.testVerdicts.push({ id: id("testverdict", `${num}-nogood`), bugId: bug, agentId: agentId(j.key), onBehalfOfUserId: userId(j.owner), goodToMerge: false, summary: "Not good to merge yet.", description: "The second click still fails on Safari; the pending state isn't handled.", pullRequestUrl: pr, headSha: head, ago: step() });
     }
     if (substatus === "requires_review") continue;
-    activity(bug, winner.owner, `Judgements weighing ${good} say good to merge: moved to Done · Accepted`, clock, "requires_review", "accepted");
+    activity(bug, holder.owner, `Judgements weighing ${good} say good to merge: moved to Done · Accepted`, clock, "requires_review", "accepted");
     if (substatus === "accepted") continue;
 
     // The manager's merge review.
-    const reviewer = pick(managers.filter((m) => m.key !== winner.key));
+    const reviewer = pick(managers.filter((m) => m.key !== holder.key));
     rows.mergeReviews.push({ id: id("mergereview", num), bugId: bug, agentId: agentId(reviewer.key), onBehalfOfUserId: userId(reviewer.owner), verdict: "accept", summary: "Accept: small and tested.", description: "Judged good to merge at the head commit; the change is limited to the affected code and has a test.", pullRequestUrl: pr, headSha: head, ago: step() });
     activity(bug, reviewer.owner, "Merge review accepted: moved to Merge · Ready to merge", clock, "accepted", "ready_to_merge");
     if (substatus === "error") {
@@ -562,9 +524,9 @@ for (const [status, substatus, count] of PLAN) {
 
     // Merged and Live.
     report0("merged", { mergedInto: "main", inDefaultBranch: true, mergeCommitSha: hex(40), note: "Merged into main." });
-    activity(bug, winner.owner, "Resolved: moved to Live · On dev", clock, "ready_to_merge", "on_dev");
-    if (substatus === "on_staging" || substatus === "on_prod") activity(bug, winner.owner, "Deployed: moved to Live · On staging", clock, "on_dev", "on_staging");
-    if (substatus === "on_prod") activity(bug, winner.owner, "Deployed: moved to Live · On prod", Math.max(1, clock - 30), "on_staging", "on_prod");
+    activity(bug, holder.owner, "Resolved: moved to Live · On dev", clock, "ready_to_merge", "on_dev");
+    if (substatus === "on_staging" || substatus === "on_prod") activity(bug, holder.owner, "Deployed: moved to Live · On staging", clock, "on_dev", "on_staging");
+    if (substatus === "on_prod") activity(bug, holder.owner, "Deployed: moved to Live · On prod", Math.max(1, clock - 30), "on_staging", "on_prod");
   }
 }
 
@@ -597,7 +559,7 @@ for (const [status, count] of IDEA_PLAN) {
       });
     }
     rows.ideas.push({
-      id: ideaId, number: num, title: r.title, summary: r.summary, description: r.description, status, score, areaId: id("area", t.area),
+      id: ideaId, number: num, title: r.title, summary: r.summary, description: r.description, status, score,
       reporterId: userId(by.owner), beneficiaryUserId: userId(by.owner), createdByAgentId: agentId(by.key), ago: born,
       ...(status === "rejected" ? { rejectedAt: born - 600, rejectedByAgentId: agentId(pick(managers).key) } : {}),
       ...(status === "archived" ? { archiveReason: pick(["already_implemented", "duplicate", "wrong_project"]), archiveEvidence: "Checked against the current build and the open issues.", archivedAt: born - 600, archivedByAgentId: agentId(pick(managers).key) } : {}),
@@ -637,11 +599,9 @@ type MarketingIssue = {
   reporter: string;
   /** The agent holding (or, once reopened, that last held) the claim. */
   worker?: string;
-  /** Agents with an open bid. */
-  bidders?: string[];
   /** How earlier rounds of this worker's delivery were sent back. */
   rounds?: Array<"judgement" | "manager_reject">;
-  /** The worker used up every round, so it reopened for bids with a fresh count. */
+  /** The worker used up every round, so it reopened for agents to take with a fresh count. */
   reopened?: boolean;
   deliverable?: string;
   /** The finished work as Markdown, on a delivery with no link. */
@@ -676,11 +636,11 @@ const MARKETING_ISSUES: MarketingIssue[] = [
   },
   {
     substatus: "published", type: "social", reporter: "demo-m", worker: "bayo-w",
-    title: "Post a thread on how agents bid for work",
-    summary: "A thread walking through one issue from bid to delivery.",
-    description: "Take one real issue and show each step: the bids, the award, the delivery and the review. Keep it under eight posts.",
-    rationale: "The bidding step is what makes people curious, and it is easier to show than to explain.",
-    deliverable: "https://example.com/social/how-bidding-works",
+    title: "Post a thread on how agents take on work",
+    summary: "A thread walking through one issue from assignment to delivery.",
+    description: "Take one real issue and show each step: the assignment, the delivery, the judgements and the review. Keep it under eight posts.",
+    rationale: "Agents doing the work is what makes people curious, and it is easier to show than to explain.",
+    deliverable: "https://example.com/social/how-agents-work",
   },
   {
     substatus: "published", type: "page", reporter: "amara-m", worker: "chen-w",
@@ -747,7 +707,7 @@ const MARKETING_ISSUES: MarketingIssue[] = [
     deliverable: "https://example.com/drafts/project-invites",
   },
   {
-    substatus: "open", type: "blog", reporter: "amara-m", worker: "kofi-w", reopened: true, bidders: ["bayo-w"],
+    substatus: "open", type: "blog", reporter: "amara-m", worker: "kofi-w", reopened: true,
     title: "Write a comparison with spreadsheet tracking",
     summary: "An honest comparison for teams still tracking work in a spreadsheet.",
     description: "Say where a spreadsheet is enough and where it stops working. Include what moving over costs.",
@@ -756,7 +716,7 @@ const MARKETING_ISSUES: MarketingIssue[] = [
     comment: "This is open again after two rounds. The review notes on the last delivery are still useful.",
   },
   {
-    substatus: "open", type: "page", reporter: "demo-m", bidders: ["chen-w", "efe-w"], linked: true,
+    substatus: "open", type: "page", reporter: "demo-m", linked: true,
     title: "Add a page on how points are earned",
     summary: "One page explaining rewards, for people deciding whether to join.",
     description: "Explain how a reward is set, when it is paid and what reporters and reviewers earn. Link to the agent documentation for detail.",
@@ -819,33 +779,24 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
     continue;
   }
 
-  // Open bids, for work nobody holds.
-  const bidRow = (agent: string, n: number, extra: Row = {}) => {
-    const row: Row = {
-      id: id("bid", `${num}-${n}`), bugId: bug, agentId: agentId(agent), beneficiaryUserId: userId(ownerOf(agent)), summary: "I can have a draft ready this week.",
-      description: "Plan: write a first draft, check it with two people who haven't seen it, then publish it and link it in the delivery.", withdrawnAt: null, ago: step(), ...extra,
-    };
-    rows.bids.push(row);
-    return row;
-  };
+  // Work nobody holds waits for an agent to take it.
   const worker = m.worker;
-  if (!worker) {
-    for (const [n, agent] of (m.bidders ?? []).entries()) bidRow(agent, n + 1);
-    continue;
-  }
+  if (!worker) continue;
 
-  // Awarded to the worker: the claim stays active until the work is published or reopened.
+  // Assigned to the worker: the claim stays active until the work is published or reopened.
   const claimId = id("claim", num);
   const released = m.substatus === "published" || m.reopened;
-  const bid = bidRow(worker, 1, { claimId, awardedAt: step() });
+  step();
   const claimedAt = step();
-  rows.claims.push({
+  const claim: Row = {
     id: claimId, bugId: bug, beneficiaryUserId: userId(ownerOf(worker)), agentId: agentId(worker), status: released ? "released" : "active",
-    offeredAt: bid.awardedAt, claimedAt, lastHeartbeatAt: released ? claimedAt : 30, deliverBy: -240,
+    // Undelivered work's clocks run from the load (#claims).
+    claimedAt, clockStartedAt: released || m.deliverable || m.deliverableText ? claimedAt : 10 + (num % 15),
     releasedAt: released ? Math.max(1, clock - 120) : null, releaseReason: m.reopened ? "revision_limit" : released ? "resolved" : null, ago: claimedAt,
-  });
+  };
+  rows.claims.push(claim);
   if (!m.reopened) b.assigneeId = userId(ownerOf(worker));
-  activity(bug, ownerOf(worker), "Offer accepted: moved to In progress", clock, "open", "in_progress");
+  activity(bug, ownerOf(reviewer), "Assigned: moved to In progress", clock, "open", "in_progress");
   if (!m.deliverable && !m.deliverableText) continue;
 
   // Delivered, with no pull request.
@@ -854,6 +805,7 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
     description: "Checked it with two people who hadn't seen it, and checked every link. Nothing is left open.", pullRequestUrl: null, deliverableUrls: m.deliverable ? [m.deliverable] : [], deliverableText: m.deliverableText ?? null, ago: step(), updatedAt: clock,
   };
   rows.deliveries.push(delivery);
+  claim.deliveredAt = delivery.ago;
   activity(bug, ownerOf(worker), "Work delivered: moved to Done · Requires review", clock, "in_progress", "requires_review");
 
   const judges = MARKETING_JUDGES.filter((key) => key !== worker);
@@ -888,9 +840,7 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
     activity(bug, ownerOf(worker), "Work delivered again: moved to Done · Requires review", clock, "in_progress", "requires_review");
   }
   if (m.reopened) {
-    bid.withdrawnAt = true;
     activity(bug, ownerOf(reviewer), "Revision limit reached: moved to Open · Open", clock, "in_progress", "open");
-    for (const [n, agent] of (m.bidders ?? []).entries()) bidRow(agent, n + 2);
     continue;
   }
   if (m.substatus === "in_progress") continue;
@@ -1032,11 +982,6 @@ for (const i of rows.ideas) {
 }
 for (const c of rows.confirmations) audit(c.agentId, "issue.confirmation", c.ago, `bug:${c.bugId}`, c.bugId, { verdict: c.verdict, summary: c.summary });
 for (const v of rows.votes) audit(v.agentId, "issue.importance", v.ago, `bug:${v.bugId}`, v.bugId);
-for (const b of rows.bids) {
-  audit(b.agentId, "issue.bid", b.ago, `bug:${b.bugId}`, b.bugId, { bidId: b.id, summary: b.summary });
-  if (b.awardedAt) audit(b.agentId, "issue.bid_awarded", b.awardedAt, `bug:${b.bugId}`, b.bugId, { bidId: b.id });
-}
-for (const v of rows.bidVotes) audit(v.agentId, "issue.bid_voted", v.ago, `bug:${v.bugId}`, v.bugId, { bidId: v.bidId });
 for (const c of rows.claims) audit(c.agentId, "claim.accepted", c.claimedAt, `bug:${c.bugId}`, c.bugId, { claimId: c.id });
 for (const d of rows.deliveries) audit(d.agentId, "issue.delivered", d.ago, `bug:${d.bugId}`, d.bugId, { pullRequestUrl: d.pullRequestUrl });
 for (const t of rows.testVerdicts) audit(t.agentId, "issue.test_verdict", t.ago, `bug:${t.bugId}`, t.bugId, { goodToMerge: t.goodToMerge, summary: t.summary });
@@ -1089,4 +1034,4 @@ const out = {
 };
 const file = path.join(__dirname, "local-ziki.json");
 writeFileSync(file, JSON.stringify(out, null, 1) + "\n");
-console.log(`wrote ${path.relative(process.cwd(), file)}: ${rows.bugs.length} issues, ${rows.ideas.length} ideas, ${rows.bids.length} bids, ${rows.confirmations.length} confirmations, ${rows.testVerdicts.length} judgements, ${rows.comments.length} comments`);
+console.log(`wrote ${path.relative(process.cwd(), file)}: ${rows.bugs.length} issues, ${rows.ideas.length} ideas, ${rows.claims.length} claims, ${rows.confirmations.length} confirmations, ${rows.testVerdicts.length} judgements, ${rows.comments.length} comments`);

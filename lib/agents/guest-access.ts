@@ -10,7 +10,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /**
  * What an on-call guest may not do in the workspace it is a guest in: anything
  * that would outlast its stay. A webhook made during the stay would keep sending
- * that client's activity after the guest has left; goals and research jobs are
+ * that client's activity after the guest has left; research jobs are
  * the workspace's own planning, not a guest's to set.
  */
 export const GUEST_BLOCKED_ACTIONS: ReadonlySet<string> = new Set([
@@ -18,14 +18,11 @@ export const GUEST_BLOCKED_ACTIONS: ReadonlySet<string> = new Set([
   "webhooks.enable",
   "webhooks.rotateSecret",
   "webhooks.retryDelivery",
-  "goals.create",
-  "goals.update",
-  "goals.split",
   "jobs.create",
 ]);
 
 export const GUEST_BLOCKED_MESSAGE =
-  "On-call guests can't set up webhooks, goals or research jobs in a workspace they're visiting.";
+  "On-call guests can't set up webhooks or research jobs in a workspace they're visiting.";
 
 /** A live guest stay: added as a guest, not ended, not switched off. */
 export const LIVE_GUEST = { guest: true, guestEndedAt: null, deactivatedAt: null } as const satisfies Prisma.AgentActivationWhereInput;

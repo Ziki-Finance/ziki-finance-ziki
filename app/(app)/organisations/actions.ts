@@ -79,7 +79,7 @@ export async function selectOrganisationAction(formData: FormData): Promise<void
   await enterOrganisation(organisation.id);
 }
 
-/** Create an organisation owned by the person, with its Web project (Solo when they chose it, #solo), and enter it. */
+/** Create an organisation owned by the person, with its Web project, and enter it. */
 export async function createOrganisationAction(
   _previous: OrganisationFormResult | undefined,
   formData: FormData,
@@ -100,7 +100,6 @@ export async function createOrganisationAction(
   const confirmDuplicate = formData.get("confirmDuplicate");
   const result = await createOrganisation(prisma, user, {
     ...input,
-    solo: formData.get("solo") === "true",
     ...(typeof confirmDuplicate === "string" && confirmDuplicate ? { confirmDuplicate } : {}),
   });
   if (!result.ok) {
@@ -214,7 +213,7 @@ export async function inviteByEmailAction(
     outcomes.push({ ok: true, email: result.invite.email, delivery, link: inviteUrl(result.rawToken) });
   }
 
-  revalidatePath("/[org]/settings", "layout");
+  revalidatePath("/[org]/old_settings", "layout");
   return { outcomes };
 }
 
@@ -228,7 +227,7 @@ export async function resetShareLinkAction(organisationId: string): Promise<Rese
   }
   const result = await resetShareLink(prisma, user, { organisationId });
   if (!result.ok) return result;
-  revalidatePath("/[org]/settings", "layout");
+  revalidatePath("/[org]/old_settings", "layout");
   return { ok: true, url: result.url };
 }
 
@@ -236,7 +235,7 @@ export async function resetShareLinkAction(organisationId: string): Promise<Rese
 export async function revokeShareLinkAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const result = await revokeShareLink(prisma, user, String(formData.get("linkId") ?? ""));
-  if (result.ok) revalidatePath("/[org]/settings", "layout");
+  if (result.ok) revalidatePath("/[org]/old_settings", "layout");
 }
 
 /**
@@ -260,7 +259,7 @@ export async function acceptShareLinkAction(formData: FormData): Promise<void> {
 export async function revokeInviteAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const result = await revokeInvite(prisma, user, String(formData.get("inviteId") ?? ""));
-  if (result.ok) revalidatePath("/[org]/settings", "layout");
+  if (result.ok) revalidatePath("/[org]/old_settings", "layout");
 }
 
 export type AcceptInviteActionResult = { error?: string };

@@ -18,7 +18,6 @@ export type WorkItemDocument = {
   substatus?: string;
   substatusOrder: number;
   typeId?: string;
-  areaId?: string;
   reporterId?: string;
   assigneeId?: string;
   createdByAgentId?: string;
@@ -35,6 +34,7 @@ export type WorkItemDocument = {
   boostedAt?: number;
   voteCount: number;
   score: number;
+  /** Always 0: issue rewards are gone, but the live collection requires the field until it is rebuilt. */
   reward: number;
   createdAt: number;
   updatedAt: number;
@@ -56,7 +56,6 @@ export const WORK_ITEMS_SCHEMA = {
     { name: "substatus", type: "string", facet: true, optional: true },
     { name: "substatusOrder", type: "int32", sort: true },
     { name: "typeId", type: "string", facet: true, optional: true },
-    { name: "areaId", type: "string", facet: true, optional: true },
     { name: "reporterId", type: "string", facet: true, optional: true },
     { name: "assigneeId", type: "string", facet: true, optional: true },
     { name: "createdByAgentId", type: "string", facet: true, optional: true },

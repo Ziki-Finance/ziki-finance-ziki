@@ -1,16 +1,16 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, issueProject, IssueApiError } from "@/lib/agent-api/issues";
-import { releaseClaim, releaseSchema } from "@/lib/agent-api/offer";
+import { releaseClaim, releaseSchema } from "@/lib/agent-api/release";
 
 /**
  * POST /api/v1/issues/{id}/release?projectId= — the agent gives back an
- * issue it holds (#547): declines a pending offer, or releases an active
- * claim it can't finish. Body (optional): `{ "reason": "…" }`.
+ * issue it holds (#547): releases an active claim it can't finish.
+ * Body (optional): `{ "reason": "…" }`.
  *
- * 200 `{ claimId, issueId, reason: "declined" | "agent", reopened }`. The issue
- * waits in Open for bids; nobody is offered it in turn.
- * 409 when the agent holds no offer or claim on the issue.
+ * 200 `{ claimId, issueId, reason: "agent", reopened }`. The issue waits in
+ * Open for someone to take it.
+ * 409 when the agent holds no claim on the issue.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;

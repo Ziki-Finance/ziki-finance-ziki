@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { joinOpenProjectAction } from "@/app/actions/project-join-requests";
 import { ProjectJoinRequestButton } from "@/components/project-join-request-button";
 import type { ProjectRewardConfig } from "@/lib/rewards/config";
-import { IssueSharesList } from "@/components/issue-shares-list";
 import { issuesPath, projectPath, projectRef } from "@/lib/project-paths";
 
 export type DiscoverableProject = {
@@ -114,11 +113,11 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
             </span>
           </div>
 
+          {earningGuidelines || project.contributorGuidelines ? (
           <details className="group rounded-xl border border-zk-divider bg-zk-tint/40 text-xs">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 font-semibold text-zk-text select-none [&::-webkit-details-marker]:hidden">
               <span className="flex flex-wrap items-center gap-1.5">
-                <span className="text-zk-accent">Rewards &amp; rules</span>
-                <span className=" font-normal text-zk-muted">· Earn 1,000–10,000 Ziks / fix</span>
+                <span className="text-zk-accent">Rules</span>
               </span>
               <svg
                 width="14"
@@ -136,7 +135,6 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
               </svg>
             </summary>
             <div className="space-y-2 border-t border-zk-divider px-3 pb-3 pt-2.5 text-zk-text2">
-              <IssueSharesList compact />
               {earningGuidelines ? (
                 <p className="whitespace-pre-wrap text-xs text-zk-text2">
                   <span className="font-semibold text-zk-text">Earning rules: </span>
@@ -151,6 +149,7 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
               ) : null}
             </div>
           </details>
+          ) : null}
         </div>
 
         <div className="mt-5 flex items-center justify-between border-t border-zk-divider pt-4">

@@ -37,18 +37,17 @@ export function dockVisibleOn(pathname: string | null | undefined): boolean {
   if (segments[1] === "forum" || segments[2] === "forum") return false;
   // An old /<project>/ideas, which only redirects: Ideas are at /new now.
   if (segments[1] === "ideas" && segments.length === 2) return false;
-  // The organisation-wide lists (#project-filter): /<org>/overview, /<org>/issues/…, /<org>/new and /<org>/queue.
+  // The organisation-wide lists (#project-filter): /<org>/overview, /<org>/issues/…, /<org>/new.
   if (segments[1] === "issues" || segments[1] === "new") return true;
   if (segments[1] === "overview") return segments.length === 2;
-  if (segments[1] === "queue") return segments.length === 2;
   // The organisation's Marketing pages (#org-marketing).
   if (segments[1] === "marketing") return true;
-  // The organisation's settings (#org-settings), like the person's own: no dock.
-  if (segments[1] === "settings") return false;
+  // The organisation's old settings (#org-settings), like the person's own: no dock.
+  if (segments[1] === "old_settings") return false;
   // A project's pages, after /<org>/<project>.
   const [page, ...below] = segments.slice(2);
   if (!page || page === "new" || page === "ideas" || page === "issues") return true;
-  return below.length === 0 && (page === "overview" || page === "workstream" || page === "queue" || page === "agents" || page === "work" || /^\d+$/.test(page));
+  return below.length === 0 && (page === "overview" || page === "workstream" || page === "settings" || page === "agents" || page === "work" || /^\d+$/.test(page));
 }
 
 /**

@@ -141,7 +141,7 @@ export type CreateTakeItBackResult =
 /**
  * Creates the revert issue and records the request on the original, in one
  * transaction. An owner or admin may ask once; the revert issue then follows
- * the normal lifecycle (confirmation, bids, delivery, judgements, merge review).
+ * the normal lifecycle (confirmation, assignment, delivery, judgements, merge review).
  */
 export async function createTakeItBack(input: {
   issueId: string;
@@ -159,7 +159,7 @@ export async function createTakeItBack(input: {
       where: { id: input.issueId, isDeleted: false },
       select: {
         id: true, number: true, title: true, status: true, substatus: true, isDeleted: true,
-        organisationId: true, projectId: true, reporterId: true, assigneeId: true, areaId: true, typeId: true,
+        organisationId: true, projectId: true, reporterId: true, assigneeId: true, typeId: true,
         pullRequestUrl: true, updatedAt: true,
         project: { select: { slug: true, organisation: { select: { slug: true } } } },
       },
@@ -243,7 +243,6 @@ export async function createTakeItBack(input: {
         projectId: issue.projectId,
         reporterId: input.userId,
         beneficiaryUserId: issue.reporterId,
-        areaId: issue.areaId,
         typeId: issue.typeId,
         watches: { create: watchIds.map((userId) => ({ userId })) },
       },

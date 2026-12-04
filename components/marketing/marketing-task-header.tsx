@@ -13,7 +13,6 @@ export type MarketingTaskHeaderProps = {
   status: Status;
   substatus: Substatus;
   taskType?: { id: string; name: string } | null;
-  reward?: number | null;
   revisionCount: number;
   maxRevisions: number;
   projectSlug: ProjectRef;

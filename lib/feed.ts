@@ -3,7 +3,6 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { defaultProjectIdFor } from "@/lib/organisation-context";
-import { projectAreaFilterWhere } from "@/lib/project-area-filter";
 
 export type FeedCursor = { after: string; afterId: string };
 /** The historical page size, kept as the default so pollers are not broken. */
@@ -50,10 +49,9 @@ export function parseFeedCursor(params: URLSearchParams): FeedCursor | null {
   return { after: new Date(after).toISOString(), afterId };
 }
 
-export function feedWhere(organisationId: string, projectId: string, cursor: FeedCursor | null, area: string | null = null): Prisma.BugWhereInput {
+export function feedWhere(organisationId: string, projectId: string, cursor: FeedCursor | null): Prisma.BugWhereInput {
   return {
     organisationId, projectId, ...PRODUCT_TRACK, isDeleted: false,
-    ...projectAreaFilterWhere(area),
     ...(cursor ? { OR: [
       { createdAt: { gt: new Date(cursor.after) } },
       { createdAt: new Date(cursor.after), id: { gt: cursor.afterId } },
@@ -74,13 +72,13 @@ export async function feedProject(organisationId: string, requested?: string | n
   return prisma.project.findFirst({ where: { id, organisationId }, select: { id: true, name: true } });
 }
 
-export async function readFeed(organisationId: string, projectId: string, cursor: FeedCursor | null, area: string | null = null, limit: number = FEED_PAGE_SIZE) {
+export async function readFeed(organisationId: string, projectId: string, cursor: FeedCursor | null, limit: number = FEED_PAGE_SIZE) {
   const pageSize = Math.min(Math.max(Math.trunc(limit) || FEED_PAGE_SIZE, 1), FEED_MAX_PAGE_SIZE);
   const rows = await prisma.bug.findMany({
-    where: feedWhere(organisationId, projectId, cursor, area),
+    where: feedWhere(organisationId, projectId, cursor),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: pageSize + 1,
-    select: { id: true, number: true, title: true, status: true, createdAt: true, projectId: true, areaId: true },
+    select: { id: true, number: true, title: true, status: true, createdAt: true, projectId: true },
   });
   const issues = rows.slice(0, pageSize);
   const last = issues.at(-1);

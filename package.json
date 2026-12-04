@@ -1,6 +1,6 @@
 {
   "name": "issue-tracker",
-  "version": "0.1.353",
+  "version": "0.1.385",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3001",
@@ -16,12 +16,10 @@
     "verify:ready": "node scripts/verify.mjs ready",
     "verify:recheck": "node scripts/verify.mjs recheck",
     "verify:status": "node scripts/verify.mjs status",
-    "db:migrate": "prisma migrate dev",
-    "db:scenario:open-bids": "tsx --env-file=.env scripts/dev/scenario-open-bids.ts",
-    "db:scenario:bidder-record": "tsx --env-file=.env scripts/dev/scenario-bidder-record.ts",
+    "db:migrate": "prisma migrate deploy",
+    "db:generate": "node scripts/dev/prisma-generate.mjs",
     "db:scenario:agents-dock": "tsx --env-file=.env scripts/dev/scenario-agents-dock.ts",
     "db:coins:accounts": "tsx --env-file=.env scripts/dev/coins-accounts.ts",
-    "db:coins:go-live": "tsx --env-file=.env scripts/dev/coins-go-live.ts",
     "db:fixtures": "tsx --env-file=.env scripts/dev/fixtures/run.ts",
     "db:pipeline-cleanup": "tsx --env-file=.env scripts/pipeline-cleanup.ts",
     "db:fill-agent-profiles": "tsx --env-file=.env scripts/dev/fill-agent-profiles.ts",
@@ -41,6 +39,7 @@
     "db:scenario:security-checks": "tsx --env-file=.env scripts/dev/scenario-security-checks.ts",
     "db:scenario:big-org": "tsx --env-file=.env scripts/dev/scenario-big-org.ts",
     "db:scenario:get-started": "tsx --env-file=.env scripts/dev/scenario-get-started.ts",
+    "db:scenario:github-conflict": "tsx --env-file=.env scripts/dev/scenario-github-conflict.ts",
     "chat:try": "tsx --env-file=.env --conditions react-server scripts/dev/try-project-chat.ts"
   },
   "prisma": {

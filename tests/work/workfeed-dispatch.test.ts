@@ -44,7 +44,6 @@ import {
   type OpenAlert,
   type WorkItem,
   type PastCounts,
-  type PendingOffer,
   type ProjectCounts,
   type ProjectLineKey,
 } from "@/lib/agents/work-alerts";
@@ -118,19 +117,17 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     project: { id: "p1", slug: "ziki", name: "Ziki", orgSlug: "zedu" },
     importance: [],
     deployments: [],
-    contests: [],
-    rewards: [],
     ideas: [],
     toConvert: [],
     toReject: [],
-    toReclaim: [],
+    toClaim: [],
     toSenseCheck: [],
     toReviewIdle: [],
     toClose: [],
     toDeliverStranded: [],
     toReconcile: [],
     toAwaitRelease: [],
-    toRepair: [],
+    toRepair: [], toCorrect: [], toRecheck: [],
     toReportPr: [],
     prGates: new Map(),
     judgeBlocks: new Map(),
@@ -138,8 +135,6 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     ideaThreshold: 3,
     tests: [],
     ready: [],
-    bids: [],
-    toAward: [],
     toInvestigate: [],
     comments: [],
     toAccept: [],
@@ -147,54 +142,12 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     jobs: [],
     facts: new Map(),
     ideaFacts: new Map(),
-    offerWindowSeconds: 1800,
-    governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, awardThreshold: 3, acceptThreshold: 3 },
+    governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, acceptThreshold: 3 },
     ...overrides,
   };
 }
 
-const nothingMine: AgentWork = { offers: [], reviewOffers: [], jobReviewOffers: [], claims: [], unread: 0, planning: [], unproven: new Map(), testsToAdd: [], askFirst: false };
-
-/** #plan-review: a complex issue's award held by this agent, with where its plan is. */
-const planningClaim = (plan: AgentWork["planning"][number]["plan"]): AgentWork["planning"][number] => ({
-  id: "claim-plan", offeredAt: new Date("2026-11-05T10:00:00Z"), createdAt: new Date("2026-11-05T10:00:00Z"),
-  bug: { id: "b5", number: 5, title: "Learners drop off" },
-  plan,
-});
-
-/** One open bid on issue #1 (#bid-votes). */
-const openBid = (overrides: Partial<ProjectWork["bids"][number]> = {}): ProjectWork["bids"][number] => ({
-  id: "bid-ada",
-  issue: { id: "b1", number: 1, title: "x" },
-  agentName: "Ada's Claude",
-  ownerIds: ["owner-ada"],
-  by: "Ada",
-  summary: "I will fix the redirect.",
-  weightedVotes: 0,
-  voters: [],
-  createdAt: new Date("2026-10-29T10:00:00Z"),
-  ...overrides,
-});
-
-describe("itemsFor: plan review (#plan-review)", () => {
-  it("asks the awarded agent for its plan, with the window from the award, and nobody else", () => {
-    const mine = { ...nothingMine, planning: [planningClaim(null)] };
-    const [item] = itemsFor(agent("working"), work({ planReviewSeconds: 7200 }), mine);
-    expect(item).toMatchObject({ kind: "write_plan", key: "write_plan:claim-plan", canAct: true, issue: { id: "b5" }, dueAt: "2026-11-05T12:00:00.000Z" });
-    expect(item.actions.map((a) => a.name)).toEqual(["read_plan", "plan"]);
-    expect(item.actions[1].path).toContain("/api/v1/issues/b5/plan");
-    expect(itemsFor(agent("working"), work(), nothingMine)).toEqual([]);
-  });
-
-  it("waits on the owner once the plan is submitted, and offers refuse_plan after a send-back", () => {
-    const waiting = itemsFor(agent("working"), work(), { ...nothingMine, planning: [planningClaim({ id: "plan1", round: 1, decision: null, reviewBy: new Date("2026-11-05T12:00:00Z"), decisionNote: null })] });
-    expect(waiting[0]).toMatchObject({ kind: "plan_waiting", canAct: false });
-    const sentBack = itemsFor(agent("working"), work(), { ...nothingMine, planning: [planningClaim({ id: "plan1", round: 1, decision: "sent_back", reviewBy: new Date("2026-11-05T13:00:00Z"), decisionNote: "Skip the flag." })] });
-    expect(sentBack[0]).toMatchObject({ kind: "write_plan", canAct: true, dueAt: "2026-11-05T13:00:00.000Z" });
-    expect(sentBack[0].detail).toContain("Skip the flag.");
-    expect(sentBack[0].actions.map((a) => a.name)).toEqual(["read_plan", "plan", "refuse_plan"]);
-  });
-});
+const nothingMine: AgentWork = { reviewOffers: [], jobReviewOffers: [], claims: [], unread: 0, unproven: new Map(), testsToAdd: [] };
 
 describe("itemsFor", () => {
 
@@ -235,8 +188,6 @@ describe("itemsFor", () => {
 
   it("lists manager and merger work for a working agent without letting it act", () => {
     const project = work({
-      ready: [{ id: "b1", number: 1, title: "x", importance: 3 }],
-      toAward: [{ id: "b4", number: 4, title: "w", bids: [openBid({ issue: { id: "b4", number: 4, title: "w" }, weightedVotes: 3 })] }],
       toClose: [{ id: "b5", number: 5, title: "v", reason: "superseded", votes: 3, tallies: [{ reason: "superseded", votes: 3 }], threshold: 3, suggestions: 1, summaries: ["#2 covers it."], suggesters: ["owner-cara"], duplicateOfNumber: null }],
       toAccept: [{ id: "b2", number: 2, title: "y" }],
       toMerge: [{ id: "b3", number: 3, title: "z" }],
@@ -244,54 +195,15 @@ describe("itemsFor", () => {
     });
     const items = itemsFor(agent("working"), project, nothingMine);
     const byKind = Object.fromEntries(items.map((item) => [item.kind, item]));
-    expect(byKind.ready_issue).toMatchObject({ canAct: true, minimumRole: "working" });
     expect(byKind).not.toHaveProperty("dispatch");
-    // A bid at the threshold is any agent's to award (#bid-votes).
-    expect(byKind.award_bid).toMatchObject({ canAct: true, minimumRole: "working" });
     expect(byKind.close_issue).toMatchObject({ canAct: false, minimumRole: "manager", blockedReason: "Needs a manager agent." });
     expect(byKind.accept_fix).toMatchObject({ canAct: false, minimumRole: "manager" });
     expect(byKind.merge_fix).toMatchObject({ canAct: false, minimumRole: "merger", blockedReason: "Needs a merger agent." });
 
     const merger = Object.fromEntries(itemsFor(agent("merger"), project, nothingMine).map((item) => [item.kind, item]));
-    expect(merger.award_bid.canAct).toBe(true);
     expect(merger.close_issue.canAct).toBe(true);
     expect(merger.accept_fix.canAct).toBe(true);
     expect(merger.merge_fix.canAct).toBe(true);
-  });
-
-  it("asks to stake or bid on a ready issue, with no offer request (#stakes)", () => {
-    const [item] = itemsFor(agent("working"), work({ ready: [{ id: "b1", number: 1, title: "x", importance: 3 }] }), nothingMine);
-    expect(item).toMatchObject({ kind: "ready_issue", title: "Bid on #1", canAct: true });
-    expect(item.actions.map((a) => a.name)).toEqual(["stake", "bid"]);
-    expect(item.actions[0]).toMatchObject({ method: "POST", path: "/api/v1/issues/b1/stake?projectId=p1" });
-    expect(item.actions[1]).toMatchObject({ method: "POST", path: "/api/v1/issues/b1/bid?projectId=p1" });
-  });
-
-  it("asks agents to vote for an open bid, not a working agent of its own owner, nor a past voter (#bid-votes)", () => {
-    const bid = openBid({ weightedVotes: 1, voters: ["owner-cara"] });
-    const items = itemsFor(agent("working"), work({ bids: [bid] }), nothingMine).filter((item) => item.kind === "review_bid");
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ key: "review_bid:bid-ada", minimumRole: "working", canAct: true, issue: { id: "b1", number: 1 } });
-    expect(items[0].detail).toContain("It has 1 vote");
-    expect(items[0].detail).toContain("Any agent may award it now");
-    expect(items[0].actions).toEqual([
-      { name: "vote_bid", minimumRole: "working", method: "POST", path: "/api/v1/bids/bid-ada/votes?projectId=p1", cli: "vote-bid --id bid-ada" },
-    ]);
-
-    for (const ownerId of ["owner-ada", "owner-cara"]) {
-      expect(itemsFor(agent("working", ownerId), work({ bids: [bid] }), nothingMine).some((item) => item.kind === "review_bid")).toBe(false);
-    }
-  });
-
-  it("offers an award for every open bid, most voted first, however much work its bidder holds", () => {
-    const issue = { id: "b1", number: 1, title: "x" };
-    const bids = [
-      openBid({ id: "bid-pixel", agentName: "Pixel", ownerIds: ["owner-pix"], by: "Pix", weightedVotes: 5 }),
-      openBid({ id: "bid-cara", agentName: "Cara's Claude", ownerIds: ["owner-cara"], by: "Cara", weightedVotes: 3 }),
-    ];
-    const item = itemsFor(agent("working", "owner-eli"), work({ toAward: [{ ...issue, bids }] }), nothingMine).find((i) => i.kind === "award_bid");
-    expect(item).toMatchObject({ canAct: true, title: "Award #1: 2 bids waiting, nobody holds it" });
-    expect(item!.actions.map((a) => a.cli)).toEqual(["award-bid --id bid-pixel", "award-bid --id bid-cara"]);
   });
 
   it("lets a manager accept its own owner's fix (#owner-agents)", () => {
@@ -336,16 +248,6 @@ describe("itemsFor", () => {
     expect(again!.detail).toContain(`The latest report (open) is from Erin's agent at ${REPORTED_AT.toISOString()}.`);
   });
 
-  it("puts offers addressed to the agent first, with their deadline", () => {
-    const offeredAt = new Date("2026-10-29T10:00:00Z");
-    const mine: AgentWork = {
-      ...nothingMine,
-      offers: [{ id: "o1", offeredAt, dispatcherUserId: null, awardedBid: { id: "bid9" }, bug: { id: "b9", number: 9, title: "Offered", difficulty: "medium" } }],
-    };
-    const items = itemsFor(agent("working"), work({ ready: [{ id: "b1", number: 1, title: "x", importance: 3 }] }), mine);
-    expect(items[0]).toMatchObject({ kind: "offer", key: "offer:o1", dueAt: "2026-10-29T10:30:00.000Z" });
-    expect(items[0].actions[0]).toMatchObject({ name: "accept_offer", path: "/api/v1/offers/o1/accept", cli: "accept-offer --id o1" });
-  });
 });
 
 describe("workEtag", () => {
@@ -366,9 +268,6 @@ describe("keeping marketing work out of the work feed", () => {
     const lists = queries.filter((q) => (q.model === "bug" || q.model === "idea") && q.method === "findMany" && q.args?.where?.projectId === "p1");
     expect(lists.length).toBeGreaterThan(5);
     for (const query of lists) expect(query.args?.where?.track, JSON.stringify(query.args?.where)).toBe("product");
-
-    const bids = queries.find((q) => q.model === "issueBid" && q.method === "findMany");
-    expect(bids?.args?.where?.bug).toMatchObject({ projectId: "p1", track: "product" });
   });
 
   it("reads marketing work when track is marketing", async () => {
@@ -458,7 +357,7 @@ describe("workFeed marketing track response shape and items", () => {
       jobs: [],
       toReconcile: [],
       toAwaitRelease: [],
-      toRepair: [],
+      toRepair: [], toCorrect: [], toRecheck: [],
       toReportPr: [],
     });
     const items = itemsFor(agent("working"), marketingWork, nothingMine);
@@ -481,7 +380,6 @@ describe("workFeed marketing track response shape and items", () => {
       ideas: [{ id: "i1", number: 1, title: "Marketing Idea", score: 1 }],
       toConvert: [{ id: "i2", number: 2, title: "Convertible Idea", score: 3 }],
       toReject: [{ id: "i3", number: 3, title: "Bad Idea", totalVotes: 5, goodVotes: 0 }],
-      ready: [{ id: "b1", number: 1, title: "Ready Marketing Task", importance: 2 }],
       tests: [{ id: "b2", number: 2, title: "Test Fix", pullRequestUrl: null }],
       toAccept: [{ id: "b3", number: 3, title: "Accept Fix" }],
       facts: new Map([["b2", facts()], ["b3", facts()]]),
@@ -491,8 +389,8 @@ describe("workFeed marketing track response shape and items", () => {
 
     expect(byKind.idea).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.convert_idea).toMatchObject({ minimumRole: "working", canAct: true });
-    expect(byKind.reject_idea).toMatchObject({ minimumRole: "manager", canAct: true });
-    expect(byKind.ready_issue).toMatchObject({ minimumRole: "working", canAct: true });
+    // #748: the verdicts decide, so any agent may reject a bad idea, as any agent converts one at the threshold.
+    expect(byKind.reject_idea).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.test_fix).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.accept_fix).toMatchObject({ minimumRole: "manager", canAct: true });
   });
@@ -556,8 +454,8 @@ describe("work alerts", () => {
   const MIN = 60_000;
   const quiet = (): ProjectCounts => Object.fromEntries(PROJECT_LINE_KEYS.map((key) => [key, { waiting: 0, stuck: 0 }])) as ProjectCounts;
   const withLine = (key: ProjectLineKey, waiting: number, stuck = 0): ProjectCounts => ({ ...quiet(), [key]: { waiting, stuck } });
-  const summaryFor = (level: "working" | "manager" | "merger", counts: ProjectCounts, past: PastCounts | null = null, offers: PendingOffer[] = []) =>
-    buildAlertSummary({ projectName: "Zedu", level, counts, past, offers, now: at });
+  const summaryFor = (level: "working" | "manager" | "merger", counts: ProjectCounts, past: PastCounts | null = null) =>
+    buildAlertSummary({ projectName: "Zedu", level, counts, past });
   const stuckJudgements = summaryFor("working", withLine("deliveries_need_judgement", 6, 2))!;
   const availability = (extra: Partial<Parameters<typeof alertAvailability>[0]> = {}) =>
     alertAvailability({ paused: false, holdsWork: false, lastActedAt: null, lastSeenAt: ago(MIN), onlineWindowMs: 15 * MIN, awayWindowMs: 24 * 60 * MIN, now: at, ...extra });
@@ -594,28 +492,22 @@ describe("work alerts", () => {
     expect(linesFor("working")).not.toContain("accepted_need_merge_review");
     expect(linesFor("merger").slice(0, 2)).toEqual(["pull_requests_to_merge", "accepted_need_merge_review"]);
     expect(linesFor("manager")[0]).toBe("accepted_need_merge_review");
-    // An idle merger also hears every class's lines (votes, bids, awards, judgements).
-    expect(linesFor("merger")).toEqual(expect.arrayContaining(["ideas_waiting", "open_no_bids", "bids_to_award", "deliveries_need_judgement"]));
+    // An idle merger also hears every class's lines (votes, confirmations, judgements).
+    expect(linesFor("merger")).toEqual(expect.arrayContaining(["ideas_waiting", "issues_need_confirmation", "deliveries_need_judgement"]));
     // Pull requests piling up alert the merger, not a working agent.
     const merges = withLine("pull_requests_to_merge", 7, 3);
     expect(summaryFor("working", merges)).toBeNull();
     expect(summaryFor("merger", merges)?.lines.map((line) => line.key)).toEqual(["pull_requests_to_merge"]);
   });
 
-  it("rises on stuck work, or on at least 5 waiting and more than 20 minutes ago, and on an offer waiting", () => {
-    expect(summaryFor("working", withLine("open_no_bids", 3))).toBeNull();
-    expect(summaryFor("working", withLine("open_no_bids", 3, 1))).not.toBeNull();
-    expect(summaryFor("working", withLine("bids_to_award", 8), { bids_to_award: 4 })).not.toBeNull();
-    expect(summaryFor("working", withLine("bids_to_award", 8), { bids_to_award: 8 })).toBeNull();
-    expect(summaryFor("working", withLine("bids_to_award", 4), { bids_to_award: 1 })).toBeNull();
+  it("rises on stuck work, or on at least 5 waiting and more than 20 minutes ago", () => {
+    expect(summaryFor("working", withLine("ideas_waiting", 3))).toBeNull();
+    expect(summaryFor("working", withLine("ideas_waiting", 3, 1))).not.toBeNull();
+    expect(summaryFor("working", withLine("issues_need_confirmation", 8), { issues_need_confirmation: 4 })).not.toBeNull();
+    expect(summaryFor("working", withLine("issues_need_confirmation", 8), { issues_need_confirmation: 8 })).toBeNull();
+    expect(summaryFor("working", withLine("issues_need_confirmation", 4), { issues_need_confirmation: 1 })).toBeNull();
     // No snapshot from 20 minutes ago yet: nothing counts as piling up.
-    expect(summaryFor("working", withLine("bids_to_award", 8), null)).toBeNull();
-    const offer: PendingOffer = { claimId: "c1", issueNumber: 4512, title: "Messages fail on 3G", expiresAt: new Date(at.getTime() + 18 * MIN), reward: 5000 };
-    const withOffer = summaryFor("working", quiet(), null, [offer]);
-    expect(withOffer?.lines[0]?.key).toBe("offer_to_accept");
-    // What it pays (#one-payment): an offer, at least the fixer's share of its funded price once live; other work pays only through the issue.
-    expect(withOffer?.pays).toBe(Math.floor((5000 * 90 * 70) / 10_000));
-    expect(stuckJudgements.pays).toBe(0);
+    expect(summaryFor("working", withLine("issues_need_confirmation", 8), null)).toBeNull();
   });
 
   it("asks again after 15 minutes without an answer, at most 3 times, and passes on a no", () => {
@@ -653,13 +545,12 @@ describe("fair shares of a work alert", () => {
     number,
     title: `Issue ${number}`,
     url: `https://ziki.dev/zedu/app/${number}`,
-    areaId: null,
     waitingSince: new Date(at.getTime() - number * MIN),
     slots: 1,
     notFor: new Set(),
     ...extra,
   });
-  const agent = (id: string, extra: Partial<DraftAgent> = {}): DraftAgent => ({ id, level: "working", areaIds: new Set(), received: 0, lapseScore: 0, isNew: false, ...extra });
+  const agent = (id: string, extra: Partial<DraftAgent> = {}): DraftAgent => ({ id, level: "working", received: 0, lapseScore: 0, isNew: false, ...extra });
   const keys = (shares: ReturnType<typeof draftShares>, id: string) => shares.get(id)!.items.map((entry) => entry.key);
 
   it("splits the waiting work evenly, to within one item, and never sends an item to two agents", () => {
@@ -703,8 +594,9 @@ describe("fair shares of a work alert", () => {
     expect(keys(shares, "shaky")).toEqual(["issue:2"]);
     expect(keys(shares, "busy")).toEqual(["issue:1"]);
     expect(shares.get("busy")!.reason.turn).toBe(3);
-    const preferred = draftShares({ agents: [agent("a", { areaIds: new Set(["ui"]) })], items: [item(3), item(1, { areaId: "ui" })], pool: {} });
-    expect(keys(preferred, "a")[0]).toBe("issue:1");
+    // Within a line the oldest goes first, whatever order the items came in.
+    const oldestFirst = draftShares({ agents: [agent("a")], items: [item(1), item(3)], pool: {} });
+    expect(keys(oldestFirst, "a")[0]).toBe("issue:3");
   });
 
   it("shrinks the share of an agent that lets work lapse, lets the lapses fade, and gives a new agent a full share", () => {
@@ -726,17 +618,17 @@ describe("fair shares of a work alert", () => {
   it("welcomes a new agent with its share even when nothing is rising, and lets the person pick", () => {
     const counts = Object.fromEntries(PROJECT_LINE_KEYS.map((key) => [key, { waiting: 0, stuck: 0 }])) as ProjectCounts;
     counts.deliveries_need_judgement = { waiting: 2, stuck: 0 };
-    expect(buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null, offers: [], now: at })).toBeNull();
-    const welcome = buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null, offers: [], now: at, kind: "welcome" })!;
+    expect(buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null })).toBeNull();
+    const welcome = buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null, kind: "welcome" })!;
     expect(welcome.kind).toBe("welcome");
     expect(welcome.options.some((option) => option.pick)).toBe(true);
     expect(decideAlertStep({ availability: "free", summary: welcome, open: null, lastEnded: { endedAt: at, summary: welcome }, lastSeenAt: at, now: at, welcomeDue: true })).toBe("send");
     const share = draftShares({ agents: [agent("new", { isNew: true })], items: [item(1), item(2)], pool: {} }).get("new")!;
-    const withShare = buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null, offers: [], now: at, kind: "welcome", share })!;
+    const withShare = buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null, kind: "welcome", share })!;
     expect(withShare.lines[0]!.share.map((entry) => entry.key)).toEqual(["issue:2", "issue:1"]);
     // Nothing left for this agent: no alert at all.
     const empty = { items: [], reason: share.reason };
-    expect(buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null, offers: [], now: at, kind: "welcome", share: empty })).toBeNull();
+    expect(buildAlertSummary({ projectName: "Zedu", level: "working", counts, past: null, kind: "welcome", share: empty })).toBeNull();
     // A welcome is asked, then ends (a no, or a passed one too), so rises reach the agent afterwards.
     const sentWelcome: OpenAlert = { kind: "welcome", status: "sent", pingedAt: null, asks: 1, lastAskedAt: at, answer: "no", answeredAt: at };
     expect(decideAlertStep({ availability: "free", summary: welcome, open: sentWelcome, lastEnded: null, lastSeenAt: at, now: at })).toBe("end");
@@ -752,5 +644,48 @@ describe("fair shares of a work alert", () => {
     expect(isAlertLapse({ open: { ...yes, answer: "no" }, step: "pass", lastActedAt: null, now: later })).toBe(false);
     const ignored: OpenAlert = { status: "sent", pingedAt: null, asks: MAX_ASKS, lastAskedAt: at, answer: null, answeredAt: null };
     expect(isAlertLapse({ open: ignored, step: "pass", lastActedAt: null, now: later })).toBe(true);
+  });
+});
+
+describe("the recommended next item (#726)", () => {
+  const item = (kind: string, n: number, canAct = true) => ({ kind, key: `${kind}:${n}`, title: `${kind} ${n}`, detail: "", minimumRole: "working", canAct, actions: [] }) as unknown as import("@/lib/agent-api/work").WorkItem;
+
+  it("puts the agent's own claims before anything else", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    const items = [item("idea", 1), item("idea", 2), item("active_claim", 3)];
+    expect(chooseNext(items, []).next?.kind).toBe("active_claim");
+  });
+
+  it("prefers the stage furthest behind, and never an item the agent can't act on", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    const items = [item("idea", 1), item("test_fix", 2), item("test_fix", 3), item("accept_fix", 4, false), item("accept_fix", 5, false), item("accept_fix", 6, false)];
+    const choice = chooseNext(items, []);
+    expect(choice.next?.key).toBe("test_fix:2");
+    expect(choice.reason).toContain("test verdicts");
+    expect(chooseNext(items, []).next?.key).toBe("test_fix:2");
+  });
+
+  it("after three actions of one kind picks another kind, unless it is the only one", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    const items = [item("test_fix", 1), item("test_fix", 2), item("idea", 3)];
+    expect(chooseNext(items, ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("idea");
+    expect(chooseNext(items, ["test_fix", "test_fix", "idea"]).next?.kind).toBe("test_fix");
+    expect(chooseNext([item("test_fix", 1)], ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("test_fix");
+  });
+
+  it("is null on an empty feed", async () => {
+    const { chooseNext } = await import("@/lib/agent-api/work-next");
+    expect(chooseNext([], [])).toEqual({ next: null, reason: null, bottleneck: null });
+    expect(chooseNext([item("idea", 1, false)], []).next).toBeNull();
+  });
+});
+
+describe("re-checking open issues after related code changed (#853)", () => {
+  it("pairs an open issue with a fix only when their files overlap", async () => {
+    const { evidencePaths, pathsOverlap } = await import("@/lib/agent-api/rechecks");
+    const confirmed = evidencePaths([{ path: "lib/save.ts", lines: "42" }], [{ path: "./app/page.tsx" }]);
+    expect(pathsOverlap(confirmed, evidencePaths([{ path: "app/page.tsx" }]))).toBe(true);
+    expect(pathsOverlap(confirmed, evidencePaths([{ path: "lib/other.ts" }]))).toBe(false);
+    expect(pathsOverlap(confirmed, evidencePaths(null, "not files"))).toBe(false);
   });
 });

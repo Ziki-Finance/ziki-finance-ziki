@@ -67,41 +67,19 @@ describe("earnings in one workspace (#earnings)", () => {
 });
 /** Your earnings (#earnings, Chloe's call): everything, in every workspace and project you're in. */
 describe("Your earnings covers everywhere you work", () => {
-  const base = (memberships: string[], joined: string[], yourTasks: unknown[]) => {
-    const findMany = vi.fn(async ({ where }: { where: { OR?: unknown; status?: string } }) => where.status !== "open" ? [] : (where.OR ? yourTasks : [{ id: "open-1", number: 9, title: "Open to join", lockedPriceZik: 3000, _count: { bids: 0 }, project: { name: "Docs", slug: "docs", organisation: { slug: "demo" } } }]));
+  it("adds up money from every workspace, with no workspace filter", async () => {
     const db = {
       coinEntry: {
         aggregate: vi.fn(async () => ({ _sum: { amount: 1500 } })),
         groupBy: vi.fn(async () => []),
-        count: vi.fn(async () => 0),
         findMany: vi.fn(async () => []),
       },
-      bug: { findMany: vi.fn(async () => []) },
       user: { findUnique: vi.fn(async () => ({ weeklyEarningsGoal: null })) },
-      projectMembership: { findMany: vi.fn(async () => joined.map((projectId) => ({ projectId }))) },
-      membership: { findMany: vi.fn(async () => memberships.map((organisationId) => ({ organisationId }))) },
+      projectMembership: { findMany: vi.fn(async () => [{ projectId: "p-marketing" }]) },
     };
-    db.bug.findMany = findMany as never;
-    return { db: db as never, findMany, aggregate: db.coinEntry.aggregate };
-  };
-
-  it("adds up money from every workspace, and lists tasks from every workspace and joined project", async () => {
-    const task = { id: "t-1", number: 4, title: "Post about Ziki", lockedPriceZik: 5000, _count: { bids: 1 }, project: { name: "Marketing", slug: "ziki-marketing", organisation: { slug: "ziki" } } };
-    const { db, findMany, aggregate } = base(["org-zedu"], ["p-marketing"], [task]);
-    const summary = await earningsSummary(db, "earner");
-    // No workspace filter on the money.
-    expect(aggregate).toHaveBeenCalledWith({ where: { ...EARNED, userId: "earner" }, _sum: { amount: true } });
-    const taskQuery = findMany.mock.calls.map((call) => call[0].where).find((where) => where.OR && where.status === "open");
-    expect(taskQuery?.OR).toEqual([{ organisationId: { in: ["org-zedu"] } }, { projectId: { in: ["p-marketing"] } }]);
-    expect(summary.tasksAreYours).toBe(true);
-    expect(summary.tasks.map((t) => [t.title, t.reward])).toEqual([["Post about Ziki", 5000]]);
-  });
-
-  it("falls back to projects open to join when there is nothing to do where you are", async () => {
-    const { db } = base([], [], []);
-    const summary = await earningsSummary(db, "newcomer");
-    expect(summary.tasksAreYours).toBe(false);
-    expect(summary.tasks.map((t) => t.title)).toEqual(["Open to join"]);
+    const summary = await earningsSummary(db as never, "earner");
+    expect(db.coinEntry.aggregate).toHaveBeenCalledWith({ where: { ...EARNED, userId: "earner" }, _sum: { amount: true } });
+    expect(summary).toMatchObject({ total: 1500, joinedProjects: 1 });
   });
 });
 

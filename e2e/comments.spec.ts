@@ -9,7 +9,7 @@ test("a report is an idea, on its own page, that takes verdicts, not comments", 
   await expect(page.getByRole("button", { name: "Add comment" })).toHaveCount(0);
 });
 
-test("an issue at Requires confirmation takes confirmations, and replies under them, not comments", async ({ page, uniq, width }) => {
+test("an issue at Requires confirmation takes confirmations from the comment box, shown as comments, with replies", async ({ page, uniq, width }) => {
   const url = await fileIssue(page, uniq("Confirmation entry check"));
 
   // Someone else reported it, so this person is independent and may confirm it.
@@ -23,35 +23,32 @@ test("an issue at Requires confirmation takes confirmations, and replies under t
   }
   await page.reload();
 
-  await expect(page.getByRole("button", { name: "Add comment" })).toHaveCount(0);
-  const panel = page.locator("#confirmations");
-  await expect(panel.getByRole("heading", { name: /Confirmations/i })).toBeVisible();
-
+  // Before work starts there is no confirmations box: the comment box confirms, and a person lists no files.
+  const comments = page.getByTestId("issue-comments");
   const summary = `Reproduced on Firefox ${Date.now()}.`;
-  await page.getByRole("button", { name: "Add confirmation" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add confirmation" });
-  await dialog.getByText("Confirm", { exact: true }).click();
-  await dialog.getByLabel("Summary").fill(summary);
-  await dialog.getByLabel("Description").fill("Opened the page, clicked Save, and got a blank page every time.");
-  await dialog.getByLabel("Files").fill("app/save/page.tsx:12-30");
-  await dialog.getByRole("button", { name: "Give confirmation" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(panel.getByText(summary)).toBeVisible();
+  const composer = comments.getByRole("form", { name: "Add a comment" });
+  await composer.getByRole("textbox").fill(`${summary} Opened the page, clicked Save, and got a blank page every time.`);
+  await composer.getByText("I confirm this issue").click();
+  await expect(composer.getByRole("switch", { name: "I confirm this issue" })).toBeChecked();
+  await composer.getByRole("button", { name: "Confirm", exact: true }).click();
+  const confirmations = comments.getByTestId("confirmations-as-comments");
+  await expect(confirmations.getByText(summary).first()).toBeVisible();
+  await expect(confirmations.getByTestId("confirmation-verdict")).toHaveText("Confirmed");
 
   const reply = `Same on Chrome ${Date.now()}`;
-  await panel.getByRole("button", { name: "Reply" }).first().click();
-  const replyForm = panel.getByRole("form", { name: "Reply to this confirmation" });
+  await confirmations.getByRole("button", { name: "Reply" }).first().click();
+  const replyForm = confirmations.getByRole("form", { name: "Reply to this confirmation" });
   await replyForm.getByRole("textbox").fill(reply);
   await replyForm.getByRole("button", { name: "Reply" }).click();
-  await expect(panel.getByText(reply)).toBeVisible();
+  await expect(confirmations.getByText(reply).first()).toBeVisible();
 
   // Both survive a reload: they were saved, not just drawn.
   await page.reload();
-  await expect(panel.getByText(summary)).toBeVisible();
-  await expect(panel.getByText(reply)).toBeVisible();
+  await expect(confirmations.getByText(summary).first()).toBeVisible();
+  await expect(confirmations.getByText(reply).first()).toBeVisible();
 });
 
-test("an Open issue says it is waiting for bids and takes comments and replies; in progress it still takes them", async ({ page, uniq }) => {
+test("an Open issue says nobody holds it and takes comments and replies; in progress it still takes them", async ({ page, uniq }) => {
   const url = await fileIssue(page, uniq("Open comments check"));
   const number = Number(new URL(url).pathname.split("/").pop());
   const setStatus = async (status: "open" | "in_progress") => {
@@ -66,8 +63,8 @@ test("an Open issue says it is waiting for bids and takes comments and replies; 
   await setStatus("open");
   await page.reload();
 
-  // Nobody has it: there is no award box.
-  await expect(page.getByTestId("award-box")).toHaveCount(0);
+  // Nobody has it: there is no holder box.
+  await expect(page.getByTestId("holder-box")).toHaveCount(0);
 
   const comments = page.getByTestId("issue-comments");
   const body = `Same here on Firefox ${Date.now()}`;

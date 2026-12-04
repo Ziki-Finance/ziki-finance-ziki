@@ -11,8 +11,7 @@ export const dynamic = "force-dynamic";
 const card = "rounded-xl border border-zk-border bg-zk-surface p-4";
 
 /**
- * Money (#ziki-coins): what has been bought, what is held on issues, what is owed
- * to earners, what has been withdrawn and what Ziki keeps, straight off the
+ * Money (#ziki-coins): what has been bought, what is owed to earners, what has been withdrawn and what Ziki keeps, straight off the
  * ledger, with Stripe's balance checked against it. Read only.
  */
 export default async function MoneyPage() {
@@ -28,8 +27,6 @@ export default async function MoneyPage() {
   const tiles = [
     { label: "Total bought", zik: totals.bought, note: "Ziks paid for through Stripe" },
     { label: "From earnings", zik: totals.fromEarnings, note: "Moved in from points earnings, before Ziks were the only payment" },
-    { label: "Held in escrow", zik: totals.inEscrow, note: "Behind issues, not yet paid out" },
-    { label: "In project budgets", zik: totals.inBudgets, note: "Behind whole projects, not yet reserved for an issue" },
     { label: "Owed to earners", zik: totals.owedToEarners, note: "Earned and not yet withdrawn" },
     { label: "Withdrawn", zik: totals.withdrawn, note: totals.pendingWithdrawals > 0 ? `${formatZik(totals.pendingWithdrawals)} still on its way` : "Sent to earners' Stripe accounts" },
     { label: "Ziki revenue", zik: totals.revenue, note: `${formatZik(totals.revenueFromFees)} fees, ${formatZik(totals.revenueFromChecks)} security checks` },

@@ -29,15 +29,11 @@ export default function WithdrawingPage() {
             and how much is still to go.
           </li>
           <li>
-            Only money that has been paid counts. Money still <UiLabel>Being checked</UiLabel> (work that isn&apos;t
-            confirmed live yet) can&apos;t be withdrawn until it is paid.
-          </li>
-          <li>
             The <UiLabel>Ziks</UiLabel> amount at the top of the page is everything you earned, in every
             organisation. It all comes into one Ziks wallet, and you withdraw from that.
           </li>
           <li>
-            Only earned Ziks can be withdrawn. Ziks you bought are for funding work. Spending uses bought Ziks first.
+            Only earned Ziks can be withdrawn. Ziks you bought are for spending. Spending uses bought Ziks first.
           </li>
         </DocsList>
       </DocsBlock>
@@ -83,9 +79,7 @@ export default function WithdrawingPage() {
 
       <DocsBlock title="Not at 30,000 Ziks yet?">
         <DocsP>
-          The Withdraw window has <UiLabel>Find more tasks</UiLabel>, and your{" "}
-          <DocsLink href="/earnings">earnings page</DocsLink> lists the open tasks that pay the most. See{" "}
-          <DocsLink href="/docs/users/earning">Earning money</DocsLink> for every way to earn.
+          See <DocsLink href="/docs/users/earning">Earning money</DocsLink> for what pays.
         </DocsP>
       </DocsBlock>
     </DocsArticle>

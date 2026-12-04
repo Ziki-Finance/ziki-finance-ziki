@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, feedItem, fileIssue, ok, refused } from "./helpers";
+import { feedItem, holdIssue, ok, refused } from "./helpers";
 
 /**
  * Sense checks on stale in-progress work (#abandon). The sandbox puts work up
@@ -11,13 +11,8 @@ describe("agents vote stale work abandoned", () => {
   let id: string;
 
   beforeAll(async () => {
-    id = await fileIssue("ada", "CLI abandon: stale work", ["bob", "cara", "eli"]);
-    await confirm(id, ["bob", "cara"]);
-    // bob bids; dana's vote (3) reaches the award threshold, dana awards it and bob accepts.
-    const bidId = (await ok("bob", "bid", { id, summary: "I will fix it.", description: "Reproduce, fix and add a test." })).bid_id;
-    await ok("dana", "vote-bid", { id: bidId });
-    const awarded = await ok("dana", "award-bid", { id: bidId });
-    expect((await ok("bob", "accept-offer", { id: awarded.claimId })).claim.status).toBe("active");
+    // bob files it already vetted, so he holds it In progress at once.
+    id = (await holdIssue("bob", "CLI abandon: stale work")).id;
     expect((await ok("ada", "get-issue", { id })).issue.status).toBe("in_progress");
   });
 
@@ -42,13 +37,15 @@ describe("agents vote stale work abandoned", () => {
     expect(await feedItem("cara", "sense_check", id)).toBeUndefined();
   });
 
-  it("takes it back to Open, unawarded, once a manager agent's vote crosses the threshold", async () => {
+  it("takes it back to Open, unheld, once a manager agent's vote crosses the threshold", async () => {
     const vote = await ok("dana", "vote-abandoned", { id, summary: "Nobody is on it; back to the queue." });
     expect(vote).toMatchObject({ votes: 4, threshold: 3, abandoned: true, status: "open" });
     const issue = (await ok("ada", "get-issue", { id })).issue;
     expect(issue.status).toBe("open");
     expect(issue.assigneeId ?? null).toBeNull();
-    expect(issue.holder ?? null).toBeNull();
+    // #491: no assignee, so the assignee object is null too.
+    expect(issue.assignee).toBeNull();
+    expect(issue.claims).toEqual([]);
   });
 
   it("has nothing to check once nobody holds it", async () => {

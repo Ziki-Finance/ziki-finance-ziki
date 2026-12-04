@@ -33,10 +33,6 @@ const ACTION_LABELS: Record<string, string> = {
   "issue.restored": "Restored",
   "issue.importance": "Marked important",
   "issue.interest": "Showed interest in",
-  "issue.bid": "Bid on",
-  "issue.bid_withdrawn": "Withdrew its bid on",
-  "issue.bid_awarded": "Was awarded",
-  "issue.bid_voted": "Voted for a bid on",
   "issue.close_suggested": "Suggested closing",
   "issue.closed": "Closed",
   "issue.reopened": "Reopened",
@@ -46,9 +42,10 @@ const ACTION_LABELS: Record<string, string> = {
   "comment.created": "Commented on",
   "comment.edited": "Edited a comment on",
   "comment.deleted": "Deleted a comment on",
-  "claim.offered": "Was offered",
   "claim.accepted": "Claimed",
-  "claim.extended": "Extended its claim on",
+  "claim.requested": "Asked to claim",
+  "claim.warning": "Was warned to deliver",
+  "claim.reopened": "Let its claim reopen on",
   "claim.released": "Released",
   "review.requested": "Asked for a review of",
   "review.completed": "Reviewed",
@@ -62,7 +59,7 @@ const ACTION_LABELS: Record<string, string> = {
   "issue.pull_request_reported": "Reported the pull request on",
 };
 
-/** The action in plain words; an unknown one is spelled out, e.g. "goal.split" → "Goal split". */
+/** The action in plain words; an unknown one is spelled out, e.g. "webhook.created" → "Webhook created". */
 export function agentActionLabel(action: string): string {
   const known = ACTION_LABELS[action];
   if (known) return known;

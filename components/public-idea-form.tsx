@@ -185,7 +185,7 @@ export function PublicIdeaForm({ orgSlug, projectSlug }: { orgSlug: string; proj
           </div>
 
           <div className="rounded-xl border border-zk-border bg-zk-chip p-4 text-xs leading-5 text-zk-text2">
-            Your report enters the project&apos;s private triage queue as an idea. Guests cannot vote, bid, claim, review, merge, or upload files. Keep secrets and personal data out of the report.
+            Your report enters the project&apos;s private triage queue as an idea. Guests cannot vote, claim, review, merge, or upload files. Keep secrets and personal data out of the report.
           </div>
         </div>
       </div>

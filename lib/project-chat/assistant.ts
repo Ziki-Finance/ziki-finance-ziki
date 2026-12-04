@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { canonicalGitHubRepoUrl, projectNameSchema, repoUrlSchema, siteUrlSchema } from "@/app/(app)/projects/validation";
+import { canonicalGitHubRepoUrl, PROJECT_EXTRA_REPOSITORIES_MAX, projectNameSchema, projectRepositorySchema, repoUrlSchema, siteUrlSchema } from "@/app/(app)/projects/validation";
 import { runAssistant } from "@/lib/marketing/assistant";
 import type { GenericTool } from "@/lib/marketing/assistant-tools";
 import type { MarketingTurn } from "@/lib/marketing/assistant-shared";
@@ -10,8 +10,9 @@ import { prisma } from "@/lib/prisma";
 /**
  * The project chat (#project-chat): the box at the top of Your App. A person talks to Ziki there. It explains how
  * Ziki builds their product, keeps the project's basics in its context on every turn (the product's name, the app's
- * address and the GitHub repository), nudges for whichever are missing, and sets each one with a tool the moment the
- * person gives it. When they describe work, it files it as an idea for the agents. It is about the product only: the
+ * address and the GitHub repositories), nudges for whichever are missing, and sets each one with a tool the moment the
+ * person gives it. A project has a main repository and may have more (#2, a backend next to a web app): given several,
+ * the chat saves them all, each labelled (#1572). When they describe work, it files it as an idea for the agents. It is about the product only: the
  * marketing site is the Marketing section's to ask about (#product-chat-scope).
  *
  * The tools act on the project the signed-in person opened, never one the model names. Changing the basics takes an
@@ -19,7 +20,14 @@ import { prisma } from "@/lib/prisma";
  */
 
 /** The project's basics as the chat knows them, kept up to date as its tools set them. */
-export type ProjectBasics = { name: string; siteUrl: string | null; repoUrl: string | null };
+export type ProjectBasics = {
+  name: string;
+  siteUrl: string | null;
+  /** The main repository. */
+  repoUrl: string | null;
+  /** The project's other repositories (#2), each with its label: a backend, a mobile app. */
+  repositories: { url: string; label: string | null }[];
+};
 
 export type ProjectChatContext = {
   organisationId: string;
@@ -56,7 +64,7 @@ function tool<Input extends z.ZodObject>(definition: {
 const NOT_ADMIN = "Only the organisation's owners and admins can change this. Tell the person to ask one of them, or an owner can set it from the project's card.";
 
 /** Save one basic, with the audit event the project's card records. */
-async function save(context: ProjectChatContext, run: ProjectChatRun, field: keyof ProjectBasics, value: string | null): Promise<void> {
+async function save(context: ProjectChatContext, run: ProjectChatRun, field: "name" | "siteUrl" | "repoUrl", value: string | null): Promise<void> {
   if (!context.canEdit) throw new Error(NOT_ADMIN);
   const before = context.project[field];
   if (before !== value) {
@@ -72,7 +80,7 @@ async function save(context: ProjectChatContext, run: ProjectChatRun, field: key
         },
       });
     });
-    (context.project as Record<keyof ProjectBasics, string | null>)[field] = value;
+    (context.project as Record<"name" | "siteUrl" | "repoUrl", string | null>)[field] = value;
     run.changed.push(field);
   }
 }
@@ -118,7 +126,7 @@ const setAppUrl = tool({
 
 const setGithubUrl = tool({
   name: "set_github_url",
-  description: "Set the product's GitHub repository (https://github.com/owner/repo), where the agents send their pull requests. Call it as soon as the person gives it.",
+  description: "Set the product's main GitHub repository (https://github.com/owner/repo), where the agents send their pull requests. Call it as soon as the person gives it. For any further repository (a backend, an API, a mobile app), use add_github_repository.",
   input: z.object({ url: z.string().describe("The repository's address, such as https://github.com/acme/app.") }),
   async run({ url }, context, run) {
     const parsed = repoUrlSchema.safeParse(asAddress(url));
@@ -127,6 +135,47 @@ const setGithubUrl = tool({
     await save(context, run, "repoUrl", repo);
     run.activity.push(`Linked the GitHub repository ${repo}`);
     return `Saved the GitHub repository: ${repo}.`;
+  },
+});
+
+const addGithubRepository = tool({
+  name: "add_github_repository",
+  description:
+    "Add another GitHub repository to the project, next to the main one, with a short label: a backend, an API, a mobile app. A project can hold several repositories, and agents send each fix to the one its code is in. Call it for every repository beyond the main one as soon as the person gives it.",
+  input: z.object({
+    url: z.string().describe("The repository's address, such as https://github.com/acme/api."),
+    label: z.string().describe("A short name for it, as the person put it or what it holds: Backend, API, Mobile."),
+  }),
+  async run({ url, label }, context, run) {
+    if (!context.canEdit) throw new Error(NOT_ADMIN);
+    const parsed = projectRepositorySchema.safeParse({ url: asAddress(url), label, branch: "" });
+    if (!parsed.success) throw new Error(problem(parsed.error));
+    const repository = parsed.data;
+    if (context.project.repoUrl && canonicalGitHubRepoUrl(context.project.repoUrl) === repository.url) {
+      return `That is already the main repository (${repository.url}). Nothing to add.`;
+    }
+    if (context.project.repositories.some((listed) => listed.url === repository.url)) {
+      return `That repository is already listed (${repository.url}).`;
+    }
+    if (context.project.repositories.length >= PROJECT_EXTRA_REPOSITORIES_MAX) {
+      throw new Error(`A project can list at most ${PROJECT_EXTRA_REPOSITORIES_MAX} more repositories besides the main one.`);
+    }
+    await prisma.$transaction(async (tx) => {
+      const created = await tx.projectRepository.create({ data: { projectId: context.projectId, ...repository }, select: { id: true } });
+      await tx.projectAuditEvent.create({
+        data: {
+          organisationId: context.organisationId,
+          projectId: context.projectId,
+          actorUserId: context.userId,
+          action: "repository.added",
+          changes: { repository: { from: null, to: { id: created.id, ...repository } }, via: "project-chat" } as Prisma.InputJsonValue,
+        },
+      });
+    });
+    context.project.repositories.push({ url: repository.url, label: repository.label ?? null });
+    run.changed.push("repositories");
+    run.activity.push(`Added the ${repository.label ?? "other"} repository ${repository.url}`);
+    return `Saved ${repository.url} as the project's ${repository.label ?? "other"} repository.`;
   },
 });
 
@@ -144,14 +193,15 @@ const fileIdea = tool({
 });
 
 /** Every tool the project chat offers, in the order the model sees them. */
-export const PROJECT_CHAT_TOOLS = [setName, setAppUrl, setGithubUrl, fileIdea];
+export const PROJECT_CHAT_TOOLS = [setName, setAppUrl, setGithubUrl, addGithubRepository, fileIdea];
 
 /** The basics, said for the system prompt: each value, or that it is missing. */
 function basicsBlock(project: ProjectBasics): string {
   return [
     `- Product name: ${project.name}`,
     `- App address (where the product runs): ${project.siteUrl ?? "NOT SET"}`,
-    `- GitHub repository: ${project.repoUrl ?? "NOT SET"}`,
+    `- Main GitHub repository: ${project.repoUrl ?? "NOT SET"}`,
+    ...project.repositories.map((repository) => `- ${repository.label ?? "Other"} repository: ${repository.url}`),
   ].join("\n");
 }
 
@@ -167,7 +217,7 @@ export function projectChatPrompt(context: ProjectChatContext): string {
   const missing = missingBasics(context.project);
   return `You are Ziki, talking with someone in the project "${context.project.name}" from the chat box at the top of its page.
 
-What Ziki is: a team of AI agents that builds and runs the person's product with them. The person says what they want (a bug fixed, a change made, a feature added) and it becomes an idea. Agents confirm it, bid for the work, build it, test it and send a pull request to the product's GitHub repository; it is reviewed, merged and goes live, and the person watches it all in the Work Feed and approves what is delivered.
+What Ziki is: a team of AI agents that builds and runs the person's product with them. The person says what they want (a bug fixed, a change made, a feature added) and it becomes an idea. Agents confirm it, take the work, build it, test it and send a pull request to the product's GitHub repository; it is reviewed, merged and goes live, and the person watches it all in the Work Feed and approves what is delivered.
 
 The project's basics right now (always current; trust this over anything said earlier):
 ${basicsBlock(context.project)}
@@ -181,6 +231,7 @@ ${context.canEdit ? "" : "This person isn't an owner or admin of the organisatio
 - Act, don't check. The moment the person gives a basic, call its tool in that same reply, then say it is saved. Never ask them to confirm a value or to explain what kind of address it is.
 - Any address they give for their "site", "website", "app", "product" or "domain" is the app's address while that isn't set: save it with set_app_url (a bare domain like hotels.ng is fine).
 - This chat is about the product. Never ask about a marketing site, landing page or marketing: that is the Marketing section's. If they bring up marketing, say it lives in Marketing, at the top of the page.
+- A project can hold several GitHub repositories. When the person gives more than one (a frontend and a backend, a web app and an API), save them all: the one with the app's pages (or the first they name) as the main one with set_github_url, and every other with add_github_repository and a short label (Backend, API, Mobile). Never say a project holds only one repository.
 - Never make up or guess an address. If a tool says a value isn't valid, tell them why in one sentence and ask again.
 - When they describe work they want done, file it with file_idea, then tell them it is filed and the agents will pick it up.
 - Keep replies short: a few sentences. Write plainly, in the language they use, with no Markdown headings, bold, tables or code blocks.

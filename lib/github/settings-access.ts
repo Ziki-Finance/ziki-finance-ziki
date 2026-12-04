@@ -51,7 +51,7 @@ export async function repositoryAccessForSettings(project: {
       if (!ref) {
         return url
           ? { key, label, name: url, state: "invalid_url", message: "This is not a valid GitHub repository address." }
-          : { key, label, name: "Not configured", state: "not_configured", message: "Set the repository address in Details & rewards." };
+          : { key, label, name: "Not configured", state: "not_configured", message: "Set the repository address in Settings › Code." };
       }
       const name = `${ref.owner}/${ref.repo}`;
       const path = `/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`;

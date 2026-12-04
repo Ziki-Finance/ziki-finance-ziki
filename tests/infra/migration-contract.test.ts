@@ -194,14 +194,14 @@ describe("Typesense outbox delivery", () => {
 
   it("keeps issue sort requests within Typesense's three-field limit", () => {
     expect(bugSearchSort("importance")).toBe("isBoosted:desc,boostedAt:desc,voteCount:desc");
-    for (const sort of ["newest", "recently_updated", "importance", "least_important", "title", "title_desc", "status", "status_desc", "reward", "reward_low"]) {
+    for (const sort of ["newest", "recently_updated", "importance", "least_important", "title", "title_desc", "status", "status_desc"]) {
       expect(bugSearchSort(sort, false).split(",").length).toBeLessThanOrEqual(3);
       expect(bugSearchSort(sort).split(",")).toHaveLength(3);
     }
   });
 
   it("represents nullable filters with indexed presence flags", () => {
-    expect(typesenseFilter("areaId", null)).toBe("hasArea:=false");
+    expect(typesenseFilter("typeId", null)).toBe("hasType:=false");
     expect(typesenseFilter("duplicateOfId", { not: null })).toBe("hasDuplicateOf:=true");
     expect(typesenseFilter("unsupported", null)).toBeNull();
   });
@@ -216,10 +216,10 @@ describe("Typesense outbox delivery", () => {
 
   it("rejects an existing collection whose optional-field contract is incompatible", async () => {
     searchMocks.existingFields = WORK_ITEMS_SCHEMA.fields.map((field) => ({ ...field }));
-    searchMocks.existingFields.find((field) => field.name === "areaId")!.optional = false;
+    searchMocks.existingFields.find((field) => field.name === "typeId")!.optional = false;
     searchMocks.createCollection.mockRejectedValueOnce(new Error("collection already exists"));
 
-    await expect(ensureWorkItemsCollection()).rejects.toThrow("incompatible field areaId");
+    await expect(ensureWorkItemsCollection()).rejects.toThrow("incompatible field typeId");
   });
 });
 

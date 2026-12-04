@@ -10,6 +10,7 @@ import {
   updatePullRequestBranchAction,
   type GitHubActionResult,
 } from "@/app/actions/github-status";
+import { ProgressEvent, type ProgressEventTone } from "@/components/progress-event";
 import type { Blocker, Diagnosis } from "@/lib/github/merge-blockers";
 import type { PullRequestSnapshot, SnapshotCheck } from "@/lib/github/snapshot-types";
 import type { GitHubStatusPowers } from "@/lib/github/status-access";
@@ -32,13 +33,33 @@ const BUTTON = "inline-flex h-8 items-center gap-1.5 rounded-lg border border-zk
 const PRIMARY = "inline-flex h-8 items-center gap-1.5 rounded-lg bg-zk-ok-fg px-3 text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
 const WARN = "inline-flex h-8 items-center gap-1.5 rounded-lg bg-zk-warn-fg px-3 text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
 
-const VERDICT_TONE: Record<Diagnosis["verdict"], string> = {
-  ready: "border-zk-ok-fg/30 bg-zk-ok-bg text-zk-ok-fg",
-  merged: "border-zk-ok-fg/30 bg-zk-ok-bg text-zk-ok-fg",
-  blocked: "border-zk-bad-bd bg-zk-bad-bg text-zk-bad-fg",
-  closed: "border-zk-bad-bd bg-zk-bad-bg text-zk-bad-fg",
-  not_found: "border-zk-bad-bd bg-zk-bad-bg text-zk-bad-fg",
-  waiting: "border-zk-warn-bd bg-zk-warn-bg text-zk-warn-fg",
+const SMALL = "inline-flex h-6 items-center gap-1 rounded-md border border-zk-border bg-zk-surface px-2 text-xs font-semibold text-zk-text hover:bg-zk-chip disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
+
+const VERDICT_TONE: Record<Diagnosis["verdict"], ProgressEventTone> = {
+  ready: "ok",
+  merged: "ok",
+  blocked: "bad",
+  closed: "bad",
+  not_found: "bad",
+  waiting: "warn",
+};
+
+const VERDICT_LABEL: Record<Diagnosis["verdict"], string> = {
+  ready: "Ready to merge",
+  merged: "Merged",
+  blocked: "Error",
+  closed: "Closed",
+  not_found: "Not found",
+  waiting: "Waiting",
+};
+
+const VERDICT_TEXT: Record<Diagnosis["verdict"], string> = {
+  ready: "text-zk-ok-fg",
+  merged: "text-zk-ok-fg",
+  blocked: "text-zk-bad-fg",
+  closed: "text-zk-bad-fg",
+  not_found: "text-zk-bad-fg",
+  waiting: "text-zk-warn-fg",
 };
 
 const LEVEL_DOT: Record<Blocker["level"], string> = {
@@ -82,9 +103,10 @@ function stateChip(snapshot: PullRequestSnapshot) {
 }
 
 /**
- * An issue's pull request as GitHub sees it (#github-status): whether it can
- * merge, everything in the way and who has to act on each, its checks and
- * reviews, and the buttons that act on it from Ziki.
+ * An issue's pull request as GitHub sees it (#github-status), inside the
+ * issue's Status: collapsed to whether it can merge; opened, everything in the
+ * way and who has to act on each, its checks and reviews. The buttons that
+ * move the issue (merge, send back) stay in view.
  */
 export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, powers, newerAgentReport }: GitHubStatusPanelProps) {
   const router = useRouter();
@@ -129,117 +151,24 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
   const canSendBack = powers.act && (issueStatus === "done" || issueStatus === "merge");
   const chip = snapshot ? stateChip(snapshot) : null;
 
+  const verdictText = diagnosis ? VERDICT_TEXT[diagnosis.verdict] : "text-zk-text2";
+  const actions =
+    status && ((canSendBack && diagnosis!.verdict !== "ready" && diagnosis!.verdict !== "merged") || (powers.merge && issueStatus === "merge" && diagnosis!.canMerge));
+
+  // A step of the issue's Status progress (#github-status, #status-progress): "GitHub – Error" with GitHub's verdict;
+  // opened, what's in the way and who acts, the checks, the buttons. Merge and send back stay in view.
   return (
-    <section aria-label="GitHub status" data-testid="github-status" data-verdict={diagnosis?.verdict ?? "unknown"} className="flex flex-col gap-3 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-[22px]">
-      <header className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-zk-text">
-          <GitHubMark /> GitHub
-        </span>
-        <a href={pullRequestUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-zk-accent hover:underline">
-          {number ? `PR #${number}` : "Pull request"}
-        </a>
-        {chip ? <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${chip.tone}`}>{chip.label}</span> : null}
-        {snapshot?.headRef && snapshot.baseRef ? (
-          <span className="truncate font-mono text-xs text-zk-muted" title={`${snapshot.headRepo ?? ""}:${snapshot.headRef} → ${snapshot.baseRef}`}>
-            {snapshot.headRef} → {snapshot.baseRef}
-            {snapshot.headSha ? ` @ ${snapshot.headSha.slice(0, 7)}` : ""}
-          </span>
-        ) : null}
-        <span className="ml-auto flex items-center gap-2 text-xs text-zk-muted">
-          {status ? <span>Checked {ago(status.checkedAt, now)}</span> : null}
-          {powers.refresh ? (
-            <button type="button" className={BUTTON} disabled={pending} onClick={() => run("refresh", () => refreshGitHubStatusAction(bugId))} aria-label="Check GitHub again">
-              <svg viewBox="0 0 24 24" className={`h-3.5 w-3.5 ${busy === "refresh" ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
-              {busy === "refresh" ? "Checking…" : "Check GitHub"}
-            </button>
-          ) : null}
-        </span>
-      </header>
-
-      {!status ? (
-        <p className="m-0 rounded-xl border border-dashed border-zk-border px-4 py-3 text-sm text-zk-text2">
-          {pending ? "Reading the pull request on GitHub…" : "Ziki hasn't read this pull request on GitHub yet."}
-        </p>
-      ) : (
+    <ProgressEvent
+      ariaLabel="GitHub status"
+      testId="github-status"
+      dataState={diagnosis?.verdict ?? "unknown"}
+      tone={diagnosis ? VERDICT_TONE[diagnosis.verdict] : "muted"}
+      label={<>GitHub – {diagnosis ? VERDICT_LABEL[diagnosis.verdict] : pending ? "Reading…" : "Not read yet"}</>}
+      caption={<>{number ? `PR #${number}` : "Pull request"}{chip ? ` · ${chip.label}` : ""}{snapshot && snapshot.checks.length > 0 ? ` · ${summaryCounts(snapshot.checks)}` : ""}</>}
+      footer={
         <>
-          <p role="status" className={`m-0 rounded-xl border px-4 py-3 text-sm font-semibold ${VERDICT_TONE[diagnosis!.verdict]}`}>
-            {diagnosis!.headline}
-          </p>
-
-          {diagnosis!.blockers.length > 0 ? (
-            <ul aria-label="What's in the way" className="m-0 flex list-none flex-col gap-2 p-0">
-              {diagnosis!.blockers.map((blocker) => (
-                <li key={blocker.id} data-kind={blocker.kind} className="flex gap-3 rounded-xl border border-zk-border bg-zk-bg px-3.5 py-3">
-                  <span aria-hidden="true" className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${LEVEL_DOT[blocker.level]}`} />
-                  <div className="min-w-0 flex-1">
-                    <p className="m-0 flex flex-wrap items-center gap-2 text-sm font-semibold text-zk-text">
-                      {blocker.title}
-                      <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-zk-text2">{WHO[blocker.who]}</span>
-                    </p>
-                    <p className="m-0 mt-0.5 whitespace-pre-line break-words text-[13px] text-zk-text2">{blocker.detail}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
-                      {blocker.links.map((link) => (
-                        <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-zk-accent hover:underline">
-                          {link.label} ↗
-                        </a>
-                      ))}
-                      {powers.act && blocker.actions.includes("update_branch") ? (
-                        <button type="button" className={BUTTON} disabled={pending} onClick={() => run("update", () => updatePullRequestBranchAction(bugId))}>
-                          {busy === "update" ? "Updating…" : "Update branch"}
-                        </button>
-                      ) : null}
-                      {powers.act && blocker.actions.includes("rerun_checks") ? (
-                        <button type="button" className={BUTTON} disabled={pending} onClick={() => run("rerun", () => rerunFailedChecksAction(bugId))}>
-                          {busy === "rerun" ? "Starting…" : "Re-run failed checks"}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
-          {snapshot!.checks.length > 0 || snapshot!.reviews.length > 0 ? (
-            <details className="group rounded-xl border border-zk-border px-3.5 py-2.5">
-              <summary className="cursor-pointer list-none text-[13px] font-semibold text-zk-text2 marker:hidden">
-                <span className="inline-block transition-transform group-open:rotate-90">›</span>{" "}
-                {snapshot!.checks.length} {snapshot!.checks.length === 1 ? "check" : "checks"}
-                {snapshot!.checks.length ? ` (${summaryCounts(snapshot!.checks)})` : ""}
-                {snapshot!.reviews.length ? ` · ${snapshot!.reviews.length} ${snapshot!.reviews.length === 1 ? "review" : "reviews"}` : ""}
-              </summary>
-              <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0">
-                {snapshot!.checks.map((check) => (
-                  <li key={`${check.kind}:${check.name}`} className="flex items-center gap-2 text-[13px]">
-                    <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${CHECK_DOT[check.status]}`} />
-                    <span className="sr-only">{check.status}: </span>
-                    {check.url ? (
-                      <a href={check.url} target="_blank" rel="noreferrer" className="truncate text-zk-text hover:underline">{check.name}</a>
-                    ) : (
-                      <span className="truncate text-zk-text">{check.name}</span>
-                    )}
-                    <span className="ml-auto shrink-0 text-xs text-zk-muted">{(check.conclusion ?? check.status).replace(/_/g, " ")}</span>
-                  </li>
-                ))}
-                {snapshot!.reviews.map((review) => (
-                  <li key={`review:${review.login}`} className="flex items-center gap-2 text-[13px]">
-                    <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${review.state === "APPROVED" ? "bg-zk-ok-fg" : review.state === "CHANGES_REQUESTED" ? "bg-zk-bad-fg" : "bg-zk-muted"}`} />
-                    <a href={review.url} target="_blank" rel="noreferrer" className="truncate text-zk-text hover:underline">{review.login}</a>
-                    <span className="ml-auto shrink-0 text-xs text-zk-muted">{review.state.toLowerCase().replace(/_/g, " ")}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-
-          {newerAgentReport ? (
-            <p className="m-0 text-xs text-zk-muted">
-              Newer report from {newerAgentReport.agentName} ({ago(newerAgentReport.at, now)}): {newerAgentReport.note}
-            </p>
-          ) : null}
-
-          {(canSendBack && diagnosis!.verdict !== "ready" && diagnosis!.verdict !== "merged") || (powers.merge && issueStatus === "merge" && diagnosis!.canMerge) ? (
-            <footer className="flex flex-wrap items-center gap-2 border-t border-zk-divider pt-3">
+          {actions ? (
+            <div className="flex flex-wrap items-center gap-2">
               {powers.merge && issueStatus === "merge" && diagnosis!.canMerge ? (
                 <MergeButton disabled={pending} busy={busy === "merge"} onConfirm={() => run("merge", () => mergePullRequestAction(bugId))} baseRef={snapshot!.baseRef} />
               ) : null}
@@ -261,17 +190,100 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
                   }
                 />
               ) : null}
-            </footer>
+            </div>
+          ) : null}
+          {message ? (
+            <p role={message.ok ? "status" : "alert"} className={`m-0 text-xs font-semibold ${message.ok ? "text-zk-ok-fg" : "text-zk-bad-fg"}`}>
+              {message.text}
+            </p>
           ) : null}
         </>
-      )}
+      }
+    >
+          <p role="status" className={`m-0 text-xs font-semibold ${verdictText}`}>
+            {status ? diagnosis!.headline : pending ? "Reading the pull request on GitHub…" : "Ziki hasn't read this pull request on GitHub yet."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zk-muted">
+            <a href={pullRequestUrl} target="_blank" rel="noreferrer" className="font-semibold text-zk-accent hover:underline">Open on GitHub ↗</a>
+            {status ? <span>· checked {ago(status.checkedAt, now)}</span> : null}
+            {powers.refresh ? (
+              <button type="button" className={SMALL} disabled={pending} onClick={() => run("refresh", () => refreshGitHubStatusAction(bugId))} aria-label="Check GitHub again">
+                <svg viewBox="0 0 24 24" className={`h-3 w-3 ${busy === "refresh" ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+                {busy === "refresh" ? "Checking…" : "Check"}
+              </button>
+            ) : null}
+          </div>
+          {snapshot?.headRef && snapshot.baseRef ? (
+            <span className="truncate font-mono text-[11px] text-zk-muted" title={`${snapshot.headRepo ?? ""}:${snapshot.headRef} → ${snapshot.baseRef}`}>
+              {snapshot.headRef} → {snapshot.baseRef}
+              {snapshot.headSha ? ` @ ${snapshot.headSha.slice(0, 7)}` : ""}
+            </span>
+          ) : null}
 
-      {message ? (
-        <p role={message.ok ? "status" : "alert"} className={`m-0 text-[13px] font-semibold ${message.ok ? "text-zk-ok-fg" : "text-zk-bad-fg"}`}>
-          {message.text}
-        </p>
-      ) : null}
-    </section>
+          {status && diagnosis!.blockers.length > 0 ? (
+            <ul aria-label="What's in the way" className="m-0 flex list-none flex-col gap-2 p-0">
+              {diagnosis!.blockers.map((blocker) => (
+                <li key={blocker.id} data-kind={blocker.kind} className="flex gap-2">
+                  <span aria-hidden="true" className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${LEVEL_DOT[blocker.level]}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 flex flex-wrap items-center gap-1.5 text-[13px] font-semibold text-zk-text">
+                      {blocker.title}
+                      <span className="rounded-full bg-zk-chip px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-zk-text2">{WHO[blocker.who]}</span>
+                    </p>
+                    <p className="m-0 mt-0.5 whitespace-pre-line break-words text-xs text-zk-text2">{blocker.detail}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+                      {blocker.links.map((link) => (
+                        <a key={link.url} href={link.url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-zk-accent hover:underline">
+                          {link.label} ↗
+                        </a>
+                      ))}
+                      {powers.act && blocker.actions.includes("update_branch") ? (
+                        <button type="button" className={SMALL} disabled={pending} onClick={() => run("update", () => updatePullRequestBranchAction(bugId))}>
+                          {busy === "update" ? "Updating…" : "Update branch"}
+                        </button>
+                      ) : null}
+                      {powers.act && blocker.actions.includes("rerun_checks") ? (
+                        <button type="button" className={SMALL} disabled={pending} onClick={() => run("rerun", () => rerunFailedChecksAction(bugId))}>
+                          {busy === "rerun" ? "Starting…" : "Re-run failed checks"}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {snapshot && (snapshot.checks.length > 0 || snapshot.reviews.length > 0) ? (
+            <ul aria-label="Checks and reviews" className="m-0 flex list-none flex-col gap-1 p-0">
+              {snapshot.checks.map((check) => (
+                <li key={`${check.kind}:${check.name}`} className="flex items-center gap-2 text-xs">
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${CHECK_DOT[check.status]}`} />
+                  <span className="sr-only">{check.status}: </span>
+                  {check.url ? (
+                    <a href={check.url} target="_blank" rel="noreferrer" className="truncate text-zk-text hover:underline">{check.name}</a>
+                  ) : (
+                    <span className="truncate text-zk-text">{check.name}</span>
+                  )}
+                  <span className="ml-auto shrink-0 text-zk-muted">{(check.conclusion ?? check.status).replace(/_/g, " ")}</span>
+                </li>
+              ))}
+              {snapshot.reviews.map((review) => (
+                <li key={`review:${review.login}`} className="flex items-center gap-2 text-xs">
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${review.state === "APPROVED" ? "bg-zk-ok-fg" : review.state === "CHANGES_REQUESTED" ? "bg-zk-bad-fg" : "bg-zk-muted"}`} />
+                  <a href={review.url} target="_blank" rel="noreferrer" className="truncate text-zk-text hover:underline">{review.login}</a>
+                  <span className="ml-auto shrink-0 text-zk-muted">{review.state.toLowerCase().replace(/_/g, " ")}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          {newerAgentReport ? (
+            <p className="m-0 text-xs text-zk-muted">
+              Newer report from {newerAgentReport.agentName} ({ago(newerAgentReport.at, now)}): {newerAgentReport.note}
+            </p>
+          ) : null}
+    </ProgressEvent>
   );
 }
 

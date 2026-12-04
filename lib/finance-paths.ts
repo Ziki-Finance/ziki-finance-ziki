@@ -1,8 +1,8 @@
 /**
- * Ziks, budgets, your plan and payouts live in Settings, under Finance (#finance): `/settings?section=finance`, one tab
+ * Ziks, your plan and payouts live in Settings, under Finance (#finance): `/settings?section=finance`, one tab
  * at a time. Every link, redirect and Stripe return address builds its address here.
  */
-export const FINANCE_TABS = ["buy", "budgets", "plan", "activity", "withdraw", "earnings", "withdrawals", "how"] as const;
+export const FINANCE_TABS = ["buy", "plan", "activity", "withdraw", "earnings", "withdrawals", "how"] as const;
 export type FinanceTab = (typeof FINANCE_TABS)[number];
 
 /** The payout tabs: they read the person's earnings and withdrawals. */

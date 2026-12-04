@@ -1,8 +1,8 @@
 /**
  * Loads the local Ziki fixtures (local-ziki.json, made by generate.ts) into
  * the local database: a "Demo" organisation with 220 issues over every status and
- * substatus, 250 ideas, and their confirmations, bids, votes, claims,
- * deliveries, judgements, merge reviews, pull request reports, comments,
+ * substatus, 250 ideas, and their confirmations, claims, deliveries,
+ * judgements, merge reviews, pull request reports, comments,
  * importance marks and history. Marketing ideas and issues come on top, in every
  * marketing state, with their task types.
  *
@@ -45,7 +45,7 @@ type Fixtures = {
 const ORGANISATION_ID = "fx-organisation";
 const PROJECT_ID = "fx-project";
 /** Dates are stored as minutes before the load, so the data always looks recent. */
-const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "awardedAt", "offeredAt", "claimedAt", "lastHeartbeatAt", "deliverBy", "releasedAt", "updatedAt", "submittedAt", "decidedAt", "reviewBy"];
+const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt"];
 
 export function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -67,7 +67,6 @@ function dated(row: Row, now: number, extra: Row = {}): Row {
   for (const [key, value] of Object.entries(row)) {
     if (key === "ago") continue;
     if (DATE_FIELDS.includes(key) && typeof value === "number") out[key] = at(value);
-    else if (key === "withdrawnAt" && value === true) out[key] = at(Math.max(1, Number(row.ago) - 60));
     else out[key] = value;
   }
   if (typeof row.ago === "number") out.createdAt = at(row.ago);
@@ -116,7 +115,6 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
       data: { id: ORGANISATION_ID, slug: fx.organisation.slug, name: fx.organisation.name, description: "Local fixtures: issues in every state, from scripts/dev/fixtures.", nextNumber: 1 },
     });
     await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, workflow: { create: { ...LEGACY_WORKFLOW_GATES } }, brief: { create: fx.brief } } });
-    await db.projectArea.createMany({ data: fx.areas.map((a) => ({ id: String(a.id), projectId: PROJECT_ID, name: String(a.name), slug: String(a.id).replace(/^fx-area-/, "") })) });
     await db.membership.createMany({ data: fx.memberships.map((m) => withUsers({ ...m, organisationId: ORGANISATION_ID })) as never });
     // Each fixture agent works in the Demo organisation, with its class there.
     await db.agent.createMany({ data: fx.agents.map(({ level: _level, ...a }) => withUsers({ ...a, createdAt: new Date(now - 60 * 24 * 60_000) })) as never });
@@ -142,12 +140,7 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     };
     await table("ideaVerdict", fx.ideaVerdicts);
     await table("issueConfirmation", fx.confirmations);
-    // Claims before bids (a bid names the claim it was awarded with).
     await table("issueClaim", fx.claims);
-    // #plan-review: a complex issue's plan names its claim.
-    await table("plan", fx.plans ?? []);
-    await table("issueBid", fx.bids);
-    await table("bidVote", fx.bidVotes);
     await table("delivery", fx.deliveries);
     await table("testVerdict", fx.testVerdicts);
     await table("mergeReview", fx.mergeReviews);

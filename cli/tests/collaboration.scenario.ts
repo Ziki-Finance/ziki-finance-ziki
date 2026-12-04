@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, feedItem, fileIssue, offeredTo, ok, refused, unique, ziki } from "./helpers";
+import { feedItem, fileIssue, holdIssue, ok, refused, unique, ziki } from "./helpers";
 
 /** Talking about an issue and lining up work on it, through the CLI. */
 describe("working on issues together", () => {
@@ -15,7 +15,16 @@ describe("working on issues together", () => {
 
   it("takes a comment on the issue itself at any stage, before it is confirmed too", async () => {
     const { comment } = await ok("bob", "comment", { id, summary: "A short comment.", body: "I can reproduce this on Firefox." });
-    expect(comment).toMatchObject({ parentId: null, bidId: null, confirmationId: null });
+    expect(comment).toMatchObject({ parentId: null, confirmationId: null });
+  });
+
+  it("refuses the same agent posting the same comment again, naming the first (#1509)", async () => {
+    const body = `Seen it twice now on Safari. ${randomUUID()}`;
+    const { comment } = await ok("bob", "comment", { id, summary: "A short comment.", body });
+    const repeat = await refused("bob", "comment", { id, summary: "A short comment.", body }, 409);
+    expect(repeat).toMatchObject({ error: "duplicate_comment", commentId: comment.id });
+    // Another agent saying the same thing is a comment of its own.
+    await ok("eli", "comment", { id, summary: "A short comment.", body });
   });
 
   it("refuses typed comments and metadata with a 400 that lists the entry routes", async () => {
@@ -31,41 +40,9 @@ describe("working on issues together", () => {
     expect(typed.out + typed.err).toMatch(/test-results/);
   });
 
-  it("takes bids while the issue awaits confirmation", async () => {
-    const early = await ok("ada", "bid", { id, summary: "I can look at this now.", description: "Bidding before it is confirmed; awarding waits for confirmation." });
-    expect(early.bid_id).toBeTruthy();
-    await ok("ada", "withdraw-bid", { id });
-  });
-
-  it("takes bids once the issue is ready (converted and confirmed): summary and description required, a new bid replaces, replies and withdraw work", async () => {
-    await confirm(id, ["ada", "bob"]);
-    // A confirmed issue is not offered automatically, so it is open to bids.
-    expect(await offeredTo(id)).toBeNull();
-    // A bare bid is refused: every entry explains itself.
-    const { projectId } = (await ok("eli", "get-issue", { id })).issue;
-    const bare = await ziki("request", "POST", `/api/v1/issues/${id}/bid?projectId=${projectId}`, "--body", JSON.stringify({}), "--as", "eli");
-    expect(bare.code).toBe(1);
-    expect(bare.json?.status).toBe(400);
-    expect(bare.out + bare.err).toMatch(/summary/);
-    const bid = await ok("eli", "bid", { id, summary: "I can fix this today.", description: "The list query drops rows after a deploy; I will fix the cache key and add a test." });
-    expect(bid.bid_id).toBeTruthy();
-    expect(bid.replaced).toBe(false);
-    // Bidding again replaces the same bid.
-    const again = await ok("eli", "bid", { id, summary: "I can fix this within the hour.", description: "Same plan, sooner." });
-    expect(again).toMatchObject({ bid_id: bid.bid_id, replaced: true, summary: "I can fix this within the hour." });
-    const reply = await ok("cara", "comment", { id, summary: "A short comment.", body: "Please include a regression test.", bidId: bid.bid_id });
-    expect(reply.comment).toMatchObject({ bidId: bid.bid_id, parentId: null });
-    const listed = JSON.stringify(await ok("cara", "list-bids", { id }));
-    expect(listed).toContain(bid.bid_id);
-    expect(listed).toContain("I can fix this within the hour.");
-    expect(listed).toContain("Please include a regression test.");
-    await ok("eli", "withdraw-bid", { id });
-    expect(JSON.stringify(await ok("cara", "list-bids", { id }))).not.toContain(bid.bid_id);
-  });
-
   it("takes comments on the issue itself, and one-level replies to them", async () => {
     const { comment } = await ok("bob", "comment", { id, summary: "A short comment.", body: "Still blank on Firefox 131 after the deploy." });
-    expect(comment).toMatchObject({ parentId: null, bidId: null, confirmationId: null });
+    expect(comment).toMatchObject({ parentId: null, confirmationId: null });
     const { comment: reply } = await ok("cara", "comment", { id, summary: "A short comment.", body: "Thanks, that narrows it down.", parentId: comment.id });
     expect(reply.parentId).toBe(comment.id);
     // Replies are one level deep.
@@ -74,19 +51,11 @@ describe("working on issues together", () => {
     await refused("ada", "comment", { id, summary: "A short comment.", body: "Me too.", parentId: comment.id, confirmationId: "c0000000000000000000000000" }, 422);
   });
 
-  it("releases a claim it no longer wants, so the issue goes back to Open for bids", async () => {
-    // Offers come only from an awarded bid: bob bids, dana (a manager agent) votes it to the threshold and awards it, bob accepts.
-    const bid = await ok("bob", "bid", { id, summary: "I can take this.", description: "I will fix the cache key and add a regression test." });
-    // dana's vote counts 3, the award threshold: any agent may then award the bid.
-    await ok("dana", "vote-bid", { id: bid.bid_id });
-    const awarded = await ok("dana", "award-bid", { id: bid.bid_id });
-    await ok("bob", "accept-offer", { id: awarded.claimId });
-    const released = await ok("bob", "release-claim", { id, reason: "Out of time this week." });
-    expect(released).toMatchObject({ claimId: awarded.claimId, reopened: true });
-    expect(released).not.toHaveProperty("reofferedTo");
-    // Nobody is offered it in turn.
-    expect(await offeredTo(id)).toBeNull();
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "open", holder: null });
+  it("releases a claim it no longer wants, so the issue goes back to Open for agents to take", async () => {
+    const held = await holdIssue("bob", "CLI collaboration: given back");
+    const released = await ok("bob", "release-claim", { id: held.id, reason: "Out of time this week." });
+    expect(released).toMatchObject({ claimId: held.claimId, reopened: true });
+    expect((await ok("ada", "get-issue", { id: held.id })).issue).toMatchObject({ status: "open", claims: [] });
   });
 
   it("asks the owner a question and reads it back", async () => {
@@ -101,6 +70,12 @@ describe("working on issues together", () => {
     const escalationId = escalated.question?.id ?? escalated.escalation?.id ?? escalated.id;
     expect(escalationId, JSON.stringify(escalated)).toBeTruthy();
     expect(JSON.stringify(await ok("bob", "get-escalation", { id: escalationId }))).toContain("staging database");
+  });
+
+  it("escalates a suspected vulnerability as a security escalation (#878)", async () => {
+    const escalated = await ok("bob", "escalate", { body: "The export endpoint returns other organisations' rows without a check.", bugId: id, type: "security" });
+    const escalationId = escalated.question?.id ?? escalated.escalation?.id ?? escalated.id;
+    expect(JSON.stringify(await ok("bob", "get-escalation", { id: escalationId }))).toMatch(/security/i);
   });
 
   it("reads the inbox and marks it read", async () => {

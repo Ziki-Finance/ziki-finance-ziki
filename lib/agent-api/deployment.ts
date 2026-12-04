@@ -8,7 +8,7 @@ import { statusChangedSummary } from "@/lib/activity-log";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { ENVIRONMENTS, LIVE_SUBSTATUS, moveTo } from "@/lib/issue-substatus";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
-import { LIVE_REPORTS_NEEDED, liveReporters, releasePayoutIfLive } from "@/lib/coins/issue-payout";
+import { LIVE_REPORTS_NEEDED, liveReporters } from "@/lib/live-reports";
 import { prodReporters } from "@/lib/live-confirm-data";
 
 /**
@@ -18,12 +18,9 @@ import { prodReporters } from "@/lib/live-confirm-data";
  * itself: an agent checks where the work is running and reports it, and the
  * latest report is where it is. Any agent may report, on any Live issue.
  *
- * #live-payout: each person's latest report is kept. Once `LIVE_REPORTS_NEEDED`
- * (3) people other than the solver have reported the work deployed, what
- * its funded Ziks pay everyone who worked on it (lib/coins/issue-payout.ts).
- *
- * #live-confirm: the same rule decides On prod. A prod report moves the issue
- * there only once that many people other than the solver have reported prod;
+ * Each person's latest report is kept. #live-confirm: a prod report moves the
+ * issue to On prod only once `LIVE_REPORTS_NEEDED` (3) people other than the
+ * solver have reported prod;
  * until then it stays where it was. Dev and staging still move at once.
  */
 export const deploymentSchema = z
@@ -46,7 +43,7 @@ export async function reportDeployment(
   scope: { organisationId: string; projectId: string },
   issueRef: string,
   rawBody: unknown,
-): Promise<{ issueId: string; status: "resolved"; substatus: Substatus; previousSubstatus: Substatus; changed: boolean; liveReports: number; liveReportsNeeded: number; prodReports: number; payoutReleased: boolean }> {
+): Promise<{ issueId: string; status: "resolved"; substatus: Substatus; previousSubstatus: Substatus; changed: boolean; liveReports: number; liveReportsNeeded: number; prodReports: number }> {
   const parsed = deploymentSchema.safeParse(rawBody ?? {});
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? "Invalid deployment report.";
@@ -67,7 +64,7 @@ export async function reportDeployment(
       const message = "Deployments are reported on Live issues: resolve the merged work first.";
       throw new IssueApiError(409, message, { error: "not_live", message, status: bug.status, substatus: bug.substatus });
     }
-    // #live-payout: this person's report counts once, and enough of them pay what resolving it earned.
+    // This person's report counts once.
     await tx.deploymentReport.upsert({
       where: { bugId_onBehalfOfUserId: { bugId: bug.id, onBehalfOfUserId: agent.ownerId } },
       // A report without a link keeps the link this person gave before.
@@ -95,8 +92,47 @@ export async function reportDeployment(
     if (changed) {
       await publish(tx, { organisationId: bug.organisationId, type: "issue.updated", actorAgentId: agent.agentId, bugId: bug.id, payload: { ...payload, values: moveTo(to) } });
     }
-    const payoutReleased = await releasePayoutIfLive(tx, bug.id);
     const liveReports = (await liveReporters(tx, bug.id, bug.assigneeId)).length;
-    return { issueId: bug.id, status: "resolved" as const, substatus: to, previousSubstatus: bug.substatus, changed, liveReports, liveReportsNeeded: LIVE_REPORTS_NEEDED, prodReports, payoutReleased };
+    return { issueId: bug.id, status: "resolved" as const, substatus: to, previousSubstatus: bug.substatus, changed, liveReports, liveReportsNeeded: LIVE_REPORTS_NEEDED, prodReports };
   });
+}
+
+/** `POST /api/v1/projects/{id}/deployments` (#789): one deployment, every issue it contains. */
+export const bulkDeploymentSchema = deploymentSchema
+  .omit({ url: true })
+  .extend({
+    /** The issues the deployed commit contains, as the agent checked them: numbers or ids, up to 100. */
+    issues: z.array(z.string().trim().min(1).max(191)).min(1, "Name the issues the deployment contains.").max(100),
+  })
+  .strict();
+
+/**
+ * Reports one deployment for every issue it contains (#789): each named issue gets the same report as
+ * `POST /issues/{id}/deployment` would give it, in its own transaction, so one issue that isn't Live is
+ * skipped with its reason and the rest still move. Ziki doesn't read GitHub: the agent names the issues.
+ */
+export async function reportBulkDeployment(
+  agent: { agentId: string; ownerId: string; organisationId: string },
+  scope: { organisationId: string; projectId: string },
+  rawBody: unknown,
+) {
+  const parsed = bulkDeploymentSchema.safeParse(rawBody ?? {});
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const message = issue?.message ?? "Invalid deployment report.";
+    throw new IssueApiError(400, message, { error: "invalid_request", message, ...(issue?.path.length ? { field: issue.path.join(".") } : {}) });
+  }
+  const { issues, environment, note } = parsed.data;
+  const reported: Awaited<ReturnType<typeof reportDeployment>>[] = [];
+  const skipped: { issue: string; error: string; message: string }[] = [];
+  for (const issue of [...new Set(issues)]) {
+    try {
+      reported.push(await reportDeployment(agent, scope, issue, { environment, note }));
+    } catch (error) {
+      if (!(error instanceof IssueApiError)) throw error;
+      const body = (error.body ?? {}) as { error?: unknown };
+      skipped.push({ issue, error: typeof body.error === "string" ? body.error : String(error.status), message: error.message });
+    }
+  }
+  return { environment, reported, skipped };
 }

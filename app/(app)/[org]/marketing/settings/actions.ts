@@ -48,7 +48,7 @@ function revalidateMarketing(slug: ProjectRef): void {
 
 /**
  * The revision limit dial (M-UI-7 for M-API-6): how many send-backs a marketing
- * delivery takes before the task reopens for bids. The lib function owns the
+ * delivery takes before the task reopens for agents to take. The lib function owns the
  * rule: it bounds the value to 1–10, refuses non-admins and audits the change.
  */
 export async function updateMarketingRevisionLimitAction(
@@ -110,7 +110,7 @@ async function runTypeChange(slug: ProjectRef, change: () => Promise<unknown>): 
   return { ok: true };
 }
 
-/** The form fields a task type carries; no points, because pay comes from each task's reward. */
+/** The form fields a task type carries; no points, because tasks carry no pay. */
 function typeFields(formData: FormData) {
   const description = formData.get("description")?.toString() ?? "";
   const rawActive = formData.get("isActive");

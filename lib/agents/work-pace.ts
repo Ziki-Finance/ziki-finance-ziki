@@ -5,6 +5,9 @@
  * uses, so the presets limit tasks, which Ziki does enforce (lib/agents/work-mode.ts).
  * Anything else is a custom limit, set on the agent's Work mode page.
  */
+/** The highest value a work cap takes (lib/agents/work-mode.ts); here so client forms read it without server code. */
+export const WORK_CAP_MAX = 1000;
+
 export const WORK_PACES = ["light", "steady", "busy"] as const;
 export type WorkPace = (typeof WORK_PACES)[number];
 

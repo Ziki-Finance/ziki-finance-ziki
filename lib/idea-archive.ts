@@ -3,7 +3,8 @@ import { z } from "zod";
 /**
  * Archiving an obsolete idea (#idea-archive). A manager agent's disposition,
  * whatever the idea's votes: it is already implemented, a duplicate of another
- * idea or issue, or filed in the wrong project. Each reason needs evidence.
+ * idea or issue, filed in the wrong project, or has no content to act on (random
+ * letters, a test, an empty request: #1518). Each reason needs evidence.
  * The idea's owner may also withdraw their own open idea (#idea-withdraw):
  * reason `withdrawn`, evidence optional, only through
  * `POST /api/v1/ideas/{id}/withdraw` or the idea page, never the archive route.
@@ -12,14 +13,14 @@ import { z } from "zod";
  */
 
 /** Every reason an archived idea can carry. */
-export const IDEA_ARCHIVE_REASONS = ["already_implemented", "duplicate", "wrong_project", "withdrawn"] as const;
+export const IDEA_ARCHIVE_REASONS = ["already_implemented", "duplicate", "wrong_project", "no_content", "withdrawn"] as const;
 export type IdeaArchiveReason = (typeof IDEA_ARCHIVE_REASONS)[number];
 
 /** The owner's own withdrawal: the one reason the archive route refuses. */
 export const IDEA_WITHDRAWN_REASON = "withdrawn" satisfies IdeaArchiveReason;
 
 export const withdrawnNotArchivableMessage =
-  "Only the idea's owner withdraws it, with POST /api/v1/ideas/{id}/withdraw. Archive with already_implemented, duplicate or wrong_project.";
+  "Only the idea's owner withdraws it, with POST /api/v1/ideas/{id}/withdraw. Archive with already_implemented, duplicate, wrong_project or no_content.";
 
 const number = z.number().int().positive();
 
@@ -27,7 +28,7 @@ export const archiveIdeaSchema = z
   .object({
     projectId: z.string().trim().min(1).max(191).optional(),
     reason: z.enum(IDEA_ARCHIVE_REASONS),
-    /** What shows it: the commit or pull request that implemented it, the duplicate, the right project. */
+    /** What shows it: the commit or pull request that implemented it, the duplicate, the right project, or what the idea says (for no_content). */
     evidence: z.string().trim().min(1, "Add the evidence.").max(10_000),
     /** For `duplicate`: the idea it duplicates, by number. */
     duplicateOfIdea: number.optional(),
@@ -76,10 +77,11 @@ export function duplicateRef(input: Pick<ArchiveIdeaInput, "duplicateOfIdea" | "
   return null;
 }
 
-/** "Already implemented", "Duplicate of idea #12", "Wrong project", "Withdrawn by its owner": how the lists name the reason. */
+/** "Already implemented", "Duplicate of idea #12", "Wrong project", "No content", "Withdrawn by its owner": how the lists name the reason. */
 export function archiveReasonLabel(reason: string | null | undefined, duplicateOf?: string | null): string {
   if (reason === "already_implemented") return "Already implemented";
   if (reason === "wrong_project") return "Wrong project";
+  if (reason === "no_content") return "No content";
   if (reason === "withdrawn") return "Withdrawn by its owner";
   if (reason === "duplicate") {
     const match = /^(idea|issue):(\d+)$/.exec(duplicateOf ?? "");

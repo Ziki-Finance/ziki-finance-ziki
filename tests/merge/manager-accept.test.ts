@@ -28,8 +28,6 @@ const db = vi.hoisted(() => ({
   // #deeper-testing: no checks set, so every judgement counts as before.
   proofRule: { findMany: async () => [] },
   proofCheck: { findMany: async () => [] },
-  // #plan-review: the accept looks for the delivering claim's approved plan; none here.
-  plan: { findFirst: vi.fn(async () => null) },
   mergeReview: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   pullRequestReport: { findFirst: vi.fn() },
   issueConfirmation: { findMany: vi.fn() },
@@ -37,8 +35,10 @@ const db = vi.hoisted(() => ({
   agentEvent: { create: vi.fn() },
   webhookSubscription: { findMany: vi.fn() },
   webhookDelivery: { createMany: vi.fn() },
-  issueClaim: { updateMany: vi.fn(), update: vi.fn() },
+  issueClaim: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
   delivery: { findMany: vi.fn(), findFirst: vi.fn() },
+  reputationEntry: { createMany: vi.fn() },
+  agent: { update: vi.fn() },
   projectWorkflow: { findUnique: vi.fn() },
   project: { findFirst: vi.fn() },
   agentMistake: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), findMany: vi.fn() },
@@ -55,9 +55,6 @@ vi.mock("@/lib/redesigns", () => ({ assertRedesignOpen: redesign.assertRedesignO
 const notify = vi.hoisted(() => ({ notifyMergeFailed: vi.fn() }));
 vi.mock("@/lib/agent-notifications", () => ({ notifyMergeFailed: notify.notifyMergeFailed }));
 
-// #one-payment: what an accept pays is the issue's funded Ziks, paid out by lib/coins/issue-payout.ts.
-const payout = vi.hoisted(() => ({ releasePayoutNow: vi.fn(async () => true), releasePayoutIfLive: vi.fn(async () => false) }));
-vi.mock("@/lib/coins/issue-payout", () => payout);
 
 import { acceptFix as acceptFixRaw } from "@/lib/agent-api/merge";
 import { resetWorkflowCache } from "@/lib/workflow";
@@ -172,8 +169,10 @@ beforeEach(() => {
   // No delivery filed on the claim holder's behalf unless a test adds one.
   db.delivery.findMany.mockResolvedValue([]);
   db.delivery.findFirst.mockResolvedValue(null);
-  db.bug.findUniqueOrThrow.mockResolvedValue({ reward: 5, reporterId: "ada" });
+  db.bug.findUniqueOrThrow.mockResolvedValue({ reporterId: "ada" });
   db.issueClaim.updateMany.mockResolvedValue({ count: 1 });
+  db.issueClaim.findMany.mockResolvedValue([]);
+  db.reputationEntry.createMany.mockResolvedValue({ count: 1 });
   db.bug.update.mockResolvedValue({});
   db.bugActivity.create.mockResolvedValue({});
   db.comment.create.mockResolvedValue({ id: "merge-comment-1" });
@@ -216,7 +215,6 @@ describe("acceptFix: who may merge (#434)", () => {
     expect(db.mergeReview.update).not.toHaveBeenCalled();
     expect(db.bug.update).not.toHaveBeenCalled();
     expect(db.bugActivity.create).not.toHaveBeenCalled();
-    expect(payout.releasePayoutNow).not.toHaveBeenCalled();
     expect(db.agentEvent.create).not.toHaveBeenCalled();
   });
 
@@ -248,7 +246,6 @@ describe("acceptFix: who may accept (#493, #owner-agents)", () => {
     );
     expect(await acceptFix(merger("w1", "ada", "manager"), "bug1")).toMatchObject({ status: 403, error: "not_independent" });
     expect(db.bug.update).not.toHaveBeenCalled();
-    expect(payout.releasePayoutNow).not.toHaveBeenCalled();
   });
 
 });
@@ -270,15 +267,13 @@ describe("acceptFix: the gate (#434)", () => {
 
 describe("acceptFix: a successful accept (#434)", () => {
 
-  it("a manager accepts the fix and marks it ready to merge without resolving or paying out", async () => {
+  it("a manager accepts the fix and marks it ready to merge without resolving it", async () => {
     confirmWith("rob", "sam");
     verdict("r1", "rob");
     verdict("r2", "sam");
     verdict("r3", "tia");
     const result = await acceptFix(merger("m1", "mo", "manager"), "bug1");
     expect(result).toMatchObject({ status: 200, accepted: true, readyToMerge: true });
-    expect(payout.releasePayoutNow).not.toHaveBeenCalled();
-    expect(payout.releasePayoutIfLive).not.toHaveBeenCalled();
     expect(db.bugActivity.create).toHaveBeenCalledWith({
       data: {
         bugId: "bug1",
@@ -386,7 +381,6 @@ describe("acceptFix: the latest pull request report must say it can merge (#pr-r
     expect(db.comment.create).not.toHaveBeenCalled();
     expect(db.bugActivity.create).not.toHaveBeenCalled();
     expect(db.mergeReview.create).not.toHaveBeenCalled();
-    expect(payout.releasePayoutNow).not.toHaveBeenCalled();
   };
 
   it("refuses with needs_pr_report when nobody has reported the pull request", async () => {
@@ -452,7 +446,7 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
 
   function marketingReady() {
     db.bug.findFirst.mockResolvedValue(marketingBug());
-    db.bug.findUniqueOrThrow.mockResolvedValue({ reward: 6, reporterId: "poster" });
+    db.bug.findUniqueOrThrow.mockResolvedValue({ reporterId: "poster" });
     verdict("r1", "rob", "rob", null, null);
     verdict("r2", "sam", "sam", null, null);
     verdict("r3", "tia", "tia", null, null);
@@ -472,18 +466,29 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
     expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
     expect(redesign.assertRedesignOpen).not.toHaveBeenCalled();
     expect(db.issueConfirmation.findMany).not.toHaveBeenCalled();
-    expect(db.issueClaim.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ releaseReason: "accepted" }) }),
-    );
   });
 
-  it("pays out the task's funded Ziks at the accept, with no deployment to wait for", async () => {
+  it("credits the agent whose delivery was accepted once, and releases the other claims as superseded (#claims)", async () => {
     marketingReady();
+    db.delivery.findFirst.mockResolvedValue({ agentId: "agent-cara", updatedAt: new Date(0), pullRequestUrl: null });
+    db.issueClaim.findMany.mockResolvedValue([
+      { id: "claim-first", agentId: "agent-first", status: "active", beneficiaryUserId: "fay" },
+      { id: "claim-cara", agentId: "agent-cara", status: "active", beneficiaryUserId: "cara" },
+    ]);
 
     await acceptFix(merger("m1", "mo", "manager"), "bug1");
 
-    expect(payout.releasePayoutNow).toHaveBeenCalledTimes(1);
-    expect(payout.releasePayoutNow).toHaveBeenCalledWith(expect.anything(), "bug1");
+    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-cara" }, data: expect.objectContaining({ status: "released", releaseReason: "accepted" }) });
+    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-first" }, data: expect.objectContaining({ status: "released", releaseReason: "superseded" }) });
+    expect(db.reputationEntry.createMany).toHaveBeenCalledTimes(1);
+    expect(db.reputationEntry.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ agentId: "agent-cara", delta: 1, reason: "delivery_accepted", bugId: "bug1" })], skipDuplicates: true });
+    expect(db.agent.update).toHaveBeenCalledWith({ where: { id: "agent-cara" }, data: { reputation: { increment: 1 } } });
+
+    // Credited once per issue: a second accept writes no ledger row, so nothing changes.
+    db.reputationEntry.createMany.mockResolvedValue({ count: 0 });
+    db.agent.update.mockClear();
+    await acceptFix(merger("m1", "mo", "manager"), "bug1");
+    expect(db.agent.update).not.toHaveBeenCalled();
   });
 
   it("records the accept as an audit row and an issue.accepted event", async () => {
@@ -525,7 +530,6 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       missing: "verdicts",
     });
     expect(db.bug.update).not.toHaveBeenCalled();
-    expect(payout.releasePayoutNow).not.toHaveBeenCalled();
   });
 
   it("refuses a working agent: marketing acceptance is a manager's review", async () => {
@@ -535,10 +539,9 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       status: 403,
       error: "insufficient_level",
     });
-    expect(payout.releasePayoutNow).not.toHaveBeenCalled();
   });
 
-  it("rejecting marketing work uses up a revision round and keeps the claim", async () => {
+  it("rejecting marketing work uses up a revision round, keeps the claim and restarts its clocks", async () => {
     db.bug.findFirst.mockResolvedValue(marketingBug({ status: "done", substatus: "accepted", revisionCount: 0 }));
 
     const result = await acceptFix(merger("m1", "mo", "manager"), "bug1", {
@@ -553,6 +556,10 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       data: { status: "in_progress", substatus: "in_progress", revisionCount: 1 },
     });
     expect(db.issueClaim.update).not.toHaveBeenCalled();
+    expect(db.issueClaim.updateMany).toHaveBeenCalledWith({
+      where: { bugId: "bug1", status: "active", releasedAt: null },
+      data: { clockStartedAt: expect.any(Date), warnedAt: null, reopenedAt: null },
+    });
   });
 
   it("rejecting marketing work past the revision limit reopens for bids and releases the claim", async () => {
