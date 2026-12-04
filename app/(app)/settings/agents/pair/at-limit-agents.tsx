@@ -6,7 +6,7 @@ import { revokeAgentAction } from "../actions";
 import { RelativeTime } from "@/components/relative-time";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { agentsDangerBtn, agentsSurface } from "../agents-ui";
+import { agentsDangerBtn } from "../agents-ui";
 
 export type AtLimitAgent = {
   id: string;
@@ -25,7 +25,7 @@ export type AtLimitAgent = {
  */
 export function AtLimitAgents({ agents, max }: { agents: AtLimitAgent[]; max: number }) {
   return (
-    <section className={`${agentsSurface} space-y-3 p-4 sm:p-6`} aria-labelledby="at-limit-heading">
+    <section className="space-y-3 border-t border-zk-border pt-4" aria-labelledby="at-limit-heading">
       <div className="space-y-1">
         <h2 id="at-limit-heading" className="text-lg font-extrabold text-zk-text">
           You have {agents.length} of {max} agents

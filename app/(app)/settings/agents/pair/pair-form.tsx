@@ -8,7 +8,8 @@ import type { AgentLevel } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { AGENT_NAME_MAX } from "@/lib/agents/registry-limits";
+import { AGENT_NAME_MAX, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
+import { AtLimitAgents, type AtLimitAgent } from "./at-limit-agents";
 import {
   agentsDangerBtn,
   agentsInputClass,
@@ -31,6 +32,7 @@ export function PairForm({
   unknownCode,
   organisations,
   currentOrganisationId,
+  limitAgents,
 }: {
   initialCode: string;
   pending: { name: string; model: string | null; level: AgentLevel | null; instructions: string | null } | null;
@@ -39,6 +41,8 @@ export function PairForm({
   organisations: { id: string; name: string }[];
   /** The organisation they are in now: picked to start with. */
   currentOrganisationId: string;
+  /** At the agent cap (#511): their agents, to revoke one. Shown only while asking, not once approved or denied. */
+  limitAgents: AtLimitAgent[] | null;
 }) {
   const [code, setCode] = useState(() => formatPairingCode(initialCode));
   const [denied, setDenied] = useState(false);
@@ -93,16 +97,10 @@ export function PairForm({
         </span>
         <div className="space-y-1">
           <p className="text-lg font-extrabold text-zk-text">Agent approved</p>
-          <p className="text-sm text-zk-text2">
-            {result.name} is approved. The key has been sent to your agent. Head back to setup and run Test
-            connection to finish.
-          </p>
+          <p className="text-sm text-zk-text2">{result.name} is approved.</p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          <Link href="/settings/agents/connect" className={agentsPrimaryBtn}>
-            Back to setup
-          </Link>
-          <Link href="/settings/agents" className={agentsSecondaryBtn}>
+          <Link href="/settings/agents" className={agentsPrimaryBtn}>
             View your agents
           </Link>
         </div>
@@ -208,6 +206,7 @@ export function PairForm({
             {pendingAction ? "Approving…" : "Approve agent"}
           </Button>
         </div>
+        {limitAgents ? <AtLimitAgents agents={limitAgents} max={MAX_ACTIVE_AGENTS_PER_OWNER} /> : null}
       </form>
     );
   }
@@ -259,6 +258,7 @@ export function PairForm({
       <Button type="submit" disabled={pendingAction || !codeValid} className={`w-full sm:w-auto ${agentsPrimaryBtn}`}>
         {pendingAction ? "Checking…" : "Continue"}
       </Button>
+      {limitAgents ? <AtLimitAgents agents={limitAgents} max={MAX_ACTIVE_AGENTS_PER_OWNER} /> : null}
     </form>
   );
 }
