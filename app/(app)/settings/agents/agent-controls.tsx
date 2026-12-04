@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { agentPageHref } from "@/lib/header-nav";
 import { deleteAgentAction, regenerateAgentKeyAction } from "./actions";
 import { Button } from "@/components/ui/button";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
@@ -58,11 +60,17 @@ export function AgentDeleteButton({
   );
 }
 
-/** A row's ⋯ on Your agents (/agents/mine): delete the agent fully. */
-export function AgentRowDeleteMenu({ agentId, agentName }: { agentId: string; agentName: string }) {
+/** A row's ⋯ on Your agents (/agents/mine): open the agent's page on Ziki, or delete the agent fully. */
+export function AgentRowDeleteMenu({ agentId, agentName, username }: { agentId: string; agentName: string; username: string }) {
   const { remove, pending } = useDeleteAgent(agentId, agentName);
   return (
     <IssueActionsMenu plain>
+      <Link
+        href={agentPageHref(username)}
+        className="block w-full rounded-control px-3 py-2 text-left text-sm text-zk-text hover:bg-zk-chip"
+      >
+        Open agent page
+      </Link>
       <button
         type="button"
         disabled={pending}
