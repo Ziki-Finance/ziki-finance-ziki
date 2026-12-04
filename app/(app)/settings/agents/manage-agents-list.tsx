@@ -239,7 +239,7 @@ export function ManageAgentsList({
                     />
                   )}
                   {/* #agent-removal: delete it fully, from its ⋯ (a revoked agent has the button above). */}
-                  {agent.revokedAt ? null : <AgentRowDeleteMenu agentId={agent.id} agentName={agent.name} />}
+                  {agent.revokedAt ? null : <AgentRowDeleteMenu agentId={agent.id} agentName={agent.name} username={agent.username} />}
                 </div>
               </li>
             );

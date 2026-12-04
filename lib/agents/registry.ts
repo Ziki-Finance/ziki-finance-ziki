@@ -55,7 +55,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export type IssuedKey = { agentId: string; name: string; level: AgentLevel; rawKey: string; prefix: string };
 
 /** A new key for the agent in one organisation (#user-agents), sealed so its owner can copy it again. */
-async function insertKey(db: Db, agentId: string, organisationId: string) {
+export async function insertKey(db: Db, agentId: string, organisationId: string) {
   const key = generateApiKey();
   await db.agentApiKey.create({
     data: { agentId, organisationId, keyHash: key.hash, prefix: key.prefix, sealedKey: sealSecret(key.raw) },
