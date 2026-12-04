@@ -120,28 +120,29 @@ describe("pairing an agent (#431)", () => {
         initialCode="ABCD-2345"
         pending={{ name: "Ada's Claude", model: "Claude", level: "working", instructions }}
         unknownCode={false}
-        organisationName="Ziki"
-        instructionsMaxLength={4000}
+        organisations={[{ id: "org-ziki", name: "Ziki" }, { id: "org-acme", name: "Acme" }]}
+        currentOrganisationId="org-ziki"
       />,
     );
 
-  it("keeps the owner's edit after a failed approval, and resubmits it rather than the agent's proposal", async () => {
+  it("keeps the owner's name and organisation after a failed approval, and resubmits them with the agent's brief", async () => {
     pairAgentAction.mockReset();
     pairAgentAction.mockResolvedValue({ ok: false, error: "Open an organisation first." });
     renderForm("Focus on desktop bugs.");
-    fireEvent.change(screen.getByLabelText(/Standing instructions/), { target: { value: "Owner-edited brief." } });
-    fireEvent.change(screen.getByLabelText("Max tasks at once"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Desktop fixer" } });
+    fireEvent.change(screen.getByLabelText("Organisation"), { target: { value: "org-acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
     await screen.findByText("Open an organisation first.");
     fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
     await waitFor(() => expect(pairAgentAction).toHaveBeenCalledTimes(2));
     const resubmitted = pairAgentAction.mock.calls[1][1] as FormData;
-    expect(resubmitted.get("instructions")).toBe("Owner-edited brief.");
-    expect(resubmitted.get("maxActiveTasks")).toBe("2");
+    expect(resubmitted.get("name")).toBe("Desktop fixer");
+    expect(resubmitted.get("organisationId")).toBe("org-acme");
+    expect(resubmitted.get("instructions")).toBe("Focus on desktop bugs.");
   });
 
   it("formats the pairing code and won't continue until it is valid", () => {
-    render(<PairForm initialCode="" pending={null} unknownCode={false} organisationName="Ziki" instructionsMaxLength={4000} />);
+    render(<PairForm initialCode="" pending={null} unknownCode={false} organisations={[{ id: "org-ziki", name: "Ziki" }]} currentOrganisationId="org-ziki" />);
     const input = screen.getByLabelText(/Pairing code/) as HTMLInputElement;
     expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(input, { target: { value: "abcd2345" } });

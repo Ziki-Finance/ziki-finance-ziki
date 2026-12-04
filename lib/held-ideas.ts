@@ -19,8 +19,6 @@ export type HeldIdea = {
   projectId: string;
   /** The viewer's own decision so far, if any. */
   myDecision: "approved" | "rejected" | null;
-  /** The viewer filed it: the creator doesn't count, so they can't decide it. */
-  mine: boolean;
 };
 
 /**
@@ -34,7 +32,7 @@ export async function listHeldIdeas(where: Prisma.IdeaWhereInput, viewerId: stri
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 200,
     select: {
-      id: true, number: true, title: true, projectId: true, reporterId: true, humanApprovalKind: true, humanApprovalReason: true,
+      id: true, number: true, title: true, projectId: true, humanApprovalKind: true, humanApprovalReason: true,
       humanApprovals: { select: { userId: true, decision: true } },
       project: { select: { slug: true, organisation: { select: { slug: true } } } },
     },
@@ -60,7 +58,6 @@ export async function listHeldIdeas(where: Prisma.IdeaWhereInput, viewerId: stri
       href: ideaPath(refOf(row.project), row.number),
       projectId: row.projectId,
       myDecision: mine,
-      mine: row.reporterId === viewerId,
     }];
   });
 }

@@ -10,7 +10,6 @@ import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, revokeAgent, setAgentLevel } from "@/lib/agents/registry";
 import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
-import { parseWorkSettings } from "@/lib/agents/work-mode";
 
 /** Shown when the platform is off (#505): no new agents or keys get issued. */
 const PLATFORM_OFF = "The agent platform is turned off on this site.";
@@ -155,16 +154,16 @@ export async function pairAgentAction(
 
   const code = String(formData.get("code") ?? "");
   if (formData.get("intent") === "approve") {
-    // #agent-work-mode: the owner sets its caps before it gets a key.
-    const work = parseWorkSettings(formData);
-    if (!work.ok) return { ok: false, error: work.error };
+    // The owner names it and picks the organisation it joins; caps and its brief are set later in its settings.
+    const organisationId = formData.get("organisationId");
     const result = await approvePairing(
       user,
       code,
       new Date(),
-      await currentOrganisationIdFor(user.id),
+      typeof organisationId === "string" && organisationId ? organisationId : await currentOrganisationIdFor(user.id),
       formData.get("instructions") ?? undefined,
-      work.settings,
+      undefined,
+      formData.get("name") ?? undefined,
     );
     if (!result.ok) return result;
     revalidatePath("/agents/mine");

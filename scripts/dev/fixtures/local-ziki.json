@@ -3,8 +3,7 @@
  "organisation": {
   "slug": "demo",
   "name": "Demo",
-  "humanApprovalRules": "- New feature: anything that adds a paid plan, a price or a new email to customers.\n- Other: anything that changes what we store about people.",
-  "humanApprovalsNeeded": 2
+  "humanApprovalRules": "- New feature: anything that adds a paid plan, a price or a new email to customers.\n- Other: anything that changes what we store about people."
  },
  "project": {
   "slug": "demo",

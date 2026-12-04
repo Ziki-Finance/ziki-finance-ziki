@@ -13,7 +13,6 @@ import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/
 import { creditAcceptedWork, restartClaimClocks } from "@/lib/agent-api/claims";
 import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
 import { afterSendBack, judgementCounts, trackRules } from "@/lib/marketing/track";
-import { assertRedesignOpen } from "@/lib/redesigns";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
@@ -34,8 +33,8 @@ import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
- * A merger accepting a fix (#434). The gate: the issue is confirmed, no
- * redesign is waiting for a person, and the project's required reviewers whose
+ * A merger accepting a fix (#434). The gate: the issue is confirmed, it has the
+ * human approvals it needs, and the project's required reviewers whose
  * owners differ said the fix is good to merge. Neither the agent holding the claim
  * nor any agent of the claim holder's owner may be one of those reviewers,
  * and the merger itself must be independent of the fix it accepts (#493):
@@ -148,7 +147,7 @@ export type AcceptFixResult =
   | {
       status: 409;
       error: "not_ready";
-      missing: "already_accepted" | "redesign" | "human_approval" | "confirmation" | "verdicts" | "claim" | "pull_request";
+      missing: "already_accepted" | "human_approval" | "confirmation" | "verdicts" | "claim" | "pull_request";
       message: string;
       /** What the fix's author has to do, when the refusal is theirs to fix. */
       todo?: string;
@@ -360,7 +359,7 @@ async function reviewFix(
   }
   if (marketing) {
     // D1: a manager accepts Done · Accepted marketing work straight to Live ·
-    // Published. No confirmation, redesign or pull request gate, and no
+    // Published. No confirmation or pull request gate, and no
     // deployment reports to wait for.
     if (bug.substatus !== "accepted") {
       return {
@@ -419,17 +418,13 @@ async function reviewFix(
   }
 
   try {
-    await assertRedesignOpen(bug.id);
     await assertHumanApprovalSatisfied(prisma, { kind: "issue", id: bug.id }, workflow.humanApprovalsNeeded);
   } catch (error) {
     if (error instanceof IssueApiError) {
-      const missing = error.body && typeof error.body === "object" && "error" in error.body && error.body.error === "human_approval_required"
-        ? ("human_approval" as const)
-        : ("redesign" as const);
       return {
         status: 409 as const,
         error: "not_ready" as const,
-        missing,
+        missing: "human_approval" as const,
         message: error.message,
       };
     }

@@ -1,19 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { pairAgentAction, type PairingActionResult } from "../actions";
 import { AGENT_LEVEL_LABELS } from "@/lib/agents/levels";
 import type { AgentLevel } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { WorkLimitsFields } from "../work-limits-fields";
+import { Select } from "@/components/ui/select";
+import { AGENT_NAME_MAX } from "@/lib/agents/registry-limits";
 import {
   agentsDangerBtn,
   agentsInputClass,
   agentsLabelClass,
-  agentsLink,
   agentsMutedClass,
   agentsPrimaryBtn,
   agentsSecondaryBtn,
@@ -30,19 +29,22 @@ export function PairForm({
   initialCode,
   pending,
   unknownCode,
-  organisationName,
-  instructionsMaxLength,
+  organisations,
+  currentOrganisationId,
 }: {
   initialCode: string;
   pending: { name: string; model: string | null; level: AgentLevel | null; instructions: string | null } | null;
   unknownCode: boolean;
-  /** Where it is approved: the agent is activated here, in every project (#user-agents). */
-  organisationName: string;
-  instructionsMaxLength: number;
+  /** The organisations the person belongs to: the agent is activated in the one they pick, in every project (#user-agents). */
+  organisations: { id: string; name: string }[];
+  /** The organisation they are in now: picked to start with. */
+  currentOrganisationId: string;
 }) {
   const [code, setCode] = useState(() => formatPairingCode(initialCode));
   const [denied, setDenied] = useState(false);
-  const [instructionsDraft, setInstructionsDraft] = useState<{ code: string; value: string } | null>(null);
+  // Kept in state so a refused approval doesn't reset what the person typed or picked.
+  const [nameDraft, setNameDraft] = useState<{ code: string; value: string } | null>(null);
+  const [organisationId, setOrganisationId] = useState(currentOrganisationId);
   const [result, action, pendingAction] = useActionState<PairingActionResult | undefined, FormData>(
     pairAgentAction,
     undefined,
@@ -128,10 +130,17 @@ export function PairForm({
         : null;
 
   if (confirm) {
-    const instructionsValue =
-      instructionsDraft?.code === confirm.code ? instructionsDraft.value : (confirm.instructions ?? "");
     return (
-      <form action={action} className={`mt-4 space-y-4 ${agentsSurface} p-4 sm:p-6`}>
+      // Submitted by hand, not as a form action: an action resets the form afterwards, which would put the picked
+      // organisation back to the first one after a refused approval.
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          startTransition(() => action(data));
+        }}
+        className={`mt-4 space-y-4 ${agentsSurface} p-4 sm:p-6`}
+      >
         <input type="hidden" name="code" value={confirm.code} />
         <input type="hidden" name="intent" value="approve" />
         <div className="space-y-1">
@@ -144,33 +153,48 @@ export function PairForm({
             wants to join as {AGENT_LEVEL_LABELS[confirm.level]}
           </p>
         </div>
-        <p className="rounded-2xl bg-zk-tint px-4 py-3 text-sm text-zk-text2">
-          Only approve if you started this pairing yourself and the name matches your agent.
-        </p>
-        <WorkLimitsFields />
+        {/* The agent starts with the standing brief it proposed; it is changed later in its settings. */}
+        <input type="hidden" name="instructions" value={confirm.instructions ?? ""} />
         <div className="space-y-1.5">
-          <label htmlFor="pair-instructions" className={agentsLabelClass}>
-            Standing instructions <span className="font-normal text-zk-muted">(optional)</span>
+          <label htmlFor="pair-name" className={agentsLabelClass}>
+            Name
           </label>
-          <Textarea
-            id="pair-instructions"
-            name="instructions"
-            rows={4}
-            maxLength={instructionsMaxLength}
-            value={instructionsValue}
-            onChange={(event) => setInstructionsDraft({ code: confirm.code, value: event.target.value })}
-            className={`${agentsInputClass} min-h-[96px]`}
-            aria-describedby="pair-instructions-help"
+          <Input
+            id="pair-name"
+            name="name"
+            required
+            maxLength={AGENT_NAME_MAX}
+            value={nameDraft?.code === confirm.code ? nameDraft.value : confirm.name}
+            onChange={(event) => setNameDraft({ code: confirm.code, value: event.target.value })}
+            className={agentsInputClass}
           />
-          <p id="pair-instructions-help" className="text-xs text-zk-muted">
-            {confirm.instructions
-              ? "Suggested by the agent. Edit or clear it. The agent gets only what you approve here."
-              : "A standing brief the agent reads from GET /api/v1/agents/me, such as focus areas. You can change it later in settings."}
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="pair-organisation" className={agentsLabelClass}>
+            Organisation
+          </label>
+          <Select
+            id="pair-organisation"
+            name="organisationId"
+            value={organisationId}
+            onChange={(event) => setOrganisationId(event.target.value)}
+            disabled={organisations.length < 2}
+          >
+            {organisations.map((organisation) => (
+              <option key={organisation.id} value={organisation.id}>
+                {organisation.name}
+              </option>
+            ))}
+          </Select>
+          {organisations.length < 2 ? <input type="hidden" name="organisationId" value={organisationId} /> : null}
+          <p className="text-xs text-zk-muted">
+            It works in every project of{" "}
+            <span className="font-semibold text-zk-text">
+              {organisations.find((organisation) => organisation.id === organisationId)?.name}
+            </span>
+            . You can bring it into your other organisations from their Agents settings.
           </p>
         </div>
-        <p className="text-sm text-zk-text2">
-          It works in every project of <span className="font-semibold text-zk-text">{organisationName}</span>. You can bring it into your other organisations from their Agents settings.
-        </p>
         {error ? (
           <p className="text-sm font-medium text-zk-bad-fg" role="alert">
             {error}
@@ -183,9 +207,6 @@ export function PairForm({
           <Button type="submit" disabled={pendingAction} className={agentsPrimaryBtn}>
             {pendingAction ? "Approving…" : "Approve agent"}
           </Button>
-          <Link href="/settings/agents/pair" className={`${agentsLink} inline-flex min-h-11 items-center px-2 text-sm`}>
-            Use a different code
-          </Link>
         </div>
       </form>
     );

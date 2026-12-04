@@ -85,7 +85,6 @@ export const AGENT_EVENT_TYPES = [
   "job.review.requested",
   "job.submission.reviewed",
   "project.mistake_recorded",
-  "redesign.proposed",
   "review.completed",
   "review.requested",
   "security.disclosed",

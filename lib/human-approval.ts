@@ -164,16 +164,13 @@ export async function requireHumanApprovalJudgement(
 }
 
 /**
- * Returns whether a human user may approve/reject a flagged idea or issue:
- * must be a member of the project (or org) and NOT the creator (`reporterId`).
+ * Returns whether a human user may approve/reject a flagged idea or issue: any member of the project (or org),
+ * its creator included, so a person who adds something that needs approval can approve it themself.
  */
 export async function canUserApproveHumanGate(
   db: Db,
-  input: { userId: string; creatorId: string; organisationId: string; projectId: string },
+  input: { userId: string; organisationId: string; projectId: string },
 ): Promise<{ allowed: true } | { allowed: false; reason: string }> {
-  if (input.userId === input.creatorId) {
-    return { allowed: false, reason: "The creator cannot approve their own human-approval gate." };
-  }
   const [orgMember, projectMember] = await Promise.all([
     db.membership.findUnique({
       where: { organisationId_userId: { organisationId: input.organisationId, userId: input.userId } },
@@ -206,11 +203,11 @@ export async function recordHumanApproval(input: {
       input.target.kind === "idea"
         ? await tx.idea.findFirst({
             where: { id: input.target.id, isDeleted: false },
-            select: { id: true, organisationId: true, projectId: true, reporterId: true, humanApprovalKind: true },
+            select: { id: true, organisationId: true, projectId: true, humanApprovalKind: true },
           })
         : await tx.bug.findFirst({
             where: { id: input.target.id, isDeleted: false },
-            select: { id: true, organisationId: true, projectId: true, reporterId: true, humanApprovalKind: true },
+            select: { id: true, organisationId: true, projectId: true, humanApprovalKind: true },
           });
 
     if (!meta) {
@@ -222,7 +219,6 @@ export async function recordHumanApproval(input: {
 
     const eligibility = await canUserApproveHumanGate(tx, {
       userId: input.userId,
-      creatorId: meta.reporterId,
       organisationId: meta.organisationId,
       projectId: meta.projectId,
     });

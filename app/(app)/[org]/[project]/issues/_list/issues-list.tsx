@@ -150,7 +150,7 @@ const YOUR_CALL_STATUS = "your_call";
 const YOUR_WORK_STATUS = "your_work";
 /**
  * Project Overview's list tab: Work Feed (the default), `features` (New Tickets & Features), `design` (Design Changes:
- * the ideas held for human approval, then issues with a proposed redesign) or `delivered`.
+ * the ideas held for human approval) or `delivered`.
  */
 const OVERVIEW_TAB_PARAM = "view";
 const OVERVIEW_TABS = [
@@ -314,7 +314,7 @@ function TabIcon({ tab }: { tab: OverviewTab }) {
 const OVERVIEW_EMPTY: Record<OverviewTab, { title: string; description: string }> = {
   all: { title: "No work yet", description: "Tell the agents what you want done in the box above: it shows up here as they take it on." },
   features: { title: "No new tickets", description: "New tickets and feature ideas show up here while they're still ideas, until they're approved and become issues." },
-  design: { title: "No redesigns waiting for you", description: "Ideas held for a person's approval show above. When an agent proposes a design for an issue, it shows up here for you to choose." },
+  design: { title: "Nothing waiting for your approval", description: "Ideas that need a person's approval before they become issues (a design change, a new feature or something else the rules name) show up here." },
   delivered: { title: "Nothing approved yet", description: "Delivered work moves here from Done once it's approved, and Live work once someone confirms it looks fine." },
 };
 /** Work Feed: everything not closed, live included. */
@@ -590,11 +590,11 @@ export async function IssuesList({
       ...and,
       ...(isMyWorkTab ? [userId ? yourWorkWhere(userId) : { id: { in: [] } }] : []),
       overviewTab === "features"
-          // New Tickets & Features: issues not delivered yet, waiting for an agent or being worked on, that aren't a design to choose.
-          ? { status: { in: ["open", "in_progress"] as Status[] }, redesigns: { none: { status: "proposed" } } }
+          // New Tickets & Features: issues not delivered yet, waiting for an agent or being worked on.
+          ? { status: { in: ["open", "in_progress"] as Status[] } }
           : overviewTab === "design"
-            // Design Changes: issues with a proposed design waiting for someone to choose (the held ideas are listed above them).
-            ? { redesigns: { some: { status: "proposed" } } }
+            // Design Changes holds ideas, not issues: the ones held for human approval, listed above.
+            ? { id: { in: [] } }
             : overviewTab === "delivered"
               // Delivered: live work someone confirmed looks fine (#live-confirmed).
               ? DELIVERED_TAB_WHERE
@@ -693,7 +693,7 @@ export async function IssuesList({
         ideaKind ? prisma.idea.count({ where: ideasShownWhere }) : Promise.resolve(-1),
       ]).then(([rows, all, shown]) => [rows, all, shown < 0 ? all : shown] as [JustAddedIdea[], number, number]), [[], 0, 0] as [JustAddedIdea[], number, number])
     : [[] as JustAddedIdea[], 0, 0];
-  // Design Changes (#human-approval-gate): every idea held for human approval, of any kind, above the redesigns.
+  // Design Changes (#human-approval-gate): every idea held for human approval, of any kind.
   const heldIdeas: HeldIdeaRow[] = feedView && overviewTab === "design"
     ? await loadOrEmpty("ideas held for approval", async () => (await listHeldIdeas(
         allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id },
@@ -702,7 +702,7 @@ export async function IssuesList({
         id: idea.id, number: idea.number, title: idea.title,
         approvals: idea.approvals, rejections: idea.rejections, needed: idea.needed, href: idea.href,
         projectName: allProjects ? projectNames.get(idea.projectId) ?? null : null,
-        myDecision: idea.myDecision, mine: idea.mine,
+        myDecision: idea.myDecision,
       })), [] as HeldIdeaRow[])
     : [];
   const feed = feedView
@@ -721,8 +721,6 @@ export async function IssuesList({
             select: { status: true, claimedAt: true, clockStartedAt: true, deliveredAt: true, windowEndsAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true, pausedAt: true } } },
             take: 1,
           },
-          // A design waiting for someone to choose it makes the row a design to review.
-          redesigns: { where: { status: "proposed" }, take: 1, select: { id: true } },
           substatus: true, liveConfirmedAt: true,
           // The newest delivery: its screenshots (the row's thumbnail) and who it was delivered for.
           deliveries: { orderBy: { updatedAt: "desc" }, take: 1, select: { screenshots: true, beneficiary: { select: { name: true } } } },
@@ -738,8 +736,7 @@ export async function IssuesList({
           const stalled = section === "active" && isStalled(row, currentTime());
           const due = row.substatus === "in_progress" ? timeUsed(claim, currentTime()) : null;
           const progress = stalled ? null : section === "active" ? due ?? STEP_PROGRESS[row.substatus] ?? null : due;
-          const kind: WorkFeedKind = row.redesigns.length > 0 ? "design"
-            : row.status === "done" || row.status === "merge" ? "delivered"
+          const kind: WorkFeedKind = row.status === "done" || row.status === "merge" ? "delivered"
             : row.status === "resolved" ? "live"
             : row.status === "in_progress" ? "working"
             : "waiting";
@@ -893,16 +890,12 @@ export async function IssuesList({
         where: { AND: [{ ...(allProjects ? { organisationId } : { projectId: project.id }), isDeleted: false }, DELIVERED_TAB_WHERE] },
       }), 0)
     : 0;
-  // What waits on the Design Changes tab: ideas held for human approval (#human-approval-gate) and issues with a
-  // proposed design to choose.
+  // What waits on the Design Changes tab: ideas held for human approval (#human-approval-gate).
   const designCount = withOverviewLook
     ? await loadOrEmpty("design changes count", async () => {
+        if (feedView && overviewTab === "design") return heldIdeas.length;
         const scope = allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id };
-        const [held, redesigns] = await Promise.all([
-          feedView && overviewTab === "design" ? Promise.resolve(heldIdeas.length) : listHeldIdeas(scope, userId ?? null).then((rows) => rows.length),
-          prisma.bug.count({ where: { ...scope, isDeleted: false, redesigns: { some: { status: "proposed" } } } }),
-        ]);
-        return held + redesigns;
+        return (await listHeldIdeas(scope, userId ?? null)).length;
       }, 0)
     : 0;
   // New tickets waiting for your OK, shown on the New Tickets & Features tab (#ideas-section).

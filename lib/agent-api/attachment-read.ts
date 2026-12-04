@@ -12,8 +12,7 @@ export type ReadableAttachment = { filename: string; contentType: string; size: 
 /**
  * An attachment an agent may read (#722), or null (the route answers 404, never
  * a login redirect): one on an issue, idea or comment in the agent's organisation
- * that is not deleted, a redesign proposal's in its organisation, or an upload not
- * linked to anything yet when the agent's owner uploaded it. Evidence on a
+ * that is not deleted, or an upload not linked to anything yet when the agent's owner uploaded it. Evidence on a
  * private security finding only when the agent may see the finding
  * (#security-findings).
  */
@@ -29,7 +28,6 @@ export async function readableAttachment(agent: Pick<AgentContext, "agentId" | "
       bug: { select: { isDeleted: true, organisationId: true } },
       idea: { select: { isDeleted: true, organisationId: true } },
       comment: { select: { deletedAt: true, bug: { select: { organisationId: true, isDeleted: true } } } },
-      redesignProposal: { select: { organisationId: true } },
       securityFinding: { select: { organisationId: true, reporterId: true, disclosedAt: true } },
     },
   });
@@ -41,8 +39,6 @@ export async function readableAttachment(agent: Pick<AgentContext, "agentId" | "
   const parent = attachment.bug ?? attachment.idea ?? attachment.comment?.bug ?? null;
   if (parent) {
     if (parent.organisationId !== agent.organisationId || parent.isDeleted || attachment.comment?.deletedAt) return null;
-  } else if (attachment.redesignProposal) {
-    if (attachment.redesignProposal.organisationId !== agent.organisationId) return null;
   } else if (attachment.uploaderId !== agent.ownerId) {
     return null;
   }

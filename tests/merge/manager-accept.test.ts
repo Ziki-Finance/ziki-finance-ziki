@@ -47,8 +47,6 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
-const redesign = vi.hoisted(() => ({ assertRedesignOpen: vi.fn() }));
-vi.mock("@/lib/redesigns", () => ({ assertRedesignOpen: redesign.assertRedesignOpen }));
 
 
 
@@ -184,7 +182,6 @@ beforeEach(() => {
   db.agentEvent.create.mockResolvedValue({ id: "e1" });
   db.webhookSubscription.findMany.mockResolvedValue([]);
   db.agentAuditEvent.findMany.mockResolvedValue([]);
-  redesign.assertRedesignOpen.mockResolvedValue(undefined);
   db.testVerdict.findMany.mockImplementation(async ({ where }: { where: { pullRequestUrl?: string } }) =>
     state.verdicts.filter(
       (v) => v.bugId === "bug1" && v.goodToMerge && (where.pullRequestUrl === undefined || v.pullRequestUrl === where.pullRequestUrl),
@@ -457,9 +454,8 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       where: { id: "bug1" },
       data: { status: "resolved", substatus: "published" },
     });
-    // No pull request, confirmation, redesign or PR report gate is consulted.
+    // No pull request, confirmation or PR report gate is consulted.
     expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
-    expect(redesign.assertRedesignOpen).not.toHaveBeenCalled();
     expect(db.issueConfirmation.findMany).not.toHaveBeenCalled();
   });
 

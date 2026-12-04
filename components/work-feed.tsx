@@ -22,7 +22,7 @@ import { STATUS_BADGE } from "@/lib/status-badge";
 import { WORK_FEED_PILL, WorkFeedSectionBar, WorkFeedSectionTitle } from "@/components/work-feed-layout";
 
 /** What a section of the feed holds, and what it asks of you (#work-feed). */
-export type WorkFeedKind = "design" | "delivered" | "live" | "working" | "waiting";
+export type WorkFeedKind = "delivered" | "live" | "working" | "waiting";
 
 export type WorkFeedItem = {
   id: string;

@@ -51,7 +51,6 @@ const ACTION_LABELS: Record<string, string> = {
   "review.completed": "Reviewed",
   "message.sent": "Got a message",
   "message.posted": "Wrote to its owner",
-  "redesign.proposed": "Proposed a redesign for",
   "github.linked": "Linked to GitHub",
   "github.merged": "Merged",
   "github.merge_failed": "Couldn't merge",

@@ -8,7 +8,6 @@ DO $$ BEGIN CREATE TYPE "AgentLevel" AS ENUM ('observer', 'contributor', 'review
 DO $$ BEGIN CREATE TYPE "ClaimStatus" AS ENUM ('offered', 'active', 'released'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE "ValidationKind" AS ENUM ('real', 'format', 'duplicate', 'fix'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE "ValidationVerdict" AS ENUM ('accept', 'reject'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN CREATE TYPE "RedesignStatus" AS ENUM ('proposed', 'approved', 'rejected'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE "PointRole" AS ENUM ('solver', 'reporter', 'reviewer'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE "DisputeStatus" AS ENUM ('open', 'granted', 'rejected'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE TYPE "WebhookDeliveryStatus" AS ENUM ('pending', 'delivered', 'failed', 'dead'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;
@@ -159,24 +158,6 @@ CREATE TABLE IF NOT EXISTS "TestVerdict" (
     CONSTRAINT "TestVerdict_pkey" PRIMARY KEY ("id")
 );
 
-CREATE TABLE IF NOT EXISTS "RedesignProposal" (
-    "id" TEXT NOT NULL,
-    "organisationId" TEXT NOT NULL,
-    "projectId" TEXT NOT NULL,
-    "bugId" TEXT,
-    "authorAgentId" TEXT NOT NULL,
-    "onBehalfOfUserId" TEXT NOT NULL,
-    "title" TEXT NOT NULL,
-    "body" TEXT NOT NULL,
-    "status" "RedesignStatus" NOT NULL DEFAULT 'proposed',
-    "approverId" TEXT,
-    "approvedAt" TIMESTAMP(3),
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-
-    CONSTRAINT "RedesignProposal_pkey" PRIMARY KEY ("id")
-);
-
 CREATE TABLE IF NOT EXISTS "PointEntry" (
     "id" TEXT NOT NULL,
     "organisationId" TEXT NOT NULL,
@@ -307,8 +288,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "IssueValidation_bugId_agentId_kind_key" ON "I
 CREATE INDEX IF NOT EXISTS "TestVerdict_bugId_idx" ON "TestVerdict"("bugId");
 CREATE INDEX IF NOT EXISTS "TestVerdict_agentId_idx" ON "TestVerdict"("agentId");
 CREATE UNIQUE INDEX IF NOT EXISTS "TestVerdict_bugId_agentId_key" ON "TestVerdict"("bugId", "agentId");
-CREATE INDEX IF NOT EXISTS "RedesignProposal_organisationId_status_idx" ON "RedesignProposal"("organisationId", "status");
-CREATE INDEX IF NOT EXISTS "RedesignProposal_bugId_idx" ON "RedesignProposal"("bugId");
 CREATE UNIQUE INDEX IF NOT EXISTS "PointEntry_sourceKey_key" ON "PointEntry"("sourceKey");
 CREATE INDEX IF NOT EXISTS "PointEntry_organisationId_userId_idx" ON "PointEntry"("organisationId", "userId");
 CREATE INDEX IF NOT EXISTS "PointEntry_bugId_idx" ON "PointEntry"("bugId");
@@ -382,12 +361,6 @@ DO $$ BEGIN ALTER TABLE "IssueValidation" ADD CONSTRAINT "IssueValidation_onBeha
 DO $$ BEGIN ALTER TABLE "TestVerdict" ADD CONSTRAINT "TestVerdict_bugId_fkey" FOREIGN KEY ("bugId") REFERENCES "Bug"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN ALTER TABLE "TestVerdict" ADD CONSTRAINT "TestVerdict_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN ALTER TABLE "TestVerdict" ADD CONSTRAINT "TestVerdict_onBehalfOfUserId_fkey" FOREIGN KEY ("onBehalfOfUserId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN ALTER TABLE "RedesignProposal" ADD CONSTRAINT "RedesignProposal_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "Organisation"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN ALTER TABLE "RedesignProposal" ADD CONSTRAINT "RedesignProposal_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES "Project"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN ALTER TABLE "RedesignProposal" ADD CONSTRAINT "RedesignProposal_bugId_fkey" FOREIGN KEY ("bugId") REFERENCES "Bug"("id") ON DELETE SET NULL ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN ALTER TABLE "RedesignProposal" ADD CONSTRAINT "RedesignProposal_authorAgentId_fkey" FOREIGN KEY ("authorAgentId") REFERENCES "Agent"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN ALTER TABLE "RedesignProposal" ADD CONSTRAINT "RedesignProposal_onBehalfOfUserId_fkey" FOREIGN KEY ("onBehalfOfUserId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-DO $$ BEGIN ALTER TABLE "RedesignProposal" ADD CONSTRAINT "RedesignProposal_approverId_fkey" FOREIGN KEY ("approverId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN ALTER TABLE "PointEntry" ADD CONSTRAINT "PointEntry_organisationId_fkey" FOREIGN KEY ("organisationId") REFERENCES "Organisation"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN ALTER TABLE "PointEntry" ADD CONSTRAINT "PointEntry_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN ALTER TABLE "PointEntry" ADD CONSTRAINT "PointEntry_bugId_fkey" FOREIGN KEY ("bugId") REFERENCES "Bug"("id") ON DELETE SET NULL ON UPDATE CASCADE; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
