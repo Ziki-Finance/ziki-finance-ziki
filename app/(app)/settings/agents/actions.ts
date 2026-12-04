@@ -5,7 +5,8 @@ import { requireUser } from "@/lib/auth-helpers";
 import { isAgentLevel } from "@/lib/agents/levels";
 import type { AgentLevel } from "@prisma/client";
 import { consumePairingLimit } from "@/lib/agents/rate-limit";
-import { approvePairing, findPendingPairing } from "@/lib/agents/pairing";
+import { approvePairing, findPendingPairing, reconnectingAgent } from "@/lib/agents/pairing";
+import { prisma } from "@/lib/prisma";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, revokeAgent, setAgentLevel } from "@/lib/agents/registry";
 import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
@@ -136,6 +137,8 @@ export type PairingActionResult =
       level: AgentLevel;
       /** What the agent proposed (#431); the owner approves, edits or clears it. */
       instructions: string | null;
+      /** The name of the person's own agent this reconnects (#agent-reconnect); null makes a new agent. */
+      reconnecting: string | null;
     }
   | { ok: true; step: "done"; name: string }
   | { ok: false; error: string };
@@ -182,5 +185,6 @@ export async function pairAgentAction(
     model: pending.proposedModel,
     level: pending.proposedLevel ?? "working",
     instructions: pending.proposedInstructions,
+    reconnecting: (await reconnectingAgent(prisma, pending.reconnectAgentId, user.id))?.name ?? null,
   };
 }

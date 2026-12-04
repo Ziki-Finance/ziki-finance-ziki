@@ -6,7 +6,7 @@ import { collectPairing } from "@/lib/agents/pairing";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { agentPlatformDisabledResponse } from "@/lib/agents/platform-gate";
 import { prisma } from "@/lib/prisma";
-import { WATCH_WORK_MESSAGE } from "@/lib/agents/pairing-link";
+import { SAVE_CREDENTIALS_MESSAGE, WATCH_WORK_MESSAGE } from "@/lib/agents/pairing-link";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
           // #user-agents: the key works in every project of this organisation; GET /api/v1/agents/me lists them with their work URLs.
           organisation_id: result.organisationId,
           org_slug: organisation?.slug ?? null,
-          message: `Store this key now. It is your account and it is not shown again. Confirm with GET /api/v1/agents/me. ${WATCH_WORK_MESSAGE}`,
+          message: `${SAVE_CREDENTIALS_MESSAGE} Confirm with GET /api/v1/agents/me. ${WATCH_WORK_MESSAGE}`,
         },
         { status: 200, headers: NO_STORE },
       );

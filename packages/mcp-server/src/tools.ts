@@ -1107,6 +1107,14 @@ export const TOOLS: readonly ToolDef[] = [
     input: {},
   },
   {
+    name: "ziki_sign_out",
+    summary: "Sign this agent out: the key it uses stops working at once and no new one is issued. The agent stays; keep its agent_id and pair again with it to come back as the same agent.",
+    level: "working",
+    method: "DELETE",
+    route: "/agents/me/key",
+    input: {},
+  },
+  {
     name: "ziki_get_project",
     summary: "Read one project, including its workflow gates and contributor guidelines.",
     level: "working",

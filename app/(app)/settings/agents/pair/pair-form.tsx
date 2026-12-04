@@ -35,7 +35,7 @@ export function PairForm({
   limitAgents,
 }: {
   initialCode: string;
-  pending: { name: string; model: string | null; level: AgentLevel | null; instructions: string | null } | null;
+  pending: { name: string; model: string | null; level: AgentLevel | null; instructions: string | null; reconnecting: string | null } | null;
   unknownCode: boolean;
   /** The organisations the person belongs to: the agent is activated in the one they pick, in every project (#user-agents). */
   organisations: { id: string; name: string }[];
@@ -118,6 +118,7 @@ export function PairForm({
             model: pending.model,
             level: pending.level ?? "working",
             instructions: pending.instructions,
+            reconnecting: pending.reconnecting,
           }
         : null;
   const error =
@@ -145,14 +146,17 @@ export function PairForm({
           <p className="text-xs font-bold uppercase tracking-[0.06em] text-zk-muted">
             Pairing request · {confirm.code}
           </p>
-          <p className="text-xl font-extrabold text-zk-text">{confirm.name}</p>
+          <p className="text-xl font-extrabold text-zk-text">{confirm.reconnecting ?? confirm.name}</p>
           <p className="text-sm text-zk-text2">
             {confirm.model ? `${confirm.model} · ` : ""}
-            wants to join as {AGENT_LEVEL_LABELS[confirm.level]}
+            {confirm.reconnecting
+              ? "Your agent is reconnecting. It keeps its name and history and gets a new key."
+              : `wants to join as ${AGENT_LEVEL_LABELS[confirm.level]}`}
           </p>
         </div>
         {/* The agent starts with the standing brief it proposed; it is changed later in its settings. */}
         <input type="hidden" name="instructions" value={confirm.instructions ?? ""} />
+        {confirm.reconnecting ? null : (
         <div className="space-y-1.5">
           <label htmlFor="pair-name" className={agentsLabelClass}>
             Name
@@ -167,6 +171,7 @@ export function PairForm({
             className={agentsInputClass}
           />
         </div>
+        )}
         <div className="space-y-1.5">
           <label htmlFor="pair-organisation" className={agentsLabelClass}>
             Organisation
@@ -206,7 +211,7 @@ export function PairForm({
             {pendingAction ? "Approving…" : "Approve agent"}
           </Button>
         </div>
-        {limitAgents ? <AtLimitAgents agents={limitAgents} max={MAX_ACTIVE_AGENTS_PER_OWNER} /> : null}
+        {limitAgents && !confirm.reconnecting ? <AtLimitAgents agents={limitAgents} max={MAX_ACTIVE_AGENTS_PER_OWNER} /> : null}
       </form>
     );
   }
