@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-messages";
+import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-brief";
 import { loadEditContext } from "../context";
 import { EditSection } from "../section";
 import { InstructionsForm } from "../../message-forms";

@@ -44,7 +44,7 @@ type Fixtures = {
 const ORGANISATION_ID = "fx-organisation";
 const PROJECT_ID = "fx-project";
 /** Dates are stored as minutes before the load, so the data always looks recent. */
-const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt"];
+const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt", "lastMessageAt", "agentReadAt", "ownerReadAt"];
 
 export function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -96,7 +96,7 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
       await db.user.upsert({
         where: { email },
         update: { name: String(user.name), ...(isLogin ? { passwordHash } : {}) },
-        create: { id: String(user.id), email, name: String(user.name), emailVerified: new Date(now), emailNotifications: false, ...(isLogin ? { passwordHash } : {}) },
+        create: { id: String(user.id), email, name: String(user.name), emailVerified: new Date(now), ...(isLogin ? { passwordHash } : {}) },
       });
     }
     // A user that already existed keeps its own id; map the fixture ids onto it.
@@ -154,6 +154,9 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     await table("agentSkill", fx.agentSkills ?? []);
     // The agents' audit log, which their pages' Activity reads.
     await table("agentAuditEvent", (fx.auditEvents ?? []).map((e) => ({ ...e, organisationId: ORGANISATION_ID })));
+    // Messages (#messages): the Demo owner's agents' threads. They go with their agents, which were replaced above.
+    await table("messageThread", (fx.messageThreads ?? []).map((t) => ({ ...t, organisationId: ORGANISATION_ID })));
+    await table("message", fx.messages ?? []);
 
     // A second, empty organisation: an account as it is right after signing up (fresh.ts).
     await loadFreshOrganisation(db, passwordHash);

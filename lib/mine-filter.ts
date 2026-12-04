@@ -1,12 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { DEFAULT_BUG_SORT, type BugSortOption } from "@/lib/issues-sort";
-import { watchingWhere } from "@/lib/watching";
 
 /** "Show" filter on the issues list (#152, #630), kept in the URL as `?mine=`. */
 export const MINE_FILTER_OPTIONS = [
   "assigned",
   "created",
-  "watching",
 ] as const;
 export type MineFilter = (typeof MINE_FILTER_OPTIONS)[number] | "reported";
 
@@ -14,7 +12,6 @@ export const mineFilterLabels: Record<MineFilter, string> = {
   assigned: "Assigned to me",
   created: "Created by me",
   reported: "Created by me",
-  watching: "Issues I'm watching",
 };
 
 export function parseMineFilter(raw?: string | string[] | null): MineFilter | null {
@@ -32,17 +29,12 @@ export function mineFilterWhere(
   userId: string | undefined,
 ): Prisma.BugWhereInput {
   if (!filter || !userId) return {};
-  if (filter === "watching") return watchingWhere(userId);
   if (filter === "assigned") return { assigneeId: userId };
   if (filter === "created" || filter === "reported") return { reporterId: userId };
   return {};
 }
 
-/**
- * What the list is sorted by when the URL doesn't say. A list of what you're
- * watching is read for what moved, so it starts with the latest activity;
- * every other view keeps the usual default.
- */
-export function defaultSortFor(filter: MineFilter | null): BugSortOption {
-  return filter === "watching" ? "recently_updated" : DEFAULT_BUG_SORT;
+/** What the list is sorted by when the URL doesn't say: the same for every view. */
+export function defaultSortFor(_filter: MineFilter | null): BugSortOption {
+  return DEFAULT_BUG_SORT;
 }

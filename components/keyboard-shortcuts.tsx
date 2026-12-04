@@ -113,9 +113,9 @@ export function KeyboardShortcuts({ enabled }: { enabled: boolean }) {
           event.preventDefault();
           if (listSlug) router.push(issuesPath(listSlug, "all"));
           break;
-        case "go-notifications":
+        case "go-messages":
           event.preventDefault();
-          router.push("/inbox");
+          router.push("/messages");
           break;
         case "show-help":
           event.preventDefault();

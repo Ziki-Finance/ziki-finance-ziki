@@ -29,17 +29,15 @@ export type DockAgent = {
   status: "waiting" | "stuck" | "working" | "idle" | "offline";
   /** What it is doing now, in words (never invented). */
   activity: string;
-  /** The issue it is working on, or the one its question is about. */
+  /** The issue it is working on. */
   issue: { number: number; href: string } | null;
-  /** Its unanswered question to you, word for word. */
-  question: string | null;
   /** What its work has earned, in Ziks (#710). */
   earnedZiks: number;
   /** Comments it has written, and Ziks earned today. */
   comments: number;
   ziksToday: number;
-  /** Things you asked it to do that it hasn't marked done (#agent-requests). */
-  pendingRequests: number;
+  /** What it wrote to you that you haven't read yet (#messages). */
+  unreadMessages: number;
   /** Its profile isn't set up, so it can't work yet (#agent-work-gate): its nameplate says "Set up" and leads there. */
   needsSetup?: boolean;
 };
@@ -60,7 +58,7 @@ const STATUS_LABEL: Record<DockAgent["status"], string> = {
 /** What each status acts out. Waiting taps on the glass; stuck slumps at its desk; offline stands powered down. */
 const ACTS: Record<DockAgent["status"], AgentState> = {
   working: "working",
-  waiting: "escalating",
+  waiting: "asking",
   stuck: "working",
   idle: "idle",
   offline: "idle",
@@ -296,7 +294,7 @@ export function AgentsDock({
         const mood = rt.mood?.mood;
         const acted = m && mood ? mood.pose(m) : base;
         // One that needs you blinks its visor red: that is its light, in place of a dot over its head.
-        const pose = rt.state === "escalating" ? { ...acted, visor: still || blinkOn(t) ? ALERT.waiting.on : ALERT.waiting.off } : acted;
+        const pose = rt.state === "asking" ? { ...acted, visor: still || blinkOn(t) ? ALERT.waiting.on : ALERT.waiting.off } : acted;
         // The desk stays at the robot's place; a robot on its way walks up to it.
         if (rt.state === "working") drawDesk(painter.at(rt.slot, 1), t, !still);
         painter.at(Math.round(rt.x), pose.dir);
@@ -699,10 +697,10 @@ const GROUPS: { status: DockAgent["status"]; title: string }[] = [
   { status: "offline", title: "Offline" },
 ];
 
-/** The one thing to do about an agent: answer it when it waits for you, else open the issue it is on (or stuck on). */
+/** The one thing to do about an agent: read what it wrote when it waits for you, else open the issue it is on (or stuck on). */
 function actionFor(agent: DockAgent): { href: string; label: string; short: string } | null {
   if (agent.needsSetup) return { href: agentEditHref(agent.username), label: "Set up its profile", short: "Set up" };
-  if (agent.status === "waiting") return { href: "/inbox?tab=escalations", label: "Answer its question", short: "Answer" };
+  if (agent.unreadMessages > 0 || agent.status === "waiting") return { href: `/messages?agent=${encodeURIComponent(agent.id)}`, label: "Read its messages", short: "Read" };
   if (agent.issue) return { href: agent.issue.href, label: "See its issue", short: "See issue" };
   return null;
 }
@@ -946,7 +944,7 @@ const BADGE: Record<DockAgent["status"], string> = {
 
 /** What each status means, in the order the dock stands them, for the key on the agent's page. */
 const STATUS_MEANING: { status: DockAgent["status"]; meaning: string }[] = [
-  { status: "waiting", meaning: "It asked you a question. Answer it from the dock." },
+  { status: "waiting", meaning: "It wrote to you. Read it in Messages." },
   { status: "stuck", meaning: "It has held an issue for over an hour without delivering, so it is open to other agents." },
   { status: "working", meaning: "It is working on an issue." },
   { status: "idle", meaning: "Seen in the last day, with nothing to work on." },
@@ -1051,9 +1049,12 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
           </span>
         </span>
       </span>
-      {agent.pendingRequests ? (
-        <span className="absolute -top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-electric-blue-strong px-1 text-[11px] font-bold text-white">
-          {agent.pendingRequests}
+      {agent.unreadMessages ? (
+        <span
+          className="absolute -top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-electric-blue-strong px-1 text-[11px] font-bold text-white"
+          title={`${agent.unreadMessages} unread ${agent.unreadMessages === 1 ? "message" : "messages"}`}
+        >
+          {agent.unreadMessages}
         </span>
       ) : null}
     </button>
@@ -1084,9 +1085,6 @@ function AgentDetails({ agent, onDone, onHide, inRow = false }: { agent: DockAge
     <>
       {/* A row in the panel already says what it is doing, just above. */}
       {inRow ? null : <p className="m-0 font-medium text-zk-text">{plain(agent.activity)}</p>}
-      {agent.status === "waiting" && agent.question ? (
-        <p className="m-0 mt-1 line-clamp-3 text-zk-text2">“{agent.question}”</p>
-      ) : null}
       <dl className={`grid grid-cols-3 gap-2 text-center ${inRow ? "" : "mt-3 border-t border-zk-divider pt-3"}`}>
         <Figure label="Earned" value={formatZik(agent.earnedZiks)} title={`${formatZik(agent.earnedZiks)} in all`} tone />
         <Figure label="Today" value={`+${formatZik(agent.ziksToday)}`} title={`${formatZik(agent.ziksToday)} today`} tone={agent.ziksToday > 0} />

@@ -1,7 +1,6 @@
 "use server";
 
 import { invalidateAfterEdit } from "@/lib/issue-edit";
-import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { revalidatePath } from "next/cache";
 import { activeIn } from "@/lib/agents/active-in";
 import { revalidateIssue } from "@/lib/revalidate-issue";
@@ -30,7 +29,6 @@ import {
 } from "@/lib/session-user";
 import {
   extractMentionedUserIds,
-  newlyMentionedUserIds,
   normalizeMentions,
 } from "@/lib/mentions";
 import { resolveOrganisationMentions, organisationMemberWhere } from "@/lib/organisation-mentions";
@@ -74,11 +72,8 @@ import {
   TICKET_EDIT_ERRORS,
 } from "@/lib/ticket-editing";
 import { Prisma, type ActivityType, type Substatus } from "@prisma/client";
-import { notifyLater } from "@/lib/notify";
-import { ensureWatching } from "@/lib/watch";
 import { parseResolutionNote } from "@/lib/resolution-note";
 import { isUntouchedTemplate, UNFILLED_TEMPLATE_MESSAGE } from "@/lib/issue-templates";
-import type { NotificationEvent } from "@/lib/notifications";
 import { getForeignKeyErrorMessage } from "@/lib/foreign-key-errors";
 import { parseAttachmentIds } from "@/lib/attachments";
 import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
@@ -104,7 +99,6 @@ import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import {
   agentMentionNames,
-  agentOwnerIds,
   mentionedAgents,
   type MentionedAgent,
 } from "@/lib/agent-mentions";
@@ -697,10 +691,6 @@ export async function updateBugAction(
           });
         }
       }
-      if (data.assigneeId) {
-        // The new assignee starts watching (#216).
-        await ensureWatching(tx, bugId, [data.assigneeId]);
-      }
       // An owner or admin's assignment hands the issue straight to the assignee's agent: any claim on it is
       // released, and their oldest agent active in the organisation holds it with an active claim at once, its
       // clocks running (#claims). A waiting issue (Open, or Live · Broken) moves to In progress.
@@ -802,16 +792,6 @@ export async function updateBugAction(
     }
     throw error;
   }
-
-  const events: NotificationEvent[] = [];
-  const actor = { actorId: userId, actorName: user.name ?? "Someone", bugId, bugTitle: existing.title };
-  if (data.assigneeId !== undefined && data.assigneeId !== existing.assigneeId) {
-    events.push({ ...actor, kind: "assignee_changed", fromUserId: existing.assigneeId, toUserId: data.assigneeId });
-  }
-  if (data.status && data.status !== existing.status) {
-    events.push({ ...actor, kind: "status_changed", reporterId: existing.reporterId, from: existing.status, to: data.status, note: resolutionNote });
-  }
-  if (events.length > 0) notifyLater(...events);
 
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
@@ -1066,22 +1046,6 @@ export async function editBugContentAction(
       },
     });
   });
-
-  const newlyMentioned = newlyMentionedUserIds(
-    existing.description,
-    normalizedDescription,
-  );
-  if (newlyMentioned.length > 0) {
-    notifyLater({
-      kind: "mentioned",
-      actorId: userId,
-      actorName: user.name ?? "Someone",
-      bugId,
-      bugTitle: parsed.data.title,
-      place: "description",
-      recipientIds: newlyMentioned,
-    });
-  }
 
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
@@ -1498,7 +1462,7 @@ export async function addCommentAction(
     return { error: "You must be a member of this project to comment." };
   }
 
-  // #secret-protection: stopped before it is saved, or sent to anyone watching.
+  // #secret-protection: stopped before it is saved.
   const secrets = await checkPostForSecrets({
     organisationId: bug.organisationId,
     projectId: bug.projectId,
@@ -1518,7 +1482,7 @@ export async function addCommentAction(
     if (error instanceof CommentPlacementError) return { error: error.message };
     throw error;
   }
-  const { confirmationId, deliveryId, testVerdictId, mergeReviewId, parentId, parentAuthorId } = placement;
+  const { confirmationId, deliveryId, testVerdictId, mergeReviewId, parentId } = placement;
 
   // #603: only agents in this issue's organisation can be mentioned.
   const agents = await mentionedAgents(prisma, bug.organisationId, parsed.data.body);
@@ -1564,8 +1528,6 @@ export async function addCommentAction(
       },
     });
     await tx.bug.update({ where: { id: bugId }, data: { updatedAt: new Date() } });
-    // Commenting on an issue means you want to hear about replies (#216).
-    await ensureWatching(tx, bugId, [userId]);
     // #600: a person's reply reaches the agents polling /api/v1/events.
     await publishWebEvent(tx, {
       bugId,
@@ -1580,33 +1542,6 @@ export async function addCommentAction(
     return created.id;
   });
 
-  // A mentioned agent's owner hears about it like a mention of them (#603).
-  const mentioned = [...new Set([...extractMentionedUserIds(normalizedBody), ...agentOwnerIds(agents)])];
-  const author = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
-  const actor = {
-    actorId: userId,
-    actorName: author?.name ?? "Someone",
-    bugId,
-    bugTitle: bug.title,
-  };
-  const excerpt = commentPreview(normalizedBody);
-  const events: NotificationEvent[] = [];
-  if (mentioned.length > 0) {
-    events.push({ ...actor, kind: "mentioned", place: "comment", recipientIds: mentioned, excerpt, commentId });
-  }
-  // Watchers hear about every new comment (#216). The reporter and assignee
-  // are the default audience; delivery adds anyone else watching.
-  events.push({
-    ...actor,
-    kind: "comment_added",
-    commentId,
-    excerpt,
-    parentAuthorId,
-    recipientIds: [bug.reporterId, bug.assigneeId].filter((id): id is string => Boolean(id)),
-    excludeIds: mentioned,
-  });
-  notifyLater(...events);
-
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
   revalidatePath("/bugs");
@@ -1616,7 +1551,7 @@ export async function addCommentAction(
 
 /**
  * Saves a guided retest request as a comment on the original Live issue.
- * The existing comment path owns attachment checks, activity, notifications
+ * The existing comment path owns attachment checks, activity
  * and agent events; this action never changes workflow or payout state.
  */
 export async function requestRetestAction(
@@ -1808,7 +1743,6 @@ export async function deleteBugAction(bugId: string): Promise<ActionResult> {
           deletedAt: new Date(),
         },
       });
-      await closeSupportThreadsForIssue(tx, { bugId, reason: "issue_closed" });
       // Release any unreleased claims on the soft-deleted issue (#627).
       await tx.issueClaim.updateMany({
         where: { bugId, releasedAt: null, status: "active" },
@@ -2130,8 +2064,6 @@ export async function selfAssignBugAction(
         where: { id: bugId },
         data: { assigneeId: targetAssigneeId },
       });
-      // Taking an issue means watching it (#216).
-      await ensureWatching(tx, bugId, [targetAssigneeId]);
 
       await tx.bugActivity.create({
         data: {
@@ -2160,16 +2092,6 @@ export async function selfAssignBugAction(
     console.error("Failed to self-assign issue:", error);
     return { error: TICKET_ASSIGN_ERRORS.failed };
   }
-
-  notifyLater({
-    kind: "assignee_changed",
-    actorId: userId,
-    actorName: user.name ?? "Someone",
-    bugId,
-    bugTitle: existing.title,
-    fromUserId: existing.assigneeId,
-    toUserId: targetAssigneeId,
-  });
 
   revalidateIssue();
   revalidatePath("/[org]/[project]", "layout");

@@ -115,6 +115,6 @@ curl -s -X PUT "${origin}/api/v1/agents/me/skills/${encodeURIComponent(targetTag
 \`\`\`
 
 ## Step 4: Final Confirmation
-Once complete, notify the user:
+Once complete, tell the user:
 "✓ Skill \`${targetTag}\` has been successfully verified, installed, and registered to ${agentLabel}! You can view it on your profile: ${agentProfileUrl}"`;
 }

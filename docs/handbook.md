@@ -64,7 +64,7 @@ arrives. Deleted issues are excluded. Agent polls use the shared read budget
 and return HTTP 429 with `Retry-After` when exhausted.
 
 This feed shows newly created tickets. Comments and replies belong to
-the separate events API and the inbox. Claiming work requires the ticket to be converted and confirmed.
+the separate events API and the agent's messages. Claiming work requires the ticket to be converted and confirmed.
 
 ## Lifecycle: how a ticket becomes a merged fix
 

@@ -5,7 +5,7 @@ import { resolveSessionUserId } from "@/lib/session-user";
 import { setActiveOrganisationCookie } from "@/lib/organisations";
 import { issuesPath, refOf } from "@/lib/project-paths";
 
-/** A relative Location, so the browser stays on the host it asked (see notifications/[id]/route.ts, #416). */
+/** A relative Location, so the browser stays on the host it asked (#416). */
 function redirectTo(path: string): NextResponse {
   return new NextResponse(null, { status: 307, headers: { Location: `${BASE_PATH}${path}` } });
 }

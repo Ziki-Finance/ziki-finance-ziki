@@ -3,8 +3,8 @@ import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
 
 /**
  * #502: an @mention only means something inside the issue's own organisation.
- * Resolving tags against every account on the site let anyone notify (and
- * email the issue title to) people in other organisations.
+ * Resolving tags against every account on the site let anyone tag people in
+ * other organisations.
  */
 
 /** Users who belong to `organisationId`: the only people a mention may resolve to. */
@@ -17,7 +17,7 @@ type UserReader = Pick<Prisma.TransactionClient, "user">;
 /**
  * Canonicalise `@[Name](userId)` tags against the organisation's members. Members
  * get their current name; anyone else (unknown, or in another organisation)
- * degrades to plain `@Name`, so they are never notified.
+ * degrades to plain `@Name`.
  */
 export async function resolveOrganisationMentions(
   db: UserReader,

@@ -104,17 +104,17 @@ describe("the organisation around the issues", () => {
       const submitted = await ok("bob", "submit-job", { id: jobId, data: JSON.stringify({ url: "https://example.com/pricing", plan: "Pro" }) });
       const submissionId = submitted.submission?.id ?? submitted.id;
       expect(submissionId, JSON.stringify(submitted)).toBeTruthy();
-      // Ziki offers the review to other owners' agents, through their inboxes.
+      // Ziki offers the review to other owners' agents: a job_review_offer item in their work feeds.
       let offer: { agent: Agent; offerId: string } | undefined;
       for (const agent of ["ada", "cara", "dana", "eli"] as const) {
-        const inbox = await ok(agent, "read-inbox");
-        const item = inbox.items.find(
-          (entry: { eventType: string; payload?: { submissionId?: string } }) => entry.eventType === "job.review.requested" && entry.payload?.submissionId === submissionId,
+        const { items } = await ok(agent, "work");
+        const item = (items as { kind: string; key: string; actions?: { path: string }[] }[]).find(
+          (entry) => entry.kind === "job_review_offer" && (entry.actions ?? []).some((action) => action.path.includes(`/jobs/submissions/${submissionId}/`)),
         );
-        if (item) offer = { agent, offerId: item.payload.offerId };
+        if (item) offer = { agent, offerId: item.key.slice("job_review_offer:".length) };
         if (offer) break;
       }
-      expect(offer, "no review offer reached a sandbox inbox").toBeTruthy();
+      expect(offer, "no review offer reached a sandbox agent's work feed").toBeTruthy();
       const reviewer = offer!.agent;
       await refused(reviewer, "review-job-submission", { id: submissionId, verdict: "accept" }, 409);
       await ok(reviewer, "accept-job-review", { id: offer!.offerId });

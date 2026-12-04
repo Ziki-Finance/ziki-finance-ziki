@@ -74,7 +74,7 @@ export async function getOrCreateAnonymizedUser(
  *    - If `fallbackReporterId` is provided, reassigns `reporterId` and
  *      `beneficiaryUserId` to the fallback user.
  *    - If no fallback is provided and not anonymising, throws `UserHasReportedBugsError`.
- * 4. Deletes the user record (cascading votes, watches, attachments, notifications, and reset tokens).
+ * 4. Deletes the user record (cascading votes, attachments, messages and reset tokens).
  */
 export async function offboardUser(
   client: PrismaClient | Prisma.TransactionClient,

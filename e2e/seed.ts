@@ -79,7 +79,6 @@ async function main() {
           role: roleFor[role],
           passwordHash,
           emailVerified: new Date(),
-          emailNotifications: false,
         },
       });
     }
@@ -90,7 +89,6 @@ async function main() {
         role: "user",
         passwordHash,
         emailVerified: new Date(),
-        emailNotifications: false,
       },
     });
   }
@@ -116,7 +114,6 @@ async function main() {
       role: "user",
       passwordHash,
       emailVerified: new Date(),
-      emailNotifications: false,
     },
   });
   const outside = await prisma.organisation.create({ data: { id: "organisation_e2e_outside", slug: OUTSIDE_ORG, name: "Outside Org" } });

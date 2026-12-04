@@ -40,8 +40,7 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "earn",
   "earnings",
   "withdraw",
-  "escalations",
-  "inbox",
+  "messages",
   "clusters",
   "feed",
   "finance",
@@ -58,11 +57,9 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "leaderboard",
   "marketing",
   "notes",
-  "notifications",
   "org",
   "points",
   "projects",
-  "questions",
   "skills",
   // Project pages that were once a second segment (`/<project>/tasks`):
   // lib/project-paths.ts reads `/<a>/<these>` as an old address.

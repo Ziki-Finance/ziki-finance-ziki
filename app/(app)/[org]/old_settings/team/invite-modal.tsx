@@ -25,8 +25,6 @@ type InviteMethod = (typeof methods)[number]["id"];
 
 function outcomeNote(outcome: Extract<InviteOutcome, { ok: true }>): string {
   switch (outcome.delivery) {
-    case "notified":
-      return "has an account: told in Ziki";
     case "emailed":
       return "emailed";
     case "manual":

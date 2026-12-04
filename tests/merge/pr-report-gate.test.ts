@@ -26,7 +26,6 @@ const audit = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit }));
-vi.mock("@/lib/agent-notifications", () => ({ notifyMergeFailed: vi.fn() }));
 
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { reportPullRequestStatus } from "@/lib/agent-api/pull-request-report";

@@ -119,7 +119,7 @@ export default auth((req) => {
     pathWithoutBase.startsWith("/login") || pathWithoutBase.startsWith("/signup");
   const isPublic = isPublicPath(pathWithoutBase, req.headers.get("user-agent"));
 
-  // An agent watching `/<org>/<project>/work` (#work-feed) authenticates with its
+  // An agent polling `/<org>/<project>/work` (#work-feed) authenticates with its
   // key, not a session; the route rejects a missing or wrong one.
   const isAgentWorkFeed =
     (PROJECT_WORK_PATH.test(pathWithoutBase) || ORG_DOCUMENT_PATH.test(pathWithoutBase)) &&

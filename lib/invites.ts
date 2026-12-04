@@ -3,7 +3,6 @@ import { after } from "next/server";
 import { giveWelcomeBonus } from "@/lib/coins/welcome-bonus";
 import type { MembershipRole, PrismaClient } from "@prisma/client";
 import { z } from "zod";
-import { notifyOrganisationInvite } from "@/lib/agent-notifications";
 import { canSendMail, sendMail } from "@/lib/mail";
 import { absoluteUrl } from "@/lib/site-url";
 import { isOrganisationAdmin } from "@/lib/organisation-role";
@@ -19,9 +18,8 @@ import type { AppRole } from "@/lib/roles";
  * - It can only be accepted by the account with the invited email, so a
  *   forwarded or leaked link lets nobody else in.
  *
- * Someone who already has an account is also told in Ziki (#443): that
- * notification links to /organisations?invite=<id>, where the same account rule
- * applies. Anyone else gets the link by email.
+ * The link goes to the invited email, whether or not they already have an
+ * account. Someone who has one also sees it on /organisations.
  */
 
 type Db = PrismaClient;
@@ -212,11 +210,10 @@ export function inviteEmail(input: {
 
 /**
  * How the invitee hears about it:
- * - "notified": they have an account, so Ziki tells them (#443);
- * - "emailed": no account yet, so the link goes to their email;
- * - "manual": no account and no email on this site: the inviter sends it.
+ * - "emailed": the link goes to their email;
+ * - "manual": no email on this site: the inviter sends it.
  */
-export type InviteDelivery = "notified" | "emailed" | "manual";
+export type InviteDelivery = "emailed" | "manual";
 
 export async function deliverInvite(
   db: Db,
@@ -229,17 +226,6 @@ export async function deliverInvite(
   },
 ): Promise<InviteDelivery> {
   const { invite, rawToken, organisationName, inviter } = input;
-  const account = await db.user.findUnique({ where: { email: invite.email }, select: { id: true } });
-  if (account) {
-    await notifyOrganisationInvite({
-      id: invite.id,
-      ...(input.organisationId ? { organisationId: input.organisationId } : {}),
-      organisationName,
-      email: invite.email,
-      invitedBy: inviter,
-    });
-    return "notified";
-  }
   if (!canSendMail()) return "manual";
 
   const message = inviteEmail({
@@ -310,7 +296,7 @@ export type InviteView = {
 /**
  * What the signed-in person may see of an invite. By link, anyone holding it
  * learns its state and the masked address; the organisation's name is only for the
- * invited account. By id (from an in-app notification), an invite for
+ * invited account. By id (from the organisations page), an invite for
  * another account is `null`, the same as one that doesn't exist.
  */
 export async function viewInvite(

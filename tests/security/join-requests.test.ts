@@ -11,11 +11,8 @@ const db = vi.hoisted(() => ({
   requestFindUnique: vi.fn(),
   requestUpsert: vi.fn(),
   requestUpdateMany: vi.fn(),
-  membershipFindMany: vi.fn(),
   membershipUpsert: vi.fn(),
   projectMembershipUpsert: vi.fn(),
-  notificationCreate: vi.fn(),
-  notificationCreateMany: vi.fn(),
 }));
 const perms = vi.hoisted(() => ({ canContributeToProject: vi.fn(), canManageProject: vi.fn() }));
 const auth = vi.hoisted(() => ({ requireUser: vi.fn() }));
@@ -25,14 +22,11 @@ vi.mock("@/lib/prisma", () => {
     projectJoinRequest: { updateMany: db.requestUpdateMany },
     projectMembership: { upsert: db.projectMembershipUpsert },
     membership: { upsert: db.membershipUpsert },
-    notification: { create: db.notificationCreate },
   };
   return {
     prisma: {
       project: { findFirst: db.projectFindFirst },
       projectJoinRequest: { findUnique: db.requestFindUnique, upsert: db.requestUpsert },
-      membership: { findMany: db.membershipFindMany },
-      notification: { createMany: db.notificationCreateMany },
       $transaction: async (run: (t: typeof tx) => Promise<unknown>) => run(tx),
     },
   };
@@ -69,8 +63,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.requireUser.mockResolvedValue({ id: "user-1", name: "Alice", role: "user" });
   perms.canContributeToProject.mockResolvedValue(false);
-  db.membershipFindMany.mockResolvedValue([{ userId: "owner-1" }, { userId: "admin-1" }]);
-  db.notificationCreateMany.mockResolvedValue({ count: 2 });
   db.requestFindUnique.mockResolvedValue(null);
   db.requestUpsert.mockResolvedValue({});
 });
@@ -85,10 +77,9 @@ describe("requestToJoinProjectAction", () => {
       }),
     );
     expect(db.requestUpsert).not.toHaveBeenCalled();
-    expect(db.notificationCreateMany).not.toHaveBeenCalled();
   });
 
-  it("files a pending request on a public project that isn't open, and tells the organisation's owners and admins", async () => {
+  it("files a pending request on a public project that isn't open", async () => {
     db.projectFindFirst.mockResolvedValue(closedPublic);
     expect(await requestToJoinProjectAction("p-1", "  I'd like to help with docs  ")).toEqual({ ok: true });
     expect(db.requestUpsert).toHaveBeenCalledWith({
@@ -96,12 +87,6 @@ describe("requestToJoinProjectAction", () => {
       create: { projectId: "p-1", userId: "user-1", message: "I'd like to help with docs", status: "pending" },
       update: { message: "I'd like to help with docs", status: "pending", reviewedBy: null, reviewedAt: null },
     });
-    expect(db.membershipFindMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { organisationId: "org-1", role: { in: ["owner", "admin"] } } }),
-    );
-    const { data } = db.notificationCreateMany.mock.calls[0][0];
-    expect(data.map((n: { userId: string }) => n.userId)).toEqual(["owner-1", "admin-1"]);
-    expect(data[0]).toMatchObject({ kind: "join_request", url: "/acme/old_settings/team" });
     // Requesting never grants anything by itself.
     expect(db.projectMembershipUpsert).not.toHaveBeenCalled();
   });
@@ -136,7 +121,6 @@ describe("requestToJoinProjectAction", () => {
     db.projectFindFirst.mockResolvedValue(closedPublic);
     db.requestUpsert.mockRejectedValue(Object.assign(new Error("unique"), { code: "P2002" }));
     expect(await requestToJoinProjectAction("p-1", "")).toEqual({ ok: false, error: expect.stringContaining("already asked") });
-    expect(db.notificationCreateMany).not.toHaveBeenCalled();
   });
 
   it("makes someone who was declined wait a day before asking again, then lets them", async () => {
@@ -176,7 +160,7 @@ describe("accepting and declining a request", () => {
     db.requestUpdateMany.mockResolvedValue({ count: 1 });
   });
 
-  it("lets an owner or admin accept, which adds a project membership (not an organisation one) and tells the applicant", async () => {
+  it("lets an owner or admin accept, which adds a project membership (not an organisation one)", async () => {
     perms.canManageProject.mockResolvedValue(true);
     await acceptJoinRequestAction(form("r-1"));
     expect(perms.canManageProject).toHaveBeenCalledWith(expect.objectContaining({ id: "owner-1" }), "org-1");
@@ -187,7 +171,6 @@ describe("accepting and declining a request", () => {
       expect.objectContaining({ create: { projectId: "p-1", userId: "user-1" } }),
     );
     expect(db.membershipUpsert).not.toHaveBeenCalled();
-    expect(db.notificationCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: "user-1", kind: "join_request_accepted" }) });
   });
 
   it("refuses anyone who can't manage the project: nothing changes", async () => {
@@ -196,7 +179,6 @@ describe("accepting and declining a request", () => {
     await rejectJoinRequestAction(form("r-1"));
     expect(db.requestUpdateMany).not.toHaveBeenCalled();
     expect(db.projectMembershipUpsert).not.toHaveBeenCalled();
-    expect(db.notificationCreate).not.toHaveBeenCalled();
   });
 
   it("decides a request only once: when another admin got there first, nothing more happens", async () => {
@@ -204,9 +186,7 @@ describe("accepting and declining a request", () => {
     db.requestUpdateMany.mockResolvedValue({ count: 0 });
     await acceptJoinRequestAction(form("r-1"));
     expect(db.projectMembershipUpsert).not.toHaveBeenCalled();
-    expect(db.notificationCreate).not.toHaveBeenCalled();
     await rejectJoinRequestAction(form("r-1"));
-    expect(db.notificationCreate).not.toHaveBeenCalled();
   });
 
   it("ignores a request that isn't pending any more", async () => {
@@ -217,13 +197,12 @@ describe("accepting and declining a request", () => {
     expect(db.requestUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("declining grants nothing and tells the applicant", async () => {
+  it("declining grants nothing", async () => {
     perms.canManageProject.mockResolvedValue(true);
     await rejectJoinRequestAction(form("r-1"));
     expect(db.requestUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "r-1", status: "pending" }, data: expect.objectContaining({ status: "rejected" }) }),
     );
     expect(db.projectMembershipUpsert).not.toHaveBeenCalled();
-    expect(db.notificationCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: "user-1", kind: "join_request_rejected" }) });
   });
 });

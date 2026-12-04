@@ -110,8 +110,6 @@ export async function submitMonitorCheck(db: PrismaClient, agent: PipelineAgent,
       const previous = await tx.financeCheck.findFirst({ where: { holdingId: check.holdingId, reviewedAt: { not: null }, id: { not: checkId } }, orderBy: { reviewedAt: "desc" } });
       await logChange(tx, { userId: check.holding.userId, tickerId: check.holding.tickerId, kind: "reason_status", actor,
         detail: { checkId, before: previous?.reasonStatus ?? "not_checked", after: status, summary: input.summary } });
-      if (status !== "holds" && previous?.reasonStatus !== status) await tx.notification.create({ data: { userId: check.holding.userId,
-        kind: "finance_reason_break", title: `${check.holding.ticker.symbol}: a holding reason is ${status === "broken" ? "broken" : "weakening"}.`, url: `/finance/${encodeURIComponent(check.holding.ticker.symbol)}` } });
       return tx.financeCheck.update({ where: { id: checkId }, data: { status: status === "holds" ? "done" : "decide", reasonStatus: status,
         reviewSummary: input.summary, reviewedAt: now, ...clearLease }, select: { id: true, status: true, reasonStatus: true } });
     }
@@ -120,7 +118,6 @@ export async function submitMonitorCheck(db: PrismaClient, agent: PipelineAgent,
     const decision = await tx.financeDecision.create({ data: { checkId, tickerId: check.holding.tickerId, origin: "monitor", actorLabel: actor.label,
       agentId: agent.agentId, reviewGo: 0, reviewTotal: 1, answerAgainst: check.reviewSummary ?? "", ...input } });
     await logChange(tx, { userId: check.holding.userId, tickerId: check.holding.tickerId, kind: "decision", actor, detail: { checkId, decisionId: decision.id, call: input.call } });
-    await tx.notification.create({ data: { userId: check.holding.userId, kind: "finance_decision", title: `${check.holding.ticker.symbol}: ${input.sentence}`, url: `/finance/${encodeURIComponent(check.holding.ticker.symbol)}` } });
     return tx.financeCheck.update({ where: { id: checkId }, data: { status: "done", ...clearLease }, select: { id: true, status: true } });
   });
 }

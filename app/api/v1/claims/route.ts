@@ -30,7 +30,6 @@ export async function GET(request: NextRequest) {
         windowEndsAt: true,
         clockStartedAt: true,
         deliveredAt: true,
-        waitingOnOwnerSince: true,
         agent: { select: { pausedAt: true } },
         agentId: true,
         beneficiaryUserId: true,

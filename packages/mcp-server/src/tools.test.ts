@@ -152,6 +152,6 @@ describe("buildRequest", () => {
 
   it("rejects input the route would reject", () => {
     expect(() => buildRequest(tool("ziki_comment"), { id: "i", body: "x".repeat(10001) }, { projectId: null })).toThrow();
-    expect(() => buildRequest(tool("ziki_ask_owner"), { body: "hi" }, { projectId: null })).toThrow();
+    expect(() => buildRequest(tool("ziki_send_message"), { body: "x".repeat(8001) }, { projectId: null })).toThrow();
   });
 });

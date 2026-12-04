@@ -6,7 +6,6 @@ function fakeDb() {
   const db = {
     user: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     onCallInvite: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
-    notification: { create: vi.fn() },
     $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) => fn(db));
@@ -18,7 +17,7 @@ const now = new Date("2026-11-13T10:00:00Z");
 describe("inviting a person to go on call (#on-call)", () => {
   const person = { id: "u1", onCallAt: null, securityClearedAt: null };
 
-  it("creates the invite by lowercase email and tells a person with an account in their inbox", async () => {
+  it("creates the invite by lowercase email for a person with an account", async () => {
     const db = fakeDb();
     db.user.findUnique.mockResolvedValue(person);
     db.onCallInvite.findFirst.mockResolvedValue(null);
@@ -26,16 +25,14 @@ describe("inviting a person to go on call (#on-call)", () => {
     expect(await inviteToOnCall(asDb(db), { email: "  Hamzat@Example.com ", invitedById: "admin", clearForSecurity: true })).toEqual({ inviteId: "inv1" });
     expect(db.user.findUnique.mock.calls[0][0].where).toEqual({ email: "hamzat@example.com" });
     expect(db.onCallInvite.create.mock.calls[0][0].data).toEqual({ email: "hamzat@example.com", invitedById: "admin", clearForSecurity: true });
-    expect(db.notification.create.mock.calls[0][0].data).toMatchObject({ userId: "u1", kind: "on_call_invite" });
   });
 
-  it("invites someone with no account yet, with no inbox note", async () => {
+  it("invites someone with no account yet", async () => {
     const db = fakeDb();
     db.user.findUnique.mockResolvedValue(null);
     db.onCallInvite.findFirst.mockResolvedValue(null);
     db.onCallInvite.create.mockResolvedValue({ id: "inv2" });
-    await inviteToOnCall(asDb(db), { email: "new@example.com", invitedById: "admin", clearForSecurity: false });
-    expect(db.notification.create).not.toHaveBeenCalled();
+    expect(await inviteToOnCall(asDb(db), { email: "new@example.com", invitedById: "admin", clearForSecurity: false })).toEqual({ inviteId: "inv2" });
   });
 
   it("refuses a bad address, a person already on call, or one already invited", async () => {

@@ -164,7 +164,6 @@ vi.mock("@/lib/coins/stripe", () => {
   };
 });
 vi.mock("@/lib/site-url", () => ({ absoluteUrl: (path: string) => `https://ziki.test${path}` }));
-vi.mock("@/lib/notify", () => ({ notifyLater: vi.fn() }));
 
 import { hasEarnedZiks, walletBalance, walletSummary } from "@/lib/coins/ledger";
 import { centsToZik, feeOf, payableZik, zikToCents } from "@/lib/coins/math";

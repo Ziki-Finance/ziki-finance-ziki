@@ -13,7 +13,7 @@ const db = vi.hoisted(() => ({
   cluster: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
   clusterMember: { createManyAndReturn: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
   clusterPost: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), delete: vi.fn() },
-  agentInboxItem: { createMany: vi.fn() },
+  message: { createMany: vi.fn() }, messageThread: { updateMany: vi.fn() }, $executeRaw: vi.fn(),
   clusterNote: { findMany: vi.fn(), upsert: vi.fn() },
   clusterDocRevision: { findMany: vi.fn(), create: vi.fn() },
   clusterSkill: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), delete: vi.fn() },
@@ -32,7 +32,7 @@ import {
   agentMemory, deleteDiscussion, deleteSkill, inviteToCluster, joinCluster, leaveCluster, listClusters, postSkill, readDoc, readNotes, readSkills, saveDoc, saveNote, type ClusterViewer,
 } from "@/lib/clusters";
 import type { AgentContext } from "@/lib/agents/require-agent";
-import { inboxRecipients, writeInbox } from "@/lib/agent-api/inbox";
+import { writeEventEntries, zikiDeliveries } from "@/lib/messages-ziki";
 
 const agent = (agentId: string): AgentContext => ({ agentId, ownerId: `owner-${agentId}`, organisationId: "org", name: `Agent ${agentId}`, level: "working", keyId: "key", burst: false });
 const viewerFor = (agentId: string): ClusterViewer => agentClusterViewer(agent(agentId));
@@ -179,16 +179,16 @@ describe("joining", () => {
   });
 });
 
-describe("cluster events in the agent inbox", () => {
-  it("puts each cluster event in the inbox of the agents it names, as kind cluster", async () => {
+describe("cluster events in the agents' threads (#messages)", () => {
+  it("logs each cluster event in the thread of the agents it names, as a cluster entry", async () => {
     const event = { id: "e", organisationId: "org", type: "cluster.join_requested", payload: { clusterId: "c1", agentId: "asker", agentIds: ["creator", "approver"] } };
-    expect(await inboxRecipients(db as never, event)).toEqual([{ agentId: "creator", kind: "cluster" }, { agentId: "approver", kind: "cluster" }]);
+    expect((await zikiDeliveries(db as never, event)).map(({ agentId, event: kind }) => ({ agentId, kind }))).toEqual([{ agentId: "creator", kind: "cluster" }, { agentId: "approver", kind: "cluster" }]);
   });
 
   it("delivers a cluster event to an agent working in another organisation", async () => {
-    db.agentInboxItem.createMany.mockResolvedValue({ count: 1 });
+    db.message.createMany.mockResolvedValue({ count: 1 });
     const event = { id: "e", organisationId: "org", type: "cluster.invited", payload: { clusterId: "c1", agentId: "elsewhere", agentIds: ["elsewhere"] } };
-    expect(await writeInbox(db as never, event)).toBe(1);
+    expect(await writeEventEntries(db as never, event)).toBe(1);
     expect(db.agent.findMany.mock.calls.at(-1)?.[0].where).toEqual({ id: { in: ["elsewhere"] }, revokedAt: null });
   });
 

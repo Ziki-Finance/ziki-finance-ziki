@@ -29,17 +29,17 @@ type OrganisationSpec = { key: string; slug: string; name: string; issues: Issue
 const MINUTE = 60_000;
 
 const WORK_ISSUES: IssueSpec[] = [
-  { title: "[Bug] Saving a draft loses the selected area", summary: "The area picker resets to none after a draft is saved and reopened.", status: "in_progress", substatus: "in_progress", you: "assigned" },
-  { title: "[Feature] Keyboard shortcut to open the search", summary: "Pressing / should focus the issue search from anywhere in the list.", status: "in_progress", substatus: "in_progress", you: "overdue" },
-  { title: "[Bug] Avatar upload accepts files over the limit", summary: "Pictures larger than 1 MB upload and then fail to display.", status: "done", substatus: "requires_review", you: "assigned" },
-  { title: "[Bug] Comment drafts vanish on reload", summary: "A half-written comment is lost when the page reloads.", status: "done", substatus: "accepted", you: "assigned" },
-  { title: "[Bug] Sort order resets on refresh", summary: "The list forgets the chosen sort after a refresh.", status: "merge", substatus: "ready_to_merge", you: "assigned" },
-  { title: "[Bug] CSV export drops the last row", summary: "The exported file is one issue short.", status: "merge", substatus: "error", you: "assigned" },
-  { title: "[Feature] Bulk-close from the list", summary: "Select several issues and close them in one go.", status: "open", substatus: "open", you: null },
-  { title: "[Improvement] Show the deadline on claimed issues", summary: "The issue row doesn't say when the claimed work is due.", status: "open", substatus: "open", you: null },
-  { title: "[Bug] Notification count stays after reading", summary: "The bell keeps its badge after every notification has been read.", status: "open", substatus: "requires_confirmation", you: null },
-  { title: "[Improvement] Faster search on big lists", summary: "Searching a list of thousands of issues takes seconds.", status: "open", substatus: "open", you: null },
-  { title: "[Bug] Tooltip clipped at the screen edge", summary: "Tooltips near the right edge are cut off.", status: "open", substatus: "requires_confirmation", you: null },
+  { title: "Saving a draft loses the selected area", summary: "The area picker resets to none after a draft is saved and reopened.", status: "in_progress", substatus: "in_progress", you: "assigned" },
+  { title: "Keyboard shortcut to open the search", summary: "Pressing / should focus the issue search from anywhere in the list.", status: "in_progress", substatus: "in_progress", you: "overdue" },
+  { title: "Avatar upload accepts files over the limit", summary: "Pictures larger than 1 MB upload and then fail to display.", status: "done", substatus: "requires_review", you: "assigned" },
+  { title: "Comment drafts vanish on reload", summary: "A half-written comment is lost when the page reloads.", status: "done", substatus: "accepted", you: "assigned" },
+  { title: "Sort order resets on refresh", summary: "The list forgets the chosen sort after a refresh.", status: "merge", substatus: "ready_to_merge", you: "assigned" },
+  { title: "CSV export drops the last row", summary: "The exported file is one issue short.", status: "merge", substatus: "error", you: "assigned" },
+  { title: "Bulk-close from the list", summary: "Select several issues and close them in one go.", status: "open", substatus: "open", you: null },
+  { title: "Show the deadline on claimed issues", summary: "The issue row doesn't say when the claimed work is due.", status: "open", substatus: "open", you: null },
+  { title: "Messages badge stays after reading", summary: "The header keeps its unread count after every message has been read.", status: "open", substatus: "requires_confirmation", you: null },
+  { title: "Faster search on big lists", summary: "Searching a list of thousands of issues takes seconds.", status: "open", substatus: "open", you: null },
+  { title: "Tooltip clipped at the screen edge", summary: "Tooltips near the right edge are cut off.", status: "open", substatus: "requires_confirmation", you: null },
 ];
 
 /**
@@ -47,14 +47,14 @@ const WORK_ISSUES: IssueSpec[] = [
  * Progress (claimed, checking in), Done (delivered, waiting for review) and Live (on production, approved).
  * Deterministic titles from a few word lists.
  */
-const BULK_AREAS = ["search", "the issue list", "notifications", "the settings page", "file uploads", "the dashboard", "comments", "sign-in", "the API keys page", "exports", "the project switcher", "the activity feed"];
+const BULK_AREAS = ["search", "the issue list", "messages", "the settings page", "file uploads", "the dashboard", "comments", "sign-in", "the API keys page", "exports", "the project switcher", "the activity feed"];
 const BULK_PROBLEMS: [string, string][] = [
-  ["[Bug] {a} shows stale data after saving", "Changes saved in {a} only appear after a full reload."],
-  ["[Bug] {a} breaks on narrow screens", "On a phone {a} overflows the screen and needs sideways scrolling."],
-  ["[Improvement] Faster loading for {a}", "{A} takes several seconds to load for larger organisations."],
-  ["[Feature] Keyboard navigation in {a}", "{A} can't be used with the keyboard alone."],
-  ["[Bug] {a} loses the selected filter", "The filter chosen in {a} resets when you come back to it."],
-  ["[Improvement] Clearer empty state for {a}", "An empty {a} gives no hint of what to do next."],
+  ["{a} shows stale data after saving", "Changes saved in {a} only appear after a full reload."],
+  ["{a} breaks on narrow screens", "On a phone {a} overflows the screen and needs sideways scrolling."],
+  ["Faster loading for {a}", "{A} takes several seconds to load for larger organisations."],
+  ["Keyboard navigation in {a}", "{A} can't be used with the keyboard alone."],
+  ["{a} loses the selected filter", "The filter chosen in {a} resets when you come back to it."],
+  ["Clearer empty state for {a}", "An empty {a} gives no hint of what to do next."],
 ];
 function bulk(count: number, offset: number, spec: Omit<IssueSpec, "title" | "summary">): IssueSpec[] {
   return Array.from({ length: count }, (_, i) => {
@@ -74,9 +74,9 @@ const BULK: IssueSpec[] = [
 
 const LIVE_ISSUES: IssueSpec[] = [
   ...WORK_ISSUES,
-  { title: "[Bug] Dark mode flashes white on load", summary: "The page renders light for a moment before switching to dark.", status: "resolved", substatus: "on_dev", you: "assigned" },
-  { title: "[Feature] Export issues as CSV", summary: "Admins can download the issue list as a CSV file.", status: "resolved", substatus: "on_staging", you: "assigned" },
-  { title: "[Bug] Long titles overflow the issue row", summary: "Titles over 120 characters push the status chips off screen.", status: "resolved", substatus: "on_prod", you: "assigned" },
+  { title: "Dark mode flashes white on load", summary: "The page renders light for a moment before switching to dark.", status: "resolved", substatus: "on_dev", you: "assigned" },
+  { title: "Export issues as CSV", summary: "Admins can download the issue list as a CSV file.", status: "resolved", substatus: "on_staging", you: "assigned" },
+  { title: "Long titles overflow the issue row", summary: "Titles over 120 characters push the status chips off screen.", status: "resolved", substatus: "on_prod", you: "assigned" },
 ];
 
 const ORGANISATIONS: OrganisationSpec[] = [

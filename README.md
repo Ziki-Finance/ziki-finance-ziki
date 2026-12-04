@@ -66,7 +66,7 @@ Shortcuts are enabled by default and can be turned off in **Settings → Keyboar
 | `/` or `Ctrl/Cmd+K` | Search issues |
 | `g` then `i` | Go to issues |
 | `g` then `d` | Go to the admin dashboard (admins only) |
-| `g` then `n` | Go to notifications |
+| `g` then `n` | Go to messages |
 | `j` / `k` | Next / previous issue in the list |
 | `?` | Show the shortcuts help dialog |
 

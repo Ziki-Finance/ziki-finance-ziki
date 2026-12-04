@@ -64,8 +64,7 @@ import {
   payloadMerged,
   stageSetback,
 } from "@/lib/decision-stages";
-import { IssueEscalations, type TicketEscalation } from "@/components/issue-escalations";
-import { listBugEscalations } from "@/lib/agent-questions";
+import { messageableAgents } from "@/lib/messages";
 import { testVerdictEntries } from "@/lib/agent-api/test-verdict";
 import { deliveryEntries } from "@/lib/agent-api/delivery";
 import { mergeReviewEntries } from "@/lib/agent-api/merge";
@@ -442,7 +441,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // Once an issue is past Requires confirmation, the Conversation opens on who
   // has it (its claims).
   const pastConfirmation = bug.substatus !== "requires_confirmation";
-  const [holds, claimHistory, watchRow] = await Promise.all([
+  const [holds, claimHistory, viewerAgents] = await Promise.all([
     pastConfirmation ? loadOptional<ClaimHold[]>("claims now", [], () => currentHolds(bug.id)) : Promise.resolve([] as ClaimHold[]),
     // Every claim, newest first: the timeline's Taken step (#issue-timeline) is the
     // newest, held or since released; the Activity panel lists each one and its release.
@@ -466,15 +465,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         releasedAt: claim.releasedAt,
       }));
     }),
-    loadOptional("issue watch", null, () => prisma.issueWatch.findUnique({
-      where: { userId_bugId: { userId: user.id, bugId: bug.id } },
-      select: { watching: true },
-    })),
+    // #messages: the viewer's agents here, to send the Clock card's prompt to.
+    loadOptional("viewer agents", [], () => messageableAgents(user.id, bug.organisationId)),
   ]);
-  const isWatchingIssue = watchRow?.watching ?? (bug.reporterId === user.id || bug.assigneeId === user.id);
   const latestClaim: HoldStepView | null = claimHistory[0] ?? null;
 
-  const [users, voterSummary, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions, escalations] =
+  const [users, voterSummary, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions] =
     await Promise.all([
       canTriage
         ? loadOptional("users", [], () =>
@@ -570,8 +566,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 claimedAt: true,
                 releasedAt: true,
                 releaseReason: true,
-                waitingOnOwnerSince: true,
-                agent: { select: { name: true, owner: { select: { name: true } } } },
+                agent: { select: { name: true } },
                 beneficiary: { select: { name: true } },
               },
             }),
@@ -661,7 +656,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 ];
               }
               if (kind !== "claimed") return [];
-              const active = c.status === "active";
               return [
                 {
                   id: `claim-${c.id}`,
@@ -669,7 +663,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   kind,
                   agentName: c.agent.name,
                   personName: c.beneficiary.name,
-                  waitingOnName: active && c.waitingOnOwnerSince ? c.agent.owner.name : null,
                 },
               ];
             }),
@@ -697,9 +690,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           // #1446: merger decisions sit with the rest, counted by stage.
           return [...otherDecisions, ...mergerDecisions];
         },
-      ),
-      loadOptional<TicketEscalation[]>("escalations", [], () =>
-        organisationId ? listBugEscalations(id, organisationId) : Promise.resolve([]),
       ),
     ]);
   // #603: the organisation's active agents, offered in the comment @mention list
@@ -1381,8 +1371,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         }}
         revisionLimit={workflow.revisionLimit}
         holds={holds}
-        isWatching={isWatchingIssue}
-        isIssueOwner={bug.reporterId === user.id}
         deliveries={marketingDeliveries}
         reviews={marketingReviews}
         bannerSlot={deliveredBanner ? <DeliveredBanner {...deliveredBanner} /> : null}
@@ -1398,7 +1386,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             />
           ) : null
         }
-        escalationsSlot={<IssueEscalations escalations={escalations} />}
         descriptionSlot={
           <div className="flex flex-col gap-5">
             {marketingFocus ? (
@@ -2197,7 +2184,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               })}
               holding={holding}
               claimants={claimants}
-              isWatching={isWatchingIssue}
+              agents={viewerAgents}
               now={new Date()}
             />
           ) : null}

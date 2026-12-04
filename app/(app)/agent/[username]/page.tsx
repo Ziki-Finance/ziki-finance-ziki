@@ -158,9 +158,15 @@ export default async function AgentProfilePage({
           }
           editControl={
             canEdit && !profile.agent.revokedAt ? (
-              <Link href={agentEditHref(found.username)} className={blocked ? agentsPrimaryBtn : agentsSecondaryBtn}>
-                {blocked ? "Setup Profile" : "Edit Profile"}
-              </Link>
+              <span className="inline-flex flex-wrap gap-2">
+                {/* #messages: its default thread with you. */}
+                <Link href={`/messages?agent=${encodeURIComponent(found.id)}`} className={agentsSecondaryBtn}>
+                  Message
+                </Link>
+                <Link href={agentEditHref(found.username)} className={blocked ? agentsPrimaryBtn : agentsSecondaryBtn}>
+                  {blocked ? "Setup Profile" : "Edit Profile"}
+                </Link>
+              </span>
             ) : null
           }
         />

@@ -305,7 +305,6 @@ describe("convertIdea", () => {
     await convertIdea(agentOf("working"), "p1", "7");
 
     const data = db.bug.create.mock.calls[0][0].data;
-    expect(data).not.toHaveProperty("watches");
   });
 
   it("needs an open idea and a score at the threshold", async () => {

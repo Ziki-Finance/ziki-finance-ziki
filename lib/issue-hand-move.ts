@@ -7,7 +7,6 @@ import { activityCreateData, statusChangedSummary } from "@/lib/activity-log";
 import { publish } from "@/lib/agent-api/events";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
-import { notifyLater } from "@/lib/notify";
 import { HAND_CLOSE_REASONS, type HandCloseReason } from "@/lib/close-reasons";
 
 /** The body of `POST /api/v1/issues/{id}/status` (#manager-status). */
@@ -119,18 +118,5 @@ export async function moveIssueByHand(
   });
   if (!moved) return fail(409, "moved_meanwhile", "Someone moved this issue while you were looking. Refresh the page to see where it is now.");
 
-  if (target !== existing.status) {
-    notifyLater({
-      actorId: by.userId,
-      actorName: by.agent?.name ?? by.name ?? "Someone",
-      bugId,
-      bugTitle: existing.title,
-      kind: "status_changed",
-      reporterId: existing.reporterId,
-      from: existing.status,
-      to: target,
-      note: trimmed || undefined,
-    });
-  }
   return { ok: true, from: existing.substatus, to };
 }

@@ -15,8 +15,8 @@ final result: blocked
 - Added the rounded white content panel, inset heading, outlined New issue action, circular toolbar controls and blue selected capsule treatment.
 - Kept the approved Overview shell, Manrope font and semantic color tokens. The approved sidebar occupies horizontal space absent from the supplied screenshot; changing it would exceed the assigned scope.
 - Reworked row markup for compact type icons, priority bars, stage segments, outlined chevron vote controls, inline platform/time metadata, and avatar fallback. Rows use an 88px minimum height and aligned narrow secondary columns. Unit-render coverage passes; populated browser geometry remains unverified.
-- Preserved platform shortcuts, detailed filters, milestone progress, deleted views, bulk selection, query preservation, pagination, search suggestions, voting and unwatch controls.
-- The source's Inbox/Review/Approved/Attention tabs do not map directly to the app's status model. Tabs use All issues/Open/In progress/Resolved/Closed with live scoped counts rather than invented status transitions or reference counts. Intake-stage filtering remains in the filter panel.
+- Preserved platform shortcuts, detailed filters, milestone progress, deleted views, bulk selection, query preservation, pagination, search suggestions, voting controls.
+- The source design's four status tabs do not map directly to the app's status model. Tabs use All issues/Open/In progress/Resolved/Closed with live scoped counts rather than invented status transitions or reference counts. Intake-stage filtering remains in the filter panel.
 - Refined the Open-selected state to avoid a redundant active-filter summary when status is the only selection. Other filter summaries remain available.
 
 ## Verification

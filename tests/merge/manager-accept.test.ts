@@ -42,8 +42,6 @@ const db = vi.hoisted(() => ({
   projectWorkflow: { findUnique: vi.fn() },
   project: { findFirst: vi.fn() },
   agentMistake: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), findMany: vi.fn() },
-  supportThread: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
-  notification: { createMany: vi.fn() },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
 }));
@@ -52,8 +50,6 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 const redesign = vi.hoisted(() => ({ assertRedesignOpen: vi.fn() }));
 vi.mock("@/lib/redesigns", () => ({ assertRedesignOpen: redesign.assertRedesignOpen }));
 
-const notify = vi.hoisted(() => ({ notifyMergeFailed: vi.fn() }));
-vi.mock("@/lib/agent-notifications", () => ({ notifyMergeFailed: notify.notifyMergeFailed }));
 
 
 import { acceptFix as acceptFixRaw } from "@/lib/agent-api/merge";
@@ -391,7 +387,6 @@ describe("acceptFix: the latest pull request report must say it can merge (#pr-r
 
     expect(result).toMatchObject({ status: 409, error: "needs_pr_report", todo: expect.stringContaining("pull-request-status") });
     acceptsNothing();
-    expect(notify.notifyMergeFailed).not.toHaveBeenCalled();
   });
 
   it("does not accept when the reported head commit moved after the testers approved it", async () => {

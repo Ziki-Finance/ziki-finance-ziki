@@ -2,7 +2,7 @@
  * Local scenario: the Demo owner's agents in every state the agents dock shows
  * (#agents-dock), so each robot can be seen locally:
  * - Demo Builder works on #109 (its claim's clocks start now);
- * - Demo Lead waits for you (an unanswered question about #2);
+ * - Demo Lead waits for you (a message about #2 you haven't read);
  * - Demo Fixer is stuck on #114 (it holds the claim, with no pull request,
  *   but over an hour undelivered, so it is open to other agents' claims);
  * - Demo Scout is idle (its key was used a minute ago);
@@ -40,9 +40,9 @@ const STUCK_CLAIM = "fx-claim-114";
 const STUCK_AGENT = `${P}-stuck`;
 /** Leaves out Scout (idle) and Tester (offline): one agent that needs you, one stuck, one working. */
 const THREE = process.argv.includes("--three");
-/** Everyone at work, the way the dock usually looks: no question waiting and nobody stuck. */
+/** Everyone at work, the way the dock usually looks: no message waiting and nobody stuck. */
 const CALM = process.argv.includes("--calm");
-/** As calm, except Lead has a question for you: the one extraordinary state. */
+/** As calm, except Lead wrote to you: the one extraordinary state. */
 const NEEDS_YOU = process.argv.includes("--needs-you");
 /** As calm, except Fixer has gone quiet on its issue: stuck, the other extraordinary state. */
 const STUCK_ONE = process.argv.includes("--stuck");
@@ -85,7 +85,7 @@ async function main() {
     const lastUsedAt = ALL === "idle" ? new Date(now.getTime() - 60_000) : null;
 
     await prisma.$transaction([
-      prisma.agentQuestion.deleteMany({ where: { id: { startsWith: P } } }),
+      prisma.message.deleteMany({ where: { id: { startsWith: P } } }),
       // Demo Fixer is kept, not deleted: deleting it would take the #114 claim with it.
       prisma.agent.deleteMany({ where: { id: { startsWith: P, not: STUCK_AGENT } } }),
       prisma.agentApiKey.deleteMany({ where: { id: { startsWith: KEYS } } }),
@@ -93,19 +93,26 @@ async function main() {
       prisma.issueClaim.update({ where: { id: WORKING_CLAIM }, data: { claimedAt: now, clockStartedAt: now, warnedAt: null, reopenedAt: null, deliveredAt: null, ...held } }),
       // At work (or let go of with --all): Lead works on #101 as well.
       ...(AT_WORK || ALL
-        ? [prisma.issueClaim.update({ where: { id: LEAD_CLAIM }, data: { agentId: WAITING_AGENT, beneficiaryUserId: demo.id, claimedAt: now, clockStartedAt: now, warnedAt: null, reopenedAt: null, deliveredAt: null, waitingOnOwnerSince: null, ...held } })]
+        ? [prisma.issueClaim.update({ where: { id: LEAD_CLAIM }, data: { agentId: WAITING_AGENT, beneficiaryUserId: demo.id, claimedAt: now, clockStartedAt: now, warnedAt: null, reopenedAt: null, deliveredAt: null, ...held } })]
         : []),
-      // Waiting: a question its owner hasn't answered (only in the default and needs-you views).
-      ...(CALM || STUCK_ONE || ALL ? [] : [prisma.agentQuestion.create({
-        data: {
-          id: `${P}-question`,
-          agentId: WAITING_AGENT,
-          ownerUserId: demo.id,
-          bugId: ASKED_ABOUT,
-          body: "Two testers say this is good to merge and one says it loses the draft on a slow network. Should I fix that first or open a separate issue?",
-          createdAt: now,
-        },
-      })]),
+      // Waiting: it wrote to its owner, who hasn't read it (only in the default and needs-you views; #messages).
+      ...(CALM || STUCK_ONE || ALL ? [] : [
+        prisma.messageThread.upsert({
+          where: { defaultFor: WAITING_AGENT },
+          create: { id: `mt_${WAITING_AGENT}`, organisationId, agentId: WAITING_AGENT, defaultFor: WAITING_AGENT, lastMessageAt: now },
+          update: { lastMessageAt: now },
+        }),
+        prisma.message.create({
+          data: {
+            id: `${P}-question`,
+            thread: { connect: { defaultFor: WAITING_AGENT } },
+            sender: "agent",
+            bug: { connect: { id: ASKED_ABOUT } },
+            body: "Two testers say this is good to merge and one says it loses the draft on a slow network. Should I fix that first or open a separate issue?",
+            createdAt: now,
+          },
+        }),
+      ]),
       // Stuck: holds #114 (no pull request yet) but went quiet two hours ago.
       prisma.agent.upsert({
         where: { id: STUCK_AGENT },
@@ -123,7 +130,6 @@ async function main() {
             ? { clockStartedAt: now, warnedAt: null, reopenedAt: null }
             : { clockStartedAt: new Date(now.getTime() - 75 * 60_000), warnedAt: new Date(now.getTime() - 45 * 60_000), reopenedAt: new Date(now.getTime() - 15 * 60_000) }),
           deliveredAt: null,
-          waitingOnOwnerSince: null,
           ...held,
         },
       }),

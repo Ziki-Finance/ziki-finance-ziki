@@ -15,7 +15,6 @@ export const ACTION_RATE_LIMITS = {
   editBug: { max: 20, windowMs: 60 * 1000 },
   editComment: { max: 30, windowMs: 60 * 1000 },
   selfAssign: { max: 15, windowMs: 60 * 1000 },
-  supportThread: { max: 10, windowMs: 60 * 1000 },
 } as const;
 
 const MINUTE = 60 * 1000;

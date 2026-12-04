@@ -88,12 +88,12 @@ export function stopTree(child, graceMs = 3_000) {
   if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   return new Promise((resolve) => {
     const done = () => {
-      clearTimeout(escalate);
+      clearTimeout(forceKill);
       clearTimeout(giveUp);
       resolve(undefined);
     };
     child.once("exit", done);
-    const escalate = setTimeout(() => killTree(child.pid, "SIGKILL"), graceMs);
+    const forceKill = setTimeout(() => killTree(child.pid, "SIGKILL"), graceMs);
     const giveUp = setTimeout(() => {
       child.off("exit", done);
       resolve(undefined);

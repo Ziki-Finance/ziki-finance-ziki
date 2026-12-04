@@ -4,7 +4,6 @@ import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { audit } from "@/lib/agents/audit";
 import { publish } from "@/lib/agent-api/events";
-import { notifyApprovalNeeded } from "@/lib/agent-notifications";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { isOrganisationAdminRole } from "@/lib/agents/membership";
 
@@ -47,14 +46,6 @@ export async function proposeRedesign(agent: AgentContext, input: z.infer<typeof
     await publish(tx, { organisationId: agent.organisationId, type: "redesign.proposed", actorAgentId: agent.agentId,
       bugId: created.bugId, payload: { proposalId: created.id, projectId: input.projectId, onBehalfOfUserId } });
     return created;
-  });
-  notifyApprovalNeeded({
-    id: proposal.id,
-    title: proposal.title,
-    onBehalfOfUserId,
-    organisationId: agent.organisationId,
-    agent: { name: agent.name },
-    bugId: proposal.bugId,
   });
   return proposal;
 }

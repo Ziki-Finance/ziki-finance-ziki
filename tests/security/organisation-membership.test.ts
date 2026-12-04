@@ -17,8 +17,6 @@ const bugFindUnique = vi.hoisted(() => vi.fn());
 const bugCreate = vi.hoisted(() => vi.fn());
 const ideaCreate = vi.hoisted(() => vi.fn());
 const projectFindFirst = vi.hoisted(() => vi.fn());
-const issueWatchUpsert = vi.hoisted(() => vi.fn().mockResolvedValue({ id: "iw-1" }));
-const issueWatchCreateMany = vi.hoisted(() => vi.fn().mockResolvedValue({ count: 1 }));
 const commentCreate = vi.hoisted(() => vi.fn());
 const bugUpdate = vi.hoisted(() => vi.fn());
 const bugActivityCreate = vi.hoisted(() => vi.fn());
@@ -42,7 +40,6 @@ vi.mock("@/lib/coins/welcome-bonus", () => ({ giveWelcomeBonus: vi.fn(async () =
 const addOnCallGuests = vi.hoisted(() => vi.fn(async () => [] as string[]));
 vi.mock("@/lib/on-call-guests", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/on-call-guests")>()), addOnCallGuests }));
 vi.mock("next/navigation", () => navigation);
-vi.mock("@/lib/notify", () => ({ notifyLater: vi.fn() }));
 // Tidying an idea with Claude is a network call: as with no API key, it leaves the text as typed.
 vi.mock("@/lib/idea-structuring", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/idea-structuring")>()),
@@ -89,7 +86,6 @@ vi.mock("@/lib/prisma", () => ({
       update: membershipUpdate,
     },
     projectMembership: { findUnique: projectMembershipFindUnique, findFirst: projectMembershipFindFirst },
-    issueWatch: { upsert: issueWatchUpsert, updateMany: vi.fn(), createMany: issueWatchCreateMany },
     user: { findUnique: userFindUnique, findFirst: userFindFirst, findMany: userFindMany },
     $transaction,
     $executeRaw,
@@ -101,7 +97,6 @@ import { resolveSessionUserId } from "@/lib/session-user";
 import { currentOrganisationIdFor, NO_ORGANISATION_MESSAGE } from "@/lib/organisation-context";
 import { canContributeToProject } from "@/lib/project-permissions";
 import { createBugAction, requestRetestAction, updateBugAction } from "@/app/actions/issues";
-import { setWatchingAction } from "@/app/actions/watch";
 import { joinAgentConnectAction, saveJoinAnswersAction } from "@/app/actions/join-questions";
 
 const organisationOf = currentOrganisationIdFor as unknown as ReturnType<typeof vi.fn>;
@@ -144,7 +139,6 @@ describe("issue actions are organisation-scoped (#425)", () => {
       comment: { create: commentCreate },
       bugActivity: { create: bugActivityCreate },
       attachment: { updateMany: attachmentUpdateMany },
-      issueWatch: { createMany: issueWatchCreateMany },
       idea: { create: ideaCreate },
       $executeRaw,
     }));
@@ -240,31 +234,6 @@ describe("issue actions are organisation-scoped (#425)", () => {
     expect(bugActivityCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ bugId: "bug-1", type: "commented" }) }));
     expect(issue.status).toBe("resolved");
     expect(bugUpdate.mock.calls[0][0].data).toEqual({ updatedAt: expect.any(Date) });
-  });
-
-  it("allows direct project members to watch issues and refuses non-members", async () => {
-    (requireUser as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "external-1", role: "user" });
-    bugFindUnique.mockResolvedValue({
-      id: "bug-1",
-      organisationId: "organisation-zedu",
-      projectId: "project-zedu",
-      isDeleted: false,
-      project: { visibility: "private" },
-    });
-    projectMembershipFindFirst.mockResolvedValue({ id: "pm-1" });
-    membershipFindFirst.mockResolvedValue(null);
-
-    const watchRes = await setWatchingAction("bug-1", true);
-    expect(watchRes).toEqual({ ok: true });
-    expect(issueWatchUpsert).toHaveBeenCalled();
-
-    // Now test refusal for non-member
-    (requireUser as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "stranger-1", role: "user" });
-    projectMembershipFindFirst.mockResolvedValue(null);
-    membershipFindFirst.mockResolvedValue(null);
-
-    const refuseRes = await setWatchingAction("bug-1", true);
-    expect(refuseRes).toEqual({ error: "Issue not found" });
   });
 });
 

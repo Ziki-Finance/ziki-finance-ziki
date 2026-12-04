@@ -13,7 +13,6 @@ import { firstProjectRefFor } from "@/lib/project-route";
 import { orgPath } from "@/lib/project-paths";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { prisma } from "@/lib/prisma";
-import { NotificationSettings } from "@/components/notification-settings";
 import { WalletAddressForm } from "@/components/wallet-address-form";
 import { KeyboardShortcutSettings } from "@/components/keyboard-shortcut-settings";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
@@ -79,10 +78,6 @@ export default async function SettingsPage(props: {
     email?: string | null;
     theme?: string | null;
     walletAddress?: string | null;
-    emailNotifications?: boolean;
-    notifyMentions?: boolean;
-    notifyAssignments?: boolean;
-    notifyStatusChanges?: boolean;
     keyboardShortcuts?: boolean;
     sessionVersion?: number;
   } | null = null;
@@ -95,10 +90,6 @@ export default async function SettingsPage(props: {
         email: true,
         theme: true,
         walletAddress: true,
-        emailNotifications: true,
-        notifyMentions: true,
-        notifyAssignments: true,
-        notifyStatusChanges: true,
         keyboardShortcuts: true,
         sessionVersion: true,
       },
@@ -222,24 +213,6 @@ export default async function SettingsPage(props: {
                   </span>
                 </div>
                 <ThemeSettings initialTheme={parseTheme(settings?.theme)} />
-              </section>
-
-              <section className={card}>
-                <div className="flex flex-col gap-1">
-                  <h2 className="m-0 text-lg font-bold text-zk-text">Email notifications</h2>
-                  <span className="text-[13px] text-zk-muted">
-                    Sent to <strong className="font-bold text-zk-text">{settings?.email ?? user.email}</strong>.
-                    You&apos;re never emailed about your own changes.
-                  </span>
-                </div>
-                <NotificationSettings
-                  initialEnabled={settings?.emailNotifications ?? true}
-                  initialPrefs={{
-                    notifyMentions: settings?.notifyMentions ?? true,
-                    notifyAssignments: settings?.notifyAssignments ?? true,
-                    notifyStatusChanges: settings?.notifyStatusChanges ?? true,
-                  }}
-                />
               </section>
 
               <section className={card}>

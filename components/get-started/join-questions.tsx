@@ -211,9 +211,9 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
   }, [open, waitingFor]);
 
   // Waiting for the work Ziki picks out for the agent (its welcome alert), up to WORK_WAIT_MS.
-  const watchingWork = step === "work" && agentState && !agentState.alert ? agentState.agentId : null;
+  const followingWork = step === "work" && agentState && !agentState.alert ? agentState.agentId : null;
   useEffect(() => {
-    if (!open || !watchingWork || workSince === null) return;
+    if (!open || !followingWork || workSince === null) return;
     let cancelled = false;
     const timer = setInterval(async () => {
       if (Date.now() - workSince > WORK_WAIT_MS) {
@@ -221,14 +221,14 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
         clearInterval(timer);
         return;
       }
-      const state = await joinAgentStateAction(organisationId, watchingWork).catch(() => null);
+      const state = await joinAgentStateAction(organisationId, followingWork).catch(() => null);
       if (!cancelled && state?.alert) setAgentState(state);
     }, POLL_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [open, watchingWork, workSince, organisationId]);
+  }, [open, followingWork, workSince, organisationId]);
 
   async function continueFromAgent() {
     if (!choice) return;
@@ -371,9 +371,9 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     </li>
   );
   const foot = (children: React.ReactNode) => <div className="mt-auto flex w-full flex-col gap-2 pt-8">{children}</div>;
-  const inboxNote = (
+  const messagesNote = (
     <p className="m-0 mt-6 rounded-panel bg-zk-tint px-4 py-3 text-sm leading-relaxed text-zk-text2">
-      📬 When something you touched moves on, or someone answers you, it lands in your <strong className="text-zk-text">Inbox</strong> at the top of the page.
+      📬 When your agent needs you, it writes to you in <strong className="text-zk-text">Messages</strong>, the envelope at the top of the page.
     </p>
   );
   const showBack = step === "name" || step === "connect" || (step === "strengths" && platform);
@@ -609,7 +609,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                     ? `It picks the work up within a minute. You'll see it working in the Agents bar at the bottom, and it checks with you in your terminal.`
                     : `It watches for work here and asks you in your terminal before it takes something on.`,
               )}
-              {inboxNote}
+              {messagesNote}
               {foot(
                 <button type="button" onClick={close} className={PRIMARY_BUTTON}>
                   Done
@@ -713,7 +713,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                 </>
               )}
               {errorLine}
-              {inboxNote}
+              {messagesNote}
               <p className="m-0 mt-3 text-sm text-zk-muted">
                 When you have an AI agent, connect it under <strong className="text-zk-text">Agents</strong> and it can do the work for you.
               </p>

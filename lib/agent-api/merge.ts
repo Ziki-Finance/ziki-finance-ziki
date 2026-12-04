@@ -26,11 +26,10 @@ import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/pr
 import { recordMistake, recordMistakeSchema, type RecordMistakeInput } from "@/lib/agent-api/mistakes";
 import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
 import { prGate, type PrGate } from "@/lib/agent-api/pr-gate";
-import { gateReport, latestPullRequestReport, notifyAuthor } from "@/lib/agent-api/pull-request-report";
+import { gateReport, latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { moveTo } from "@/lib/issue-substatus";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
-import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
@@ -470,12 +469,7 @@ async function reviewFix(
     repo: repoForPullRequest(bug.project, bug.pullRequestUrl),
   });
   const block = acceptBlock(gate, report?.mergeable === false ? conflictComment(claim?.agent.name).todo : undefined);
-  if (block) {
-    if (block.error === "pr_not_ready" || block.error === "pr_broken") {
-      notifyAuthor({ bug, recipientId: claim?.beneficiaryUserId ?? bug.assigneeId, reason: block.message, fromAgentName: agent.name });
-    }
-    return { status: 409, ...block };
-  }
+  if (block) return { status: 409, ...block };
   // #489: the accept binds to the commit the testers approved; a reported head
   // past it carries commits nobody judged.
   const reportedHead = report?.headSha ?? null;
@@ -688,7 +682,6 @@ async function acceptMarketing(
 ): Promise<AcceptFixResult> {
   const moved = moveTo(trackRules(bug.track).acceptMovesTo);
   await tx.bug.update({ where: { id: bug.id }, data: moved });
-  await closeSupportThreadsForIssue(tx, { bugId: bug.id, reason: "fix_live" });
   await tx.bugActivity.create({
     data: {
       bugId: bug.id,
@@ -766,7 +759,6 @@ export async function finalizeResolved(tx: Prisma.TransactionClient, input: Fina
   const rewardedReviewerUserIds = [...input.rewardedReviewerUserIds];
   const record = input.record ?? {};
   await tx.bug.update({ where: { id: bug.id }, data: moveTo("on_dev") });
-  await closeSupportThreadsForIssue(tx, { bugId: bug.id, reason: "fix_live" });
   // #review-entries: the merge is recorded here, not in a comment.
   await tx.bugActivity.create({
     data: {

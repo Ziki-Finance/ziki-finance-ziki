@@ -5,7 +5,7 @@ import { apiNotFound, createMethodNotAllowed, createOptions } from "@/lib/agent-
 import { mergeReviewBodySchema } from "@/lib/agent-api/merge";
 import { z } from "zod";
 import { TOOLS } from "@/packages/mcp-server/src/tools";
-import { agentEscalationSchema, agentQuestionSchema } from "@/lib/agent-questions";
+import { agentMessageSchema, markAgentReadSchema } from "@/lib/messages";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
 import { createJobSchema, jobReviewSchema, submitJobSchema } from "@/lib/validations/job";
 import { redesignSchema } from "@/lib/redesigns";
@@ -113,8 +113,8 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_force_merge: forceMergeBodySchema,
   ziki_move_issue_status: handMoveBodySchema,
   ziki_merge_fix: mergeReviewBodySchema,
-  ziki_ask_owner: agentQuestionSchema,
-  ziki_escalate: agentEscalationSchema,
+  ziki_send_message: agentMessageSchema,
+  ziki_mark_messages_read: markAgentReadSchema,
   ziki_release_claim: releaseSchema,
   ziki_structure_issue: structureInputSchema,
   ziki_create_job: createJobSchema,
@@ -242,7 +242,6 @@ describe("MCP tools match the route body schemas", () => {
     expect(unchecked.sort()).toEqual([
       "ziki_collect_pairing_token",
       "ziki_create_webhook",
-      "ziki_mark_inbox_read",
       "ziki_pair",
       "ziki_update_webhook",
     ]);

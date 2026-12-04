@@ -41,10 +41,6 @@ vi.mock("@/lib/session-user", () => ({
   SESSION_EXPIRED_MESSAGE: "Session expired, sign in again",
 }));
 
-vi.mock("@/lib/notify", () => ({
-  notifyLater: vi.fn(),
-}));
-
 const isConfirmedMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/agent-api/confirmations", () => ({
   isConfirmed: isConfirmedMock,

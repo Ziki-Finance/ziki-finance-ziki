@@ -14,8 +14,6 @@ const db = vi.hoisted(() => ({
   agentPostingBlock: { findFirst: vi.fn() },
 }));
 const publish = vi.hoisted(() => vi.fn());
-const notifyLater = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/notify", () => ({ notifyLater }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
 const audit = vi.hoisted(() => vi.fn());
@@ -195,16 +193,15 @@ describe("releasing a claim", () => {
     return releaseClaim(agent, "p1", issueId);
   };
 
-  it("alerts watchers when letting go of active work reopens the issue", async () => {
+  it("reopens the issue when letting go of active work, and publishes the release for the agent's thread", async () => {
     await expect(release()).resolves.toMatchObject({ reopened: true });
     expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-1" }, data: expect.objectContaining({ status: "released", releaseReason: "agent" }) });
     expect(db.bug.updateMany).toHaveBeenCalledWith({ where: expect.objectContaining({ id: issueId, status: "in_progress" }), data: expect.objectContaining({ assigneeId: null, status: "open", substatus: "open" }) });
-    expect(notifyLater).toHaveBeenCalledWith(expect.objectContaining({ kind: "status_changed", actorId: "ada", bugId: issueId, from: "in_progress", to: "open" }));
+    expect(publish).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: "claim.released", payload: expect.objectContaining({ claimId: "claim-1", reason: "agent" }) }));
   });
 
-  it("keeps delivered work where it got to, and sends no alert", async () => {
+  it("keeps delivered work where it got to", async () => {
     await expect(release("https://github.com/emerjent/ziki/pull/1")).resolves.toMatchObject({ reopened: false });
     expect(db.bugActivity.createMany).not.toHaveBeenCalled();
-    expect(notifyLater).not.toHaveBeenCalled();
   });
 });

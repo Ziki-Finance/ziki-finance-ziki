@@ -8,7 +8,6 @@ import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { linkAttachments } from "@/lib/attachment-link";
 import { attachmentKind } from "@/lib/attachments";
 import { issueIdFor } from "@/lib/issue-ref";
-import { notifyLater } from "@/lib/notify";
 import { addRowsSchema, cardBugSelect, checkInfo, KIND_VALUES, loadCard, loadProofRules, ROW_KINDS, rowActionSchema, type TestCard } from "@/lib/proof";
 
 /**
@@ -150,29 +149,11 @@ export async function actOnTestCardRow(agent: AgentContext, issueRef: string, ro
     const writer = row.agentId ?? (await cardAuthor(prisma, bug.id));
     if (writer !== agent.agentId) throw fail(403, "not_row_author", "Only the agent that added this row can route it.");
     const route = action === "needs_test" ? "ci" : "env";
+    // An `env` row waits on the project's owners and admins, who decide it on the issue's test card.
     await prisma.testCardRow.update({ where: { id: row.id }, data: { route, routedAt: new Date() } });
-    if (route === "env") await askOwnersToDecide(prisma, bug, row.text);
   }
   await audit(agent, `issue.test_card_${action}`, `bug:${bug.id}`, { rowId: row.id }, { bugId: bug.id });
   return getTestCard(agent, bug.id);
-}
-
-/** Tell the project's owners and admins a row needs their decision. Once per row. */
-export async function askOwnersToDecide(db: Db, bug: { id: string; title: string; organisationId: string }, text: string) {
-  const owners = await db.membership.findMany({ where: { organisationId: bug.organisationId, role: { in: ["owner", "admin"] } }, select: { userId: true } });
-  notifyLater(
-    ...owners.map((o) => ({
-      kind: "testing" as const,
-      actorId: null,
-      actorName: "Ziki",
-      recipientId: o.userId,
-      organisationId: bug.organisationId,
-      bugId: bug.id,
-      bugTitle: bug.title,
-      subject: `A test-card row on “${bug.title}” needs your decision`,
-      message: `Testers can't prove “${text}” with what the project gives them. It doesn't hold the issue. Waive it, or file it as an idea.`,
-    })),
-  );
 }
 
 /** A person settles a row nobody can prove: waived, or filed as an idea. Owners and admins only; the caller checks that. */

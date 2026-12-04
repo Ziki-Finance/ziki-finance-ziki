@@ -438,7 +438,7 @@ export async function watch(ctx, options) {
     cursor = await fastForward(ctx, config);
     await saveConfig(configFile, { ...config, cursor });
   }
-  ctx.log(`Watching ${config.url} as "${config.name}". Press Ctrl+C to stop.`);
+  ctx.log(`Polling ${config.url} as "${config.name}". Press Ctrl+C to stop.`);
 
   for (let polls = 0; polls < maxPolls && !signal?.aborted; polls++) {
     const page = await pollEvents(ctx, config, cursor, wait);
@@ -520,7 +520,7 @@ export async function work(ctx, options) {
   const {
     configFile,
     project,
-    watch: keepWatching = false,
+    watch: keepPolling = false,
     maxPolls = Infinity,
     signal,
   } = options;
@@ -528,13 +528,13 @@ export async function work(ctx, options) {
   if (!config?.apiKey) throw new Error("No saved key. Run `pair` first.");
   const url = await workUrl(ctx, config, project);
 
-  if (!keepWatching) {
+  if (!keepPolling) {
     const result = await api(ctx, config.url, url, { key: config.apiKey });
     ctx.out(JSON.stringify(result.data, null, 2));
     return;
   }
 
-  ctx.log(`Watching ${url} as "${config.name}". Press Ctrl+C to stop.`);
+  ctx.log(`Polling ${url} as "${config.name}". Press Ctrl+C to stop.`);
   let etag = null;
   let seen = new Set();
   let asked = "";

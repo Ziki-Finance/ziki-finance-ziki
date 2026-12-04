@@ -30,8 +30,6 @@ export type AgentDecision =
       kind: "claimed";
       agentName: string;
       personName: string;
-      /** #606: the agent's owner, while the claim is paused on their answer. */
-      waitingOnName?: string | null;
     }
   | {
       id: string;
@@ -212,12 +210,6 @@ export function decisionSentence(decision: AgentDecision) {
         <>
           <strong className="font-bold text-zk-text">{decision.agentName}</strong> claimed this issue for{" "}
           {decision.personName}.
-          {decision.waitingOnName ? (
-            <>
-              {" "}
-              Waiting for {decision.waitingOnName} to answer {decision.agentName}&apos;s question.
-            </>
-          ) : null}
         </>
       );
     case "verdict":

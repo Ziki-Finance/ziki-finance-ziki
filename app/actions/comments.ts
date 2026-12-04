@@ -9,13 +9,8 @@ import { currentOrganisationAccess, organisationAccessFor } from "@/lib/organisa
 import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
 import { requireUser } from "@/lib/auth-helpers";
 import { commentSchema } from "@/lib/validations/issue";
-import {
-  extractMentionedUserIds,
-  newlyMentionedAgentIds,
-  newlyMentionedUserIds,
-  normalizeMentions,
-} from "@/lib/mentions";
-import { agentMentionNames, agentOwnerIds, mentionedAgents } from "@/lib/agent-mentions";
+import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
+import { agentMentionNames, mentionedAgents } from "@/lib/agent-mentions";
 import { organisationMemberWhere } from "@/lib/organisation-mentions";
 import {
   canDeleteComment,
@@ -27,7 +22,6 @@ import {
   commentedSummary,
   commentPreview,
 } from "@/lib/activity-log";
-import { notifyLater } from "@/lib/notify";
 import {
   consumeRateLimit,
   ACTION_RATE_LIMITS,
@@ -170,27 +164,6 @@ export async function updateCommentAction(
 
   if (result.error) {
     return result;
-  }
-
-  const newlyMentionedAgents = new Set(newlyMentionedAgentIds(comment.body, body));
-  const newlyMentioned = [
-    ...new Set([
-      ...newlyMentionedUserIds(comment.body, body),
-      ...agentOwnerIds(agents.filter((agent) => newlyMentionedAgents.has(agent.id))),
-    ]),
-  ];
-  if (newlyMentioned.length > 0) {
-    notifyLater({
-      kind: "mentioned",
-      actorId: user.id,
-      actorName: user.name ?? "Someone",
-      bugId: comment.bugId,
-      bugTitle: comment.bug.title,
-      place: "comment",
-      commentId: comment.id,
-      recipientIds: newlyMentioned,
-      excerpt: commentPreview(body),
-    });
   }
 
   revalidateIssue();

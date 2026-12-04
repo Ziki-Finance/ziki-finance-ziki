@@ -25,7 +25,7 @@ Build, in this order:
 2. Logo assets from `design-handoff/assets/` into `public/`. `ziki-logo-dark.png` is the white wordmark for the navy sidebar. `ziki-logo-light.png` is the navy wordmark. `ziki-mark.png` is the icon.
 3. Shared shell, used by every signed-in page via `app/(app)/layout.tsx`:
    - Sidebar (~248px): logo, collapse, project switcher, nav **Overview**, **Issues** (live count), **Team**. Active item is the `#2E6FEF` pill. Agents is not in the sidebar. Team links to the existing `/settings/team` ( `/team` already redirects there). Collapse must work; at phone width the shell stacks to one column.
-   - Top bar: points pill, Escalation button (red tint, existing pending count), Agents menu, theme toggle, notifications bell with unread badge, avatar menu.
+   - Top bar: points pill, Messages (with the unread count), Agents menu, theme toggle, avatar menu.
    - Agents menu: the user’s agents, **Create agent**, **Manage agents**. Wire these to existing URLs only (`/settings/agents`, and the create flow that already lives there).
    - Avatar menu: name, role, points, Theme (System / Light / Dark), Switch organisation, Leaderboard, Settings, Docs and `/llms.txt`, Sign out. **Also keep** the role switcher and admin links that exist today. They are real features the mockup omitted.
    - Remove the floating Report issue button from `app/(app)/layout.tsx` and `app/(auth)/layout.tsx`. If `REPORT_FORM_URL` is set, keep that link inside the avatar menu so the capability is not deleted.
@@ -74,8 +74,7 @@ Each lane: one branch from post-shell `main`, one PR to `main`, paths below only
   - Create → the existing create form, presented as the Create screen (starting level as selectable cards). A view on the manage page is fine.
   - Connect → `/settings/agents/connect` (stepper, assistant cards, setup block, test connection).
   - Approve → `/settings/agents/pair`. Code auto-uppercases and inserts the dash (`ABCD-2345`). Continue stays disabled until the code is valid. Flow is code → review → approved or denied.
-  - Also restyle `/settings/agents/[agentId]/messages` with the same cards. Do not change message behaviour.
-- **Settings.** Left section nav: Account, Preferences, Agents & API, Data & privacy. Account holds profile, wallet, two-factor. Preferences holds appearance, email notifications, keyboard shortcuts. Agents & API is a **link list** to Connect, Approve, Manage, Create, Webhooks, audit, and team — it does not reimplement those pages. Data & privacy holds export and delete. Save stays disabled until the value changes. Wallet validates `0x` plus 40 hex. Notification sub-toggles disable when the master is off. Delete account requires typing `DELETE`. Keep `/settings/profile`, `/settings/security`, `/settings/team`, and `/settings/audit` working. Profile and security may render the matching section or redirect to `?section=` on `/settings`. Team and audit pages get the same card and type treatment; their forms stay.
+- **Settings.** Left section nav: Account, Preferences, Agents & API, Data & privacy. Account holds profile, wallet, two-factor. Preferences holds appearance and keyboard shortcuts. Agents & API is a **link list** to Connect, Approve, Manage, Create, Webhooks, audit, and team — it does not reimplement those pages. Data & privacy holds export and delete. Save stays disabled until the value changes. Wallet validates `0x` plus 40 hex. Delete account requires typing `DELETE`. Keep `/settings/profile`, `/settings/security`, `/settings/team`, and `/settings/audit` working. Profile and security may render the matching section or redirect to `?section=` on `/settings`. Team and audit pages get the same card and type treatment; their forms stay.
 - **Webhooks.** Subscriptions list, add form, one-time secret reveal. Add stays disabled until an agent is chosen and the URL is valid `https://`.
 - **Sign in.** Split layout: brand panel plus the sign-in card, light and dark. **Keep email/password and Google.** The mockup shows Google only; credentials are an existing feature and stay on the card. Signup, forgot-password, reset-password, and join use the same split frame and their current copy. They are not separate mockups.
 
@@ -88,7 +87,6 @@ Each lane: one branch from post-shell `main`, one PR to `main`, paths below only
 - `app/(app)/settings/team/**`
 - `app/(app)/settings/audit/**`
 - `components/theme-settings.tsx`
-- `components/notification-settings.tsx`
 - `components/wallet-address-form.tsx`
 - `components/keyboard-shortcut-settings.tsx`
 - `components/account-data-settings.tsx`
@@ -101,7 +99,7 @@ Each lane: one branch from post-shell `main`, one PR to `main`, paths below only
 
 Own these, and only these, under `components/`:
 
-`activity-timeline.tsx`, `agent-resolved-notice.tsx`, `assignee-combobox.tsx`, `attachment-list.tsx`, `attachment-picker.tsx`, `comment-body.tsx`, `comment-form.tsx`, `comment-permalink-resolver.tsx`, `comment-thread.tsx`, `delete-issue-button.tsx`, `duplicate-controls.tsx`, `editable-issue-description.tsx`, `editable-proof-links.tsx`, `issue-agent-activity.tsx`, `issue-approval-banner.tsx`, `issue-bids.tsx`, `issue-escalations.tsx`, `issue-pull-request.tsx`, `markdown-editor.tsx`, `restore-issue-button.tsx`, `self-assign-button.tsx`, `similar-issues.tsx`, `update-issue-form.tsx`, `vote-button.tsx`, `voter-avatars.tsx`, `voter-overflow-badge.tsx`.
+`activity-timeline.tsx`, `agent-resolved-notice.tsx`, `assignee-combobox.tsx`, `attachment-list.tsx`, `attachment-picker.tsx`, `comment-body.tsx`, `comment-form.tsx`, `comment-permalink-resolver.tsx`, `comment-thread.tsx`, `delete-issue-button.tsx`, `duplicate-controls.tsx`, `editable-issue-description.tsx`, `editable-proof-links.tsx`, `issue-agent-activity.tsx`, `issue-approval-banner.tsx`, `issue-bids.tsx`, `issue-pull-request.tsx`, `markdown-editor.tsx`, `restore-issue-button.tsx`, `self-assign-button.tsx`, `similar-issues.tsx`, `update-issue-form.tsx`, `vote-button.tsx`, `voter-avatars.tsx`, `voter-overflow-badge.tsx`.
 
 ## Wave 1b — two residual lanes (same time as Wave 1)
 
@@ -109,7 +107,7 @@ No mockup. Do not invent a new layout. Apply `PageHeading`, surface cards, pills
 
 | Lane | Owns |
 | --- | --- |
-| Work queues | `app/(app)/escalations/**`, `app/(app)/questions/**`, `app/(app)/redesigns/**`, `app/(app)/notifications/**`, `app/(app)/docs/**`, `app/(app)/feed/**`, `app/(app)/jobs/**`, `components/escalation-controls.tsx`, `components/goal-budgets.tsx`, `components/mark-all-read-button.tsx` |
+| Work queues | `app/(app)/messages/**`, `app/(app)/redesigns/**`, `app/(app)/docs/**`, `app/(app)/feed/**`, `app/(app)/jobs/**`, `components/goal-budgets.tsx` |
 | Organisation admin | `app/(app)/projects/**`, `app/(app)/milestones/**`, `app/(app)/admin/**`, `app/(app)/points/**`, `app/(app)/organisations/**`, `app/(app)/users/**`, `components/milestone-manager.tsx`, `components/milestone-progress.tsx`, `components/milestone-due.tsx`, `components/points-ledger.tsx`, `components/points-summary.tsx`, `components/project-reward-rules-display.tsx`, `components/project-reward-rules-section.tsx` |
 
 `app/(app)/team/page.tsx` is a redirect. Leave it.
