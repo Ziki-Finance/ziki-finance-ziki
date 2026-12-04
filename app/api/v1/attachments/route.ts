@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, secretDetectedResponse } from "@/lib/agent-api/issues";
 import { prisma } from "@/lib/prisma";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
-import { MAX_ATTACHMENT_BYTES, checkAttachment } from "@/lib/attachments";
+import { MAX_UPLOAD_BYTES, checkAttachment } from "@/lib/attachments";
 import { MULTIPART_OVERHEAD_BYTES, readLimitedMultipart } from "@/lib/attachment-body";
 import { pruneUnlinkedUploads } from "@/lib/attachment-retention";
 
@@ -11,12 +11,13 @@ export const runtime = "nodejs";
 
 /**
  * POST /api/v1/attachments — an agent uploads a screenshot, log, PDF or HAR
- * file (#645). Multipart form with one `file` field. Contributor+, charged to
+ * file (#645), or audio such as a voice note (#audio-attachments). Multipart form with one `file` field. Contributor+, charged to
  * the write budget and audited.
  *
  * The same checks as the web upload (`checkAttachment`): the bytes decide the
- * type (PNG, JPEG, GIF, WebP, PDF, or text/JSON/HAR), never the name or the
- * declared type, so SVG and HTML are refused; 5 MB at most. The file is stored
+ * type (PNG, JPEG, GIF, WebP, PDF, text/JSON/HAR, or MP3, M4A, AAC, Ogg, WebM,
+ * WAV, FLAC audio), never the name or the declared type, so SVG and HTML are
+ * refused; 5 MB at most, 10 MB for audio. The file is stored
  * unlinked, owned by the agent's owner, until an issue or comment created with
  * `attachmentIds: [id]` claims it. Unlinked uploads expire after 7 days (#543).
  *
@@ -26,13 +27,13 @@ export async function POST(request: NextRequest) {
   return agentIssueRequest(request, "attachments.upload", "working", null, async (agent) => {
     // Bound the body while reading it: a chunked request declares no length,
     // so the cap has to be enforced on the stream (#485).
-    const body = await readLimitedMultipart(request, MAX_ATTACHMENT_BYTES + MULTIPART_OVERHEAD_BYTES);
+    const body = await readLimitedMultipart(request, MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES);
     if (!body.ok) {
       const error =
         body.reason === "invalid-content-length"
           ? "Send a valid Content-Length header."
           : body.reason === "too-large"
-            ? "Over 5 MB. Try a smaller file."
+            ? "Over the size limit: 5 MB, or 10 MB for audio."
             : "Send a multipart/form-data body with a `file` field.";
       return NextResponse.json({ error }, { status: body.status });
     }
@@ -45,8 +46,7 @@ export async function POST(request: NextRequest) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const check = checkAttachment(bytes, file.name);
     if (!check.ok) {
-      const tooBig = bytes.byteLength > MAX_ATTACHMENT_BYTES;
-      return NextResponse.json({ error: check.error }, { status: tooBig ? 413 : bytes.byteLength === 0 ? 400 : 415 });
+      return NextResponse.json({ error: check.error }, { status: check.reason === "too-large" ? 413 : check.reason === "empty" ? 400 : 415 });
     }
 
     // #secret-protection: logs are where keys leak most. A text file with one is not stored.

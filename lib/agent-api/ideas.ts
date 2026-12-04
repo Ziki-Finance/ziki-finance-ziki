@@ -23,7 +23,7 @@ import {
 import { issueJson, issueProject, securityJson } from "@/lib/agent-api/issues";
 import { createBugSchema } from "@/lib/validations/issue";
 import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_ITEM, checkAttachment } from "@/lib/attachments";
+import { MAX_ATTACHMENTS_PER_ITEM, MAX_UPLOAD_BYTES, checkAttachment } from "@/lib/attachments";
 import { MULTIPART_OVERHEAD_BYTES, readLimitedMultipart } from "@/lib/attachment-body";
 import { createHash } from "node:crypto";
 import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
@@ -316,9 +316,9 @@ async function linkAgentIdeaAttachments(
 async function ideaCreateBody(agent: AgentContext, request: NextRequest): Promise<{ body: unknown; uploaded: string[]; digests: string[] }> {
   const type = request.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("multipart/form-data")) return { body: await issueJson(request), uploaded: [], digests: [] };
-  const read = await readLimitedMultipart(request, MAX_ATTACHMENTS_PER_ITEM * MAX_ATTACHMENT_BYTES + MULTIPART_OVERHEAD_BYTES);
+  const read = await readLimitedMultipart(request, MAX_ATTACHMENTS_PER_ITEM * MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES);
   if (!read.ok) {
-    const message = read.reason === "too-large" ? "Over the size limit: up to 5 files of 5 MB each." : "Send multipart/form-data with a `payload` part and `file` parts.";
+    const message = read.reason === "too-large" ? "Over the size limit: up to 5 files of 5 MB each (10 MB for audio)." : "Send multipart/form-data with a `payload` part and `file` parts.";
     throw new IssueApiError(read.status, message);
   }
   const raw = read.form.get("payload");
@@ -338,7 +338,7 @@ async function ideaCreateBody(agent: AgentContext, request: NextRequest): Promis
   for (const file of files) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const check = checkAttachment(bytes, file.name);
-    if (!check.ok) throw new IssueApiError(bytes.byteLength > MAX_ATTACHMENT_BYTES ? 413 : 415, `${file.name}: ${check.error}`);
+    if (!check.ok) throw new IssueApiError(check.reason === "too-large" ? 413 : 415, `${file.name}: ${check.error}`);
     checked.push({ bytes, filename: check.filename, contentType: check.contentType });
   }
   const uploaded: string[] = [];

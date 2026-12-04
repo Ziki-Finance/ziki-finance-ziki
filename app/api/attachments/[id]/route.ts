@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
-import { attachmentResponseHeaders } from "@/lib/attachments";
+import { attachmentResponse } from "@/lib/attachments";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { canViewFinding } from "@/lib/security-findings";
 
@@ -11,7 +11,7 @@ import { canViewFinding } from "@/lib/security-findings";
  * visible to the person who uploaded them.
  */
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
@@ -42,7 +42,7 @@ export async function GET(
     if (!canViewFinding(finding, { kind: "person", userId: user.id, organisationId: member ? finding.organisationId : null, organisationAdmin: access.admin })) {
       return notFound();
     }
-    return new NextResponse(new Uint8Array(attachment.data), { status: 200, headers: attachmentResponseHeaders(attachment) });
+    return attachmentResponse(attachment, req.headers.get("range"));
   }
   const bug = attachment.bug ?? attachment.idea ?? attachment.comment?.bug;
   if (!bug && attachment.uploaderId !== user.id) return notFound();
@@ -71,10 +71,8 @@ export async function GET(
     if (!access.admin) return notFound();
   }
 
-  return new NextResponse(new Uint8Array(attachment.data), {
-    status: 200,
-    headers: attachmentResponseHeaders(attachment),
-  });
+  // A Range request lets an audio player seek (#audio-attachments).
+  return attachmentResponse(attachment, req.headers.get("range"));
 }
 
 /**
