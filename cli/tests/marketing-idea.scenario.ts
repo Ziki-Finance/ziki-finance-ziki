@@ -27,6 +27,7 @@ beforeAll(async () => {
 describe("proposing a marketing task", () => {
   it("files a marketing idea with its rationale and task type", async () => {
     const created = await ok("ada", "create-idea", {
+      humanApproval: "none",
       ...task("CLI marketing: launch post for the issue list"),
       track: "marketing",
       rationale: "People keep asking what changed, and a post answers them all at once.",
@@ -41,14 +42,14 @@ describe("proposing a marketing task", () => {
   });
 
   it("refuses a marketing idea without a rationale, and a product idea with one", async () => {
-    const missing = await refused("ada", "create-idea", { ...task("CLI marketing: no rationale"), track: "marketing" }, 400);
+    const missing = await refused("ada", "create-idea", { humanApproval: "none", ...task("CLI marketing: no rationale"), track: "marketing" }, 400);
     expect(missing).toMatchObject({ error: "invalid_request", field: "rationale" });
-    const product = await refused("ada", "create-idea", { ...task("CLI marketing: product with rationale"), rationale: "Because." }, 400);
+    const product = await refused("ada", "create-idea", { humanApproval: "none", ...task("CLI marketing: product with rationale"), rationale: "Because." }, 400);
     expect(product).toMatchObject({ error: "invalid_request", field: "rationale" });
   });
 
   it("refuses a marketing task type on a product idea", async () => {
-    const wrong = await refused("ada", "create-idea", { ...task("CLI marketing: type on product"), typeId: marketingTypeId }, 422);
+    const wrong = await refused("ada", "create-idea", { humanApproval: "none", ...task("CLI marketing: type on product"), typeId: marketingTypeId }, 422);
     expect(wrong).toMatchObject({ error: "wrong_track" });
   });
 });
@@ -58,6 +59,7 @@ describe("listing issues by track", () => {
     const marker = unique("CLI track filter search");
     const productIssueId = await fileIssue("ada", `${marker} product`, ["bob", "cara", "eli"]);
     const proposal = await ok("ada", "create-idea", {
+      humanApproval: "none",
       ...task(`${marker} marketing`),
       track: "marketing",
       rationale: "A distinct marketing deliverable for this project.",
@@ -67,6 +69,7 @@ describe("listing issues by track", () => {
     let marketingIssueId: string | undefined;
     for (const agent of ["bob", "cara", "eli"] as const) {
       const given = await ok(agent, "give-idea-verdict", {
+        humanApproval: "none",
         id: ideaId,
         opinion: "good",
         summary: "Worth doing.",

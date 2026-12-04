@@ -3,6 +3,8 @@ import { AgentAvatar } from "@/components/agent-avatar";
 import { formatAgo } from "@/lib/format";
 import { isOnlineNow, stepFor, type ProjectAgent, type ProjectAgentStatus } from "@/lib/agents/project-agents";
 import { agentPageHref } from "@/lib/header-nav";
+import { sortAgents, type AgentSort } from "@/lib/agents/agent-sort";
+import { AgentSortSelect } from "@/components/agent-sort-select";
 
 /** The first this many show; the rest sit behind "Show N more". */
 const SHOWN = 8;
@@ -114,7 +116,7 @@ function AgentRow({ agent, viewerId, online, now }: { agent: ProjectAgent; viewe
   );
 }
 
-/** A list of agents, online first: the first SHOWN, the rest behind "Show N more". */
+/** A list of agents, in the order given: the first SHOWN, the rest behind "Show N more". */
 function AgentList({ agents, viewerId, now }: { agents: ProjectAgent[]; viewerId: string; now: Date }) {
   const row = (agent: ProjectAgent) => <AgentRow key={agent.id} agent={agent} viewerId={viewerId} online={isOnlineNow(agent, now)} now={now} />;
   return (
@@ -134,7 +136,7 @@ function AgentList({ agents, viewerId, now }: { agents: ProjectAgent[]; viewerId
 
 /**
  * One list of agents on Settings (#online-agents): the viewer's own, or everyone else's at work in the project
- * picked (or every project). Online agents first, each with what it is on and the one thing the viewer can do about
+ * picked (or every project). Last active first unless `sort` says otherwise, each with what it is on and the one thing the viewer can do about
  * it (stepFor); the rest with when they were last seen.
  */
 export function AgentsPanel({
@@ -144,6 +146,8 @@ export function AgentsPanel({
   agents,
   viewerId,
   now,
+  sort,
+  showSort = false,
 }: {
   id: string;
   title: string;
@@ -151,17 +155,21 @@ export function AgentsPanel({
   agents: ProjectAgent[];
   viewerId: string;
   now: Date;
+  sort: AgentSort;
+  /** The Sort by control, at the heading's far end. */
+  showSort?: boolean;
 }) {
   const online = agents.filter((agent) => isOnlineNow(agent, now));
-  const ordered = [...online, ...agents.filter((agent) => !isOnlineNow(agent, now))];
+  const ordered = sortAgents(agents, sort);
   return (
     <section aria-labelledby={id} className="rounded-panel border border-zk-border bg-zk-surface">
-      <div className="px-5 pb-2 pt-5">
+      <div className="flex items-center gap-3 px-5 pb-2 pt-5">
         <h2 id={id} className="flex items-center gap-2 text-base font-bold text-zk-text">
           {title}
           <span className="rounded-full bg-zk-chip px-2 py-px font-mono text-xs font-semibold tabular-nums text-zk-text2">{agents.length}</span>
           {online.length > 0 ? <span className="text-xs font-medium text-zk-ok-fg">{online.length} online</span> : null}
         </h2>
+        {showSort && agents.length > 1 ? <AgentSortSelect value={sort} /> : null}
       </div>
       <div className="px-5 pb-3">
         {agents.length === 0 ? <p className="m-0 py-2 text-sm text-zk-text2">{empty}</p> : <AgentList agents={ordered} viewerId={viewerId} now={now} />}

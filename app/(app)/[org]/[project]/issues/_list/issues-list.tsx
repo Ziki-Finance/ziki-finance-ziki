@@ -34,6 +34,8 @@ import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackF
 import { IDEA_KINDS, IDEA_KIND_PARAM, WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, ideaKindOf, ideaKindWhere, parseIdeaKind, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
 import { AutotestButton } from "@/components/autotest-dialog";
 import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
+import { HeldIdeas, type HeldIdeaRow } from "@/components/held-ideas";
+import { HELD_FIRST, HELD_SELECT, approvalsNeededFor, heldKindOf, listHeldIdeas } from "@/lib/held-ideas";
 import { TILE_TONES, toneForName } from "@/lib/pill-tones";
 import { WORK_TAG_TONE, whatsNext } from "@/lib/whats-next";
 import { CLAIM_REOPEN_MS, claimClock, clockElapsed, type ClockInput } from "@/lib/claim-clock";
@@ -146,7 +148,10 @@ const ERROR_STATUS = "error";
 const YOUR_CALL_STATUS = "your_call";
 /** Your Work: the issues assigned to you (a claim held for you), a stage of its own shown only while there are any. */
 const YOUR_WORK_STATUS = "your_work";
-/** Project Overview's list tab: Work Feed (the default), `features` (New Tickets & Features), `design` (Design Changes) or `delivered`. */
+/**
+ * Project Overview's list tab: Work Feed (the default), `features` (New Tickets & Features), `design` (Design Changes:
+ * the ideas held for human approval, then issues with a proposed redesign) or `delivered`.
+ */
 const OVERVIEW_TAB_PARAM = "view";
 const OVERVIEW_TABS = [
   ["all", "Work Feed"],
@@ -309,7 +314,7 @@ function TabIcon({ tab }: { tab: OverviewTab }) {
 const OVERVIEW_EMPTY: Record<OverviewTab, { title: string; description: string }> = {
   all: { title: "No work yet", description: "Tell the agents what you want done in the box above: it shows up here as they take it on." },
   features: { title: "No new tickets", description: "New tickets and feature ideas show up here while they're still ideas, until they're approved and become issues." },
-  design: { title: "No designs waiting for you", description: "When an agent proposes a design for an issue, it shows up here for you to choose." },
+  design: { title: "No redesigns waiting for you", description: "Ideas held for a person's approval show above. When an agent proposes a design for an issue, it shows up here for you to choose." },
   delivered: { title: "Nothing approved yet", description: "Delivered work moves here from Done once it's approved, and Live work once someone confirms it looks fine." },
 };
 /** Work Feed: everything not closed, live included. */
@@ -588,7 +593,7 @@ export async function IssuesList({
           // New Tickets & Features: issues not delivered yet, waiting for an agent or being worked on, that aren't a design to choose.
           ? { status: { in: ["open", "in_progress"] as Status[] }, redesigns: { none: { status: "proposed" } } }
           : overviewTab === "design"
-            // Design Changes: issues with a proposed design waiting for someone to choose.
+            // Design Changes: issues with a proposed design waiting for someone to choose (the held ideas are listed above them).
             ? { redesigns: { some: { status: "proposed" } } }
             : overviewTab === "delivered"
               // Delivered: live work someone confirmed looks fine (#live-confirmed).
@@ -661,27 +666,45 @@ export async function IssuesList({
     ? await loadOrEmpty("ideas to approve", () => Promise.all([
         prisma.idea.findMany({
           where: ideasShownWhere,
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          // Held ideas (#human-approval-gate) first, so they plainly block; then newest first.
+          orderBy: [HELD_FIRST, { createdAt: "desc" }, { id: "desc" }],
           skip: (ideasPage - 1) * NEW_TICKETS_SHOWN,
           take: NEW_TICKETS_SHOWN,
           select: {
+            ...HELD_SELECT,
             id: true, number: true, title: true, typeId: true, createdAt: true, projectId: true, reporter: { select: { name: true } }, project: { select: { slug: true, organisation: { select: { slug: true } } } },
             // #idea-screenshot: its first image (not a comment's), shown as the card's picture.
             attachments: { where: { commentId: null, contentType: { startsWith: "image/" } }, orderBy: { createdAt: "asc" }, take: 1, select: { id: true, filename: true, contentType: true, size: true } },
             // Whether you already approved it (your good verdict).
             verdicts: { where: { onBehalfOfUserId: userId ?? "", opinion: "good" }, take: 1, select: { id: true } },
           },
-        }).then((rows) => rows.map((row) => ({
-          id: row.id, number: row.number, title: row.title, at: row.createdAt, by: row.reporter?.name ?? null, href: ideaPath(refOf(row.project), row.number),
-          projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
-          files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
-          approved: row.verdicts.length > 0,
-          kind: ideaKindOf(row, categoryTypes),
-        }))),
+        }).then(async (rows) => {
+          const needed = await approvalsNeededFor(rows.map((row) => row.projectId));
+          return rows.map((row) => ({
+            id: row.id, number: row.number, title: row.title, at: row.createdAt, by: row.reporter?.name ?? null, href: ideaPath(refOf(row.project), row.number),
+            projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
+            files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
+            approved: row.verdicts.length > 0,
+            kind: ideaKindOf(row, categoryTypes),
+            held: heldKindOf(row, needed),
+          }));
+        }),
         prisma.idea.count({ where: ideasToOkWhere }),
         ideaKind ? prisma.idea.count({ where: ideasShownWhere }) : Promise.resolve(-1),
       ]).then(([rows, all, shown]) => [rows, all, shown < 0 ? all : shown] as [JustAddedIdea[], number, number]), [[], 0, 0] as [JustAddedIdea[], number, number])
     : [[] as JustAddedIdea[], 0, 0];
+  // Design Changes (#human-approval-gate): every idea held for human approval, of any kind, above the redesigns.
+  const heldIdeas: HeldIdeaRow[] = feedView && overviewTab === "design"
+    ? await loadOrEmpty("ideas held for approval", async () => (await listHeldIdeas(
+        allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id },
+        userId ?? null,
+      )).map((idea) => ({
+        id: idea.id, number: idea.number, title: idea.title,
+        approvals: idea.approvals, rejections: idea.rejections, needed: idea.needed, href: idea.href,
+        projectName: allProjects ? projectNames.get(idea.projectId) ?? null : null,
+        myDecision: idea.myDecision, mine: idea.mine,
+      })), [] as HeldIdeaRow[])
+    : [];
   const feed = feedView
     ? await loadOrEmpty("work feed", async () => {
         const select = {
@@ -870,6 +893,18 @@ export async function IssuesList({
         where: { AND: [{ ...(allProjects ? { organisationId } : { projectId: project.id }), isDeleted: false }, DELIVERED_TAB_WHERE] },
       }), 0)
     : 0;
+  // What waits on the Design Changes tab: ideas held for human approval (#human-approval-gate) and issues with a
+  // proposed design to choose.
+  const designCount = withOverviewLook
+    ? await loadOrEmpty("design changes count", async () => {
+        const scope = allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id };
+        const [held, redesigns] = await Promise.all([
+          feedView && overviewTab === "design" ? Promise.resolve(heldIdeas.length) : listHeldIdeas(scope, userId ?? null).then((rows) => rows.length),
+          prisma.bug.count({ where: { ...scope, isDeleted: false, redesigns: { some: { status: "proposed" } } } }),
+        ]);
+        return held + redesigns;
+      }, 0)
+    : 0;
   // New tickets waiting for your OK, shown on the New Tickets & Features tab (#ideas-section).
   const newTicketsCount = withOverviewLook
     ? justAdded.length > 0
@@ -885,6 +920,9 @@ export async function IssuesList({
           {label}
           {tab === "delivered" && deliveredCount > 0 ? (
             <span className="ml-0.5 rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{deliveredCount}</span>
+          ) : null}
+          {tab === "design" && designCount > 0 ? (
+            <span className="ml-0.5 rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{designCount}</span>
           ) : null}
           {tab === "features" && newTicketsCount > 0 ? (
             <span className="ml-0.5 rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{newTicketsCount}</span>
@@ -1326,18 +1364,21 @@ export async function IssuesList({
           delete ideaRowWhere.OR;
           ideaRowWhere.id = { in: indexedIdeaIds };
         }
+        // Open ideas held for human approval (#human-approval-gate) lead, whatever the sort, so they plainly block.
+        const ideaOrderBy = ideasView === "rejected" ? getIdeaOrderBy(currentIdeaSort) : [HELD_FIRST, ...getIdeaOrderBy(currentIdeaSort)];
         let rows = await prisma.idea.findMany({
           where: ideaRowWhere,
-          orderBy: getIdeaOrderBy(currentIdeaSort),
+          orderBy: ideaOrderBy,
           skip: indexedIdeaIds ? 0 : ideaPagination.skip,
           take: indexedIdeaIds ? indexedIdeaIds.length : ideaPagination.take,
           select: {
+            ...HELD_SELECT,
             id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true,
             status: true, archiveReason: true, archiveDuplicateOf: true, rejectedAt: true, archivedAt: true,
             // Its newest verdict, for the Last update column.
             verdicts: { orderBy: { updatedAt: "desc" }, take: 1, select: { updatedAt: true } },
             reporter: { select: { name: true } },
-            _count: { select: { verdicts: true } },
+            _count: { select: { verdicts: true, humanApprovals: { where: { decision: "approved" } } } },
           },
         });
         let validatedRows = rows;
@@ -1357,11 +1398,12 @@ export async function IssuesList({
           }
         }
         if (indexedIdeaIds && (forcePgIdeaFallback || validatedRows.length < Math.min(ideaPagination.take, Math.max(0, ideaPagination.totalCount - ideaPagination.skip)))) {
-          rows = await prisma.idea.findMany({ where: originalIdeaWhere, orderBy: getIdeaOrderBy(currentIdeaSort), skip: ideaPagination.skip, take: ideaPagination.take, select: {
+          rows = await prisma.idea.findMany({ where: originalIdeaWhere, orderBy: ideaOrderBy, skip: ideaPagination.skip, take: ideaPagination.take, select: {
+            ...HELD_SELECT,
             id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true,
             status: true, archiveReason: true, archiveDuplicateOf: true, rejectedAt: true, archivedAt: true,
             verdicts: { orderBy: { updatedAt: "desc" }, take: 1, select: { updatedAt: true } },
-            reporter: { select: { name: true } }, _count: { select: { verdicts: true } },
+            reporter: { select: { name: true } }, _count: { select: { verdicts: true, humanApprovals: { where: { decision: "approved" } } } },
           } });
         } else rows = validatedRows;
         const thresholds = new Map<string, number | null>();
@@ -1370,6 +1412,7 @@ export async function IssuesList({
         }
         // Each idea's weighted votes (#724): the good and bad columns, and to mark the bad ones red (lib/idea-rejection.ts).
         const totals = await ideaVoteTotals(prisma, rows.map((row) => row.id));
+        const approvalsNeeded = await approvalsNeededFor(rows.map((row) => row.projectId));
         // Ideas the viewer already gave a verdict on, any way (#idea-path): those show their way on, not Approve.
         const approvedByMe = new Set(
           userId
@@ -1402,6 +1445,7 @@ export async function IssuesList({
           good: votes.good,
           badVotes: votes.bad,
           approvedByMe: approvedByMe.has(row.id),
+          held: row.status === "open" ? heldKindOf(row, approvalsNeeded) : null,
           // The latest thing that happened to it: an edit, a verdict, a rejection or archiving.
           lastUpdateAt: new Date(Math.max(
             ...[row.updatedAt, row.verdicts[0]?.updatedAt, row.rejectedAt, row.archivedAt].filter((date): date is Date => Boolean(date)).map((date) => date.getTime()),
@@ -1786,6 +1830,7 @@ export async function IssuesList({
             groups={feed.groups?.map((group) => ({ ...group, moreHref: group.count > group.items.length ? sectionHref(group.key) : null }))}
             justAdded={justAdded}
             justAddedCount={ideasShownCount}
+            lead={heldIdeas.length > 0 ? <HeldIdeas ideas={heldIdeas} /> : undefined}
             ideasTools={overviewTab === "features" ? (
               <>
                 {/* Fixes or Features: what kind of suggestion to list. */}

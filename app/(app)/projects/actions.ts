@@ -102,7 +102,7 @@ export async function updateProjectAction(
 
   // Each settings tab saves its own fields (#project-settings); a field its form doesn't have stays as it is.
   const input: Record<string, unknown> = {};
-  for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "humanApprovalGuidelines"] as const) {
+  for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "humanApprovalRules"] as const) {
     // The schema trims each and turns an empty box into null; it must be given a string.
     if (formData.has(field)) input[field] = String(formData.get(field) ?? "");
   }
@@ -123,7 +123,7 @@ export async function updateProjectAction(
   const slug = String(formData.get("slug") ?? "").trim();
   const project = await prisma.project.findFirst({
     where: { organisationId, slug },
-    select: { id: true, name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, appStoreUrl: true, playStoreUrl: true, downloadUrl: true, visibility: true, isOpenForContributors: true, acceptsGuestIdeas: true, contributorGuidelines: true, humanApprovalGuidelines: true, rewardConfig: true },
+    select: { id: true, name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, appStoreUrl: true, playStoreUrl: true, downloadUrl: true, visibility: true, isOpenForContributors: true, acceptsGuestIdeas: true, contributorGuidelines: true, humanApprovalRules: true, rewardConfig: true },
   });
   if (!project) return { error: "Project not found." };
 
@@ -132,7 +132,7 @@ export async function updateProjectAction(
   const rewardConfig = rawReward ? parseProjectRewardConfig(rawReward) : undefined;
 
   const changes: Record<string, { from: unknown; to: unknown }> = {};
-  for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "visibility", "isOpenForContributors", "acceptsGuestIdeas", "contributorGuidelines", "humanApprovalGuidelines"] as const) {
+  for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "visibility", "isOpenForContributors", "acceptsGuestIdeas", "contributorGuidelines", "humanApprovalRules"] as const) {
     if (field in data && (project[field] ?? null) !== (data[field] ?? null)) {
       changes[field] = { from: project[field] ?? null, to: data[field] ?? null };
     }

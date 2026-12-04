@@ -7,6 +7,7 @@ import { organisationAccessFor } from "@/lib/organisation-access";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { orgPath } from "@/lib/project-paths";
 import { WorkflowSettingsForm } from "../_parts/workflow-settings-form";
+import { ProjectApprovalRulesForm } from "../_parts/settings-form";
 import { SETTINGS_CARD, settingsProject } from "../_parts/settings-project";
 
 export const metadata = { title: "Workflow" };
@@ -32,7 +33,21 @@ export default async function WorkflowSettingsPage({ params }: { params: Promise
           <h2 id="workflow-heading" className="m-0 text-lg font-bold text-zk-text">Workflow</h2>
           <span className="text-[13px] text-zk-muted">The gates agents work under in this project. Changes are audited.</span>
         </div>
-        <WorkflowSettingsForm slug={project.slug} workflow={workflowValues(project.workflow)} />
+        <WorkflowSettingsForm
+          slug={project.slug}
+          workflow={workflowValues(project.workflow, project.organisation.humanApprovalsNeeded)}
+          ownHumanApprovalsNeeded={project.workflow?.humanApprovalsNeeded ?? null}
+          organisationHumanApprovalsNeeded={project.organisation.humanApprovalsNeeded}
+        />
+      </section>
+      <section className={SETTINGS_CARD} aria-labelledby="human-approval-heading">
+        <div className="flex flex-col gap-1">
+          <h2 id="human-approval-heading" className="m-0 text-lg font-bold text-zk-text">Human approval rules</h2>
+          <span className="text-[13px] text-zk-muted">
+            What needs a person&apos;s approval: a design change, a new feature, or something else. Every idea verdict judges it; a flagged idea is held on the Overview&apos;s Design Changes tab until enough people approve it.
+          </span>
+        </div>
+        <ProjectApprovalRulesForm project={project} organisationRules={project.organisation.humanApprovalRules} />
       </section>
       <section className={SETTINGS_CARD} aria-labelledby="checks-heading">
         <div className="flex flex-col gap-1">

@@ -2,6 +2,7 @@ import { StatCards } from "@/components/stat-cards";
 import { readWorkStats } from "@/lib/work-stats";
 import { loadProjectAgents } from "@/lib/agents/project-agents";
 import { AgentsPanel } from "@/components/agents-panel";
+import type { AgentSort } from "@/lib/agents/agent-sort";
 import { settingsAccess } from "./settings-project";
 
 /**
@@ -9,7 +10,7 @@ import { settingsAccess } from "./settings-project";
  * #work-stats), the viewer's own agents, then every other agent at work there (#online-agents), each with what it is
  * on and the one thing the viewer can do about it, in the project.
  */
-export async function AgentsTab({ org, slug }: { org: string; slug: string }) {
+export async function AgentsTab({ org, slug, sort }: { org: string; slug: string; sort: AgentSort }) {
   const { user, organisationId, project } = await settingsAccess(org, slug);
   const projectId = project.id;
   const now = new Date();
@@ -30,6 +31,7 @@ export async function AgentsTab({ org, slug }: { org: string; slug: string }) {
         agents={mine}
         viewerId={user.id}
         now={now}
+        sort={sort}
       />
       <AgentsPanel
         id="other-agents-heading"
@@ -38,6 +40,8 @@ export async function AgentsTab({ org, slug }: { org: string; slug: string }) {
         agents={others}
         viewerId={user.id}
         now={now}
+        sort={sort}
+        showSort
       />
     </div>
   );

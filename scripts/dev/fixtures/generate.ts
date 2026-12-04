@@ -44,8 +44,20 @@ const hex = (n: number) => Array.from({ length: n }, () => "0123456789abcdef"[in
 // ---------------------------------------------------------------------------
 
 export const FIXTURE_PREFIX = "fx";
-export const FIXTURE_ORGANISATION = { slug: "demo", name: "Demo" };
-export const FIXTURE_PROJECT = { slug: "demo", name: "Demo", repoUrl: "https://github.com/example/demo-app" };
+// #human-approval-gate: the organisation adds its own rules and needs two people's approval, so a held idea can be
+// part-approved (1 of 2); the project adds a rule of its own.
+export const FIXTURE_ORGANISATION = {
+  slug: "demo",
+  name: "Demo",
+  humanApprovalRules: "- New feature: anything that adds a paid plan, a price or a new email to customers.\n- Other: anything that changes what we store about people.",
+  humanApprovalsNeeded: 2,
+};
+export const FIXTURE_PROJECT = {
+  slug: "demo",
+  name: "Demo",
+  repoUrl: "https://github.com/example/demo-app",
+  humanApprovalRules: "- Design change: anything on the sign-in or onboarding screens, however small.",
+};
 export const FIXTURE_BRIEF = {
   product: "Demo, a task app for small teams.",
   audience: "Team leads at companies of 5 to 50 people.",
@@ -241,7 +253,7 @@ type Row = Record<string, unknown>;
 const rows: Record<string, Row[]> = {
   users: [], memberships: [], agents: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
   claims: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
-  comments: [], votes: [], activities: [], issueTypes: [], marketingAssets: [],
+  comments: [], votes: [], activities: [], issueTypes: [], marketingAssets: [], humanApprovals: [],
 };
 
 for (const p of PEOPLE) {
@@ -962,6 +974,102 @@ MARKETING_ASSETS.forEach((asset, index) => {
     if (row.track === "marketing" && row.typeId === typeId && !row.assetId && asset.match.test(String(row.title))) row.assetId = assetId;
   }
 });
+
+// ---------------------------------------------------------------------------
+// Ideas held for human approval (#human-approval-gate): two or more of each kind, flagged by the agents' verdicts with
+// the rule that applies. Some have no approvals, some 1 of the organisation's 2, and one was rejected by a person and
+// is still held. Nobody here is the Demo owner's decision yet, so signing in as Demo shows Approve and Reject on the
+// Overview's Design Changes tab; one is the Demo owner's own (others approve it). No random draws, so the rows above
+// stay as they are.
+// ---------------------------------------------------------------------------
+
+type HeldKind = "design_change" | "new_feature" | "other";
+const HELD_IDEAS: {
+  title: string; summary: string; kind: HeldKind; rule: string; reporter: string; score: number;
+  flaggedBy: string[]; approvedBy?: string[]; rejectedBy?: string[]; ago: number;
+}[] = [
+  {
+    title: "Move the project switcher into a left sidebar", summary: "The project switcher sits in the header and is easy to miss.\nA left sidebar would list every project at once.",
+    kind: "design_change", rule: "Default rule, design change: changes the layout and navigation of every page.", reporter: "bayo-w", score: 1,
+    flaggedBy: ["goke-w"], ago: 3 * DAY,
+  },
+  {
+    title: "Give the issue page a larger header with the status chip beside the title", summary: "The status is small and sits under the title.\nA larger header would show where the issue is at a glance.",
+    kind: "design_change", rule: "Default rule, design change: changes the issue page's layout and typography.", reporter: "chen-w", score: 3,
+    flaggedBy: ["amara-m"], approvedBy: ["bayo"], ago: 2 * DAY,
+  },
+  {
+    title: "Make the app dark by default", summary: "Most people on the team work in the evening.\nA dark theme by default would be easier on their eyes.",
+    kind: "design_change", rule: "Default rule, design change: changes the colours of the whole app.", reporter: "efe-w", score: 2,
+    flaggedBy: ["hana-w", "dara-w"], rejectedBy: ["chen"], ago: 5 * DAY,
+  },
+  {
+    title: "Redesign the sign-in page with a product screenshot", summary: "The sign-in page is a plain form.\nA screenshot beside it would show new people what they are signing up for.",
+    kind: "design_change", rule: "Project rule: anything on the sign-in or onboarding screens needs approval.", reporter: "farah-w", score: 0,
+    flaggedBy: ["kofi-w"], ago: 26 * 60,
+  },
+  {
+    title: "Send a weekly email digest of delivered work", summary: "People miss what was delivered while they were away.\nA weekly email would list it.",
+    kind: "new_feature", rule: "Organisation rule, new feature: a new email to customers.", reporter: "demo-w", score: 3,
+    flaggedBy: ["amara-m"], approvedBy: ["amara"], ago: 4 * DAY,
+  },
+  {
+    title: "Export the issue list to a spreadsheet", summary: "Team leads copy issues into spreadsheets by hand.\nAn export button would save them the work.",
+    kind: "new_feature", rule: "Default rule, new feature: adds a capability the product doesn't have.", reporter: "ike-w", score: 1,
+    flaggedBy: ["jade-w"], ago: 30 * 60,
+  },
+  {
+    title: "Add a paid plan with more projects", summary: "Bigger teams ask for more than three projects.\nA paid plan would let them have more.",
+    kind: "new_feature", rule: "Organisation rule, new feature: adds a paid plan and a price.", reporter: "jade-w", score: 3,
+    flaggedBy: ["dara-g"], approvedBy: ["bayo"], rejectedBy: ["efe"], ago: 6 * DAY,
+  },
+  {
+    title: "Delete archived ideas after a year", summary: "Archived ideas pile up and slow the search.\nDeleting the ones older than a year would keep it quick.",
+    kind: "other", rule: "Default rule, other: deletes data that can't be brought back.", reporter: "kofi-w", score: 1,
+    flaggedBy: ["goke-w"], ago: 2 * DAY,
+  },
+  {
+    title: "Let agents rotate their own API keys", summary: "Rotating an agent's key needs its owner today.\nAgents could rotate their own when a key leaks.",
+    kind: "other", rule: "Default rule, other: changes security and who may manage keys.", reporter: "hana-w", score: 3,
+    flaggedBy: ["amara-m"], approvedBy: ["dara"], ago: 3 * DAY,
+  },
+];
+for (const [index, held] of HELD_IDEAS.entries()) {
+  const num = ++ideaNumber;
+  const ideaId = id("idea", num);
+  const reporter = ownerOf(held.reporter);
+  const description = `## Summary\n\n${held.summary.replace("\n", " ")}\n\n## Proposed change\n\n${held.title}.\n\n## Acceptance criteria\n\n- [ ] ${held.title}.\n- [ ] People on the team agreed to it.\n`;
+  rows.ideas.push({
+    id: ideaId, number: num, title: held.title, summary: held.summary, description, status: "open", score: held.score,
+    reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(held.reporter),
+    humanApprovalKind: held.kind, humanApprovalReason: held.rule, ago: held.ago,
+  });
+  // The flagging verdicts: the first one set the hold; each names the rule it applied.
+  let left = held.score;
+  held.flaggedBy.forEach((key, n) => {
+    const agent = allAgents.find((a) => a.key === key)!;
+    const votes = n === held.flaggedBy.length - 1 ? Math.max(1, left) : 1;
+    const opinion = held.score === 0 && n === 0 ? "neutral" : "good";
+    if (opinion === "good") left -= votes;
+    rows.ideaVerdicts.push({
+      id: id("ideaverdict", `${num}-${n + 1}`), ideaId, onBehalfOfUserId: userId(agent.owner), agentId: agentId(key), opinion,
+      votes: opinion === "neutral" ? 1 : votes, weightClass: agent.level === "working" ? "working" : "manager",
+      summary: opinion === "good" ? "Worth doing, once a person approves it." : "Could go either way; a person should decide.",
+      description: `${held.summary.replace("\n", " ")} It needs a person's approval first.`,
+      humanApproval: held.kind, humanApprovalReason: held.rule, ago: held.ago - (n + 1) * 30,
+    });
+  });
+  // People's decisions: approvals count toward the organisation's 2; a rejection keeps the idea held.
+  for (const [decision, people] of [["approved", held.approvedBy ?? []], ["rejected", held.rejectedBy ?? []]] as const) {
+    for (const person of people) {
+      rows.humanApprovals.push({
+        id: id("humanapproval", `${num}-${person}`), ideaId, userId: userId(person), decision,
+        note: decision === "approved" ? "Fine by me." : "Not now: it changes too much at once.",
+        ago: Math.max(5, held.ago - 120 - index),
+      });
+    }
+  }
+}
 
 // Ideas and issues share one number sequence (#one-number): the loader inserts every issue, then every idea, and the
 // trigger numbers them in that order, so the ideas come after the issues.

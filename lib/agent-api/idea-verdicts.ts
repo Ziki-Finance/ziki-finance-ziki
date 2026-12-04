@@ -20,7 +20,8 @@ import { isThresholdOnly, thresholdDecision, voteWeight, type ThresholdDecision 
 export type VettedDecision = { via: "already_vetted"; decidedByUserId: string; decidedByAgentId: string | null; vettedNote: string };
 import { moveTo } from "@/lib/issue-substatus";
 import { trackRules } from "@/lib/marketing/track";
-import { assertHumanApprovalSatisfied, getHumanApprovalSummary } from "@/lib/human-approval";
+import { assertHumanApprovalSatisfied, getHumanApprovalSummary, requireHumanApprovalJudgement } from "@/lib/human-approval";
+import { HUMAN_APPROVAL_JUDGEMENTS, type HumanApprovalJudgement } from "@/lib/human-approval-defaults";
 
 /**
  * Idea verdicts and conversion (#idea-verdicts, #idea-table). Each person
@@ -55,7 +56,13 @@ export const ideaVerdictFields = z
     votes: z.number().int().min(1).max(WORKFLOW_LIMITS.managerVoteWeight.max).optional(),
     summary: entrySummary,
     description: entryDescription,
-    requiresHumanApproval: z.boolean().optional(),
+    /**
+     * #human-approval-gate: the giver's judgement against the project's rules (defaults, organisation, project):
+     * `none`, or the kind of human approval the idea needs. Required: giveIdeaVerdict refuses a verdict without it,
+     * with the rules in the error. Optional here only so that refusal can name the rules.
+     */
+    humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
+    /** Which rule applies; required when `humanApproval` isn't `none`. */
     humanApprovalReason: z.string().trim().min(3).max(500).optional(),
   })
   .strict();
@@ -180,6 +187,8 @@ export async function giveIdeaVerdict(
         : `A verdict carries at most ${allowed} votes.`;
     throw new IssueApiError(422, message, { error: "too_many_votes", message, maxVotes: allowed });
   }
+  // #human-approval-gate: every verdict judges whether the idea needs human approval, against the rules.
+  const judgement = await requireHumanApprovalJudgement(input, projectId);
 
   const given = await prisma.$transaction(async (tx) => {
     const idea = await lockedIdea(tx, { organisationId: giver.organisationId, projectId }, ideaRef);
@@ -205,6 +214,8 @@ export async function giveIdeaVerdict(
       votes,
       summary: input.summary,
       description: input.description,
+      humanApproval: judgement.kind,
+      humanApprovalReason: judgement.reason,
     };
     const verdict = await tx.ideaVerdict.upsert({
       where: key,
@@ -214,18 +225,15 @@ export async function giveIdeaVerdict(
     });
     const ideaScore = await rescore(tx, ideaId);
 
-    if (input.requiresHumanApproval) {
-      await tx.idea.update({
-        where: { id: ideaId },
-        data: {
-          requiresHumanApproval: true,
-          ...(input.humanApprovalReason ? { humanApprovalReason: input.humanApprovalReason } : {}),
-        },
+    // The first verdict that flags a kind holds the idea; later flags stay on their verdicts and don't overwrite it.
+    if (judgement.kind) {
+      await tx.idea.updateMany({
+        where: { id: ideaId, humanApprovalKind: null },
+        data: { humanApprovalKind: judgement.kind, humanApprovalReason: judgement.reason },
       });
     }
 
     const humanApproval = await getHumanApprovalSummary(tx, { kind: "idea", id: ideaId }, humanApprovalsNeeded);
-
 
     const convertible = ideaScore >= ideaThreshold && humanApproval.satisfied;
     await publish(tx, {
@@ -244,6 +252,7 @@ export async function giveIdeaVerdict(
         ideaThreshold,
         convertible,
         replaced: Boolean(existing),
+        humanApproval: judgement.kind ?? "none",
       },
     });
 
@@ -306,7 +315,7 @@ export async function listIdeaVerdicts(scope: Scope, ideaRef: string) {
     select: { id: true, number: true, score: true, status: true },
   });
   if (!idea) throw new IssueApiError(404, IDEA_NOT_FOUND);
-  const [{ ideaThreshold }, verdicts] = await Promise.all([
+  const [{ ideaThreshold, humanApprovalsNeeded }, verdicts] = await Promise.all([
     workflowFor(scope.projectId),
     prisma.ideaVerdict.findMany({
       where: { ideaId: idea.id },
@@ -317,6 +326,8 @@ export async function listIdeaVerdicts(scope: Scope, ideaRef: string) {
         votes: true,
         summary: true,
         description: true,
+        humanApproval: true,
+        humanApprovalReason: true,
         onBehalfOfUserId: true,
         agentId: true,
         createdAt: true,
@@ -328,15 +339,18 @@ export async function listIdeaVerdicts(scope: Scope, ideaRef: string) {
   ]);
   const counts = { good: 0, bad: 0, neutral: 0 };
   for (const verdict of verdicts) counts[verdict.opinion] += verdict.votes;
+  const humanApproval = await getHumanApprovalSummary(prisma, { kind: "idea", id: idea.id }, humanApprovalsNeeded);
   return {
     ideaId: idea.id,
     ideaNumber: idea.number,
     status: idea.status,
     ideaScore: idea.score,
     ideaThreshold,
-    convertible: idea.status === "open" && idea.score >= ideaThreshold,
+    // A held idea (#human-approval-gate) can't convert until enough people approve it.
+    convertible: idea.status === "open" && idea.score >= ideaThreshold && humanApproval.satisfied,
+    humanApproval: { required: humanApproval.required, kind: humanApproval.kind, reason: humanApproval.reason, approvalsCount: humanApproval.approvalsCount, needed: humanApproval.needed, satisfied: humanApproval.satisfied },
     votes: counts,
-    verdicts: verdicts.map(({ onBehalfOf, agent, ...verdict }) => ({ ...verdict, by: onBehalfOf.name, agentName: agent?.name ?? null })),
+    verdicts: verdicts.map(({ onBehalfOf, agent, humanApproval: kind, ...verdict }) => ({ ...verdict, humanApproval: (kind ?? "none") as HumanApprovalJudgement, by: onBehalfOf.name, agentName: agent?.name ?? null })),
   };
 }
 

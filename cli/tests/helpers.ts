@@ -81,6 +81,7 @@ export function unique(label: string): string {
 export async function fileIdea(agent: Agent, label: string): Promise<string> {
   // Scenario titles look alike on purpose, so skip the similar-title check (tested on its own).
   const created = await ok(agent, "create-idea", {
+    humanApproval: "none",
     title: unique(label),
     summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
     description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",
@@ -100,7 +101,7 @@ export async function toIssue(ideaId: string, givers: [Agent, Agent, Agent]): Pr
   // One vote each: a manager or merger agent's verdict would otherwise carry its full weight (#764) and reach the
   // threshold alone, so the later verdicts would be refused.
   await Promise.all(givers.map((agent) =>
-    ok(agent, "give-idea-verdict", { id: ideaId, opinion: "good", votes: 1, summary: "Worth doing.", description: `${agent} thinks this is worth doing.` }),
+    ok(agent, "give-idea-verdict", { humanApproval: "none", id: ideaId, opinion: "good", votes: 1, summary: "Worth doing.", description: `${agent} thinks this is worth doing.` }),
   ));
   const converted = await ok("dana", "convert-idea", { id: ideaId });
   expect(converted.ideaId).toBe(ideaId);
@@ -125,6 +126,7 @@ export async function holdIssue(
   flags: Record<string, string | number | boolean | string[]> = {},
 ): Promise<{ id: string; number: number; claimId: string }> {
   const created = await ok(agent, "create-idea", {
+    humanApproval: "none",
     title: unique(label),
     summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
     description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",

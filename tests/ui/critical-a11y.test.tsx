@@ -71,6 +71,12 @@ vi.mock("@/app/actions/idea-verdicts", () => ({
   approveIdeaAction: vi.fn(),
   rejectIdeaAction: vi.fn(),
 }));
+vi.mock("@/app/actions/owner-moves", () => ({
+  ownerMoveIssueAction: vi.fn(),
+  ownerAcceptIdeaAction: vi.fn(),
+  ownerRejectIdeaAction: vi.fn(),
+  ownerArchiveIdeaAction: vi.fn(),
+}));
 vi.mock("@/app/actions/human-steps", () => ({
   approveDeliveredWorkAction: vi.fn(),
   confirmLiveWorkAction: vi.fn(),

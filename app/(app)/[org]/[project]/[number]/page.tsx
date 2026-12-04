@@ -983,6 +983,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     ) {
       return {
         kind: "human_approval",
+        label: humanApproval.label,
         reason: humanApproval.reason,
         approvals: humanApproval.approvalsCount,
         needed: humanApproval.needed,

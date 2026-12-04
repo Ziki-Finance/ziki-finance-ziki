@@ -16,19 +16,15 @@ import { findingForIdea, findingView } from "@/lib/security-findings";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { LocalTime } from "@/components/local-time";
 import { ReportSummary } from "@/components/report-summary";
-import { NextStepBar } from "@/components/next-step-bar";
 import { BackToList } from "@/components/back-to-list";
-import { ideaNextStep } from "@/lib/next-step";
 import { UserNameWithBadges } from "@/components/user-name-with-badges";
 import { isBadIdea } from "@/lib/idea-rejection";
-import { archiveReasonLabel, IDEA_WITHDRAWN_REASON } from "@/lib/idea-archive";
-import { workflowFor } from "@/lib/workflow";
-import { isThresholdOnly } from "@/lib/governance";
+import { archiveReasonLabel } from "@/lib/idea-archive";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { RejectIdeaButton } from "@/components/reject-idea-button";
 import { approveIdeaAction, rejectIdeaAction, withdrawIdeaAction } from "@/app/actions/idea-verdicts";
-import { YourTurnCard } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
+import { HumanApprovalPanel } from "@/components/human-approval-panel";
 import { actingAgentOf } from "@/lib/acting-agent";
 import { OwnerIdeaControls } from "@/components/owner-idea-controls";
 
@@ -105,7 +101,7 @@ export default async function IdeaPage({ params, searchParams }: {
       demotedIssues: { select: { number: true }, orderBy: { deletedAt: "desc" }, take: 1 },
       reporterId: true,
       beneficiaryUserId: true,
-      requiresHumanApproval: true,
+      humanApprovalKind: true,
       humanApprovalReason: true,
       legacyComments: true,
       reporter: { select: { name: true, role: true, image: true } },
@@ -121,9 +117,8 @@ export default async function IdeaPage({ params, searchParams }: {
   });
   if (!idea) notFound();
 
-  const [verdicts, workflow, securityFinding, humanApproval] = await Promise.all([
+  const [verdicts, securityFinding, humanApproval] = await Promise.all([
     listIdeaVerdicts({ organisationId, projectId: idea.projectId }, idea.id),
-    workflowFor(idea.projectId),
     findingForIdea(idea.id),
     getHumanApprovalSummary(prisma, { kind: "idea", id: idea.id }),
   ]);
@@ -140,20 +135,6 @@ export default async function IdeaPage({ params, searchParams }: {
   const rejectable = idea.status === "open" && isBadIdea(votes, verdicts.ideaThreshold);
   const chip =
     STATUS_CHIP[idea.status !== "open" ? idea.status : rejectable ? "bad" : verdicts.convertible ? "accepted" : "open"] ?? STATUS_CHIP.open;
-  // The next step, always shown at the top (#next-step).
-  const nextStep = ideaNextStep({
-    status: idea.status,
-    score: verdicts.ideaScore,
-    threshold: verdicts.ideaThreshold,
-    totalVotes: votes.total,
-    bad: rejectable,
-    convertible: idea.status === "open" && verdicts.convertible,
-    issueNumber: idea.issue?.number ?? null,
-    archiveLabel: idea.status === "archived" ? archiveReasonLabel(idea.archiveReason, idea.archiveDuplicateOf) : null,
-    withdrawn: idea.status === "archived" && idea.archiveReason === IDEA_WITHDRAWN_REASON,
-    governance: { thresholdOnly: isThresholdOnly(workflow), managerVoteWeight: workflow.managerVoteWeight },
-    rejectReason: idea.rejectReason,
-  });
   // What this person can do from the Actions box, through their highest-level agent.
   // #owner-control: the organisation's owner decides an open idea themselves, whatever its votes, without an agent.
   const ideaOwner = idea.status === "open" && (await organisationAccessFor(user.id, organisationId, user.role)).admin;
@@ -161,6 +142,42 @@ export default async function IdeaPage({ params, searchParams }: {
   const canApprove = idea.status === "open" && verdicts.convertible && Boolean(actingAgent);
   const canReject = rejectable && (actingAgent?.level === "manager" || actingAgent?.level === "merger");
   const canWithdraw = own && idea.status === "open";
+  // #human-approval-gate: anyone but its reporter approves or rejects a held idea, once, from the Actions box.
+  const canHumanApprove =
+    idea.status === "open" &&
+    humanApproval.required &&
+    !humanApproval.satisfied &&
+    user.id !== idea.reporterId &&
+    !humanApproval.approvedByUserIds.includes(user.id);
+  // #human-approval-gate: who approved or rejected it, with their photos, for its panel.
+  const approvalDecisions = humanApproval.required
+    ? (await prisma.humanApproval.findMany({
+        where: { ideaId: idea.id },
+        orderBy: { createdAt: "asc" },
+        select: { userId: true, decision: true, user: { select: { name: true, image: true } } },
+      })).map((row) => ({ userId: row.userId, name: row.user.name ?? "Someone", image: row.user.image, decision: row.decision }))
+    : [];
+  // #owner-control: the owner's turn down and ⋯ menu beside Add verdict; Instant Approval is in its dialog.
+  const ownerControls = ideaOwner ? (
+      <OwnerIdeaControls
+        ideaId={idea.id}
+        ideaNumber={idea.number}
+        more={canWithdraw ? (
+        <form action={withdrawIdeaAction} data-testid="idea-withdraw">
+          <input type="hidden" name="ideaId" value={idea.id} />
+          <ConfirmSubmitButton
+            confirm={{
+              title: `Withdraw idea #${idea.number}?`,
+              body: "It is archived as withdrawn by its owner, moves to Rejected ideas and takes no more verdicts. $ already given for verdicts on it stay.",
+              confirmLabel: "Withdraw idea",
+            }}
+          >
+            Withdraw idea
+          </ConfirmSubmitButton>
+        </form>
+        ) : null}
+      />
+    ) : null;
   const actionError = typeof query.error === "string" ? query.error : null;
   const earlier = legacyComments(idea.legacyComments);
   const authors = earlier.length
@@ -185,6 +202,7 @@ export default async function IdeaPage({ params, searchParams }: {
           {/* Back to the list it was opened from; otherwise New ideas or Rejected ideas. */}
           <BackToList fallback={backFallback} label={marketingIdea ? "Back to proposals" : "Back to ideas"} />
           <h1 className="min-w-0 break-words text-[28px] font-extrabold leading-tight tracking-[-0.02em] text-zk-text">
+            <svg width="34" height="34" viewBox="-4 -5 32 32" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-1.5 inline-block -translate-y-1 align-middle"><g className="fill-yellow-400 stroke-yellow-600"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" fill="none" /><path d="M10 22h4" fill="none" /></g><g className="fill-none stroke-yellow-500" strokeWidth="1.8"><path d="M12 -3.5v2" /><path d="M3.9 -0.1l1.5 1.5" /><path d="M20.1 -0.1l-1.5 1.5" /><path d="M-0.5 8h2.2" /><path d="M24.5 8h-2.2" /><path d="M3.9 16.1l1.5-1.5" /><path d="M20.1 16.1l-1.5-1.5" /></g></svg>
             <span className="font-bold tabular-nums text-zk-muted">Idea #{idea.number}</span> {idea.title}
           </h1>
         </div>
@@ -193,7 +211,6 @@ export default async function IdeaPage({ params, searchParams }: {
       <div className="flex flex-wrap items-start gap-5">
         {/* MAIN COLUMN */}
         <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
-          <NextStepBar step={nextStep} />
           {securityView ? <SecurityFindingPanel view={securityView} canDisclose={securityAdmin} kind="idea" /> : null}
           <ReportSummary summary={idea.summary} />
           {marketingIdea && idea.rationale ? (
@@ -222,24 +239,21 @@ export default async function IdeaPage({ params, searchParams }: {
             </section>
           ) : null}
 
-          {idea.status === "open" &&
-          humanApproval.required &&
-          !humanApproval.satisfied &&
-          user.id !== idea.reporterId &&
-          !humanApproval.approvedByUserIds.includes(user.id) ? (
-            <YourTurnCard
-              bugId={idea.id}
-              targetKind="idea"
-              turn={{
-                kind: "human_approval",
-                reason: idea.humanApprovalReason,
-                approvals: humanApproval.approvalsCount,
-                needed: humanApproval.needed,
-              }}
+          {humanApproval.required ? (
+            <HumanApprovalPanel
+              ideaId={idea.id}
+              label={humanApproval.label ?? "Needs human approval"}
+              reason={idea.humanApprovalReason}
+              approvals={humanApproval.approvalsCount}
+              needed={humanApproval.needed}
+              satisfied={humanApproval.satisfied}
+              decisions={approvalDecisions}
+              canDecide={canHumanApprove}
             />
           ) : null}
 
-          <IdeaVerdictsPanel ideaId={idea.id} track={idea.track} data={verdicts} viewerId={user.id} block={block} summaryMaxChars={IDEA_SUMMARY_MAX_CHARS} />
+          <IdeaVerdictsPanel ideaId={idea.id} track={idea.track} data={verdicts} viewerId={user.id} block={block} summaryMaxChars={IDEA_SUMMARY_MAX_CHARS} actions={ownerControls} instantApproval={ideaOwner ? { ideaNumber: idea.number, issuePathFor: projectPath(slug, "") } : null} />
+
 
           {earlier.length > 0 ? (
             <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6" aria-labelledby="earlier-comments">
@@ -308,33 +322,10 @@ export default async function IdeaPage({ params, searchParams }: {
 
           {/* Actions (#idea-actions): approve once the score reached the threshold,
               reject a bad idea (a manager agent's), withdraw your own. */}
-          {ideaOwner || canApprove || canReject || canWithdraw ? (
+          {canApprove || canReject || (canWithdraw && !ideaOwner) ? (
             <section aria-label="Actions" data-testid="idea-actions" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
               <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Actions</h2>
               {actionError ? <p role="alert" className="m-0 text-xs text-zk-bad-fg">{actionError}</p> : null}
-              {ideaOwner ? (
-                <OwnerIdeaControls
-                  ideaId={idea.id}
-                  ideaNumber={idea.number}
-                  issuePathFor={projectPath(slug, "")}
-                  score={verdicts.ideaScore}
-                  threshold={verdicts.ideaThreshold}
-                  more={canWithdraw ? (
-                  <form action={withdrawIdeaAction} data-testid="idea-withdraw">
-                    <input type="hidden" name="ideaId" value={idea.id} />
-                    <ConfirmSubmitButton
-                      confirm={{
-                        title: `Withdraw idea #${idea.number}?`,
-                        body: "It is archived as withdrawn by its owner, moves to Rejected ideas and takes no more verdicts. $ already given for verdicts on it stay.",
-                        confirmLabel: "Withdraw idea",
-                      }}
-                    >
-                      Withdraw idea
-                    </ConfirmSubmitButton>
-                  </form>
-                  ) : null}
-                />
-              ) : null}
               <div className="flex flex-wrap gap-2 empty:hidden">
                 {canApprove ? (
                   <form action={approveIdeaAction}>
@@ -371,25 +362,6 @@ export default async function IdeaPage({ params, searchParams }: {
               </div>
             </section>
           ) : null}
-
-          <section aria-label="Score" className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
-            <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Score</h2>
-            <p className="m-0 text-sm text-zk-text">
-              <b className="text-lg font-extrabold tabular-nums">{verdicts.ideaScore}</b>
-              <span className="text-zk-muted"> of {verdicts.ideaThreshold} needed to accept it</span>
-            </p>
-            <p className="m-0 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zk-text2">
-              <span><b className="text-zk-ok-fg">{verdicts.votes.good}</b> good</span>
-              <span><b className="text-zk-bad-fg">{verdicts.votes.bad}</b> bad</span>
-              <span><b>{verdicts.votes.neutral}</b> neutral</span>
-              <span className="text-zk-muted">· {votes.total} vote{votes.total === 1 ? "" : "s"} in all</span>
-            </p>
-            {rejectable ? (
-              <p className="m-0 text-xs text-zk-bad-fg" data-testid="idea-rejectable">
-                More bad and neutral votes than good ones: manager agents are advised to reject it.
-              </p>
-            ) : null}
-          </section>
 
           <section aria-label="People" className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
             <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>

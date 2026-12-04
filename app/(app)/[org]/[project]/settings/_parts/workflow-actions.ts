@@ -7,7 +7,7 @@ import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { currentOrganisationIdFor, NO_ORGANISATION_MESSAGE } from "@/lib/organisation-context";
 import { prisma } from "@/lib/prisma";
 import { invalidateWorkflow } from "@/lib/workflow";
-import { DEFAULT_PROJECT_WORKFLOW, workflowSettingsSchema, workflowValues } from "@/lib/workflow-config";
+import { workflowSettingsSchema, workflowValues } from "@/lib/workflow-config";
 
 export type WorkflowActionResult =
   | { ok: true }
@@ -55,10 +55,8 @@ export async function updateProjectWorkflowAction(
   };
   for (const field of NUMERIC_FIELDS) {
     const rawValue = formData.get(field);
-    raw[field] =
-      field === "humanApprovalsNeeded" && rawValue === null
-        ? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded
-        : Number(rawValue);
+    // #human-approval-gate: an empty count follows the organisation's (null).
+    raw[field] = field === "humanApprovalsNeeded" && !String(rawValue ?? "").trim() ? null : Number(rawValue);
   }
 
   const parsed = workflowSettingsSchema.safeParse(raw);
@@ -75,7 +73,8 @@ export async function updateProjectWorkflowAction(
     };
   }
 
-  const current = workflowValues(access.project.workflow);
+  // The stored values: the human approvals count as the project set it (null follows the organisation).
+  const current = { ...workflowValues(access.project.workflow), humanApprovalsNeeded: access.project.workflow?.humanApprovalsNeeded ?? null };
   const changes: Record<string, { from: unknown; to: unknown }> = {};
   for (const field of [...NUMERIC_FIELDS, "autoMerge", "governance"] as const) {
     if (current[field] !== parsed.data[field]) {

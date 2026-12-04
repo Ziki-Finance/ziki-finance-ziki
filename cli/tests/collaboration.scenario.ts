@@ -139,6 +139,7 @@ describe("working on issues together", () => {
     const attachmentId = uploaded.attachment?.id ?? uploaded.id;
     expect(attachmentId, JSON.stringify(uploaded)).toBeTruthy();
     const created = await ok("ada", "create-idea", {
+      humanApproval: "none",
       title: unique("CLI collaboration: with a screenshot"),
       summary: "The page shows an error instead of loading.\nThe screenshot shows the message.",
       description: "Steps: open it. Expected: it works. Actual: see the screenshot.",
@@ -162,6 +163,7 @@ describe("working on issues together", () => {
     expect(missing.code).toBe(2);
     expect(missing.err).toMatch(/--summary/);
     const markdown = await refused("ada", "create-idea", {
+      humanApproval: "none",
       title: unique("CLI collaboration: markdown summary"),
       summary: "## Bug\n**Save** does nothing on the page.",
       description: "Steps: open it. Expected: it works. Actual: it fails.",
@@ -174,12 +176,12 @@ describe("working on issues together", () => {
     const title = unique("CLI collaboration: duplicate check");
     const description = "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.";
     const summary = "Pressing Save on the page does nothing.";
-    await ok("ada", "create-idea", { title, summary, description, acknowledgeSimilar: true });
+    await ok("ada", "create-idea", { humanApproval: "none", title, summary, description, acknowledgeSimilar: true });
     const idempotencyKey = randomUUID();
-    const warned = await refused("bob", "create-idea", { title, summary, description, idempotencyKey }, 409);
+    const warned = await refused("bob", "create-idea", { humanApproval: "none", title, summary, description, idempotencyKey }, 409);
     expect(warned.error).toBe("similar_issues");
     expect(warned.matches[0]).toMatchObject({ title, kind: "idea" });
-    const filed = await ok("bob", "create-idea", { title, summary, description, idempotencyKey, acknowledgeSimilar: true });
+    const filed = await ok("bob", "create-idea", { humanApproval: "none", title, summary, description, idempotencyKey, acknowledgeSimilar: true });
     expect(filed.idea.title).toBe(title);
   });
 });

@@ -21,7 +21,7 @@ import type { AgentLevel } from "@prisma/client";
  * and admins. Each change is recorded in the project's audit log as the agent's owner's, and in the agent's.
  */
 
-const settings = projectSettingsSchema.pick({ name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, contributorGuidelines: true, humanApprovalGuidelines: true });
+const settings = projectSettingsSchema.pick({ name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, contributorGuidelines: true, humanApprovalRules: true });
 const repositoryInput = z.object({ url: z.string(), label: z.string().optional().default(""), branch: z.string().optional().default("") });
 
 export const projectSettingsPatchSchema = z
@@ -32,14 +32,14 @@ export const projectSettingsPatchSchema = z
     stagingUrl: z.string().optional(),
     siteUrl: z.string().optional(),
     contributorGuidelines: z.string().optional(),
-    humanApprovalGuidelines: z.string().optional(),
+    humanApprovalRules: z.string().optional(),
     addRepositories: z.array(repositoryInput).max(PROJECT_EXTRA_REPOSITORIES_MAX).optional(),
     removeRepositories: z.array(z.string().trim().min(1)).max(PROJECT_EXTRA_REPOSITORIES_MAX).optional(),
     reason: z.string().trim().min(1).max(2000),
   })
   .strict();
 
-const FIELDS = ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "humanApprovalGuidelines"] as const;
+const FIELDS = ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "humanApprovalRules"] as const;
 
 function refuse(status: number, error: string, message: string): never {
   throw new IssueApiError(status, message, { error, message });
@@ -68,7 +68,7 @@ export async function agentUpdateProjectSettings(
 
   const project = await prisma.project.findFirst({
     where: { id: projectId, organisationId: agent.organisationId },
-    select: { id: true, name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, contributorGuidelines: true, humanApprovalGuidelines: true, repositories: { select: { id: true, url: true, label: true, branch: true } } },
+    select: { id: true, name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, contributorGuidelines: true, humanApprovalRules: true, repositories: { select: { id: true, url: true, label: true, branch: true } } },
   });
   if (!project) refuse(404, "not_found", "Project not found.");
 

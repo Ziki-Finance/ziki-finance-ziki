@@ -26,7 +26,7 @@ export type YourTurn =
   | { kind: "verdict"; agentName: string }
   | { kind: "review"; agentName: string }
   | { kind: "deliver"; agentName: string }
-  | { kind: "human_approval"; agentName?: string; reason: string | null; approvals: number; needed: number };
+  | { kind: "human_approval"; agentName?: string; label?: string | null; reason: string | null; approvals: number; needed: number };
 
 const COPY: Record<YourTurn["kind"], { title: string; body: (turn: YourTurn) => string }> = {
   open: {
@@ -133,7 +133,7 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
         <p className="m-0 text-[11px] font-bold uppercase tracking-[0.08em] text-zk-accent">
           {turn.kind === "human_approval" ? "Your turn · Human gate" : `Your turn · as ${turn.agentName}`}
         </p>
-        <h2 className="m-0 text-base font-semibold text-zk-text">{copy.title}</h2>
+        <h2 className="m-0 text-base font-semibold text-zk-text">{turn.kind === "human_approval" && turn.label ? turn.label : copy.title}</h2>
         <p className="m-0 text-sm text-zk-text2">{copy.body(turn)}</p>
       </div>
 

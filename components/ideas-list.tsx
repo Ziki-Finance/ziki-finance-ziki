@@ -1,4 +1,6 @@
 import { Fragment } from "react";
+import { HumanApprovalChip } from "@/components/human-approval-chip";
+import type { HumanApprovalKindValue } from "@/lib/human-approval-defaults";
 import Link from "next/link";
 import { WorkSegmentFoot, WorkSegmentHeading } from "@/components/work-segment";
 import type { WorkCategory } from "@/lib/work-category";
@@ -40,6 +42,8 @@ export type IdeaListRow = {
   approvedByMe?: boolean;
   /** The latest thing that happened to it: an edit, a verdict, a rejection or archiving. */
   lastUpdateAt?: Date;
+  /** #human-approval-gate: the kind an open idea is held for until enough people approve it; null when it isn't held. */
+  held?: HumanApprovalKindValue | null;
 };
 
 /**
@@ -96,6 +100,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                   href={ideaPath(idea.ref ?? slug, idea.number)}
                   className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-electric-blue"
                 >
+                  {idea.held ? <HumanApprovalChip kind={idea.held} className="self-start" /> : null}
                   <span className="issues-row-title text-sm font-semibold leading-snug text-zk-text">{idea.title}</span>
                   <span className="issues-row-meta flex flex-wrap items-center gap-2 text-xs text-zk-muted">
                     <span className="font-mono tabular-nums">Idea #{idea.number}</span>

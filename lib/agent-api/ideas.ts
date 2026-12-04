@@ -34,6 +34,8 @@ import { ideaVoteTotals, NO_VOTES } from "@/lib/idea-vote-totals";
 import { searchWorkItems } from "@/lib/search-index";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { convertVettedIdea } from "@/lib/agent-api/idea-verdicts";
+import { HUMAN_APPROVAL_JUDGEMENTS, humanApprovalLabel } from "@/lib/human-approval-defaults";
+import { requireHumanApprovalJudgement } from "@/lib/human-approval";
 import { agentFindingViewer, createFinding, findingForIdea, placeholderTitle, type FindingViewer, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, SECURITY_SEVERITIES } from "@/lib/security-findings";
 
 /**
@@ -70,8 +72,13 @@ export const createIdeaSchema = createBugSchema
     alreadyVetted: z.boolean().optional(),
     /** Where and by whom it was approved, for example "Approved by Mark, sheet row 42". Shown on the issue. */
     vettedNote: z.string().trim().min(5).max(300).optional(),
-    /** #human-approval-gate: set true if this idea falls under the project's humanApprovalGuidelines. */
-    requiresHumanApproval: z.boolean().optional(),
+    /**
+     * #human-approval-gate: the filer's judgement against the project's rules: `none`, or the kind of human approval
+     * the idea needs (it is then held until enough people approve it). Required: filing without it is refused, with
+     * the rules in the error. Optional here only so that refusal can name the rules.
+     */
+    humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
+    /** Which rule applies; required when `humanApproval` isn't `none`. */
     humanApprovalReason: z.string().trim().min(3).max(500).optional(),
     attachmentIds: attachmentIdsSchema,
     // Up to three plain lines a person can read at a glance (#report-summary).
@@ -114,7 +121,7 @@ export const ideaSelect = {
   archivedAt: true,
   createdAt: true,
   updatedAt: true,
-  requiresHumanApproval: true,
+  humanApprovalKind: true,
   humanApprovalReason: true,
   humanApprovals: { select: { decision: true } },
   issue: { select: { id: true, number: true } },
@@ -124,9 +131,11 @@ type IdeaRow = Prisma.IdeaGetPayload<{ select: typeof ideaSelect }>;
 
 /** The idea as the API shows it: the issue it became, and whether it can be converted now. */
 export function ideaJson(idea: IdeaRow, ideaThreshold: number, humanApprovalsNeeded = 1) {
-  const { issue, rationale, humanApprovals, ...rest } = idea;
+  const { issue, rationale, humanApprovals, humanApprovalKind, humanApprovalReason, ...rest } = idea;
   const approvalsCount = (humanApprovals ?? []).filter((a) => a.decision === "approved").length;
-  const humanApprovalSatisfied = !idea.requiresHumanApproval || approvalsCount >= humanApprovalsNeeded;
+  const rejectionsCount = (humanApprovals ?? []).filter((a) => a.decision === "rejected").length;
+  // #human-approval-gate: held until enough people approve; a rejection keeps it held.
+  const humanApprovalSatisfied = !humanApprovalKind || approvalsCount >= humanApprovalsNeeded;
   return {
     ...rest,
     // Only marketing ideas carry a rationale.
@@ -135,11 +144,15 @@ export function ideaJson(idea: IdeaRow, ideaThreshold: number, humanApprovalsNee
     issueNumber: issue?.number ?? null,
     ideaThreshold,
     humanApproval: {
-      required: idea.requiresHumanApproval,
-      reason: idea.humanApprovalReason ?? null,
+      required: Boolean(humanApprovalKind),
+      kind: humanApprovalKind ?? null,
+      label: humanApprovalKind ? humanApprovalLabel(humanApprovalKind) : null,
+      reason: humanApprovalReason ?? null,
       approvalsCount,
+      rejectionsCount,
       needed: humanApprovalsNeeded,
       satisfied: humanApprovalSatisfied,
+      held: idea.status === "open" && !humanApprovalSatisfied,
     },
     convertible: idea.status === "open" && idea.score >= ideaThreshold && humanApprovalSatisfied,
   };
@@ -368,11 +381,13 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   }
   const { track, rationale } = fields.value;
   assertVettedFields(input);
-  if (input.requiresHumanApproval && input.alreadyVetted) {
-    const message = "An idea that requires human approval cannot skip the gate with alreadyVetted.";
+  if (input.humanApproval && input.humanApproval !== "none" && input.alreadyVetted) {
+    const message = "An idea that needs human approval cannot skip the gate with alreadyVetted.";
     throw new IssueApiError(409, message, { error: "human_approval_required", message });
   }
   const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
+  // #human-approval-gate: the filer judges the idea against the rules, as every verdict does.
+  const judgement = await requireHumanApprovalJudgement(input, scope.projectId);
   const beneficiaryUserId = agent.ownerId;
   // #idea-kind: a Fix or a Feature is filed under the organisation's type for it.
   const typeId = input.typeId ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined);
@@ -389,6 +404,8 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     // Product requests hash as they always did, so their keys keep replaying.
     ...(track === "marketing" ? { track, rationale } : {}),
     ...(input.alreadyVetted ? { alreadyVetted: true, vettedNote: input.vettedNote } : {}),
+    // A flag changes what is made, so a replay must send the same one; `none` hashes as before.
+    ...(judgement.kind ? { humanApproval: judgement.kind, humanApprovalReason: judgement.reason } : {}),
     // Files sent in this request hash by content, not by the ids they were just given (#722).
     ...(input.attachmentIds?.filter((id) => !uploaded.includes(id)).length
       ? { attachmentIds: [...new Set(input.attachmentIds.filter((id) => !uploaded.includes(id)))].sort() }
@@ -432,9 +449,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
           reporterId: beneficiaryUserId,
           beneficiaryUserId,
           createdByAgentId: agent.agentId,
-          ...(input.requiresHumanApproval
-            ? { requiresHumanApproval: true, humanApprovalReason: input.humanApprovalReason ?? null }
-            : {}),
+          ...(judgement.kind ? { humanApprovalKind: judgement.kind, humanApprovalReason: judgement.reason } : {}),
         },
         select: { id: true, number: true },
       });

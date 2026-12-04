@@ -18,6 +18,9 @@ import {
 } from "@/lib/invites";
 import { acceptShareLink, resetShareLink, revokeShareLink } from "@/lib/share-invites";
 import { prisma } from "@/lib/prisma";
+import { isAdminOfOrganisation } from "@/lib/agents/membership";
+import { invalidateAllWorkflows } from "@/lib/workflow";
+import { organisationApprovalsSchema } from "@/lib/workflow-config";
 
 import { RATE_LIMIT_MESSAGE, consumeRateLimit } from "@/lib/rate-limit";
 import {
@@ -123,6 +126,34 @@ export async function renameOrganisationAction(formData: FormData): Promise<void
 
   revalidatePath("/", "layout");
   redirect(`${await orgSettingsPath()}?notice=${encodeURIComponent("Organisation renamed.")}`);
+}
+
+/**
+ * The organisation's human approval settings (#human-approval-gate): its own rules, added to the defaults and before
+ * each project's, and how many people approve a held idea or pull request in projects that set no count of their own.
+ * Owners and admins.
+ */
+export async function updateOrganisationHumanApprovalAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const organisationId = String(formData.get("organisationId") ?? "");
+  const organisation = await memberOrganisationById(prisma, user.id, organisationId);
+  if (!organisation) redirect("/organisations");
+  const back = await orgSettingsPath();
+  if (!(await isAdminOfOrganisation(user, organisationId))) {
+    redirect(`${back}?error=${encodeURIComponent("Only owners and admins can change the human approval settings.")}`);
+  }
+  const rules = String(formData.get("humanApprovalRules") ?? "").trim();
+  if (rules.length > 8000) redirect(`${back}?error=${encodeURIComponent("Human approval rules must be 8,000 characters or fewer.")}`);
+  const needed = organisationApprovalsSchema.safeParse(Number(formData.get("humanApprovalsNeeded")));
+  if (!needed.success) redirect(`${back}?error=${encodeURIComponent(needed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
+  await prisma.organisation.update({
+    where: { id: organisationId },
+    data: { humanApprovalRules: rules || null, humanApprovalsNeeded: needed.data },
+  });
+  // Every project without its own count reads the organisation's.
+  invalidateAllWorkflows();
+  revalidatePath("/", "layout");
+  redirect(`${back}?notice=${encodeURIComponent("Human approval settings saved.")}`);
 }
 
 /**

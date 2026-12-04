@@ -566,8 +566,8 @@ model Bug {
   /// #messages: sessions opened from this issue, and thread messages about it.
   messageThreads            MessageThread[]
   messages                  Message[]
-  /// #human-approval-gate: set when the issue/PR touches a restricted area and needs human sign-off before merging.
-  requiresHumanApproval     Boolean                 @default(false)
+  /// #human-approval-gate: what kind of human approval the issue/PR needs before merging (lib/human-approval-defaults.ts); null when none.
+  humanApprovalKind         HumanApprovalKind?
   humanApprovalReason       String?
   humanApprovals            HumanApproval[]
 
@@ -817,6 +817,11 @@ model Organisation {
   nextNumber         Int                     @default(1)
   /// What every award in this organisation is multiplied by when it is written (#points-multiplier). 1 is normal.
   pointsMultiplier   Decimal                 @default(1) @db.Decimal(8, 2)
+  /// #human-approval-gate: the organisation's own rules for what needs human approval, added to the default rules and
+  /// before each project's. Null when it adds none.
+  humanApprovalRules String?
+  /// #human-approval-gate: how many people (not the creator) approve a held idea or PR, for projects that don't set their own.
+  humanApprovalsNeeded Int                   @default(1)
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
   projects           Project[]
@@ -899,8 +904,9 @@ model Project {
   acceptsGuestIdeas       Boolean                 @default(false)
   /// Optional guidelines shown to applicants when requesting to join.
   contributorGuidelines   String?
-  /// #human-approval-gate: per-project criticality guidelines telling agents what requires human approval. Null falls back to DEFAULT_HUMAN_APPROVAL_GUIDELINES.
-  humanApprovalGuidelines String?
+  /// #human-approval-gate: the project's own rules for what needs human approval, on top of the default rules and the
+  /// organisation's (lib/human-approval-defaults.ts). Null when it adds none.
+  humanApprovalRules      String?
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
@@ -977,7 +983,8 @@ model ProjectWorkflow {
   /// Times marketing work can be sent back to the same claim before it reopens for agents to take.
   revisionLimit          Int               @default(2)
   /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it moves forward or merges.
-  humanApprovalsNeeded   Int               @default(1)
+  /// Null uses the organisation's `humanApprovalsNeeded`.
+  humanApprovalsNeeded   Int?
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @updatedAt
   project                Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -1737,8 +1744,9 @@ model Idea {
   attachments             Attachment[]
   pointEntries            PointEntry[]
   idempotencyKeys         IdempotencyKey[]
-  /// #human-approval-gate: flagged when an idea touches a restricted area and needs human sign-off before converting.
-  requiresHumanApproval   Boolean           @default(false)
+  /// #human-approval-gate: what kind of human approval the idea needs before it can convert; null when none. Set by the
+  /// first verdict (or filing) that flags a kind, and not overwritten by later ones.
+  humanApprovalKind       HumanApprovalKind?
   humanApprovalReason     String?
   humanApprovals          HumanApproval[]
 
@@ -1826,6 +1834,10 @@ model IdeaVerdict {
   summary          String
   /// The full reasoning behind the verdict.
   description      String
+  /// #human-approval-gate: the giver's judgement against the rules: the kind of human approval the idea needs, or null for none.
+  humanApproval       HumanApprovalKind?
+  /// Which rule applies, when it flags a kind.
+  humanApprovalReason String?
   /// Legacy: the comment the first version posted alongside a verdict. New verdicts leave it null.
   commentId        String?     @unique
   createdAt        DateTime    @default(now())
@@ -4052,6 +4064,14 @@ model MarketingAsset {
 
   @@unique([typeId, name])
   @@index([organisationId, typeId])
+}
+
+/// #human-approval-gate: what kind of human approval an idea or issue needs. The list can grow; the labels and default
+/// rules are in lib/human-approval-defaults.ts.
+enum HumanApprovalKind {
+  design_change
+  new_feature
+  other
 }
 
 /// #human-approval-gate: a human member's sign-off or rejection on a flagged idea or issue/PR.
