@@ -39,7 +39,6 @@ const tx = {
   issueClaim: { findMany: claimFindMany, updateMany: claimUpdateMany, create: claimCreate },
   bugActivity: { createMany: activityCreateMany },
   agent: { findFirst: agentFindFirst },
-  issueWatch: { createMany: vi.fn() },
 };
 
 vi.mock("@/lib/prisma", () => ({
@@ -64,7 +63,6 @@ vi.mock("@/auth.config", () => ({ default: {} }));
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null), signIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/revalidate-issue", () => ({ revalidateIssue: vi.fn() }));
-vi.mock("@/lib/notify", () => ({ notifyLater: vi.fn() }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: auditEvent }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn(), issueChangePayload: vi.fn(() => ({})) }));

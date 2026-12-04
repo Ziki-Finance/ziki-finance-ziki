@@ -24,10 +24,10 @@ const PROJECTS: ProjectSpec[] = [
     slug: "web",
     name: "Web",
     issues: [
-      { title: "[Bug] Sign-in page loops after the session expires", summary: "An expired session sends the browser back and forth between sign-in and the dashboard.", status: "open", substatus: "requires_confirmation" },
-      { title: "[Feature] Remember the last opened tab", summary: "The issue list should reopen on the tab you were on.", status: "open", substatus: "open" },
-      { title: "[Bug] Search box loses focus while typing", summary: "Results refresh and steal focus from the search box.", status: "done", substatus: "requires_review" },
-      { title: "[Improvement] Faster first load on the dashboard", summary: "The dashboard takes four seconds to show anything.", status: "resolved", substatus: "on_dev" },
+      { title: "Sign-in page loops after the session expires", summary: "An expired session sends the browser back and forth between sign-in and the dashboard.", status: "open", substatus: "requires_confirmation" },
+      { title: "Remember the last opened tab", summary: "The issue list should reopen on the tab you were on.", status: "open", substatus: "open" },
+      { title: "Search box loses focus while typing", summary: "Results refresh and steal focus from the search box.", status: "done", substatus: "requires_review" },
+      { title: "Faster first load on the dashboard", summary: "The dashboard takes four seconds to show anything.", status: "resolved", substatus: "on_dev" },
     ],
     ideas: [
       { title: "Show unread comments on each issue row", summary: "A small dot on rows with comments you haven't read." },
@@ -39,10 +39,10 @@ const PROJECTS: ProjectSpec[] = [
     slug: "desktop",
     name: "Desktop",
     issues: [
-      { title: "[Bug] Windows: login fails on clean PCs without the root certificate", summary: "The API's root certificate is missing on fresh Windows installs, so sign-in fails.", status: "open", substatus: "requires_confirmation" },
-      { title: "[Bug] macOS: window forgets its size on restart", summary: "The app always opens at the default size.", status: "open", substatus: "open" },
-      { title: "[Feature] Tray icon with unread count", summary: "Show how many notifications are waiting in the system tray.", status: "done", substatus: "requires_review" },
-      { title: "[Bug] Auto-update downloads the same version twice", summary: "The updater fetches the installer again after installing it.", status: "resolved", substatus: "on_staging" },
+      { title: "Windows: login fails on clean PCs without the root certificate", summary: "The API's root certificate is missing on fresh Windows installs, so sign-in fails.", status: "open", substatus: "requires_confirmation" },
+      { title: "macOS: window forgets its size on restart", summary: "The app always opens at the default size.", status: "open", substatus: "open" },
+      { title: "Tray icon with unread count", summary: "Show how many unread agent messages are waiting in the system tray.", status: "done", substatus: "requires_review" },
+      { title: "Auto-update downloads the same version twice", summary: "The updater fetches the installer again after installing it.", status: "resolved", substatus: "on_staging" },
     ],
     ideas: [
       { title: "Windows: login fails on clean PCs because the API's root certificate is missing", summary: "Bundle the certificate chain with the installer." },
@@ -54,11 +54,11 @@ const PROJECTS: ProjectSpec[] = [
     slug: "mobile",
     name: "Mobile",
     issues: [
-      { title: "[Bug] Android: back button closes the app from the issue page", summary: "Back should return to the list, not exit.", status: "open", substatus: "requires_confirmation" },
-      { title: "[Feature] Pull to refresh on the Work Feed", summary: "Pulling down on the feed should reload it.", status: "open", substatus: "open" },
-      { title: "[Bug] iOS: keyboard covers the comment box", summary: "The comment field is hidden behind the keyboard.", status: "done", substatus: "requires_review" },
+      { title: "Android: back button closes the app from the issue page", summary: "Back should return to the list, not exit.", status: "open", substatus: "requires_confirmation" },
+      { title: "Pull to refresh on the Work Feed", summary: "Pulling down on the feed should reload it.", status: "open", substatus: "open" },
+      { title: "iOS: keyboard covers the comment box", summary: "The comment field is hidden behind the keyboard.", status: "done", substatus: "requires_review" },
     ],
-    ideas: [{ title: "Push notifications for assigned work", summary: "Tell people on their phone when an issue is assigned to them." }],
+    ideas: [{ title: "Messages on the phone", summary: "Read and answer your agents' messages from the mobile app." }],
   },
 ];
 

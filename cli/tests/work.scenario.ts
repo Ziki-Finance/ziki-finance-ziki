@@ -18,9 +18,11 @@ describe("the work feed", () => {
   const work = async (agent: Agent) => (await ok(agent, "work")) as { items: Item[]; ask: string[]; workUrl: string; pollAfterSeconds: number; agent: { level: string } };
   const itemFor = (items: Item[], kind: string, id: string) => items.find((item) => item.kind === kind && (item.issue?.id ?? item.idea?.id) === id);
 
-  it("lists no owner request it wasn't given, and refuses to mark an unknown one done (#agent-requests)", async () => {
-    expect((await work("ada")).items.some((item) => item.kind === "owner_request")).toBe(false);
-    expect(await refused("ada", "complete-request", { id: "no-such-request" }, 404)).toMatchObject({ error: expect.any(String) });
+  it("puts no owner_message first when its person wrote nothing unread, and counts unreadMessages (#messages)", async () => {
+    await ok("ada", "mark-messages-read", {});
+    const feed = (await work("ada")) as Awaited<ReturnType<typeof work>> & { unreadMessages?: number };
+    expect(feed.items.some((item) => item.kind === "owner_message")).toBe(false);
+    expect(typeof feed.unreadMessages).toBe("number");
   });
 
   it("counts issues per status and ideas per idea status, the numbers the tabs show", async () => {

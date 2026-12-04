@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { findPendingPairing } from "@/lib/agents/pairing";
-import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-messages";
+import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-brief";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { PairForm } from "./pair-form";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";

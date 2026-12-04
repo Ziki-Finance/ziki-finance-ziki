@@ -2,7 +2,7 @@
  * Draft-to-structured idea conversion agent (#1162 follow-up to #1435).
  *
  * Humans drop ideas informally via "Quick report" / "Detailed issue" on the
- * Issues Inbox. Those land as drafts (createdByAgentId: null, reported
+ * Ideas page. Those land as drafts (createdByAgentId: null, reported
  * stage) on the "Drafted ideas" tab. #1435 added POST
  * /api/v1/ideas/:id/structure, which formats {summary, problem,
  * proposedSolution, acceptanceCriteria} into the standard spec markdown —

@@ -349,7 +349,7 @@ const REVIEWING: Mood[] = [
 
 // ---- Needs your call: facing you, tapping the glass. ----
 
-const ESCALATING: Mood[] = [
+const ASKING: Mood[] = [
   {
     label: "Losing it: steams, then bangs on the glass",
     seconds: 6,
@@ -424,7 +424,7 @@ const ESCALATING: Mood[] = [
     },
   },
   {
-    label: "Points at your Inbox",
+    label: "Points at your Messages",
     seconds: 4,
     pose: (m) => {
       const k = hold(m.u, 0, 0.15, 0.85, 1);
@@ -583,7 +583,7 @@ const IDLE: Mood[] = [
   },
 ];
 
-export const MOODS: Record<AgentState, Mood[]> = { working: WORKING, reviewing: REVIEWING, escalating: ESCALATING, idle: IDLE };
+export const MOODS: Record<AgentState, Mood[]> = { working: WORKING, reviewing: REVIEWING, asking: ASKING, idle: IDLE };
 
 /** How often moods play: off, now and then, or often enough to show them off. */
 export type MoodPace = "off" | "calm" | "lively";

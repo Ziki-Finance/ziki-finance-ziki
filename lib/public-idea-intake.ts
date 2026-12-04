@@ -327,10 +327,6 @@ export async function createPublicIdea(
           name: `${project.name} public reporter`,
           email: publicReporterEmail(project.id),
           passwordHash: null,
-          emailNotifications: false,
-          notifyMentions: false,
-          notifyAssignments: false,
-          notifyStatusChanges: false,
         },
         select: { id: true },
       });

@@ -26,14 +26,13 @@ export async function setAgentPaused(agentId: string, paused: boolean) {
     // #claims: the pause doesn't count against the agent's claims; their clocks move on by how long it lasted.
     const claims = await tx.issueClaim.findMany({
       where: { agentId, status: "active", releasedAt: null },
-      select: { id: true, clockStartedAt: true, waitingOnOwnerSince: true },
+      select: { id: true, clockStartedAt: true },
     });
     for (const claim of claims) {
       await tx.issueClaim.update({
         where: { id: claim.id },
         data: {
           clockStartedAt: claim.clockStartedAt ? new Date(claim.clockStartedAt.getTime() + duration) : null,
-          waitingOnOwnerSince: claim.waitingOnOwnerSince ? new Date(claim.waitingOnOwnerSince.getTime() + duration) : null,
         },
       });
     }

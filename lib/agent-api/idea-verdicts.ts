@@ -484,9 +484,6 @@ export async function convertLocked(
       ...moveTo(decision?.via === "already_vetted" && by.agentId === null ? "open" : rules.convertsTo),
       // #vetted-start-now: counts as confirmed (lib/issue-stage.ts).
       ...(decision?.via === "already_vetted" ? { vettedAt: at } : {}),
-      // A guest report's synthetic reporter cannot sign in and must not become
-      // a watcher. The private tracking URL is the guest's status channel.
-      ...(locked.source === "public" ? {} : { watches: { create: { userId: idea.reporterId } } }),
       activities: {
         create: {
           actorId: idea.reporterId,

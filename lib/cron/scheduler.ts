@@ -29,7 +29,7 @@ async function executeSweepCycle() {
     } else {
       const { claims } = result.sweeps;
       logger.info(
-        `[cron-scheduler] Sweeps completed at ${result.timestamp} (claims released=${claims.released ?? 0})`,
+        `[cron-scheduler] Sweeps completed at ${result.timestamp} (claims expired=${claims.expired ?? 0})`,
       );
     }
   } catch (err) {

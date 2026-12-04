@@ -264,7 +264,7 @@ export async function revokeInviteAction(formData: FormData): Promise<void> {
 
 export type AcceptInviteActionResult = { error?: string };
 
-/** Accept an invite, by its link or from an in-app notification. */
+/** Accept an invite, by its link or from the organisations page. */
 export async function acceptInviteAction(
   _previous: AcceptInviteActionResult | undefined,
   formData: FormData,

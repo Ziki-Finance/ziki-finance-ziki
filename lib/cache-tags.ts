@@ -2,14 +2,14 @@ import { revalidateTag, updateTag } from "next/cache";
 
 /**
  * The cache tags behind lib/lookups.ts and how to expire them. They live
- * apart from the cached reads so a module that only expires a tag (every
- * notification write, through lib/notify.ts) doesn't load Prisma queries,
+ * apart from the cached reads so a module that only expires a tag (an agent's
+ * message to its person, through lib/messages.ts) doesn't load Prisma queries,
  * organisation lookups and the default-data repair code with it.
  */
 
 export const TAGS = {
   issueTypes: "lookup:issue-types",
-  unread: (userId: string) => `notifications:unread:${userId}`,
+  unread: (userId: string) => `messages:unread:${userId}`,
 } as const;
 
 /**

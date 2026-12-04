@@ -30,7 +30,3 @@ export function agentMentionNames(agents: MentionedAgent[]): [string, string][] 
   return agents.map((agent) => [agentMentionId(agent.id), agent.name]);
 }
 
-/** The people to notify when their agents are mentioned, once each. */
-export function agentOwnerIds(agents: MentionedAgent[]): string[] {
-  return [...new Set(agents.map((agent) => agent.ownerUserId))];
-}

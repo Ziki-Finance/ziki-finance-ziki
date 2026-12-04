@@ -5,11 +5,11 @@ import { redirect } from "next/navigation";
 import { agentEditHref } from "@/lib/header-nav";
 import { requireUser } from "@/lib/auth-helpers";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
-import { sendAgentMessage, setAgentInstructions } from "@/lib/agent-messages";
+import { setAgentInstructions } from "@/lib/agent-brief";
 import { checkAgentUsername, renameAgent, replaceAgentSkillsAsPerson, setAgentAvatar, updateAgentProfileAsPerson } from "@/lib/agents/registry";
 
-/** Messages and standing instructions for an agent (#605). The lib checks who may send them. */
-export type AgentMessageActionResult = { ok: true } | { ok: false; error: string };
+/** Standing instructions and profile changes for an agent (#605). The lib checks who may make them. */
+export type AgentActionResult = { ok: true } | { ok: false; error: string };
 
 const PLATFORM_OFF = "The agent platform is turned off on this site.";
 
@@ -21,25 +21,10 @@ function agentIdFrom(formData: FormData): string | null {
   return typeof agentId === "string" && agentId ? agentId : null;
 }
 
-export async function sendAgentMessageAction(
-  _previous: AgentMessageActionResult | undefined,
-  formData: FormData,
-): Promise<AgentMessageActionResult> {
-  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
-  const agentId = agentIdFrom(formData);
-  if (!agentId) return { ok: false, error: "Invalid agent." };
-  const user = await requireUser();
-  const result = await sendAgentMessage(user, agentId, { body: formData.get("body") ?? "" });
-  if (!result.ok) return result;
-  // Messages live in the Inbox's Messages tab.
-  revalidatePath("/inbox");
-  return { ok: true };
-}
-
 export async function setAgentInstructionsAction(
-  _previous: AgentMessageActionResult | undefined,
+  _previous: AgentActionResult | undefined,
   formData: FormData,
-): Promise<AgentMessageActionResult> {
+): Promise<AgentActionResult> {
   if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
   const agentId = agentIdFrom(formData);
   if (!agentId) return { ok: false, error: "Invalid agent." };
@@ -65,7 +50,7 @@ export async function renameAgentAction(agentId: unknown, name: unknown): Promis
 }
 
 /** Pick the agent's avatar from its page; null goes back to the automatic one. */
-export async function setAgentAvatarAction(agentId: unknown, avatar: unknown): Promise<AgentMessageActionResult> {
+export async function setAgentAvatarAction(agentId: unknown, avatar: unknown): Promise<AgentActionResult> {
   if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
   if (typeof agentId !== "string" || !agentId) return { ok: false, error: "Invalid agent." };
   const user = await requireUser();
@@ -125,7 +110,7 @@ export async function checkAgentUsernameAction(agentId: unknown, username: unkno
 }
 
 /** Save the agent's whole skills list from its edit page (#agent-profile), in order. */
-export async function saveAgentSkillsAction(agentId: unknown, skills: unknown): Promise<AgentMessageActionResult> {
+export async function saveAgentSkillsAction(agentId: unknown, skills: unknown): Promise<AgentActionResult> {
   if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
   if (typeof agentId !== "string" || !agentId) return { ok: false, error: "Invalid agent." };
   const user = await requireUser();

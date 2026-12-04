@@ -5,8 +5,8 @@ import { formatIssueNumber } from "@/lib/issue-number";
  * A decision other people made about your work (#your-decisions). When other
  * members' votes close an issue, the person it belongs to (its reporter, or
  * the person it is for) sees on the issue what was decided, who decided it,
- * why and with what evidence, is told by a notification, and can agree or
- * answer it with their evidence, which the voters are told about. Kept free of
+ * why and with what evidence, and can agree or answer it with their
+ * evidence, posted on the issue. Kept free of
  * database imports so the page and the close path can both use it.
  */
 
@@ -93,23 +93,4 @@ export function decisionFor(input: {
     agreedAt: issue.closeAgreedAt ?? null,
     reopenable: isReopenable(issue.closeReason),
   };
-}
-
-/**
- * The note on the notification sent when other people's votes close an
- * issue: what was decided, by how many votes, and the evidence, so the owner
- * learns it without having to open the issue.
- */
-export function decisionNote(input: {
-  reason: string;
-  duplicateOf: { number: number; title?: string | null } | null;
-  votes: number | undefined;
-  threshold: number | undefined;
-  evidence: string | null;
-}): string {
-  const tally = input.votes !== undefined && input.threshold !== undefined ? ` by ${input.votes} of ${input.threshold} votes` : "";
-  const lines = [`${decisionHeadline(input.reason, input.duplicateOf)}${tally}.`];
-  if (input.evidence) lines.push(`Evidence: ${input.evidence}`);
-  lines.push("Open the issue to see who decided and why. If you disagree, respond there with your evidence: the voters are told.");
-  return lines.join("\n");
 }

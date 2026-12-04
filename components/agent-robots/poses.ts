@@ -33,8 +33,8 @@ export type Runtime = {
 /** Things a pose can set off: a tap on the glass (smaller for a polite one), a heavy bang, the screen shaking. */
 export type Effects = { tap: (x: number, y: number, scale?: number) => void; bang: (x: number, y: number) => void; shake: () => void };
 
-const VISOR = { working: "#8fc9ff", reviewing: "#8fc9ff", escalating: "#f6cf6b", idle: "#4f7fc4" };
-const LED = { working: "#6ee7a8", reviewing: "#8fc9ff", escalating: "#f6cf6b", idle: "#3978f6" };
+const VISOR = { working: "#8fc9ff", reviewing: "#8fc9ff", asking: "#f6cf6b", idle: "#4f7fc4" };
+const LED = { working: "#6ee7a8", reviewing: "#8fc9ff", asking: "#f6cf6b", idle: "#3978f6" };
 
 /** A servo settling now and then: the body drops a pixel, briefly. */
 const settle = (t: number, seed: number) => (Math.sin(t * 1.1 + seed) > 0.9 ? 1 : 0);
@@ -61,7 +61,7 @@ export function basePose(rt: Runtime, t: number, fx: Effects): Pose {
         near: { elbow: [7, -40], hand: [12, -46] },
         far: { elbow: [6, -41], hand: [12, -48] },
       };
-    case "escalating": {
+    case "asking": {
       // Taps the glass every couple of seconds: a slow reach, a firm tap, back down.
       const cycle = (t % 2.4) / 2.4;
       const reach = cycle < 0.5 ? 0 : Math.sin(((cycle - 0.5) / 0.5) * Math.PI);
@@ -116,7 +116,7 @@ function runArm(swing: number): Arm {
 }
 
 /** How far each robot and its props reach behind it and in front of it, in canvas pixels. */
-const REACH = { working: [11, 49], reviewing: [11, 29], escalating: [14, 14], idle: [11, 11] } as const;
+const REACH = { working: [11, 49], reviewing: [11, 29], asking: [14, 14], idle: [11, 11] } as const;
 const EDGE = 9, GAP = 10;
 
 /** Lines the robots up from the left edge, each beside the one before. */

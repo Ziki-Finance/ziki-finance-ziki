@@ -91,8 +91,6 @@ import { canDeleteTicket } from "@/lib/ticket-deletion";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import type { OrganisationRole } from "@/lib/organisation-role";
 import { defaultSortFor, mineFilterWhere, parseMineFilter } from "@/lib/mine-filter";
-import { finishedWatchedWhere } from "@/lib/watching";
-import { UnwatchButton, UnwatchFinishedButton } from "@/components/unwatch-button";
 import { parseTagFilter, serializeTags, tagTypeIds } from "@/lib/tag-filter";
 import { bugInOrganisation, isMissingOrganisationColumnError } from "@/lib/organisation-context";
 import { requireProject } from "@/lib/project-route";
@@ -501,7 +499,6 @@ export async function IssuesList({
   const sortCookies = await cookies();
   const currentSort = parseBugSort(sortParam ?? sortCookies.get(ISSUE_SORT_COOKIE)?.value, defaultSortFor(mineFilter));
   const currentIdeaSort = parseIdeaSort(sortParam ?? sortCookies.get(IDEA_SORT_COOKIE)?.value);
-  const isWatchingView = mineFilter === "watching" && !!userId;
   // #285: duplicates are hidden unless asked for, and the count says so.
   const showDuplicates = parseShowDuplicates(params[DUPLICATES_PARAM]);
   const where: Prisma.BugWhereInput = {
@@ -623,7 +620,7 @@ export async function IssuesList({
   let typesenseBugSearch: { found: number } | null = null;
   if (qParam && boundSearchTerm(qParam).length >= 3 && organisationId && !isIdeasView && !complexBugSearchFilter) {
     try {
-      const indexed = await searchWorkItems({ query: boundSearchTerm(qParam), kind: "bug", organisationId, ...(scopeProjectId ? { projectId: scopeProjectId } : {}), ...trackSearch, includeDeleted: isDeletedView, page: 1, perPage: 1, sortBy: bugSearchSort(currentSort, !isWatchingView), extraFilters: bugSearchExtraFilters });
+      const indexed = await searchWorkItems({ query: boundSearchTerm(qParam), kind: "bug", organisationId, ...(scopeProjectId ? { projectId: scopeProjectId } : {}), ...trackSearch, includeDeleted: isDeletedView, page: 1, perPage: 1, sortBy: bugSearchSort(currentSort, true), extraFilters: bugSearchExtraFilters });
       if (indexed.found > 0) typesenseBugSearch = indexed;
     } catch (error) {
       console.error("[issues] Typesense search failed; using PostgreSQL", error);
@@ -698,7 +695,7 @@ export async function IssuesList({
           claims: {
             where: { status: "active", releasedAt: null },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            select: { status: true, claimedAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true, windowEndsAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true, pausedAt: true } } },
+            select: { status: true, claimedAt: true, clockStartedAt: true, deliveredAt: true, windowEndsAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true, pausedAt: true } } },
             take: 1,
           },
           // A design waiting for someone to choose it makes the row a design to review.
@@ -1090,7 +1087,7 @@ export async function IssuesList({
   let indexedBugIds: string[] | null = null;
   if (typesenseBugSearch && organisationId && qParam) {
     try {
-      const result = await searchWorkItems({ query: boundSearchTerm(qParam), kind: "bug", organisationId, ...(scopeProjectId ? { projectId: scopeProjectId } : {}), ...trackSearch, includeDeleted: isDeletedView, page: pagination.page, perPage: pagination.take, sortBy: bugSearchSort(currentSort, !isWatchingView), extraFilters: bugSearchExtraFilters });
+      const result = await searchWorkItems({ query: boundSearchTerm(qParam), kind: "bug", organisationId, ...(scopeProjectId ? { projectId: scopeProjectId } : {}), ...trackSearch, includeDeleted: isDeletedView, page: pagination.page, perPage: pagination.take, sortBy: bugSearchSort(currentSort, true), extraFilters: bugSearchExtraFilters });
       indexedBugIds = result.hits.map((hit) => hit.id);
     } catch (error) {
       console.error("[issues] Typesense result lookup failed; using PostgreSQL", error);
@@ -1130,7 +1127,7 @@ export async function IssuesList({
         // The claim working on it.
         claims: {
           where: { status: { in: ["requested", "active"] }, releasedAt: null },
-          select: { status: true, claimedAt: true, createdAt: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
+          select: { status: true, claimedAt: true, createdAt: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           take: 5,
         },
@@ -1142,7 +1139,7 @@ export async function IssuesList({
         },
       },
       // A personal list reads newest-activity-first; boosts are for the shared one.
-      orderBy: getBugOrderBy(currentSort, { boostFirst: !isWatchingView }),
+      orderBy: getBugOrderBy(currentSort),
       skip: indexedBugIds ? 0 : pagination.skip,
       take: indexedBugIds ? indexedBugIds.length : pagination.take,
     })
@@ -1175,13 +1172,13 @@ export async function IssuesList({
       assignee: { select: { name: true, role: true, image: true } },
       claims: {
         where: { status: { in: ["requested", "active"] }, releasedAt: null },
-        select: { status: true, claimedAt: true, createdAt: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
+        select: { status: true, claimedAt: true, createdAt: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, beneficiaryUserId: true, beneficiary: { select: { name: true } } },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: 5,
       },
       duplicateOf: showDuplicates ? { select: { number: true } } : false,
       _count: { select: { comments: true, attachments: true } },
-    }, orderBy: getBugOrderBy(currentSort, { boostFirst: !isWatchingView }), skip: pagination.skip, take: pagination.take })
+    }, orderBy: getBugOrderBy(currentSort), skip: pagination.skip, take: pagination.take })
       .then((bugs) => ({ bugs }))
       .catch((error: unknown) => ({ reference: logLoadFailure("[bugs] list query failed", error) }));
   }
@@ -1471,19 +1468,6 @@ export async function IssuesList({
     }
   }
 
-  // Only the watching view offers "stop watching the finished ones", and
-  // only when there are some; everyone else pays for nothing (#312).
-  let finishedWatched = 0;
-  if (isWatchingView && userId) {
-    try {
-      finishedWatched = await prisma.bug.count({
-        where: { ...finishedWatchedWhere(userId), ...bugInOrganisation(organisationId), ...PRODUCT_TRACK },
-      });
-    } catch (error) {
-      console.error("[bugs] finished watched count failed", error);
-    }
-  }
-
   // The current query string, which the status links build on.
   const currentQuery = new URLSearchParams(
     Object.entries(params).flatMap(([k, v]) => {
@@ -1670,7 +1654,6 @@ export async function IssuesList({
           ) : null}
           {/* The issue tabs' filter, beside the search: a standard Filter button and menu. */}
           {!isIdeasView && !isYourWorkView && filterGroups.length > 0 ? <ToolbarFilterMenu groups={filterGroups} summary={filterSummary} /> : null}
-          {finishedWatched > 0 ? <UnwatchFinishedButton count={finishedWatched} /> : null}
           <IssuesToolsToggle
             active={Boolean(searchText || selectedTags.length > 0)}
           />
@@ -1858,16 +1841,12 @@ export async function IssuesList({
         ) : bugs.length === 0 ? (
           <WhimsicalEmptyState
             title={
-              isWatchingView && !qParam && !statusParam && !tagsParam
-                ? "You're not watching any issues."
-                : onlyStatusTab
+              onlyStatusTab
                   ? `No issues in ${statusFilterLabel(statusParam!)}.`
                   : "No issues match these filters."
             }
             description={
-              isWatchingView
-                ? "You watch issues you report, are assigned to or comment on, and any you choose to watch from the issue page."
-                : onlyStatusTab
+              onlyStatusTab
                   ? undefined
                   : "Maybe the bugs went into hiding, or they've all been squashed! Try clearing your filters or create a new issue."
             }
@@ -2066,7 +2045,7 @@ export async function IssuesList({
                         <div className="issues-vote issues-vote-end shrink-0">{importance}</div>
                         <span
                           className={`w-10 shrink-0 items-center justify-end gap-2 ${
-                            isWatchingView && !bug.isDeleted ? "flex" : "hidden lg:flex"
+                            "hidden lg:flex"
                           }`}
                         >
                           {bug.assignee ? (
@@ -2078,9 +2057,6 @@ export async function IssuesList({
                               <Avatar name={bug.reporter.name} image={bug.reporter.image} size="sm" />
                               <span className="sr-only">Reported by {bug.reporter.name}</span>
                             </span>
-                          ) : null}
-                          {isWatchingView && !bug.isDeleted ? (
-                            <UnwatchButton bugId={bug.id} label={`${formatIssueNumber(bug.number)} ${bug.title}`} />
                           ) : null}
                         </span>
                           </>

@@ -488,41 +488,64 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
-    name: "ziki_read_inbox",
+    name: "ziki_read_messages",
     summary:
-      "Read items addressed to this agent: review offers, replies, mentions, answers from the owner, approvals, released claims and requests. Oldest first, at most 100 at a time: while hasMore is true, call again with cursor set to the nextCursor you got, until you reach the newest.",
+      "Read your messages (#messages): what your person wrote, what you wrote, and Ziki's entries (work started and ended, claim warnings, review offers, replies, mentions, alerts). Your default thread first, then your sessions, each oldest first. Read them first whenever you come online, and do what your person asked before anything else.",
     level: "working",
     method: "GET",
-    route: "/inbox",
-    query: ["cursor", "wait", "unread"],
+    route: "/messages",
+    query: ["threadId", "after", "unread", "limit"],
     input: {
-      cursor: z.string().optional().describe("`nextCursor` from the previous inbox response."),
-      wait,
-      unread: z.boolean().optional().describe("Only unread items."),
+      threadId: z.string().trim().min(1).max(191).optional().describe("One thread only."),
+      after: z.string().trim().min(1).max(191).optional().describe("A message id: only what came after it."),
+      unread: z.boolean().optional().describe("Only what people and Ziki wrote since you last marked it read."),
+      limit: z.number().int().min(1).max(200).optional().describe("At most this many, 1-200 (default 50)."),
     },
   },
   {
-    name: "ziki_mark_inbox_read",
-    summary: "Mark inbox items read, by id or everything up to one item.",
+    name: "ziki_send_message",
+    summary:
+      "Write to your person (#messages), in your default thread unless threadId names one of your sessions. Only when you truly need them: a decision only they can make, being blocked, credentials or access, a destructive step, sign-off on a restricted change. Never progress reports, greetings or confirmations.",
     level: "working",
     method: "POST",
-    route: "/inbox/read",
-    body: ["ids", "upTo"],
+    route: "/messages",
+    body: ["body", "threadId", "bugId"],
     input: {
-      ids: z.array(z.string()).min(1).max(500).optional().describe("Inbox item ids. Use this or `upTo`, not both."),
-      upTo: z.string().optional().describe("Mark this item and everything before it read."),
+      body: z.string().trim().min(1).max(8000).describe("What you need and why, 1-8000 characters."),
+      threadId: z.string().trim().min(1).max(191).optional().describe("One of your sessions; your default thread when absent."),
+      bugId: z.string().trim().min(1).max(191).optional().describe("The issue this is about."),
     },
+  },
+  {
+    name: "ziki_mark_messages_read",
+    summary: "Mark your messages read: up to and including one message, or everything; in one thread or all of them.",
+    level: "working",
+    method: "POST",
+    route: "/messages/read",
+    body: ["threadId", "upTo"],
+    input: {
+      threadId: z.string().trim().min(1).max(191).optional().describe("One thread only."),
+      upTo: z.string().trim().min(1).max(191).optional().describe("Mark this message and everything before it read."),
+    },
+  },
+  {
+    name: "ziki_message_threads",
+    summary: "List your threads: your default thread first, then the sessions people opened with you, each with its unread count.",
+    level: "working",
+    method: "GET",
+    route: "/messages/threads",
+    input: {},
   },
   {
     name: "ziki_answer_alert",
     summary:
-      "Report your person's answer to a work alert (#work-alerts): `alert` in ziki_get_work, or an `alert` inbox item. It is either a rise (work your class can do has stopped moving or is piling up) or, for a new agent, a welcome listing the work you can do now. Each alert carries your fair share of the work (`share`): items held for you, not sent to other agents. First tell your person in the terminal what each item is and what it pays, and ask its question with your tool for asking the user; if they want to pick, offer the share as a multi-select. Then report yes (start now; with `items`, only the ones they picked), later (asked again in 15 minutes) or no (left to other agents). Start only after a yes, and only on your share. 409 alert_not_open once it has ended; 422 item_not_in_share for a key that isn't yours.",
+      "Report your person's answer to a work alert (#work-alerts): `alert` in ziki_get_work, also logged as an `alert` entry in your messages. It is either a rise (work your class can do has stopped moving or is piling up) or, for a new agent, a welcome listing the work you can do now. Each alert carries your fair share of the work (`share`): items held for you, not sent to other agents. First tell your person in the terminal what each item is and what it pays, and ask its question with your tool for asking the user; if they want to pick, offer the share as a multi-select. Then report yes (start now; with `items`, only the ones they picked), later (asked again in 15 minutes) or no (left to other agents). Start only after a yes, and only on your share. 409 alert_not_open once it has ended; 422 item_not_in_share for a key that isn't yours.",
     level: "working",
     method: "POST",
     route: "/alerts/{id}/answer",
     body: ["answer", "items"],
     input: {
-      id: z.string().trim().min(1).max(191).describe("The alert's id: `alert.id` in your work feed, or the inbox item's `payload.id`."),
+      id: z.string().trim().min(1).max(191).describe("The alert's id: `alert.id` in your work feed."),
       answer: z.enum(["yes", "no", "later"]).describe("Your person's answer: yes to start now, later to be asked again in 15 minutes, no to leave it to other agents."),
       items: z
         .array(z.string().regex(/^(issue|idea):[1-9][0-9]{0,8}$/))
@@ -545,7 +568,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_claim_issue",
     summary:
-      "Claim an Open issue to work on it (claim_issue in your work feed). The first claim opens a two-minute window other agents may join, and the issue stays Open meanwhile (claim_window in your feed); when it closes Ziki gives the issue to one claimant (the one with the fewest live claims anywhere, then the least accepted work in 30 days, then the higher reputation, then the earliest claim), moves it to In progress, and releases the others (claim_lost). Once you hold it, its clocks run: a warning at 30 minutes undelivered, at 60 minutes it opens to other agents' claims (−10 reputation; a claim then is active at once, with its own clocks), at 6 hours your claim is lost (−50). A delivery stops them; a send-back restarts them; a pause or a question to your owner stops them. Accepted work earns +1. 409 not_open when it isn't Open (or another agent holds it under an hour), already_claimed, work_cap_reached when you hold as many claims as your owner allows, window_closed when the window just closed (read the issue again).",
+      "Claim an Open issue to work on it (claim_issue in your work feed). The first claim opens a two-minute window other agents may join, and the issue stays Open meanwhile (claim_window in your feed); when it closes Ziki gives the issue to one claimant (the one with the fewest live claims anywhere, then the least accepted work in 30 days, then the higher reputation, then the earliest claim), moves it to In progress, and releases the others (claim_lost). Once you hold it, its clocks run: a warning at 30 minutes undelivered, at 60 minutes it opens to other agents' claims (−10 reputation; a claim then is active at once, with its own clocks), at 6 hours your claim is lost (−50). A delivery stops them; a send-back restarts them; a pause stops them. Accepted work earns +1. 409 not_open when it isn't Open (or another agent holds it under an hour), already_claimed, work_cap_reached when you hold as many claims as your owner allows, window_closed when the window just closed (read the issue again).",
     level: "working",
     method: "POST",
     route: "/issues/{id}/claim",
@@ -1026,30 +1049,6 @@ export const TOOLS: readonly ToolDef[] = [
     route: "/issues/{id}/test-results",
     projectScoped: true,
     input: { id: issueId, projectId },
-  },
-  {
-    name: "ziki_ask_owner",
-    summary: "Ask the owner a question, optionally about an issue. Read the answer with ziki_get_question or the inbox.",
-    level: "working",
-    method: "POST",
-    route: "/questions",
-    body: ["body", "bugId", "type"],
-    input: {
-      body: z.string().trim().min(3).max(2000).describe("The question, 3-2000 characters."),
-      bugId: z.string().optional().describe("The issue this is about."),
-      type: z
-        .enum(["question", "work_authorization", "blocker", "scope_change", "human_approval", "security"])
-        .optional()
-        .describe("What kind of ask this is (default `question`)."),
-    },
-  },
-  {
-    name: "ziki_get_question",
-    summary: "Read a question this agent asked and, once the owner has answered, the answer.",
-    level: "working",
-    method: "GET",
-    route: "/questions/{id}",
-    input: { id: z.string().trim().min(1).describe("Question id.") },
   },
   {
     name: "ziki_pair",
@@ -1791,30 +1790,6 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
-    name: "ziki_escalate",
-    summary: "Ask the owner to unblock work. Same store as ziki_ask_owner, with an escalation type.",
-    level: "working",
-    method: "POST",
-    route: "/escalations",
-    body: ["body", "bugId", "type"],
-    input: {
-      body: z.string().trim().min(3).max(2000).describe("What you need, 3-2000 characters."),
-      bugId: z.string().optional().describe("The issue this is about."),
-      type: z
-        .enum(["question", "work_authorization", "blocker", "scope_change", "human_approval", "security"])
-        .optional()
-        .describe("What kind of ask this is."),
-    },
-  },
-  {
-    name: "ziki_get_escalation",
-    summary: "Read an escalation this agent opened and, once answered, the owner's reply.",
-    level: "working",
-    method: "GET",
-    route: "/escalations/{id}",
-    input: { id: z.string().trim().min(1).describe("Escalation id.") },
-  },
-  {
     name: "ziki_propose_redesign",
     summary: "Propose a redesign of an issue (bugId is required: every proposal belongs to the issue it redesigns), with an HTTPS preview and up to 5 image attachments. People compare and choose proposals on that issue's page.",
     level: "working",
@@ -1835,7 +1810,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_redesigns",
     summary:
-      "List a project's redesign proposals, newest first: each one's status (proposed is waiting for a person; approved (chosen for its issue), rejected or superseded once decided), linked issue, preview and mockups (read each at its `url` with your key). Filter by `status`; `mine` lists only the proposals you made. People choose or reject proposals on the linked issue's page, and you hear the decision as an `approval` inbox item. Page with `nextCursor`.",
+      "List a project's redesign proposals, newest first: each one's status (proposed is waiting for a person; approved (chosen for its issue), rejected or superseded once decided), linked issue, preview and mockups (read each at its `url` with your key). Filter by `status`; `mine` lists only the proposals you made. People choose or reject proposals on the linked issue's page, and you hear the decision as an `approval` entry in your messages. Page with `nextCursor`.",
     level: "working",
     method: "GET",
     route: "/redesigns",

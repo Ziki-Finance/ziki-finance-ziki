@@ -93,7 +93,6 @@ export async function fileIssue(page: Page, title: string) {
           description: idea.description,
           reporterId: idea.reporterId,
           beneficiaryUserId: idea.beneficiaryUserId,
-          watches: { create: { userId: idea.reporterId } },
         },
         select: { id: true, number: true },
       });

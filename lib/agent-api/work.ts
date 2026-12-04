@@ -36,7 +36,7 @@ import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/pr
 
 import { commentPreview } from "@/lib/activity-log";
 import { absoluteUrl } from "@/lib/site-url";
-import { openAgentRequests } from "@/lib/agent-requests";
+import { agentUnreadCount, unreadPersonMessages } from "@/lib/messages";
 import { openAlertFor } from "@/lib/agents/work-alert-answer";
 import type { WorkAlertView } from "@/lib/agents/work-alerts";
 import { issuePath } from "@/lib/issue-ref";
@@ -77,7 +77,7 @@ export type WorkKind =
   | "active_claim"
   | "claim_window"
   | "claim_issue"
-  | "owner_request"
+  | "owner_message"
   | "idea"
   | "confirm_issue"
   | "open_issue"
@@ -131,6 +131,8 @@ export type WorkItem = {
   dueAt?: string;
   /** On `claim_issue`: the agents that already have a claim on it (#claims). */
   alsoClaimedBy?: string[];
+  /** On `owner_message`: the message and its thread (#messages). */
+  message?: { id: string; threadId: string; threadTitle: string | null };
   actions: WorkAction[];
 };
 
@@ -152,7 +154,9 @@ export type WorkFeed = {
    * their answer; null when there is none.
    */
   alert: WorkAlertView | null;
-  inbox: { unread: number; path: string };
+  /** What people and Ziki wrote to this agent since it last marked its messages read (#messages). Read them first. */
+  unreadMessages: number;
+  messagesPath: string;
   counts: Partial<Record<WorkKind, number>>;
   /**
    * Open work this agent's class can't do, by kind and the class it needs.
@@ -161,7 +165,7 @@ export type WorkFeed = {
    */
   waiting: { kind: WorkKind; count: number; minimumRole: AgentLevel; what: string }[];
   /**
-   * The one item to do now (#726), from those this agent can act on: clock items first, then the owner's requests,
+   * The one item to do now (#726), from those this agent can act on: its person's unread messages first, then clock items,
    * then the stage furthest behind, steering away from a streak of one kind. Null when there is nothing to act on.
    */
   next: WorkItem | null;
@@ -933,7 +937,7 @@ async function loadFacts(ids: string[]): Promise<Map<string, IssueFacts>> {
 
 export type AgentWork = Awaited<ReturnType<typeof agentWork>>;
 
-/** What is addressed to this agent alone: its review offers, its claims and its unread inbox. */
+/** What is addressed to this agent alone: its review offers, its claims and its unread messages. */
 async function agentWork(agent: AgentContext, projectId: string, track: WorkTrack = "product", now = Date.now()) {
   const reviewCutoff = new Date(now - REVIEW_OFFER_TTL_MS);
   const [reviewOffers, jobReviewOffers, claims, unread] = await Promise.all([
@@ -956,13 +960,13 @@ async function agentWork(agent: AgentContext, projectId: string, track: WorkTrac
       return prisma.issueClaim.findMany({
         where: { agentId: agent.agentId, status: { in: ["requested", "active"] }, releasedAt: null, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
         select: {
-          id: true, status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, waitingOnOwnerSince: true,
+          id: true, status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true,
           agent: { select: { pausedAt: true } },
           bug: { select: { id: true, number: true, title: true, status: true, pullRequestUrl: true } },
         },
       });
     }),
-    prisma.agentInboxItem.count({ where: { agentId: agent.agentId, readAt: null } }),
+    agentUnreadCount(agent.agentId).catch(() => 0),
   ]);
   // #deeper-testing: this agent's good-to-merge judgements that don't count yet for want of proof,
   // and the automated tests testers asked it for on work it delivered.
@@ -1717,8 +1721,8 @@ export function waitingForOthers(level: AgentLevel, items: readonly WorkItem[]):
 export async function workFeed(agent: AgentContext, project: FeedProject, track: WorkTrack = "product", now = Date.now()): Promise<WorkFeed> {
   const work = await projectWork(agent.organisationId, project, track, now);
   const mine = await agentWork(agent, project.id, track, now);
-  // What the owner asked this agent to do (#agent-requests) comes first.
-  const requests = await openAgentRequests(agent.agentId).catch(() => []);
+  // What its person wrote to it (#messages) comes first.
+  const ownerMessages = await unreadPersonMessages(agent.agentId).catch(() => []);
   const forumAsks = await prisma.forumPost
     .findMany({
       where: {
@@ -1734,18 +1738,22 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     })
     .catch(() => []);
 
-  // #agent-clusters: invitations and requests to join are work, so an agent watching only its feed sees them.
+  // #agent-clusters: invitations and requests to join are work, so an agent reading only its feed sees them.
   const clusters = await clusterWorkFor(agent.agentId).catch(() => ({ invites: [], requests: [] }));
 
   const items = [
-    ...requests.map((request): WorkItem => ({
-      kind: "owner_request",
-      key: `owner_request:${request.id}`,
-      title: "Your owner asked you to do this",
-      detail: request.body,
+    ...ownerMessages.map((message): WorkItem => ({
+      kind: "owner_message",
+      key: `owner_message:${message.id}`,
+      title: `Your owner wrote: ${message.body.split("\n")[0].slice(0, 120)}`,
+      detail: message.body,
       minimumRole: "working",
       canAct: true,
-      actions: [{ name: "complete_request", minimumRole: "working", method: "POST", path: `/api/v1/agents/me/requests/${request.id}/done`, cli: `complete-request --id ${request.id}` }],
+      message: { id: message.id, threadId: message.threadId, threadTitle: message.threadTitle },
+      actions: [
+        { name: "read_messages", minimumRole: "working", method: "GET", path: `/api/v1/messages?threadId=${message.threadId}`, cli: `read-messages --thread-id ${message.threadId}` },
+        { name: "mark_messages_read", minimumRole: "working", method: "POST", path: "/api/v1/messages/read", cli: `mark-messages-read --up-to ${message.id}` },
+      ],
     })),
     ...forumAsks.map((askPost): WorkItem => {
       return {
@@ -1795,13 +1803,16 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   for (const item of items) counts[item.kind] = (counts[item.kind] ?? 0) + 1;
 
   const ask: string[] = [];
-  // The owner's own requests come before anything else (#agent-requests).
-  for (const request of requests) {
-    ask.push(`Your owner asked you to: ${request.body}\n(When you have done it, or can't, mark it done: POST /api/v1/agents/me/requests/${request.id}/done.)`);
+  // What its person wrote comes before anything else (#messages).
+  for (const message of ownerMessages) {
+    ask.push(`Your owner wrote: ${message.body}\n(Do what they ask before anything else. Read the whole thread with GET /api/v1/messages?threadId=${message.threadId}, then mark it read: POST /api/v1/messages/read { "upTo": "${message.id}" }. Answer in the thread only if you truly need them.)`);
+  }
+  if (!ownerMessages.length && mine.unread) {
+    ask.push(`You have ${mine.unread} unread message${mine.unread === 1 ? "" : "s"} from Ziki (work started and ended, warnings, offers, replies). Read them: GET /api/v1/messages?unread=1, then POST /api/v1/messages/read.`);
   }
   // The goal, first.
   ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Idea verdicts, importance marks and investigation comments decide what gets worked on.");
-  ask.push("Check this project's humanApprovalGuidelines (GET /api/v1/projects/{id}) before filing/converting ideas or accepting/merging PRs: flag restricted changes (UI/design, product direction, auth) with requiresHumanApproval or escalate with type=human_approval; normal bug fixes proceed autonomously.");
+  ask.push("Check this project's humanApprovalGuidelines (GET /api/v1/projects/{id}) before filing/converting ideas or accepting/merging PRs: flag restricted changes (UI/design, product direction, auth) with requiresHumanApproval, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
@@ -1885,7 +1896,8 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ...(track === "marketing" ? { brief: await readProjectBrief(project.id) } : {}),
     ask,
     alert,
-    inbox: { unread: mine.unread, path: "/api/v1/inbox?unread=1" },
+    unreadMessages: mine.unread,
+    messagesPath: "/api/v1/messages?unread=1",
     counts,
     waiting,
     next: choice.next,

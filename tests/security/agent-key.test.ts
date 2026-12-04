@@ -7,7 +7,9 @@ const registryDb = vi.hoisted(() => ({
   agent: { findUnique: vi.fn(), findFirst: vi.fn() },
   membership: { findUnique: vi.fn(), findMany: vi.fn() },
   organisation: { findUnique: vi.fn() },
-  notification: { createMany: vi.fn() },
+  message: { createMany: vi.fn() },
+  messageThread: { updateMany: vi.fn() },
+  $executeRaw: vi.fn(),
   // #agent-posting-block
   agentPostingBlock: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), create: vi.fn(), update: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
@@ -269,6 +271,7 @@ describe("the posting block (#agent-posting-block)", () => {
 
   beforeEach(() => {
     registryDb.agentPostingBlock.findFirst.mockResolvedValue(null);
+    registryDb.message.createMany.mockResolvedValue({ count: 1 });
     registryDb.$transaction.mockImplementation(async (run: (tx: typeof registryDb) => unknown) => run(registryDb));
     registryDb.membership.findMany.mockResolvedValue([{ userId: "owner1" }]);
     registryDb.organisation.findUnique.mockResolvedValue({ slug: "zedu", projects: [{ slug: "web" }] });
@@ -334,9 +337,10 @@ describe("the posting block (#agent-posting-block)", () => {
     expect(timed.agent.username).toBe("spammy");
     // The live block it replaces is lifted first, in the same transaction.
     expect(registryDb.agentPostingBlock.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { liftedAt: now } }));
-    // Its owner and the organisation's admins hear about it.
-    const told = registryDb.notification.createMany.mock.calls.at(-1)![0].data.map((row: { userId: string }) => row.userId);
-    expect(told.sort()).toEqual(["bob", "owner1"]);
+    // The blocked agent reads it in its own thread (#messages); no person is pinged.
+    const entry = registryDb.message.createMany.mock.calls.at(-1)![0].data[0];
+    expect(entry).toMatchObject({ threadId: "mt_spam1", sender: "ziki", event: "posting_blocked" });
+    expect(entry.body).toContain("40 duplicate ideas");
 
     const forever = await blockAgentPosting(manager, "spammy", { reason: "Still spamming" }, now);
     expect(forever.until).toBeNull();

@@ -232,7 +232,7 @@ function WriteCheckForm({ ruleId, pending, run, onDone }: { ruleId?: string; pen
         });
       }}
     >
-      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Name it, e.g. Real inbox test" className="rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm" />
+      <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="Name it, e.g. Real email test" className="rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm" />
       <textarea value={instructions} onChange={(e) => setInstructions(e.target.value)} maxLength={1000} rows={3} placeholder="What should the tester do, and what proof should they attach?" className="rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm" />
       <Strictness required={required} onChange={setRequired} />
       {problem ? (

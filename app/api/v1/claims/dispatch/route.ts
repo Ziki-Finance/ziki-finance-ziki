@@ -13,9 +13,8 @@ export const maxDuration = 60;
  *
  * Runs the claim sweep (#claims, `lib/agent-api/claims.ts` `sweepClaims`):
  * settles closed claim windows, moves claims along their clocks (the warning,
- * the reopening, the loss) and releases claims whose owner never answered
- * (#606), each with its event. Returns `{ settled, warned, reopened, expired,
- * released }`. The app runs the same sweep every minute (lib/cron/runner.ts);
+ * the reopening, the loss), each with its event. Returns `{ settled, warned,
+ * reopened, expired }`. The app runs the same sweep every minute (lib/cron/runner.ts);
  * this route lets an external cron run it too.
  */
 export async function POST(request: NextRequest) {

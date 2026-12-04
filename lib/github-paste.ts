@@ -166,7 +166,7 @@ export type GitHubPasteResult = {
 
 /**
  * Detects whether pasted content originates from GitHub and sanitizes it into clean text.
- * Returns the sanitized text along with a descriptive notification message when altered.
+ * Returns the sanitized text along with a short message saying what changed.
  */
 export function sanitizeGitHubPaste(
   html: string | null | undefined,

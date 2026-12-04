@@ -17,16 +17,13 @@ const mocks = vi.hoisted(() => ({
   inProgressWork: vi.fn(),
   publish: vi.fn(),
   audit: vi.fn(),
-  notifyLater: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth-helpers", () => ({ requireSuperAdmin: vi.fn() }));
-vi.mock("@/lib/agent-notifications", () => ({ notifyAgentQuestion: vi.fn() }));
 vi.mock("@/lib/agent-api/idle", async (original) => ({ ...await original<typeof import("@/lib/agent-api/idle")>(), idleInProgress: mocks.idleInProgress, inProgressWork: mocks.inProgressWork }));
 vi.mock("@/lib/agent-api/stranded-delivery", () => ({ strandedDelivery: mocks.strandedDelivery }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: mocks.publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: mocks.audit }));
-vi.mock("@/lib/notify", () => ({ notifyLater: mocks.notifyLater }));
 vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ managerVoteWeight: 2, abandonThreshold: 2, abandonCheckMinutes: 120 })) }));
 vi.mock("@/lib/issue-ref", () => ({
   parseIssueRef: vi.fn((ref: string) => ref),
@@ -201,7 +198,7 @@ describe("abandon votes (#abandon)", () => {
     expect(db.issueClaim.update).not.toHaveBeenCalled();
   });
 
-  it("notifies issue watchers when the vote releases the claim and reopens the issue", async () => {
+  it("releases the claim and reopens the issue when the vote reaches the threshold, ending the agent's work", async () => {
     const heldClaim = {
       id: "claim-1",
       agentId: "agent-owner-cara",
@@ -219,8 +216,7 @@ describe("abandon votes (#abandon)", () => {
     await expect(voteAbandoned(manager(), "p1", "b8", { summary: "No progress since the last check." })).resolves.toMatchObject({ abandoned: true, status: "open" });
     expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-1" }, data: expect.objectContaining({ status: "released", releaseReason: "abandoned" }) });
     expect(db.bug.update).toHaveBeenCalledWith({ where: { id: "b8" }, data: { status: "open", substatus: "open", assigneeId: null } });
-    expect(mocks.notifyLater).toHaveBeenCalledWith({
-      kind: "status_changed", actorId: "owner-dana", actorName: "Manager", bugId: "b8", bugTitle: "A sample issue", reporterId: "owner-reporter", from: "in_progress", to: "open",
-    });
+    // The release is published, so the agent's thread logs that its work ended (#messages).
+    expect(mocks.publish).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: "claim.released", payload: expect.objectContaining({ claimId: "claim-1", reason: "abandoned" }) }));
   });
 });

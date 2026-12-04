@@ -169,13 +169,13 @@ function TopNav({ pathname, projectSlug }: { pathname: string | null; projectSlu
   );
 }
 
-/** The envelope (#inbox): opens the inbox straight away; its count is unread notifications plus escalations waiting on you. */
-function InboxEnvelope({ unreadCount, pendingEscalations, active }: { unreadCount: number; pendingEscalations: number; active: boolean }) {
-  const total = unreadCount + pendingEscalations;
-  const label = total > 0 ? `Inbox, ${total} unread` : "Inbox";
+/** The envelope (#messages): opens Messages; its count is what your agents wrote to you that you haven't read. */
+function MessagesEnvelope({ unreadCount, active }: { unreadCount: number; active: boolean }) {
+  const total = unreadCount;
+  const label = total > 0 ? `Messages, ${total} unread` : "Messages";
   return (
     <Link
-      href="/inbox"
+      href="/messages"
       aria-label={label}
       title={label}
       aria-current={active ? "page" : undefined}
@@ -204,7 +204,6 @@ export function AppHeader({
   isRealSuperAdmin,
   isRealAdmin,
   unreadCount = 0,
-  pendingEscalationsCount = 0,
   userId,
   organisationOptions = [],
   externalProjects = [],
@@ -229,8 +228,8 @@ export function AppHeader({
   role?: AppRole | null;
   isRealSuperAdmin?: boolean;
   isRealAdmin?: boolean;
+  /** What the person's agents wrote to them, unread (#messages). */
   unreadCount?: number;
-  pendingEscalationsCount?: number;
   userId?: string | null;
   organisationOptions?: OrganisationOption[];
   externalProjects?: ExternalProjectChoice[];
@@ -392,8 +391,8 @@ export function AppHeader({
             ) : null}
           </div>
 
-          {/* Escalations, as an envelope, then the bell last. */}
-          <InboxEnvelope key={`${userId}:${activeOrganisationId}:${pathname}`} unreadCount={unreadCount} pendingEscalations={pendingEscalationsCount} active={isNavItemActive(pathname, "/inbox")} />
+          {/* Messages, as an envelope, last. */}
+          <MessagesEnvelope key={`${userId}:${activeOrganisationId}:${pathname}`} unreadCount={unreadCount} active={isNavItemActive(pathname, "/messages")} />
         </div>
       </div>
     </header>

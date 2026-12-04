@@ -62,7 +62,7 @@ export function InsufficientVotesAuditBanner({
           Currently it has <strong>{voteCount}</strong> ({votesNeeded} more needed).
           {auditRequested
             ? " An audit has been dispatched to active reviewer agents to unblock this ticket."
-            : " Work remains locked in idea triage. You can request an automated audit or wait for 48h auto-escalation."}
+            : " Work remains locked in idea triage. You can request an automated audit or wait 48 hours for it to move on its own."}
         </p>
 
         {/* Clean Ziki-style progress meter */}
@@ -112,7 +112,7 @@ export function InsufficientVotesAuditBanner({
           </button>
         ) : (
           <span className="text-xs font-medium text-emerald-800">
-            ✓ Reviewers notified
+            ✓ Reviewers asked
           </span>
         )}
       </div>

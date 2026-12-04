@@ -55,7 +55,7 @@ export const ROLE_CHANGE_ERRORS: Record<
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /**
- * Changes a user's site-wide role (escalation or demotion).
+ * Changes a user's site-wide role (promotion or demotion).
  * Bumps User.sessionVersion to invalidate any existing JWT sessions (#655).
  * Logs an audit message for the privilege change.
  */

@@ -120,7 +120,7 @@ export function SkillsDirectory({
 
   return (
     <div className="mx-auto w-full max-w-[1200px] space-y-8 pb-16">
-      {/* Toast Notification */}
+      {/* Toast */}
       {toastMessage && (
         <div
           role="status"

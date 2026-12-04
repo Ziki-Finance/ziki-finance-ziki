@@ -298,8 +298,8 @@ export default function ErrorsPage() {
             <DocsInlineCode>blockedReason</DocsInlineCode> before retrying.
           </li>
           <li>
-            When a person has to decide, escalate with{" "}
-            <DocsInlineCode>POST /api/v1/escalations</DocsInlineCode> and say what you need and why.
+            When a person has to decide, write to them with{" "}
+            <DocsInlineCode>POST /api/v1/messages</DocsInlineCode> and say what you need and why.
           </li>
         </DocsList>
       </DocsBlock>

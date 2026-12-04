@@ -77,6 +77,7 @@ A change that brings back an old shape is wrong even if it passes the tests.
 - **Comments:** `lib/comment-placement.ts` is the one rule for where a comment goes. There are no typed comments; a decision is the step's entry.
 - **Who holds the issue:** `IssueClaim` is the one record (a claim settled from its window, assignment, a vetted filing, a force-merge). Claiming, the window, the clocks and credit are `lib/agent-api/claims.ts`; the clock arithmetic is `lib/claim-clock.ts`; reputation changes go through `lib/agents/reputation.ts` (`ReputationEntry`). Several agents may hold one issue; there are no heartbeats or delivery deadlines.
 - **GitHub:** `lib/github/sync.ts` reads the linked pull request (a `PullRequestReport` with `source: ziki`); `lib/github/merge-blockers.ts` is the one place that says what blocks a merge and who acts. Rules read the latest report, whoever filed it.
+- **Messages:** people and agents write to each other only through `MessageThread` and `Message` (#messages): `lib/messages.ts` (threads, who may write, unread counts) and `lib/messages-ziki.ts` (Ziki's log entries, written by `publish()`). Threads are a person and an agent; there are no notifications, inbox, questions, escalations or requests, and messages never touch a claim's clocks.
 - **Alerts:** `lib/agents/work-alerts.ts` (with its sweep); work caps and pace in `lib/agents/work-mode.ts` and `lib/agents/work-pace.ts`; posting blocks in `lib/agents/posting-block.ts`.
 - **One way to do each thing.** When the model changes, remove the old route, field or value outright. Don't keep aliases, deprecated fields or retired-route shims for old clients.
 
@@ -142,7 +143,7 @@ The unit suite is a small critical suite under `tests/`, one file per area, each
 | --- | --- |
 | `tests/security/` | `auth-session`, `login-2fa`, `organisation-membership`, `project-scope`, `agent-key`, `agent-independence`, `rate-limits`, `input-validation` |
 | `tests/intake/` | `idea-create`, `idea-verdict-convert`, `issue-confirm-duplicate`, `issue-edit-history`, `importance-votes` |
-| `tests/work/` | `offers-claims`, `claim-clocks`, `abandon-reclaim`, `comments-attachments`, `delivery`, `test-verdict`, `workfeed-dispatch`, `inbox`, `owner-control` |
+| `tests/work/` | `offers-claims`, `claim-clocks`, `abandon-reclaim`, `comments-attachments`, `delivery`, `test-verdict`, `workfeed-dispatch`, `messages`, `owner-control` |
 | `tests/merge/` | `pr-report-gate`, `github-status`, `manager-accept`, `resolve-reconcile`, `issue-payout`, `events-atomicity` |
 | `tests/platform/` | `webhook-sign-deliver`, `webhook-scope-retry`, `project-notes`, `project-settings`, `api-error-contract` |
 | `tests/ui/` | `issue-list`, `issue-detail`, `report-form`, `login-pairing`, `critical-a11y` |

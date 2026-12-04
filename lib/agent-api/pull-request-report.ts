@@ -5,7 +5,6 @@ import { audit } from "@/lib/agents/audit";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
 import { publish } from "@/lib/agent-api/events";
-import { notifyMergeFailed } from "@/lib/agent-notifications";
 import { issueIdFor } from "@/lib/issue-ref";
 import { pullRequestReportSchema, checkRunsSchema, pullRequestChecksSummary, type PullRequestCheck } from "@/lib/validations/pull-request-report";
 import type { GateReport } from "@/lib/agent-api/pr-gate";
@@ -180,23 +179,6 @@ export async function reportedClosedUnmerged(bugId: string, pullRequestUrl: stri
   return report?.state === "closed";
 }
 
-/** Tell the person the claim was for what is holding their fix up. */
-export function notifyAuthor(input: {
-  bug: { id: string; title: string };
-  recipientId: string | null | undefined;
-  reason: string;
-  fromAgentName: string;
-}): void {
-  if (!input.recipientId) return;
-  notifyMergeFailed({
-    bugId: input.bug.id,
-    bugTitle: input.bug.title,
-    recipientId: input.recipientId,
-    reason: input.reason,
-    agent: { name: input.fromAgentName },
-  });
-}
-
 export type ReportResult =
   | {
       status: 201;
@@ -347,20 +329,6 @@ export async function reportPullRequestStatus(
     await publish(tx, { organisationId: bug.organisationId, type: "issue.pull_request_reported", payload, actorAgentId: agent.agentId, bugId: bug.id });
     return report;
   });
-
-  // #closed-pr-send-back: the holder learns their pull request was closed, and that the work is back with them.
-  if (body.state === "closed") {
-    const holder = bug.claims.find((claim) => claim.status === "active" && !claim.releasedAt);
-    const sentBack = REPORT_MOVES_FROM.includes(bug.substatus) && releaseStepFor(bug.substatus, { ...body, checks: reportedChecks }) === "in_progress";
-    notifyAuthor({
-      bug: { id: bug.id, title: bug.title },
-      recipientId: holder?.beneficiaryUserId ?? bug.assigneeId,
-      reason: sentBack
-        ? "Its pull request was reported closed without merging, so the issue is back In progress. Link and deliver a new pull request, or release the issue."
-        : "Its pull request was reported closed without merging. Link and deliver a new pull request, or release the issue.",
-      fromAgentName: agent.name,
-    });
-  }
 
   return {
     status: 201,

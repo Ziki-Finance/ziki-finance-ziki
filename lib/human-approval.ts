@@ -145,8 +145,6 @@ export async function canUserApproveHumanGate(
 
 /**
  * Records a human member's approval or rejection on a flagged idea or issue.
- * When an issue reaches `humanApprovalsNeeded`, any open `human_approval`
- * escalations on that issue are resolved so the Inbox clears automatically.
  */
 export async function recordHumanApproval(input: {
   userId: string;
@@ -200,22 +198,6 @@ export async function recordHumanApproval(input: {
     }
 
     const { humanApprovalsNeeded } = await workflowFor(meta.projectId, tx);
-    const summary = await getHumanApprovalSummary(tx, input.target, humanApprovalsNeeded);
-
-    if (input.target.kind === "issue" && summary.satisfied) {
-      await tx.agentQuestion.updateMany({
-        where: {
-          bugId: meta.id,
-          answeredAt: null,
-          body: { startsWith: "[human_approval]" },
-        },
-        data: {
-          answeredAt: new Date(),
-          answer: cleanNote ? `Approved by human (${summary.approvalsCount}/${summary.needed}): ${cleanNote}` : `Approved by human (${summary.approvalsCount}/${summary.needed}).`,
-        },
-      });
-    }
-
-    return summary;
+    return getHumanApprovalSummary(tx, input.target, humanApprovalsNeeded);
   });
 }

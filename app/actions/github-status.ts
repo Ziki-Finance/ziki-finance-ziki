@@ -7,7 +7,6 @@ import { organisationAccessFor } from "@/lib/organisation-access";
 import { consumeRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { addCommentAction } from "@/app/actions/issues";
 import { publish } from "@/lib/agent-api/events";
-import { notifyAuthor } from "@/lib/agent-api/pull-request-report";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { moveTo } from "@/lib/issue-substatus";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
@@ -243,12 +242,6 @@ export async function sendBackToFixerAction(bugId: string, rawNote: string): Pro
   if (!moved) return { ok: false, error: "The issue moved on before this was sent. Reload and look again." };
 
   await note(loaded, `**Sent back to the fixer from the GitHub status.**\n\n${text}`);
-  notifyAuthor({
-    bug: { id: bug.id, title: bug.title },
-    recipientId: claim?.beneficiaryUserId ?? bug.beneficiaryUserId,
-    reason: summary,
-    fromAgentName: user.name ?? "A reviewer",
-  });
   refresh();
   return { ok: true, message: claim?.agent ? `Sent back to ${claim.agent.name}. It's In progress again.` : "Sent back. It's In progress again." };
 }

@@ -26,7 +26,6 @@ const membershipUpsert = vi.hoisted(() => vi.fn());
 const txMembershipFindFirst = vi.hoisted(() => vi.fn());
 const giveWelcomeBonus = vi.hoisted(() => vi.fn());
 const ideaFindFirst = vi.hoisted(() => vi.fn());
-const notificationCreateMany = vi.hoisted(() => vi.fn().mockResolvedValue({ count: 1 }));
 const membershipFindMany = vi.hoisted(() => vi.fn());
 const bugFindUnique = vi.hoisted(() => vi.fn());
 const findProjectIssue = vi.hoisted(() => vi.fn());
@@ -48,7 +47,6 @@ vi.mock("@/lib/prisma", () => ({
     membership: { findUnique: membershipFindUnique, findMany: membershipFindMany },
     projectMembership: { findUnique: projectMembershipFindUnique, upsert: projectMembershipUpsert },
     projectJoinRequest: { findUnique: projectJoinRequestFindUnique, upsert: projectJoinRequestUpsert, updateMany: projectJoinRequestUpdateMany },
-    notification: { createMany: notificationCreateMany },
     skillSubmission: { findMany: skillSubmissionFindMany, findUnique: skillSubmissionFindUnique, update: skillSubmissionUpdate },
     $transaction: async (run: (tx: unknown) => Promise<unknown>) =>
       run({ projectMembership: { upsert: projectMembershipUpsert }, membership: { upsert: membershipUpsert, findFirst: txMembershipFindFirst }, projectJoinRequest: { updateMany: projectJoinRequestUpdateMany } }),

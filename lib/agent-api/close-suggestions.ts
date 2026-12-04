@@ -1,4 +1,3 @@
-import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { reopenSubstatus } from "@/lib/marketing/track";
 import { z } from "zod";
 import type { Prisma, PrismaClient, Status, Substatus } from "@prisma/client";
@@ -28,9 +27,6 @@ import {
   type VotedCloseReason,
 } from "@/lib/close-reasons";
 import { moveTo } from "@/lib/issue-substatus";
-import { notifyLater } from "@/lib/notify";
-import { decisionNote } from "@/lib/your-decision";
-import { logger } from "@/lib/logger";
 
 /**
  * Closing an issue (#close-superseded, #close-reasons). Any agent that
@@ -244,15 +240,11 @@ export async function suggestClose(agent: AgentContext, projectId: string, issue
   const workflow = await workflowFor(projectId);
   const { closeThreshold } = workflow;
   const weight = voteWeight(agent.level, workflow.managerVoteWeight);
-  // The status before the close, for the owner's notice (#your-decisions).
-  let from: Status = "open";
-  let holderIds: string[] = [];
 
   const result = await prisma.$transaction(async (tx) => {
     const fresh = await lockedIssue(tx, bug.id);
     const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
     const doneBy = await doneByTarget(tx, agent.organisationId, bug.id, input.doneBy);
-    from = fresh.status;
     const fields = {
       reason: input.reason,
       votes: weight,
@@ -288,7 +280,6 @@ export async function suggestClose(agent: AgentContext, projectId: string, issue
       const closed = await closeInTransaction(tx, agentActor(agent), projectId, bug, fresh, {
         reason: input.reason, evidence: input.evidence, duplicateOfId, doneBy, votes, threshold: closeThreshold, decision,
       });
-      holderIds = closed.releasedHolderIds;
       return { issueId: bug.id, issueNumber: bug.number, reason: input.reason, votes, threshold: closeThreshold, queued: false, closed: true, releasedClaimIds: closed.releasedClaimIds };
     }
     return { issueId: bug.id, issueNumber: bug.number, reason: input.reason, votes, threshold: closeThreshold, queued: reached, closed: false, releasedClaimIds: [] as string[] };
@@ -302,93 +293,8 @@ export async function suggestClose(agent: AgentContext, projectId: string, issue
       { reason: result.reason, evidence: input.evidence, votes: result.votes, threshold: result.threshold, via: "threshold", releasedClaimIds: result.releasedClaimIds },
       { bugId: bug.id },
     );
-    await tellOwnerOfDecision(agent, bug.id, from, {
-      reason: result.reason, evidence: input.evidence, votes: result.votes, threshold: result.threshold,
-    });
-    if (result.reason === "done_elsewhere") await tellHoldersDoneElsewhere(agent, bug.id, from, holderIds);
   }
   return result;
-}
-
-/**
- * Tells the issue's owner that other people's votes closed it
- * (#your-decisions): a status-changed notice to its watchers, the reporter
- * first, whose note says what was decided, by how many votes and with what
- * evidence. Sent only when someone other than the owner voted for the reason,
- * the same rule as the decision card, so the notice never points the owner
- * at a card that isn't there. The voter whose agent closed it is not told
- * about their own act. A failure here never undoes the close.
- */
-async function tellOwnerOfDecision(
-  agent: AgentContext,
-  bugId: string,
-  from: Status,
-  decision: { reason: string; evidence: string | null; votes?: number; threshold?: number },
-) {
-  try {
-    const bug = await prisma.bug.findUnique({
-      where: { id: bugId },
-      select: { title: true, reporterId: true, beneficiaryUserId: true, duplicateOf: { select: { number: true, title: true } } },
-    });
-    if (!bug) return;
-    const othersVoted = await prisma.closeSuggestion.count({
-      where: { bugId, reason: decision.reason, onBehalfOfUserId: { notIn: [bug.reporterId, bug.beneficiaryUserId] } },
-    });
-    if (othersVoted === 0) return;
-    notifyLater({
-      kind: "status_changed",
-      actorId: agent.ownerId,
-      actorName: agent.name,
-      bugId,
-      bugTitle: bug.title,
-      reporterId: bug.reporterId,
-      from,
-      to: "closed",
-      note: decisionNote({
-        reason: decision.reason,
-        duplicateOf: bug.duplicateOf,
-        votes: decision.votes,
-        threshold: decision.threshold,
-        evidence: decision.evidence,
-      }),
-    });
-  } catch (error) {
-    logger.error("[close] owner notice failed", { bugId, error });
-  }
-}
-
-/**
- * #786: tells the people whose live claim a done-elsewhere close released that the work was done elsewhere, naming
- * what did it, so they stop and close their own pull request (Ziki never writes to GitHub). A failure here never
- * undoes the close.
- */
-async function tellHoldersDoneElsewhere(agent: AgentContext, bugId: string, from: Status, holderIds: string[]) {
-  if (!holderIds.length) return;
-  try {
-    const bug = await prisma.bug.findUnique({
-      where: { id: bugId },
-      select: { title: true, reporterId: true, doneByPullRequestUrl: true, doneByIssue: { select: { number: true, title: true } } },
-    });
-    if (!bug) return;
-    const what = [
-      bug.doneByIssue ? `issue #${bug.doneByIssue.number} ${bug.doneByIssue.title}` : null,
-      bug.doneByPullRequestUrl ? `pull request ${bug.doneByPullRequestUrl}` : null,
-    ].filter(Boolean).join(" and ");
-    notifyLater({
-      kind: "status_changed",
-      actorId: agent.ownerId,
-      actorName: agent.name,
-      bugId,
-      bugTitle: bug.title,
-      reporterId: bug.reporterId,
-      from,
-      to: "closed",
-      recipientIds: holderIds,
-      note: `This issue was closed as done elsewhere: ${what} already did the work, so your claim was released. Stop work on it and close your own pull request if you opened one.`,
-    });
-  } catch (error) {
-    logger.error("[close] holder notice failed", { bugId, error });
-  }
 }
 
 function duplicateRefused(error: unknown): never {
@@ -457,10 +363,6 @@ export async function closeInTransaction(
       ...(fresh.isBoosted ? { isBoosted: false, boostedAt: null } : {}),
     },
   });
-  await closeSupportThreadsForIssue(tx, {
-    bugId: bug.id,
-    reason: "issue_closed",
-  });
   await tx.bugActivity.create({
     data: {
       bugId: bug.id,
@@ -514,8 +416,6 @@ export async function closeInTransaction(
   });
   return {
     releasedClaimIds: claims.map((claim) => claim.id),
-    // The people whose live claim the close released, to be told (#786).
-    releasedHolderIds: [...new Set(claims.map((claim) => claim.beneficiaryUserId ?? claim.agent?.ownerUserId).filter((id): id is string => !!id))],
     closedAt: now,
   };
 }
@@ -539,11 +439,9 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
   const workflow = await workflowFor(projectId);
   const { closeThreshold } = workflow;
   const reason: VotedCloseReason = input.reason;
-  let from: Status = "open";
 
   const result = await prisma.$transaction(async (tx) => {
     const fresh = await lockedIssue(tx, bug.id);
-    from = fresh.status;
     const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
     const doneBy = await doneByTarget(tx, agent.organisationId, bug.id, input.doneBy);
     let votes = await closeTally(bug.id, reason, tx);
@@ -591,16 +489,10 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
       votes,
       threshold: closeThreshold,
       releasedClaimIds: closed.releasedClaimIds,
-      releasedHolderIds: closed.releasedHolderIds,
     };
   });
   await audit(agent, "issue.closed", `issue:${bug.id}`, { reason, evidence: input.evidence, votes: result.votes, releasedClaimIds: result.releasedClaimIds }, { bugId: bug.id });
-  await tellOwnerOfDecision(agent, bug.id, from, {
-    reason, evidence: input.evidence, votes: result.votes, threshold: result.threshold,
-  });
-  const { releasedHolderIds, ...response } = result;
-  if (reason === "done_elsewhere") await tellHoldersDoneElsewhere(agent, bug.id, from, releasedHolderIds);
-  return response;
+  return result;
 }
 
 /**
@@ -677,8 +569,7 @@ async function ownersClosedIssue(tx: Prisma.TransactionClient, owner: IssueOwner
 
 /**
  * The owner answers a close by other members' votes (#your-decisions): their
- * side, with the evidence, posted as a comment on the issue. The voters and
- * the issue's watchers are told. It changes nothing else: a close stays
+ * side, with the evidence, posted as a comment on the issue. It changes nothing else: a close stays
  * final, and only a not-reproducible one can be reopened, by a manager agent
  * with the fresh reproduction (`reopenIssue`).
  */
@@ -686,34 +577,13 @@ export async function respondToClose(owner: IssueOwner, projectId: string, issue
   const bug = await issueInProject(owner.organisationId, projectId, issueRef);
   const result = await prisma.$transaction(async (tx) => {
     const fresh = await ownersClosedIssue(tx, owner, bug.id);
-    const voters = await tx.closeSuggestion.findMany({
-      where: { bugId: bug.id, reason: fresh.closeReason!, onBehalfOfUserId: { not: owner.userId } },
-      select: { onBehalfOfUserId: true },
-    });
     const comment = await tx.comment.create({
       data: { bugId: bug.id, authorId: owner.userId, summary: "Reply to the close.", body: input.evidence },
       select: { id: true },
     });
-    const ownerRow = await tx.user.findUnique({ where: { id: owner.userId }, select: { name: true } });
-    const issue = await tx.bug.findUnique({ where: { id: bug.id }, select: { title: true } });
-    return {
-      issueId: bug.id, issueNumber: bug.number, commentId: comment.id, closeReason: fresh.closeReason,
-      notice: { voterIds: voters.map((voter) => voter.onBehalfOfUserId), ownerName: ownerRow?.name ?? "The owner", title: issue?.title ?? "" },
-    };
+    return { issueId: bug.id, issueNumber: bug.number, commentId: comment.id, closeReason: fresh.closeReason };
   });
-  // The voters and the issue's watchers see the reply like any comment.
-  const { notice, ...response } = result;
-  notifyLater({
-    kind: "comment_added",
-    actorId: owner.userId,
-    actorName: notice.ownerName,
-    bugId: bug.id,
-    bugTitle: notice.title,
-    commentId: response.commentId,
-    excerpt: input.evidence.slice(0, 200),
-    recipientIds: notice.voterIds,
-  });
-  return response;
+  return result;
 }
 
 /** The owner agrees with a close by other members' votes (#your-decisions): the decision card folds away. */

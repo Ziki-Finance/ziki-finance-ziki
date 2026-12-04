@@ -10,7 +10,6 @@ import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { moveTo } from "@/lib/issue-substatus";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
-import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { countedReviewers, creditedDeliveryUsers, finalizeResolved, mergeBugSelect } from "@/lib/agent-api/merge";
 import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
 import { countedJudgements } from "@/lib/agent-api/tested-status";
@@ -236,7 +235,6 @@ export async function forceMerge(
       organisationId: scope.organisationId, type: "claim.released", actorAgentId: agent.agentId, bugId: bug.id,
       payload: { claimId: claim.id, issueId: bug.id, beneficiaryUserId: claim.beneficiaryUserId, reason: FORCE_MERGE_VIA },
     });
-    await closeSupportThreadsForIssue(tx, { bugId: bug.id, reason: "fix_live" });
     await audit(agent, "issue.force_merged", `bug:${bug.id}`, { from: bug.substatus, pullRequestUrl, summary: input.summary }, { bugId: bug.id, db: tx });
     await publish(tx, {
       organisationId: scope.organisationId, type: "issue.updated", actorAgentId: agent.agentId, bugId: bug.id,

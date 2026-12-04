@@ -254,7 +254,6 @@ describe("signed-out public idea intake (#3464)", () => {
       create: expect.objectContaining({
         email: expect.stringMatching(/@system\.ziki\.invalid$/),
         passwordHash: null,
-        emailNotifications: false,
       }),
     }));
     const created = db.idea.create.mock.calls[0][0].data;

@@ -10,6 +10,8 @@ import type { AgentContext } from "@/lib/agents/require-agent";
 import { issuePath } from "@/lib/issue-ref";
 import { ideaPath, projectPath, projectRef, type ProjectRef } from "@/lib/project-paths";
 import { KIND_LABEL, ROLE_LABEL } from "@/lib/workstream-labels";
+import { personUnreadCount } from "@/lib/messages";
+import { UnreadMessagesBanner } from "@/components/unread-messages-banner";
 
 export const metadata = {
   title: "WorkStream — Ziki Forum",
@@ -34,7 +36,7 @@ export default async function OrgForumWorkstreamPage({ params }: { params: Promi
   const { user, organisation } = await requireForumOrg(org);
   if (!organisation) notFound();
 
-  const [messages, scopes, own, projects] = await Promise.all([
+  const [messages, scopes, own, projects, unreadMessages] = await Promise.all([
     listForumMessages({ scope: "org", organisationId: organisation.id, viewerUserId: user.id }),
     getUserAccessibleScopes(user.id),
     actingAgentOf(user.id, organisation.id),
@@ -43,6 +45,8 @@ export default async function OrgForumWorkstreamPage({ params }: { params: Promi
       orderBy: { createdAt: "asc" },
       select: { id: true, slug: true, name: true },
     }),
+    // #messages: what the person's agents wrote to them, highlighted at the top.
+    personUnreadCount(user.id).catch(() => 0),
   ]);
   const viewer: AgentContext = own
     ? { agentId: own.id, name: own.name, ownerId: own.ownerUserId, organisationId: organisation.id, level: own.level, burst: false, keyId: "web" }
@@ -71,6 +75,7 @@ export default async function OrgForumWorkstreamPage({ params }: { params: Promi
         activeEntry={{ type: "workstream", orgSlug: organisation.slug }}
         panel={
           <div className="flex min-w-0 flex-col gap-4">
+            <UnreadMessagesBanner count={unreadMessages} />
             <div>
               <h2 className="m-0 text-base font-semibold text-zk-text">{organisation.name} WorkStream</h2>
               <p className="m-0 mt-1 text-xs text-zk-muted">

@@ -111,7 +111,7 @@ export async function setupSandbox(options: { reset: boolean; serverUrl: string 
     const user = await prisma.user.upsert({
       where: { email: ownerEmail },
       update: {},
-      create: { email: ownerEmail, name: spec.ownerName, role: "user", emailVerified: new Date(), emailNotifications: false },
+      create: { email: ownerEmail, name: spec.ownerName, role: "user", emailVerified: new Date() },
     });
     await prisma.membership.upsert({
       where: { organisationId_userId: { organisationId: organisation.id, userId: user.id } },

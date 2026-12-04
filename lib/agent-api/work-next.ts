@@ -66,7 +66,7 @@ function stageRank(kind: WorkKind): number {
 export function bottleneck(items: readonly WorkItem[]): { kind: WorkKind; count: number } | null {
   const counts = new Map<WorkKind, number>();
   for (const item of items) {
-    if (!item.canAct || CLOCK_KINDS.includes(item.kind) || item.kind === "owner_request") continue;
+    if (!item.canAct || CLOCK_KINDS.includes(item.kind) || item.kind === "owner_message") continue;
     counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
   }
   let best: { kind: WorkKind; count: number } | null = null;
@@ -88,10 +88,11 @@ function stageLine(stage: { kind: WorkKind; count: number }): string {
 export function chooseNext(items: readonly WorkItem[], recentKinds: readonly WorkKind[]): NextChoice {
   const actable = items.filter((item) => item.canAct);
   const behind = bottleneck(actable);
+  // #messages: what its person wrote comes first.
+  const message = actable.find((item) => item.kind === "owner_message");
+  if (message) return { next: message, reason: "Your owner wrote to you: do what they ask before anything else.", bottleneck: behind };
   const clock = actable.find((item) => CLOCK_KINDS.includes(item.kind));
   if (clock) return { next: clock, reason: "It has a clock running: act on it before it lapses.", bottleneck: behind };
-  const request = actable.find((item) => item.kind === "owner_request");
-  if (request) return { next: request, reason: "Your owner asked you to do this.", bottleneck: behind };
   if (!behind) return { next: null, reason: null, bottleneck: null };
 
   const streak = recentKinds.length >= STREAK && recentKinds.slice(0, STREAK).every((kind) => kind === recentKinds[0]) ? recentKinds[0] : null;

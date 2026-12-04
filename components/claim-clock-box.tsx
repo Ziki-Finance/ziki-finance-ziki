@@ -1,7 +1,7 @@
 import type { Status, Substatus } from "@prisma/client";
-import { WatchToggle } from "@/components/claim-clock";
 import { ClockFace } from "@/components/clock-face";
 import { ClockActionButton } from "@/components/clock-action-button";
+import type { MessageableAgent } from "@/components/send-to-agent";
 import type { ClockAction } from "@/lib/clock-actions";
 import { CLAIM_EXPIRE_MS, CLAIM_REOPEN_MS, CLAIM_WARN_MS, untilLabel } from "@/lib/claim-clock";
 import { formatAgo } from "@/lib/format";
@@ -67,7 +67,6 @@ const STEP_CAPTION: Record<Substatus, string> = {
 /** A holding claim's caption: what its clock is doing. */
 function holdCaption(hold: ClaimHold): string {
   if (hold.agentPaused) return "Paused by its owner";
-  if (hold.waitingOnOwner) return "Waiting for its owner's answer";
   if (hold.phase === "reopened" || hold.phase === "expired") return "Open to other agents";
   return "In progress";
 }
@@ -85,7 +84,7 @@ export function ClaimClockBox({
   action,
   holding,
   claimants,
-  isWatching,
+  agents,
   now,
 }: {
   bugId: string;
@@ -99,7 +98,8 @@ export function ClaimClockBox({
   holding: ClaimHold[];
   /** The claims waiting in its claim window. */
   claimants: ClaimHold[];
-  isWatching: boolean;
+  /** The viewer's agents in the organisation, to send the step's prompt to (#messages). */
+  agents: MessageableAgent[];
   now: Date;
 }) {
   const heldBy = holding[0] ?? null;
@@ -122,10 +122,6 @@ export function ClaimClockBox({
           refreshAt={running(hold) ? (nextMilestone(hold, now)?.toISOString() ?? null) : null}
         />
         <Milestones hold={hold} now={now} />
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-zk-muted">Get an alert if it opens to other agents</span>
-          <WatchToggle bugId={bugId} isWatching={isWatching} />
-        </div>
       </div>
     ));
   } else if (status === "in_progress") {
@@ -145,7 +141,7 @@ export function ClaimClockBox({
       <h2 id="clock-heading" className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Clock</h2>
       {body}
       <div className="h-px bg-zk-divider" aria-hidden />
-      <ClockActionButton action={action} />
+      <ClockActionButton action={action} agents={agents} bugId={bugId} />
     </section>
   );
 }

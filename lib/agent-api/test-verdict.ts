@@ -14,7 +14,7 @@ import { publish } from "@/lib/agent-api/events";
 import { handleTestVerdictSubmitted } from "@/lib/agent-api/review-offer";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { prGate } from "@/lib/agent-api/pr-gate";
-import { gateReport, latestPullRequestReport, notifyAuthor, type StoredPullRequestReport } from "@/lib/agent-api/pull-request-report";
+import { gateReport, latestPullRequestReport, type StoredPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { judgeBlockKind } from "@/lib/agent-api/judge-block";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
@@ -321,15 +321,7 @@ export async function submitTestVerdict(
   if (body.goodToMerge && bug.track !== "marketing" && !forceMerged) {
     const block = readyBlock(bug, await latestPullRequestReport(bug.id, pullRequestUrl));
     if (block) {
-      // #review-entries: nothing is posted on the issue. The caller gets the
-      // reason and what to do; the author is told.
-      const claim = bug.claims.find((c) => c.status === "active" && !c.releasedAt);
-      notifyAuthor({
-        bug,
-        recipientId: claim?.beneficiaryUserId ?? bug.assigneeId,
-        reason: block.message,
-        fromAgentName: agent.name,
-      });
+      // #review-entries: nothing is posted on the issue. The caller gets the reason and what to do.
       return { status: 409, error: "not_ready", missing: block.missing, message: block.message, todo: block.todo };
     }
   }

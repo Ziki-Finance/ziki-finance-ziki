@@ -8,8 +8,6 @@ const db = vi.hoisted(() => {
     issueClaim: { findMany: vi.fn(async (): Promise<unknown[]> => []), updateMany: vi.fn(), update: vi.fn() },
     reputationEntry: { createMany: vi.fn(async () => ({ count: 1 })) },
     agent: { update: vi.fn() },
-    supportThread: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
-    notification: { createMany: vi.fn() },
     delivery: { upsert: vi.fn(), findFirst: vi.fn(async (): Promise<{ agentId: string } | null> => null) },
   };
   return {

@@ -18,7 +18,7 @@ function isLoopback(url: string): boolean {
 
 /**
  * App origin including basePath (e.g. https://ziki.dev).
- * Invite and notification emails use this. A production process with no public
+ * Invite and sign-in emails use this. A production process with no public
  * URL, or with a loopback AUTH_URL left over from local setup, must not send
  * people to localhost.
  */

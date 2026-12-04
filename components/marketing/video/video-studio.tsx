@@ -31,7 +31,7 @@ export function VideoStudio({ projectName }: { projectName: string }) {
     playback: null as ReturnType<typeof setInterval> | null,
     render: null as ReturnType<typeof setInterval> | null,
   });
-  const notify = useToast();
+  const showToast = useToast();
   const files = state.source === "media" ? state.mediaFiles : state.source === "image" && state.imageFile ? [state.imageFile] : [];
 
   useEffect(() => {
@@ -144,13 +144,13 @@ export function VideoStudio({ projectName }: { projectName: string }) {
       additions.push({ id: crypto.randomUUID(), name: file.name, kind, file, previewUrl, origin: "file" });
     }
     commitFiles(additions);
-    if (warning) notify(warning, "error");
+    if (warning) showToast(warning, "error");
   }
 
   function appendMedia(file: StudioAsset): boolean {
     if (state.stage === "making") return false;
     if (!canAddFile(state.mediaFiles, file.kind)) {
-      notify("You reached the limit for that file type", "error");
+      showToast("You reached the limit for that file type", "error");
       return false;
     }
     edit({ mediaFiles: [...state.mediaFiles, file] });
@@ -158,7 +158,7 @@ export function VideoStudio({ projectName }: { projectName: string }) {
   }
 
   function addAsset() {
-    if (appendMedia({ id: crypto.randomUUID(), name: `${projectName} logo`, kind: "photo", origin: "asset" })) notify("Added from your assets", "info");
+    if (appendMedia({ id: crypto.randomUUID(), name: `${projectName} logo`, kind: "photo", origin: "asset" })) showToast("Added from your assets", "info");
   }
 
   function addUrl() {
@@ -167,7 +167,7 @@ export function VideoStudio({ projectName }: { projectName: string }) {
       url = new URL(state.url.trim());
       if (!["https:", "http:"].includes(url.protocol)) throw new Error("Unsupported URL");
     } catch {
-      notify("Paste a full link that starts with https", "error");
+      showToast("Paste a full link that starts with https", "error");
       return;
     }
     if (appendMedia({ id: crypto.randomUUID(), name: url.href, kind: urlKind(url), origin: "url", sourceUrl: url.href })) {
@@ -193,17 +193,17 @@ export function VideoStudio({ projectName }: { projectName: string }) {
     const start = field?.selectionStart ?? state.prompt.length;
     const end = field?.selectionEnd ?? start;
     const value = `${state.prompt.slice(0, start)}${reference} ${state.prompt.slice(end)}`;
-    if (value.length > MAX_PROMPT_LENGTH) { notify("The prompt is limited to 10,000 characters", "error"); return; }
+    if (value.length > MAX_PROMPT_LENGTH) { showToast("The prompt is limited to 10,000 characters", "error"); return; }
     edit({ prompt: value });
     requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + reference.length + 1, start + reference.length + 1); });
   }
 
   function improvePrompt() {
     const lines = state.prompt.split("\n").map((line) => line.trim()).filter(Boolean);
-    if (!lines.length) { notify("Write a short idea first", "info"); return; }
-    if (lines.length > 1) { notify("Your prompt already has scenes", "info"); return; }
+    if (!lines.length) { showToast("Write a short idea first", "info"); return; }
+    if (lines.length > 1) { showToast("Your prompt already has scenes", "info"); return; }
     const value = `${lines[0]}\nShow the best part up close, in warm light\nEnd on the ${projectName} logo`;
-    if (value.length > MAX_PROMPT_LENGTH) { notify("The prompt is limited to 10,000 characters", "error"); return; }
+    if (value.length > MAX_PROMPT_LENGTH) { showToast("The prompt is limited to 10,000 characters", "error"); return; }
     edit({ prompt: value });
   }
 
@@ -211,7 +211,7 @@ export function VideoStudio({ projectName }: { projectName: string }) {
     stopPlayback();
     if (state.playing) { setState((previous) => ({ ...previous, playing: false })); return; }
     const count = state.prompt.split("\n").filter((line) => line.trim()).length;
-    if (!count) { notify("Write a scene first", "info"); return; }
+    if (!count) { showToast("Write a scene first", "info"); return; }
     let scene = 0;
     setState((previous) => ({ ...previous, scene: 0, playing: true }));
     resources.current.playback = setInterval(() => {
@@ -229,7 +229,7 @@ export function VideoStudio({ projectName }: { projectName: string }) {
   function make(target: RenderTarget) {
     if (state.stage === "making" || resources.current.render || !state.prompt.trim()) return;
     const cost = placeholderCreditCosts(state.seconds)[target];
-    if (state.credits < cost) { notify("Not enough credits for this video", "error"); return; }
+    if (state.credits < cost) { showToast("Not enough credits for this video", "error"); return; }
     stopPlayback();
     const result = { id: crypto.randomUUID(), title: state.title || state.prompt.trim().split("\n")[0] || "My video", prompt: state.prompt, seconds: state.seconds, aspectRatio: state.aspectRatio };
     let ticks = 0;
@@ -245,7 +245,7 @@ export function VideoStudio({ projectName }: { projectName: string }) {
         credits: previous.credits - cost, dirty: false, quickChanges: [], scene: 0,
         videos: target === "final" ? [result, ...previous.videos] : previous.videos,
       }));
-      notify(target === "final" ? "Your video is ready" : "Your draft is ready", "info");
+      showToast(target === "final" ? "Your video is ready" : "Your draft is ready", "info");
       requestAnimationFrame(() => document.getElementById(`${id}-preview`)?.focus());
     }, 100);
   }
@@ -288,7 +288,7 @@ export function VideoStudio({ projectName }: { projectName: string }) {
                   </section>
                 </fieldset>
                 <aside className={styles.rightColumn}>
-                  <VideoPreview previewId={`${id}-preview`} state={state} projectName={projectName} onMake={make} onScene={(scene) => { stopPlayback(); setState((previous) => ({ ...previous, scene, playing: false })); }} onPlay={play} onQuickChange={quickChange} onDownload={(format) => notify(`${format} download is simulated`, "info")} onShare={() => notify("Sharing is simulated", "info")} onAgain={again} />
+                  <VideoPreview previewId={`${id}-preview`} state={state} projectName={projectName} onMake={make} onScene={(scene) => { stopPlayback(); setState((previous) => ({ ...previous, scene, playing: false })); }} onPlay={play} onQuickChange={quickChange} onDownload={(format) => showToast(`${format} download is simulated`, "info")} onShare={() => showToast("Sharing is simulated", "info")} onAgain={again} />
                 </aside>
               </div>
             </>

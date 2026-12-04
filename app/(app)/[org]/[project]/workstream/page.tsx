@@ -8,16 +8,18 @@ import { ideaPath, ideasPath, type ProjectRef } from "@/lib/project-paths";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { KIND_LABEL, ROLE_LABEL } from "@/lib/workstream-labels";
 import { loadOwnAgents } from "@/lib/dashboard-overview";
-import { AskAgentButton, type AskAgent } from "@/components/ask-agent-button";
+import { QueueForAgentButton, type QueueAgent } from "@/components/queue-for-agent-button";
+import { UnreadMessagesBanner } from "@/components/unread-messages-banner";
+import { personUnreadCount } from "@/lib/messages";
 import {
   WorkStreamBlockingQueue,
   type BlockingQueueItem,
 } from "@/components/work-stream/blocking-queue";
 
-/** How many items a section's prefilled request lists by name. */
+/** How many items a section's prefilled message lists by name. */
 const REQUEST_ITEM_LIMIT = 10;
 
-/** The prefilled request under a section: what to do, where, and which items. */
+/** The prefilled message under a section: what to do, where, and which items. */
 function sectionRequest(projectName: string, label: string, items: WorkItem[]): string {
   const named = items.slice(0, REQUEST_ITEM_LIMIT).map((item) => {
     const ref = item.issue ? `#${item.issue.number}` : item.idea ? `Idea #${item.idea.number}` : "";
@@ -37,7 +39,7 @@ export const metadata = { title: "Workstream" };
 const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
   { label: "Ideas", kinds: ["idea", "convert_idea", "reject_idea"] },
   { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_importance", "investigate_issue", "review_offer"] },
-  { label: "In progress", kinds: ["active_claim", "claim_window", "owner_request", "sense_check", "review_idle", "deliver_stranded"] },
+  { label: "In progress", kinds: ["active_claim", "claim_window", "owner_message", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },
   { label: "Merge", kinds: ["merge_fix", "report_pr_status", "repair_pull_request", "reconcile_merged", "await_release"] },
   { label: "Live", kinds: ["report_deployment"] },
@@ -66,8 +68,8 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
     ? { agentId: own.id, name: own.name, ownerId: own.ownerUserId, organisationId, level: own.level, burst: false, keyId: "web" }
     : { agentId: "workstream-viewer", name: "Workstream", ownerId: user.id, organisationId, level: "merger", burst: false, keyId: "web" };
   const feed = await workFeed(viewer, { id: project.id, slug: project.slug, name: project.name, orgSlug: project.orgSlug });
-  // Your agents, for "Ask my agent to work on this" under each section.
-  const askAgents: AskAgent[] = (await loadOwnAgents({ userId: user.id, organisationId }).catch(() => [])).map((agent) => ({
+  // Your agents, for "Queue for agent" under each section (#messages).
+  const queueAgents: QueueAgent[] = (await loadOwnAgents({ userId: user.id, organisationId }).catch(() => [])).map((agent) => ({
     id: agent.id,
     name: agent.name,
     status: agent.status,
@@ -84,7 +86,7 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
     const kinds = group.kinds
       .map((kind) => ({ kind, count: groups.get(kind)?.length ?? 0 }))
       .filter((entry) => entry.count > 0);
-    // Every item at this status, for the card's "Ask my agent" request.
+    // Every item at this status, for the card's "Queue for agent" message.
     const items = kinds.flatMap((entry) => groups.get(entry.kind) ?? []);
     return { label: group.label, kinds, items, total: kinds.reduce((sum, entry) => sum + entry.count, 0) };
   }).filter((group) => group.label !== "Other" || group.total > 0);
@@ -130,8 +132,12 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
     status: "active_blocking",
   }));
 
+  // #messages: what your agents wrote to you, highlighted at the top.
+  const unreadMessages = await personUnreadCount(user.id).catch(() => 0);
+
   return (
     <div className="mx-auto w-full max-w-[920px] space-y-5">
+      <UnreadMessagesBanner count={unreadMessages} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-zk-text">Workstream</h1>
@@ -182,11 +188,11 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
               )}
               {group.total > 0 ? (
                 <div className="mt-2.5 border-t border-zk-divider pt-2.5">
-                  <AskAgentButton
+                  <QueueForAgentButton
                     compact
                     label={group.label}
                     request={sectionRequest(project.name, `${group.label} work`, group.items)}
-                    agents={askAgents}
+                    agents={queueAgents}
                   />
                 </div>
               ) : null}

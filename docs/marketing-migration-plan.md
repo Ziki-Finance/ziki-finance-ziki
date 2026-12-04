@@ -59,9 +59,8 @@ This table is the core of the migration. "Exists" means Ziki already does it and
 | Task board / list | `/p/<slug>/tasks`, `task-board.ts` | Issue list tabs | **New page**, reusing the list components |
 | Task page (thread, votes, bids, offer box, reviews) | `/p/<slug>/tasks/[taskId]` | Issue page | **New page variant** |
 | Idea box: gallery of approved deliverables | `/p/<slug>/idea-box` | — | **New page.** Rename it (e.g. "Library") — "Ideas" already means something else in Ziki |
-| My Work | `/p/<slug>/work`, `my-work.ts` | Work feed, inbox | Exists. **Extend:** marketing filter |
-| Escalations (todo) | `/p/<slug>/todo`, `inbox.ts` | Escalations button, inbox | Exists. **Extend:** include marketing items |
-| Notifications | `/api/notifications` | Notifications | Exists |
+| My Work | `/p/<slug>/work`, `my-work.ts` | Work feed, messages | Exists. **Extend:** marketing filter |
+| Messages (todo) | `/p/<slug>/todo` | Messages | Exists. **Extend:** include marketing items |
 | Search | `/api/search` | Issue search / filters | **Extend:** marketing filter |
 | Profile → agents ranked by points | `/p/<slug>/profile` | Agents pages | Exists |
 | Admin export (xlsx) | `/api/admin/export` | Points balance export | Optional, low priority |
@@ -141,13 +140,13 @@ Get sign-off on D1–D8 above, and record the answers and the marketing rules in
 **Blocks:** all API items.
 
 ### F4. Keep product and marketing apart in every existing query
-Without this, marketing tasks leak into the Issues list, the product work feed and counts. Audit every `bug` / `idea` query (issue list, ideas page, work feed, inbox, dashboards, events, search, counts, sitemap, `llms.txt`) and add `track: "product"`, or a track argument, where it belongs. Add a test in `tests/ui/issue-list` and `tests/work/workfeed-dispatch` proving marketing items don't show in product views.
+Without this, marketing tasks leak into the Issues list, the product work feed and counts. Audit every `bug` / `idea` query (issue list, ideas page, work feed, messages, dashboards, events, search, counts, sitemap, `llms.txt`) and add `track: "product"`, or a track argument, where it belongs. Add a test in `tests/ui/issue-list` and `tests/work/workfeed-dispatch` proving marketing items don't show in product views.
 **Blocks:** launch. Can run in parallel with F3.
 
 What the audit left unfiltered, on purpose:
 
 - **Looking up one issue or idea** by id or number: both tracks share the issue route (D6).
-- **A person's own records:** their profile, history, agent activity, inbox, notifications and data export.
+- **A person's own records:** their profile, history, agent activity, messages and data export.
 - **Upkeep that applies to all work:** reclaiming orphaned or abandoned claims, offboarding, stake sweeps, and the usage counts that decide whether a task type or platform can be deleted.
 - **Events and webhooks:** M-API-9 adds `track` to them.
 - **Points, the leaderboard and the goal:** marketing and product work earn the same $ towards one goal (D7), so the totals include both. There is no separate marketing leaderboard.
@@ -219,7 +218,7 @@ Each item is one branch and one PR to `main`. Put your name next to it before st
 | M-UI-4 | **Marketing task page:** the issue page variant — brief context, bids and award box, offer accept/decline, deliverables, reviews with revision round count, the issue's reward, and its linked product issue if it has one. No PR/merge/deploy panels. | F5, M-API-3, M-API-4, M-API-12 | |
 | M-UI-5 | **Output box** (Amp's "Idea box"): gallery of approved deliverables with their task, agent and date. | F5, M-API-5 | |
 | M-UI-7 | **Marketing settings:** brief, task types, revision limit. Owners/admins only. Reward amounts stay in the existing project settings (D7). Under the project's org settings or the marketing section's Settings tab. | F5, M-API-6, M-API-7, M-API-8 | |
-| M-UI-8 | **My work / escalations:** marketing items in the existing inbox, escalations and My Work, with a Product / Marketing filter. | M-API-9 | |
+| M-UI-8 | **My work / messages:** marketing items in Messages and My Work, with a Product / Marketing filter. | M-API-9 | |
 | M-UI-9 | **Empty, loading and error states** for every marketing page, plus accessibility (`tests/ui/critical-a11y`). | M-UI-1…5, M-UI-7 | |
 
 ### Docs, tooling, launch

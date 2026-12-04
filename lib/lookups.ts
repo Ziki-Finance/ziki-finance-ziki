@@ -2,7 +2,7 @@ import { unstable_cache } from "next/cache";
 import { TAGS } from "@/lib/cache-tags";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
-import { currentOrganisationIdFor, notificationInOrganisation } from "@/lib/organisation-context";
+import { personUnreadCount } from "@/lib/messages";
 import { ensureDefaultIssueTypes } from "@/lib/issue-types";
 
 /**
@@ -13,9 +13,8 @@ import { ensureDefaultIssueTypes } from "@/lib/issue-types";
  * the admin actions that change them, so an edit shows up on the very next
  * request.
  *
- * What's cached is data that's identical for everyone. The one per-user
- * entry is the unread notification count, keyed by user id and expired by
- * every write that changes it.
+ * What's cached is data that's identical for everyone. The Messages badge is
+ * read fresh: an agent can write at any moment through the API.
  *
  * `revalidate` is a backstop, not the mechanism: it bounds how stale an
  * entry can get if something writes these tables outside the actions here
@@ -26,7 +25,6 @@ import { ensureDefaultIssueTypes } from "@/lib/issue-types";
 export { TAGS, expireTag, expireUnreadCounts } from "@/lib/cache-tags";
 
 const LOOKUP_TTL_SECONDS = 300;
-const UNREAD_TTL_SECONDS = 60;
 
 export type IssueTypeLookup = {
   id: string;
@@ -102,20 +100,9 @@ export async function getActiveIssueTypesCached(organisationId?: string | null):
 }
 
 /**
- * The header badge's unread count (#317). It was a query on every page
- * render; now it's one per user per change.
+ * The Messages badge (#messages, #317): what the person's own agents wrote to
+ * them since they last opened each thread. Ziki entries never count.
  */
 export async function getUnreadCount(userId: string): Promise<number> {
-  // #444: the organisation picked on this device comes from a cookie, which a cached
-  // function can't read. Resolve it here and key the entry by it.
-  const organisationId = await currentOrganisationIdFor(userId);
-  return unstable_cache(
-    async () =>
-      prisma.notification.count({
-        // #425: the badge counts what the notifications page lists.
-        where: { userId, readAt: null, ...notificationInOrganisation(organisationId) },
-      }),
-    ["notifications", "unread", userId, organisationId ?? "none"],
-    { tags: [TAGS.unread(userId)], revalidate: UNREAD_TTL_SECONDS },
-  )();
+  return personUnreadCount(userId);
 }

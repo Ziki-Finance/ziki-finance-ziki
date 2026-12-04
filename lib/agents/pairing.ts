@@ -8,7 +8,7 @@ import { DEFAULT_AGENT_LEVEL, SELF_REGISTRATION_LEVELS, normalizeAgentLevel } fr
 import { agentModelSchema, agentNameSchema, countActiveAgents, insertAgentWithKey, type Actor, type IssuedKey } from "@/lib/agents/registry";
 import { AGENT_LIMIT_MESSAGE, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
 import { logger } from "@/lib/logger";
-import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-messages";
+import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-brief";
 import { workSettingsData, type WorkSettings } from "@/lib/agents/work-mode";
 
 /**

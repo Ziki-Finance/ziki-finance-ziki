@@ -17,7 +17,6 @@ vi.mock("@/lib/organisations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/organisations")>()),
   setActiveOrganisationCookie: vi.fn(),
 }));
-vi.mock("@/lib/notify", () => ({ notifyLater: vi.fn() }));
 // Tidying an idea with Claude is a network call: as with no API key, it leaves the text as typed.
 vi.mock("@/lib/idea-structuring", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/idea-structuring")>()),

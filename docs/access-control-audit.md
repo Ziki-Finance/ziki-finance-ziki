@@ -44,7 +44,7 @@ A private project someone can't see always answers exactly like a missing one (4
 | Duplicate while pending (also two sent at once) | Refused, backed by a unique key | ✅ #679 |
 | Declined | Can ask again after 24 hours | ✅ #679 |
 | Accepted, then removed | Can ask again straight away | ✅ #679 |
-| Who decides | Organisation owners and admins, who are notified of each request | ✅ #679 |
+| Who decides | Organisation owners and admins, who see each request on the project's settings | ✅ #679 |
 | Deciding twice (double click, two admins) | Only the first decision counts | ✅ #679 |
 | What acceptance grants | A project membership, never an organisation membership | ✅ (Chloe's call) |
 

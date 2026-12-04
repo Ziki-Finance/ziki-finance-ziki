@@ -17,7 +17,6 @@ const bugFindFirst = vi.hoisted(() => vi.fn());
 const membershipFindUnique = vi.hoisted(() => vi.fn());
 const projectMembershipFindUnique = vi.hoisted(() => vi.fn());
 const humanApprovalUpsert = vi.hoisted(() => vi.fn());
-const agentQuestionUpdateMany = vi.hoisted(() => vi.fn());
 const workflowFor = vi.hoisted(() => vi.fn());
 
 const tx = vi.hoisted(() => ({
@@ -26,7 +25,6 @@ const tx = vi.hoisted(() => ({
   membership: { findUnique: membershipFindUnique },
   projectMembership: { findUnique: projectMembershipFindUnique },
   humanApproval: { upsert: humanApprovalUpsert },
-  agentQuestion: { updateMany: agentQuestionUpdateMany },
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -130,7 +128,7 @@ describe("Human Approval Gate (Criticality Policy)", () => {
     });
   });
 
-  it("records human approval on a flagged issue and resolves open human_approval escalations when threshold is met", async () => {
+  it("records human approval on a flagged issue and is satisfied when the threshold is met", async () => {
     bugFindFirst.mockResolvedValue({
       id: "bug-1",
       organisationId: "org-1",
@@ -156,16 +154,6 @@ describe("Human Approval Gate (Criticality Policy)", () => {
 
     expect(humanApprovalUpsert).toHaveBeenCalledTimes(1);
     expect(summary.satisfied).toBe(true);
-    expect(agentQuestionUpdateMany).toHaveBeenCalledWith({
-      where: {
-        bugId: "bug-1",
-        answeredAt: null,
-        body: { startsWith: "[human_approval]" },
-      },
-      data: expect.objectContaining({
-        answer: expect.stringContaining("Approved by human (1/1)"),
-      }),
-    });
   });
 
   it("rejects recordHumanApproval with 403 when the creator tries to approve their own item", async () => {

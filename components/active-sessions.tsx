@@ -74,7 +74,7 @@ export function ActiveSessions({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [pendingAll, setPendingAll] = useState(false);
   const confirm = useConfirm();
-  const notify = useToast();
+  const showToast = useToast();
 
   const sessions = initialSessions.filter((session) => !revokedIds.has(session.id));
   const otherSessionsCount = sessions.filter((session) => !session.isCurrent).length;
@@ -93,13 +93,13 @@ export function ActiveSessions({
     try {
       const result = await signOutSessionAction(target.id);
       if (!result.ok) {
-        notify(result.error, "error");
+        showToast(result.error, "error");
         return;
       }
       setRevokedIds((prev) => new Set([...prev, target.id]));
-      notify(`Signed out ${target.device}.`, "success");
+      showToast(`Signed out ${target.device}.`, "success");
     } catch {
-      notify("Could not sign out that session. Try again.", "error");
+      showToast("Could not sign out that session. Try again.", "error");
     } finally {
       setPendingId(null);
     }
@@ -119,7 +119,7 @@ export function ActiveSessions({
     try {
       const result = await signOutOtherSessionsAction();
       if (!result.ok) {
-        notify(result.error, "error");
+        showToast(result.error, "error");
         return;
       }
       setRevokedIds((prev) => {
@@ -129,10 +129,10 @@ export function ActiveSessions({
         }
         return next;
       });
-      notify("Signed out of all other devices.", "success");
+      showToast("Signed out of all other devices.", "success");
       router.refresh?.();
     } catch {
-      notify("Could not sign out other devices. Try again.", "error");
+      showToast("Could not sign out other devices. Try again.", "error");
     } finally {
       setPendingAll(false);
     }

@@ -89,11 +89,6 @@ export async function submitDecision(db: PrismaClient, agent: PipelineAgent, can
     await tx.financeCandidate.update({ where: { id: candidateId }, data: { stage: "done" } });
     await tx.financePipelineJob.update({ where: { id: job.id }, data: { status: "done", leaseUntil: null } });
     await logChange(tx, { tickerId: candidate.tickerId, kind: "decision", actor, detail: { decisionId: decision.id, candidateId, call: input.call, go: outcome.go, total: outcome.total } });
-    if (input.call === "go") {
-      const symbol = candidate.ticker.symbol;
-      const owners = await tx.user.findMany({ where: { role: "super_admin" }, select: { id: true } });
-      await tx.notification.createMany({ data: owners.map(owner => ({ userId: owner.id, kind: "finance_decision", title: `${symbol}: ${input.sentence}`, url: `/finance/${encodeURIComponent(symbol)}` })) });
-    }
     return decision;
   });
 }

@@ -12,7 +12,7 @@ export const metadata = { robots: { index: false, follow: false } };
  * The edit pages' frame (#agent-profile): the agent, a way back to its public
  * profile, and a sidebar with one page per part, the most used first. What
  * people see comes first (profile, skills, picture), then its private
- * settings (instructions, level, look). Messages to it live in the Inbox.
+ * settings (instructions, level, look). Messages to it live in Messages.
  */
 export default async function AgentEditLayout({
   children,

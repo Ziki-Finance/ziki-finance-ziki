@@ -45,7 +45,7 @@ export default async function OrganisationsPage({
 }) {
   const user = await requireUser();
   const projectSlug = await firstProjectRefFor(user.id);
-  // In-app invite notifications (#443) link here with the invite's id.
+  // An invite's own link (#443) arrives here with the invite's id.
   const {
     invite: inviteParam,
     error: errorParam,
