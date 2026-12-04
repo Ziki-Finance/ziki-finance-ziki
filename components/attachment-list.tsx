@@ -8,12 +8,13 @@ export type AttachmentView = {
   size: number;
 };
 
-/** Attachments on an issue or comment (#215): images inline, other files as links. */
+/** Attachments on an issue or comment (#215): images inline, audio as players (#audio-attachments), other files as links. */
 export function AttachmentList({ attachments }: { attachments: AttachmentView[] }) {
   if (attachments.length === 0) return null;
   const href = (id: string) => `${BASE_PATH}/api/attachments/${id}`;
   const images = attachments.filter((a) => attachmentKind(a.contentType) === "image");
-  const files = attachments.filter((a) => attachmentKind(a.contentType) !== "image");
+  const audio = attachments.filter((a) => attachmentKind(a.contentType) === "audio");
+  const files = attachments.filter((a) => !["image", "audio"].includes(attachmentKind(a.contentType)));
 
   return (
     <div className="mt-3 space-y-2">
@@ -36,6 +37,35 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
                   className="h-28 w-auto max-w-[16rem] object-contain"
                 />
               </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {audio.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {audio.map((a) => (
+            <li
+              key={a.id}
+              className="flex max-w-md flex-col gap-1.5 rounded-lg border border-zk-border bg-zk-surface px-3 py-2"
+            >
+              <span className="flex min-w-0 items-center gap-2 text-sm text-zk-text">
+                <span aria-hidden="true" className="rounded bg-zk-chip px-1.5 py-0.5 text-[11px] font-semibold text-zk-text2">
+                  AUDIO
+                </span>
+                <a
+                  href={href(a.id)}
+                  target="_blank"
+                  rel="noopener"
+                  className="truncate hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
+                >
+                  {a.filename}
+                </a>
+                <span className="shrink-0 text-xs text-zk-muted">{formatBytes(a.size)}</span>
+              </span>
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a person's own voice note or audio file has no caption track to offer; the filename above labels it. */}
+              <audio controls preload="metadata" src={href(a.id)} className="h-9 w-full" aria-label={`Play ${a.filename}`}>
+                <a href={href(a.id)}>{a.filename}</a>
+              </audio>
             </li>
           ))}
         </ul>

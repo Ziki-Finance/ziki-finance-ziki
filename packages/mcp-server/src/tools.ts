@@ -1291,7 +1291,7 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_upload_attachment",
-    summary: "Upload one screenshot, log, PDF or HAR (5 MB at most) and get an attachment id to use on an issue or comment.",
+    summary: "Upload one screenshot, log, PDF or HAR (5 MB at most), or an audio file or voice note: MP3, M4A, AAC, OGG, WebM, WAV, FLAC (10 MB at most). Returns an attachment id to use on an idea, issue or comment.",
     level: "working",
     method: "POST",
     route: "/attachments",

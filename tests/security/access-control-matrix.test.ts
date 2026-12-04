@@ -91,7 +91,10 @@ vi.mock("@/lib/organisation-access", () => ({
     return { membershipRole: row?.role ?? null, admin: role === "super_admin" || row?.role === "owner" || row?.role === "admin" };
   }),
 }));
-vi.mock("@/lib/attachments", () => ({ attachmentResponseHeaders: () => ({ "Content-Type": "application/octet-stream" }) }));
+vi.mock("@/lib/attachments", () => ({
+  attachmentResponseHeaders: () => ({ "Content-Type": "application/octet-stream" }),
+  attachmentResponse: () => new Response(null, { status: 200, headers: { "Content-Type": "application/octet-stream" } }),
+}));
 
 import { requireProject } from "@/lib/project-route";
 import { GET as getAttachment } from "@/app/api/attachments/[id]/route";

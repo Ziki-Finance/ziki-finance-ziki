@@ -2,7 +2,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { publish } from "@/lib/agent-api/events";
 import { findSimilarIssues } from "@/lib/agent-api/create-policy";
-import { checkAttachment, MAX_ATTACHMENT_BYTES } from "@/lib/attachments";
+import { checkAttachment } from "@/lib/attachments";
 import { stripGitHubMarkup } from "@/lib/github-paste";
 import { prisma } from "@/lib/prisma";
 import {
@@ -263,7 +263,7 @@ export async function createPublicIdea(
     }
     const check = checkAttachment(bytes, input.screenshot.filename);
     if (!check.ok) {
-      if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+      if (check.reason === "too-large") {
         return { status: 413, error: "too_large", message: check.error };
       }
       return { status: 400, error: "invalid_request", message: check.error, fieldErrors: { screenshot: [check.error] } };

@@ -5,6 +5,7 @@ import { addCommentAction } from "@/app/actions/issues";
 import { giveConfirmationAction } from "@/app/actions/confirmations";
 import { COMMENT_MAX_CHARS } from "@/lib/validations/issue";
 import { ENTRY_SUMMARY_MAX_CHARS } from "@/lib/agent-api/entry-fields";
+import { AttachmentPicker } from "@/components/attachment-picker";
 
 /** The comment's first two sentences, cut to the summary's length: a confirmation's summary. */
 function summaryOf(body: string): string {
@@ -19,22 +20,31 @@ function summaryOf(body: string): string {
  * (lib/comment-placement.ts); every other stage takes its entries. While the
  * issue still takes confirmations, a toggle beside the button posts the text
  * as your confirmation instead (#issue-confirmations): the text is the
- * description and its first sentences the summary.
+ * description and its first sentences the summary. A comment can carry files
+ * and voice notes (#audio-attachments); a confirmation carries text only.
  */
 export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; canConfirm?: boolean }) {
   const id = useId();
   const [body, setBody] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
+  // Remounting the picker clears it once the comment is posted.
+  const [pickerKey, setPickerKey] = useState(0);
   const [pending, startTransition] = useTransition();
 
   const onSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
-    if (!body.trim()) return setError("Write a comment first.");
-    const data = new FormData();
-    data.set("body", body);
     const confirming = canConfirm && confirm;
+    const files = confirming ? [] : attachmentIds;
+    if (uploading) return setError("Wait for the upload to finish.");
+    if (!body.trim() && files.length === 0) return setError("Write a comment first.");
+    const data = new FormData();
+    // A voice note or file on its own still needs a line of text to post.
+    data.set("body", body.trim() ? body : "See the attached file.");
+    data.set("attachmentIds", files.join(","));
     startTransition(async () => {
       // With the toggle on, the text is your confirmation: it shows among the comments, so it isn't posted twice.
       if (confirming) {
@@ -56,6 +66,8 @@ export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; 
       }
       setBody("");
       setConfirm(false);
+      setAttachmentIds([]);
+      setPickerKey((key) => key + 1);
     });
   };
 
@@ -74,6 +86,9 @@ export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; 
         onChange={(event) => setBody(event.target.value)}
         className="min-w-0 flex-1 rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
       />
+      {!(canConfirm && confirm) ? (
+        <AttachmentPicker key={pickerKey} name="attachmentIdsPicker" onChange={setAttachmentIds} onUploadingChange={setUploading} disabled={pending} />
+      ) : null}
       <div className="flex items-center justify-end gap-3">
         {canConfirm ? (
           <label className="inline-flex cursor-pointer select-none items-center gap-2 text-[13px] text-zk-text2">
@@ -93,7 +108,7 @@ export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; 
         ) : null}
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || uploading}
           className="inline-flex h-9 shrink-0 items-center rounded-full bg-zk-chip px-4 text-[13px] font-bold text-zk-text2 transition hover:bg-zk-border hover:text-zk-text disabled:opacity-50"
         >
           {pending ? "Posting…" : confirm && canConfirm ? "Confirm" : "Comment"}
