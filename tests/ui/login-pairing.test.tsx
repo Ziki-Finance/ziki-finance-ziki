@@ -119,7 +119,7 @@ describe("pairing an agent (#431)", () => {
     render(
       <PairForm
         initialCode="ABCD-2345"
-        pending={{ name: "Ada's Claude", model: "Claude", level: "working", instructions }}
+        pending={{ name: "Ada's Claude", model: "Claude", level: "working", instructions, reconnecting: null }}
         unknownCode={false}
         organisations={[{ id: "org-ziki", name: "Ziki" }, { id: "org-acme", name: "Acme" }]}
         currentOrganisationId="org-ziki"
@@ -149,7 +149,7 @@ describe("pairing an agent (#431)", () => {
     render(
       <PairForm
         initialCode="ABCD-2345"
-        pending={{ name: "Ada's Claude", model: "Claude", level: "working", instructions: null }}
+        pending={{ name: "Ada's Claude", model: "Claude", level: "working", instructions: null, reconnecting: null }}
         unknownCode={false}
         organisations={[{ id: "org-ziki", name: "Ziki" }]}
         currentOrganisationId="org-ziki"

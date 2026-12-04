@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
-import { findPendingPairing } from "@/lib/agents/pairing";
+import { findPendingPairing, reconnectingAgent } from "@/lib/agents/pairing";
 import { MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
 import type { AtLimitAgent } from "./at-limit-agents";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
@@ -84,6 +84,7 @@ export default async function PairAgentPage({
   const rawCode = typeof code === "string" ? code.slice(0, 20) : "";
   const initialCode = formatPairingCode(rawCode);
   const pending = initialCode ? await findPendingPairing(initialCode) : null;
+  const reconnect = pending ? await reconnectingAgent(prisma, pending.reconnectAgentId, user.id) : null;
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -112,6 +113,7 @@ export default async function PairAgentPage({
                     model: pending.proposedModel,
                     level: pending.proposedLevel,
                     instructions: pending.proposedInstructions,
+                    reconnecting: reconnect?.name ?? null,
                   }
                 : null
             }

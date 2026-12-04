@@ -22,6 +22,10 @@ import { workSettingsData, type WorkSettings } from "@/lib/agents/work-mode";
  *    adds the key and returns it once. The raw key is not stored.
  *
  * Codes are stored as hashes, last 15 minutes and work once.
+ *
+ * Reconnecting (#agent-reconnect): an agent's id is its identity and outlives its keys. One that lost its key or
+ * signed out asks again with `agent_id`. If the person who approves owns that agent, approving reconnects it (a new
+ * key, its other keys there revoked, no new agent and no new slot). Anyone else approving gets a new agent.
  */
 export const PAIRING_TTL_MS = 15 * 60 * 1000;
 /** How often the agent should poll, in seconds. */
@@ -69,7 +73,7 @@ export type StartPairingResult =
   | { ok: false; error: string };
 
 export async function startPairing(
-  input: { name?: unknown; model?: unknown; level?: unknown; instructions?: unknown },
+  input: { name?: unknown; model?: unknown; level?: unknown; instructions?: unknown; agentId?: unknown },
   now = new Date(),
 ): Promise<StartPairingResult> {
   const name = agentNameSchema.safeParse(input.name ?? "");
@@ -80,6 +84,13 @@ export async function startPairing(
   if (!level.ok) return { ok: false, error: level.error };
   const instructions = parseInstructions(input.instructions);
   if (!instructions.ok) return { ok: false, error: instructions.error };
+
+  // Only remembered here: whether it names an agent is decided on approval, for the person approving, and never
+  // told to the asker.
+  const askedId = typeof input.agentId === "string" && input.agentId.length <= 100 ? input.agentId.trim() : "";
+  const reconnectAgentId = askedId
+    ? ((await prisma.agent.findUnique({ where: { id: askedId }, select: { id: true } }))?.id ?? null)
+    : null;
 
   const userCode = generateUserCode();
   const deviceCode = generateDeviceCode();
@@ -92,6 +103,7 @@ export async function startPairing(
       proposedModel: model?.data || null,
       proposedLevel: level.level,
       proposedInstructions: instructions.instructions,
+      reconnectAgentId,
       expiresAt,
     },
   });
@@ -105,8 +117,27 @@ export type PendingPairing = {
   proposedModel: string | null;
   proposedLevel: AgentLevel | null;
   proposedInstructions: string | null;
+  reconnectAgentId: string | null;
   expiresAt: Date;
 };
+
+/**
+ * The agent a pairing reconnects for this person (#agent-reconnect): the agent of the key it showed, if they own it
+ * and it isn't revoked. Null means approving makes a new agent.
+ */
+export async function reconnectingAgent(
+  db: Pick<Prisma.TransactionClient, "agent">,
+  reconnectAgentId: string | null,
+  ownerUserId: string,
+): Promise<{ id: string; name: string } | null> {
+  if (!reconnectAgentId) return null;
+  const agent = await db.agent.findUnique({
+    where: { id: reconnectAgentId },
+    select: { id: true, name: true, ownerUserId: true, revokedAt: true },
+  });
+  if (!agent || agent.ownerUserId !== ownerUserId || agent.revokedAt) return null;
+  return { id: agent.id, name: agent.name };
+}
 
 /** The pairing a typed code names, if it can still be approved. */
 export async function findPendingPairing(userCode: string, now = new Date()): Promise<PendingPairing | null> {
@@ -114,7 +145,7 @@ export async function findPendingPairing(userCode: string, now = new Date()): Pr
   if (!code) return null;
   return prisma.agentPairing.findFirst({
     where: { codeHash: hashSecret(code), approvedAt: null, expiresAt: { gt: now } },
-    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedInstructions: true, expiresAt: true },
+    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedInstructions: true, reconnectAgentId: true, expiresAt: true },
   });
 }
 
@@ -173,14 +204,43 @@ export async function approvePairing(
 
   const codeHash = hashSecret(code);
   const result = await prisma.$transaction(async (tx) => {
+    const asked = await tx.agentPairing.findUnique({ where: { codeHash }, select: { reconnectAgentId: true, proposedLevel: true } });
+    const reconnect = await reconnectingAgent(tx, asked?.reconnectAgentId ?? null, owner.id);
+    if (reconnect) {
+      // An admin who switched it off in this organisation decides whether it comes back, not a pairing.
+      const activation = await tx.agentActivation.findUnique({
+        where: { agentId_organisationId: { agentId: reconnect.id, organisationId: organisation } },
+        select: { deactivatedAt: true },
+      });
+      if (activation?.deactivatedAt) {
+        return { ok: false, error: `${reconnect.name} was switched off in this organisation. Pick another one, or ask an admin to bring it back.` } as const;
+      }
+    }
     // Checked before the pairing is claimed, so hitting the cap does not burn
-    // the code the person already typed (#511).
-    if ((await countActiveAgents(tx, owner.id)) >= MAX_ACTIVE_AGENTS_PER_OWNER) return { ok: false, error: AGENT_LIMIT_MESSAGE } as const;
+    // the code the person already typed (#511). Reconnecting takes no new slot.
+    if (!reconnect && (await countActiveAgents(tx, owner.id)) >= MAX_ACTIVE_AGENTS_PER_OWNER) return { ok: false, error: AGENT_LIMIT_MESSAGE } as const;
     const approved = await tx.agentPairing.updateMany({
       where: { codeHash, approvedAt: null, ownerUserId: null, expiresAt: { gt: now }, OR: [{ proposedLevel: null }, { proposedLevel: { in: [...SELF_REGISTRATION_LEVELS] } }] },
-      data: { ownerUserId: owner.id, organisationId: organisation, approvedAt: now },
+      data: { ownerUserId: owner.id, organisationId: organisation, approvedAt: now, ...(reconnect ? { agentId: reconnect.id } : {}) },
     });
     if (approved.count !== 1) return { ok: false, error: CODE_NOT_FOUND } as const;
+    if (reconnect) {
+      // The same agent: active here (as it asked, if it is new here); a key it may have lost stops, and it collects a new one.
+      await tx.agentActivation.upsert({
+        where: { agentId_organisationId: { agentId: reconnect.id, organisationId: organisation } },
+        create: { agentId: reconnect.id, organisationId: organisation, level: asked?.proposedLevel ?? DEFAULT_AGENT_LEVEL },
+        update: {},
+      });
+      await tx.agentApiKey.updateMany({ where: { agentId: reconnect.id, organisationId: organisation, revokedAt: null }, data: { revokedAt: now } });
+      await audit(
+        { agentId: reconnect.id, organisationId: organisation },
+        "agent.reconnected",
+        `agent:${reconnect.id}`,
+        { via: "pairing" },
+        { actorUserId: owner.id, db: tx },
+      );
+      return { ok: true, name: reconnect.name } as const;
+    }
     const pairing = await tx.agentPairing.findUnique({
       where: { codeHash },
       select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true },
@@ -343,17 +403,20 @@ export async function collectPairing(deviceCode: unknown, now = new Date()): Pro
     if (agentId) {
       // The owner may have changed the agent's level after approval; report
       // the level the key actually works at, not the one asked for (#1182).
-      const activation = await tx.agentActivation.findUnique({
-        where: { agentId_organisationId: { agentId, organisationId } },
-        select: { level: true },
-      });
+      const [activation, agent] = await Promise.all([
+        tx.agentActivation.findUnique({
+          where: { agentId_organisationId: { agentId, organisationId } },
+          select: { level: true },
+        }),
+        tx.agent.findUnique({ where: { id: agentId }, select: { name: true } }),
+      ]);
       const key = generateApiKey();
       await tx.agentApiKey.create({
         data: { agentId, organisationId, keyHash: key.hash, prefix: key.prefix },
       });
       return {
         status: "issued",
-        key: { agentId, name: pairing.proposedName, level: activation?.level ?? pairing.proposedLevel ?? DEFAULT_AGENT_LEVEL, rawKey: key.raw, prefix: key.prefix },
+        key: { agentId, name: agent?.name ?? pairing.proposedName, level: activation?.level ?? pairing.proposedLevel ?? DEFAULT_AGENT_LEVEL, rawKey: key.raw, prefix: key.prefix },
         organisationId,
       } as const;
     }

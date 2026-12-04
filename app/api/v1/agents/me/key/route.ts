@@ -4,7 +4,7 @@ import { isCrossSiteRequest } from "@/lib/agents/same-origin";
 import { agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
 import { agentBudgetExceededResponse, consumeAgentBudget } from "@/lib/agents/rate-budget";
 import { withAgentBudgetHeaders } from "@/lib/agents/rate-budget-headers";
-import { rotateKey } from "@/lib/agents/registry";
+import { rotateKey, signOutKey } from "@/lib/agents/registry";
 
 /**
  * POST /api/v1/agents/me/key — the agent rotates the key it called with
@@ -56,11 +56,41 @@ export async function POST(req: NextRequest) {
   }
 }
 
-const apiMethodNotAllowed = createMethodNotAllowed(["POST", "OPTIONS"]);
-const apiOptions = createOptions(["POST", "OPTIONS"]);
+/**
+ * DELETE /api/v1/agents/me/key — the agent signs out (#agent-reconnect): the key it called with stops at once and no
+ * new one is issued. The agent itself stays; to come back it pairs again with its `agent_id`. Works while paused.
+ */
+export async function DELETE(req: NextRequest) {
+  if (isCrossSiteRequest(req.headers)) {
+    return NextResponse.json(
+      { error: "csrf", message: "This request was sent from another site." },
+      { status: 403 },
+    );
+  }
+  let agent;
+  try {
+    agent = await requireAgent(req);
+  } catch (error) {
+    return agentErrorResponse(error);
+  }
+  if (!(await signOutKey(agent))) {
+    return NextResponse.json({ error: "conflict", message: "This key was already rotated or revoked." }, { status: 409 });
+  }
+  return NextResponse.json(
+    {
+      signed_out: true,
+      agent_id: agent.agentId,
+      message:
+        "Signed out: this key no longer works. Delete it from where you saved it, and keep your agent_id. To come back, POST /api/v1/agents/pairing with your name and \"agent_id\"; when your owner approves, you are the same agent again with a new key.",
+    },
+    { status: 200, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+const apiMethodNotAllowed = createMethodNotAllowed(["POST", "DELETE", "OPTIONS"]);
+const apiOptions = createOptions(["POST", "DELETE", "OPTIONS"]);
 export const GET = apiMethodNotAllowed;
 export const PUT = apiMethodNotAllowed;
 export const PATCH = apiMethodNotAllowed;
-export const DELETE = apiMethodNotAllowed;
 export const HEAD = apiMethodNotAllowed;
 export const OPTIONS = apiOptions;

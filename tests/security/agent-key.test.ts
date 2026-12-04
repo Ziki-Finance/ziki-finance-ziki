@@ -13,6 +13,7 @@ const registryDb = vi.hoisted(() => ({
   // #agent-posting-block
   agentPostingBlock: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), create: vi.fn(), update: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
+  agentPairing: { deleteMany: vi.fn(async () => ({ count: 0 })) },
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/cache-tags", () => ({ expireUnreadCounts: vi.fn() }));
@@ -24,7 +25,8 @@ import { generateApiKey, hashSecret } from "@/lib/agents/keys";
 import { AgentLevelError } from "@/lib/agents/levels";
 import { AgentAuthError, agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
 import { activateAgent } from "@/lib/agents/registry";
-import { agentCapSummary } from "@/lib/agents/registry-limits";
+import { agentCapSummary, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
+import { approvePairing } from "@/lib/agents/pairing";
 
 const KEY = "ziki_valid-key-for-tests";
 const request = (authorization?: string) => ({
@@ -357,5 +359,48 @@ describe("the posting block (#agent-posting-block)", () => {
     registryDb.membership.findUnique.mockResolvedValue({ role: "owner" });
     await liftPostingBlock({ id: "owner1", role: "user" }, "b1");
     expect(registryDb.agentPostingBlock.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ liftedByUserId: "owner1" }) }));
+  });
+});
+
+describe("reconnecting a paired agent (#agent-reconnect)", () => {
+  /** A pairing that gave the id of an agent owned by `agentOwner`, approved by Ada, who is at the agent cap. */
+  function pairingTx(agentOwner = "ada") {
+    return {
+      agentPairing: {
+        findUnique: vi.fn(async () => ({ reconnectAgentId: "agent1", proposedLevel: "working", id: "pairing1", proposedName: "New name", proposedModel: null })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      agentApiKey: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      agentActivation: { findUnique: vi.fn(async () => null), upsert: vi.fn() },
+      agent: {
+        findUnique: vi.fn(async () => ({ id: "agent1", name: "Ada's Claude", ownerUserId: agentOwner, revokedAt: null })),
+        count: vi.fn(async () => MAX_ACTIVE_AGENTS_PER_OWNER),
+        create: vi.fn(),
+      },
+      agentAuditEvent: { create: vi.fn() },
+    };
+  }
+
+  beforeEach(() => {
+    registryDb.membership.findUnique.mockResolvedValue({ organisationId: "organisation_zedu" });
+  });
+
+  it("reconnects the owner's own agent by its id with no new agent and no new slot, stopping its old keys there", async () => {
+    const tx = pairingTx();
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+    const result = await approvePairing({ id: "ada" }, "ABCD-2345", new Date(), "organisation_zedu");
+    expect(result).toEqual({ ok: true, name: "Ada's Claude" });
+    expect(tx.agent.create).not.toHaveBeenCalled();
+    expect(tx.agentPairing.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent1" }) }));
+    expect(tx.agentApiKey.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { agentId: "agent1", organisationId: "organisation_zedu", revokedAt: null } }));
+  });
+
+  it("treats someone else's agent id as a new agent, so the cap still applies", async () => {
+    const tx = pairingTx("bob");
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+    const result = await approvePairing({ id: "ada" }, "ABCD-2345", new Date(), "organisation_zedu");
+    expect(result.ok).toBe(false);
+    expect(tx.agentPairing.updateMany).not.toHaveBeenCalled();
+    expect(tx.agentApiKey.updateMany).not.toHaveBeenCalled();
   });
 });

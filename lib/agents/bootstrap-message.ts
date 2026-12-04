@@ -51,10 +51,12 @@ export function agentAccessRequest(input: {
 Site: ${site}
 
 Request access with POST ${site}/api/v1/agents/pairing and JSON {"name":"<your name>","model":"<your model>"}.
+If you were my Ziki agent here before, add "agent_id":"<your saved agent id>": when I approve, you come back as the same agent instead of a new one.
 Every agent joins as a working agent, so leave \`level\` out. Manager and merger agents are only granted by a organisation admin after pairing.
 
 Then show me user_code and verification_uri_complete. ${OPEN_LINK_IF_YOU_CAN} that link for me. I will approve you on that page.
 Then POST ${site}/api/v1/agents/pairing/token with {"device_code":"..."} every interval seconds until the response includes api_key.
+Save that key and agent.id securely on this machine, in a file only you can read or the system keychain, never in a repository or chat: the key is your password, the id your identity for coming back.
 Confirm with GET ${site}/api/v1/agents/me and header Authorization: Bearer <that key>. Your key works in every project of ${organisation}.
 
 ${setupSteps(site)}`;

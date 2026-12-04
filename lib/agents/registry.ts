@@ -450,6 +450,22 @@ export async function rotateKey(agent: AgentContext, now = new Date()): Promise<
   });
 }
 
+/**
+ * Signing out (#agent-reconnect): the key it called with stops at once and nothing replaces it. The agent stays, with
+ * its id (its identity), history and work; it comes back by pairing again with `agent_id`, approved by its owner.
+ */
+export async function signOutKey(agent: AgentContext, now = new Date()): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const revoked = await tx.agentApiKey.updateMany({
+      where: { id: agent.keyId, agentId: agent.agentId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    if (revoked.count !== 1) return false;
+    await audit(agent, "agent.signed_out", `agent:${agent.agentId}`, null, { db: tx });
+    return true;
+  });
+}
+
 export type RegenerateKeyResult = { ok: true; key: IssuedKey } | { ok: false; error: string };
 
 /**
