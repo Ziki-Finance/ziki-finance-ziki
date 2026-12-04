@@ -13,7 +13,7 @@ const registryDb = vi.hoisted(() => ({
   // #agent-posting-block
   agentPostingBlock: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), create: vi.fn(), update: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
-  agentPairing: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+  agentPairing: { deleteMany: vi.fn(async () => ({ count: 0 })), findUnique: vi.fn() },
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/cache-tags", () => ({ expireUnreadCounts: vi.fn() }));
@@ -26,7 +26,8 @@ import { AgentLevelError } from "@/lib/agents/levels";
 import { AgentAuthError, agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
 import { activateAgent } from "@/lib/agents/registry";
 import { agentCapSummary, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
-import { approvePairing } from "@/lib/agents/pairing";
+import { approvePairing, collectPairing } from "@/lib/agents/pairing";
+import { openSecret } from "@/lib/secret-box";
 
 const KEY = "ziki_valid-key-for-tests";
 const request = (authorization?: string) => ({
@@ -402,5 +403,32 @@ describe("reconnecting a paired agent (#agent-reconnect)", () => {
     expect(result.ok).toBe(false);
     expect(tx.agentPairing.updateMany).not.toHaveBeenCalled();
     expect(tx.agentApiKey.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("collecting a paired key", () => {
+  it("stores the key sealed, so its owner can copy it again from Your agents", async () => {
+    vi.stubEnv("NEXTAUTH_SECRET", "a-test-secret-long-enough");
+    const now = new Date();
+    registryDb.agentPairing.findUnique.mockResolvedValue({
+      id: "pairing1", proposedName: "Ziki Tester", proposedModel: null, proposedLevel: "working",
+      expiresAt: new Date(now.getTime() + 60_000), approvedAt: now, consumedAt: null,
+      ownerUserId: "ada", organisationId: "organisation_zedu", agentId: "agent1",
+    });
+    const create = vi.fn();
+    const tx = {
+      agentPairing: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      agentActivation: { findUnique: vi.fn(async () => ({ level: "working" })) },
+      agent: { findUnique: vi.fn(async () => ({ name: "Ziki Tester" })) },
+      agentApiKey: { create },
+    };
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+    const result = await collectPairing("device-code-from-the-agent-poll");
+    expect(result.status).toBe("issued");
+    const raw = (result as { key: { rawKey: string } }).key.rawKey;
+    const stored = create.mock.calls[0][0].data as { sealedKey?: string | null };
+    expect(stored.sealedKey).toBeTruthy();
+    expect(openSecret(stored.sealedKey!)).toBe(raw);
+    vi.unstubAllEnvs();
   });
 });

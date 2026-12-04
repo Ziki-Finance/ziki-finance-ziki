@@ -2,10 +2,10 @@ import { freeUsername } from "@/lib/agents/profile";
 import type { AgentLevel, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/agents/audit";
-import { generateApiKey, generateDeviceCode, generateUserCode, hashSecret, normalizeUserCode } from "@/lib/agents/keys";
+import { generateDeviceCode, generateUserCode, hashSecret, normalizeUserCode } from "@/lib/agents/keys";
 import { organisationForOwner } from "@/lib/agents/membership";
 import { DEFAULT_AGENT_LEVEL, SELF_REGISTRATION_LEVELS, normalizeAgentLevel } from "@/lib/agents/levels";
-import { agentModelSchema, agentNameSchema, countActiveAgents, insertAgentWithKey, type Actor, type IssuedKey } from "@/lib/agents/registry";
+import { agentModelSchema, agentNameSchema, countActiveAgents, insertAgentWithKey, insertKey, type Actor, type IssuedKey } from "@/lib/agents/registry";
 import { AGENT_LIMIT_MESSAGE, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
 import { logger } from "@/lib/logger";
 import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-brief";
@@ -410,10 +410,8 @@ export async function collectPairing(deviceCode: unknown, now = new Date()): Pro
         }),
         tx.agent.findUnique({ where: { id: agentId }, select: { name: true } }),
       ]);
-      const key = generateApiKey();
-      await tx.agentApiKey.create({
-        data: { agentId, organisationId, keyHash: key.hash, prefix: key.prefix },
-      });
+      // Sealed like every agent key, so its owner can copy it again from Your agents.
+      const key = await insertKey(tx, agentId, organisationId);
       return {
         status: "issued",
         key: { agentId, name: agent?.name ?? pairing.proposedName, level: activation?.level ?? pairing.proposedLevel ?? DEFAULT_AGENT_LEVEL, rawKey: key.raw, prefix: key.prefix },
