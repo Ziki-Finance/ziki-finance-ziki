@@ -41,6 +41,7 @@ vi.mock("@/components/theme-toggle", () => ({
     }),
 }));
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("next/image", () => ({
   default: (props: { alt?: string }) => createElement("img", { alt: props.alt ?? "" }),
 }));
@@ -122,6 +123,7 @@ describe("pairing an agent (#431)", () => {
         unknownCode={false}
         organisations={[{ id: "org-ziki", name: "Ziki" }, { id: "org-acme", name: "Acme" }]}
         currentOrganisationId="org-ziki"
+        limitAgents={null}
       />,
     );
 
@@ -141,8 +143,27 @@ describe("pairing an agent (#431)", () => {
     expect(resubmitted.get("instructions")).toBe("Focus on desktop bugs.");
   });
 
+  it("lists the agents to revoke while at the cap, and not once this one is approved", async () => {
+    pairAgentAction.mockReset();
+    pairAgentAction.mockResolvedValue({ ok: true, step: "done", name: "Ada's Claude" });
+    render(
+      <PairForm
+        initialCode="ABCD-2345"
+        pending={{ name: "Ada's Claude", model: "Claude", level: "working", instructions: null }}
+        unknownCode={false}
+        organisations={[{ id: "org-ziki", name: "Ziki" }]}
+        currentOrganisationId="org-ziki"
+        limitAgents={[{ id: "a1", name: "Old bot", model: null, paused: false, lastActiveAt: null, claimsLast30Days: 0 }]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
+    await screen.findByText("Agent approved");
+    expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
+  });
+
   it("formats the pairing code and won't continue until it is valid", () => {
-    render(<PairForm initialCode="" pending={null} unknownCode={false} organisations={[{ id: "org-ziki", name: "Ziki" }]} currentOrganisationId="org-ziki" />);
+    render(<PairForm initialCode="" pending={null} unknownCode={false} organisations={[{ id: "org-ziki", name: "Ziki" }]} currentOrganisationId="org-ziki" limitAgents={null} />);
     const input = screen.getByLabelText(/Pairing code/) as HTMLInputElement;
     expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(input, { target: { value: "abcd2345" } });

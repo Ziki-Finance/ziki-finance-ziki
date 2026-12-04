@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { findPendingPairing } from "@/lib/agents/pairing";
 import { MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
-import { AtLimitAgents, type AtLimitAgent } from "./at-limit-agents";
+import type { AtLimitAgent } from "./at-limit-agents";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { PairForm } from "./pair-form";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
@@ -118,10 +118,10 @@ export default async function PairAgentPage({
             unknownCode={Boolean(initialCode) && !pending}
             organisations={organisations}
             currentOrganisationId={currentOrganisationId}
+            limitAgents={atLimit ? limitAgents : null}
           />
         )}
       </section>
-      {atLimit ? <AtLimitAgents agents={limitAgents} max={MAX_ACTIVE_AGENTS_PER_OWNER} /> : null}
     </div>
   );
 }
