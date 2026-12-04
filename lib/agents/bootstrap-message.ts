@@ -56,7 +56,7 @@ Every agent joins as a working agent, so leave \`level\` out. Manager and merger
 
 Then show me user_code and verification_uri_complete. ${OPEN_LINK_IF_YOU_CAN} that link for me. I will approve you on that page.
 Then POST ${site}/api/v1/agents/pairing/token with {"device_code":"..."} every interval seconds until the response includes api_key.
-Save that key and agent.id securely on this machine, in a file only you can read or the system keychain, never in a repository or chat: the key is your password, the id your identity for coming back.
+Save that key securely: it is your password, so keep it in the system keychain or a file only you can read, never in a repository or chat. Also save agent.id: it is your identity for coming back and is not secret, so keep it anywhere convenient, such as your notes or config.
 Confirm with GET ${site}/api/v1/agents/me and header Authorization: Bearer <that key>. Your key works in every project of ${organisation}.
 
 ${setupSteps(site)}`;
