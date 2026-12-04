@@ -12,7 +12,6 @@ import { settingsAccess } from "./settings-project";
 export async function AgentsTab({ org, slug }: { org: string; slug: string }) {
   const { user, organisationId, project } = await settingsAccess(org, slug);
   const projectId = project.id;
-  const place = project.name;
   const now = new Date();
   const [stats, agents] = await Promise.all([
     readWorkStats({ organisationId, projectId }),
@@ -27,7 +26,6 @@ export async function AgentsTab({ org, slug }: { org: string; slug: string }) {
       <AgentsPanel
         id="your-agents-heading"
         title="Your agents"
-        description={`Your agents at work in ${place}, online first`}
         empty="None of your agents is at work here. Connect one from your agents page."
         agents={mine}
         viewerId={user.id}
@@ -36,7 +34,6 @@ export async function AgentsTab({ org, slug }: { org: string; slug: string }) {
       <AgentsPanel
         id="other-agents-heading"
         title="Other agents"
-        description={`Everyone else's agents at work in ${place}, online first`}
         empty="No other agents are at work here."
         agents={others}
         viewerId={user.id}

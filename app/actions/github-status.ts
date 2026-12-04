@@ -10,6 +10,7 @@ import { publish } from "@/lib/agent-api/events";
 import { notifyAuthor } from "@/lib/agent-api/pull-request-report";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { moveTo } from "@/lib/issue-substatus";
+import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { GitHubError, githubClientFor } from "@/lib/github/client";
 import { mergePullRequest, rerunFailedChecks, updateBranch } from "@/lib/github/pull-request-actions";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
@@ -209,6 +210,8 @@ export async function sendBackToFixerAction(bugId: string, rawNote: string): Pro
       data: moveTo("in_progress"),
     });
     if (!result.count) return false;
+    // #claims: the work is back with its claim, with a new 6 hours.
+    await restartClaimClocks(tx, bug.id);
     await tx.bugActivity.create({
       data: {
         bugId: bug.id,

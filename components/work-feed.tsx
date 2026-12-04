@@ -124,6 +124,8 @@ export function StatusBadge({ substatus, className = "" }: { substatus: Substatu
  */
 /** Work Feed sections shown above New ideas (#work-feed-sections): In Progress. */
 const FIRST_GROUPS = new Set(["active"]);
+/** Sections left out while they are empty: In Progress and Done (`needs`). Todo always shows. */
+const HIDDEN_WHEN_EMPTY = new Set(["active", "needs"]);
 
 export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {} }: {
   items: WorkFeedItem[];
@@ -293,9 +295,9 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
       {groups ? (
         // The Work Feed's sections, each with its few newest cards and a link to all of them.
         <div className="flex flex-col gap-6">
-          {/* In Progress first (#work-feed-sections), shown only while something is in progress, then the rest. */}
+          {/* In Progress first (#work-feed-sections), shown only while something is in progress, then the rest; Done only while it holds something. */}
           {groups.filter((group) => FIRST_GROUPS.has(group.key) && group.count > 0).map(groupSection)}
-          {groups.filter((group) => !FIRST_GROUPS.has(group.key)).map(groupSection)}
+          {groups.filter((group) => !FIRST_GROUPS.has(group.key) && (group.count > 0 || !HIDDEN_WHEN_EMPTY.has(group.key))).map(groupSection)}
         </div>
       ) : items.length === 0 && justAdded.length === 0 && !ideasTools ? (
         <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>

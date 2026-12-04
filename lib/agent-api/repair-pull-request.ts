@@ -14,6 +14,7 @@ import { acceptedFixGate, releaseAcceptedFix } from "@/lib/accepted-fix";
 import { latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { releaseStepFor } from "@/lib/agent-api/release-step";
 import { moveTo } from "@/lib/issue-substatus";
+import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { statusChangedSummary } from "@/lib/activity-log";
 
 /**
@@ -351,6 +352,8 @@ async function clearPullRequestLink(
       data: { pullRequestUrl: null, pullRequestHeadSha: null, ...(backToWork ? moveTo("in_progress") : {}) },
     });
     if (changed.count !== 1) return false;
+    // #claims: delivered work back to In progress is back with its claim, with a new 6 hours.
+    if (backToWork) await restartClaimClocks(tx, bug.id);
     if (gate.acceptance) await tx.agentAuditEvent.update({ where: { id: gate.acceptance.id }, data: { undoneAt: new Date() } });
     await tx.bugActivity.create({
       data: {

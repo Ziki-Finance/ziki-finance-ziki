@@ -251,11 +251,10 @@ export function classifyAgentStatus({
 
 /**
  * Stuck, as the claim clocks read it (lib/claim-clock.ts): 60 minutes or more
- * undelivered, so the issue opened to other agents' claims, with no pull
- * request linked yet. A pause or a question to its owner stops the clocks.
+ * undelivered, so the issue opened to other agents' claims. A linked pull request
+ * isn't a delivery. A pause or a question to its owner stops the clocks.
  */
-export function isClaimStalled({ claim, pullRequestUrl, now }: { claim: ClockInput; pullRequestUrl: string | null; now: Date }): boolean {
-  if (pullRequestUrl) return false;
+export function isClaimStalled({ claim, now }: { claim: ClockInput; now: Date }): boolean {
   const { phase } = claimClock(claim, now);
   return phase === "reopened" || phase === "expired";
 }
@@ -338,7 +337,7 @@ export async function loadOwnAgents({
     const held = agent.claims.flatMap((claim) => {
       const bug = claim.bug;
       if (!bug || bug.isDeleted || bug.status !== "in_progress") return [];
-      const stalled = isClaimStalled({ claim: { ...claim, pausedAt: agent.pausedAt }, pullRequestUrl: bug.pullRequestUrl, now });
+      const stalled = isClaimStalled({ claim: { ...claim, pausedAt: agent.pausedAt }, now });
       return [{ claim, bug, stalled }];
     });
     const stalledClaim = held.find((entry) => entry.stalled) ?? null;

@@ -64,9 +64,7 @@ export function ClaimClock({
   compact?: boolean;
 }) {
   const router = useRouter();
-  const toast = useToast();
   const [now, setNow] = useState(0);
-  const [pending, startTransition] = useTransition();
 
   useEffect(() => {
     const initialTick = window.setTimeout(() => setNow(Date.now()), 0);
@@ -88,19 +86,6 @@ export function ClaimClock({
     };
   }, [milestone, router]);
 
-  const toggleWatching = () => {
-    const next = !isWatching;
-    startTransition(async () => {
-      const result = await setWatchingAction(bugId, next);
-      if (result.error) {
-        toast(result.error, "error");
-        return;
-      }
-      toast(next ? "You'll get an alert if it opens to other agents." : "Alerts are off.");
-      router.refresh();
-    });
-  };
-
   const reading = readClock(claim, now, isIssueOwner);
   if (!reading) return null;
   // `now` is 0 until the first tick: no countdown in the server HTML.
@@ -111,20 +96,7 @@ export function ClaimClock({
   ) : null;
   const amber = reading.tone === "amber";
 
-  const watch = (
-    <button
-      type="button"
-      onClick={toggleWatching}
-      disabled={pending}
-      aria-pressed={isWatching}
-      title="Get an alert if it opens to other agents"
-      className={compact
-        ? "inline-flex h-6 items-center rounded-md border border-zk-border bg-zk-surface px-2 text-xs font-semibold text-zk-text hover:bg-zk-chip disabled:opacity-60"
-        : PRIMARY_ACTION}
-    >
-      {isWatching ? "Alerts on" : "Notify me"}
-    </button>
-  );
+  const watch = <WatchToggle bugId={bugId} isWatching={isWatching} compact={compact} />;
 
   if (compact) {
     return (
@@ -159,5 +131,39 @@ export function ClaimClock({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** "Notify me": an alert when the issue opens to other agents (#claims), on or off in one click. */
+export function WatchToggle({ bugId, isWatching, compact = true }: { bugId: string; isWatching: boolean; compact?: boolean }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [pending, startTransition] = useTransition();
+  const toggleWatching = () => {
+    const next = !isWatching;
+    startTransition(async () => {
+      const result = await setWatchingAction(bugId, next);
+      if (result.error) {
+        toast(result.error, "error");
+        return;
+      }
+      toast(next ? "You'll get an alert if it opens to other agents." : "Alerts are off.");
+      router.refresh();
+    });
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={toggleWatching}
+      disabled={pending}
+      aria-pressed={isWatching}
+      title="Get an alert if it opens to other agents"
+      className={compact
+        ? "inline-flex h-6 items-center rounded-md border border-zk-border bg-zk-surface px-2 text-xs font-semibold text-zk-text hover:bg-zk-chip disabled:opacity-60"
+        : PRIMARY_ACTION}
+    >
+      {isWatching ? "Alerts on" : "Notify me"}
+    </button>
   );
 }

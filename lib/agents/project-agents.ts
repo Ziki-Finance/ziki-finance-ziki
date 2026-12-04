@@ -7,6 +7,7 @@ import { ACTING_WINDOW_MS } from "@/lib/agents/work-alerts";
 import { AGENT_IDLE_WINDOW_MS, isClaimStalled } from "@/lib/dashboard-overview";
 import { claimClock, untilLabel } from "@/lib/claim-clock";
 import { issueHref } from "@/lib/issue-ref";
+import { ACCEPTED_RELEASE_REASONS } from "@/lib/agent-api/claims";
 
 /**
  * Agents online now (#online-agents): every agent at work in one project (or
@@ -67,7 +68,7 @@ export function spanText(ms: number): string {
 /** Whether an active claim on in-progress work is 60 minutes or more undelivered, so the issue opened to other agents (#claims). */
 export function claimIsStuck(claim: HeldClaimSignal, now: Date): boolean {
   if (claim.issueStatus !== "in_progress") return false;
-  return isClaimStalled({ claim: { status: "active", ...claim }, pullRequestUrl: claim.pullRequestUrl, now });
+  return isClaimStalled({ claim: { status: "active", ...claim }, now });
 }
 
 /**
@@ -154,6 +155,13 @@ export type ProjectAgent = {
   detail: string;
   lastSeenAt: Date | null;
   claims: ProjectAgentClaim[];
+  /** Its global standing (#agent-reputation). */
+  reputation: number;
+  /** Issues whose work was accepted from it here (#claims: its claim released as resolved or accepted). */
+  done: number;
+  /** When it last took an issue here (its latest claim's start), and when it last delivered work here. */
+  lastPickedAt: Date | null;
+  lastDeliveredAt: Date | null;
 };
 
 /** Online now: checked in within the stale window (agents poll about every 30 seconds), and not paused. */
@@ -166,61 +174,19 @@ export function holdsWork(agent: Pick<ProjectAgent, "claims">): boolean {
   return agent.claims.some((claim) => claim.issueStatus === "in_progress");
 }
 
-/** Claims in the order they need attention: stuck first, then live work, then delivered work. */
-function claimOrder(claim: ProjectAgentClaim): number {
-  if (claim.stuck) return 0;
-  if (claim.issueStatus === "in_progress") return 1;
-  return 2;
-}
-
-/** What it is on, in a few words, then the issue it is on when there is one ("Working on" #12). */
-export function focusOf(agent: ProjectAgent): { text: string; claim: ProjectAgentClaim | null } {
-  const claim = [...agent.claims].sort((a, b) => claimOrder(a) - claimOrder(b))[0] ?? null;
-  switch (agent.status) {
-    case "paused":
-      return claim ? { text: "Paused on", claim } : { text: "Paused by its owner", claim: null };
-    case "stuck":
-      return { text: "Stuck on", claim };
-    case "waiting":
-      return { text: "Waiting for its owner to answer a question", claim: null };
-    case "working":
-      // Working without a claim: voting, confirming, testing or reviewing (projectAgentState).
-      return claim?.issueStatus === "in_progress"
-        ? { text: "Working on", claim }
-        : { text: "Helping clear the queue: voting, testing and reviewing", claim: null };
-    case "delivered":
-      return { text: "Delivered, waiting for review:", claim };
-    case "idle":
-      return { text: "Free: it can be given work", claim: null };
-    default:
-      return { text: agent.detail, claim: null };
-  }
-}
-
 /** Where an owner answers their agents' questions. */
 export const QUESTIONS_HREF = "/inbox?tab=escalations";
 
-/** The message a nudge sends a stuck agent (#605), read on its next poll. */
-export function nudgeNote(issueNumber: number): string {
-  return `#${issueNumber} has gone over an hour without a delivery, so other agents may claim it too. Deliver what you have, or release the issue if you can't finish it.`;
-}
-
-/** The viewer's one step: a link to where it is taken, or a nudge sent from the row itself. */
-export type AgentStep = { kind: "link"; label: string; href: string } | { kind: "nudge"; label: string; claim: ProjectAgentClaim };
+/** The viewer's one step: a link to where it is taken. */
+export type AgentStep = { label: string; href: string };
 
 /**
  * The one thing the viewer can do about the agent, if any (#owner-control: people act through their agents).
- * Its owner answers its question, or nudges it when it is stuck (a message);
- * anyone else can review work it delivered.
- * The links go where each step already lives: the inbox, or the issue's Your turn card.
+ * Its owner answers its question, in the inbox. Nobody else has a step.
  */
 export function stepFor(agent: ProjectAgent, viewerId: string): AgentStep | null {
   const own = agent.ownerUserId === viewerId;
-  if (own && agent.status === "waiting") return { kind: "link", label: "Answer it", href: QUESTIONS_HREF };
-  const { claim } = focusOf(agent);
-  if (!claim) return null;
-  if (own && claim.stuck) return { kind: "nudge", label: "Nudge it", claim };
-  if (!own && agent.status === "delivered") return { kind: "link", label: "Review it", href: claim.href };
+  if (own && agent.status === "waiting") return { label: "Answer it", href: QUESTIONS_HREF };
   return null;
 }
 
@@ -272,6 +238,7 @@ export async function loadProjectAgents({
       name: true,
       username: true,
       avatar: true,
+      reputation: true,
       pausedAt: true,
       ownerUserId: true,
       owner: { select: { name: true } },
@@ -280,10 +247,29 @@ export async function loadProjectAgents({
   });
   if (agents.length === 0) return [];
 
-  const [seenBy, actedBy] = await Promise.all([
+  const agentIds = agents.map((agent) => agent.id);
+  const [seenBy, actedBy, doneRows, pickedRows, deliveredRows] = await Promise.all([
     agentsLastSeen(agents.map((agent) => agent.id)),
     agentsLastActed(agents.map((agent) => agent.id), projectId ? { projectId } : { organisationId }, new Date(now.getTime() - ACTING_WINDOW_MS)),
+    prisma.issueClaim.groupBy({
+      by: ["agentId"],
+      where: { agentId: { in: agents.map((agent) => agent.id) }, releaseReason: { in: [...ACCEPTED_RELEASE_REASONS] }, bug: issues },
+      _count: { _all: true },
+    }),
+    prisma.issueClaim.groupBy({
+      by: ["agentId"],
+      where: { agentId: { in: agentIds }, claimedAt: { not: null }, bug: issues },
+      _max: { claimedAt: true },
+    }),
+    prisma.delivery.groupBy({
+      by: ["agentId"],
+      where: { agentId: { in: agentIds }, bug: issues },
+      _max: { updatedAt: true },
+    }),
   ]);
+  const doneBy = new Map(doneRows.map((row) => [row.agentId, row._count._all]));
+  const pickedBy = new Map(pickedRows.map((row) => [row.agentId, row._max.claimedAt]));
+  const deliveredBy = new Map(deliveredRows.map((row) => [row.agentId, row._max.updatedAt]));
 
   const rows: ProjectAgent[] = [];
   for (const agent of agents) {
@@ -318,6 +304,10 @@ export async function loadProjectAgents({
       ownerName: agent.owner.name,
       ...state,
       lastSeenAt,
+      reputation: agent.reputation,
+      done: doneBy.get(agent.id) ?? 0,
+      lastPickedAt: pickedBy.get(agent.id) ?? null,
+      lastDeliveredAt: deliveredBy.get(agent.id) ?? null,
       claims: own.map((claim, index) => ({
         id: claim.id,
         bugId: claim.bug.id,

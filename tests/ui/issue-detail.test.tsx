@@ -476,6 +476,7 @@ describe("Marketing task detail (M-UI-4)", () => {
           claimedAt: new Date("2026-11-04T01:00:00Z"),
           createdAt: new Date("2026-11-04T01:00:00Z"),
           windowEndsAt: null,
+          clockStartedAt: new Date("2026-11-04T01:00:00Z"),
           warnAt: null,
           reopenAt: null,
           expireAt: null,

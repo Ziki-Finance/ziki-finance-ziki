@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { formatAgo } from "@/lib/format";
-import { focusOf, isOnlineNow, nudgeNote, stepFor, type ProjectAgent } from "@/lib/agents/project-agents";
+import { isOnlineNow, stepFor, type ProjectAgent, type ProjectAgentStatus } from "@/lib/agents/project-agents";
 import { agentPageHref } from "@/lib/header-nav";
-import { NudgeButton } from "@/components/nudge-button";
 
 /** The first this many show; the rest sit behind "Show N more". */
 const SHOWN = 8;
@@ -12,11 +11,80 @@ const SHOWN = 8;
 const STEP_BUTTON =
   "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-control border border-zk-border bg-zk-surface px-3 text-[13px] font-semibold text-zk-text hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue disabled:cursor-default disabled:opacity-60";
 
+/** The Status column's word for each status. */
+const STATUS_LABEL: Record<ProjectAgentStatus, string> = {
+  paused: "Paused",
+  stuck: "Stuck",
+  waiting: "Waiting",
+  working: "Working",
+  delivered: "Delivered",
+  idle: "Idle",
+  away: "Away",
+  offline: "Offline",
+};
+
+const STATUS_TONE: Partial<Record<ProjectAgentStatus, string>> = {
+  stuck: "text-zk-bad-fg",
+  working: "text-zk-ok-fg",
+  idle: "text-zk-ok-fg",
+};
+
+/** Its status, a column of its own. */
+function AgentStatus({ status }: { status: ProjectAgentStatus }) {
+  return (
+    <div className="flex w-20 shrink-0 flex-col-reverse items-start">
+      <span className="text-[11px] text-zk-muted">status</span>
+      <span className={`text-sm font-semibold ${STATUS_TONE[status] ?? "text-zk-text2"}`}>{STATUS_LABEL[status]}</span>
+    </div>
+  );
+}
+
+/** When it last took an issue here and last delivered here, and, while offline, when it was last seen. */
+function AgentTimes({ agent, online, now }: { agent: ProjectAgent; online: boolean; now: Date }) {
+  const ago = (at: Date | null) => (at ? formatAgo(now.getTime() - at.getTime()) : "never");
+  return (
+    <div className="hidden w-32 shrink-0 flex-col text-[11px] text-zk-muted md:flex">
+      <span>
+        picked <span className="font-semibold text-zk-text2">{ago(agent.lastPickedAt)}</span>
+      </span>
+      <span>
+        delivered <span className="font-semibold text-zk-text2">{ago(agent.lastDeliveredAt)}</span>
+      </span>
+      {online ? null : (
+        <span>
+          seen <span className="font-semibold text-zk-text2">{ago(agent.lastSeenAt)}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Its tally on the right: issues it is working on here, every issue it holds here (in progress or delivered),
+ * and the issues whose work was accepted from it here.
+ */
+function AgentCounts({ agent }: { agent: ProjectAgent }) {
+  const active = agent.claims.filter((claim) => claim.issueStatus === "in_progress").length;
+  const counts = [
+    { value: active, label: "active" },
+    { value: agent.claims.length, label: "assigned" },
+    { value: agent.done, label: "done" },
+  ];
+  return (
+    <dl className="m-0 hidden shrink-0 items-baseline gap-4 sm:flex">
+      {counts.map(({ value, label }) => (
+        <div key={label} className="flex flex-col-reverse items-end">
+          <dt className="text-[11px] text-zk-muted">{label}</dt>
+          <dd className="m-0 font-mono text-sm font-semibold tabular-nums text-zk-text">{value.toLocaleString("en-GB")}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function AgentRow({ agent, viewerId, online, now }: { agent: ProjectAgent; viewerId: string; online: boolean; now: Date }) {
-  const { text, claim } = focusOf(agent);
   const step = stepFor(agent, viewerId);
-  const alert = agent.status === "stuck";
-  const owner = agent.ownerUserId === viewerId ? "you" : agent.ownerName;
+  const owner = agent.ownerUserId === viewerId ? "You" : agent.ownerName;
   return (
     <li className="flex items-center gap-3 py-2.5">
       <span className="relative shrink-0">
@@ -24,35 +92,23 @@ function AgentRow({ agent, viewerId, online, now }: { agent: ProjectAgent; viewe
         {online ? <span aria-hidden="true" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-zk-surface bg-zk-ok-fg" /> : null}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-sm">
+        <p className="m-0 flex min-w-0 items-baseline gap-x-1.5 truncate text-sm">
           <Link href={agentPageHref(agent.username)} className="truncate font-semibold text-zk-text hover:text-zk-accent hover:underline">
             {agent.name}
           </Link>
-          {owner ? <span className="text-xs text-zk-muted">for {owner}</span> : null}
-          {online ? null : (
-            <span className="text-xs text-zk-muted">
-              · {agent.lastSeenAt ? `seen ${formatAgo(now.getTime() - agent.lastSeenAt.getTime())}` : "never seen"}
-            </span>
-          )}
+          <span className="font-mono text-[11px] tabular-nums text-zk-muted" title="Reputation">
+            ★ {agent.reputation.toLocaleString("en-GB")}
+          </span>
         </p>
-        <p className={`m-0 mt-0.5 truncate text-[13px] ${alert ? "font-medium text-zk-bad-fg" : "text-zk-text2"}`}>
-          {text}
-          {claim ? (
-            <>
-              {" "}
-              <Link href={claim.href} title={`#${claim.issueNumber} ${claim.issueTitle}`} className="text-zk-text hover:text-zk-accent hover:underline">
-                <span className="text-zk-muted">#{claim.issueNumber}</span> {claim.issueTitle}
-              </Link>
-            </>
-          ) : null}
-        </p>
+        {owner ? <p className="m-0 truncate text-[11px] text-zk-muted">{owner}</p> : null}
       </div>
-      {step?.kind === "link" ? (
+      <AgentStatus status={agent.status} />
+      <AgentTimes agent={agent} online={online} now={now} />
+      <AgentCounts agent={agent} />
+      {step ? (
         <Link href={step.href} className={STEP_BUTTON}>
           {step.label}
         </Link>
-      ) : step?.kind === "nudge" ? (
-        <NudgeButton agentId={agent.id} note={nudgeNote(step.claim.issueNumber)} label={step.label} className={STEP_BUTTON} />
       ) : null}
     </li>
   );
@@ -84,7 +140,6 @@ function AgentList({ agents, viewerId, now }: { agents: ProjectAgent[]; viewerId
 export function AgentsPanel({
   id,
   title,
-  description,
   empty,
   agents,
   viewerId,
@@ -92,7 +147,6 @@ export function AgentsPanel({
 }: {
   id: string;
   title: string;
-  description: string;
   empty: string;
   agents: ProjectAgent[];
   viewerId: string;
@@ -108,7 +162,6 @@ export function AgentsPanel({
           <span className="rounded-full bg-zk-chip px-2 py-px font-mono text-xs font-semibold tabular-nums text-zk-text2">{agents.length}</span>
           {online.length > 0 ? <span className="text-xs font-medium text-zk-ok-fg">{online.length} online</span> : null}
         </h2>
-        <p className="mt-0.5 text-xs text-zk-muted">{description}</p>
       </div>
       <div className="px-5 pb-3">
         {agents.length === 0 ? <p className="m-0 py-2 text-sm text-zk-text2">{empty}</p> : <AgentList agents={ordered} viewerId={viewerId} now={now} />}

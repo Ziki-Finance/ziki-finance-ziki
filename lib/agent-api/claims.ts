@@ -363,7 +363,7 @@ export async function handOnAfterRelease(
     return { reopened: false };
   }
   const reopened = await tx.bug.updateMany({
-    where: { id: bug.id, isDeleted: false, status: "in_progress", pullRequestUrl: null, OR: [{ assigneeId: released.beneficiaryUserId }, { assigneeId: null }] },
+    where: { id: bug.id, isDeleted: false, status: "in_progress", OR: [{ assigneeId: released.beneficiaryUserId }, { assigneeId: null }] },
     data: { assigneeId: null, ...moveTo("open") },
   });
   if (!reopened.count) return { reopened: false };

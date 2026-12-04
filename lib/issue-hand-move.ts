@@ -5,6 +5,7 @@ import { moveTo, STATUS_OF } from "@/lib/issue-substatus";
 import { OWNER_NOTE_MAX, ownerMove } from "@/lib/owner-moves";
 import { activityCreateData, statusChangedSummary } from "@/lib/activity-log";
 import { publish } from "@/lib/agent-api/events";
+import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { notifyLater } from "@/lib/notify";
 import { HAND_CLOSE_REASONS, type HandCloseReason } from "@/lib/close-reasons";
@@ -72,6 +73,8 @@ export async function moveIssueByHand(
     if (fresh.substatus !== existing.substatus) return false;
 
     await tx.bug.update({ where: { id: bugId }, data });
+    // #claims: delivered work sent back to In progress is back with its claim, with a new 6 hours.
+    if (target === "in_progress" && existing.status !== "in_progress") await restartClaimClocks(tx, bugId);
 
     if (leavesWork) {
       const claims = await tx.issueClaim.findMany({

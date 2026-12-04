@@ -36,16 +36,6 @@ export async function sendAgentMessageAction(
   return { ok: true };
 }
 
-/** Nudge a stuck agent (#online-agents): the nudge is a message (#605), read on its next poll. */
-export async function nudgeAgentAction(agentId: string, note: string): Promise<AgentMessageActionResult> {
-  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
-  const user = await requireUser();
-  const result = await sendAgentMessage(user, agentId, { body: note });
-  if (!result.ok) return result;
-  revalidatePath("/inbox");
-  return { ok: true };
-}
-
 export async function setAgentInstructionsAction(
   _previous: AgentMessageActionResult | undefined,
   formData: FormData,
