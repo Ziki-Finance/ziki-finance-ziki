@@ -1,5 +1,9 @@
+"use client";
+
+import { useCallback, useState, type MouseEvent } from "react";
 import { BASE_PATH } from "@/lib/base-path";
 import { attachmentKind, formatBytes } from "@/lib/attachments";
+import { AttachmentPreview } from "@/components/attachment-preview";
 
 export type AttachmentView = {
   id: string;
@@ -8,13 +12,31 @@ export type AttachmentView = {
   size: number;
 };
 
-/** Attachments on an issue or comment (#215): images inline, audio as players (#audio-attachments), other files as links. */
+/** A plain left click opens the preview; ctrl/cmd/shift/alt or middle clicks keep the link's own new-tab behaviour. */
+function plainClick(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+/**
+ * Attachments on an issue, idea or comment (#215): images inline, audio as players (#audio-attachments), other files
+ * as links. A click opens the file in a preview over the page (#attachment-preview) instead of leaving it.
+ */
 export function AttachmentList({ attachments }: { attachments: AttachmentView[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const close = useCallback(() => setOpen(null), []);
   if (attachments.length === 0) return null;
   const href = (id: string) => `${BASE_PATH}/api/attachments/${id}`;
   const images = attachments.filter((a) => attachmentKind(a.contentType) === "image");
   const audio = attachments.filter((a) => attachmentKind(a.contentType) === "audio");
   const files = attachments.filter((a) => !["image", "audio"].includes(attachmentKind(a.contentType)));
+  // The preview steps through them in the order they're shown.
+  const ordered = [...images, ...audio, ...files];
+  const previews = ordered.map((a) => ({ ...a, url: href(a.id) }));
+  const openOnClick = (id: string) => (event: MouseEvent) => {
+    if (!plainClick(event)) return;
+    event.preventDefault();
+    setOpen(ordered.findIndex((a) => a.id === id));
+  };
 
   return (
     <div className="mt-3 space-y-2">
@@ -24,6 +46,7 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
             <li key={a.id}>
               <a
                 href={href(a.id)}
+                onClick={openOnClick(a.id)}
                 target="_blank"
                 rel="noopener"
                 className="block overflow-hidden rounded-lg border border-zk-border bg-zk-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
@@ -54,6 +77,7 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
                 </span>
                 <a
                   href={href(a.id)}
+                  onClick={openOnClick(a.id)}
                   target="_blank"
                   rel="noopener"
                   className="truncate hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
@@ -76,6 +100,7 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
             <li key={a.id}>
               <a
                 href={href(a.id)}
+                onClick={openOnClick(a.id)}
                 target="_blank"
                 rel="noopener"
                 className="inline-flex max-w-full items-center gap-2 rounded-lg border border-zk-border bg-zk-surface px-3 py-1.5 text-sm text-zk-text hover:bg-zk-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
@@ -90,6 +115,7 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
           ))}
         </ul>
       ) : null}
+      <AttachmentPreview attachments={previews} index={open} onIndex={setOpen} onClose={close} />
     </div>
   );
 }
