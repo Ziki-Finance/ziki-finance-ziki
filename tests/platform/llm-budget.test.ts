@@ -464,8 +464,10 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
     vi.stubEnv("ZIKI_CLAUDE_API_KEY", "");
     expect(await structureIdea(typed, actorA)).toEqual({ status: "skipped", reason: "no_api_key" });
 
-    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
     const written = "## Summary\nExport.\n\n## Problem\nNo export.\n\n## Acceptance Criteria\n- [ ] Works";
+    // Already in the headings: saved as sent even on a server with no LLM key.
+    expect(await structureIdea({ title: "Export", description: written }, actorA)).toEqual({ status: "skipped", reason: "already_structured" });
+    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
     expect(await structureIdea({ title: "Export", description: written }, actorA)).toEqual({ status: "skipped", reason: "already_structured" });
 
     expect(claude.parse).not.toHaveBeenCalled();

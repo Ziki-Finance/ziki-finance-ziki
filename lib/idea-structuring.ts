@@ -89,10 +89,11 @@ function worstCaseInputTokens(prompt: string): number {
  * agent key), never from what the client sent.
  */
 export async function structureIdea(input: { title: string; description: string }, actor: LlmActor): Promise<StructuringOutcome> {
+  // Already in the standard headings: nothing to write up, whether or not an LLM is configured.
+  if (!shouldStructureIdea(input.description)) return { status: "skipped", reason: "already_structured" };
   const apiKey = process.env.ZIKI_CLAUDE_API_KEY?.trim();
   // Missing key: no call, so nothing is reserved or charged.
   if (!apiKey) return { status: "skipped", reason: "no_api_key" };
-  if (!shouldStructureIdea(input.description)) return { status: "skipped", reason: "already_structured" };
 
   const prompt = userPrompt(input);
   const reserved = await reserveLlmBudget({
