@@ -83,10 +83,10 @@ ALTER TABLE "LlmUsage" ADD CONSTRAINT "LlmUsage_userId_fkey" FOREIGN KEY ("userI
 ALTER TABLE "LlmUsage" ADD CONSTRAINT "LlmUsage_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 
--- Placeholder defaults (set the real values in /superadmin/llm): $0.10 a day for a free organisation, $1.00 for a
+-- Placeholder defaults (set the real values in /superadmin/llm): $0.50 a day for a free organisation, $1.00 for a
 -- paying one, and claude-sonnet-5-5 at $3 per million input tokens and $15 per million output tokens.
 INSERT INTO "LlmBudgetSettings" ("id", "freeDailyMicroUsd", "paidDailyMicroUsd", "updatedAt")
-VALUES ('default', 100000, 1000000, CURRENT_TIMESTAMP)
+VALUES ('default', 500000, 1000000, CURRENT_TIMESTAMP)
 ON CONFLICT ("id") DO NOTHING;
 
 INSERT INTO "LlmModelRate" ("model", "inputUsdPerMillion", "outputUsdPerMillion", "updatedAt")

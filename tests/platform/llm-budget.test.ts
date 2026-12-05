@@ -483,9 +483,9 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
   it("charges a call that answered but declined, or ran out of tokens, for what it used", async () => {
     claude.parse.mockResolvedValueOnce({ stop_reason: "refusal", parsed_output: null, usage: USAGE });
     expect(await structureIdea(typed, actorA)).toMatchObject({ status: "failed", usage: { costMicroUsd: USAGE_COST } });
-    claude.parse.mockResolvedValueOnce({ stop_reason: "max_tokens", parsed_output: null, usage: { input_tokens: 1000, output_tokens: 4000 } });
+    claude.parse.mockResolvedValueOnce({ stop_reason: "max_tokens", parsed_output: null, usage: { input_tokens: 1000, output_tokens: 2000 } });
     expect(await structureIdea(typed, actorA)).toMatchObject({ status: "failed" });
-    expect(spent("org-a")).toBe(USAGE_COST + 1000 * 3 + 4000 * 15);
+    expect(spent("org-a")).toBe(USAGE_COST + 1000 * 3 + 2000 * 15);
   });
 
   it("settles a reservation once: settling or releasing again changes nothing", async () => {

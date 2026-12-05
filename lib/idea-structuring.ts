@@ -28,7 +28,7 @@ import {
  */
 export const STRUCTURING_MODEL = "claude-sonnet-5-5";
 const MODEL = STRUCTURING_MODEL;
-const MAX_OUTPUT_TOKENS = 4000;
+const MAX_OUTPUT_TOKENS = 2000;
 /**
  * Room for what the API adds to the prompt (the output schema, message framing) on top of our own text, in tokens.
  * Our text is counted at one token per UTF-8 byte, which no tokenizer exceeds, so the reservation is a true worst case.
