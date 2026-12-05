@@ -163,6 +163,13 @@ export type CreatePolicyInput = {
   /** Product (the default) or marketing: decides which types fit and which reports count as similar. */
   track?: WorkTrack;
   acknowledgeSimilar?: unknown;
+  /**
+   * Work done once every check has passed and before the insert, outside any transaction: the LLM call that writes
+   * the idea up (#llm-budget, `POST /api/v1/ideas/llm-structured`). The key is held while it runs, so a concurrent
+   * retry with the same key is `409` instead of doing (and paying for) it twice; a replay never reaches it. When it
+   * throws, the key is let go so the request can be retried.
+   */
+  prepare?: () => Promise<void>;
   /** Inserts the idea inside the policy's transaction and returns its id. */
   insert: (tx: Prisma.TransactionClient, fields: PolicyFields) => Promise<{ id: string }>;
   now?: Date;
@@ -285,22 +292,49 @@ export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<Cr
     }
   }
 
-  try {
-    const ideaId = await prisma.$transaction(async (tx) => {
-      // A key older than the window is free to reuse.
-      await tx.idempotencyKey.deleteMany({
-        where: { agentId: agent.agentId, key, createdAt: { lte: cutoff } },
-      });
-      // Taking the key first means a concurrent retry waits on it, then fails
-      // the unique check and replays this idea below.
-      const held = await tx.idempotencyKey.create({
-        data: { agentId: agent.agentId, key, requestHash: input.requestHash, createdAt: now },
-        select: { id: true },
-      });
-      const idea = await input.insert(tx, { typeId });
-      await tx.idempotencyKey.update({ where: { id: held.id }, data: { ideaId: idea.id } });
-      return idea.id;
+  const takeKey = async (tx: Prisma.TransactionClient) => {
+    // A key older than the window is free to reuse.
+    await tx.idempotencyKey.deleteMany({
+      where: { agentId: agent.agentId, key, createdAt: { lte: cutoff } },
     });
+    // Taking the key first means a concurrent retry waits on it, then fails
+    // the unique check and replays this idea below.
+    const held = await tx.idempotencyKey.create({
+      data: { agentId: agent.agentId, key, requestHash: input.requestHash, createdAt: now },
+      select: { id: true },
+    });
+    return held.id;
+  };
+  // Lets go of a key held for `prepare` that made no idea, so the request can be retried.
+  const letGo = (id: string) =>
+    prisma.idempotencyKey.deleteMany({ where: { id, ideaId: null } }).catch((error: unknown) => {
+      console.error("[create-policy] letting go of an idempotency key failed", error);
+    });
+
+  let heldId: string | null = null;
+  try {
+    if (input.prepare) {
+      heldId = await prisma.$transaction(takeKey);
+      try {
+        await input.prepare();
+      } catch (error) {
+        await letGo(heldId);
+        throw error;
+      }
+    }
+    const held = heldId;
+    let ideaId: string;
+    try {
+      ideaId = await prisma.$transaction(async (tx) => {
+        const keyId = held ?? (await takeKey(tx));
+        const idea = await input.insert(tx, { typeId });
+        await tx.idempotencyKey.update({ where: { id: keyId }, data: { ideaId: idea.id } });
+        return idea.id;
+      });
+    } catch (error) {
+      if (held) await letGo(held);
+      throw error;
+    }
     return { status: 201, ideaId, replayed: false };
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;

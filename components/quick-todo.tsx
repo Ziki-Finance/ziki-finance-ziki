@@ -68,8 +68,13 @@ export function QuickTodo({ projectId, canAccept }: { projectId: string; canAcce
           }
         }
         setText("");
-        setOpen(false);
         router.refresh();
+        // #llm-budget: added as typed; keep the box open to say why it wasn't written up.
+        if (filed.notice) {
+          setError(filed.notice);
+          return;
+        }
+        setOpen(false);
       } catch {
         setError("Could not add it. Try again.");
       }

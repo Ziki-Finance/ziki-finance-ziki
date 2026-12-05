@@ -27,6 +27,8 @@ import { getHumanApprovalSummary } from "@/lib/human-approval";
 import { HumanApprovalPanel } from "@/components/human-approval-panel";
 import { actingAgentOf } from "@/lib/acting-agent";
 import { OwnerIdeaControls } from "@/components/owner-idea-controls";
+import { LLM_BUDGET_NOTICE, LLM_BUDGET_NOTICE_PARAM } from "@/lib/llm-budget-notice";
+import { financeHref } from "@/lib/finance-paths";
 
 export const metadata: Metadata = { title: "Idea" };
 
@@ -60,7 +62,7 @@ const STATUS_CHIP: Record<string, { label: string; className: string }> = {
 /** `/<slug>/ideas/<number>` (#project-urls): the slug picks the project and checks access; the idea must be in it. */
 export default async function IdeaPage({ params, searchParams }: {
   params: Promise<{ org: string; project: string; number: string }>;
-  searchParams: Promise<{ error?: string | string[] }>;
+  searchParams: Promise<{ error?: string | string[]; notice?: string | string[] }>;
 }) {
   const { org, project: slugParam, number: id } = await params;
   const query = await searchParams;
@@ -178,6 +180,8 @@ export default async function IdeaPage({ params, searchParams }: {
       />
     ) : null;
   const actionError = typeof query.error === "string" ? query.error : null;
+  // #llm-budget: it was saved as typed because the organisation's LLM allowance is used up.
+  const llmBudgetNotice = query.notice === LLM_BUDGET_NOTICE_PARAM;
   const earlier = legacyComments(idea.legacyComments);
   const authors = earlier.length
     ? new Map(
@@ -210,6 +214,12 @@ export default async function IdeaPage({ params, searchParams }: {
       <div className="flex flex-wrap items-start gap-5">
         {/* MAIN COLUMN */}
         <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
+          {llmBudgetNotice ? (
+            <p role="status" className="m-0 rounded-panel bg-zk-warn-bg px-4 py-3 text-sm text-zk-warn-fg">
+              {LLM_BUDGET_NOTICE}{" "}
+              <Link href={financeHref("plan")} className="font-semibold underline">Upgrade</Link>
+            </p>
+          ) : null}
           {securityView ? <SecurityFindingPanel view={securityView} canDisclose={securityAdmin} kind="idea" /> : null}
           <ReportSummary summary={idea.summary} />
           {marketingIdea && idea.rationale ? (
