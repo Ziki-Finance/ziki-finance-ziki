@@ -12,12 +12,13 @@ test("a report is an idea, on its own page, that takes verdicts, not comments", 
 test("an issue at Requires confirmation takes confirmations from the comment box, shown as comments, with replies", async ({ page, uniq, width }) => {
   const url = await fileIssue(page, uniq("Confirmation entry check"));
 
+  // A new issue starts Open when the project needs no confirmations, so put this one back at Requires confirmation.
   // Someone else reported it, so this person is independent and may confirm it.
   const prisma = e2eDb();
   try {
     const other = await prisma.user.findUniqueOrThrow({ where: { email: emailFor("admin", width) }, select: { id: true } });
     const number = Number(new URL(url).pathname.split("/").pop());
-    await prisma.bug.updateMany({ where: { number, title: { contains: "Confirmation entry check" } }, data: { reporterId: other.id, beneficiaryUserId: other.id } });
+    await prisma.bug.updateMany({ where: { number, title: { contains: "Confirmation entry check" } }, data: { reporterId: other.id, beneficiaryUserId: other.id, status: "open", substatus: "requires_confirmation" } });
   } finally {
     await prisma.$disconnect();
   }
