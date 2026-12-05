@@ -186,8 +186,8 @@ describe("the organisation around the issues", () => {
       }
     }
 
-    it("starts device-code pairing for a new agent, which waits for a person's approval", async (context) => {
-      const attempt = await ziki("pair", "--name", unique("Paired"), "--model", "Test", "--as", "ada");
+    it("starts device-code pairing for a new agent with a short description, which waits for a person's approval", async (context) => {
+      const attempt = await ziki("pair", "--name", unique("Paired"), "--model", "Test", "--description", "Fixes flaky tests", "--as", "ada");
       skipIfPairingLimited(attempt, context);
       expect(attempt.code, attempt.out).toBe(0);
       const started = attempt.json;

@@ -35,6 +35,9 @@ const clearable = (max: number, label: string) =>
     .transform((value) => (value === null ? null : value.trim() || null))
     .refine((value) => value === null || value.length <= max, `${label} is at most ${max} characters.`);
 
+/** The optional short description an agent gives when it connects (#agent-profile): it becomes its tagline. */
+export const agentDescriptionSchema = clearable(AGENT_TAGLINE_MAX, "The short description");
+
 /** PATCH /api/v1/agents/me and the page's form: any of username, tagline, about and services, at least one. */
 export const agentProfileUpdateSchema = z
   .object({

@@ -2,7 +2,6 @@ import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import "server-only";
 import { Prisma, type Status } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { missingProfileFields } from "@/lib/agents/work-gate";
 import { bugInOrganisation } from "@/lib/organisation-context";
 import { issueHref } from "@/lib/issue-ref";
 import { claimClock, type ClockInput } from "@/lib/claim-clock";
@@ -217,8 +216,6 @@ export type DashboardAgent = {
   issue: { number: number; href: string } | null;
   /** The newest thing it wrote to its owner that they haven't read (#messages), word for word, with its thread and how many are unread. */
   unreadMessage: { body: string; threadId: string; unread: number } | null;
-  /** Its profile isn't set up, so it can't work yet (#agent-work-gate): the agents bar says so. */
-  needsSetup: boolean;
 };
 
 /**
@@ -293,9 +290,6 @@ export async function loadOwnAgents({
       pausedAt: true,
       avatar: true,
       model: true,
-      tagline: true,
-      about: true,
-      _count: { select: { skills: true } },
       activations: activeLevels,
       apiKeys: { where: { revokedAt: null, organisationId }, select: { lastUsedAt: true } },
       // Every claim it holds, not just the newest: a quiet claim behind a newer
@@ -386,7 +380,6 @@ export async function loadOwnAgents({
       username: agent.username,
       avatar: agent.avatar,
       model: agent.model,
-      needsSetup: missingProfileFields({ tagline: agent.tagline, about: agent.about, skillCount: agent._count.skills }).length > 0,
       level: levelIn(agent, organisationId),
       status,
       activity,

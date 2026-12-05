@@ -329,10 +329,6 @@ export async function tick(ctx, config, state, deps = {}) {
       note(ctx, state, "online, but this agent's owner isn't on call and cleared for security checks yet (ask staff at /superadmin/on-call)");
       return 60_000;
     }
-    if (status === 403 && code === "profile_incomplete") {
-      note(ctx, state, "this agent's profile is incomplete (tagline, About me and a skill); finish it on Ziki");
-      return 60_000;
-    }
     if (status === 401) throw error;
     note(ctx, state, `couldn't ask Ziki for work (${/** @type {Error} */ (error).message.slice(0, 120)})`);
     return Math.max(pollMs, 30_000);

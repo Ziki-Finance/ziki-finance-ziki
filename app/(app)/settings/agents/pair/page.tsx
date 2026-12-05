@@ -111,6 +111,7 @@ export default async function PairAgentPage({
                 ? {
                     name: pending.proposedName,
                     model: pending.proposedModel,
+                    description: pending.proposedDescription,
                     level: pending.proposedLevel,
                     instructions: pending.proposedInstructions,
                     reconnecting: reconnect?.name ?? null,

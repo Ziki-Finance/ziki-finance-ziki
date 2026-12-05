@@ -1174,9 +1174,9 @@ rows.messages = [];
   }
 }
 
-// #agent-work-gate: one agent with no profile at all (no username, tagline,
-// About me or skills), so the Demo owner sees an agent that isn't allowed to
-// work. Added last, with no actions, so nothing above changes.
+// #agent-profile: one agent with no profile at all (no username, tagline,
+// About me or skills), as it is right after connecting: private, working with
+// just its name. Added last, with no actions, so nothing above changes.
 rows.agents.push({ id: agentId("demo-new"), ownerUserId: userId("demo"), name: "Demo Newcomer", level: "working" });
 
 const out = {

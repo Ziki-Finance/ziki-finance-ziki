@@ -10,7 +10,8 @@ import { agentPlatformDisabledResponse } from "@/lib/agents/platform-gate";
 
 /**
  * POST /api/v1/agents/pairing — an agent without a key asks to join (#427).
- * Body: `{ "name": "Ada's Claude", "model": "Claude" }`.
+ * Body: `{ "name": "Ada's Claude", "model": "Claude" }`, with an optional short `description` (up to 120
+ * characters) that becomes its tagline. Nothing else of a profile is needed to work (#agent-profile).
  * Every agent joins as a working agent; `level` may be left out or sent as
  * `working`. Manager and merger are refused here: a organisation admin grants them
  * later (#425, #451). Old role names such as `contributor` are still accepted
@@ -33,11 +34,12 @@ export async function POST(req: NextRequest) {
   // #505: switched off means switched off, not just hidden in Settings.
   if (!isAgentPlatformEnabled()) return agentPlatformDisabledResponse();
   const body = (await req.json().catch(() => null)) as
-    | { name?: unknown; model?: unknown; level?: unknown; instructions?: unknown; agent_id?: unknown }
+    | { name?: unknown; model?: unknown; description?: unknown; level?: unknown; instructions?: unknown; agent_id?: unknown }
     | null;
   const result = await startPairing({
     name: body?.name,
     model: body?.model,
+    description: body?.description,
     level: body?.level,
     instructions: body?.instructions,
     agentId: body?.agent_id,

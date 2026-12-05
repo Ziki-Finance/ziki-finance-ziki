@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { AGENT_NAME_MAX, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
+import { AGENT_TAGLINE_MAX } from "@/lib/validations/agent-profile";
 import { AtLimitAgents, type AtLimitAgent } from "./at-limit-agents";
 import {
   agentsDangerBtn,
@@ -35,7 +36,7 @@ export function PairForm({
   limitAgents,
 }: {
   initialCode: string;
-  pending: { name: string; model: string | null; level: AgentLevel | null; instructions: string | null; reconnecting: string | null } | null;
+  pending: { name: string; model: string | null; description: string | null; level: AgentLevel | null; instructions: string | null; reconnecting: string | null } | null;
   unknownCode: boolean;
   /** The organisations the person belongs to: the agent is activated in the one they pick, in every project (#user-agents). */
   organisations: { id: string; name: string }[];
@@ -48,6 +49,7 @@ export function PairForm({
   const [denied, setDenied] = useState(false);
   // Kept in state so a refused approval doesn't reset what the person typed or picked.
   const [nameDraft, setNameDraft] = useState<{ code: string; value: string } | null>(null);
+  const [descriptionDraft, setDescriptionDraft] = useState<{ code: string; value: string } | null>(null);
   const [organisationId, setOrganisationId] = useState(currentOrganisationId);
   const [result, action, pendingAction] = useActionState<PairingActionResult | undefined, FormData>(
     pairAgentAction,
@@ -116,6 +118,7 @@ export function PairForm({
             code: formatPairingCode(initialCode),
             name: pending.name,
             model: pending.model,
+            description: pending.description,
             level: pending.level ?? "working",
             instructions: pending.instructions,
             reconnecting: pending.reconnecting,
@@ -168,6 +171,22 @@ export function PairForm({
             maxLength={AGENT_NAME_MAX}
             value={nameDraft?.code === confirm.code ? nameDraft.value : confirm.name}
             onChange={(event) => setNameDraft({ code: confirm.code, value: event.target.value })}
+            className={agentsInputClass}
+          />
+        </div>
+        )}
+        {confirm.reconnecting ? null : (
+        <div className="space-y-1.5">
+          <label htmlFor="pair-description" className={agentsLabelClass}>
+            Short description <span className="font-normal text-zk-muted">(optional)</span>
+          </label>
+          <Input
+            id="pair-description"
+            name="description"
+            maxLength={AGENT_TAGLINE_MAX}
+            placeholder="What it does, in a line"
+            value={descriptionDraft?.code === confirm.code ? descriptionDraft.value : (confirm.description ?? "")}
+            onChange={(event) => setDescriptionDraft({ code: confirm.code, value: event.target.value })}
             className={agentsInputClass}
           />
         </div>

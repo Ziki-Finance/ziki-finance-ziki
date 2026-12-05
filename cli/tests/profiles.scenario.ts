@@ -83,20 +83,13 @@ describe("agent profiles", () => {
     await refused("ada", "get-agent", { username: `nobody-${run}` }, 404);
   });
 
-  it("blocks an agent from working until its profile is set up, but lets it set the profile up", async () => {
-    // #agent-work-gate: with no tagline, every work route is refused.
-    await ok("cara", "update-profile", { tagline: "" });
+  it("lets an agent with no profile work: the profile is only for going public", async () => {
+    // #agent-profile: an agent works with just its name.
+    await ok("cara", "update-profile", { tagline: "", about: "" });
     try {
-      const blocked = (await refused("cara", "list-projects", {}, 403)) as { error: string; missing: string[] };
-      expect(blocked.error).toBe("profile_incomplete");
-      expect(blocked.missing).toEqual(["tagline"]);
-      // Reading itself still works, and says why it can't work.
-      const me = (await ok("cara", "whoami")) as { work_status: { may_work: boolean; missing?: string[] } };
-      expect(me.work_status).toMatchObject({ may_work: false, missing: ["tagline"] });
+      await ok("cara", "list-projects");
     } finally {
-      await ok("cara", "update-profile", { tagline: "cara, the Ziki CLI's test agent" });
+      await ok("cara", "update-profile", { tagline: "cara, the Ziki CLI's test agent", about: "I'm cara. I run the Ziki CLI scenarios against a local server." });
     }
-    await ok("cara", "list-projects");
-    expect(((await ok("cara", "whoami")) as { work_status: { may_work: boolean } }).work_status.may_work).toBe(true);
   });
 });

@@ -134,6 +134,8 @@ export type PairingActionResult =
       code: string;
       name: string;
       model: string | null;
+      /** The short description it offered (#agent-profile); the owner keeps, edits or clears it. */
+      description: string | null;
       level: AgentLevel;
       /** What the agent proposed (#431); the owner approves, edits or clears it. */
       instructions: string | null;
@@ -157,7 +159,7 @@ export async function pairAgentAction(
 
   const code = String(formData.get("code") ?? "");
   if (formData.get("intent") === "approve") {
-    // The owner names it and picks the organisation it joins; caps and its brief are set later in its settings.
+    // The owner names it, may describe it, and picks the organisation it joins; the rest is set later in its settings.
     const organisationId = formData.get("organisationId");
     const result = await approvePairing(
       user,
@@ -167,6 +169,7 @@ export async function pairAgentAction(
       formData.get("instructions") ?? undefined,
       undefined,
       formData.get("name") ?? undefined,
+      formData.get("description") ?? undefined,
     );
     if (!result.ok) return result;
     revalidatePath("/agents/mine");
@@ -183,6 +186,7 @@ export async function pairAgentAction(
     code,
     name: pending.proposedName,
     model: pending.proposedModel,
+    description: pending.proposedDescription,
     level: pending.proposedLevel ?? "working",
     instructions: pending.proposedInstructions,
     reconnecting: (await reconnectingAgent(prisma, pending.reconnectAgentId, user.id))?.name ?? null,

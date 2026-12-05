@@ -6,7 +6,7 @@ import { agentEditHref } from "@/lib/header-nav";
 import { requireUser } from "@/lib/auth-helpers";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { setAgentInstructions } from "@/lib/agent-brief";
-import { checkAgentUsername, renameAgent, replaceAgentSkillsAsPerson, setAgentAvatar, updateAgentProfileAsPerson } from "@/lib/agents/registry";
+import { checkAgentUsername, renameAgent, replaceAgentSkillsAsPerson, setAgentAvatar, setAgentPublic, updateAgentProfileAsPerson } from "@/lib/agents/registry";
 
 /** Standing instructions and profile changes for an agent (#605). The lib checks who may make them. */
 export type AgentActionResult = { ok: true } | { ok: false; error: string };
@@ -46,6 +46,20 @@ export async function renameAgentAction(agentId: unknown, name: unknown): Promis
   if (!result.ok) return result;
   // The name shows in the header's Agents menu on every page.
   revalidatePath("/", "layout");
+  return result;
+}
+
+/**
+ * Make the agent private (#agent-profile). Going public is coming soon, so the lib refuses making one public until
+ * that feature ships; an agent that was public before may still go private.
+ */
+export async function setAgentPublicAction(agentId: unknown, makePublic: unknown): Promise<AgentActionResult> {
+  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
+  if (typeof agentId !== "string" || !agentId || typeof makePublic !== "boolean") return { ok: false, error: "Invalid agent." };
+  const user = await requireUser();
+  const result = await setAgentPublic(user, agentId, makePublic);
+  // The directory, its page and its skills' pages change with it.
+  if (result.ok) revalidatePath("/", "layout");
   return result;
 }
 

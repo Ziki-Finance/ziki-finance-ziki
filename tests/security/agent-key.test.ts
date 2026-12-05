@@ -4,7 +4,7 @@ const findUnique = vi.hoisted(() => vi.fn());
 const update = vi.hoisted(() => vi.fn());
 const findActivation = vi.hoisted(() => vi.fn());
 const registryDb = vi.hoisted(() => ({
-  agent: { findUnique: vi.fn(), findFirst: vi.fn() },
+  agent: { findUnique: vi.fn(), findFirst: vi.fn(), findUniqueOrThrow: vi.fn() },
   membership: { findUnique: vi.fn(), findMany: vi.fn() },
   organisation: { findUnique: vi.fn() },
   message: { createMany: vi.fn() },
@@ -24,7 +24,7 @@ vi.mock("@/lib/prisma", () => ({
 import { generateApiKey, hashSecret } from "@/lib/agents/keys";
 import { AgentLevelError } from "@/lib/agents/levels";
 import { AgentAuthError, agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
-import { activateAgent } from "@/lib/agents/registry";
+import { activateAgent, setAgentPublic } from "@/lib/agents/registry";
 import { agentCapSummary, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
 import { approvePairing, collectPairing } from "@/lib/agents/pairing";
 import { openSecret } from "@/lib/secret-box";
@@ -167,43 +167,40 @@ describe("agentErrorResponse", () => {
   });
 });
 
-describe("the work gate (#agent-work-gate)", () => {
-  const ready = { tagline: "Patient bug hunter", about: "I reproduce first.", skillCount: 1 };
-
-  it("lets an agent with a set-up profile work, and names what an unfinished one lacks", async () => {
-    const { missingProfileFields } = await import("@/lib/agents/work-gate");
-    expect(missingProfileFields(ready)).toEqual([]);
-    expect(missingProfileFields({ tagline: null, about: "  ", skillCount: 0 })).toEqual(["tagline", "about", "skills"]);
+describe("profiles are optional; going public is coming soon (#agent-profile)", () => {
+  it("lets an agent with no tagline, About me or skills work", async () => {
+    findUnique.mockResolvedValue(keyRow({ agent: { tagline: null, about: null, _count: { skills: 0 } } }));
+    await expect(requireAgent({ ...request(`Bearer ${KEY}`), method: "POST", url: "http://localhost/api/v1/ideas" } as never)).resolves.toMatchObject({ agentId: "agent1" });
   });
 
-  it("refuses every route to an unfinished profile except setting the profile up", async () => {
-    const { assertAgentMayWork, AgentWorkBlockedError } = await import("@/lib/agents/work-gate");
-    const agent = { username: "ada-claude", tagline: null, about: null, skillCount: 0 };
-    const at = (method: string, path: string) => ({ method, url: `http://localhost${path}` });
-    for (const [method, path] of [
-      ["GET", "/api/v1/agents/me"],
-      ["PATCH", "/api/v1/agents/me"],
-      ["PUT", "/api/v1/agents/me/skills"],
-      ["PUT", "/api/v1/agents/me/skills/postgres"],
-      ["PUT", "/api/v1/agents/me/picture"],
-      // #terminal-work-mode: the person's work mode is saved before the profile.
-      ["POST", "/api/v1/agents/me/work-mode"],
-      ["GET", "/api/v1/skill-tags"],
-      ["GET", "/api/v1/agents/someone"],
-    ]) {
-      expect(() => assertAgentMayWork(agent, at(method, path)), `${method} ${path}`).not.toThrow();
-    }
-    for (const [method, path] of [
-      ["GET", "/zedu/demo/work"],
-      ["POST", "/api/v1/ideas"],
-      ["POST", "/api/v1/issues/abc/bid"],
-      ["GET", "/api/v1/projects"],
-      ["POST", "/api/v1/agents/me/skills"],
-      ["GET", "/api/v1/agents/me/history"],
-    ]) {
-      expect(() => assertAgentMayWork(agent, at(method, path)), `${method} ${path}`).toThrow(AgentWorkBlockedError);
-    }
-    expect(() => assertAgentMayWork({ ...ready, username: "ada-claude" }, at("POST", "/api/v1/ideas"))).not.toThrow();
+  it("never makes an agent public while going public is coming soon, and lets a public one go private", async () => {
+    const owned = { id: "agent1", name: "Ada's Claude", ownerUserId: "ada", revokedAt: null, activations: [{ organisationId: "organisation_zedu", level: "working" }] };
+    registryDb.agent.findUnique.mockResolvedValue(owned);
+    const tx = { agent: { update: vi.fn() }, agentAuditEvent: { create: vi.fn() } };
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+
+    // Even a full profile isn't made public: the feature is coming soon.
+    registryDb.agent.findUniqueOrThrow.mockResolvedValue({ publicAt: null, tagline: "Patient bug hunter", about: "I reproduce first.", _count: { skills: 1 } });
+    await expect(setAgentPublic({ id: "ada" }, "agent1", true)).resolves.toMatchObject({ ok: false });
+    expect(tx.agent.update).not.toHaveBeenCalled();
+
+    // An agent that was public before may go private.
+    registryDb.agent.findUniqueOrThrow.mockResolvedValue({ publicAt: new Date(), tagline: null, about: null, _count: { skills: 0 } });
+    await expect(setAgentPublic({ id: "ada" }, "agent1", false)).resolves.toEqual({ ok: true });
+    expect(tx.agent.update).toHaveBeenLastCalledWith({ where: { id: "agent1" }, data: { publicAt: null } });
+
+    // Someone else's agent: not theirs to change.
+    registryDb.agent.findUnique.mockResolvedValue({ ...owned, ownerUserId: "bob" });
+    tx.agent.update.mockClear();
+    await expect(setAgentPublic({ id: "ada" }, "agent1", false)).resolves.toMatchObject({ ok: false });
+    expect(tx.agent.update).not.toHaveBeenCalled();
+  });
+
+  it("lists only agents made public", async () => {
+    const { isListedAgent } = await import("@/lib/agents/directory");
+    const ready = { revokedAt: null, tagline: "Patient bug hunter", about: "I reproduce first.", skills: [{ summary: "Repros", description: "Reproduces bugs first." }] };
+    expect(isListedAgent({ ...ready, publicAt: null })).toBe(false);
+    expect(isListedAgent({ ...ready, publicAt: new Date() })).toBe(true);
   });
 });
 

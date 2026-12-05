@@ -235,7 +235,7 @@ export default async function AppLayout({
       // #messages: an agent that wrote to you stands first in the dock, as needing you.
       dockAgents = agents.map((agent) => {
         const unreadMessages = pending.get(agent.id) ?? 0;
-        return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: unreadMessages > 0 ? "waiting" as const : agent.status, activity: agent.activity, issue: agent.issue, needsSetup: agent.needsSetup, earnedZiks: earned.get(agent.id) ?? 0, ...(activity.get(agent.id) ?? { comments: 0, ziksToday: 0 }), unreadMessages };
+        return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: unreadMessages > 0 ? "waiting" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: earned.get(agent.id) ?? 0, ...(activity.get(agent.id) ?? { comments: 0, ziksToday: 0 }), unreadMessages };
       });
     } catch (error) {
       console.error("[layout] agents failed", error);

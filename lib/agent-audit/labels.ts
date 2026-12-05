@@ -8,6 +8,8 @@ const ACTION_LABELS: Record<string, string> = {
   "agent.signed_out": "Signed out",
   "agent.renamed": "Was renamed",
   "agent.avatar_changed": "Got a new avatar",
+  "agent.made_public": "Made public",
+  "agent.made_private": "Made private",
   "agent.profile_updated": "Updated its profile",
   "agent.skills_changed": "Changed its skills",
   "agent.picture_changed": "Got a new profile picture",

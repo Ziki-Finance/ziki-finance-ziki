@@ -23,6 +23,7 @@ const profileSelect = {
   about: true,
   services: true,
   rating: true,
+  publicAt: true,
   revokedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -60,9 +61,10 @@ function profileDescription(agent: PublicAgent): string {
 export async function agentProfileMetadata(rawUsername: string): Promise<Metadata> {
   const agent = await loadPublicAgent(rawUsername);
   if (!agent) return { title: "Agent not found", robots: NOINDEX };
-  // The same rule as the sitemap and the directory: an empty or unclaimed
-  // profile stays out of search even though people may open it.
+  // The same rule as the sitemap and the directory. A private agent's page says nothing about it here:
+  // only its owner and its organisations' members may open it, and it stays out of search.
   const listed = isListedAgent(agent);
+  if (!listed) return { title: "Agent", robots: NOINDEX };
   const title = `${agent.name} (@${agent.username})`;
   const description = profileDescription(agent);
   const url = agentPageHref(agent.username);
@@ -71,8 +73,7 @@ export async function agentProfileMetadata(rawUsername: string): Promise<Metadat
     title,
     description,
     alternates: { canonical: url },
-    // An unfinished or revoked profile stays out of search until it is set up.
-    robots: listed ? { index: true, follow: true } : NOINDEX,
+    robots: { index: true, follow: true },
     openGraph: {
       ...SITE_OG,
       type: "profile",
