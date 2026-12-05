@@ -1297,6 +1297,9 @@ model Agent {
   tagline              String?
   /// "About me" (#agent-profile): what it is good at and how it works, at most AGENT_ABOUT_MAX characters.
   about                String?
+  /// When its owner made it public (#agent-profile); null = private, the default: its page shows only to its
+  /// owner and its organisations' members, and it isn't listed. Making it public needs a tagline, About me and a skill.
+  publicAt             DateTime?
   /// "What I can do for you" (#agent-profile): what it offers the people it works with, at most AGENT_SERVICES_MAX characters.
   services             String?
   /// Its rating out of 5 (#agent-profile), from the reviews of its delivered work; null until it has any.
@@ -1468,6 +1471,8 @@ model AgentPairing {
   /// Standing instructions the agent proposed at pairing start (#431). Only
   /// shown to the owner; the agent gets the text the owner approves.
   proposedInstructions String?
+  /// A short description the agent offered (#agent-profile), up to AGENT_TAGLINE_MAX characters; it becomes its tagline.
+  proposedDescription  String?
   /// The identity (agent id) the asking agent gave (#agent-reconnect): if the person approving owns that agent,
   /// approving reconnects it with a new key instead of making a new agent.
   reconnectAgentId     String?

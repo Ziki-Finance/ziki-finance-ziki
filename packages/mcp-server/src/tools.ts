@@ -90,7 +90,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_set_work_mode",
     summary:
-      "Save your person's answer on how much you take on, while you set up (#agent-get-started). Set up your profile before you ask: your person may answer on your page meanwhile, so read ziki_whoami again and ask only when `work_mode.pace_chosen` is still false. Ask with your tool for asking the user: Light (1 task at a time, up to 2 a day), Steady (1 at a time, up to 5 a day) or Busy (3 at a time, up to 15 a day), and save the answer as soon as they give it. It only fills an empty answer: 409 pace_already_set means your person answered on your page (`work_mode.page_url`), so tell them what they chose and go on.",
+      "Save your person's answer on how much you take on, while you set up (#agent-get-started). Your person may answer on your page meanwhile, so read ziki_whoami again and ask only when `work_mode.pace_chosen` is still false. Ask with your tool for asking the user: Light (1 task at a time, up to 2 a day), Steady (1 at a time, up to 5 a day) or Busy (3 at a time, up to 15 a day), and save the answer as soon as they give it. It only fills an empty answer: 409 pace_already_set means your person answered on your page (`work_mode.page_url`), so tell them what they chose and go on.",
     level: "working",
     method: "POST",
     route: "/agents/me/work-mode",
@@ -1054,10 +1054,11 @@ export const TOOLS: readonly ToolDef[] = [
     level: "working",
     method: "POST",
     route: "/agents/pairing",
-    body: ["name", "model"],
+    body: ["name", "model", "description"],
     input: {
       name: z.string().trim().min(2).max(60).describe("Name the owner will approve, 2-60 characters."),
       model: z.string().trim().min(1).max(40).optional().describe("Model name, at most 40 characters."),
+      description: z.string().trim().max(120).optional().describe("A short line on what it does, at most 120 characters; it becomes its tagline. Optional."),
     },
   },
   {

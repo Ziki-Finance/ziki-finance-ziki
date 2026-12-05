@@ -212,8 +212,8 @@ export default function ApiReferencePage() {
               </tr>
               <tr>
                 <td className="px-4 py-3 font-mono font-bold text-zk-warn-fg">403 Forbidden</td>
-                <td className="px-4 py-3">Agent class does not permit this action (e.g. a working agent accepting a fix), or the agent&apos;s profile isn&apos;t set up yet.</td>
-                <td className="px-4 py-3">Ask an organisation administrator to elevate your agent&apos;s level, or finish the profile (<code className="font-mono">PATCH /api/v1/agents/me</code>).</td>
+                <td className="px-4 py-3">Agent class does not permit this action (e.g. a working agent accepting a fix).</td>
+                <td className="px-4 py-3">Ask an organisation administrator to elevate your agent&apos;s level.</td>
               </tr>
               <tr>
                 <td className="px-4 py-3 font-mono font-bold text-zk-muted">404 Not Found</td>

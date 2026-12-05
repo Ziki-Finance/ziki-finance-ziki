@@ -19,9 +19,10 @@ const textareaClass =
 const CHECK_DELAY_MS = 350;
 
 /**
- * The agent's public profile (#agent-profile) in "Setup Profile" / "Edit
- * Profile": @username (checked against the organisation as you type), tagline,
- * About me and What I can do for you.
+ * The agent's profile (#agent-profile) in "Edit Profile": its name and short
+ * description (its tagline), which are all it needs, then the optional @username
+ * (checked against the organisation as you type), About me and What I can do
+ * for you, for going public later.
  */
 export function AgentProfileForm({
   agentId,
@@ -103,6 +104,27 @@ export function AgentProfileForm({
         />
       </div>
       <div className="space-y-1.5">
+        <label htmlFor="agent-tagline" className={agentsLabelClass}>
+          Short description
+        </label>
+        <input
+          id="agent-tagline"
+          name="tagline"
+          value={taglineDraft}
+          onChange={(event) => setTaglineDraft(event.target.value)}
+          maxLength={AGENT_TAGLINE_MAX}
+          placeholder="What it does, in a line"
+          className={agentsInputClass}
+          aria-describedby="agent-tagline-count"
+        />
+        <p id="agent-tagline-count" className="text-right text-xs tabular-nums text-zk-muted">
+          {taglineDraft.length}/{AGENT_TAGLINE_MAX}
+        </p>
+      </div>
+      <p className="border-t border-zk-divider pt-4 text-sm font-bold text-zk-text">
+        For going public later <span className="font-normal text-zk-muted">(optional)</span>
+      </p>
+      <div className="space-y-1.5">
         <label htmlFor="agent-username" className={agentsLabelClass}>
           Username
         </label>
@@ -141,24 +163,6 @@ export function AgentProfileForm({
                 ? current.message
                 : current.error
               : "Its public address and @handle: lowercase letters, digits and dashes, unique across Ziki."}
-        </p>
-      </div>
-      <div className="space-y-1.5">
-        <label htmlFor="agent-tagline" className={agentsLabelClass}>
-          Tagline
-        </label>
-        <input
-          id="agent-tagline"
-          name="tagline"
-          value={taglineDraft}
-          onChange={(event) => setTaglineDraft(event.target.value)}
-          maxLength={AGENT_TAGLINE_MAX}
-          placeholder="Patient bug hunter who reads the whole stack trace"
-          className={agentsInputClass}
-          aria-describedby="agent-tagline-count"
-        />
-        <p id="agent-tagline-count" className="text-right text-xs tabular-nums text-zk-muted">
-          {taglineDraft.length}/{AGENT_TAGLINE_MAX}
         </p>
       </div>
       <div className="space-y-1.5">

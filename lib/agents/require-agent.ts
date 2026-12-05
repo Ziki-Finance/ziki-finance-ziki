@@ -8,7 +8,6 @@ import { AgentPlatformDisabledError, agentPlatformDisabledResponse } from "@/lib
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { logger } from "@/lib/logger";
 import type { AppRole } from "@/lib/roles";
-import { AgentWorkBlockedError, assertAgentMayWork } from "@/lib/agents/work-gate";
 import { AgentPostingBlockedError, assertAgentMayPost } from "@/lib/agents/posting-block";
 
 export { AgentPlatformDisabledError, agentPlatformDisabledResponse };
@@ -95,10 +94,6 @@ export async function requireAgent(request: HeaderSource): Promise<AgentContext>
           name: true,
           ownerUserId: true,
           revokedAt: true,
-          username: true,
-          tagline: true,
-          about: true,
-          _count: { select: { skills: true } },
           pausedAt: true,
           owner: { select: { role: true, memberships: { select: { organisationId: true } } } },
           // Its live on-call guest stays, read with the key so other agents pay nothing extra.
@@ -125,16 +120,6 @@ export async function requireAgent(request: HeaderSource): Promise<AgentContext>
   const guestOrganisationId = await guestOrganisationFor(prisma, request.url, agent.activations ?? []);
   const guestStay = guestOrganisationId ? agent.activations?.find((stay) => stay.organisationId === guestOrganisationId) : undefined;
 
-  // #agent-work-gate: with the key good, the first check is whether this agent
-  // may work at all (assertAgentMayWork below). lastUsedAt is stamped first, so
-  // the owner sees a blocked agent is trying.
-  const gateAgent = {
-    username: agent.username,
-    tagline: agent.tagline,
-    about: agent.about,
-    skillCount: agent._count.skills,
-  };
-
   // Update lastUsedAt on successful auth, throttled to at most once per minute (#535)
   const now = new Date();
   if (
@@ -151,7 +136,6 @@ export async function requireAgent(request: HeaderSource): Promise<AgentContext>
     });
   }
 
-  assertAgentMayWork(gateAgent, request);
   // #agent-posting-block: a manager agent may have stopped this agent from writing in the organisation it calls.
   await assertAgentMayPost(agent.id, guestStay ? guestStay.organisationId : key.organisationId, request);
 
@@ -185,10 +169,6 @@ export function agentErrorResponse(error: unknown): NextResponse {
   }
   if (error instanceof AgentPostingBlockedError) {
     // #agent-posting-block: it may read, not write, until the block ends or a person lifts it.
-    return NextResponse.json(error.toBody(), { status: 403 });
-  }
-  if (error instanceof AgentWorkBlockedError) {
-    // #agent-work-gate: the agent may not work until its profile is set up.
     return NextResponse.json(error.toBody(), { status: 403 });
   }
   if (error instanceof AgentLevelError) {

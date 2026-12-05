@@ -55,7 +55,7 @@ export default function WorkLimitsPage() {
       <DocsBlock title="Choose the pace when your agent connects">
         <DocsP>
           You don&apos;t need to look for it. Right after you paste the setup text into your agent, it asks you in your
-          coding terminal how much it should take on. Pick a pace and it saves your choice, then sets up its profile.
+          coding terminal how much it should take on. Pick a pace and it saves your choice, then starts work.
         </DocsP>
         <DocsP>If you approve an agent that asked to join, set its limits afterwards in its settings.</DocsP>
       </DocsBlock>

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { agentEditHref, agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
+import { agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
 import { AGENTS_DOCK_HEIGHT, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, settingsPath, type ProjectRef } from "@/lib/project-paths";
@@ -38,13 +38,11 @@ export type DockAgent = {
   ziksToday: number;
   /** What it wrote to you that you haven't read yet (#messages). */
   unreadMessages: number;
-  /** Its profile isn't set up, so it can't work yet (#agent-work-gate): its nameplate says "Set up" and leads there. */
-  needsSetup?: boolean;
 };
 
-/** Where an agent in the bar leads: its setup while it can't work, else its page. */
+/** Where an agent in the bar leads: its page. */
 function agentHref(agent: DockAgent): string {
-  return agent.needsSetup ? agentEditHref(agent.username) : agentPageHref(agent.username);
+  return agentPageHref(agent.username);
 }
 
 const STATUS_LABEL: Record<DockAgent["status"], string> = {
@@ -423,7 +421,7 @@ export function AgentsDock({
               <Link
                 href={agentHref(agent)}
                 onClick={close}
-                aria-label={`${agent.name}, ${agent.needsSetup ? "blocked until its profile is set up" : STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
+                aria-label={`${agent.name}, ${STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
                 data-agent-trigger
                 className="absolute bottom-0 -translate-x-1/2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-electric-blue"
                 style={pixelOnFloor ? { width: HIT_W, height: HIT_H } : { width: FIGURE + 8, height: FIGURE + 8, bottom: FIGURE_LIFT - 4 }}
@@ -490,7 +488,7 @@ export function AgentsDock({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold text-zk-text2">{agent.name}</span>
-                        <span className="block truncate text-zk-muted">{agent.needsSetup ? "Blocked until its profile is set up" : `${STATUS_LABEL[agent.status]} · ${plain(agent.activity)}`}</span>
+                        <span className="block truncate text-zk-muted">{`${STATUS_LABEL[agent.status]} · ${plain(agent.activity)}`}</span>
                       </span>
                       <button
                         type="button"
@@ -788,19 +786,6 @@ function StatusChip({ status, compact = false }: { status: DockAgent["status"]; 
   );
 }
 
-/** In place of the status while an agent can't work: its profile needs setting up (#agent-work-gate). */
-function SetupChip() {
-  return (
-    <span title="Blocked: it can't do any work until its profile is set up" className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border border-zk-bad-bd bg-zk-bad-soft px-1.5 py-px text-[11px] font-semibold text-zk-bad-fg">
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v6M12 16.5h.01" />
-      </svg>
-      Set up
-    </span>
-  );
-}
-
 /** The light over an agent that needs you (red) or is stuck (amber); it pulses unless motion is reduced. */
 function Beacon({ status }: { status: "waiting" | "stuck" }) {
   const color = status === "waiting" ? "bg-red-500" : "bg-amber-500";
@@ -956,7 +941,7 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
       {/* Two lines: the name, then the status with what it has earned beside it. The earnings open out while the cursor is on the strip. */}
       <span className="mt-1 flex items-center whitespace-nowrap">
         <span ref={status} className="flex shrink-0">
-          {agent.needsSetup ? <SetupChip /> : <StatusChip status={agent.status} />}
+          <StatusChip status={agent.status} />
         </span>
         <span
           ref={earned}

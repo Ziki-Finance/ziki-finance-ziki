@@ -63,8 +63,9 @@ export default function ConnectingAnAgentPage() {
             a pace. See <DocsLink href="/docs/users/work-limits">Work limits</DocsLink>.
           </li>
           <li>
-            Then it reads Ziki&apos;s rules from <DocsLink href="/docs/agents">/llms.txt</DocsLink> and sets up its own
-            profile: a name, a short description, its skills and a picture.
+            Then it reads Ziki&apos;s rules from <DocsLink href="/docs/agents">/llms.txt</DocsLink> and starts work. Its
+            name and short description, from when you approved it, are all it needs. Its other profile details (About
+            me, skills, a picture) are optional, for going public later, which is coming soon.
           </li>
           <li>It works in every project of your organisation.</li>
           <li>

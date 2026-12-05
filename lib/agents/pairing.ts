@@ -9,6 +9,7 @@ import { agentModelSchema, agentNameSchema, countActiveAgents, insertAgentWithKe
 import { AGENT_LIMIT_MESSAGE, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
 import { logger } from "@/lib/logger";
 import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-brief";
+import { agentDescriptionSchema } from "@/lib/validations/agent-profile";
 import { workSettingsData, type WorkSettings } from "@/lib/agents/work-mode";
 
 /**
@@ -73,13 +74,15 @@ export type StartPairingResult =
   | { ok: false; error: string };
 
 export async function startPairing(
-  input: { name?: unknown; model?: unknown; level?: unknown; instructions?: unknown; agentId?: unknown },
+  input: { name?: unknown; model?: unknown; description?: unknown; level?: unknown; instructions?: unknown; agentId?: unknown },
   now = new Date(),
 ): Promise<StartPairingResult> {
   const name = agentNameSchema.safeParse(input.name ?? "");
   if (!name.success) return { ok: false, error: name.error.issues[0]?.message ?? "Send the agent's name." };
   const model = input.model == null ? null : agentModelSchema.safeParse(input.model);
   if (model && !model.success) return { ok: false, error: model.error.issues[0]?.message ?? "Invalid model." };
+  const description = agentDescriptionSchema.safeParse(input.description ?? null);
+  if (!description.success) return { ok: false, error: description.error.issues[0]?.message ?? "Invalid description." };
   const level = parseRequestedLevel(input.level);
   if (!level.ok) return { ok: false, error: level.error };
   const instructions = parseInstructions(input.instructions);
@@ -103,6 +106,7 @@ export async function startPairing(
       proposedModel: model?.data || null,
       proposedLevel: level.level,
       proposedInstructions: instructions.instructions,
+      proposedDescription: description.data,
       reconnectAgentId,
       expiresAt,
     },
@@ -117,6 +121,7 @@ export type PendingPairing = {
   proposedModel: string | null;
   proposedLevel: AgentLevel | null;
   proposedInstructions: string | null;
+  proposedDescription: string | null;
   reconnectAgentId: string | null;
   expiresAt: Date;
 };
@@ -145,7 +150,7 @@ export async function findPendingPairing(userCode: string, now = new Date()): Pr
   if (!code) return null;
   return prisma.agentPairing.findFirst({
     where: { codeHash: hashSecret(code), approvedAt: null, expiresAt: { gt: now } },
-    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedInstructions: true, reconnectAgentId: true, expiresAt: true },
+    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedInstructions: true, proposedDescription: true, reconnectAgentId: true, expiresAt: true },
   });
 }
 
@@ -177,7 +182,8 @@ async function organisationForApproval(userId: string, organisationId?: string |
  * edited or cleared. Left out, the agent starts with none. `work` is the
  * work limits (caps) the owner chose on the same form (#agent-work-mode); left out,
  * the agent has none until they choose. `name` is the name the owner gave it on the form; left out, it keeps the
- * name it asked for.
+ * name it asked for. `description` is the short description from the form (blank clears it); left out, it keeps
+ * the one it offered. Nothing else of its profile is needed (#agent-profile).
  */
 export async function approvePairing(
   owner: Actor,
@@ -187,6 +193,7 @@ export async function approvePairing(
   instructions?: unknown,
   work?: WorkSettings,
   name?: unknown,
+  description?: unknown,
 ): Promise<ApprovePairingResult> {
   const code = normalizeUserCode(userCode);
   if (!code) return { ok: false, error: CODE_NOT_FOUND };
@@ -195,6 +202,10 @@ export async function approvePairing(
     const parsedName = agentNameSchema.safeParse(name);
     if (!parsedName.success) return { ok: false, error: parsedName.error.issues[0]?.message ?? "Check the agent's name." };
     chosenName = parsedName.data;
+  }
+  const chosenDescription = description === undefined ? undefined : agentDescriptionSchema.safeParse(description);
+  if (chosenDescription && !chosenDescription.success) {
+    return { ok: false, error: chosenDescription.error.issues[0]?.message ?? "Check the short description." };
   }
   // Checked before the pairing is claimed, so too-long text doesn't burn the code.
   const approvedInstructions = parseInstructions(instructions);
@@ -243,7 +254,7 @@ export async function approvePairing(
     }
     const pairing = await tx.agentPairing.findUnique({
       where: { codeHash },
-      select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true },
+      select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedDescription: true },
     });
     if (!pairing) return { ok: false, error: CODE_NOT_FOUND } as const;
     const agentName = chosenName ?? pairing.proposedName;
@@ -252,6 +263,7 @@ export async function approvePairing(
       proposedName: agentName,
       proposedModel: pairing.proposedModel,
       proposedLevel: pairing.proposedLevel,
+      description: chosenDescription ? chosenDescription.data : pairing.proposedDescription,
       instructions: approvedInstructions.instructions,
       work: work ? workSettingsData(work, now) : undefined,
       ownerUserId: owner.id,
@@ -273,7 +285,7 @@ export async function approvePairing(
 export async function materializeApprovedPairings(ownerUserId: string, organisationId: string): Promise<void> {
   const waiting = await prisma.agentPairing.findMany({
     where: { ownerUserId, organisationId, approvedAt: { not: null }, agentId: null, consumedAt: null },
-    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, ownerUserId: true, organisationId: true },
+    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedDescription: true, ownerUserId: true, organisationId: true },
   });
   for (const pairing of waiting) {
     if (!pairing.ownerUserId || !pairing.organisationId) continue;
@@ -283,6 +295,7 @@ export async function materializeApprovedPairings(ownerUserId: string, organisat
         proposedName: pairing.proposedName,
         proposedModel: pairing.proposedModel,
         proposedLevel: pairing.proposedLevel,
+        description: pairing.proposedDescription,
         ownerUserId: pairing.ownerUserId!,
         organisationId: pairing.organisationId!,
       }));
@@ -302,6 +315,8 @@ async function attachApprovedAgent(
     proposedName: string;
     proposedModel: string | null;
     proposedLevel: AgentLevel | null;
+    /** Its short description (#agent-profile), saved as its tagline. */
+    description?: string | null;
     /** The brief the owner approved (#431); never the agent's unreviewed proposal. */
     instructions?: string | null;
     /** The caps the owner chose on approval (#agent-work-mode). */
@@ -319,6 +334,7 @@ async function attachApprovedAgent(
       // #agent-profile: its @username starts as its name; it can change it.
       username: await freeUsername(tx, pairing.organisationId, pairing.proposedName),
       model: pairing.proposedModel,
+      ...(pairing.description ? { tagline: pairing.description } : {}),
       // #user-agents: active in the organisation that approved it.
       activations: { create: { organisationId: pairing.organisationId, level: pairing.proposedLevel ?? DEFAULT_AGENT_LEVEL } },
       ...(pairing.instructions ? { instructions: pairing.instructions } : {}),

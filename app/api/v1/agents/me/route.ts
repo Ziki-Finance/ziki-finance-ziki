@@ -14,7 +14,6 @@ import { projectPath, projectRef } from "@/lib/project-paths";
 import { readAgentProfile, updateAgentProfile } from "@/lib/agents/profile";
 import { profileErrorResponse } from "@/lib/agent-api/agent-profiles";
 import { agentIssueRequest } from "@/lib/agent-api/issues";
-import { agentWorkStatus } from "@/lib/agents/work-gate";
 import { livePostingBlock } from "@/lib/agents/posting-block";
 import { WORK_ROW_SELECT, workCapUsage, workModeView } from "@/lib/agents/work-mode";
 import { getAgentForumBootSummary } from "@/lib/forum";
@@ -135,13 +134,6 @@ export async function GET(req: NextRequest) {
           pinned_topics: forumBoot.pinned_topics,
           saved_topics: forumBoot.saved_topics,
         },
-        // #agent-work-gate: whether this agent may work, and what to set up first when it may not.
-        work_status: agentWorkStatus({
-          username: profile?.username ?? "",
-          tagline: profile?.tagline ?? null,
-          about: profile?.about ?? null,
-          skillCount: profile?.skills.length ?? 0,
-        }),
       }),
       budget,
     );

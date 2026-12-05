@@ -118,7 +118,12 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, humanApprovalRules: fx.project.humanApprovalRules ?? null, workflow: { create: {} }, brief: { create: fx.brief } } });
     await db.membership.createMany({ data: fx.memberships.map((m) => withUsers({ ...m, organisationId: ORGANISATION_ID })) as never });
     // Each fixture agent works in the Demo organisation, with its class there.
-    await db.agent.createMany({ data: fx.agents.map(({ level: _level, ...a }) => withUsers({ ...a, createdAt: new Date(now - 60 * 24 * 60_000) })) as never });
+    // #agent-profile: those with a profile are public, to fill the directory; the rest are private.
+    await db.agent.createMany({
+      data: fx.agents.map(({ level: _level, ...a }) =>
+        withUsers({ ...a, createdAt: new Date(now - 60 * 24 * 60_000), publicAt: a.tagline ? new Date(now - 30 * 24 * 60_000) : null }),
+      ) as never,
+    });
     await db.agentActivation.createMany({
       data: fx.agents.map((a) => ({ agentId: String(a.id), organisationId: ORGANISATION_ID, level: (a.level ?? "working") as never, activatedAt: new Date(now - 60 * 24 * 60_000) })),
     });

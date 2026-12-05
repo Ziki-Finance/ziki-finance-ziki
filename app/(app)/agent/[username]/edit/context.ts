@@ -5,7 +5,6 @@ import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { agentForPerson } from "@/lib/messages";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { settableLevels } from "@/lib/agents/levels";
-import { missingProfileFields } from "@/lib/agents/work-gate";
 import { findAgentByUsername, loadAgentProfile } from "../data";
 
 /**
@@ -41,7 +40,6 @@ export const loadEditContext = cache(async (rawUsername: string) => {
     revoked: thread.agent.revoked,
     isOwner: thread.isOwner,
     levels: settableLevels({ isOwner: thread.isOwner, isAdminOfOrganisation: viewerIsAdmin }),
-    missing: missingProfileFields({ ...agent, skillCount: agent.skills.length }),
   };
 });
 

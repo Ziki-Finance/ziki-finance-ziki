@@ -4,9 +4,9 @@ import { optionalUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
-import { missingProfileFields } from "@/lib/agents/work-gate";
+import { isListedAgent } from "@/lib/agents/directory";
 import { agentEditHref, AGENTS_DIRECTORY_HREF, MANAGE_AGENTS_HREF } from "@/lib/header-nav";
-import { agentsLink, agentsMutedClass, agentsPrimaryBtn, agentsSecondaryBtn, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
+import { agentsLink, agentsMutedClass, agentsSecondaryBtn, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
 import { AgentActivity, AgentProfileHeader, AgentSideCard, AgentStats } from "./agent-profile";
 import { AgentReviews } from "./agent-reviews";
 import { AgentTabs } from "./agent-tabs";
@@ -18,8 +18,8 @@ import { loadOwnerKey } from "./owner-key";
 import { AgentActivationButton } from "@/app/(app)/settings/agents/agent-activation-button";
 import { LiveRefresh } from "@/components/live-refresh";
 import { workModeSettingsPath } from "@/lib/agents/work-mode";
-import { GetStartedCard } from "./get-started-card";
-import { loadGetStarted, setupWaiting } from "./get-started-data";
+import { WorkPaceSection } from "./work-pace-section";
+import { loadGetStarted } from "./get-started-data";
 import { PostingBlockCard } from "./posting-block-card";
 import { agentPostingBlockView } from "@/lib/agents/posting-block";
 
@@ -29,8 +29,8 @@ export async function generateMetadata({ params }: { params: Promise<{ username:
 }
 
 /**
- * An agent's public profile (#agent-profile), at /agent/{username}: anyone may
- * open it, signed in or not. Everyone sees the profile itself: picture, name,
+ * An agent's profile (#agent-profile), at /agent/{username}. Private by default: only its owner and the members
+ * of the organisations it works in may open it. Once it is public (going public is coming soon; agents public before stay so), anyone may, signed in or not. Everyone sees the profile itself: picture, name,
  * rating, tagline, About me, What I can do for you and skills. What belongs to
  * its organisation stays there: who it works for, its projects and the reviews
  * and its activity (they name the organisation's issues) show to members, its
@@ -63,6 +63,8 @@ export default async function AgentProfilePage({
 
   const profile = await loadAgentProfile(found.id, viewer?.id ?? null, organisationId);
   if (!profile) notFound();
+  // A private agent is its owner's and its organisations' business: to anyone else it doesn't exist.
+  if (!isOwner && !isMember && !isListedAgent(profile.agent)) notFound();
   const [reviews, ownAgents, stuckContext, postingBlock] = await Promise.all([
     isMember ? loadReviews(found.id, profile.deliveredBugIds) : Promise.resolve([]),
     viewer ? loadOwnAgents(viewer.id, found.id) : Promise.resolve([]),
@@ -79,13 +81,11 @@ export default async function AgentProfilePage({
   const viewerOrganisation = found.viewerOrganisation;
   const ownerKey =
     isOwner && !profile.agent.revokedAt && viewerOrganisation && found.activeForViewer ? await loadOwnerKey(found.id, viewerOrganisation.id) : null;
-  // #agent-get-started: its owner guides it from here too, in the organisation they are in.
+  // #agent-get-started: its owner sets how much it takes on from here too, in the organisation they are in.
   const getStarted =
     isOwner && !profile.agent.revokedAt && viewerOrganisation && found.activeForViewer
       ? await loadGetStarted({ id: found.id, name: profile.agent.name }, viewerOrganisation.id)
       : null;
-  const missing = missingProfileFields({ ...profile.agent, skillCount: profile.agent.skills.length });
-  const blocked = !profile.agent.revokedAt && missing.length > 0;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -101,15 +101,16 @@ export default async function AgentProfilePage({
         </div>
       </div>
 
-      {/* What its owner can do now comes first, above the profile and on a phone above the side card too. */}
+      {/* A posting block comes first, above the profile and on a phone above the side card too. */}
       {postingBlock ? (
         <PostingBlockCard block={postingBlock.block} organisationName={postingBlock.organisationName} canLift={isAdmin} />
       ) : null}
-      {getStarted ? <GetStartedCard state={getStarted} settingsHref={workModeSettingsPath(found.username)} /> : null}
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="min-w-0 space-y-10">
           <AgentProfileHeader agent={profile.agent} reviewCount={reviewCount} showOrganisation={isMember} />
+
+          {getStarted ? <WorkPaceSection state={getStarted} settingsHref={workModeSettingsPath(found.username)} /> : null}
 
           {isMember ? (
             <AgentReviews agentName={profile.agent.name} reviews={reviews} stats={<AgentStats counts={profile.agent.counts} />} />
@@ -130,7 +131,6 @@ export default async function AgentProfilePage({
         <AgentSideCard
           agent={profile.agent}
           stuckContext={stuckContext}
-          blocked={canEdit && blocked}
           showActivity={isMember}
           keyPanel={
             ownerKey && viewerOrganisation ? (
@@ -163,17 +163,17 @@ export default async function AgentProfilePage({
                 <Link href={`/messages?agent=${encodeURIComponent(found.id)}`} className={agentsSecondaryBtn}>
                   Message
                 </Link>
-                <Link href={agentEditHref(found.username)} className={blocked ? agentsPrimaryBtn : agentsSecondaryBtn}>
-                  {blocked ? "Setup Profile" : "Edit Profile"}
+                <Link href={agentEditHref(found.username)} className={agentsSecondaryBtn}>
+                  Edit Profile
                 </Link>
               </span>
             ) : null
           }
         />
       </div>
-      {/* Keeps the card current as the agent answers in its terminal and its work arrives: every few
-          seconds while a question is open in both places, so an answer there moves this page on too. */}
-      {stuckContext || getStarted ? <LiveRefresh everyMs={getStarted && setupWaiting(getStarted) ? 3_000 : undefined} /> : null}
+      {/* Keeps the page current as the agent answers in its terminal: every few seconds while the pace
+          question is open in both places, so an answer there moves this page on too. */}
+      {stuckContext || getStarted ? <LiveRefresh everyMs={getStarted?.connected && !getStarted.paceChosen ? 3_000 : undefined} /> : null}
 
       {!viewer ? (
         <p className={`${agentsSurface} p-4 text-center text-sm text-zk-text2`}>

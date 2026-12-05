@@ -46,7 +46,6 @@ import { AppInfoLinks } from "@/components/app-info-links";
 import { ShareMenu } from "@/components/share-menu";
 import { ProjectPendingJoinRequestsBanner, type PendingJoinRequestItem } from "@/components/project-pending-join-requests";
 import { FirstQuestions } from "@/components/get-started/first-questions";
-import { missingProfileFields, type ProfileField } from "@/lib/agents/work-gate";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import type { AppRole } from "@/lib/roles";
 import { IssueFilters } from "@/components/issue-filters";
@@ -119,7 +118,6 @@ import { ConfirmDots } from "@/components/confirm-dots";
 import { ExpandableRow, RowToggle } from "@/components/expandable-row";
 import { ideaVoteTotals, NO_VOTES } from "@/lib/idea-vote-totals";
 import { bugSearchSort, ideaSearchSort, searchWorkItems, typesenseFilter } from "@/lib/search-index";
-import { activeIn } from "@/lib/agents/active-in";
 import { judgementBars } from "@/lib/agent-api/tested-status";
 
 /* Distinct browser-tab title; the root layout appends the site name. */
@@ -136,8 +134,6 @@ const REJECTED_IDEAS_STATUS = "rejected_ideas";
 const IDEAS_PARAM = "ideas";
 type IdeasView = "new" | "drafts" | "rejected";
 
-/** One of your agents that can't work until its profile is set up (#agent-work-gate). */
-type UnconfiguredAgent = { id: string; name: string; username: string; missing: ProfileField[] };
 /** Most ideas a list shows, highest score first. */
 
 /** `?status=rejected`: someone's confirmation entry rejected the issue (#1122, #issue-confirmations). */
@@ -1254,30 +1250,6 @@ export async function IssuesList({
     loadOrEmpty("project links", () => prisma.project.findUnique({ where: { id: project.id }, select: { siteUrl: true, repoUrl: true, appStoreUrl: true, playStoreUrl: true, downloadUrl: true, productKinds: true, productOther: true } }), null),
     organisationId && userId ? loadOrEmpty("project admin", () => isAdminOfOrganisation(user, organisationId), false) : Promise.resolve(false),
   ]);
-  // #agent-work-gate: your agents that aren't allowed to work until their profile is set up. The agents bar
-  // marks each one "Set up"; here they only hold back the ideas page's opening question.
-  const unconfiguredAgents: UnconfiguredAgent[] =
-    organisationId && userId
-      ? await loadOrEmpty(
-          "unconfigured agents",
-          async () => {
-            const agents = await prisma.agent.findMany({
-              where: {
-                ...activeIn(organisationId),
-                ownerUserId: userId,
-                revokedAt: null,
-                OR: [{ tagline: null }, { about: null }, { skills: { none: {} } }, { tagline: "" }, { about: "" }],
-              },
-              orderBy: { createdAt: "asc" },
-              select: { id: true, name: true, username: true, tagline: true, about: true, _count: { select: { skills: true } } },
-            });
-            return agents
-              .map((agent) => ({ id: agent.id, name: agent.name, username: agent.username, missing: missingProfileFields({ ...agent, skillCount: agent._count.skills }) }))
-              .filter((agent) => agent.missing.length > 0);
-          },
-          [] as UnconfiguredAgent[],
-        )
-      : [];
   // First questions (#first-questions): setting up a project is the organisation owner's or an admin's, so only
   // they get it, on a project that has no ideas yet (any status, rejected included). It opens on Overview too,
   // where /home lands right after creating an organisation. Members who join get the welcome tour instead.
@@ -2202,8 +2174,7 @@ export async function IssuesList({
             siteUrl={projectLinks.siteUrl}
             repoUrl={projectLinks.repoUrl}
             canEdit={canEditProjectLinks}
-            // #agent-work-gate: a blocked agent comes first; the site URL ask waits (the icon still opens it).
-            askOnLoad={isIdeasView && unconfiguredAgents.length === 0}
+            askOnLoad={isIdeasView}
           />
         ) : null}
         {/* The feedback portal, Design and settings, as icons, beside the tabs. */}
