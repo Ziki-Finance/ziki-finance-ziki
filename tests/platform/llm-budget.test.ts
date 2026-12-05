@@ -1,0 +1,781 @@
+import { Prisma } from "@prisma/client";
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * #llm-budget: every LLM call is charged to its organisation's daily allowance, and nobody gets past it. The worst
+ * case is reserved under a per-organisation lock before the call, so concurrent calls can't overspend; it settles at
+ * the response's usage. Missing allowance or price fails closed. The allowance (free or paid) and the organisation
+ * come from the server, never the request. Only super admins change prices and allowances.
+ *
+ * The database is an in-memory double whose reads yield between awaits, so concurrent requests really interleave,
+ * and whose advisory lock really serialises transactions on the same key. Claude is mocked.
+ */
+
+type Row = Record<string, unknown>;
+type UsageRow = {
+  id: string; organisationId: string; day: Date; purpose: string; model: string; userId: string | null; agentId: string | null;
+  ideaId: string | null; status: "reserved" | "settled" | "released"; reservedMicroUsd: number; inputTokens: number; outputTokens: number;
+  costMicroUsd: number; inputUsdPerMillion: Prisma.Decimal; outputUsdPerMillion: Prisma.Decimal; createdAt: Date; settledAt: Date | null;
+};
+
+const store = vi.hoisted(() => ({
+  settings: null as null | { freeDailyMicroUsd: number | null; paidDailyMicroUsd: number | null },
+  rates: new Map<string, { model: string; inputUsdPerMillion: Prisma.Decimal; outputUsdPerMillion: Prisma.Decimal }>(),
+  usages: [] as unknown[],
+  subs: [] as Array<{ id: string; userId: string; status: string; currentPeriodEnd: Date | null }>,
+  memberships: [] as Array<{ organisationId: string; userId: string; role: "owner" | "admin" | "member" }>,
+  projects: [] as Array<{ id: string; organisationId: string }>,
+  keys: [] as Array<{ id: string; agentId: string; key: string; requestHash: string | null; ideaId: string | null; createdAt: Date }>,
+  ideas: [] as Array<Record<string, unknown>>,
+  changes: [] as Array<Record<string, unknown>>,
+  locks: new Map<string, Promise<void>>(),
+  lockCalls: 0,
+  seq: 0,
+}));
+
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const nextId = (prefix: string) => `${prefix}${++store.seq}`;
+
+function uniqueViolation(): Error {
+  return new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" });
+}
+
+function dayMatches(value: Date, filter: unknown): boolean {
+  if (filter instanceof Date) return value.getTime() === filter.getTime();
+  if (filter && typeof filter === "object" && "gte" in filter) return value.getTime() >= (filter as { gte: Date }).gte.getTime();
+  return true;
+}
+
+function usageMatches(row: UsageRow, where: Row = {}): boolean {
+  for (const [key, filter] of Object.entries(where)) {
+    const value = (row as unknown as Row)[key];
+    if (key === "day") { if (!dayMatches(row.day, filter)) return false; continue; }
+    if (filter && typeof filter === "object" && "not" in filter) { if (value === (filter as { not: unknown }).not) return false; continue; }
+    if (filter && typeof filter === "object" && "in" in filter) { if (!(filter as { in: unknown[] }).in.includes(value)) return false; continue; }
+    if (value !== filter) return false;
+  }
+  return true;
+}
+
+function sumOf(rows: UsageRow[]) {
+  return {
+    _count: { _all: rows.length },
+    _sum: {
+      reservedMicroUsd: rows.reduce((a, r) => a + r.reservedMicroUsd, 0),
+      costMicroUsd: rows.reduce((a, r) => a + r.costMicroUsd, 0),
+      inputTokens: rows.reduce((a, r) => a + r.inputTokens, 0),
+      outputTokens: rows.reduce((a, r) => a + r.outputTokens, 0),
+    },
+  };
+}
+
+const usages = () => store.usages as UsageRow[];
+
+function client(held: Array<() => void> | null) {
+  const db = {
+    $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (strings.join("?").includes("pg_advisory_xact_lock")) {
+        if (!held) throw new Error("advisory lock taken outside a transaction");
+        store.lockCalls++;
+        const key = String(values[0]);
+        while (store.locks.has(key)) await store.locks.get(key);
+        let release!: () => void;
+        store.locks.set(key, new Promise<void>((resolve) => { release = () => { store.locks.delete(key); resolve(); }; }));
+        held.push(release);
+      }
+      return 0;
+    },
+    $queryRaw: async () => [],
+    $transaction: async <T,>(run: (tx: unknown) => Promise<T>): Promise<T> => {
+      const locks: Array<() => void> = [];
+      try {
+        return await run(client(locks));
+      } finally {
+        locks.forEach((release) => release());
+      }
+    },
+    llmBudgetSettings: {
+      findUnique: async () => { await tick(); return store.settings ? { ...store.settings } : null; },
+      upsert: async ({ create, update }: { create: Row; update: Row }) => {
+        store.settings = { ...(store.settings ?? { freeDailyMicroUsd: null, paidDailyMicroUsd: null }), ...(store.settings ? update : create) } as typeof store.settings;
+        return store.settings;
+      },
+    },
+    llmModelRate: {
+      findUnique: async ({ where }: { where: { model: string } }) => { await tick(); return store.rates.get(where.model) ?? null; },
+      upsert: async ({ where, create, update }: { where: { model: string }; create: Row; update: Row }) => {
+        const before = store.rates.get(where.model);
+        store.rates.set(where.model, { ...(before ?? create), ...(before ? update : {}), model: where.model } as never);
+        return store.rates.get(where.model);
+      },
+    },
+    llmBudgetChange: { create: async ({ data }: { data: Row }) => { store.changes.push(data); return data; } },
+    llmUsage: {
+      create: async ({ data }: { data: Row }) => {
+        await tick();
+        const row = { id: nextId("u"), userId: null, agentId: null, ideaId: null, inputTokens: 0, outputTokens: 0, costMicroUsd: 0, createdAt: new Date(), settledAt: null, ...data } as UsageRow;
+        usages().push(row);
+        return { id: row.id };
+      },
+      findUnique: async ({ where }: { where: { id: string } }) => { await tick(); return usages().find((row) => row.id === where.id) ?? null; },
+      findFirst: async ({ where }: { where: Row }) => usages().find((row) => usageMatches(row, where)) ?? null,
+      updateMany: async ({ where, data }: { where: Row; data: Row }) => {
+        await tick();
+        const rows = usages().filter((row) => usageMatches(row, where));
+        rows.forEach((row) => Object.assign(row, data));
+        return { count: rows.length };
+      },
+      groupBy: async ({ by, where }: { by: string[]; where: Row }) => {
+        await tick();
+        const groups = new Map<unknown, UsageRow[]>();
+        for (const row of usages().filter((r) => usageMatches(r, where))) {
+          const key = (row as unknown as Row)[by[0]];
+          groups.set(key, [...(groups.get(key) ?? []), row]);
+        }
+        return [...groups].map(([key, rows]) => ({ [by[0]]: key, ...sumOf(rows) }));
+      },
+      aggregate: async ({ where }: { where: Row }) => sumOf(usages().filter((row) => usageMatches(row, where))),
+    },
+    coinSubscription: {
+      findFirst: async ({ where }: { where: { status: { in: string[] }; OR: Array<{ currentPeriodEnd: null | { gt: Date } }>; user: { memberships: { some: { organisationId: string; role: string } } } } }) => {
+        await tick();
+        const now = (where.OR[1].currentPeriodEnd as { gt: Date }).gt;
+        const { organisationId, role } = where.user.memberships.some;
+        return store.subs.find((sub) =>
+          where.status.in.includes(sub.status) &&
+          (sub.currentPeriodEnd === null || sub.currentPeriodEnd > now) &&
+          store.memberships.some((m) => m.userId === sub.userId && m.organisationId === organisationId && m.role === role),
+        ) ?? null;
+      },
+    },
+    project: {
+      findFirst: async ({ where }: { where: { id: string; organisationId?: string } }) =>
+        store.projects.find((p) => p.id === where.id && (!where.organisationId || p.organisationId === where.organisationId)) ?? null,
+    },
+    membership: {
+      findUnique: async ({ where }: { where: { organisationId_userId: { organisationId: string; userId: string } } }) =>
+        store.memberships.find((m) => m.organisationId === where.organisationId_userId.organisationId && m.userId === where.organisationId_userId.userId) ?? null,
+    },
+    idempotencyKey: {
+      findUnique: async ({ where }: { where: { agentId_key: { agentId: string; key: string } } }) => {
+        await tick();
+        return store.keys.find((k) => k.agentId === where.agentId_key.agentId && k.key === where.agentId_key.key) ?? null;
+      },
+      deleteMany: async ({ where }: { where: Row }) => {
+        const before = store.keys.length;
+        store.keys = store.keys.filter((k) => !(
+          ("id" in where ? k.id === where.id && k.ideaId === null : k.agentId === where.agentId && k.key === where.key && k.createdAt <= (where.createdAt as { lte: Date }).lte)
+        ));
+        return { count: before - store.keys.length };
+      },
+      create: async ({ data }: { data: { agentId: string; key: string; requestHash: string; createdAt: Date } }) => {
+        if (store.keys.some((k) => k.agentId === data.agentId && k.key === data.key)) throw uniqueViolation();
+        const row = { id: nextId("k"), ideaId: null, ...data };
+        store.keys.push(row);
+        return { id: row.id };
+      },
+      update: async ({ where, data }: { where: { id: string }; data: { ideaId: string } }) => {
+        const row = store.keys.find((k) => k.id === where.id);
+        if (row) row.ideaId = data.ideaId;
+        return row;
+      },
+    },
+    idea: {
+      create: async ({ data }: { data: Row }) => {
+        const row = {
+          id: nextId("idea"), number: store.ideas.length + 1, isDeleted: false, status: "open", score: 0, source: "internal",
+          summary: null, rationale: null, typeId: null, assetId: null, proofLinks: [], convertedAt: null, archiveReason: null,
+          archiveEvidence: null, demotedAt: null, demoteSummary: null, demoteDescription: null, archiveDuplicateOf: null,
+          archivedAt: null, createdAt: new Date(), updatedAt: new Date(), humanApprovalKind: null, humanApprovalReason: null,
+          humanApprovals: [], issue: null, attachments: [], ...data,
+        };
+        store.ideas.push(row);
+        return { id: row.id, number: row.number };
+      },
+      findFirst: async ({ where }: { where: Row }) =>
+        store.ideas.find((idea) => idea.organisationId === where.organisationId && idea.projectId === where.projectId && ("id" in where ? idea.id === where.id : idea.number === where.number)) ?? null,
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => {
+        const row = store.ideas.find((idea) => idea.id === where.id);
+        if (!row) throw new Error("idea not found");
+        return row;
+      },
+    },
+    issueType: { findUnique: async () => null, findMany: async () => [] },
+    user: { findMany: async () => [] },
+    agent: { findMany: async () => [] },
+    organisation: { findMany: async () => [] },
+  };
+  return db;
+}
+
+const db = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("@/lib/prisma", () => ({
+  get prisma() { return db.current; },
+}));
+
+const claude = vi.hoisted(() => ({ parse: vi.fn() }));
+vi.mock("@anthropic-ai/sdk", () => {
+  class APIError extends Error { status = 500; }
+  class AuthenticationError extends APIError {}
+  class RateLimitError extends APIError {}
+  class Anthropic {
+    static APIError = APIError;
+    static AuthenticationError = AuthenticationError;
+    static RateLimitError = RateLimitError;
+    messages = { parse: claude.parse };
+  }
+  return { default: Anthropic };
+});
+vi.mock("@anthropic-ai/sdk/helpers/zod", () => ({ zodOutputFormat: (schema: unknown) => schema }));
+
+const agents = vi.hoisted(() => ({
+  byToken: {} as Record<string, Record<string, unknown> | "revoked">,
+}));
+vi.mock("@/lib/agents/require-agent", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/agents/require-agent")>();
+  return {
+    ...real,
+    requireAgent: vi.fn(async (request: { headers: { get(name: string): string | null } }) => {
+      const token = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+      const agent = agents.byToken[token];
+      if (!agent) throw new real.AgentAuthError("invalid_key");
+      if (agent === "revoked") throw new real.AgentAuthError("revoked");
+      return agent;
+    }),
+  };
+});
+const rateBudget = vi.hoisted(() => ({ consume: vi.fn() }));
+vi.mock("@/lib/agents/rate-budget", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agents/rate-budget")>()),
+  consumeAgentBudget: rateBudget.consume,
+}));
+vi.mock("@/lib/agents/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/lib/agent-api/events", () => ({ publish: vi.fn(async () => undefined) }));
+vi.mock("@/lib/agents/agent-removal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agents/agent-removal")>()),
+  isRemovedFromProject: vi.fn(async () => false),
+}));
+vi.mock("@/lib/human-approval", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/human-approval")>()),
+  requireHumanApprovalJudgement: vi.fn(async () => ({ kind: null, reason: null })),
+}));
+vi.mock("@/lib/marketing/assets", () => ({ assetForWork: vi.fn(async () => null) }));
+vi.mock("@/lib/attachment-link", () => ({ linkAttachments: vi.fn(async () => 0), attachmentIdsInMarkdown: () => [] }));
+vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ ideaThreshold: 3, humanApprovalsNeeded: 1 })) }));
+vi.mock("@/lib/idea-vote-totals", () => ({ ideaVoteTotals: vi.fn(async () => new Map()), NO_VOTES: { good: 0, bad: 0, neutral: 0 } }));
+vi.mock("@/lib/security-findings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/security-findings")>()),
+  findingForIdea: vi.fn(async () => null),
+  agentFindingViewer: vi.fn(async () => null),
+  createFinding: vi.fn(async () => ({ id: "finding-1" })),
+}));
+vi.mock("@/lib/site-url", () => ({ getSiteUrl: () => "https://ziki.test" }));
+const superAdmin = vi.hoisted(() => ({ require: vi.fn() }));
+vi.mock("@/lib/auth-helpers", () => ({ requireSuperAdmin: superAdmin.require, requireUser: vi.fn(), optionalUser: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+
+import {
+  costMicroUsd,
+  llmBudgetFor,
+  organisationPlan,
+  organisationUsageReport,
+  parseRate,
+  parseUsdToMicro,
+  releaseLlmReservation,
+  reserveLlmBudget,
+  settleLlmUsage,
+  utcDay,
+} from "@/lib/llm-budget";
+import { STRUCTURING_MODEL, structureIdea } from "@/lib/idea-structuring";
+import { POST as createLlmStructured } from "@/app/api/v1/ideas/llm-structured/route";
+import { POST as createPlain } from "@/app/api/v1/ideas/route";
+import { saveLlmAllowancesAction, saveLlmRateAction } from "@/app/(app)/superadmin/llm/actions";
+
+const NOW = new Date("2026-12-05T12:00:00Z");
+const extraction = {
+  title: "Export activity as CSV",
+  summary: "People want to download their activity.",
+  problem: "There is no way to get activity out of Ziki.",
+  proposedSolution: "Add a CSV export to the activity page.",
+  acceptanceCriteria: ["The activity page has an Export button", "The file opens in a spreadsheet"],
+};
+const USAGE = { input_tokens: 1000, output_tokens: 500 };
+/** 1000 input tokens at $3/M and 500 output at $15/M. */
+const USAGE_COST = 1000 * 3 + 500 * 15;
+const answer = (usage = USAGE) => ({ stop_reason: "end_turn", parsed_output: extraction, usage });
+const typed = { title: "csv export please", description: "would be nice to get my activity out as csv" };
+const actorA = { organisationId: "org-a", userId: "ada" };
+
+function usd(dollars: number) {
+  return Math.round(dollars * 1_000_000);
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+const agentA = { agentId: "agent-a", name: "Ada's agent", ownerId: "ada", organisationId: "org-a", level: "working", burst: false, keyId: "key-a", pausedAt: null };
+const agentB = { agentId: "agent-b", name: "Bea's agent", ownerId: "bea", organisationId: "org-b", level: "working", burst: false, keyId: "key-b", pausedAt: null };
+
+const ideaBody = (overrides: Record<string, unknown> = {}) => ({
+  title: typed.title,
+  summary: "People want to download their activity as a CSV file.",
+  description: typed.description,
+  humanApproval: "none",
+  acknowledgeSimilar: true,
+  ...overrides,
+});
+
+function post(handler: (request: NextRequest) => Promise<Response>, path: string, body: unknown, options: { token?: string; key?: string | null; projectId?: string } = {}) {
+  const headers: Record<string, string> = { authorization: `Bearer ${options.token ?? "key-a"}`, "content-type": "application/json" };
+  if (options.key !== null) headers["Idempotency-Key"] = options.key ?? "key-1";
+  return handler(new NextRequest(`https://ziki.test/api/v1/${path}?projectId=${options.projectId ?? "p-a"}`, { method: "POST", headers, body: JSON.stringify(body) }));
+}
+const postLlm = (body: unknown, options?: Parameters<typeof post>[3]) => post(createLlmStructured, "ideas/llm-structured", body, options);
+
+function spent(organisationId: string): number {
+  return usages().filter((row) => row.organisationId === organisationId)
+    .reduce((sum, row) => sum + (row.status === "reserved" ? row.reservedMicroUsd : row.costMicroUsd), 0);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  db.current = client(null);
+  store.settings = { freeDailyMicroUsd: usd(0.1), paidDailyMicroUsd: usd(1) };
+  store.rates = new Map([[STRUCTURING_MODEL, { model: STRUCTURING_MODEL, inputUsdPerMillion: new Prisma.Decimal(3), outputUsdPerMillion: new Prisma.Decimal(15) }]]);
+  store.usages = [];
+  store.subs = [];
+  store.memberships = [
+    { organisationId: "org-a", userId: "ada", role: "owner" },
+    { organisationId: "org-a", userId: "amy", role: "member" },
+    { organisationId: "org-b", userId: "bea", role: "owner" },
+  ];
+  store.projects = [{ id: "p-a", organisationId: "org-a" }, { id: "p-b", organisationId: "org-b" }];
+  store.keys = [];
+  store.ideas = [];
+  store.changes = [];
+  store.locks = new Map();
+  store.lockCalls = 0;
+  agents.byToken = { "key-a": agentA, "key-b": agentB, "key-revoked": "revoked", "key-paused": { ...agentA, agentId: "agent-p", pausedAt: new Date() } };
+  vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
+  claude.parse.mockReset().mockResolvedValue(answer());
+  rateBudget.consume.mockReset().mockResolvedValue({ allowed: true, kind: "write", limit: 60, remaining: 59 });
+  superAdmin.require.mockReset().mockResolvedValue({ id: "root", role: "super_admin" });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+describe("charging an LLM call to the organisation's daily allowance", () => {
+  it("reserves the worst case before the call and charges what the response says it used, at the stored price", async () => {
+    let reservedDuringCall = 0;
+    claude.parse.mockImplementationOnce(async () => {
+      reservedDuringCall = spent("org-a");
+      return answer();
+    });
+    const outcome = await structureIdea(typed, actorA);
+
+    expect(outcome.status).toBe("structured");
+    // The reservation was in place before Claude was asked, and was bigger than what it then cost.
+    expect(reservedDuringCall).toBeGreaterThan(USAGE_COST);
+    const [row] = usages();
+    expect(row).toMatchObject({ organisationId: "org-a", userId: "ada", agentId: null, status: "settled", inputTokens: 1000, outputTokens: 500, costMicroUsd: USAGE_COST });
+    expect(outcome.status === "structured" && outcome.usage).toEqual({ model: STRUCTURING_MODEL, inputTokens: 1000, outputTokens: 500, costMicroUsd: USAGE_COST });
+    expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - USAGE_COST);
+  });
+
+  it("counts cache reads and writes as input tokens", async () => {
+    claude.parse.mockResolvedValueOnce(answer({ input_tokens: 100, output_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 300 } as typeof USAGE));
+    await structureIdea(typed, actorA);
+    expect(usages()[0]).toMatchObject({ inputTokens: 600, outputTokens: 10, costMicroUsd: 600 * 3 + 10 * 15 });
+  });
+
+  it("lets concurrent calls reserve no more than the allowance, however many arrive at once", async () => {
+    store.settings = { freeDailyMicroUsd: usd(0.5), paidDailyMicroUsd: usd(1) };
+    const gate = deferred<void>();
+    claude.parse.mockImplementation(async () => { await gate.promise; return answer(); });
+
+    const runs = Array.from({ length: 20 }, () => structureIdea(typed, actorA));
+    // Let every request reach Claude or be refused while all the calls that got through are still open.
+    for (let i = 0; i < 5000 && (store.lockCalls < 20 || store.locks.size > 0); i++) await tick();
+    for (let i = 0; i < 20; i++) await tick();
+
+    const reservation = usages()[0].reservedMicroUsd;
+    const fits = Math.floor(usd(0.5) / reservation);
+    expect(claude.parse).toHaveBeenCalledTimes(fits);
+    expect(spent("org-a")).toBeLessThanOrEqual(usd(0.5));
+
+    gate.resolve();
+    const outcomes = await Promise.all(runs);
+    expect(outcomes.filter((o) => o.status === "structured")).toHaveLength(fits);
+    expect(outcomes.filter((o) => o.status === "budget_exhausted")).toHaveLength(20 - fits);
+    expect(spent("org-a")).toBe(fits * USAGE_COST);
+  });
+
+  it("refuses once the day's allowance can't cover another call, and makes no call", async () => {
+    let structured = 0;
+    while ((await structureIdea(typed, actorA)).status === "structured") structured++;
+    expect(structured).toBeGreaterThan(0);
+    const calls = claude.parse.mock.calls.length;
+
+    const outcome = await structureIdea(typed, actorA);
+    expect(outcome.status).toBe("budget_exhausted");
+    expect(claude.parse).toHaveBeenCalledTimes(calls);
+    expect(spent("org-a")).toBeLessThanOrEqual(usd(0.1));
+  });
+
+  it("starts a fresh allowance at midnight UTC, not before", async () => {
+    vi.setSystemTime(new Date("2026-12-05T23:59:59.000Z"));
+    while ((await structureIdea(typed, actorA)).status === "structured");
+    expect((await structureIdea(typed, actorA)).status).toBe("budget_exhausted");
+
+    vi.setSystemTime(new Date("2026-12-05T23:59:59.999Z"));
+    expect((await structureIdea(typed, actorA)).status).toBe("budget_exhausted");
+
+    vi.setSystemTime(new Date("2026-12-06T00:00:00.000Z"));
+    expect((await structureIdea(typed, actorA)).status).toBe("structured");
+    expect((await llmBudgetFor("org-a")).day).toBe("2026-12-06");
+    expect(utcDay(new Date("2026-12-06T00:30:00+01:00")).toISOString()).toBe("2026-12-05T00:00:00.000Z");
+  });
+
+  it("fails closed with no allowance or no price set: no call, no charge", async () => {
+    store.settings = null;
+    expect((await structureIdea(typed, actorA)).status).toBe("not_configured");
+
+    store.settings = { freeDailyMicroUsd: null, paidDailyMicroUsd: usd(1) };
+    expect((await structureIdea(typed, actorA)).status).toBe("not_configured");
+
+    store.settings = { freeDailyMicroUsd: usd(0.1), paidDailyMicroUsd: usd(1) };
+    store.rates.clear();
+    expect((await structureIdea(typed, actorA)).status).toBe("not_configured");
+
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+  });
+
+  it("charges nothing and reserves nothing without an API key, or for an idea already in the headings", async () => {
+    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "");
+    expect(await structureIdea(typed, actorA)).toEqual({ status: "skipped", reason: "no_api_key" });
+
+    const written = "## Summary\nExport.\n\n## Problem\nNo export.\n\n## Acceptance Criteria\n- [ ] Works";
+    // Already in the headings: saved as sent even on a server with no LLM key.
+    expect(await structureIdea({ title: "Export", description: written }, actorA)).toEqual({ status: "skipped", reason: "already_structured" });
+    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
+    expect(await structureIdea({ title: "Export", description: written }, actorA)).toEqual({ status: "skipped", reason: "already_structured" });
+
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+  });
+
+  it("gives the reservation back when the call fails before answering", async () => {
+    claude.parse.mockRejectedValueOnce(new Error("network down"));
+    const outcome = await structureIdea(typed, actorA);
+    expect(outcome).toMatchObject({ status: "failed", usage: null });
+    expect(usages()[0]).toMatchObject({ status: "released", costMicroUsd: 0 });
+    expect((await llmBudgetFor("org-a")).usedMicroUsd).toBe(0);
+  });
+
+  it("charges a call that answered but declined, or ran out of tokens, for what it used", async () => {
+    claude.parse.mockResolvedValueOnce({ stop_reason: "refusal", parsed_output: null, usage: USAGE });
+    expect(await structureIdea(typed, actorA)).toMatchObject({ status: "failed", usage: { costMicroUsd: USAGE_COST } });
+    claude.parse.mockResolvedValueOnce({ stop_reason: "max_tokens", parsed_output: null, usage: { input_tokens: 1000, output_tokens: 2000 } });
+    expect(await structureIdea(typed, actorA)).toMatchObject({ status: "failed" });
+    expect(spent("org-a")).toBe(USAGE_COST + 1000 * 3 + 2000 * 15);
+  });
+
+  it("settles a reservation once: settling or releasing again changes nothing", async () => {
+    const reserved = await reserveLlmBudget({ actor: actorA, purpose: "test", model: STRUCTURING_MODEL, worstCase: { inputTokens: 100, outputTokens: 100 } });
+    if (!reserved.ok) throw new Error("expected a reservation");
+    expect(await settleLlmUsage(reserved.reservation.id, { inputTokens: 10, outputTokens: 10 })).toBe(180);
+    expect(await settleLlmUsage(reserved.reservation.id, { inputTokens: 100_000, outputTokens: 100_000 })).toBe(180);
+    await releaseLlmReservation(reserved.reservation.id);
+    expect(usages()[0]).toMatchObject({ status: "settled", costMicroUsd: 180 });
+  });
+
+  it("prices tokens from the stored rate, rounding up to the micro-dollar", () => {
+    const rate = { inputUsdPerMillion: new Prisma.Decimal("0.25"), outputUsdPerMillion: new Prisma.Decimal("1.25") };
+    expect(costMicroUsd(rate, { inputTokens: 3, outputTokens: 1 })).toBe(2);
+    expect(costMicroUsd(rate, { inputTokens: -50, outputTokens: 0 })).toBe(0);
+  });
+});
+
+describe("structuring an idea as it is submitted (#idea-intake)", () => {
+  it("writes what the person typed up as a titled idea with the standard headings, keeping their words", async () => {
+    const words = "would be nice to get my activity out as csv";
+    const result = await structureIdea({ title: words, description: words }, actorA);
+    if (result.status !== "structured") throw new Error(`expected a write-up, got ${result.status}`);
+    expect(result.idea.title).toBe("Export activity as CSV");
+    expect(result.idea.description).toContain("## Summary");
+    expect(result.idea.description).toContain("## Acceptance Criteria\n- [ ] The activity page has an Export button");
+    expect(result.idea.description).toContain(`## Original request\n${words}`);
+  });
+
+  it("structures a short idea too", async () => {
+    const result = await structureIdea({ title: "random idea for testing", description: "random idea for testing" }, actorA);
+    expect(result.status === "structured" && result.idea.title).toBe("Export activity as CSV");
+  });
+
+  it("leaves an idea already in the standard headings as it is, without calling Claude", async () => {
+    const written = "## Summary\nExport.\n\n## Problem\nNo export.\n\n## Acceptance Criteria\n- [ ] Works";
+    expect((await structureIdea({ title: "Export", description: written }, actorA)).status).toBe("skipped");
+    expect(claude.parse).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing up when there is no key, the call fails, or Claude declines", async () => {
+    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "");
+    expect((await structureIdea(typed, actorA)).status).toBe("skipped");
+
+    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
+    claude.parse.mockRejectedValueOnce(new Error("network down"));
+    expect((await structureIdea(typed, actorA)).status).toBe("failed");
+
+    claude.parse.mockResolvedValueOnce({ stop_reason: "refusal", parsed_output: null, usage: USAGE });
+    expect((await structureIdea(typed, actorA)).status).toBe("failed");
+  });
+});
+
+describe("free or paid: decided from the server's subscription records only", () => {
+  const later = new Date("2027-01-01T00:00:00Z");
+
+  it("gives the paid allowance while an owner's plan is active or trialing and paid up", async () => {
+    store.subs = [{ id: "s1", userId: "ada", status: "active", currentPeriodEnd: later }];
+    expect(await organisationPlan(db.current as never, "org-a", NOW)).toBe("paid");
+    expect((await llmBudgetFor("org-a")).allowanceMicroUsd).toBe(usd(1));
+    store.subs = [{ id: "s1", userId: "ada", status: "trialing", currentPeriodEnd: null }];
+    expect(await organisationPlan(db.current as never, "org-a", NOW)).toBe("paid");
+  });
+
+  it("gives the free allowance for a late, cancelled or lapsed plan, a plain member's plan, or another organisation's owner", async () => {
+    for (const sub of [
+      { id: "s", userId: "ada", status: "past_due", currentPeriodEnd: later },
+      { id: "s", userId: "ada", status: "canceled", currentPeriodEnd: later },
+      { id: "s", userId: "ada", status: "active", currentPeriodEnd: new Date("2026-12-01T00:00:00Z") },
+      { id: "s", userId: "amy", status: "active", currentPeriodEnd: later },
+      { id: "s", userId: "bea", status: "active", currentPeriodEnd: later },
+    ]) {
+      store.subs = [sub];
+      expect(await organisationPlan(db.current as never, "org-a", NOW)).toBe("free");
+    }
+    expect((await llmBudgetFor("org-a")).allowanceMicroUsd).toBe(usd(0.1));
+  });
+});
+
+describe("POST /api/v1/ideas/llm-structured", () => {
+  it("writes the idea up, saves it, and answers with the usage and the budget left", async () => {
+    const response = await postLlm(ideaBody());
+    expect(response.status).toBe(201);
+    const json = await response.json();
+    expect(json.idea).toMatchObject({ title: "Export activity as CSV", createdByAgentId: "agent-a" });
+    expect(json.idea.description).toContain("## Original request\nwould be nice to get my activity out as csv");
+    expect(json.llm).toEqual({
+      structured: true,
+      skipped: null,
+      charged: true,
+      usage: { model: STRUCTURING_MODEL, inputTokens: 1000, outputTokens: 500, costUsd: USAGE_COST / 1_000_000 },
+      budget: { day: "2026-12-05", plan: "free", allowanceUsd: 0.1, usedUsd: USAGE_COST / 1_000_000, remainingUsd: (usd(0.1) - USAGE_COST) / 1_000_000 },
+    });
+    // Charged to the agent and its organisation, and the call names the idea it wrote.
+    expect(usages()[0]).toMatchObject({ organisationId: "org-a", agentId: "agent-a", userId: null, ideaId: json.idea.id, status: "settled" });
+  });
+
+  it("refuses with 402 llm_budget_exhausted when the allowance is used up, creating nothing and calling nothing", async () => {
+    while ((await structureIdea(typed, actorA)).status === "structured");
+    const calls = claude.parse.mock.calls.length;
+
+    const response = await postLlm(ideaBody());
+    expect(response.status).toBe(402);
+    const json = await response.json();
+    expect(json).toMatchObject({ error: "llm_budget_exhausted", upgradeUrl: "https://ziki.test/settings?section=finance&tab=plan", budget: { plan: "free" } });
+    expect(json.message).toMatch(/not subscribed to more LLM usage/);
+    expect(json.message).toMatch(/Upgrade/);
+    expect(claude.parse).toHaveBeenCalledTimes(calls);
+    expect(store.ideas).toEqual([]);
+    // The key is free again, so the same request can be retried once there is allowance.
+    expect(store.keys).toEqual([]);
+  });
+
+  it("replays a retry without a second call or charge", async () => {
+    const first = await (await postLlm(ideaBody())).json();
+    const again = await postLlm(ideaBody());
+    expect(again.status).toBe(200);
+    const json = await again.json();
+    expect(json).toMatchObject({ replayed: true, idea: { id: first.idea.id }, llm: { structured: true, charged: false, usage: { costUsd: USAGE_COST / 1_000_000 } } });
+    expect(claude.parse).toHaveBeenCalledTimes(1);
+    expect(usages()).toHaveLength(1);
+    expect(store.ideas).toHaveLength(1);
+  });
+
+  it("replays even when the allowance has since run out: a replay is never charged or refused", async () => {
+    await postLlm(ideaBody());
+    while ((await structureIdea(typed, actorA)).status === "structured");
+    const calls = claude.parse.mock.calls.length;
+    const again = await postLlm(ideaBody());
+    expect(again.status).toBe(200);
+    expect(claude.parse).toHaveBeenCalledTimes(calls);
+  });
+
+  it("makes one call for concurrent requests with the same key", async () => {
+    const gate = deferred<void>();
+    claude.parse.mockImplementation(async () => { await gate.promise; return answer(); });
+    const first = postLlm(ideaBody());
+    for (let i = 0; i < 100 && claude.parse.mock.calls.length === 0; i++) await tick();
+    const second = await postLlm(ideaBody());
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ error: "idempotency_conflict" });
+    gate.resolve();
+    expect((await first).status).toBe(201);
+    expect(claude.parse).toHaveBeenCalledTimes(1);
+    expect(usages()).toHaveLength(1);
+  });
+
+  it("won't replay a key used on POST /api/v1/ideas, which made a different idea", async () => {
+    expect((await post(createPlain, "ideas", ideaBody())).status).toBe(201);
+    const response = await postLlm(ideaBody());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "idempotency_conflict" });
+    expect(claude.parse).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["organisationId", { organisationId: "org-b" }],
+    ["orgId", { orgId: "org-b" }],
+    ["cost", { costUsd: 0 }],
+    ["tokens", { inputTokens: 0, outputTokens: 0 }],
+    ["plan", { plan: "paid" }],
+    ["budget", { budget: { allowanceUsd: 1000 } }],
+    ["allowance", { allowanceUsd: 1000, llmBudget: 1000 }],
+    ["model", { model: "claude-cheap" }],
+    ["usage", { usage: { costUsd: 0 } }],
+    ["skip", { skipLlm: true, llmStructured: false }],
+  ])("refuses a client-supplied %s, calling and charging nothing", async (_label, extra) => {
+    const response = await postLlm(ideaBody(extra));
+    expect(response.status).toBe(422);
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+    expect(store.ideas).toEqual([]);
+  });
+
+  it("can't spend another organisation's allowance: org A's key with org B's project is not found", async () => {
+    const response = await postLlm(ideaBody(), { projectId: "p-b" });
+    expect(response.status).toBe(404);
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+  });
+
+  it("charges each organisation only for its own calls, and shows each only its own budget", async () => {
+    const a = await (await postLlm(ideaBody())).json();
+    const b = await (await postLlm(ideaBody(), { token: "key-b", projectId: "p-b" })).json();
+    expect(a.llm.budget.usedUsd).toBe(USAGE_COST / 1_000_000);
+    expect(b.llm.budget.usedUsd).toBe(USAGE_COST / 1_000_000);
+    expect(usages().map((row) => [row.organisationId, row.agentId])).toEqual([["org-a", "agent-a"], ["org-b", "agent-b"]]);
+    const report = await organisationUsageReport("org-a");
+    expect(report.byAgent.map((row) => row.agentId)).toEqual(["agent-a"]);
+    expect(report.totalToday.costMicroUsd).toBe(USAGE_COST);
+  });
+
+  it("refuses a revoked or unknown key (401) and a paused agent (423) before any call", async () => {
+    expect((await postLlm(ideaBody(), { token: "key-revoked" })).status).toBe(401);
+    expect((await postLlm(ideaBody(), { token: "nope" })).status).toBe(401);
+    expect((await postLlm(ideaBody(), { token: "key-paused" })).status).toBe(423);
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+  });
+
+  it("keeps the agent's write rate limit: charged as a write, and over it nothing is called", async () => {
+    await postLlm(ideaBody());
+    expect(rateBudget.consume).toHaveBeenCalledWith(expect.objectContaining({ id: "agent-a" }), "write");
+
+    rateBudget.consume.mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 30, kind: "write", limit: 60, remaining: 0 });
+    const limited = await postLlm(ideaBody(), { key: "key-2" });
+    expect(limited.status).toBe(429);
+    expect(claude.parse).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires an Idempotency-Key before any call", async () => {
+    expect((await postLlm(ideaBody(), { key: null })).status).toBe(400);
+    expect(claude.parse).not.toHaveBeenCalled();
+  });
+
+  it("saves a marketing task or a security finding as sent, without a call or a charge", async () => {
+    const marketing = await postLlm(ideaBody({ track: "marketing", rationale: "Our launch needs a CSV export story." }), { key: "m-1" });
+    const security = await postLlm(ideaBody({ security: { severity: "high" } }), { key: "s-1" });
+    expect(marketing.status).toBe(201);
+    expect(security.status).toBe(201);
+    expect((await marketing.json()).llm).toMatchObject({ structured: false, skipped: "marketing_track", charged: false });
+    expect((await security.json()).llm).toMatchObject({ structured: false, skipped: "security_finding", charged: false });
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(usages()).toEqual([]);
+  });
+
+  it("creates nothing when the call fails, gives the reservation back and lets the same key retry", async () => {
+    claude.parse.mockRejectedValueOnce(new Error("network down"));
+    const failed = await postLlm(ideaBody());
+    expect(failed.status).toBe(502);
+    expect(await failed.json()).toMatchObject({ error: "llm_structuring_failed", usage: null });
+    expect(store.ideas).toEqual([]);
+    expect(usages()[0]).toMatchObject({ status: "released", costMicroUsd: 0 });
+
+    const retried = await postLlm(ideaBody());
+    expect(retried.status).toBe(201);
+    expect(claude.parse).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses with 503 llm_unavailable when no allowance or price is set, or there is no key", async () => {
+    store.rates.clear();
+    const response = await postLlm(ideaBody());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "llm_unavailable" });
+    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "");
+    expect((await postLlm(ideaBody(), { key: "key-2" })).status).toBe(503);
+    expect(claude.parse).not.toHaveBeenCalled();
+    expect(store.ideas).toEqual([]);
+  });
+});
+
+describe("only super admins set prices and allowances", () => {
+  const form = (values: Record<string, string>) => {
+    const data = new FormData();
+    for (const [key, value] of Object.entries(values)) data.set(key, value);
+    return data;
+  };
+
+  it("refuses anyone who isn't a super admin, changing nothing", async () => {
+    superAdmin.require.mockRejectedValue(new Error("NEXT_REDIRECT"));
+    await expect(saveLlmAllowancesAction({}, form({ freeDailyUsd: "1000", paidDailyUsd: "1000" }))).rejects.toThrow();
+    await expect(saveLlmRateAction({}, form({ model: STRUCTURING_MODEL, inputUsdPerMillion: "0", outputUsdPerMillion: "0" }))).rejects.toThrow();
+    expect(store.settings).toEqual({ freeDailyMicroUsd: usd(0.1), paidDailyMicroUsd: usd(1) });
+    expect(store.rates.get(STRUCTURING_MODEL)?.inputUsdPerMillion.toString()).toBe("3");
+    expect(store.changes).toEqual([]);
+  });
+
+  it("saves a super admin's allowances and price, with a record of who changed what", async () => {
+    expect(await saveLlmAllowancesAction({}, form({ freeDailyUsd: "0.25", paidDailyUsd: "$2" }))).toEqual({ message: "Allowances saved." });
+    expect(store.settings).toMatchObject({ freeDailyMicroUsd: 250_000, paidDailyMicroUsd: 2_000_000 });
+    expect(await saveLlmRateAction({}, form({ model: STRUCTURING_MODEL, inputUsdPerMillion: "2.5", outputUsdPerMillion: "12" }))).toEqual({ message: "Price saved." });
+    expect(store.rates.get(STRUCTURING_MODEL)?.outputUsdPerMillion.toString()).toBe("12");
+    expect(store.changes).toEqual([
+      expect.objectContaining({ changedById: "root", subject: "allowances", after: { freeDailyMicroUsd: 250_000, paidDailyMicroUsd: 2_000_000 } }),
+      expect.objectContaining({ changedById: "root", subject: `rate:${STRUCTURING_MODEL}`, after: { inputUsdPerMillion: "2.5", outputUsdPerMillion: "12" } }),
+    ]);
+  });
+
+  it("refuses amounts that aren't plain, bounded dollars", async () => {
+    for (const bad of ["-1", "abc", "1e3", "", "1001", "0.1234567", "NaN"]) {
+      expect(parseUsdToMicro(bad, 1000)).toBeNull();
+      expect(await saveLlmAllowancesAction({}, form({ freeDailyUsd: bad, paidDailyUsd: "1" }))).toHaveProperty("error");
+    }
+    for (const bad of ["-3", "x", "10001", "1.23456"]) {
+      expect(parseRate(bad)).toBeNull();
+      expect(await saveLlmRateAction({}, form({ model: STRUCTURING_MODEL, inputUsdPerMillion: bad, outputUsdPerMillion: "1" }))).toHaveProperty("error");
+    }
+    expect(await saveLlmRateAction({}, form({ model: "bad model; drop", inputUsdPerMillion: "1", outputUsdPerMillion: "1" }))).toHaveProperty("error");
+    expect(store.changes).toEqual([]);
+  });
+});

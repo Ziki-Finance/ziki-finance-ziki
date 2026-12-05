@@ -35,6 +35,8 @@ import { resolveOrganisationMentions, organisationMemberWhere } from "@/lib/orga
 import { assetForWork } from "@/lib/marketing/assets";
 import { parseIdeaTrack, typeFitsTrack } from "@/lib/marketing/idea-track";
 import { structureIdea } from "@/lib/idea-structuring";
+import { linkLlmUsageToIdea } from "@/lib/llm-budget";
+import { LLM_BUDGET_NOTICE, LLM_BUDGET_NOTICE_PARAM } from "@/lib/llm-budget-notice";
 import {
   commentSchema,
   createBugSchema,
@@ -121,6 +123,8 @@ export type ActionResult = {
   ideaNumber?: number;
   /** The idea filed, for a follow-up step such as accepting it (#quick-todo). */
   ideaId?: string;
+  /** Something the person should know about a step that succeeded, e.g. the LLM allowance was used up (#llm-budget). */
+  notice?: string;
 };
 
 /**
@@ -327,9 +331,13 @@ export async function createBugAction(
   // headings) before it is saved. Without the key, or if that fails, it is saved as typed.
   // A marketing task is kept as written: the structuring writes a product report's headings.
   // A security report is saved as typed: its details are not sent to any outside service.
-  const structured = track === "product" && !severity
-    ? await structureIdea({ title: parsed.data.title, description: parsed.data.description })
+  // #llm-budget: charged to this organisation's daily LLM allowance; when it is used up the idea is still saved as
+  // typed, and the person is told why it wasn't written up.
+  const structuring = track === "product" && !severity
+    ? await structureIdea({ title: parsed.data.title, description: parsed.data.description }, { organisationId, userId })
     : null;
+  const structured = structuring?.status === "structured" ? structuring.idea : null;
+  const llmNotice = structuring?.status === "budget_exhausted" ? LLM_BUDGET_NOTICE : undefined;
   const ideaTitle = structured?.title ?? parsed.data.title;
   // #502: mentions resolve only to members of the idea's organisation.
   const description = await resolveOrganisationMentions(prisma, organisationId, structured?.description ?? parsed.data.description);
@@ -396,6 +404,8 @@ export async function createBugAction(
           actor: { kind: "user", id: userId, name: user.name ?? null },
         },
       });
+      // The LLM call that wrote it up, if one did, now names the idea (#llm-budget).
+      if (structuring && "usageId" in structuring) await linkLlmUsageToIdea(tx, structuring.usageId, created.id);
       return created;
     });
   } catch (error) {
@@ -406,8 +416,8 @@ export async function createBugAction(
 
   revalidatePath("/[org]/[project]", "layout");
   // The Marketing assistant files drafts from its chat and stays on it (#marketing-assistant).
-  if (formData.get("stay") === "true") return { ok: true, href: ideaPath(refOf(targetProject), idea.number), ideaNumber: idea.number, ideaId: idea.id };
-  redirect(ideaPath(refOf(targetProject), idea.number));
+  if (formData.get("stay") === "true") return { ok: true, href: ideaPath(refOf(targetProject), idea.number), ideaNumber: idea.number, ideaId: idea.id, ...(llmNotice ? { notice: llmNotice } : {}) };
+  redirect(`${ideaPath(refOf(targetProject), idea.number)}${llmNotice ? `?notice=${LLM_BUDGET_NOTICE_PARAM}` : ""}`);
 }
 
 /** Updates status (assignee/admin) and type/assignee (admin) and logs activity. */

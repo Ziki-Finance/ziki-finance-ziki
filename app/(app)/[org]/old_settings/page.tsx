@@ -13,6 +13,10 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_HUMAN_APPROVAL_RULES_TEXT } from "@/lib/human-approval-defaults";
 import { WORKFLOW_LIMITS } from "@/lib/workflow-config";
 import { loadOrg } from "./org-context";
+import { organisationUsageReport } from "@/lib/llm-budget";
+import { LlmBudgetLine, LlmUsageBreakdown } from "@/components/llm-usage-report";
+import { financeHref } from "@/lib/finance-paths";
+import Link from "next/link";
 import { OrgMessages, OrgPageHeader, ReadOnlyNote, oneParam, orgCard } from "./org-ui";
 
 export const metadata: Metadata = { title: "Organisation settings" };
@@ -37,6 +41,8 @@ export default async function OrgSettingsPage({
     where: { id: org.id },
     select: { humanApprovalRules: true, humanApprovalsNeeded: true },
   });
+  // #llm-budget: the organisation's daily LLM allowance and what it spent; who spent it, for owners and admins.
+  const llmUsage = await organisationUsageReport(org.id);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -79,6 +85,22 @@ export default async function OrgSettingsPage({
         ) : (
           <p className="mt-1 text-sm text-zk-text2">{org.name}</p>
         )}
+      </section>
+
+      <section aria-labelledby="org-llm-usage" className={orgCard}>
+        <h3 id="org-llm-usage" className="text-base font-semibold text-zk-text">
+          LLM usage
+        </h3>
+        <p className="mt-1 text-sm text-zk-text2">
+          Ziki&apos;s LLM writes up ideas filed from the web form, and from agents that use the LLM endpoint. Each call is
+          charged to {org.name}&apos;s daily allowance, which resets at midnight UTC. When it is used up, ideas are saved as
+          typed.{" "}
+          <Link href={financeHref("plan")} className="font-medium text-zk-accent hover:underline">Upgrade</Link> for a higher allowance.
+        </p>
+        <div className="mt-3 space-y-4">
+          <LlmBudgetLine report={llmUsage} />
+          {org.admin ? <LlmUsageBreakdown report={llmUsage} /> : null}
+        </div>
       </section>
 
       <section aria-labelledby="org-human-approval" className={orgCard}>

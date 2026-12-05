@@ -218,6 +218,8 @@ enum ThemePreference {
 }
 
 model User {
+  /// LLM calls this person's actions made (#llm-budget).
+  llmUsages                   LlmUsage[]
   featurePlans                FeaturePlan[]
   savedIssueViews             SavedIssueView[]
   id                          String                        @id @default(cuid())
@@ -785,6 +787,8 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
+  /// LLM calls charged to this organisation's daily allowance (#llm-budget).
+  llmUsages          LlmUsage[]
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
   instructions       Instruction[]
   id                 String                  @id @default(cuid())
@@ -1248,6 +1252,8 @@ model ProjectJoinRequest {
 /// A named agent working for its owner inside an organisation (#427). It always acts
 /// as itself and for a named person.
 model Agent {
+  /// LLM calls this agent's requests made (#llm-budget).
+  llmUsages            LlmUsage[]
   /// Finance views and verdicts this agent gave (lib/finance/research.ts).
   financeViews         FinanceView[]
   financeVerdicts      FinanceVerdict[]
@@ -2651,6 +2657,85 @@ model PlatformSettings {
   rewardConfig Json?
   updatedAt    DateTime @updatedAt
   updatedById  String?
+}
+
+/// #llm-budget: how much each organisation may spend on Ziki's LLM a day, set by super admins (/superadmin/llm).
+/// One row, id "default". Money is in micro-dollars (1 = $0.000001). A null allowance is no allowance: no LLM call
+/// is made (fail closed). Which one an organisation gets is decided on the server only (lib/llm-budget.ts).
+model LlmBudgetSettings {
+  id                String   @id @default("default")
+  /// Daily allowance for an organisation with no paid-up plan.
+  freeDailyMicroUsd Int?
+  /// Daily allowance for an organisation one of whose owners has a paid-up Ziki plan.
+  paidDailyMicroUsd Int?
+  updatedAt         DateTime @updatedAt
+  updatedById       String?
+}
+
+/// #llm-budget: the stored price of one model, in US dollars per million tokens (so micro-dollars per token).
+/// Set by super admins, never fetched. A model without a row has no known price, so no call is made with it.
+model LlmModelRate {
+  model               String   @id
+  inputUsdPerMillion  Decimal  @db.Decimal(12, 4)
+  outputUsdPerMillion Decimal  @db.Decimal(12, 4)
+  updatedAt           DateTime @updatedAt
+  updatedById         String?
+}
+
+/// #llm-budget: one change a super admin made to the allowances or a model's price, kept for audit.
+model LlmBudgetChange {
+  id          String   @id @default(cuid())
+  /// Null once the person's account is deleted; the record stays.
+  changedById String?
+  /// `allowances` or `rate:<model>`.
+  subject     String
+  before      Json?
+  after       Json
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+enum LlmUsageStatus {
+  /// Held at the worst case before the call, so concurrent calls can't overspend.
+  reserved
+  /// The call answered: charged what its usage says.
+  settled
+  /// The call made no usage (it failed before answering): nothing charged.
+  released
+}
+
+/// #llm-budget: one LLM call charged to an organisation's allowance for a UTC day, by the person or agent whose
+/// request made it. A reservation counts at `reservedMicroUsd` until it settles at `costMicroUsd`.
+model LlmUsage {
+  id                  String         @id @default(cuid())
+  organisationId      String
+  /// The UTC day it counts against.
+  day                 DateTime       @db.Date
+  /// What it was for, e.g. `idea_structuring`.
+  purpose             String
+  model               String
+  userId              String?
+  agentId             String?
+  /// The idea it wrote, once saved.
+  ideaId              String?
+  status              LlmUsageStatus @default(reserved)
+  reservedMicroUsd    Int
+  inputTokens         Int            @default(0)
+  outputTokens        Int            @default(0)
+  costMicroUsd        Int            @default(0)
+  /// The price it was charged at, as stored when the call was made.
+  inputUsdPerMillion  Decimal        @db.Decimal(12, 4)
+  outputUsdPerMillion Decimal        @db.Decimal(12, 4)
+  createdAt           DateTime       @default(now())
+  settledAt           DateTime?
+  organisation        Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user                User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  agent               Agent?         @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, day])
+  @@index([day])
+  @@index([ideaId])
 }
 
 /// A shared knowledge base / anti-pattern entry recorded by Merger agents (#SDLC).

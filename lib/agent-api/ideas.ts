@@ -36,6 +36,8 @@ import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { convertVettedIdea } from "@/lib/agent-api/idea-verdicts";
 import { HUMAN_APPROVAL_JUDGEMENTS, humanApprovalLabel } from "@/lib/human-approval-defaults";
 import { requireHumanApprovalJudgement } from "@/lib/human-approval";
+import { structureIdea, type StructuringOutcome } from "@/lib/idea-structuring";
+import { budgetJson, linkLlmUsageToIdea, llmBudgetExhaustedMessage, llmBudgetFor, llmUpgradeUrl, microToUsd } from "@/lib/llm-budget";
 import { agentFindingViewer, createFinding, findingForIdea, placeholderTitle, type FindingViewer, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, SECURITY_SEVERITIES } from "@/lib/security-findings";
 
 /**
@@ -361,10 +363,14 @@ async function dropUnused(uploaded: string[]): Promise<void> {
     .catch((error: unknown) => console.error("[ideas] dropping unused uploads failed", error));
 }
 
-export async function createAgentIdea(agent: AgentContext, request: NextRequest) {
+/**
+ * `POST /api/v1/ideas`, and `POST /api/v1/ideas/llm-structured` with `llmStructured` (#llm-budget): the same create,
+ * with Ziki's LLM writing the title and description up first, charged to the organisation's daily LLM allowance.
+ */
+export async function createAgentIdea(agent: AgentContext, request: NextRequest, options: { llmStructured?: boolean } = {}) {
   const { body, uploaded, digests } = await ideaCreateBody(agent, request);
   try {
-    const response = await createIdeaFromBody(agent, request, body, uploaded, digests);
+    const response = await createIdeaFromBody(agent, request, body, uploaded, digests, options.llmStructured === true);
     if (response.status !== 201) await dropUnused(uploaded);
     return response;
   } catch (error) {
@@ -373,7 +379,7 @@ export async function createAgentIdea(agent: AgentContext, request: NextRequest)
   }
 }
 
-async function createIdeaFromBody(agent: AgentContext, request: NextRequest, body: unknown, uploaded: string[], digests: string[]) {
+async function createIdeaFromBody(agent: AgentContext, request: NextRequest, body: unknown, uploaded: string[], digests: string[], llmStructured: boolean) {
   const input = createIdeaSchema.parse(body);
   const fields = parseIdeaTrack(input);
   if (!fields.ok) {
@@ -413,8 +419,13 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     ...(digests.length ? { files: [...digests].sort() } : {}),
     ...(input.assetId ? { assetId: input.assetId } : {}),
     ...(input.security ? { security: input.security.severity } : {}),
+    // The LLM route makes a different idea from the same body, so a key can't replay across the two routes.
+    ...(llmStructured ? { llmStructured: true } : {}),
   });
   const severity = input.security?.severity ?? null;
+  // #llm-budget: what the LLM made of it. A marketing task and a security finding are never sent (as on the web form).
+  const llm: { outcome: StructuringOutcome | null } = { outcome: null };
+  const skipLlm = !llmStructured ? null : track !== "product" ? "marketing_track" as const : severity ? "security_finding" as const : null;
   const result = await createIdeaWithPolicy({
     agent,
     projectId: scope.projectId,
@@ -426,20 +437,26 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     // Every private finding shows the same placeholder title, so the title check would only match other findings.
     // #737: the body field, or ?acknowledgeSimilar=true in the query string.
     acknowledgeSimilar: severity ? true : (input.acknowledgeSimilar ?? request.nextUrl.searchParams.get("acknowledgeSimilar") ?? undefined),
+    // Only after every check (replay, type, similar titles) passes, so a refused or replayed request never pays.
+    ...(llmStructured && !skipLlm
+      ? { prepare: async () => { llm.outcome = await structureForAgent(agent, scope.organisationId, input); } }
+      : {}),
     insert: async (tx, policy) => {
       const member = await tx.membership.findUnique({
         where: { organisationId_userId: { organisationId: scope.organisationId, userId: beneficiaryUserId } },
         select: { userId: true },
       });
       if (!member) throw new IssueApiError(422, "The beneficiary must be a member of the organisation.");
-      const description = await normalizeOrganisationMentions(tx, scope.organisationId, input.description);
-      const assetId = await assetForWork(tx, scope.organisationId, input.assetId, track, policy.typeId, severity ? placeholderTitle(severity) : input.title);
+      const structured = llm.outcome?.status === "structured" ? llm.outcome : null;
+      const title = structured?.idea.title ?? input.title;
+      const description = await normalizeOrganisationMentions(tx, scope.organisationId, structured?.idea.description ?? input.description);
+      const assetId = await assetForWork(tx, scope.organisationId, input.assetId, track, policy.typeId, severity ? placeholderTitle(severity) : title);
       const idea = await tx.idea.create({
         data: {
           ...scope,
           typeId: policy.typeId,
           assetId,
-          title: severity ? placeholderTitle(severity) : input.title,
+          title: severity ? placeholderTitle(severity) : title,
           summary: severity ? PLACEHOLDER_SUMMARY : input.summary,
           description: severity ? PLACEHOLDER_DESCRIPTION : description,
           track,
@@ -453,6 +470,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
         },
         select: { id: true, number: true },
       });
+      if (structured) await linkLlmUsageToIdea(tx, structured.usageId, idea.id);
       const finding = severity
         ? await createFinding(tx, {
             ...scope,
@@ -491,7 +509,67 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   if (result.status !== 200 && result.status !== 201) return NextResponse.json(result, { status: result.status });
   // A reused key can refer to another project; never return an out-of-scope idea.
   const idea = await readAgentIdea(scope, result.ideaId, await agentFindingViewer(agent));
-  return NextResponse.json({ idea, replayed: result.replayed, ...(input.alreadyVetted ? { converted: converted ?? (idea.issueId && idea.issueNumber ? { issueId: idea.issueId, issueNumber: idea.issueNumber } : null) } : {}) }, { status: result.status });
+  return NextResponse.json({
+    idea,
+    replayed: result.replayed,
+    ...(input.alreadyVetted ? { converted: converted ?? (idea.issueId && idea.issueNumber ? { issueId: idea.issueId, issueNumber: idea.issueNumber } : null) } : {}),
+    ...(llmStructured ? { llm: await llmJson(scope.organisationId, idea.id, result.replayed, skipLlm, llm.outcome) } : {}),
+  }, { status: result.status });
+}
+
+/**
+ * #llm-budget: the LLM call for `POST /api/v1/ideas/llm-structured`. Anything but a write-up (or a body already in the
+ * standard headings, saved as sent) refuses the request: nothing is created, and the key is free for a retry.
+ */
+async function structureForAgent(agent: AgentContext, organisationId: string, input: { title: string; description: string }): Promise<StructuringOutcome> {
+  const outcome = await structureIdea({ title: input.title, description: input.description }, { organisationId, agentId: agent.agentId });
+  if (outcome.status === "structured" || (outcome.status === "skipped" && outcome.reason === "already_structured")) return outcome;
+  if (outcome.status === "budget_exhausted") {
+    const message = llmBudgetExhaustedMessage();
+    throw new IssueApiError(402, message, {
+      error: "llm_budget_exhausted",
+      message,
+      upgradeUrl: llmUpgradeUrl(),
+      budget: budgetJson(outcome.budget),
+    });
+  }
+  if (outcome.status === "failed") {
+    const message = "Ziki's LLM couldn't write this idea up, so nothing was created. Retry, or file it as written with POST /api/v1/ideas.";
+    throw new IssueApiError(502, message, {
+      error: "llm_structuring_failed",
+      message,
+      usage: outcome.usage ? usageJson(outcome.usage) : null,
+      budget: budgetJson(outcome.budget),
+    });
+  }
+  const message = "Ziki's LLM is not available on this server right now, so nothing was created. File it as written with POST /api/v1/ideas.";
+  throw new IssueApiError(503, message, { error: "llm_unavailable", message });
+}
+
+function usageJson(usage: { model: string; inputTokens: number; outputTokens: number; costMicroUsd: number }) {
+  return { model: usage.model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, costUsd: microToUsd(usage.costMicroUsd) };
+}
+
+/** The `llm` block of an LLM-structured create: what the LLM did, what it cost and what is left today. */
+async function llmJson(
+  organisationId: string,
+  ideaId: string,
+  replayed: boolean,
+  skipped: "marketing_track" | "security_finding" | null,
+  outcome: StructuringOutcome | null,
+) {
+  const budget = budgetJson(await llmBudgetFor(organisationId));
+  if (replayed) {
+    // A replay made no call: report the one that wrote the idea, if one did.
+    const row = await prisma.llmUsage.findFirst({
+      where: { organisationId, ideaId, status: "settled" },
+      orderBy: { createdAt: "asc" },
+      select: { model: true, inputTokens: true, outputTokens: true, costMicroUsd: true },
+    });
+    return { structured: Boolean(row), skipped: row ? null : "already_structured", usage: row ? usageJson(row) : null, charged: false, budget };
+  }
+  if (outcome?.status === "structured") return { structured: true, skipped: null, usage: usageJson(outcome.usage), charged: true, budget };
+  return { structured: false, skipped: skipped ?? "already_structured", usage: null, charged: false, budget };
 }
 
 /** alreadyVetted and vettedNote go together: a vetted idea says where it was approved, and a note alone means nothing. */

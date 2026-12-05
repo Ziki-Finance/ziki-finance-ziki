@@ -74,7 +74,6 @@ import { assertVettedFields, createIdeaSchema, listAgentIdeas, readAgentIdea } f
 import { countAgentIssues, issueProject, listAgentIssues } from "@/lib/agent-api/issues";
 import { GET as suggestIssues } from "@/app/api/issues/suggest/route";
 import { NextRequest } from "next/server";
-import { structureIdea } from "@/lib/idea-structuring";
 import { parseIdeaTrack } from "@/lib/marketing/idea-track";
 import { createPublicIdea, findPublicIdeaMatches, publicIdeaSchema, PUBLIC_IDEA_BODY_BYTES } from "@/lib/public-idea-intake";
 import { POST as submitPublicIdea } from "@/app/api/public/projects/[org]/[project]/ideas/route";
@@ -647,53 +646,8 @@ describe("issue suggestions by track", () => {
   });
 });
 
-describe("structuring an idea as it is submitted", () => {
-  const extraction = {
-    title: "Export activity as CSV",
-    summary: "People want to download their activity.",
-    problem: "There is no way to get activity out of Ziki.",
-    proposedSolution: "Add a CSV export to the activity page.",
-    acceptanceCriteria: ["The activity page has an Export button", "The file opens in a spreadsheet"],
-  };
-
-  beforeEach(() => {
-    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
-    claude.parse.mockResolvedValue({ stop_reason: "end_turn", parsed_output: extraction });
-  });
-
-  it("writes what the person typed up as a titled idea with the standard headings, keeping their words", async () => {
-    const typed = "would be nice to get my activity out as csv";
-    const result = await structureIdea({ title: typed, description: typed });
-    expect(result?.title).toBe("Export activity as CSV");
-    expect(result?.description).toContain("## Summary");
-    expect(result?.description).toContain("## Acceptance Criteria\n- [ ] The activity page has an Export button");
-    expect(result?.description).toContain(`## Original request\n${typed}`);
-  });
-
-  it("structures a short idea too", async () => {
-    const result = await structureIdea({ title: "random idea for testing", description: "random idea for testing" });
-    expect(result?.title).toBe("Export activity as CSV");
-  });
-
-  it("leaves an idea already in the standard headings as it is, without calling Claude", async () => {
-    const written = "## Summary\nExport.\n\n## Problem\nNo export.\n\n## Acceptance Criteria\n- [ ] Works";
-    expect(await structureIdea({ title: "Export", description: written })).toBeNull();
-    expect(claude.parse).not.toHaveBeenCalled();
-  });
-
-  it("saves the idea as typed when there is no key, the call fails, or Claude declines", async () => {
-    const typed = { title: "csv export", description: "would be nice to get my activity out as csv" };
-    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "");
-    expect(await structureIdea(typed)).toBeNull();
-
-    vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
-    claude.parse.mockRejectedValueOnce(new Error("network down"));
-    expect(await structureIdea(typed)).toBeNull();
-
-    claude.parse.mockResolvedValueOnce({ stop_reason: "refusal", parsed_output: null });
-    expect(await structureIdea(typed)).toBeNull();
-  });
-});
+// Structuring an idea as it is submitted (#idea-intake) is charged to the organisation's LLM allowance, so its cases
+// live with the allowance's in tests/platform/llm-budget.test.ts.
 
 /** Already vetted: an idea the owner says was approved elsewhere skips the verdicts, with a note and a daily limit. */
 describe("feature plans feed the existing idea lifecycle", () => {
