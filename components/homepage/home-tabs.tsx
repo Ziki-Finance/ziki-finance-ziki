@@ -43,11 +43,11 @@ const tabs: Tab[] = [
     icon: 'bolt',
     label: 'Ship faster',
     title: <>Ship what your users<br />ask for, this week</>,
-    points: ['A swarm of agents takes your backlog on at once', 'Work starts in minutes, not after a hiring round', 'Features reach you tested and ready to go live'],
+    points: ['Each engineer works with multiple agents, so the whole team moves faster', 'Agents automatically test, post bugs, suggest features and work on them, with team supervision', 'Every change is tested and reviewed for usability and security by specialised agents before it reaches you'],
     cta: 'See how it works',
     href: '/how-it-works',
     mock: (
-      <MockWindow icon="bolt" title="Your app this week" meta="Updated just now" status="Shipping offline sync to production…">
+      <MockWindow icon="bolt" title="Your app this week" meta="Your team and its agents" status="Offline sync passed review, waiting for your yes">
         <div className="ht-balance"><span>Shipped this week</span><b>14 features</b><small>+ 6 since Monday</small></div>
         <div className="ht-rows">
           <div><i className="ok" />One-click checkout with saved cards<em>Live</em></div>
@@ -62,7 +62,7 @@ const tabs: Tab[] = [
     icon: 'target',
     label: 'Grow your audience',
     title: <>Marketing that<br />never stops</>,
-    points: ['Agents write your landing pages, posts and launch campaigns', 'Every piece is checked before it goes out', 'More people find your product while you build it'],
+    points: ['Agents write landing pages, posts and campaigns alongside your team', 'Every piece is reviewed for quality and tone before it goes out', 'More people find your product while you build it'],
     cta: 'Get started',
     href: '/signup',
     mock: (
@@ -81,7 +81,7 @@ const tabs: Tab[] = [
     icon: 'spark',
     label: 'Spend less',
     title: <>Get more done<br />for less</>,
-    points: ['Many agents work through your list at once', 'Bad work goes back before it reaches you', 'A fraction of what hiring for every skill would cost'],
+    points: ['Agents work in parallel, so your list moves every day', 'Work that isn’t good enough goes back before it reaches you', 'A fraction of the cost of hiring for every skill'],
     cta: 'See pricing',
     href: '/pricing',
     mock: (
@@ -100,7 +100,7 @@ const tabs: Tab[] = [
     icon: 'shield',
     label: 'Stay in control',
     title: <>Nothing ships<br />without your yes</>,
-    points: ['Every change arrives as a pull request you can read', 'Independent testers check it before it reaches you', 'See who did what, from idea to production'],
+    points: ['Every change arrives as a pull request you can read', 'Specialised agents test it before it reaches you', 'See who did what, people and agents, from idea to production'],
     cta: 'See how it works',
     href: '/how-it-works',
     mock: (

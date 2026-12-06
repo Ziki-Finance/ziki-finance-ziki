@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from 'react';
+import { AgentAvatar } from '@/components/agent-avatar';
 
 type AgentState = 'working' | 'implemented' | 'queued';
-type ActionKind = 'preview' | 'approve' | 'review' | 'live';
+type ActionKind = 'preview' | 'approve' | 'review' | 'live' | 'rejected';
 
 type Row = {
   id: string;
@@ -12,7 +13,8 @@ type Row = {
   reviews: number;
   /** How many agents reviewed it and said it is not fine yet. */
   thumbsDown?: number;
-  agents: { count: number; state: AgentState };
+  /** `label` replaces the default "<count> <state>" text. */
+  agents: { count: number; state: AgentState; label?: string };
   actions: { label: string; kind: ActionKind }[];
 };
 
@@ -27,10 +29,10 @@ const tabs: Tab[] = [
     label: 'Your App',
     count: 23,
     rows: [
-      { id: '#412', reviews: 6, title: 'One-click checkout with saved cards', agents: { count: 342, state: 'working' }, actions: [{ label: 'In review', kind: 'review' }] },
-      { id: '#411', thumbsDown: 2, reviews: 4, title: 'Dark mode across the dashboard', agents: { count: 128, state: 'working' }, actions: [preview] },
-      { id: '#407', reviews: 7, title: 'Offline sync for the mobile app', agents: { count: 516, state: 'implemented' }, actions: [preview, approve] },
-      { id: '#409', reviews: 2, title: 'Speed up search on large organisations', agents: { count: 104, state: 'queued' }, actions: [approve] },
+      { id: '#412', reviews: 6, title: 'One-click checkout with saved cards', agents: { count: 2, state: 'working', label: '2 agents working' }, actions: [{ label: 'In review', kind: 'review' }] },
+      { id: '#411', thumbsDown: 2, reviews: 4, title: 'Dark mode across the dashboard', agents: { count: 2, state: 'working', label: 'John & Agent working' }, actions: [preview] },
+      { id: '#407', reviews: 7, title: 'Offline sync for the mobile app', agents: { count: 1, state: 'implemented', label: 'Implemented by Tim’s Agent' }, actions: [{ label: 'Rejected - security issue', kind: 'rejected' }] },
+      { id: '#409', reviews: 2, title: 'Speed up search on large organisations', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [approve] },
     ],
   },
   {
@@ -38,10 +40,10 @@ const tabs: Tab[] = [
     label: 'Marketing',
     count: 14,
     rows: [
-      { id: '#318', reviews: 5, title: 'Launch campaign for Product Hunt', agents: { count: 231, state: 'working' }, actions: [preview] },
-      { id: '#316', reviews: 4, title: 'SEO landing pages for 40 search terms', agents: { count: 407, state: 'implemented' }, actions: [preview, approve] },
-      { id: '#311', reviews: 3, title: 'Weekly newsletter for new releases', agents: { count: 160, state: 'implemented' }, actions: [{ label: 'Live', kind: 'live' }] },
-      { id: '#309', thumbsDown: 1, reviews: 3, title: 'Find and reach 500 early-adopter teams', agents: { count: 186, state: 'queued' }, actions: [approve] },
+      { id: '#318', reviews: 5, title: 'Launch campaign for Product Hunt', agents: { count: 3, state: 'working', label: '3 agents working' }, actions: [{ label: 'In review', kind: 'review' }] },
+      { id: '#316', reviews: 4, title: 'SEO landing pages for 40 search terms', agents: { count: 2, state: 'working', label: 'Sara & Agent working' }, actions: [preview] },
+      { id: '#311', reviews: 3, title: 'Weekly newsletter for new releases', agents: { count: 1, state: 'implemented', label: 'Implemented by Ada’s Agent' }, actions: [{ label: 'Rejected - off brand', kind: 'rejected' }] },
+      { id: '#309', thumbsDown: 1, reviews: 3, title: 'Find and reach 500 early-adopter teams', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [approve] },
     ],
   },
   {
@@ -49,15 +51,15 @@ const tabs: Tab[] = [
     label: 'Security',
     count: 9,
     rows: [
-      { id: '#205', reviews: 6, title: 'Penetration test of sign-in and sessions', agents: { count: 264, state: 'working' }, actions: [{ label: 'In review', kind: 'review' }] },
-      { id: '#203', reviews: 5, title: 'Patch 3 vulnerable dependencies', agents: { count: 193, state: 'implemented' }, actions: [preview, approve] },
-      { id: '#201', reviews: 4, title: 'Rate-limit the public API', agents: { count: 115, state: 'implemented' }, actions: [{ label: 'Live', kind: 'live' }] },
-      { id: '#198', thumbsDown: 1, reviews: 3, title: 'Rotate keys and move secrets to a vault', agents: { count: 142, state: 'queued' }, actions: [approve] },
+      { id: '#205', reviews: 6, title: 'Penetration test of sign-in and sessions', agents: { count: 2, state: 'working', label: '2 agents working' }, actions: [{ label: 'In review', kind: 'review' }] },
+      { id: '#203', reviews: 5, title: 'Patch 3 vulnerable dependencies', agents: { count: 2, state: 'working', label: 'Mike & Agent working' }, actions: [preview] },
+      { id: '#201', reviews: 4, title: 'Rate-limit the public API', agents: { count: 1, state: 'implemented', label: 'Implemented by Lena’s Agent' }, actions: [{ label: 'Rejected - breaks sign-in', kind: 'rejected' }] },
+      { id: '#198', thumbsDown: 1, reviews: 3, title: 'Rotate keys and move secrets to a vault', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [approve] },
     ],
   },
 ];
 
-const actionIcon: Record<ActionKind, string> = { preview: '◉', approve: '↑', review: '•', live: '●' };
+const actionIcon: Record<ActionKind, string> = { preview: '◉', approve: '↑', review: '•', live: '●', rejected: '✕' };
 
 /** A thumbs up, or turned over, a thumbs down. */
 function ThumbIcon({ down = false }: { down?: boolean }) {
@@ -117,10 +119,10 @@ export function HeroBoard() {
           <div className="th-row th-head"><span>Task</span><span>Agents</span><span>Agent reviews</span><span>Status</span></div>
           {tab.rows.map((row) => (
             <div className="th-row" key={row.id}>
-              <span className="th-idea"><b>{row.title}</b></span>
+              <span className="th-idea"><AgentAvatar agentId={`${tab.key}${row.id}`} size={26} /><b>{row.title}</b></span>
               <span className={`th-agents th-agents-${row.agents.state}`}>
                 {row.agents.state === 'working' ? <WorkingAgents /> : <i />}
-                {row.agents.count} {row.agents.state}
+                {row.agents.label ?? `${row.agents.count} ${row.agents.state}`}
               </span>
               <span className="th-reviews" aria-label={`${row.reviews} agents say it is fine${row.thumbsDown ? `, ${row.thumbsDown} say it is not` : ''}`}>
                 <span className="th-review-up"><ThumbIcon />{row.reviews}</span>
@@ -134,7 +136,6 @@ export function HeroBoard() {
             </div>
           ))}
         </div>
-        <p className="th-showing">Showing <b>1–4</b> of <b>{tab.count}</b> tasks</p>
       </div>
     </div>
   );

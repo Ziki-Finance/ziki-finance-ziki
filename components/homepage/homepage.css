@@ -286,7 +286,9 @@
 }
 
 /* Nav */
-.ziki-homepage .th-nav { align-items: center; display: flex; gap: 24px; justify-content: space-between; padding: 18px 22px 0 30px; position: relative; z-index: 5; }
+/* Logo and button sit in the same 1180px column as the page, not at the window edges, and a full-width line
+   separates the header from the page (#simple-home). */
+.ziki-homepage .th-nav { align-items: center; border-bottom: 1px solid rgba(255, 255, 255, .2); display: flex; gap: 24px; justify-content: space-between; padding: 16px max(30px, calc((100% - 1180px) / 2 + 30px)); position: relative; width: 100%; z-index: 5; }
 .ziki-homepage .th-brand { align-items: center; color: #fff; display: flex; font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif; font-size: 21px; font-weight: 500; gap: 11px; letter-spacing: -.03em; }
 .ziki-homepage .th-mark { align-items: center; background: #fff; border-radius: var(--radius-chip); display: flex; height: 32px; justify-content: center; width: 32px; }
 .ziki-homepage .th-links { align-items: center; display: flex; gap: 30px; }
@@ -311,6 +313,7 @@
 .ziki-homepage .th-btn-light { background: #fff; color: var(--th-ink); }
 .ziki-homepage .th-btn-light:hover { background: #eef1f6; }
 .ziki-homepage .th-btn-lg { font-size: 14px; letter-spacing: .01em; padding: 13px 22px; }
+.ziki-homepage .th-btn-sm { font-size: 13px; padding: 7px 14px; }
 .ziki-homepage .th-icon-btn { align-items: center; background: rgba(255,255,255,.14); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.3); border-radius: var(--button-radius); color: #fff; display: inline-flex; height: 40px; justify-content: center; width: 40px; }
 .ziki-homepage .th-icon-btn:hover { background: rgba(255,255,255,.24); }
 .ziki-homepage .th-menu-button { display: none; }
@@ -352,10 +355,10 @@
 .ziki-homepage .th-tool { align-items: center; border: 1px solid #e3e6ec; border-radius: var(--radius-chip); display: inline-flex; font-size: 11.5px; font-weight: 500; gap: 5px; padding: 6px 10px; }
 .ziki-homepage .th-tool-right { margin-left: auto; }
 .ziki-homepage .th-table { border: 1px solid #e8ebf1; border-radius: var(--radius-control); margin: 14px 16px 10px; overflow: hidden; }
-.ziki-homepage .th-row { align-items: center; border-top: 1px solid #eef0f4; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 140px 96px 176px; padding: 10px 14px; }
+.ziki-homepage .th-row { align-items: center; border-top: 1px solid #eef0f4; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) 180px 80px 170px; padding: 10px 14px; }
 .ziki-homepage .th-head { background: #f6f8fb; border-top: 0; color: #6b7280; font-size: 11px; padding-bottom: 9px; padding-top: 9px; }
 .ziki-homepage .th-score { align-items: center; border: 1px solid #e3e6ec; border-radius: var(--radius-chip); color: #15803d; display: flex; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 11.5px; font-weight: 600; height: 34px; justify-content: center; }
-.ziki-homepage .th-idea { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ziki-homepage .th-idea { align-items: center; display: flex; gap: 10px; min-width: 0; }
 .ziki-homepage .th-idea b { font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ziki-homepage .th-idea small { color: #6b7280; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ziki-homepage .th-agents { align-items: center; color: #374151; display: inline-flex; font-size: 11.5px; gap: 7px; white-space: nowrap; }
@@ -377,13 +380,12 @@
 @keyframes th-pulse { 0%, 100% { box-shadow: none; } 50% { box-shadow: none; } }
 .ziki-homepage .th-status { align-items: center; display: flex; gap: 5px; justify-content: flex-end; }
 
-.ziki-homepage .th-showing { color: #6b7280; font-size: 11.5px; margin: 0 16px 12px; }
-.ziki-homepage .th-showing b { color: #111827; }
 .ziki-homepage .th-action { border: 1px solid transparent; border-radius: var(--radius-chip); font-size: 11px; font-style: normal; font-weight: 600; padding: 5px 9px; white-space: nowrap; }
 .ziki-homepage .th-action-approve { background: #15803d; color: #fff; }
 .ziki-homepage .th-action-preview { background: #fff; border-color: #d1d5db; color: #111827; }
 .ziki-homepage .th-action-review { background: var(--green-soft); color: var(--green); }
 .ziki-homepage .th-action-live { background: #ecf8f1; color: #15803d; }
+.ziki-homepage .th-action-rejected { background: #fef2f2; color: #dc2626; }
 
 @media (max-width: 1180px) {
   .ziki-homepage .th-links { gap: 20px; }
@@ -398,11 +400,12 @@
   .ziki-homepage .th-links.open .th-menu-cta { color: #fff; display: flex; margin-top: 6px; }
   .ziki-homepage .th-links.open .th-menu-cta:hover { background: #26272b; }
   .ziki-homepage .th-copy { padding-top: 72px; }
-  .ziki-homepage .th-row { grid-template-columns: minmax(0, 1fr) 124px 88px auto; }
+  .ziki-homepage .th-row { grid-template-columns: minmax(0, 1fr) 150px 88px auto; }
+  .ziki-homepage .th-agents { white-space: normal; }
 
 }
 @media (max-width: 720px) {
-  .ziki-homepage .th-nav { padding: 14px 14px 0 18px; }
+  .ziki-homepage .th-nav { padding: 12px 14px 12px 18px; }
   .ziki-homepage .th-desktop { display: none; }
   .ziki-homepage .th-copy { padding: 56px 18px 0; }
   .ziki-homepage .th-title br { display: none; }
@@ -559,6 +562,7 @@
 }
 
 /* The nav reads dark on the light hero. */
+.ziki-homepage .th-centered .th-nav { border-bottom-color: rgba(24, 24, 27, .08); }
 .ziki-homepage .th-centered .th-brand { color: var(--th-text); }
 .ziki-homepage .th-centered .th-mark { background: var(--ink); }
 .ziki-homepage .th-centered .th-mark img { filter: invert(1); }
@@ -584,7 +588,9 @@
 .ziki-homepage .th-btn-soft:hover { background: rgba(24, 24, 27, .09); }
 
 /* The product board floats as a white card. */
-.ziki-homepage .th-centered .th-app { background: #fff; border: 1px solid rgba(24, 24, 27, .08); border-bottom: 0; border-radius: var(--panel-radius) var(--panel-radius) 0 0; box-shadow: none; margin-top: 72px; }
+.ziki-homepage .th-centered .th-app { background: #fff; border: 1px solid rgba(24, 24, 27, .08); border-radius: var(--panel-radius); box-shadow: none; margin-bottom: 40px; margin-top: 72px; padding-bottom: 22px; }
+.ziki-homepage .th-centered .th-cta-row .th-btn-light { min-width: 150px; }
+.ziki-homepage .th-centered .th-cta-row .th-btn-primary { min-width: 150px; }
 
 @media (max-width: 900px) {
   .ziki-homepage .th-centered .th-links.open a { color: var(--th-ink); }
@@ -595,55 +601,6 @@
   .ziki-homepage .th-centered .th-copy { padding: 44px 18px 0; }
   .ziki-homepage .th-centered .th-title { margin-top: 26px; }
   .ziki-homepage .th-pill { font-size: 13.5px; }
-}
-
-/* ---------- Audience toggle (building an app / have an agent) ---------- */
-.ziki-homepage .th-audience-swap { animation: th-fade .3s ease; }
-.ziki-homepage .th-audience-copy { align-items: center; display: flex; flex-direction: column; margin-top: 30px; }
-.ziki-homepage .th-audience {
-  border: 1.5px solid #3d3d3d;
-  border-radius: 9999px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 4px;
-  position: relative;
-  width: min(100%, 520px);
-}
-.ziki-homepage .th-audience-thumb {
-  background: #3d3d3d;
-  border-radius: 9999px;
-  bottom: 4px;
-  left: 4px;
-  position: absolute;
-  top: 4px;
-  transition: transform .3s cubic-bezier(.3, .7, .2, 1);
-  width: calc(50% - 4px);
-}
-.ziki-homepage .th-audience[data-active='agent'] .th-audience-thumb { transform: translateX(100%); }
-.ziki-homepage .th-audience button {
-  background: none;
-  border: 0;
-  color: var(--th-text);
-  cursor: pointer;
-  font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -.015em;
-  padding: 11px 16px;
-  position: relative;
-  transition: color .25s ease;
-  white-space: nowrap;
-  z-index: 1;
-}
-.ziki-homepage .th-audience button.active { color: #fff; }
-.ziki-homepage .th-audience button:not(.active):hover { opacity: .7; }
-.ziki-homepage .th-centered .th-audience-copy .th-title { margin-top: 30px; }
-@media (max-width: 720px) {
-  .ziki-homepage .th-audience button { font-size: 14px; padding: 12px 8px; }
-  .ziki-homepage .th-audience-copy { margin-top: 24px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ziki-homepage .th-audience-thumb, .ziki-homepage .th-audience-swap { animation: none; transition: none; }
 }
 
 /* ---------- Ways in, as tabs (#home-tabs) ---------- */
@@ -772,7 +729,12 @@
 }
 
 /* ---------- What Ziki actually is (#home-explainer) ---------- */
-.ziki-homepage .home-explainer { background: var(--green-soft); border-bottom: 1px solid #d8eefe; border-top: 1px solid #d8eefe; padding: 88px 24px; }
+/* A bright light blue sky photo behind "What Ziki is" (Unsplash, photo MSrUdvVrKEE), brightened so it reads airy. */
+.ziki-homepage .home-explainer { background: var(--green-soft); border-bottom: 1px solid #d8eefe; border-top: 1px solid #d8eefe; isolation: isolate; overflow: hidden; padding: 64px 24px 88px; position: relative; }
+.ziki-homepage .home-explainer::before { background: url('/homepage/explainer-sky.jpg') center / cover no-repeat; content: ''; filter: brightness(1.22) saturate(1.35) hue-rotate(-6deg); inset: 0; position: absolute; z-index: -2; }
+.ziki-homepage .home-explainer::after { background: rgba(240, 248, 255, .28); content: ''; inset: 0; position: absolute; z-index: -1; }
+/* Pure white cards with a clear edge on the sky. */
+.ziki-homepage .home-explainer .hx-fact { background: #fff; border: 1px solid rgba(24, 24, 27, .16); box-shadow: 0 1px 2px rgba(24, 24, 27, .06); }
 .ziki-homepage .hx-inner { margin: 0 auto; max-width: 1040px; }
 .ziki-homepage .hx-intro { margin: 0 auto 44px; max-width: 680px; text-align: center; }
 .ziki-homepage .hx-kicker { color: #086ccc; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
