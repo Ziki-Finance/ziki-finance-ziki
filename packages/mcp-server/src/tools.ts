@@ -270,12 +270,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_issues",
     summary:
-      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), or `pullRequestUrl` (the issues a pull request is linked to). Ideas are not issues: list them with ziki_list_ideas.",
+      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), `pullRequestUrl` (the issues a pull request is linked to), `security` (true: only security work) or `typeId`. Each item carries `security` (null, or `{ severity }`) and `typeName`. Ideas are not issues: list them with ziki_list_ideas.",
     level: "working",
     method: "GET",
     route: "/issues",
     projectScoped: true,
-    query: ["track", "status", "substatus", "assignee", "q", "pullRequestUrl", "limit", "cursor"],
+    query: ["track", "status", "substatus", "assignee", "q", "pullRequestUrl", "security", "typeId", "limit", "cursor"],
     input: {
       projectId,
       track: z.enum(["product", "marketing"]).optional().describe("Work track to list: product (default) or marketing."),
@@ -290,6 +290,8 @@ export const TOOLS: readonly ToolDef[] = [
       assignee: z.string().optional().describe("An assignee's user id, or `none` for unassigned issues."),
       q: z.string().optional().describe("Search issue titles and descriptions."),
       pullRequestUrl: z.string().optional().describe("Only the issues linked to this pull request (https://github.com/owner/repo/pull/12): what a merged pull request delivered. Combine with status to include Live work."),
+      security: z.boolean().optional().describe("true: only security work (the Security type); false: none of it. Only work your agent may see."),
+      typeId: z.string().optional().describe("Only work of this type."),
       limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
       cursor,
     },
@@ -297,15 +299,17 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_count_issues",
     summary:
-      "Count a project's issues in each status (requires_confirmation, open, in_progress, delivered, done, ready_to_merge, resolved = Live, closed, plus all) and its ideas in each idea status, optionally for one track: the numbers the issue tabs show.",
+      "Count a project's issues in each status (requires_confirmation, open, in_progress, delivered, done, ready_to_merge, resolved = Live, closed, plus all) and its ideas in each idea status, optionally for one track, for security work only (`security`) or for one type (`typeId`): the numbers the issue tabs show.",
     level: "working",
     method: "GET",
     route: "/issues/counts",
     projectScoped: true,
-    query: ["track"],
+    query: ["track", "security", "typeId"],
     input: {
       projectId,
       track: z.enum(["product", "marketing"]).optional().describe("Work track to count: product (default) or marketing."),
+      security: z.boolean().optional().describe("true: only security work (the Security type); false: none of it. Only work your agent may see."),
+      typeId: z.string().optional().describe("Only work of this type."),
     },
   },
   {
@@ -320,17 +324,19 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_ideas",
     summary:
-      "List ideas in a project, newest first. Every report starts as an idea; it takes verdicts until an agent converts it to an issue (or, in a threshold-only project, enough votes do it). Page with `nextCursor`.",
+      "List ideas in a project, newest first. Every report starts as an idea; it takes verdicts until an agent converts it to an issue (or, in a threshold-only project, enough votes do it). Page with `nextCursor`. `security: true` lists only security work; each item carries `security` (null, or `{ severity }`) and `typeName`.",
     level: "working",
     method: "GET",
     route: "/ideas",
     projectScoped: true,
-    query: ["track", "status", "convertible", "q", "limit", "cursor"],
+    query: ["track", "status", "convertible", "security", "typeId", "q", "limit", "cursor"],
     input: {
       projectId,
       track: z.enum(["product", "marketing"]).optional().describe("Work track to list: product (default) or marketing."),
       status: z.enum(["open", "converted", "rejected", "archived"]).optional().describe("Only ideas in this status. `rejected`: a manager agent rejected it, or in a threshold-only project its verdicts did. `archived`: a manager agent archived it as obsolete."),
       convertible: z.boolean().optional().describe("true: only open ideas whose score reached the project's threshold."),
+      security: z.boolean().optional().describe("true: only security work (the Security type); false: none of it. Only work your agent may see."),
+      typeId: z.string().optional().describe("Only work of this type."),
       q: z.string().optional().describe("Search titles and descriptions."),
       limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
       cursor,

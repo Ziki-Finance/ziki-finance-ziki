@@ -8,7 +8,7 @@ import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate
 import { resolveSessionUserId } from "@/lib/session-user";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { FeedInputError, feedProject, parseFeedCursor, parseFeedLimit, readFeed } from "@/lib/feed";
-import { agentCategoryViewer, categoryViewerForUserId, scopedPrisma } from "@/lib/category-access";
+import { agentAccess, categoryViewerForUserId, scopedPrisma } from "@/lib/category-access";
 
 export async function GET(request: NextRequest) {
   let agent: AgentContext | undefined;
@@ -42,9 +42,9 @@ export async function GET(request: NextRequest) {
     if (!project) return withAgentBudgetHeaders(NextResponse.json({ error: "Project not found." }, { status: 404 }), quota);
     return withAgentBudgetHeaders(
       // #category-access: only the issues the reader may see.
-      NextResponse.json(await readFeed(organisationId, project.id, cursor, limit, scopedPrisma(
-        agent ? await agentCategoryViewer(agent) : await categoryViewerForUserId(userId, organisationId),
-      )), {
+      NextResponse.json(await readFeed(organisationId, project.id, cursor, limit, agent
+        ? (await agentAccess(agent)).db
+        : scopedPrisma(await categoryViewerForUserId(userId, organisationId))), {
         headers: { "Cache-Control": "private, no-store" },
       }),
       quota,

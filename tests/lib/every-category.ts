@@ -8,11 +8,14 @@ import type * as CategoryAccess from "@/lib/category-access";
  */
 export async function everyCategory(original: () => Promise<typeof CategoryAccess>): Promise<typeof CategoryAccess> {
   const actual = await original();
+  // Read on each call: some tests swap the client the mocked module returns.
+  const database = await import("@/lib/prisma");
   return {
     ...actual,
     categoryViewerFor: vi.fn(async () => actual.EVERY_CATEGORY),
     categoryViewerForUserId: vi.fn(async () => actual.EVERY_CATEGORY),
     agentCategoryViewer: vi.fn(async () => actual.EVERY_CATEGORY),
+    agentAccess: vi.fn(async () => ({ viewer: actual.EVERY_CATEGORY, db: database.prisma })),
     securityTypeIdFor: vi.fn(async () => null as unknown as string),
     fallbackTypeId: vi.fn(async () => null as unknown as string),
   } as typeof CategoryAccess;

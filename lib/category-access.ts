@@ -141,6 +141,26 @@ export async function agentCategoryViewer(
   return restricted(hidden, agent.ownerId);
 }
 
+export type AgentAccess = { viewer: CategoryViewer; db: PrismaClient };
+
+const agentAccessByRequest = new WeakMap<object, Promise<AgentAccess>>();
+
+/**
+ * The one access rule for every agent route (#category-access): what the agent sees (`viewer`, for checks on one piece
+ * of work) and the database client that reads only that (`db`, for lists, counts, search, feeds and detail reads).
+ * Lists and detail reads both go through `db`, so an item an agent can open is in its lists, and the reverse. Kept per
+ * request (the agent's context object), so a route reads the owner's membership once.
+ */
+export function agentAccess(agent: { agentId: string; ownerId: string; organisationId: string }): Promise<AgentAccess> {
+  let access = agentAccessByRequest.get(agent);
+  if (!access) {
+    access = agentCategoryViewer(agent).then((viewer) => ({ viewer, db: scopedPrisma(viewer) }));
+    agentAccessByRequest.set(agent, access);
+    access.catch(() => agentAccessByRequest.delete(agent));
+  }
+  return access;
+}
+
 /** Whether the viewer may see (and so file or move work into) a type. Untyped work is visible to everyone. */
 export function canSeeType(viewer: CategoryViewer, typeId: string | null | undefined): boolean {
   if (viewer.all || !typeId) return true;
