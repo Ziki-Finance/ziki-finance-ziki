@@ -4,7 +4,7 @@ import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { GUEST_BLOCKED_ACTIONS, GUEST_BLOCKED_MESSAGE } from "@/lib/agents/guest-access";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import type { AgentLevel, Prisma } from "@prisma/client";
+import type { AgentLevel, Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { agentErrorResponse, requireAgent, type AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
@@ -32,7 +32,8 @@ import { latestPullRequestReport, pullRequestStateView } from "@/lib/agent-api/p
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { entrySummary } from "@/lib/agent-api/entry-fields";
 import { actionReason } from "@/lib/agent-api/action-reason";
-import { findingForBug, findingView, type FindingRow, type FindingViewer } from "@/lib/security-findings";
+import { findingForBug, type FindingRow } from "@/lib/security-findings";
+import { agentCategoryViewer, canSeeWork, EVERY_CATEGORY, type CategoryViewer } from "@/lib/category-access";
 import { searchWorkItems } from "@/lib/search-index";
 import { checkPostForSecrets, stringsIn } from "@/lib/security/secret-guard";
 import { findSecretsInFields } from "@/lib/security/secrets";
@@ -125,17 +126,18 @@ function ticketRefIn(pathname: string): { kind: "issues" | "ideas"; ref: string 
   return { kind: match[1] as "issues" | "ideas", ref: match[2] };
 }
 
-async function rememberTicketProject(request: NextRequest, organisationId: string): Promise<void> {
+async function rememberTicketProject(request: NextRequest, organisationId: string): Promise<{ typeId: string | null; reporterId: string } | null> {
   const route = ticketRefIn(request.nextUrl.pathname);
-  if (!route) return;
+  if (!route) return null;
   const ref = parseIssueRef(route.ref);
   const where = { organisationId, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) };
-  const select = { projectId: true, project: { select: { slug: true } } } as const;
+  const select = { projectId: true, typeId: true, reporterId: true, project: { select: { slug: true } } } as const;
   // Numbers are one sequence per organisation (#one-number): a number names one issue or one idea.
   const found = route.kind === "issues"
     ? (await prisma.bug.findFirst({ where, select })) ?? (await prisma.idea.findFirst({ where, select }))
     : (await prisma.idea.findFirst({ where, select })) ?? (await prisma.bug.findFirst({ where, select }));
   if (found?.projectId) ticketProjects.set(request.nextUrl.searchParams, { projectId: found.projectId, slug: found.project?.slug ?? found.projectId });
+  return found ?? null;
 }
 
 export async function agentIssueRequest(
@@ -151,7 +153,9 @@ export async function agentIssueRequest(
     agent = await requireAgent(request);
     requireLevel(agent, level === "read" ? "working" : level);
     // A lookup that fails only means the route needs its projectId, as before.
-    await rememberTicketProject(request, agent.organisationId).catch(() => undefined);
+    const ticket = await rememberTicketProject(request, agent.organisationId).catch(() => null);
+    // #category-access: a ticket in a type the agent may not see doesn't exist for it, on every route that names it.
+    if (ticket && !canSeeWork(await agentCategoryViewer(agent), ticket)) throw new IssueApiError(404, "Issue not found.");
     // On-call guests (12 Nov plan, D2): nothing that outlasts the stay.
     if (agent.guest && GUEST_BLOCKED_ACTIONS.has(action)) {
       throw new IssueApiError(403, GUEST_BLOCKED_MESSAGE, { error: "guest_not_allowed", message: GUEST_BLOCKED_MESSAGE });
@@ -289,7 +293,8 @@ export function pullRequestFilter(raw: string | null): Prisma.BugWhereInput | nu
   };
 }
 
-export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
+/** `db` is the asking agent's client (lib/category-access.ts): issues in a type it may not see are left out. */
+export async function listAgentIssues(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
   const parsedTrack = parseTrackFilter(params.get("track"));
   if (!parsedTrack.ok) throw new IssueApiError(400, parsedTrack.message, { error: "invalid_request", field: "track" });
   const status = enumFilter("status", params.get("status"), statusSchema.options);
@@ -347,7 +352,7 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
         found = batch.found;
         if (page === 1 && found === 0) throw new Error("Typesense returned no candidates; verifying with PostgreSQL.");
         ids.push(...batch.hits.map((hit) => hit.id));
-        const currentRows = await prisma.bug.findMany({
+        const currentRows = await db.bug.findMany({
           where: { ...baseFiltered, ...cursorWhere(cursor), id: { in: ids } },
           orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect,
         });
@@ -356,16 +361,16 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
         if (rows.length > limit || page * batchSize >= found || batch.hits.length === 0) break;
         page += 1;
       }
-      const sourceCount = await prisma.bug.count({ where: { ...baseFiltered, ...search, ...cursorWhere(cursor) } });
+      const sourceCount = await db.bug.count({ where: { ...baseFiltered, ...search, ...cursorWhere(cursor) } });
       if (rows.length < Math.min(limit + 1, sourceCount)) throw new Error("Typesense candidate page is incomplete; verifying with PostgreSQL.");
     } catch (error) {
       console.error("[agent-api/issues] Typesense search failed; using PostgreSQL", error);
       const where: Prisma.BugWhereInput = { ...baseFiltered, ...search, ...cursorWhere(cursor) };
-      rows = await prisma.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect });
+      rows = await db.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect });
     }
   } else {
     const where: Prisma.BugWhereInput = { ...baseFiltered, ...search, ...cursorWhere(cursor) };
-    rows = await prisma.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect });
+    rows = await db.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect });
   }
   return toPage(rows.map(withImportance), limit);
 }
@@ -399,25 +404,15 @@ const confirmationSelect = {
 } satisfies Prisma.IssueConfirmationSelect;
 
 /**
- * #security-findings: a private finding's block on an issue or idea read. Always its
- * severity and whether it is disclosed; the real title, summary, description and
- * files only when the asking agent may see them (`canView`).
+ * #security-findings: a security finding's block on an issue or idea read, its severity. The text is the work's own;
+ * only agents allowed security work read it at all (#category-access).
  */
-export function securityJson(row: FindingRow | null, viewer: FindingViewer | null) {
+export function securityJson(row: FindingRow | null) {
   if (!row) return null;
-  const view = findingView(row, viewer);
-  return {
-    severity: view.severity,
-    disclosed: view.disclosed,
-    disclosedAt: view.disclosedAt,
-    canView: view.canView,
-    details: view.details
-      ? { ...view.details, attachments: view.details.attachments.map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })) }
-      : null,
-  };
+  return { severity: row.severity };
 }
 
-export async function readAgentIssue(scope: Scope, id: string, viewer: FindingViewer | null = null) {
+export async function readAgentIssue(scope: Scope, id: string, viewer: CategoryViewer = EVERY_CATEGORY) {
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const ref = parseIssueRef(id);
   const where = { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false };
@@ -443,7 +438,7 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
       select: { id: true, result: true, summary: true, description: true, commitSha: true, agentId: true, triggerBugId: true, trigger: { select: { number: true } }, updatedAt: true },
     }, _count: { select: { comments: { where: { deletedAt: null } } } } },
   });
-  if (!issue) throw new IssueApiError(404, "Issue not found.");
+  if (!issue || !canSeeWork(viewer, issue)) throw new IssueApiError(404, "Issue not found.");
   const confirmed = await isConfirmed(issue.id);
   return {
     ...withImportance(issue),
@@ -462,7 +457,7 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
     // #pr-reports: the latest independent report on the linked pull request, with who filed it and its age, or null.
     pullRequestState: pullRequestStateView(await latestPullRequestReport(issue.id, issue.pullRequestUrl)),
     // #security-findings: null for an ordinary issue.
-    security: securityJson(await findingForBug(issue.id), viewer),
+    security: securityJson(await findingForBug(issue.id)),
   };
 }
 
@@ -471,14 +466,14 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
  * project and track: the numbers the issue tabs show. Deleted ones are not counted.
  * `all` is every issue.
  */
-export async function countAgentIssues(scope: Scope, params: URLSearchParams) {
+export async function countAgentIssues(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
   const parsedTrack = parseTrackFilter(params.get("track"));
   if (!parsedTrack.ok) throw new IssueApiError(400, parsedTrack.message, { error: "invalid_request", field: "track" });
   const selectedTrack = trackFilter(parsedTrack.track);
   const [issueRows, substatusRows, ideaRows] = await Promise.all([
-    prisma.bug.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
-    prisma.bug.groupBy({ by: ["substatus"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
-    prisma.idea.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
+    db.bug.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
+    db.bug.groupBy({ by: ["substatus"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
+    db.idea.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
   ]);
   const issues = Object.fromEntries(statusSchema.options.map((status) => [status, 0])) as Record<(typeof statusSchema.options)[number], number>;
   for (const row of issueRows) issues[row.status] = row._count._all;

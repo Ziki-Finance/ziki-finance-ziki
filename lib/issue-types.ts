@@ -14,6 +14,20 @@ export const DEFAULT_ISSUE_TYPES = [
   { name: "Feat", description: "New features and enhancements" },
 ] as const;
 
+/**
+ * The categories every organisation has (#category-access), made with its first types and by the migration that
+ * added them. Security is the security type: seen only by who may see it (lib/category-access.ts).
+ */
+export const CATEGORY_TYPES = [
+  { name: "General", description: "Anything that fits no other type", security: false },
+  { name: "Security", description: "Security problems: seen only by people allowed security work", security: true },
+  { name: "Improvement", description: "Making something that exists work better", security: false },
+  { name: "Support", description: "Questions and help for people using the product", security: false },
+] as const;
+
+/** The type work gets when none is given (an agent filing without `typeId`). */
+export const FALLBACK_TYPE_NAME = "General";
+
 export const issueTypeInputSchema = z.object({
   name: z
     .string()
@@ -100,13 +114,19 @@ export async function issueTypeScopeFor(user: {
 }
 
 /**
- * Ensures default issue types (Marketing, Design, Fix, Feat) exist for a organisation only when empty.
+ * Makes sure an organisation has its types: the defaults (Marketing, Design, Fix, Feat) when it has none yet, and the
+ * category types (General, Security, Improvement, Support) whenever one of them is missing.
  */
 export async function ensureDefaultIssueTypes(organisationId: string): Promise<void> {
-  const count = await prisma.issueType.count({ where: { organisationId, ...PRODUCT_TRACK } });
-  if (count > 0) return;
-
-  for (const item of DEFAULT_ISSUE_TYPES) {
+  const existing = await prisma.issueType.findMany({ where: { organisationId, ...PRODUCT_TRACK }, select: { name: true } });
+  const names = new Set(existing.map((type) => type.name.toLowerCase()));
+  const wanted = [
+    ...(existing.length === 0
+      ? DEFAULT_ISSUE_TYPES.map((item) => ({ ...item, security: false, template: item.name === DEFAULT_TEMPLATE_TYPE ? DEFAULT_BUG_TEMPLATE : null }))
+      : []),
+    ...CATEGORY_TYPES.map((item) => ({ ...item, template: null })),
+  ].filter((item) => !names.has(item.name.toLowerCase()));
+  for (const item of wanted) {
     await prisma.issueType.upsert({
       where: { organisationId_name: { organisationId, name: item.name } },
       update: {},
@@ -114,9 +134,11 @@ export async function ensureDefaultIssueTypes(organisationId: string): Promise<v
         organisationId,
         name: item.name,
         description: item.description,
-        template: item.name === DEFAULT_TEMPLATE_TYPE ? DEFAULT_BUG_TEMPLATE : null,
+        template: item.template,
+        security: item.security,
         isActive: true,
       },
     });
   }
 }
+

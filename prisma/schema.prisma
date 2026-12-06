@@ -409,6 +409,9 @@ model IssueType {
   track          WorkTrack        @default(product)
   /// What a marketing type's work is for, shown on the Marketing home (#marketing-agent-home). Null: none set.
   goal           String?
+  /// Security work (#category-access): shown with a padlock, and seen only by people and agents with this type
+  /// (lib/category-access.ts). Each organisation has one, made with its default types.
+  security       Boolean          @default(false)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   bugs           Bug[]
@@ -1173,6 +1176,9 @@ model Membership {
   /// the card; null means it is still to ask.
   strengths      String[]       @default([])
   joinAnsweredAt DateTime?
+  /// The types (categories) of work this member may not see (#category-access): an owner or admin turns them off
+  /// on the member's page. Empty: everything. Owners and admins always see every type (lib/category-access.ts).
+  hiddenTypeIds  String[]       @default([])
   organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 

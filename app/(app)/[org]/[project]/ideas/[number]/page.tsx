@@ -12,7 +12,9 @@ import { MarketingAreaMarker } from "@/components/marketing/marketing-area";
 import { AttachmentList } from "@/components/attachment-list";
 import { RichText } from "@/components/rich-text";
 import { SecurityFindingPanel } from "@/components/security-finding-panel";
-import { findingForIdea, findingView } from "@/lib/security-findings";
+import { findingForIdea } from "@/lib/security-findings";
+import { categoryViewerFor, scopedPrisma, visibleIssueIds } from "@/lib/category-access";
+import { CategoryBadge, PadlockIcon } from "@/components/category-badge";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { LocalTime } from "@/components/local-time";
 import { ReportSummary } from "@/components/report-summary";
@@ -69,14 +71,16 @@ export default async function IdeaPage({ params, searchParams }: {
   const { user, organisationId, project } = await requireProject(org, slugParam);
   const slug = project.ref;
   const ref = parseIssueRef(id);
-  if (ref.kind === "number" && !(await prisma.idea.findFirst({ where: { organisationId, projectId: project.id, isDeleted: false, number: ref.number }, select: { id: true } }))) {
+  // #category-access: an idea in a type this person may not see is a 404.
+  const db = scopedPrisma(await categoryViewerFor(user, organisationId));
+  if (ref.kind === "number" && !(await db.idea.findFirst({ where: { organisationId, projectId: project.id, isDeleted: false, number: ref.number }, select: { id: true } }))) {
     // Ideas and issues share one number sequence (#one-number): a number that is an issue, or an idea in another of
     // the organisation's projects, opens that.
     const elsewhere = (await issueNumberPath(organisationId, ref.number)) ?? (await ideaNumberPath(organisationId, ref.number));
     if (elsewhere) redirect(elsewhere);
     notFound();
   }
-  const idea = await prisma.idea.findFirst({
+  const loadedIdea = await db.idea.findFirst({
     where: { organisationId, projectId: project.id, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) },
     select: {
       id: true,
@@ -109,26 +113,25 @@ export default async function IdeaPage({ params, searchParams }: {
       reporter: { select: { name: true, role: true, image: true } },
       beneficiary: { select: { name: true, role: true, image: true } },
       createdByAgent: { select: { name: true, ownerUserId: true } },
-      type: { select: { name: true } },
-      issue: { select: { number: true, title: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
+      type: { select: { name: true, security: true } },
+      issue: { select: { id: true, number: true, title: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
       attachments: {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, filename: true, contentType: true, size: true },
       },
     },
   });
-  if (!idea) notFound();
+  if (!loadedIdea) notFound();
+  // The issue it became is named only when this person may see it too.
+  const idea = loadedIdea.issue && !(await visibleIssueIds(db, [loadedIdea.issue.id])).has(loadedIdea.issue.id)
+    ? { ...loadedIdea, issue: null }
+    : loadedIdea;
 
   const [verdicts, securityFinding, humanApproval] = await Promise.all([
     listIdeaVerdicts({ organisationId, projectId: idea.projectId }, idea.id),
     findingForIdea(idea.id),
     getHumanApprovalSummary(prisma, { kind: "idea", id: idea.id }),
   ]);
-  // #security-findings: the private details, shown only to who may see them.
-  const securityAdmin = securityFinding ? (await organisationAccessFor(user.id, organisationId, user.role)).admin : false;
-  const securityView = securityFinding
-    ? findingView(securityFinding, { kind: "person", userId: user.id, organisationId, organisationAdmin: securityAdmin })
-    : null;
   const own = idea.reporterId === user.id || idea.beneficiaryUserId === user.id || idea.createdByAgent?.ownerUserId === user.id;
   // Anyone may give a verdict on their own idea.
   const block: IdeaVerdictBlock = idea.status !== "open" ? "closed" : null;
@@ -207,6 +210,7 @@ export default async function IdeaPage({ params, searchParams }: {
           <h1 className="min-w-0 break-words text-[28px] font-extrabold leading-tight tracking-[-0.02em] text-zk-text">
             <svg width="34" height="34" viewBox="-4 -5 32 32" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mr-1.5 inline-block -translate-y-1 align-middle"><g className="fill-yellow-400 stroke-yellow-600"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" fill="none" /><path d="M10 22h4" fill="none" /></g><g className="fill-none stroke-yellow-500" strokeWidth="1.8"><path d="M12 -3.5v2" /><path d="M3.9 -0.1l1.5 1.5" /><path d="M20.1 -0.1l-1.5 1.5" /><path d="M-0.5 8h2.2" /><path d="M24.5 8h-2.2" /><path d="M3.9 16.1l1.5-1.5" /><path d="M20.1 16.1l-1.5-1.5" /></g></svg>
             <span className="font-bold tabular-nums text-zk-muted">Idea #{idea.number}</span> {idea.title}
+            {idea.type?.security ? <span className="ml-2 inline-block align-middle text-zk-muted"><PadlockIcon size={20} /></span> : null}
           </h1>
         </div>
       </div>
@@ -220,7 +224,7 @@ export default async function IdeaPage({ params, searchParams }: {
               <Link href={financeHref("plan")} className="font-semibold underline">Upgrade</Link>
             </p>
           ) : null}
-          {securityView ? <SecurityFindingPanel view={securityView} canDisclose={securityAdmin} kind="idea" /> : null}
+          {securityFinding ? <SecurityFindingPanel severity={securityFinding.severity} /> : null}
           <ReportSummary summary={idea.summary} />
           {marketingIdea && idea.rationale ? (
             <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
@@ -406,7 +410,7 @@ export default async function IdeaPage({ params, searchParams }: {
               {idea.type ? (
                 <div className="flex items-center gap-3 text-sm">
                   <span className="w-16 shrink-0 text-xs text-zk-muted">Type</span>
-                  {idea.type.name}
+                  <CategoryBadge name={idea.type.name} security={idea.type.security} />
                 </div>
               ) : null}
             </section>

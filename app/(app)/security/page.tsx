@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { prisma } from "@/lib/prisma";
 import { loadSecurityDashboard, type DashboardFinding } from "@/lib/security-dashboard";
+import { categoryViewerFor } from "@/lib/category-access";
 import { isSecuritySeverity, SECURITY_SEVERITIES, SEVERITY_GUIDE, SEVERITY_LABEL } from "@/lib/security-severity";
 import { newIssuePath, type ProjectRef } from "@/lib/project-paths";
 import { SeverityChip } from "@/components/security-finding-panel";
@@ -189,7 +190,7 @@ export default async function SecurityPage(props: {
       </div>
     );
   }
-  const dashboard = await loadSecurityDashboard(organisationId, { kind: "person", userId: user.id, organisationId, organisationAdmin: access.admin }, undefined, search);
+  const dashboard = await loadSecurityDashboard(organisationId, await categoryViewerFor(user, organisationId), undefined, search);
   const agents = access.admin
     ? (
         await prisma.agentActivation.findMany({
@@ -259,7 +260,7 @@ export default async function SecurityPage(props: {
         </div>
       </form>
       <section aria-label="Summary" className={`${orgListCard} grid grid-cols-2 sm:grid-cols-4`}>
-        <Stat label="Open findings" value={String(openCount)} hint={openCount ? "Private until published" : "Nothing open"} />
+        <Stat label="Open findings" value={String(openCount)} hint={openCount ? "Seen only by who may see security work" : "Nothing open"} />
         <Stat
           label="Critical and high"
           value={String(severe)}
@@ -406,12 +407,8 @@ function FindingTable({ findings, kind, filterHref }: { findings: DashboardFindi
             <tr key={finding.id}>
               <td className="py-2 pr-3 align-top"><SeverityChip severity={finding.severity} /></td>
               <td className="py-2 pr-3 align-top">
-                <Link href={finding.canView ? "/security/findings/" + finding.id + filterHref.slice("/security".length) : finding.href} className="font-semibold text-zk-accent hover:underline">{finding.ref}</Link>{" "}
-                {finding.title ? (
-                  <span className="break-words text-zk-text">{finding.title}</span>
-                ) : (
-                  <span className="italic text-zk-muted">Details restricted</span>
-                )}
+                <Link href={"/security/findings/" + finding.id + filterHref.slice("/security".length)} className="font-semibold text-zk-accent hover:underline">{finding.ref}</Link>{" "}
+                <span className="break-words text-zk-text">{finding.title}</span>
                 <span className="block text-xs text-zk-muted">{finding.project}</span>
                 <span className="block text-xs text-zk-text2 sm:hidden">{finding.stage} · {finding.days} d</span>
                 {finding.disclosedAt ? <span className="block text-xs text-zk-text2 sm:hidden"><LocalTime date={finding.disclosedAt} /></span> : null}

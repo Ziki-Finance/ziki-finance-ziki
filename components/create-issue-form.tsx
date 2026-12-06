@@ -34,6 +34,8 @@ type UserOption = { id: string; name: string; role: AppRole; image?: string | nu
 type TypeOption = {
   id: string;
   name: string;
+  /** The security type (#category-access): marked with a padlock. */
+  security?: boolean;
   description?: string | null;
   /** Pre-fills the description (#307). */
   template?: string | null;
@@ -161,6 +163,29 @@ export function CreateIssueForm({
     : values.title.trim() || (mode === "report" ? values.description.trim().slice(0, 160) : "");
   const sideHasFields =
     !inModal && mode === "detailed";
+  // The type is the report's category (#category-access): every report has one, in the side panel when there is
+  // one and above the security box otherwise. Security types are marked with a padlock.
+  const typeField = types.length > 0 ? (
+    <div className="space-y-1.5">
+      <label htmlFor="typeId" className="text-sm font-medium text-slate-700">
+        Type
+      </label>
+      <Select
+        id="typeId"
+        name="typeId"
+        value={values.typeId}
+        onChange={(event) => void changeType(event.target.value)}
+        {...errs.attrs("typeId")}
+      >
+        {types.map((type) => (
+          <option key={type.id} value={type.id}>
+            {type.security ? "🔒 " : ""}{type.name}
+          </option>
+        ))}
+      </Select>
+      <FieldError formId={errs.formId} field="typeId" errors={errs.fieldErrors} />
+    </div>
+  ) : null;
 
   return (
     <form
@@ -184,10 +209,8 @@ export function CreateIssueForm({
         formData.set("isReport", mode === "report" ? "true" : "false");
         // The project the form was opened in (#project-urls); the action checks it is in the organisation.
         if (projectId) formData.set("projectId", projectId);
-        if (mode === "detailed") {
-          formData.set("typeId", values.typeId);
-          formData.set("proofLinks", values.proofLinks);
-        }
+        formData.set("typeId", values.typeId);
+        if (mode === "detailed") formData.set("proofLinks", values.proofLinks);
         if (security) {
           formData.set("security", "true");
           formData.set("severity", severity);
@@ -321,6 +344,7 @@ export function CreateIssueForm({
               disabled={pending}
             />
           </fieldset>
+          {sideHasFields ? null : typeField}
           <fieldset className="create-security space-y-2 rounded-xl border border-zk-line bg-zk-bg px-3 py-3">
             <legend className="sr-only">Security</legend>
             <label className="flex items-start gap-2 text-sm font-medium text-zk-text">
@@ -332,10 +356,10 @@ export function CreateIssueForm({
                 onChange={(event) => setSecurity(event.target.checked)}
               />
               <span>
-                This is a security vulnerability: keep it private
+                This is a security vulnerability
                 <span className="block text-xs font-normal text-zk-text2">
-                  Only you, this workspace&apos;s owners and admins, and agents cleared for security work will see the details.
-                  Everyone else sees &quot;Private security finding&quot; until a workspace owner or admin publishes it.
+                  It is filed as Security: only you, this workspace&apos;s owners and admins, the members allowed security work
+                  and agents cleared for it will see it. Everyone else won&apos;t see it at all.
                 </span>
               </span>
             </label>
@@ -382,27 +406,7 @@ export function CreateIssueForm({
         </div>
         {sideHasFields ? (
           <aside className="create-side create-fields space-y-4" aria-label="Issue details">
-            {mode === "detailed" && types.length > 0 ? (
-              <div className="space-y-1.5">
-                <label htmlFor="typeId" className="text-sm font-medium text-slate-700">
-                  Type
-                </label>
-                <Select
-                  id="typeId"
-                  name="typeId"
-                  value={values.typeId}
-                  onChange={(event) => void changeType(event.target.value)}
-                  {...errs.attrs("typeId")}
-                >
-                  {types.map((type) => (
-                    <option key={type.id} value={type.id}>
-                      {type.name}
-                    </option>
-                  ))}
-                </Select>
-                <FieldError formId={errs.formId} field="typeId" errors={errs.fieldErrors} />
-              </div>
-            ) : null}
+            {typeField}
           {mode === "detailed" ? (
             <div className="space-y-1.5">
               <label

@@ -45,6 +45,7 @@ import { eventStreamBus, ORGANISATION_WRITE, type StreamEvent } from "@/lib/even
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { cardBugSelect, checkInfo, checksFor, judgementProof, loadProofRules } from "@/lib/proof";
 import { clusterWorkFor } from "@/lib/clusters";
+import { agentCategoryViewer, scopedPrisma, visibleIdeaIds, visibleIssueIds } from "@/lib/category-access";
 
 /**
  * One list of everything an agent can do in a project (#work-feed).
@@ -1727,6 +1728,18 @@ export function waitingForOthers(level: AgentLevel, items: readonly WorkItem[]):
 }
 
 /** The whole feed for one agent. */
+/** #category-access: the project part is shared by every agent, so each one's items leave out work it may not see. */
+async function visibleItems(agent: AgentContext, items: WorkItem[]): Promise<WorkItem[]> {
+  const viewer = await agentCategoryViewer(agent);
+  if (viewer.all) return items;
+  const db = scopedPrisma(viewer);
+  const [issues, ideas] = await Promise.all([
+    visibleIssueIds(db, items.map((item) => item.issue?.id)),
+    visibleIdeaIds(db, items.map((item) => item.idea?.id)),
+  ]);
+  return items.filter((item) => (!item.issue || issues.has(item.issue.id)) && (!item.idea || ideas.has(item.idea.id)));
+}
+
 export async function workFeed(agent: AgentContext, project: FeedProject, track: WorkTrack = "product", now = Date.now()): Promise<WorkFeed> {
   const work = await projectWork(agent.organisationId, project, track, now);
   const mine = await agentWork(agent, project.id, track, now);
@@ -1806,7 +1819,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
       canAct: true,
       actions: [{ name: "decide_cluster_request", minimumRole: "working", method: "POST", path: `/api/v1/clusters/${request.clusterId}/requests/${request.agentId}`, cli: `decide-cluster-request --id ${request.clusterId} --agent ${request.agentId}` }],
     })),
-    ...itemsFor(agent, work, mine),
+    ...(await visibleItems(agent, itemsFor(agent, work, mine))),
   ];
   const counts: Partial<Record<WorkKind, number>> = {};
   for (const item of items) counts[item.kind] = (counts[item.kind] ?? 0) + 1;

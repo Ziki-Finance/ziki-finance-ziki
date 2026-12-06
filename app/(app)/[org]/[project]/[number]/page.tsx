@@ -103,7 +103,9 @@ import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { CopyIssueSummaryButton } from "@/components/copy-issue-summary-button";
 import { EditableIssueDescription } from "@/components/editable-issue-description";
 import { SecurityFindingPanel } from "@/components/security-finding-panel";
-import { findingForBug, findingView } from "@/lib/security-findings";
+import { findingForBug } from "@/lib/security-findings";
+import { categoryViewerFor, categoryViewerForUserId, scopedPrisma, visibleIssueIds } from "@/lib/category-access";
+import { PadlockIcon } from "@/components/category-badge";
 import { IssueLinks } from "@/components/issue-links";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { NextStepBar } from "@/components/next-step-bar";
@@ -208,7 +210,12 @@ export async function generateMetadata({
   const { org, project, number: rawNumber } = await params;
   const number = parseIssueNumber(rawNumber);
   const lookup = number === null ? null : await findProjectIssue(org, project, number);
-  const bug = lookup && lookup.kind !== "elsewhere" ? await prisma.bug.findUnique({
+  // #category-access: the tab title of work the viewer may not see would name it.
+  const session = await resolveSessionUserId();
+  const metadataDb = lookup && lookup.kind !== "elsewhere"
+    ? scopedPrisma(await categoryViewerForUserId("userId" in session ? session.userId : null, lookup.issue.organisationId))
+    : prisma;
+  const bug = lookup && lookup.kind !== "elsewhere" ? await metadataDb.bug.findUnique({
     where: { id: lookup.issue.id },
     select: {
       number: true,
@@ -289,7 +296,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   if (!userId) {
     // Without a session the slug and number resolve only when exactly one
     // organisation has them (lib/project-issue.ts).
-    const bug = lookup?.kind === "found" && await prisma.bug.findUnique({
+    // A public visitor never sees security work (#category-access).
+    const bug = lookup?.kind === "found" && await scopedPrisma(await categoryViewerFor(null, lookup.issue.organisationId)).bug.findUnique({
       where: { id: lookup.issue.id },
       select: {
         title: true,
@@ -322,6 +330,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const projectContext = await requireProject(org, projectSlug);
   const { user, organisationId, isOrgMember, isOrgAdmin, canContribute } = projectContext;
   const access = await organisationAccessFor(user.id, organisationId, user.role);
+  // #category-access: work in a type this person may not see is a 404, and so is anything that names it.
+  const viewer = await categoryViewerFor(user, organisationId);
+  const db = scopedPrisma(viewer);
   const canTriage = isOrgAdmin;
   const canDelete = isOrgAdmin || (isOrgMember && canDeleteTicket(user.role, access.membershipRole));
   if (!lookup) {
@@ -368,11 +379,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // The list page already proved the issue row itself can be read. Comments,
   // the activity log, watches and attachments are newer tables. One of them
   // missing used to reject this whole Promise and blank the page.
-  const loadedBug = await prisma.bug
+  const loadedBug = await db.bug
     .findUnique({
       where: { id, organisationId },
       include: {
-        type: { select: { id: true, name: true, isActive: true } },
+        type: { select: { id: true, name: true, isActive: true, security: true } },
         reporter: { select: { name: true, role: true, image: true } },
         createdByAgent: { select: { id: true, name: true, ownerUserId: true } },
         linkedIssue: { select: { number: true, title: true, isDeleted: true } },
@@ -399,7 +410,22 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         _count: { select: { duplicates: { where: { isDeleted: false } } } },
       },
     })
-    .then((bug) => ({ bug }))
+    .then(async (bug) => {
+      if (!bug || viewer.all) return { bug };
+      // The issues it links to are named here too: only the ones this person may see.
+      const seen = await visibleIssueIds(db, [bug.linkedIssueId, bug.duplicateOfId, bug.doneByIssueId, ...bug.duplicates.map((item) => item.id), ...bug.rechecks.map((item) => item.trigger.id)]);
+      const shown = (id: string | null) => id !== null && seen.has(id);
+      return {
+        bug: {
+          ...bug,
+          linkedIssue: shown(bug.linkedIssueId) ? bug.linkedIssue : null,
+          duplicateOf: shown(bug.duplicateOfId) ? bug.duplicateOf : null,
+          doneByIssue: shown(bug.doneByIssueId) ? bug.doneByIssue : null,
+          duplicates: bug.duplicates.filter((item) => seen.has(item.id)),
+          rechecks: bug.rechecks.filter((item) => seen.has(item.trigger.id)),
+        },
+      };
+    })
     .catch((error: unknown) => ({
       reference: logLoadFailure("[issue] detail query failed", error),
     }));
@@ -408,11 +434,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     return issueLoadError(loadedBug.reference);
   }
   const bug = loadedBug.bug;
-  // #security-findings: the private details, shown only to who may see them.
+  // #security-findings: a finding's severity; whoever gets this far may see it.
   const securityFinding = bug ? await findingForBug(bug.id) : null;
-  const securityView = bug && securityFinding
-    ? findingView(securityFinding, { kind: "person", userId: user.id, organisationId: bug.organisationId, organisationAdmin: access.admin })
-    : null;
 
   if (!bug || (bug.isDeleted && !canDelete)) {
     notFound();
@@ -1905,6 +1928,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   {formatIssueNumber(bug.number)}
                 </span>{" "}
                 {bug.title}
+                {bug.type?.security ? <span className="ml-2 inline-block align-middle text-zk-muted"><PadlockIcon size={20} /></span> : null}
               </h1>
             </div>
 
@@ -1964,13 +1988,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
 
           {/* #1446: the progress report's stage filters the Conversation (#186). */}
-          {securityView ? <SecurityFindingPanel view={securityView} canDisclose={access.admin} kind="issue" /> : null}
+          {securityFinding ? <SecurityFindingPanel severity={securityFinding.severity} /> : null}
           <EditableIssueDescription
             bugId={bug.id}
             initialTitle={bug.title}
             initialDescription={bug.description}
             summary={bug.summary}
-            canEdit={canEdit && !(securityView && !securityView.disclosed)}
+            canEdit={canEdit}
             users={users}
             lastEditedAt={lastRevision?.editedAt ?? null}
             historyHref={issueHref(bug, "/history")}

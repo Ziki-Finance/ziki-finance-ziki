@@ -28,6 +28,7 @@ const db = vi.hoisted(() => ({
 const indexedSearch = vi.hoisted(() => vi.fn());
 const featurePublish = vi.hoisted(() => vi.fn());
 const featureMembership = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/lib/agent-api/events", () => ({ publish: featurePublish }));
 vi.mock("@/lib/project-permissions", () => ({ canContributeToProject: featureMembership }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));

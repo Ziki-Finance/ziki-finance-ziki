@@ -31,6 +31,7 @@ const navigation = vi.hoisted(() => ({
   notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }),
 }));
 
+vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/lib/organisation-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/organisation-context")>()),
   currentOrganisationIdFor: vi.fn(),

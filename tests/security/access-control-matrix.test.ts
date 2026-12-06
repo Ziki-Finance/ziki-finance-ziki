@@ -70,9 +70,11 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: vi.fn(async ({ where }: { where: { organisationId_userId: { organisationId: string; userId: string } } }) => {
         const key = where.organisationId_userId;
         const row = db.memberships.find((m) => m.organisationId === key.organisationId && m.userId === key.userId);
-        return row ? { userId: row.userId } : null;
+        return row ? { userId: row.userId, role: row.role, hiddenTypeIds: [] } : null;
       }),
     },
+    // The organisation's Security type (#category-access).
+    issueType: { findMany: vi.fn(async () => [{ id: "type-security" }]) },
     projectMembership: {
       findMany: vi.fn(async ({ where }: { where: { userId: string } }) =>
         db.projectMemberships.filter((m) => m.userId === where.userId).map((m) => ({ projectId: m.projectId }))),
@@ -285,18 +287,19 @@ describe("files: GET /api/attachments/{id}, for each role", () => {
     expect(await download(PEOPLE["organisation owner"], "f-draft")).toBe(404);
   });
 
-  it("keeps evidence on a private security finding to its reporter and the organisation's admins, even in a public project", async () => {
+  it("keeps evidence on a security finding to its reporter and who may see security work, even in a public project", async () => {
     db.attachments.set("f-finding", {
       ...issueFile("p-public", "public"),
       bug: null,
       securityFinding: { organisationId: "org-acme", reporterId: "u-contributor", disclosedAt: null },
     });
     expect(await download(PEOPLE["newly registered user"], "f-finding")).toBe(404);
-    expect(await download(PEOPLE["organisation member"], "f-finding")).toBe(404);
+    // Members see security work unless an owner or admin turned it off for them (#category-access).
+    expect(await download(PEOPLE["organisation member"], "f-finding")).toBe(200);
     expect(await download(PEOPLE["organisation owner"], "f-finding")).toBe(200);
   });
 
-  it("follows the issue's rules once a finding is disclosed (disclosure moves its evidence onto the issue)", async () => {
+  it("follows the issue's rules for evidence on the finding's issue", async () => {
     const disclosed = { organisationId: "org-acme", reporterId: "u-contributor", disclosedAt: new Date("2026-11-01") };
     db.attachments.set("f-disclosed-public", { ...issueFile("p-public", "public"), securityFinding: disclosed });
     db.attachments.set("f-disclosed-private", { ...issueFile("p-private", "private"), securityFinding: disclosed });

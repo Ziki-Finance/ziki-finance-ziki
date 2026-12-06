@@ -6,6 +6,7 @@ import { z } from "zod";
 import { writeEventEntries } from "@/lib/messages-ziki";
 import { eventStreamBus, type StreamEvent } from "@/lib/events/stream-bus";
 import { logger } from "@/lib/logger";
+import { agentCategoryViewer, canSeeWork } from "@/lib/category-access";
 
 /**
  * Agent event feed (#445).
@@ -87,7 +88,6 @@ export const AGENT_EVENT_TYPES = [
   "project.mistake_recorded",
   "review.completed",
   "review.requested",
-  "security.disclosed",
 ] as const;
 
 export type AgentEventType = (typeof AGENT_EVENT_TYPES)[number];
@@ -234,10 +234,18 @@ export async function publish(
       owner: { memberships: { some: { organisationId: params.organisationId } } } },
       // Empty filter = every event; otherwise only the subscribed types (#512).
       OR: [{ events: { isEmpty: true } }, { events: { has: params.type } }] },
-    select: { id: true },
+    select: { id: true, agent: { select: { id: true, ownerUserId: true } } },
   });
-  if (subscriptions.length) await db.webhookDelivery.createMany({
-    data: subscriptions.map(({ id }) => ({ subscriptionId: id, eventId: event.id, nextAttemptAt: new Date() })),
+  // #category-access: a webhook hears only about work its agent may see.
+  const work = subscriptions.length ? await eventWork(db, params.bugId ?? null, payload) : null;
+  const deliverTo: { id: string }[] = [];
+  for (const subscription of subscriptions) {
+    const agent = subscription.agent;
+    if (work?.typeId && agent && !canSeeWork(await agentCategoryViewer({ agentId: agent.id, ownerId: agent.ownerUserId, organisationId: params.organisationId }, db), work)) continue;
+    deliverTo.push(subscription);
+  }
+  if (deliverTo.length) await db.webhookDelivery.createMany({
+    data: deliverTo.map(({ id }) => ({ subscriptionId: id, eventId: event.id, nextAttemptAt: new Date() })),
     skipDuplicates: true,
   });
   // #messages: what this event means for one agent is logged in that agent's thread.
@@ -256,6 +264,23 @@ export async function publish(
     // Ignore broadcast failures to not block publishing
   });
   return event;
+}
+
+/** The issue or idea an event is about, with what decides who may see it (#category-access), or null. */
+async function eventWork(
+  db: PrismaClient | Prisma.TransactionClient,
+  bugId: string | null,
+  payload: EventPayload,
+): Promise<{ typeId: string | null; reporterId: string } | null> {
+  const select = { typeId: true, reporterId: true } as const;
+  try {
+    if (bugId) return await db.bug.findUnique({ where: { id: bugId }, select });
+    const ideaId = payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>).ideaId : null;
+    if (typeof ideaId === "string") return await db.idea.findUnique({ where: { id: ideaId }, select });
+  } catch {
+    // A client without these models (a unit test's partial mock): nothing to narrow by.
+  }
+  return null;
 }
 
 // Make the type importable without importing Prisma everywhere.

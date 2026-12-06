@@ -1,15 +1,18 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import type { CategoryViewer } from "@/lib/category-access";
+import { findingAccessWhere } from "@/lib/security-findings";
 
 const LIMIT = 100;
 const findingSelect = { id: true, title: true } as const;
 
-export async function loadSecurityActivity(viewer: { organisationId: string; userId: string; admin: boolean }) {
+/** The Security activity log (#security-findings): only the findings the viewer may see (#category-access). */
+export async function loadSecurityActivity(organisationId: string, viewer: CategoryViewer) {
   const visible: Prisma.SecurityFindingWhereInput = {
-    organisationId: viewer.organisationId,
+    organisationId,
     AND: [
       { OR: [{ bug: { isDeleted: false } }, { bugId: null, idea: { isDeleted: false } }] },
-      ...(viewer.admin ? [] : [{ OR: [{ reporterId: viewer.userId }, { disclosedAt: { not: null } }] }]),
+      await findingAccessWhere(viewer, organisationId),
     ],
   };
   const issue = { securityFinding: { is: visible }, isDeleted: false };

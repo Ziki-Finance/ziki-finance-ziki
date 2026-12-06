@@ -5,7 +5,6 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/agent-api/idea-verdicts", () => ({ convertClientVettedIdea: vi.fn() }));
 
 import { convertClientVettedIdea } from "@/lib/agent-api/idea-verdicts";
-import { PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY } from "@/lib/security-findings";
 import { listFixProjects, sendCheckFindings } from "./fix";
 
 const client = { userId: "u1", organisationId: "o1", superAdmin: false };
@@ -20,6 +19,7 @@ const tx = {
   coinEntry: { aggregate: vi.fn(), createMany: vi.fn(), count: vi.fn().mockResolvedValue(1) },
   user: { findUnique: vi.fn().mockResolvedValue({ ziksLoanAt: null }) },
   idea: { create: vi.fn() },
+  issueType: { findFirst: vi.fn() },
   securityFinding: { create: vi.fn() },
 };
 /** The report's results (what is being sent), and the ones still locked among them (what is paid for). */
@@ -41,6 +41,7 @@ beforeEach(() => {
   tx.coinEntry.aggregate.mockResolvedValue({ _sum: { amount: 100 } });
   tx.coinEntry.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
   tx.idea.create.mockResolvedValue({ id: "i1" });
+  tx.issueType.findFirst.mockResolvedValue({ id: "type-security" });
   tx.securityFinding.create.mockResolvedValue({ id: "f1" });
   vi.mocked(convertClientVettedIdea).mockResolvedValue({ issueNumber: 42 } as never);
 });
@@ -161,8 +162,8 @@ describe("Fix on Ziki", () => {
       where: { id: { in: ["r1", "old1"] }, checkId: { in: ["c1", "c0"] }, unlockedAt: null },
       data: { unlockedAt: expect.any(Date) },
     });
-    // Each finding's text is copied from the scan that found it.
-    expect(tx.$executeRaw.mock.calls.map((call) => call.slice(1))).toEqual([["f1", "r1", "c1"], ["f1", "old1", "c0"]]);
+    // Each finding's text is copied from the scan that found it, then onto its idea.
+    expect(tx.$executeRaw.mock.calls.map((call) => call.slice(1))).toEqual([["f1", "r1", "c1"], ["i1", "f1"], ["f1", "old1", "c0"], ["i1", "f1"]]);
   });
 
   it("keeps the first destination on subsequent submissions", async () => {
@@ -171,16 +172,14 @@ describe("Fix on Ziki", () => {
     expect(tx.idea.create).not.toHaveBeenCalled();
   });
 
-  it("uses placeholders on the idea and reuses the result link on repeat submissions", async () => {
+  it("files the idea in the Security type with the result's text and reuses the result link on repeat submissions", async () => {
     await expect(send({ ...selection, resultIds: ["r1", "r1"] })).resolves.toEqual({
       ok: true, created: 1, reused: 0, coins: 0, issues: [{ resultId: "r1", number: 42, href: "/ziki/web/42" }],
     });
     expect(tx.idea.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        title: "Private security finding (High)", summary: PLACEHOLDER_SUMMARY, description: PLACEHOLDER_DESCRIPTION,
-      }),
+      data: expect.objectContaining({ typeId: "type-security" }),
     }));
-    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual(["f1", "r1", "c1"]);
+    expect(tx.$executeRaw.mock.calls.map((call) => call.slice(1))).toEqual([["f1", "r1", "c1"], ["i1", "f1"]]);
     expect(convertClientVettedIdea).toHaveBeenCalledWith(tx, { organisationId: "o1", projectId: "p1" }, "i1", "u1");
     expect(tx.securityCheckResult.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { findingId: "f1" } });
     expect(tx.securityCheck.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { projectId: "p1" } });

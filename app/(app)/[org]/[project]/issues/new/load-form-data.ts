@@ -2,6 +2,7 @@ import type { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { getActiveIssueTypesCached } from "@/lib/lookups";
+import { canSeeType, categoryViewerFor } from "@/lib/category-access";
 import { organisationMemberWhere } from "@/lib/organisation-mentions";
 import { requireProject } from "@/lib/project-route";
 
@@ -66,5 +67,7 @@ export async function loadReportFormData(org: string, slug: string) {
     canContribute ? loadMentionUsers(organisationId) : Promise.resolve([]),
     canContribute ? loadAssigneeUsers(organisationId) : Promise.resolve([]),
     loadOrEmpty("issue types", () => getActiveIssueTypesCached(organisationId), []),  ]);
-  return { user, admin, users, assigneeUsers, types, projectId: project.id, projectSlug: project.ref, canContribute };
+  // #category-access: a person files only in the types they may see.
+  const viewer = await categoryViewerFor(user, organisationId);
+  return { user, admin, users, assigneeUsers, types: types.filter((type) => canSeeType(viewer, type.id)), projectId: project.id, projectSlug: project.ref, canContribute };
 }

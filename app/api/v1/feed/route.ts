@@ -8,12 +8,14 @@ import { withAgentBudgetHeaders, type AgentBudgetQuota } from "@/lib/agents/rate
 import { resolveSessionUserId } from "@/lib/session-user";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { FeedInputError, feedProject, parseFeedCursor, parseFeedLimit, readFeed } from "@/lib/feed";
+import { agentCategoryViewer, categoryViewerForUserId, scopedPrisma } from "@/lib/category-access";
 
 export async function GET(request: NextRequest) {
   let agent: AgentContext | undefined;
   let quota: AgentBudgetQuota = {};
   try {
     let organisationId: string | null;
+    let userId: string | null = null;
     // A supplied bad key must not fall back to a valid browser session.
     if (request.headers.has("authorization")) {
       agent = await requireAgent(request);
@@ -31,6 +33,7 @@ export async function GET(request: NextRequest) {
       const session = await resolveSessionUserId();
       if ("error" in session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
       organisationId = await currentOrganisationIdFor(session.userId);
+      userId = session.userId;
     }
     if (!organisationId) return withAgentBudgetHeaders(NextResponse.json({ error: "No organisation membership." }, { status: 403 }), quota);
     const cursor = parseFeedCursor(request.nextUrl.searchParams);
@@ -38,7 +41,10 @@ export async function GET(request: NextRequest) {
     const project = await feedProject(organisationId, request.nextUrl.searchParams.get("projectId"));
     if (!project) return withAgentBudgetHeaders(NextResponse.json({ error: "Project not found." }, { status: 404 }), quota);
     return withAgentBudgetHeaders(
-      NextResponse.json(await readFeed(organisationId, project.id, cursor, limit), {
+      // #category-access: only the issues the reader may see.
+      NextResponse.json(await readFeed(organisationId, project.id, cursor, limit, scopedPrisma(
+        agent ? await agentCategoryViewer(agent) : await categoryViewerForUserId(userId, organisationId),
+      )), {
         headers: { "Cache-Control": "private, no-store" },
       }),
       quota,

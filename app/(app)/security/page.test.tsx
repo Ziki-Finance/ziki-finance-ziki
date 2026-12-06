@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import SecurityPage from "./page";
 
+vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/app/actions/security-assistant", () => ({ talkToSecurityAssistant: vi.fn() }));
 // The page reads the session to tell a signed-in person from a visitor (the public page); the real auth cannot load here.
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => ({ user: { id: "user_test" } })) }));
@@ -124,9 +125,9 @@ describe("SecurityPage (/security)", () => {
     });
     const html = renderToStaticMarkup(page);
 
-    expect(html).toContain('href="/issues/2828"');
-    expect(html).toContain('href="/issues/2800"');
-    expect(html).not.toContain('href="/issues/2829"');
+    expect(html).toContain('href="/security/findings/find_1');
+    expect(html).toContain('href="/security/findings/find_3');
+    expect(html).not.toContain('href="/security/findings/find_2');
   });
 
   it("opens on the box with no tabs and no Findings link (Your work is left off the page for now, 16 Nov)", async () => {

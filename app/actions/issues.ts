@@ -107,7 +107,8 @@ import {
 import { ideaPath, refOf } from "@/lib/project-paths";
 import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
 import { entrySubstatus } from "@/lib/marketing/track";
-import { createFinding, isSecuritySeverity, placeholderTitle, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, isPrivateFinding, PRIVATE_FINDING_EDIT_MESSAGE } from "@/lib/security-findings";
+import { createFinding, isSecuritySeverity } from "@/lib/security-findings";
+import { canSeeType, categoryViewerFor, fallbackTypeId, securityTypeIdFor } from "@/lib/category-access";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
 
 export type ActionResult = {
@@ -247,7 +248,7 @@ export async function createBugAction(
   }
   const { track, rationale } = trackFields.value;
 
-  const typeId =
+  const requestedTypeId =
     parsed.data.typeId && parsed.data.typeId.length > 0
       ? parsed.data.typeId
       : null;
@@ -294,6 +295,22 @@ export async function createBugAction(
     return fieldError(secrets.field === "description" || secrets.field === "proofLinks" || secrets.field === "rationale" ? secrets.field : "title", secrets.message);
   }
 
+  // #security-findings: a security report. It is filed in the organisation's Security type, so only who may see
+  // security work sees it (#category-access).
+  const security = formData.get("security") === "on" || formData.get("security") === "true";
+  const rawSeverity = formData.get("severity");
+  if (security && !isSecuritySeverity(rawSeverity)) {
+    return fieldError("severity", "Choose how serious it is: Critical, High, Medium or Low.");
+  }
+  const severity = security && isSecuritySeverity(rawSeverity) ? rawSeverity : null;
+  // #category-access: every product report has a type (General when none was picked), one the person may see.
+  const typeId = severity
+    ? await securityTypeIdFor(organisationId)
+    : requestedTypeId ?? (track === "product" ? await fallbackTypeId(organisationId) : null);
+  if (!canSeeType(await categoryViewerFor(user, organisationId), typeId)) {
+    return fieldError("typeId", "You can't file work of that type here. Please pick another.");
+  }
+
   if (typeId) {
     const issueType = await issueTypeForCreate(typeId, organisationId);
     if (!issueType || !issueType.isActive) {
@@ -319,14 +336,6 @@ export async function createBugAction(
   } catch {
     return fieldError("typeId", "That page or asset isn't one of this type's. Please pick another.");
   }
-  // #security-findings: a private security report. Its details go to SecurityFinding and
-  // the idea keeps a placeholder, so nothing else in Ziki can show them before the fix is live.
-  const security = formData.get("security") === "on" || formData.get("security") === "true";
-  const rawSeverity = formData.get("severity");
-  if (security && !isSecuritySeverity(rawSeverity)) {
-    return fieldError("severity", "Choose how serious it is: Critical, High, Medium or Low.");
-  }
-  const severity = security && isSecuritySeverity(rawSeverity) ? rawSeverity : null;
   // #idea-intake: Claude writes what they typed up as a clear idea (title and the standard
   // headings) before it is saved. Without the key, or if that fails, it is saved as typed.
   // A marketing task is kept as written: the structuring writes a product report's headings.
@@ -351,33 +360,21 @@ export async function createBugAction(
           projectId,
           beneficiaryUserId: userId,
           reporterId: userId,
-          title: severity ? placeholderTitle(severity) : ideaTitle,
-          description: severity ? PLACEHOLDER_DESCRIPTION : description,
-          ...(severity ? { summary: PLACEHOLDER_SUMMARY } : {}),
+          title: ideaTitle,
+          description,
           track,
           rationale,
           typeId,
           assetId,
-          // Proof links can point at the exploit, so a private finding keeps them in its description.
-          proofLinks: severity ? [] : parsed.data.proofLinks,
+          proofLinks: parsed.data.proofLinks,
         },
         select: { id: true, number: true },
       });
-      const finding = severity
-        ? await createFinding(tx, {
-            organisationId,
-            projectId,
-            ideaId: created.id,
-            reporterId: userId,
-            severity,
-            title: ideaTitle,
-            description: parsed.data.proofLinks.length
-              ? `${description}\n\n**Proof links**\n${parsed.data.proofLinks.map((link) => `- ${link}`).join("\n")}`
-              : description,
-          })
-        : null;
+      if (severity) {
+        await createFinding(tx, { organisationId, projectId, ideaId: created.id, reporterId: userId, severity, title: ideaTitle, description });
+      }
       // Files uploaded while writing the report (#215), and images pasted
-      // or dropped into the description (#305). A finding's files stay with the finding.
+      // or dropped into the description (#305).
       await linkAttachments(tx, {
         ids: [
           ...new Set([
@@ -386,7 +383,7 @@ export async function createBugAction(
           ]),
         ],
         uploaderId: userId,
-        ...(finding ? { securityFindingId: finding.id } : { ideaId: created.id }),
+        ideaId: created.id,
       });
       // #600 / #534: agents hear about ideas people file.
       await publish(tx, {
@@ -558,7 +555,9 @@ export async function updateBugAction(
   if (parsed.data.status && parsed.data.status !== existing.status) Object.assign(data, moveTo(entrySubstatus(existing.track, parsed.data.status)));
   if (admin) {
     if (parsed.data.typeId !== undefined) {
-      data.typeId = parsed.data.typeId === "" ? null : parsed.data.typeId;
+      // #category-access: every issue keeps a type; it is its category.
+      if (!parsed.data.typeId) return { error: "Every issue needs a type. Please pick one." };
+      data.typeId = parsed.data.typeId;
     }
   }
   if (parsed.data.assigneeId !== undefined) {
@@ -944,10 +943,6 @@ export async function editBugContentAction(
 
   if (!existing || existing.isDeleted) {
     return { error: TICKET_EDIT_ERRORS.notFound };
-  }
-  // #security-findings: the shared row of a private finding only ever holds the placeholder.
-  if (await isPrivateFinding({ bugId: existing.id })) {
-    return { error: PRIVATE_FINDING_EDIT_MESSAGE };
   }
 
   if (
