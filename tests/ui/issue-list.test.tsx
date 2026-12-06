@@ -80,7 +80,7 @@ vi.mock("@/lib/voter-summaries", () => ({
 }));
 vi.mock("@/lib/workflow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/workflow")>()),
-  workflowFor: vi.fn(async () => ({ ...(await import("@/lib/workflow-config")).DEFAULT_PROJECT_WORKFLOW, ideaThreshold: 4 })),
+  workflowFor: vi.fn(async () => ({ ...(await import("@/lib/workflow-config")).DEFAULT_PROJECT_WORKFLOW })),
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -143,9 +143,16 @@ const IDEA = {
   updatedAt: new Date("2026-10-03T10:00:00Z"),
   rejectedAt: null,
   archivedAt: null,
-  verdicts: [],
+  status: "open",
+  // #jev-review: Jev held it for one more person.
+  reviewState: "needs_review",
+  reviewApprovalsNeeded: 1,
+  reporterId: "rita",
+  beneficiaryUserId: null,
+  createdByAgent: null,
+  reviews: [],
   reporter: { name: "Rita Reporter" },
-  _count: { verdicts: 3 },
+  _count: { humanApprovals: 0 },
 };
 
 /** Renders `/zedu/acme/issues/<status>`, or `/zedu/acme/ideas` when no status is given. */
@@ -201,9 +208,9 @@ describe("issue list layout", () => {
     // A card unfolds in place for a quick glance; the whole idea is a link inside it.
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("Idea #12");
-    // New Ideas are the Overview's cards (#work-feed): the score against the threshold, with Approve beside it.
-    expect(html).toContain("score 2/4");
-    expect(html).toMatch(/aria-label="Approve idea #12: give it your good verdict"/);
+    // New Ideas are the Overview's cards (#work-feed): a held idea offers Approve, with where its review stands (#jev-review).
+    expect(html).toMatch(/aria-label="Approve idea #12: Needs review \(0 of 1\)"/);
+    expect(html).not.toContain("score 2/4");
     expect(html).not.toMatch(/click to mark important/);
     // No issue row matches an idea list.
     expect(findMany.mock.calls.at(-1)![0].where.id).toEqual({ in: [] });
@@ -634,6 +641,7 @@ describe("keeping marketing work out of the product list", () => {
   it("lists and counts only product ideas", async () => {
     await renderList();
     expect(ideaFindMany.mock.calls.at(-1)![0].where.track).toBe("product");
-    expect(ideaCount.mock.calls.at(-1)![0].where.track).toBe("product");
+    // Every count, "Needs my review" included (#jev-review), is of product ideas.
+    for (const [args] of ideaCount.mock.calls) expect(JSON.stringify((args as { where: unknown }).where)).toContain('"track":"product"');
   });
 });

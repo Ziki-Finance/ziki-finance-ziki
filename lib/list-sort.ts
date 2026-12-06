@@ -10,9 +10,10 @@ export const IDEA_SORT_COOKIE = "ziki-idea-sort";
 /** A year: the choice lasts until you pick another. */
 export const SORT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-export const IDEA_SORT_OPTIONS = ["score", "score_asc", "title", "title_desc", "updated", "updated_asc"] as const;
+/** Ideas take no votes (#jev-review), so they sort by when they last changed or by title. */
+export const IDEA_SORT_OPTIONS = ["updated", "updated_asc", "title", "title_desc"] as const;
 export type IdeaSortOption = (typeof IDEA_SORT_OPTIONS)[number];
-export const DEFAULT_IDEA_SORT: IdeaSortOption = "score";
+export const DEFAULT_IDEA_SORT: IdeaSortOption = "updated";
 
 export function parseIdeaSort(raw: string | string[] | null | undefined, fallback: IdeaSortOption = DEFAULT_IDEA_SORT): IdeaSortOption {
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -22,10 +23,6 @@ export function parseIdeaSort(raw: string | string[] | null | undefined, fallbac
 /** The database order for an ideas sort; ties fall back to newest first. */
 export function getIdeaOrderBy(sort: IdeaSortOption): Prisma.IdeaOrderByWithRelationInput[] {
   switch (sort) {
-    case "score":
-      return [{ score: "desc" }, { createdAt: "desc" }, { id: "desc" }];
-    case "score_asc":
-      return [{ score: "asc" }, { createdAt: "desc" }, { id: "desc" }];
     case "title":
       return [{ title: "asc" }, { id: "asc" }];
     case "title_desc":

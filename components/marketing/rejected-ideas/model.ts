@@ -1,19 +1,3 @@
-export type RejectedIdeaOpinion = "good" | "bad" | "neutral";
-
-export type RejectedIdeaVerdict = {
-  id: string;
-  opinion: RejectedIdeaOpinion;
-  /** Weighted votes: 1, or up to the project's managerVoteWeight for a manager agent. */
-  votes: number;
-  /** At most two sentences: the reason shown on the card. */
-  summary: string;
-  /** The full reasoning, behind a toggle. */
-  description: string;
-  by: string;
-  agentName: string | null;
-  updatedAt: Date;
-};
-
 export type RejectedIdea = {
   id: string;
   number: number;
@@ -23,10 +7,8 @@ export type RejectedIdea = {
   typeName: string | null;
   reporterName: string | null;
   createdAt: Date;
-  score: number;
-  threshold: number;
-  votes: Record<RejectedIdeaOpinion, number>;
-  verdicts: RejectedIdeaVerdict[];
+  /** Why it was rejected: the manager's reason or the reviewer's note (#jev-review). */
+  rejectReason: string | null;
   status: "rejected" | "archived";
   rejectedAt: Date | null;
   rejectedBy: string | null;

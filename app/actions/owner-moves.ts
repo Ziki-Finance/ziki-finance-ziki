@@ -9,7 +9,7 @@ import { moveIssueByHand } from "@/lib/issue-hand-move";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 import { revalidateIssue } from "@/lib/revalidate-issue";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { ownerArchiveIdea, ownerConvertIdea, ownerRejectIdea } from "@/lib/agent-api/idea-verdicts";
+import { ownerArchiveIdea, ownerConvertIdea, ownerRejectIdea } from "@/lib/agent-api/idea-decisions";
 import { IDEA_ARCHIVE_REASONS, IDEA_WITHDRAWN_REASON, type IdeaArchiveReason } from "@/lib/idea-archive";
 
 export type OwnerMoveResult = { ok: true } | { error: string };
@@ -58,10 +58,15 @@ async function ideaStep(step: () => Promise<unknown>): Promise<OwnerMoveResult> 
   return { ok: true };
 }
 
-/** The owner turns an idea into an issue now, whatever its score. Answers with the new issue's number. */
+/**
+ * The owner turns an idea into an issue now, whatever its review (#owner-control). Answers with the issue's number. An
+ * idea Jev already made live (#jev-review) answers with the issue it became.
+ */
 export async function ownerAcceptIdeaAction(ideaId: string): Promise<OwnerMoveResult & { issueNumber?: number }> {
   const owned = await ownedIdea(ideaId);
   if ("error" in owned) return { error: owned.error as string };
+  const live = await prisma.idea.findUnique({ where: { id: owned.ideaId }, select: { status: true, issue: { select: { number: true } } } });
+  if (live?.status === "converted" && live.issue) return { ok: true, issueNumber: live.issue.number };
   let issueId: string | null = null;
   const result = await ideaStep(async () => {
     issueId = (await ownerConvertIdea(owned.scope, owned.user.id, owned.ideaId)).issueId;

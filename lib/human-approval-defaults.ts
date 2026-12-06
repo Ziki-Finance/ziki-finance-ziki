@@ -2,7 +2,7 @@
  * The human approval gate's kinds, labels and default rules (#human-approval-gate). Client-safe: shared between the
  * server, the settings forms and the lists that show a held idea.
  *
- * An idea or issue needs human approval of one kind, or none. Every idea verdict judges it against the rules: the
+ * An idea or issue needs human approval of one kind, or none. Every idea an agent files judges it against the rules: the
  * defaults below, always in force, then the organisation's own rules, then the project's. The list of kinds can grow:
  * add the value to the `HumanApprovalKind` enum (in its own migration), here, and to its default rule.
  */

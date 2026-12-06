@@ -46,7 +46,6 @@ export async function workflowFor(
         confirmationsNeeded: true,
         verdictsNeeded: true,
         autoMerge: true,
-        ideaThreshold: true,
         abandonCheckMinutes: true,
         abandonThreshold: true,
         closeThreshold: true,

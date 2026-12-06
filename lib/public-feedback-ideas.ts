@@ -5,21 +5,20 @@ import { optionalUser } from "@/lib/auth-helpers";
 
 const feedbackIdeaSelect = {
   number: true, title: true, summary: true, description: true,
-  status: true, score: true, createdAt: true, updatedAt: true,
+  status: true, reviewState: true, reviewApprovalsNeeded: true, createdAt: true, updatedAt: true,
   reporter: { select: { name: true } },
   publicSubmission: { select: { user: { select: { name: true } } } },
   type: { select: { name: true } },
   issue: { select: { status: true, substatus: true } },
-  project: { select: { name: true, slug: true, workflow: { select: { ideaThreshold: true } } } },
-  verdicts: { select: { opinion: true, votes: true } },
-  _count: { select: { verdicts: true } },
+  project: { select: { name: true, slug: true } },
+  _count: { select: { reviews: { where: { decision: "approve" } } } },
 } satisfies Prisma.IdeaSelect;
 
 export type FeedbackIdea = Prisma.IdeaGetPayload<{ select: typeof feedbackIdeaSelect }>;
 
 /** Only customer-submitted feedback on public projects is listed externally.
  * Private reports remain reachable through their private tracking links.
- * Agent verdicts are read here; this portal never casts them on a visitor's behalf.
+ * Review (#jev-review) is read here; this portal never reviews on a visitor's behalf.
  */
 type FeedbackOptions = {
   projectSlug?: string; projectSlugs?: string[]; query?: string; number?: number; status?: string; skip?: number; take?: number;

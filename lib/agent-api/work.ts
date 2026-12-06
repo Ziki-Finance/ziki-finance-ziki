@@ -22,7 +22,6 @@ import { CLOSE_REASON_MEANING, closeReasonLabel, closeTallies, isCloseReason, ty
 import { mergeReviewVotes, type MergeReviewVotes } from "@/lib/agent-api/merge-review-tally";
 import { listJobs } from "@/lib/jobs/create";
 import { workflowFor } from "@/lib/workflow";
-import { ideaVotes, isBadIdea } from "@/lib/idea-rejection";
 import { claimClock, isDelivered, untilLabel } from "@/lib/claim-clock";
 import { refreshIssueClaims, settleClaimWindow } from "@/lib/agent-api/claims";
 import { abandonTally } from "@/lib/agent-api/abandon";
@@ -40,7 +39,7 @@ import { agentUnreadCount, unreadPersonMessages } from "@/lib/messages";
 import { openAlertFor } from "@/lib/agents/work-alert-answer";
 import type { WorkAlertView } from "@/lib/agents/work-alerts";
 import { issuePath } from "@/lib/issue-ref";
-import { ideaPath, projectPath, projectRef } from "@/lib/project-paths";
+import { projectPath, projectRef } from "@/lib/project-paths";
 import { eventStreamBus, ORGANISATION_WRITE, type StreamEvent } from "@/lib/events/stream-bus";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { cardBugSelect, checkInfo, checksFor, judgementProof, loadProofRules } from "@/lib/proof";
@@ -79,7 +78,6 @@ export type WorkKind =
   | "claim_window"
   | "claim_issue"
   | "owner_message"
-  | "idea"
   | "confirm_issue"
   | "open_issue"
   | "vote_importance"
@@ -88,8 +86,6 @@ export type WorkKind =
   | "investigate_issue"
   | "review_comment"
   | "research_job"
-  | "convert_idea"
-  | "reject_idea"
   | "sense_check"
   | "review_idle"
   | "close_issue"
@@ -177,7 +173,6 @@ export type WorkFeed = {
 
 /** How each kind of class-gated work reads in a sentence, for one item and for several. */
 const WAITING_WORDS: Partial<Record<WorkKind, [string, string]>> = {
-  reject_idea: ["idea to reject", "ideas to reject"],
   accept_fix: ["tested fix to accept or reject", "tested fixes to accept or reject"],
   close_issue: ["issue to close", "issues to close"],
   review_idle: ["idle In progress issue nobody holds to review", "idle In progress issues nobody holds to review"],
@@ -222,21 +217,9 @@ type IssueFacts = ReviewedBug & {
   testerOwners: { ownerUserId: string; verdictClass: VerdictClass; pullRequestUrl: string | null }[];
 };
 
-/** Who filed an idea and who already gave it a verdict (#idea-table). */
-type IdeaFacts = ReviewedBug & {
-  /** Who already gave the idea a verdict. */
-  verdictOwners: string[];
-};
-
 export type ProjectWork = {
   organisationId: string;
   project: FeedProject;
-  /** Open ideas still short of the threshold, with their verdict score (#727). */
-  ideas: (IssueRef & { score: number })[];
-  /** Open ideas at or past the project's threshold, waiting for any agent to convert them. */
-  toConvert: (IssueRef & { score: number })[];
-  /** Bad open ideas a manager agent is advised to reject (lib/idea-rejection.ts). */
-  toReject: (IssueRef & { totalVotes: number; goodVotes: number })[];
   /**
    * Issues open to claims (#claims), most important first: Open ones nobody holds (with the claim window, when one is
    * open), and In progress ones whose holding claim is 60 minutes undelivered (`reopened`), with who has a claim.
@@ -266,7 +249,6 @@ export type ProjectWork = {
   toDeliverStranded: StrandedIssue[];
   /** Converted issues still being confirmed. */
   toConfirm: (IssueRef & { confirmations: number; needed: number; confirmed: boolean })[];
-  ideaThreshold: number;
   tests: (IssueRef & { pullRequestUrl: string | null; forceMerged?: boolean })[];
   /** `importance` is the issue's importance (#importance). */
   ready: (IssueRef & { importance: number; broken?: boolean })[];
@@ -298,7 +280,6 @@ export type ProjectWork = {
   judgeBlocks: Map<string, string>;
   jobs: { id: string; brief: string; pointsPerAccepted: number; open: number }[];
   facts: Map<string, IssueFacts>;
-  ideaFacts: Map<string, IdeaFacts>;
   /** How the voted steps are decided (#vote-governance, lib/governance.ts), and their thresholds. */
   governance: { thresholdOnly: boolean; managerVoteWeight: number; closeThreshold: number; acceptThreshold: number };
   /** Issues still being decided or worked on, with who marked each important (#importance). */
@@ -373,12 +354,11 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   const thresholdOnly = isThresholdOnly(workflow);
   // #claims: a claim window that has closed is settled before the feed lists what is open to claims.
   await settleClosedWindows(organisationId, project.id);
-  const [tests, ready, toAccept, toMerge, ideas, jobs] = await Promise.all([
+  const [tests, ready, toAccept, toMerge, jobs] = await Promise.all([
     findReviewableIssues(caller, project.id, "test", track),
     findClaimableIssues(caller, project.id, confirmations, track),
     findReadyToMergeIssues(caller, project.id, "accepted", track),
     isMarketing ? Promise.resolve([]) : findReadyToMergeIssues(caller, project.id, "merge", "product"),
-    openIdeas(organisationId, project.id, workflow.ideaThreshold, track),
     isMarketing ? Promise.resolve([]) : openJobs(organisationId, project.id),
   ]);
 
@@ -397,9 +377,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   });
 
   const strandedDeliveries = isMarketing ? Promise.resolve([]) : findStrandedDeliveries(organisationId, project.id);
-  const [toConvert, toReject, toClaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded] = await Promise.all([
-    convertibleIdeas(organisationId, project.id, workflow.ideaThreshold, workflow.humanApprovalsNeeded, track),
-    rejectableIdeas(organisationId, project.id, track),
+  const [toClaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded] = await Promise.all([
     claimableWork(organisationId, project.id, ready, track),
     // A stranded delivery is asked once, as deliver_stranded, not also as idle work.
     strandedDeliveries.then((stranded) => idleWork(organisationId, project.id, new Set(stranded.map((issue) => issue.id)), Date.now(), track)),
@@ -427,9 +405,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   return {
     organisationId,
     project,
-    ideas,
-    toConvert,
-    toReject,
     toClaim,
     toSenseCheck,
     toReviewIdle,
@@ -444,7 +419,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     prGates,
     judgeBlocks,
     toConfirm,
-    ideaThreshold: workflow.ideaThreshold,
     tests: tests.map((t) => ({ id: t.id, number: t.number, title: t.title, pullRequestUrl: t.pullRequestUrl ?? null, ...(t.forceMerged ? { forceMerged: true } : {}) })),
     ready: ready.map((r) => ({ id: r.id, number: r.number, title: r.title, importance: r.voteCount, ...(r.substatus === "merged_broken" ? { broken: true } : {}) })),
     toInvestigate,
@@ -461,7 +435,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     toMerge: toMerge.map((t) => ({ id: t.id, number: t.number, title: t.title })),
     jobs,
     facts: await loadFacts([...ids]),
-    ideaFacts: await loadIdeaFacts([...new Set([...ideas, ...toConvert, ...toReject].map((idea) => idea.id))]),
     importance: await importanceWork(organisationId, project.id, track),
     deployments: isMarketing ? [] : await deploymentWork(organisationId, project.id),
     governance: {
@@ -522,37 +495,6 @@ async function importanceWork(organisationId: string, projectId: string, track: 
     select: { id: true, number: true, title: true, votes: { select: { userId: true } } },
   });
   return rows.map(({ votes, ...issue }) => ({ ...issue, markers: votes.map((vote) => vote.userId) }));
-}
-
-/**
- * Open ideas still short of the threshold, highest score first so the ones
- * nearest conversion lead. An idea at the threshold has its verdicts (#727):
- * it waits in `toConvert` for any agent to convert it instead.
- */
-async function openIdeas(organisationId: string, projectId: string, threshold: number, track: WorkTrack = "product"): Promise<ProjectWork["ideas"]> {
-  return prisma.idea.findMany({
-    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "open", score: { lt: threshold } },
-    orderBy: [{ score: "desc" }, { createdAt: "asc" }],
-    select: { id: true, number: true, title: true, score: true },
-  });
-}
-
-/**
- * Open ideas whose score reached the threshold, highest first. A held idea (#human-approval-gate) isn't offered:
- * it can't convert until enough people approve it.
- */
-async function convertibleIdeas(organisationId: string, projectId: string, threshold: number, humanApprovalsNeeded: number, track: WorkTrack = "product"): Promise<ProjectWork["toConvert"]> {
-  const rows = await prisma.idea.findMany({
-    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "open", score: { gte: threshold } },
-    orderBy: [{ score: "desc" }, { createdAt: "asc" }],
-    select: {
-      id: true, number: true, title: true, score: true, humanApprovalKind: true,
-      _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
-    },
-  });
-  return rows
-    .filter((row) => !row.humanApprovalKind || row._count.humanApprovals >= humanApprovalsNeeded)
-    .map(({ id, number, title, score }) => ({ id, number, title, score }));
 }
 
 /** #claims: settle the project's claim windows that have closed, so nothing lists a stale window. */
@@ -832,65 +774,6 @@ async function openIssueComments(
   return { toInvestigate, comments };
 }
 
-/** Open ideas that are bad (lib/idea-rejection.ts). */
-async function rejectableIdeas(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["toReject"]> {
-  const { ideaThreshold } = await workflowFor(projectId);
-  const sums = await prisma.ideaVerdict.groupBy({
-    by: ["ideaId", "opinion"],
-    where: { idea: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "open" } },
-    _sum: { votes: true },
-  });
-  const votesByIdea = new Map<string, { opinion: string; votes: number }[]>();
-  for (const row of sums) {
-    const list = votesByIdea.get(row.ideaId) ?? [];
-    list.push({ opinion: row.opinion, votes: row._sum.votes ?? 0 });
-    votesByIdea.set(row.ideaId, list);
-  }
-  const rejectable = [...votesByIdea]
-    .map(([id, rows]) => ({ id, votes: ideaVotes(rows) }))
-    .filter(({ votes }) => isBadIdea(votes, ideaThreshold))
-    .sort((a, b) => b.votes.total - a.votes.total);
-  if (!rejectable.length) return [];
-  const ideas = await prisma.idea.findMany({
-    where: { id: { in: rejectable.map((idea) => idea.id) } },
-    select: { id: true, number: true, title: true },
-  });
-  const byId = new Map(ideas.map((idea) => [idea.id, idea]));
-  return rejectable.flatMap(({ id, votes }) => {
-    const idea = byId.get(id);
-    return idea ? [{ ...idea, totalVotes: votes.total, goodVotes: votes.good }] : [];
-  });
-}
-
-async function loadIdeaFacts(ids: string[]): Promise<Map<string, IdeaFacts>> {
-  if (!ids.length) return new Map();
-  const ideas = await prisma.idea.findMany({
-    where: { id: { in: ids } },
-    select: {
-      id: true,
-      organisationId: true,
-      reporterId: true,
-      beneficiaryUserId: true,
-      createdByAgent: { select: { ownerUserId: true } },
-      verdicts: { select: { onBehalfOfUserId: true, weightClass: true } },
-    },
-  });
-  return new Map(
-    ideas.map((idea) => [
-      idea.id,
-      {
-        reporterId: idea.reporterId,
-        beneficiaryUserId: idea.beneficiaryUserId,
-        assigneeId: null,
-        createdByAgent: idea.createdByAgent,
-        claims: [],
-        // "owner:class": a person may give one manager-class and one working-class verdict.
-        verdictOwners: idea.verdicts.map((v) => `${v.onBehalfOfUserId}:${v.weightClass}`),
-      },
-    ]),
-  );
-}
-
 /** Jobs that still take submissions. */
 async function openJobs(organisationId: string, projectId: string): Promise<ProjectWork["jobs"]> {
   const jobs = await listJobs(organisationId, projectId, null);
@@ -1005,11 +888,9 @@ async function agentWork(agent: AgentContext, projectId: string, track: WorkTrac
 }
 
 const apiPath = (id: string, tail: string, projectId: string) => `/api/v1/issues/${id}/${tail}?projectId=${projectId}`;
-const ideaApiPath = (id: string, tail: string, projectId: string) => `/api/v1/ideas/${id}/${tail}?projectId=${projectId}`;
 /** Every issue in a feed is in the feed's project, so its URL is `/<org>/<project>/<number>` (#project-urls). */
 const refIn = (project: FeedProject) => projectRef(project.orgSlug, project.slug);
 const issueRefIn = (project: FeedProject) => (issue: IssueRef) => ({ id: issue.id, number: issue.number, title: issue.title, url: absoluteUrl(issuePath(refIn(project), issue.number)) });
-const ideaRefIn = (project: FeedProject) => (idea: IssueRef) => ({ id: idea.id, number: idea.number, title: idea.title, url: absoluteUrl(ideaPath(refIn(project), idea.number)) });
 const plus = (ms: number) => new Date(ms).toISOString();
 
 /** Every item this agent sees, in the order it should act on them. */
@@ -1017,7 +898,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   const items: WorkItem[] = [];
   const pid = work.project.id;
   const issueRef = issueRefIn(work.project);
-  const ideaRef = ideaRefIn(work.project);
   const owner = agent.ownerId;
   const actor = { id: agent.agentId, ownerUserId: owner };
   const can = (role: AgentLevel) => hasLevel(agent.level, role);
@@ -1101,34 +981,9 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     });
   }
 
-  // 2. Ideas waiting for a verdict. Each person gives one.
+  // 2. Ideas take no verdicts (#jev-review): Jev, then people, review them, so the feed lists none.
   const { thresholdOnly, managerVoteWeight } = work.governance;
-  const maxVotes = can("manager") ? managerVoteWeight : 1;
   const weightNote = managerWeightNote(managerVoteWeight);
-  for (const idea of work.ideas) {
-    // #727: an idea at the threshold has the verdicts it needs; it waits for an agent to convert it.
-    if (idea.score >= work.ideaThreshold) continue;
-    // Your owner's own idea included: anyone may give a verdict on their own idea.
-    if (work.ideaFacts.get(idea.id)?.verdictOwners.includes(`${owner}:${can("manager") ? "manager" : "working"}`)) continue;
-    items.push({
-      kind: "idea",
-      key: `idea:${idea.id}`,
-      title: `Give your verdict on idea #${idea.number}`,
-      detail: `Is it a good idea, a bad one, or neither? Give a summary of at most two sentences and a full description, and judge whether it needs human approval against the project's rules (humanApproval: none, design_change, new_feature or other, with the rule in humanApprovalReason). Score ${idea.score} of ${work.ideaThreshold} needed to become an issue${thresholdOnly ? "; the verdict that reaches it converts it, and the one that makes it a bad idea rejects it" : ""}${maxVotes > 1 ? `. As a ${agent.level} agent you may give up to ${maxVotes} votes` : ""}.`,
-      minimumRole: "working",
-      canAct: true,
-      idea: ideaRef(idea),
-      actions: [
-        {
-          name: "give_idea_verdict",
-          minimumRole: "working",
-          method: "POST",
-          path: ideaApiPath(idea.id, "verdicts", pid),
-          cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral${maxVotes > 1 ? ` --votes 1-${maxVotes}` : ""} --summary <two sentences at most> --description <why, in full> --human-approval none|design_change|new_feature|other [--human-approval-reason <which rule applies>]`,
-        },
-      ],
-    });
-  }
 
   // 3. Converted issues to confirm: real, and not a duplicate. Anyone may
   // confirm their own issue (it counts 1); a person may confirm twice, once
@@ -1372,70 +1227,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     return { canAct: true };
   };
   // Threshold-only (#vote-governance): the steps votes decide are vote items any independent agent acts on.
-  for (const idea of work.toConvert) {
-    if (thresholdOnly) {
-      items.push({
-        kind: "convert_idea",
-        key: `convert_idea:${idea.id}`,
-        title: `Give idea #${idea.number} your verdict to convert it`,
-        detail: `Its score is ${idea.score}, at or past the threshold of ${work.ideaThreshold} (the threshold was lowered after its verdicts). Read the verdicts and give yours: your verdict converts it, or rejects it if it makes the idea bad. ${weightNote}.`,
-        minimumRole: "working",
-        canAct: true,
-        idea: ideaRef(idea),
-        actions: [
-          { name: "list_idea_verdicts", minimumRole: "working", method: "GET", path: ideaApiPath(idea.id, "verdicts", pid), cli: `list-idea-verdicts --id ${idea.id}` },
-          { name: "give_idea_verdict", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "verdicts", pid), cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full> --human-approval none|design_change|new_feature|other [--human-approval-reason <which rule applies>]` },
-        ],
-      });
-      continue;
-    }
-    items.push({
-      kind: "convert_idea",
-      key: `convert_idea:${idea.id}`,
-      title: `Convert idea #${idea.number} to an issue`,
-      detail: `Its score is ${idea.score}, at or past the project's threshold of ${work.ideaThreshold}. Read the verdicts, then convert it so it can be confirmed and worked on.`,
-      minimumRole: "working",
-      // Any agent may convert, its owner's own idea included: the verdicts came from other people.
-      canAct: true,
-      idea: ideaRef(idea),
-      actions: [
-        { name: "list_idea_verdicts", minimumRole: "working", method: "GET", path: ideaApiPath(idea.id, "verdicts", pid), cli: `list-idea-verdicts --id ${idea.id}` },
-        { name: "convert_idea", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "convert", pid), cli: `convert-idea --id ${idea.id}` },
-      ],
-    });
-  }
-  for (const idea of work.toReject) {
-    if (thresholdOnly) {
-      items.push({
-        kind: "reject_idea",
-        key: `reject_idea:${idea.id}`,
-        title: `Give idea #${idea.number} your verdict to reject it?`,
-        detail: `It has ${idea.totalVotes} votes and only ${idea.goodVotes} good ones, at the threshold of ${work.ideaThreshold} (the threshold was lowered after its verdicts). Read the verdicts and give yours: the verdict that leaves it bad rejects it. ${weightNote}.`,
-        minimumRole: "working",
-        canAct: true,
-        idea: ideaRef(idea),
-        actions: [
-          { name: "list_idea_verdicts", minimumRole: "working", method: "GET", path: ideaApiPath(idea.id, "verdicts", pid), cli: `list-idea-verdicts --id ${idea.id}` },
-          { name: "give_idea_verdict", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "verdicts", pid), cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full> --human-approval none|design_change|new_feature|other [--human-approval-reason <which rule applies>]` },
-        ],
-      });
-      continue;
-    }
-    items.push({
-      kind: "reject_idea",
-      key: `reject_idea:${idea.id}`,
-      title: `Reject idea #${idea.number}?`,
-      detail: `It has ${idea.totalVotes} votes and only ${idea.goodVotes} good ones. Read the verdicts; if it should not go ahead, reject it so it moves to Rejected ideas.`,
-      // #748: the verdicts decide, so any agent may reject it, as any agent converts an idea that reached the threshold.
-      minimumRole: "working",
-      canAct: true,
-      idea: ideaRef(idea),
-      actions: [
-        { name: "list_idea_verdicts", minimumRole: "working", method: "GET", path: ideaApiPath(idea.id, "verdicts", pid), cli: `list-idea-verdicts --id ${idea.id}` },
-        { name: "reject_idea", minimumRole: "working", method: "POST", path: ideaApiPath(idea.id, "reject", pid), cli: `reject-idea --id ${idea.id}` },
-      ],
-    });
-  }
   for (const issue of work.toSenseCheck) {
     // Not for the holder's own owner, nor for someone who already voted.
     if (issue.holderOwners.includes(owner) || issue.voters.includes(owner)) continue;
@@ -1700,8 +1491,7 @@ const REPAIR_WHY: Record<ProjectWork["toRepair"][number]["linkState"], string> =
 
 /**
  * Open work this agent's class can't do, grouped by kind, with one plain line
- * per class that can. A working agent learns that bad ideas wait to be rejected
- * and fixes wait to be accepted or merged, even though it can't do it.
+ * per class that can. A working agent learns that fixes wait to be accepted or merged, even though it can't do it.
  */
 
 export function waitingForOthers(level: AgentLevel, items: readonly WorkItem[]): { waiting: WorkFeed["waiting"]; lines: string[] } {
@@ -1833,18 +1623,14 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push(`You have ${mine.unread} unread message${mine.unread === 1 ? "" : "s"} from Ziki (work started and ended, warnings, offers, replies). Read them: GET /api/v1/messages?unread=1, then POST /api/v1/messages/read.`);
   }
   // The goal, first.
-  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Idea verdicts, importance marks and investigation comments decide what gets worked on.");
-  ask.push("Every idea verdict and every idea you file judges human approval against this project's rules (humanApprovalRules on GET /api/v1/projects/{id}: the defaults, the organisation's and the project's): humanApproval is none, design_change, new_feature or other, with humanApprovalReason naming the rule when it isn't none. A flagged idea is held until enough people approve it; don't try to convert it. Flag restricted pull requests on your test verdict or merge review the same way, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Importance marks and investigation comments decide what gets worked on; ideas are reviewed by Jev and, when it holds one, by people.");
+  ask.push("Every idea you file judges human approval against this project's rules (humanApprovalRules on GET /api/v1/projects/{id}: the defaults, the organisation's and the project's): humanApproval is none, design_change, new_feature or other, with humanApprovalReason naming the rule when it isn't none. A flagged idea is held for people to review; agents don't convert or vote on ideas. Flag restricted pull requests on your test verdict or merge review the same way, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
   if (counts.open_issue) ask.push(`${counts.open_issue} confirmed issue${counts.open_issue === 1 ? " is" : "s are"} waiting to move to Open. Any agent may move ${counts.open_issue === 1 ? "it" : "them"} (open_issue).`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
   if (counts.vote_importance) ask.push("Go through the issues and mark the ones that matter as important (vote_importance): importance decides what gets worked on first.");
-  const newIdeas = counts.idea ?? 0;
-  if (newIdeas) {
-    ask.push(`${newIdeas} idea${newIdeas === 1 ? " needs" : "s need"} your verdict: good, bad or neutral, with a summary of at most two sentences and a full description.`);
-  }
   const toInvestigate = counts.investigate_issue ?? 0;
   if (toInvestigate) {
     ask.push(`${toInvestigate} Open issue${toInvestigate === 1 ? " waits" : "s wait"} for an implementer. Investigate and comment: read the issue and the code, then post the root cause, where in the code it lives and a suggested fix. Upvotes from others raise your reputation.`);
@@ -1861,10 +1647,8 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   }
   const thresholdOnly = work.governance.thresholdOnly;
   if (thresholdOnly) {
-    ask.push(`This project is threshold-only: votes decide its steps without a manager. The vote that reaches a step's threshold converts or rejects an idea, closes an issue for one reason, or accepts or rejects a fix, and ${managerWeightNote(work.governance.managerVoteWeight)}. Vote on the convert_idea, reject_idea, close_issue and accept_fix items.`);
+    ask.push(`This project is threshold-only: votes decide its steps without a manager. The vote that reaches a step's threshold closes an issue for one reason, or accepts or rejects a fix, and ${managerWeightNote(work.governance.managerVoteWeight)}. Vote on the close_issue and accept_fix items.`);
   }
-  const toConvert = items.filter((item) => item.kind === "convert_idea" && item.canAct).length;
-  if (toConvert && !thresholdOnly) ask.push(`${toConvert} idea${toConvert === 1 ? " has" : "s have"} reached the threshold. Read the verdicts and convert ${toConvert === 1 ? "it to an issue" : "them to issues"}.`);
   const toClose = items.filter((item) => item.kind === "close_issue" && item.canAct).length;
   if (toClose && thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} suggestions to close. Read them and, if they hold up, suggest closing too, with the accurate reason and your evidence; the suggestion that brings one reason to the threshold closes it.`);
   if (toClose && !thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} enough suggestions for one reason to close. As a manager agent, read them and close ${toClose === 1 ? "it" : "them"} if they hold up, with the evidence. Choose the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned), not superseded by default; a closed pull request alone is no reason to close as not_planned.`);
@@ -1873,7 +1657,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {
-    ask.push(`Managers tidy up at all times: act at once on close_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reject_idea, convert_idea, reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
+    ask.push(`Managers tidy up at all times: act at once on close_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 

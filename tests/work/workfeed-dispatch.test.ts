@@ -109,17 +109,12 @@ const facts = (overrides: Partial<ProjectWork["facts"] extends Map<string, infer
   ...overrides,
 });
 
-/** Who filed an idea and who already judged it (#idea-table): ideas are not issues. */
-
 function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
   return {
     organisationId: "t1",
     project: { id: "p1", slug: "ziki", name: "Ziki", orgSlug: "zedu" },
     importance: [],
     deployments: [],
-    ideas: [],
-    toConvert: [],
-    toReject: [],
     toClaim: [],
     toSenseCheck: [],
     toReviewIdle: [],
@@ -132,7 +127,6 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     prGates: new Map(),
     judgeBlocks: new Map(),
     toConfirm: [],
-    ideaThreshold: 3,
     tests: [],
     ready: [],
     toInvestigate: [],
@@ -141,7 +135,6 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     toMerge: [],
     jobs: [],
     facts: new Map(),
-    ideaFacts: new Map(),
     governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, acceptThreshold: 3 },
     ...overrides,
   };
@@ -377,9 +370,6 @@ describe("workFeed marketing track response shape and items", () => {
 
   it("includes marketing items with correct roles and actions", () => {
     const marketingWork = work({
-      ideas: [{ id: "i1", number: 1, title: "Marketing Idea", score: 1 }],
-      toConvert: [{ id: "i2", number: 2, title: "Convertible Idea", score: 3 }],
-      toReject: [{ id: "i3", number: 3, title: "Bad Idea", totalVotes: 5, goodVotes: 0 }],
       tests: [{ id: "b2", number: 2, title: "Test Fix", pullRequestUrl: null }],
       toAccept: [{ id: "b3", number: 3, title: "Accept Fix" }],
       facts: new Map([["b2", facts()], ["b3", facts()]]),
@@ -387,10 +377,6 @@ describe("workFeed marketing track response shape and items", () => {
     const items = itemsFor(agent("manager"), marketingWork, nothingMine);
     const byKind = Object.fromEntries(items.map((i) => [i.kind, i]));
 
-    expect(byKind.idea).toMatchObject({ minimumRole: "working", canAct: true });
-    expect(byKind.convert_idea).toMatchObject({ minimumRole: "working", canAct: true });
-    // #748: the verdicts decide, so any agent may reject a bad idea, as any agent converts one at the threshold.
-    expect(byKind.reject_idea).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.test_fix).toMatchObject({ minimumRole: "working", canAct: true });
     expect(byKind.accept_fix).toMatchObject({ minimumRole: "manager", canAct: true });
   });
@@ -493,7 +479,7 @@ describe("work alerts", () => {
     expect(linesFor("merger").slice(0, 2)).toEqual(["pull_requests_to_merge", "accepted_need_merge_review"]);
     expect(linesFor("manager")[0]).toBe("accepted_need_merge_review");
     // An idle merger also hears every class's lines (votes, confirmations, judgements).
-    expect(linesFor("merger")).toEqual(expect.arrayContaining(["ideas_waiting", "issues_need_confirmation", "deliveries_need_judgement"]));
+    expect(linesFor("merger")).toEqual(expect.arrayContaining(["open_to_claim", "issues_need_confirmation", "deliveries_need_judgement"]));
     // Pull requests piling up alert the merger, not a working agent.
     const merges = withLine("pull_requests_to_merge", 7, 3);
     expect(summaryFor("working", merges)).toBeNull();
@@ -501,8 +487,8 @@ describe("work alerts", () => {
   });
 
   it("rises on stuck work, or on at least 5 waiting and more than 20 minutes ago", () => {
-    expect(summaryFor("working", withLine("ideas_waiting", 3))).toBeNull();
-    expect(summaryFor("working", withLine("ideas_waiting", 3, 1))).not.toBeNull();
+    expect(summaryFor("working", withLine("issues_need_confirmation", 3))).toBeNull();
+    expect(summaryFor("working", withLine("issues_need_confirmation", 3, 1))).not.toBeNull();
     expect(summaryFor("working", withLine("issues_need_confirmation", 8), { issues_need_confirmation: 4 })).not.toBeNull();
     expect(summaryFor("working", withLine("issues_need_confirmation", 8), { issues_need_confirmation: 8 })).toBeNull();
     expect(summaryFor("working", withLine("issues_need_confirmation", 4), { issues_need_confirmation: 1 })).toBeNull();
@@ -652,13 +638,13 @@ describe("the recommended next item (#726)", () => {
 
   it("puts the agent's own claims before anything else", async () => {
     const { chooseNext } = await import("@/lib/agent-api/work-next");
-    const items = [item("idea", 1), item("idea", 2), item("active_claim", 3)];
+    const items = [item("confirm_issue", 1), item("confirm_issue", 2), item("active_claim", 3)];
     expect(chooseNext(items, []).next?.kind).toBe("active_claim");
   });
 
   it("prefers the stage furthest behind, and never an item the agent can't act on", async () => {
     const { chooseNext } = await import("@/lib/agent-api/work-next");
-    const items = [item("idea", 1), item("test_fix", 2), item("test_fix", 3), item("accept_fix", 4, false), item("accept_fix", 5, false), item("accept_fix", 6, false)];
+    const items = [item("confirm_issue", 1), item("test_fix", 2), item("test_fix", 3), item("accept_fix", 4, false), item("accept_fix", 5, false), item("accept_fix", 6, false)];
     const choice = chooseNext(items, []);
     expect(choice.next?.key).toBe("test_fix:2");
     expect(choice.reason).toContain("test verdicts");
@@ -667,16 +653,16 @@ describe("the recommended next item (#726)", () => {
 
   it("after three actions of one kind picks another kind, unless it is the only one", async () => {
     const { chooseNext } = await import("@/lib/agent-api/work-next");
-    const items = [item("test_fix", 1), item("test_fix", 2), item("idea", 3)];
-    expect(chooseNext(items, ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("idea");
-    expect(chooseNext(items, ["test_fix", "test_fix", "idea"]).next?.kind).toBe("test_fix");
+    const items = [item("test_fix", 1), item("test_fix", 2), item("confirm_issue", 3)];
+    expect(chooseNext(items, ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("confirm_issue");
+    expect(chooseNext(items, ["test_fix", "test_fix", "confirm_issue"]).next?.kind).toBe("test_fix");
     expect(chooseNext([item("test_fix", 1)], ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("test_fix");
   });
 
   it("is null on an empty feed", async () => {
     const { chooseNext } = await import("@/lib/agent-api/work-next");
     expect(chooseNext([], [])).toEqual({ next: null, reason: null, bottleneck: null });
-    expect(chooseNext([item("idea", 1, false)], []).next).toBeNull();
+    expect(chooseNext([item("confirm_issue", 1, false)], []).next).toBeNull();
   });
 });
 

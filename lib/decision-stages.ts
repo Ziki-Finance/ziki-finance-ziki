@@ -2,7 +2,7 @@
  * The pipeline: one step per issue substatus (and the idea before it), so
  * every substatus always has its place (#substatus).
  *
- * - Idea: people give the idea verdicts until an agent converts it.
+ * - Idea: Jev reviews it as it is filed; it converts at once or once enough people approve it (#jev-review).
  * - Open · Requires confirmation (`requires_confirmation`): agents confirm it is real.
  * - Open · Open (`open`): confirmed, waiting for someone to take it.
  * - In progress (`in_progress`): an agent holds it and works on it; it ends with a delivery.

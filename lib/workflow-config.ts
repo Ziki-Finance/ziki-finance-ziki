@@ -21,7 +21,6 @@ export type ProjectWorkflowValues = {
   confirmationsNeeded: number;
   verdictsNeeded: number;
   autoMerge: boolean;
-  ideaThreshold: number;
   abandonCheckMinutes: number;
   abandonThreshold: number;
   closeThreshold: number;
@@ -40,8 +39,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   verdictsNeeded: 3,
   // The accepted fix's linked PR is merged automatically when possible.
   autoMerge: true,
-  // An idea can be converted to an issue once good minus bad votes reach 3.
-  ideaThreshold: 3,
   // In progress work with no update for 2 hours is idle (lib/agent-api/idle.ts): held work
   // is put up for a sense check (#abandon), work nobody holds goes to a manager agent (#idle).
   abandonCheckMinutes: 120,
@@ -69,7 +66,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
 export const WORKFLOW_LIMITS = {
   confirmationsNeeded: { min: 1, max: 5 },
   verdictsNeeded: { min: 1, max: 5 },
-  ideaThreshold: { min: 1, max: 100 },
   abandonCheckMinutes: { min: 0, max: 10080 },
   abandonThreshold: { min: 1, max: 100 },
   closeThreshold: { min: 1, max: 100 },
@@ -78,6 +74,9 @@ export const WORKFLOW_LIMITS = {
   revisionLimit: { min: 1, max: 10 },
   humanApprovalsNeeded: { min: 1, max: 10 },
 } as const;
+
+/** #jev-review: how many people other than the filer approve an idea held for review, or for escalated review. */
+export const REVIEW_APPROVAL_LIMITS = { min: 1, max: 10 } as const;
 
 const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
   const { min, max } = WORKFLOW_LIMITS[field];
@@ -92,7 +91,6 @@ export const workflowSettingsSchema = z.object({
   confirmationsNeeded: boundedInt("confirmationsNeeded", "Confirmations needed"),
   verdictsNeeded: boundedInt("verdictsNeeded", "Merge verdicts needed"),
   autoMerge: z.boolean({ error: "Auto-merge must be on or off." }),
-  ideaThreshold: boundedInt("ideaThreshold", "Idea threshold"),
   abandonCheckMinutes: boundedInt("abandonCheckMinutes", "Sense check after"),
   abandonThreshold: boundedInt("abandonThreshold", "Abandoned threshold"),
   closeThreshold: boundedInt("closeThreshold", "Close threshold"),
@@ -128,7 +126,6 @@ export function workflowValues(
     confirmationsNeeded: row?.confirmationsNeeded ?? DEFAULT_PROJECT_WORKFLOW.confirmationsNeeded,
     verdictsNeeded: row?.verdictsNeeded ?? DEFAULT_PROJECT_WORKFLOW.verdictsNeeded,
     autoMerge: row?.autoMerge ?? DEFAULT_PROJECT_WORKFLOW.autoMerge,
-    ideaThreshold: row?.ideaThreshold ?? DEFAULT_PROJECT_WORKFLOW.ideaThreshold,
     abandonCheckMinutes: row?.abandonCheckMinutes ?? DEFAULT_PROJECT_WORKFLOW.abandonCheckMinutes,
     abandonThreshold: row?.abandonThreshold ?? DEFAULT_PROJECT_WORKFLOW.abandonThreshold,
     closeThreshold: row?.closeThreshold ?? DEFAULT_PROJECT_WORKFLOW.closeThreshold,
@@ -139,3 +136,21 @@ export function workflowValues(
     humanApprovalsNeeded: row?.humanApprovalsNeeded ?? organisationHumanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
   };
 }
+
+/** #jev-review: the organisation's two review counts. Escalated review needs at least as many people as review. */
+export const organisationReviewSchema = z
+  .object({
+    reviewApprovalsNeeded: z
+      .number({ error: "Approvals for review must be a number." })
+      .int("Approvals for review must be a whole number.")
+      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
+      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
+    escalatedReviewApprovalsNeeded: z
+      .number({ error: "Approvals for escalated review must be a number." })
+      .int("Approvals for escalated review must be a whole number.")
+      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for escalated review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
+      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for escalated review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
+  })
+  .refine((value) => value.escalatedReviewApprovalsNeeded >= value.reviewApprovalsNeeded, {
+    message: "Escalated review must need at least as many approvals as review.",
+  });

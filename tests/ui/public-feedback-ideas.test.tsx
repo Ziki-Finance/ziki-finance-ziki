@@ -6,9 +6,9 @@ vi.mock("@/lib/public-feedback-ideas", () => ({ feedbackSubmitterName: () => "Re
 import { PublicFeedbackIdeas } from "@/components/public-feedback-ideas";
 import type { FeedbackIdea } from "@/lib/public-feedback-ideas";
 const ideas: FeedbackIdea[] = Array.from({ length: 9 }, (_, index) => ({
-  number: index + 1, title: `Report ${index + 1}`, summary: null, description: "Details", status: "open", score: 0,
+  number: index + 1, title: `Report ${index + 1}`, summary: null, description: "Details", status: "open", reviewState: null, reviewApprovalsNeeded: null,
   createdAt: new Date(), updatedAt: new Date(), reporter: { name: "Reporter" }, publicSubmission: null,
-  type: null, issue: null, project: { name: "Web", slug: "web", workflow: null }, verdicts: [], _count: { verdicts: 0 },
+  type: null, issue: null, project: { name: "Web", slug: "web" }, _count: { reviews: 0 },
 }));
 it("limits the product preview to seven and links to its full list without Show more", () => {
   const html = renderToStaticMarkup(<PublicFeedbackIdeas orgSlug="team" ideas={ideas} viewAllHref="/team/feedback?view=ideas&project=web" />);
@@ -25,11 +25,12 @@ it("renders every server-paginated result and its pagination controls on the ful
   expect(html).toContain("Previous Next");
 });
 
-it("distinguishes an awaiting rejection decision from a completed rejection", () => {
-  const pending = { ...ideas[0], score: -4, verdicts: [{ opinion: "bad" as const, votes: 4 }], _count: { verdicts: 1 } };
-  const html = renderToStaticMarkup(<PublicFeedbackIdeas orgSlug="team" ideas={[pending]} />);
-  expect(html).toContain("Awaiting rejection decision");
-  const rejected = renderToStaticMarkup(<PublicFeedbackIdeas orgSlug="team" ideas={[{ ...pending, status: "rejected" }]} />);
+it("shows where an idea held for review stands, and nothing once it is rejected (#jev-review)", () => {
+  const held = { ...ideas[0], reviewState: "needs_review" as const, reviewApprovalsNeeded: 1, _count: { reviews: 0 } };
+  const html = renderToStaticMarkup(<PublicFeedbackIdeas orgSlug="team" ideas={[held]} />);
+  expect(html).toContain("Needs review (0 of 1)");
+  expect(html).not.toContain("vote");
+  const rejected = renderToStaticMarkup(<PublicFeedbackIdeas orgSlug="team" ideas={[{ ...held, status: "rejected", reviewState: "rejected" }]} />);
   expect(rejected).toContain("Rejected");
-  expect(rejected).not.toContain("Awaiting rejection decision");
+  expect(rejected).not.toContain("Needs review");
 });

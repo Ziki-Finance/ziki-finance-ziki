@@ -35,10 +35,9 @@ export const metadata = { title: "Workstream" };
 
 /**
  * The summary at the top: each kind of work under the issue status it moves
- * (Ideas, then the issue's main statuses), so the page reads at a glance.
+ * (the issue's main statuses), so the page reads at a glance.
  */
 const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
-  { label: "Ideas", kinds: ["idea", "convert_idea", "reject_idea"] },
   { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_importance", "investigate_issue", "review_offer"] },
   { label: "In progress", kinds: ["active_claim", "claim_window", "owner_message", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },

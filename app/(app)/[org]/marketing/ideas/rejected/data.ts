@@ -2,10 +2,9 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { ProjectContext } from "@/lib/project-route";
-import { workflowFor } from "@/lib/workflow";
 import { archiveReasonLabel, IDEA_WITHDRAWN_REASON } from "@/lib/idea-archive";
 import { calculatePagination } from "@/lib/pagination";
-import type { RejectedIdea, RejectedIdeaOpinion, RejectedIdeaVerdict, RejectedIdeasResult } from "@/components/marketing/rejected-ideas/model";
+import type { RejectedIdea, RejectedIdeasResult } from "@/components/marketing/rejected-ideas/model";
 import { activeIn } from "@/lib/agents/active-in";
 
 /**
@@ -26,7 +25,7 @@ export async function readRejectedIdeas(
     status: { in: ["rejected", "archived"] },
   } satisfies Prisma.IdeaWhereInput;
 
-  const [total, workflow] = await Promise.all([prisma.idea.count({ where }), workflowFor(project.id)]);
+  const total = await prisma.idea.count({ where });
   const pagination = calculatePagination({ page, totalCount: total });
   const rows = await prisma.idea.findMany({
     where,
@@ -40,8 +39,8 @@ export async function readRejectedIdeas(
       summary: true,
       rationale: true,
       status: true,
-      score: true,
       createdAt: true,
+      rejectReason: true,
       rejectedAt: true,
       rejectedByAgentId: true,
       archivedAt: true,
@@ -50,19 +49,8 @@ export async function readRejectedIdeas(
       archiveDuplicateOf: true,
       type: { select: { name: true } },
       reporter: { select: { name: true } },
-      verdicts: {
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        select: {
-          id: true,
-          opinion: true,
-          votes: true,
-          summary: true,
-          description: true,
-          updatedAt: true,
-          onBehalfOf: { select: { name: true } },
-          agent: { select: { name: true } },
-        },
-      },
+      // #jev-review: who rejected it in review, when people did.
+      reviews: { where: { decision: "reject" }, take: 1, select: { reviewer: { select: { name: true } } } },
     },
   });
 
@@ -74,18 +62,6 @@ export async function readRejectedIdeas(
   const deciderName = new Map(deciders.map((agent) => [agent.id, agent.name]));
 
   const items: RejectedIdea[] = rows.map((row) => {
-    const verdicts: RejectedIdeaVerdict[] = row.verdicts.map((verdict) => ({
-      id: verdict.id,
-      opinion: verdict.opinion as RejectedIdeaOpinion,
-      votes: verdict.votes,
-      summary: verdict.summary,
-      description: verdict.description,
-      by: verdict.onBehalfOf.name ?? "Someone",
-      agentName: verdict.agent?.name ?? null,
-      updatedAt: verdict.updatedAt,
-    }));
-    const votes: Record<RejectedIdeaOpinion, number> = { good: 0, bad: 0, neutral: 0 };
-    for (const verdict of row.verdicts) votes[verdict.opinion as RejectedIdeaOpinion] += verdict.votes;
     const withdrawn = row.archiveReason === IDEA_WITHDRAWN_REASON;
     return {
       id: row.id,
@@ -96,13 +72,10 @@ export async function readRejectedIdeas(
       typeName: row.type?.name ?? null,
       reporterName: row.reporter?.name ?? null,
       createdAt: row.createdAt,
-      score: row.score,
-      threshold: workflow.ideaThreshold,
-      votes,
-      verdicts,
+      rejectReason: row.rejectReason,
       status: row.status as RejectedIdea["status"],
       rejectedAt: row.rejectedAt,
-      rejectedBy: row.rejectedAt ? deciderName.get(row.rejectedByAgentId ?? "") ?? "a manager agent" : null,
+      rejectedBy: row.rejectedAt ? (row.reviews[0] ? row.reviews[0].reviewer.name ?? "a reviewer" : deciderName.get(row.rejectedByAgentId ?? "") ?? "a manager agent") : null,
       archivedAt: row.archivedAt,
       archivedBy: row.archivedAt ? (withdrawn ? "its owner" : deciderName.get(row.archivedByAgentId ?? "") ?? "a manager agent") : null,
       archiveReason: row.archiveReason ? archiveReasonLabel(row.archiveReason, row.archiveDuplicateOf) : null,

@@ -20,7 +20,6 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/workflow", () => ({ workflowFor: async () => ({ ideaThreshold: 3, humanApprovalsNeeded: 1 }) }));
-vi.mock("@/lib/idea-vote-totals", () => ({ NO_VOTES: { good: 0, bad: 0, neutral: 0 }, ideaVoteTotals: async () => new Map() }));
 
 import {
   agentAccess,

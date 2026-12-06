@@ -8,7 +8,9 @@ import type React from "react";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { approveDeliveredWorkAction, confirmLiveWorkAction } from "@/app/actions/human-steps";
-import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
+import { quickReviewIdeaAction } from "@/app/actions/idea-actions";
+import { IdeaReviewBadge } from "@/components/idea-review-badge";
+import type { ReviewStateValue } from "@/lib/idea-review-labels";
 import { CelebrationStyles, DancingAgent, Fireworks, Hearts } from "@/components/celebrate";
 import { LocalTime } from "@/components/local-time";
 import { IDEA_ADDED_EVENT } from "@/lib/just-added";
@@ -615,7 +617,6 @@ function DeliveredActions({ item, className = "" }: { item: WorkFeedItem; classN
   );
 }
 
-/** A new idea that needs your OK (#just-added): open, and you haven't given it a verdict yet. */
 /** A new idea for the New Tickets & Features tab; `files` holds its first image, shown as the card's picture (#idea-screenshot). */
 export type JustAddedIdea = {
   id: string;
@@ -626,7 +627,12 @@ export type JustAddedIdea = {
   href: string;
   projectName: string | null;
   files: WorkFeedItem["files"];
+  /** You approved it in review (#jev-review). */
   approved: boolean;
+  /** You may approve it now: it is held for review, it isn't yours and you haven't reviewed it. */
+  canReview: boolean;
+  /** Its review, while it is held. */
+  review?: { state: ReviewStateValue | null; approvals: number; needed: number | null } | null;
   /** What the suggestion is (lib/work-category.ts `ideaKindOf`): a Fix or a Feature, not yet accepted. */
   kind: "fix" | "feature";
   /** #human-approval-gate: the kind it is held for until enough people approve it; null when it isn't held. */
@@ -640,8 +646,8 @@ function ProjectTag({ name }: { name: string | null }) {
 }
 
 /**
- * New ideas at the top of Needs your OK (#just-added): each highlighted as something to do, with Approve (your good
- * verdict, as on the ideas list). The one the chat has just filed flashes, so it is clear where it went.
+ * New ideas at the top of Needs your OK (#just-added): each highlighted as something to do, with Approve (your review
+ * approval, #jev-review) when you may review it. The one the chat has just filed flashes, so it is clear where it went.
  */
 function IdeaOkCards({ ideas, flash }: { ideas: JustAddedIdea[]; flash: number | null }) {
   return (
@@ -665,7 +671,7 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
     start(async () => {
       let message: string | null;
       try {
-        message = (await quickIdeaVerdictAction(idea.id, "good"))?.error ?? null;
+        message = (await quickReviewIdeaAction(idea.id, "approve"))?.error ?? null;
       } catch {
         message = "Could not save that. Please try again.";
       }
@@ -709,12 +715,14 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
           </span>
           {approved ? (
             <span className={PILL} style={PILL_TONES.green}>✓ Approved</span>
-          ) : (
-            <button type="button" onClick={approve} disabled={pending} aria-label={`Approve ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number}: give it your good verdict`} className={IDEA_RAISED}>
+          ) : idea.canReview ? (
+            <button type="button" onClick={approve} disabled={pending} aria-label={`Approve ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number} in review`} className={IDEA_RAISED}>
               <LightBulb />
               Approve
             </button>
-          )}
+          ) : idea.review ? (
+            <IdeaReviewBadge state={idea.review.state} approvals={idea.review.approvals} needed={idea.review.needed} />
+          ) : null}
           {error ? <p role="alert" className="m-0 max-w-[220px] text-[12px] text-zk-bad-fg">{error}</p> : null}
         </div>
       </div>

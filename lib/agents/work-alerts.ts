@@ -65,7 +65,6 @@ export const NO_SHARE_AT = 3;
 export const NEW_AGENT_MS = 24 * 60 * 60_000;
 
 export type ProjectLineKey =
-  | "ideas_waiting"
   | "issues_need_confirmation"
   | "open_to_claim"
   | "deliveries_need_judgement"
@@ -91,13 +90,6 @@ const stuckNote = (stuck: number, after: string) => (stuck > 0 ? `, ${stuck} of 
 
 /** The lines, in the order a working agent hears them. */
 export const PROJECT_LINES: Record<ProjectLineKey, LineRule> = {
-  ideas_waiting: {
-    minimum: "working",
-    stuckAfterMs: 30 * 60_000,
-    shareCap: 10,
-    verb: "vote on",
-    text: (n, stuck) => `${n} ${s(n, "idea is", "ideas are")} waiting for votes to become ${s(n, "an issue", "issues")}${stuckNote(stuck, "30 min with no new vote")}`,
-  },
   issues_need_confirmation: {
     minimum: "working",
     stuckAfterMs: 30 * 60_000,

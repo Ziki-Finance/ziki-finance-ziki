@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
+import { quickReviewIdeaAction } from "@/app/actions/idea-actions";
 import type { IdeaListRow } from "@/components/ideas-list";
 import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
@@ -10,14 +10,15 @@ import { IDEA_RAISED, IssueThumb, LightBulb, PILL } from "@/components/work-feed
 import { cleanTitle } from "@/lib/issue-title";
 import { HumanApprovalChip } from "@/components/human-approval-chip";
 import { PILL_TONES } from "@/lib/pill-tones";
+import { reviewBadgeLabel } from "@/lib/idea-review-labels";
 import { ideaPath, type ProjectRef } from "@/lib/project-paths";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
 /**
  * The Overview's New Ideas tab (#work-feed): the ideas as the Work Feed's cards, on the same gray inset. Each card has
- * a picture for its kind, the title, "Idea #n · project · who filed it · score · when", and on the right Approve (your
- * good verdict, one tap) while you can still give it, else where it stands. Clicking a card unfolds it in place for a
+ * a picture for its kind, the title, "Idea #n · project · who filed it · when", and on the right Approve (your review,
+ * one tap) while the idea is held for review and you may review it (#jev-review), else where it stands. Clicking a card unfolds it in place for a
  * quick glance (its summary and description, and a link to the whole idea); clicking its head folds it.
  */
 export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: IdeaListRow[]; empty?: React.ReactNode }) {
@@ -45,7 +46,7 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
                 <span className="tabular-nums">Idea #{idea.number}</span>
                 {idea.projectName ? ` · ${idea.projectName}` : ""}
                 {idea.reporterName ? ` · ${idea.reporterName}` : ""}
-                {` · score ${idea.threshold === null ? idea.score : `${idea.score}/${idea.threshold}`}`} · <LocalTime date={idea.createdAt} />
+                {" · "}<LocalTime date={idea.createdAt} />
               </span>
             </span>
           </button>
@@ -69,7 +70,7 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
                   )}
                   {idea.reporterName ? <p className="m-0 mt-4 text-[13.5px] text-zk-muted">Filed by {idea.reporterName}</p> : null}
                 </div>
-                {/* At the bottom: the whole idea, with its verdicts. */}
+                {/* At the bottom: the whole idea, with its review. */}
                 <Link href={ideaPath(idea.ref ?? slug, idea.number)} className={`mt-5 inline-flex items-center gap-1 text-[13.5px] font-medium text-zk-accent hover:underline ${focus}`}>
                   Open the full idea
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
@@ -89,22 +90,20 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
   );
 }
 
-/** A card's right: Approve while the viewer can give it a good verdict; else where the idea stands, as a pill. */
+/** A card's right: Approve while the viewer may review the held idea; else where the idea stands, as a pill. */
 function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: string }) {
-  const [approved, setApproved] = useState(Boolean(idea.approvedByMe));
+  const [approved, setApproved] = useState(idea.myReview === "approve");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const reached = idea.threshold !== null && idea.score >= idea.threshold;
 
   const pill = (label: string, tone: keyof typeof PILL_TONES) => (
     <span className={`${PILL} ${className}`} style={PILL_TONES[tone]}>{label}</span>
   );
   if (idea.archived) return pill("Archived", "grey");
   if (idea.rejected) return pill("Rejected", "red");
-  if (idea.bad) return pill("Reject advised", "red");
   if (approved) return pill("✓ Approved", "green");
-  // At the threshold it waits for an agent to convert it; another good verdict is refused.
-  if (reached) return pill("Ready to convert", "blue");
+  const label = idea.review ? reviewBadgeLabel(idea.review.state, idea.review.approvals, idea.review.needed) : null;
+  if (!idea.canReview) return label ? pill(label, idea.review?.state === "needs_escalated_review" ? "red" : "yellow") : null;
 
   const approve = () => {
     setError(null);
@@ -112,7 +111,7 @@ function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: s
     startTransition(async () => {
       let message: string | null;
       try {
-        message = (await quickIdeaVerdictAction(idea.id, "good"))?.error ?? null;
+        message = (await quickReviewIdeaAction(idea.id, "approve"))?.error ?? null;
       } catch {
         message = "Could not save that. Please try again.";
       }
@@ -128,7 +127,7 @@ function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: s
         type="button"
         onClick={approve}
         disabled={pending}
-        aria-label={`Approve idea #${idea.number}: give it your good verdict`}
+        aria-label={`Approve idea #${idea.number}${label ? `: ${label}` : ""}`}
         // Approve Idea (#idea-approve): yellow with a light bulb, as in the Work Feed.
         className={`${IDEA_RAISED} ${error ? "ring-2 ring-zk-bad-fg" : ""}`}
       >

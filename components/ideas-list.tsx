@@ -4,9 +4,9 @@ import type { HumanApprovalKindValue } from "@/lib/human-approval-defaults";
 import Link from "next/link";
 import { WorkSegmentFoot, WorkSegmentHeading } from "@/components/work-segment";
 import type { WorkCategory } from "@/lib/work-category";
-import { IdeaVoteBadge } from "@/components/vote-badge";
 import { IdeaRowStatus } from "@/components/issue-row-status";
-import { IdeaPathChips } from "@/components/idea-path";
+import { IdeaReviewBadge } from "@/components/idea-review-badge";
+import type { ReviewStateValue } from "@/lib/idea-review-labels";
 import { LocalTime } from "@/components/local-time";
 import { ideaPath, type ProjectRef } from "@/lib/project-paths";
 import { SortHeader } from "@/components/sort-header";
@@ -16,9 +16,6 @@ export type IdeaListRow = {
   id: string;
   number: number;
   title: string;
-  score: number;
-  /** The project's `ideaThreshold`; null when it could not be read. */
-  threshold: number | null;
   createdAt: Date;
   reporterName: string | null;
   /** Opened in place on the Overview (#work-feed): its summary and description, trimmed. */
@@ -28,19 +25,17 @@ export type IdeaListRow = {
   ref?: ProjectRef;
   /** Its project's name, shown when the list holds every project. */
   projectName?: string | null;
-  verdicts: number;
-  /** A manager agent rejected it (#idea-rejected). */
+  /** It was rejected (#idea-rejected), in review or by an owner. */
   rejected?: boolean;
   /** A manager agent archived it (#idea-archive): the reason in words, e.g. "Already implemented". */
   archived?: string | null;
-  /** Bad: manager agents are advised to reject it (lib/idea-rejection.ts). */
-  bad?: boolean;
-  /** Weighted good and bad votes (#724), shown as columns; 0 when nobody voted. */
-  good: number;
-  badVotes: number;
-  /** The viewer already gave it a verdict (good, bad or neutral): its path shows In progress → Done, not Approve. */
-  approvedByMe?: boolean;
-  /** The latest thing that happened to it: an edit, a verdict, a rejection or archiving. */
+  /** #jev-review: where review left it, and its approvals so far. */
+  review?: { state: ReviewStateValue | null; approvals: number; needed: number | null } | null;
+  /** The viewer may approve or reject it now (it is held, it isn't theirs, they haven't reviewed it). */
+  canReview?: boolean;
+  /** The viewer's own review of it, if any. */
+  myReview?: "approve" | "reject" | null;
+  /** The latest thing that happened to it: an edit, a review, a rejection or archiving. */
   lastUpdateAt?: Date;
   /** #human-approval-gate: the kind an open idea is held for until enough people approve it; null when it isn't held. */
   held?: HumanApprovalKindValue | null;
@@ -48,8 +43,8 @@ export type IdeaListRow = {
 
 /**
  * The Ideas tab's New ideas, Drafted and Rejected ideas lists (#idea-table, #idea-rejected). Ideas are not issues: they
- * have their own pages (their numbers come from the issues' sequence), take verdicts instead of votes, and
- * leave this list once an agent converts them.
+ * have their own pages (their numbers come from the issues' sequence), take no votes, and leave this list once they
+ * become issues: at once when Jev approves them, or once enough people approve them in review (#jev-review).
  */
 export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort = DEFAULT_IDEA_SORT }: {
   slug: ProjectRef;
@@ -73,7 +68,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
       <div className="rounded-panel border border-zk-border bg-zk-surface px-4 py-12 text-center">
         <p className="font-bold text-zk-text">Nothing here right now.</p>
         <p className="mt-1.5 text-sm text-zk-muted">
-          {empty ?? "New ideas show up here until an agent converts them to issues."}
+          {empty ?? "New ideas waiting for review show up here until enough people approve them."}
         </p>
       </div>
     );
@@ -86,41 +81,30 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                   !last ? "border-b border-zk-divider" : ""
                 }`}
               >
-                <div className="issues-vote w-[52px] shrink-0">
-                  <IdeaVoteBadge
-                    ideaId={idea.id}
-                    good={idea.good}
-                    bad={idea.badVotes}
-                    score={idea.score}
-                    threshold={idea.threshold}
-                    votable={!idea.rejected && !idea.archived}
-                  />
-                </div>
                 <Link
                   href={ideaPath(idea.ref ?? slug, idea.number)}
                   className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-electric-blue"
                 >
                   {idea.held ? <HumanApprovalChip kind={idea.held} className="self-start" /> : null}
+                  {idea.review ? <IdeaReviewBadge state={idea.review.state} approvals={idea.review.approvals} needed={idea.review.needed} className="self-start" /> : null}
                   <span className="issues-row-title text-sm font-semibold leading-snug text-zk-text">{idea.title}</span>
                   <span className="issues-row-meta flex flex-wrap items-center gap-2 text-xs text-zk-muted">
                     <span className="font-mono tabular-nums">Idea #{idea.number}</span>
                     {idea.projectName ? <span className="rounded bg-zk-chip px-1.5 py-px text-[11px] font-medium text-zk-text2">{idea.projectName}</span> : null}
                     {idea.reporterName ? <span>{idea.reporterName}</span> : null}
-                    <span>
-                      {idea.verdicts} verdict{idea.verdicts === 1 ? "" : "s"}
-                    </span>
                     <LocalTime date={idea.createdAt} />
                     <span className="inline-flex min-w-0 md:sr-only">
-                      <IdeaRowStatus score={idea.score} threshold={idea.threshold} rejected={idea.rejected} archived={idea.archived} bad={idea.bad} />
+                      <IdeaRowStatus rejected={idea.rejected} archived={idea.archived} review={idea.review} />
                     </span>
                   </span>
                 </Link>
                 <span className="hidden w-24 shrink-0 text-xs text-zk-muted md:block" data-testid="idea-last-update">
                   {idea.lastUpdateAt ? <LocalTime date={idea.lastUpdateAt} /> : null}
                 </span>
-                {/* Idea → In progress → Done (or → Rejected), like the Live tab's deploy steps. Wider than the issues' status cell. */}
-                <span className="issues-status-cell" style={{ width: 264, flexBasis: 264 }}>
-                  <IdeaPathChips ideaId={idea.id} approvedByMe={Boolean(idea.approvedByMe)} score={idea.score} threshold={idea.threshold} rejected={idea.rejected} archived={idea.archived} bad={idea.bad} />
+                {/* Where it stands: review with its approvals, rejected or archived. */}
+                <span className="issues-status-cell hidden md:flex" style={{ width: 264, flexBasis: 264 }}>
+                  <IdeaRowStatus rejected={idea.rejected} archived={idea.archived} review={idea.review} />
+                  {idea.myReview ? <span className="ml-2 text-xs text-zk-muted">You {idea.myReview === "approve" ? "approved" : "rejected"} it</span> : null}
                 </span>
               </li>
   );
@@ -130,9 +114,6 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
         <div>
           <div className="issues-table-heading">
             {/* Each column sorts the list on the server; the choice is kept in a cookie (#column-sort). */}
-            <span className="w-[52px]">
-              <SortHeader label="Score" current={sort} first="score" second="score_asc" cookie={IDEA_SORT_COOKIE} />
-            </span>
             <span className="min-w-0 flex-1">
               <SortHeader label="Idea" current={sort} first="title" second="title_desc" firstDescending={false} cookie={IDEA_SORT_COOKIE} />
             </span>

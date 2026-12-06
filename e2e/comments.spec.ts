@@ -2,11 +2,13 @@ import { e2eDb } from "./db";
 import { test, expect, fileIssue, reportIssue } from "./fixtures";
 import { emailFor } from "./users";
 
-test("a report is an idea, on its own page, that takes verdicts, not comments", async ({ page, uniq }) => {
-  await reportIssue(page, uniq("Idea verdict check"));
+test("a report is an idea, on its own page, that people review instead of voting on (#jev-review)", async ({ page, uniq }) => {
+  await reportIssue(page, uniq("Idea review check"));
   await expect(page).toHaveURL(/\/ideas\/\d+$/);
-  await expect(page.getByRole("heading", { name: /Idea verdicts/i })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add comment" })).toHaveCount(0);
+  // No OpenRouter key here, so Jev isn't asked and the idea waits for one person's review.
+  await expect(page.getByRole("heading", { name: /^Review$/i })).toBeVisible();
+  await expect(page.getByText(/Needs review \(0 of 1\)/).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Idea verdicts/i })).toHaveCount(0);
 });
 
 test("an issue at Requires confirmation takes confirmations from the comment box, shown as comments, with replies", async ({ page, uniq, width }) => {

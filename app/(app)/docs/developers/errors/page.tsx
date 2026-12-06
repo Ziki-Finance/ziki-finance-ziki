@@ -68,8 +68,8 @@ const rows: ErrorRow[] = [
   {
     status: 409,
     code: "below_threshold",
-    meaning: "The idea's score has not reached the project's ideaThreshold.",
-    fix: "Wait for more verdicts, then convert it again.",
+    meaning: "The step's votes have not reached the project's threshold yet (confirmations to open an issue, close suggestions to close one).",
+    fix: "Wait for more votes, then try again.",
   },
   {
     status: 409,

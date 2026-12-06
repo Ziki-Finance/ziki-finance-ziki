@@ -1,0 +1,218 @@
+import "server-only";
+
+/**
+ * #jev-review: Jev, Typesafe's decision model on OpenRouter, judges how much human review a newly filed idea needs.
+ *
+ * Jev is called through OpenRouter's Decisions API (`POST /api/alpha/decisions`), not chat completions: it answers a
+ * typed question with a choice, its probabilities and a confidence, and gives no explanation text. We ask one `choice`
+ * question, `review_level`, about the idea's state (its title, text, category and where it came from).
+ *
+ * This module only makes the call and reads the answer. What the idea then becomes (live, or held for review), the
+ * budget and the record are lib/idea-review.ts. It fails closed: a missing key, an HTTP error, a timeout, a refusal or
+ * a malformed answer is a failure, and a failure never approves anything.
+ */
+
+export const JEV_DEFAULT_MODEL = "typesafe/jev-1.14";
+export const JEV_ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
+/** How long we wait for Jev before treating the call as failed. */
+export const JEV_TIMEOUT_MS = 10_000;
+/** The least confidence an `auto_approve` answer needs to make an idea live without anyone looking at it. */
+export const JEV_AUTO_APPROVE_MIN_CONFIDENCE = 0.7;
+
+export const REVIEW_LEVELS = ["auto_approve", "human_review", "escalated_review"] as const;
+export type ReviewLevel = (typeof REVIEW_LEVELS)[number];
+
+/** The OpenRouter key: `OPEN_ROUTER_KEY`, or the spellings OpenRouter's own docs use. Empty when none is set. */
+export function openRouterKey(): string {
+  return (process.env.OPEN_ROUTER_KEY || process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_KEY || process.env.OPEN_ROUTER_API_KEY || "").trim();
+}
+
+/** The model to call: `JEV_MODEL` when set, else Jev 1.14. */
+export function jevModel(): string {
+  return process.env.JEV_MODEL?.trim() || JEV_DEFAULT_MODEL;
+}
+
+export const REVIEW_LEVEL_QUESTION = {
+  review_level: {
+    type: "choice",
+    instructions: "Decide how much human review this newly submitted idea needs before it becomes a ticket.",
+    criteria: {
+      auto_approve: "Clear, safe, on-topic, non-duplicate-looking, low-risk idea that can go live as a ticket immediately.",
+      human_review: "Unclear, possibly off-topic, low quality, or moderately risky; one more person should check it.",
+      escalated_review:
+        "Potentially harmful, abusive, spam, security-sensitive, legal/privacy-sensitive or high-impact; two people must check it.",
+    },
+  },
+} as const;
+
+/** What Jev reads about the idea. Built on the server from the saved idea, never from what a client sent. */
+export type JevIdeaState = {
+  title: string;
+  summary: string | null;
+  description: string;
+  /** The idea's category (its type, such as "Fix" or "Feature"), when it has one. */
+  category: string | null;
+  /** `product` or `marketing` work. */
+  track: string;
+  workspace: string;
+  project: string;
+  /** Who filed it: a person in the web app, an agent through the API, or a signed-out visitor. */
+  submittedBy: "human" | "agent" | "public";
+};
+
+export type JevUsage = { inputTokens: number; outputTokens: number; reportedCostUsd: number | null };
+
+export type JevFailureReason =
+  | "no_api_key"
+  | "http_error"
+  | "timeout"
+  | "network_error"
+  | "invalid_response"
+  | "refusal"
+  | "missing_answer";
+
+export type JevAnswer =
+  | {
+      ok: true;
+      model: string;
+      choice: ReviewLevel;
+      probabilities: Partial<Record<ReviewLevel, number>>;
+      /** Jev's confidence in its choice; its probability for the choice when it gives no confidence. */
+      confidence: number | null;
+      usage: JevUsage | null;
+    }
+  | {
+      ok: false;
+      model: string;
+      reason: JevFailureReason;
+      /** The HTTP status for `http_error`. */
+      status?: number;
+      /** Present when the call answered (a refusal, a malformed answer): it is still charged. */
+      usage: JevUsage | null;
+    };
+
+type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+
+export type JevCallOptions = {
+  apiKey?: string | null;
+  model?: string;
+  timeoutMs?: number;
+  fetchImpl?: FetchLike;
+};
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** OpenRouter's `usage`, as tokens and the dollar cost it reports. Null when it sent none. */
+export function readJevUsage(raw: unknown): JevUsage | null {
+  if (!raw || typeof raw !== "object") return null;
+  const usage = raw as Record<string, unknown>;
+  const input = finiteNumber(usage.input_tokens) ?? finiteNumber(usage.prompt_tokens);
+  const output = finiteNumber(usage.output_tokens) ?? finiteNumber(usage.completion_tokens);
+  if (input === null && output === null) return null;
+  return {
+    inputTokens: Math.max(0, Math.trunc(input ?? 0)),
+    outputTokens: Math.max(0, Math.trunc(output ?? 0)),
+    reportedCostUsd: finiteNumber(usage.cost),
+  };
+}
+
+function isReviewLevel(value: unknown): value is ReviewLevel {
+  return typeof value === "string" && (REVIEW_LEVELS as readonly string[]).includes(value);
+}
+
+/** Reads the decisions response. Anything but a well-formed `review_level` choice is a failure. */
+export function readJevResponse(body: unknown, model: string): JevAnswer {
+  const root = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+  const usage = readJevUsage(root?.usage);
+  const answers = root?.answers && typeof root.answers === "object" ? (root.answers as Record<string, unknown>) : null;
+  if (!answers) return { ok: false, model, reason: "invalid_response", usage };
+  const answer = answers.review_level;
+  if (!answer || typeof answer !== "object") return { ok: false, model, reason: "missing_answer", usage };
+  const { type, choice, probabilities, confidence } = answer as Record<string, unknown>;
+  if (type === "refusal") return { ok: false, model, reason: "refusal", usage };
+  if (type !== "choice" || !isReviewLevel(choice)) return { ok: false, model, reason: "invalid_response", usage };
+  const probs: Partial<Record<ReviewLevel, number>> = {};
+  if (probabilities && typeof probabilities === "object") {
+    for (const level of REVIEW_LEVELS) {
+      const value = finiteNumber((probabilities as Record<string, unknown>)[level]);
+      if (value !== null) probs[level] = value;
+    }
+  }
+  return {
+    ok: true,
+    // The dated model that answered (e.g. typesafe/jev-1.14-20261014), else the one asked for.
+    model: typeof root?.model === "string" && root.model ? root.model : model,
+    choice,
+    probabilities: probs,
+    confidence: finiteNumber(confidence) ?? probs[choice] ?? null,
+    usage,
+  };
+}
+
+/** Asks Jev how much review the idea needs. Never throws: every failure comes back as `ok: false`. */
+export async function askJev(state: JevIdeaState, options: JevCallOptions = {}): Promise<JevAnswer> {
+  const model = options.model ?? jevModel();
+  const apiKey = (options.apiKey === undefined ? openRouterKey() : options.apiKey)?.trim();
+  if (!apiKey) return { ok: false, model, reason: "no_api_key", usage: null };
+  const fetchImpl: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? JEV_TIMEOUT_MS);
+  try {
+    let response: Response;
+    try {
+      response = await fetchImpl(JEV_ENDPOINT, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, state, questions: REVIEW_LEVEL_QUESTION }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      return { ok: false, model, reason: controller.signal.aborted || isAbortError(error) ? "timeout" : "network_error", usage: null };
+    }
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch (error) {
+      if (controller.signal.aborted || isAbortError(error)) return { ok: false, model, reason: "timeout", usage: null };
+      body = null;
+    }
+    if (!response.ok) {
+      const usage = readJevUsage(body && typeof body === "object" ? (body as Record<string, unknown>).usage : null);
+      return { ok: false, model, reason: "http_error", status: response.status, usage };
+    }
+    return readJevResponse(body, model);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
+}
+
+export type ReviewOutcome = {
+  level: ReviewLevel;
+  /** Why it is held when Jev's answer didn't decide it: a failure, low confidence, or the filer's own flag. */
+  reason: JevFailureReason | "low_confidence" | "flagged_by_filer" | null;
+};
+
+/**
+ * What Jev's answer means for the idea. Only a confident `auto_approve` makes it live; a failure of any kind is human
+ * review (never approval); `escalated_review` stays escalated. An idea its filer flagged as needing human approval
+ * (#human-approval-gate) is never approved without a person.
+ */
+export function reviewOutcome(
+  answer: JevAnswer,
+  options: { minConfidence?: number; flaggedByFiler?: boolean } = {},
+): ReviewOutcome {
+  if (!answer.ok) return { level: "human_review", reason: answer.reason };
+  if (answer.choice === "auto_approve") {
+    const minConfidence = options.minConfidence ?? JEV_AUTO_APPROVE_MIN_CONFIDENCE;
+    if (answer.confidence === null || answer.confidence < minConfidence) return { level: "human_review", reason: "low_confidence" };
+    if (options.flaggedByFiler) return { level: "human_review", reason: "flagged_by_filer" };
+    return { level: "auto_approve", reason: null };
+  }
+  return { level: answer.choice, reason: null };
+}

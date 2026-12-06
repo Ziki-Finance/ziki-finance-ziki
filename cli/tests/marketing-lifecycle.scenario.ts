@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { claimIssue, FILES, feedItem, fileIssue, ok, refused, unique, ziki, type Agent } from "./helpers";
+import { claimIssue, FILES, feedItem, fileIssue, ok, refused, toIssue, unique, ziki, type Agent } from "./helpers";
 
 /**
  * One marketing task from proposal to Live, through the CLI
- * (docs/ziki-for-agents.md, "Marketing work"): the verdict at the threshold
+ * (docs/ziki-for-agents.md, "Marketing work"): its review (#jev-review)
  * opens it, delivery is a link, not good sends it back to the same worker, and
  * a manager's accept publishes it, and nobody is paid: tasks carry no price. The
  * steps only product work has are refused, so nothing moves through them.
@@ -20,11 +20,8 @@ async function openTask(label: string): Promise<string> {
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
   });
-  for (const agent of ["bob", "cara", "eli"] as const) {
-    const given = await ok(agent, "give-idea-verdict", { humanApproval: "none", id: proposal.idea.id, opinion: "good", summary: "Worth doing.", description: "This serves the current focus." });
-    if (given.decided?.outcome === "converted") return given.decided.issueId as string;
-  }
-  throw new Error("The verdict at the threshold should have opened it.");
+  // #jev-review: Jev makes it live, or people approve it; either way it opens.
+  return toIssue(proposal.idea.id as string);
 }
 
 const judge = (agent: Agent, id: string, goodToMerge: boolean) =>
@@ -40,7 +37,7 @@ describe("a marketing task from proposal to Live", () => {
     id = await openTask("CLI marketing lifecycle: launch post");
   });
 
-  it("opens on the deciding verdict, with no confirmation step, and only on the marketing feed", async () => {
+  it("opens once reviewed, with no confirmation step, and only on the marketing feed", async () => {
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ track: "marketing", status: "open", substatus: "open", revisionCount: 0 });
     const product = await ok("dana", "work");
     expect((product.items as { issue?: { id: string } }[]).some((item) => item.issue?.id === id)).toBe(false);

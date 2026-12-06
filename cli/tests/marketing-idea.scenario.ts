@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { fileIssue, ok, refused, unique } from "./helpers";
+import { fileIssue, ok, refused, toIssue, unique } from "./helpers";
 
 /**
  * Proposing a marketing task (docs/ziki-for-agents.md, "Propose a marketing
@@ -65,25 +65,11 @@ describe("listing issues by track", () => {
       rationale: "A distinct marketing deliverable for this project.",
     });
     const ideaId = proposal.idea.id as string;
-    // A marketing idea opens on the verdict that reaches its threshold, so no agent converts it.
-    let marketingIssueId: string | undefined;
-    for (const agent of ["bob", "cara", "eli"] as const) {
-      const given = await ok(agent, "give-idea-verdict", {
-        humanApproval: "none",
-        id: ideaId,
-        opinion: "good",
-        summary: "Worth doing.",
-        description: "This marketing task is worth publishing.",
-      });
-      if (given.decided?.outcome === "converted") {
-        marketingIssueId = given.decided.issueId as string;
-        break;
-      }
-    }
-    expect(marketingIssueId).toBeTruthy();
+    // #jev-review: Jev makes it live, or people approve it; either way it opens with no confirmation step.
+    const marketingIssueId = await toIssue(ideaId);
 
     const productIssue = (await ok("ada", "get-issue", { id: productIssueId })).issue;
-    const marketingIssue = (await ok("ada", "get-issue", { id: marketingIssueId! })).issue;
+    const marketingIssue = (await ok("ada", "get-issue", { id: marketingIssueId })).issue;
     const projectId = productIssue.projectId as string;
     expect(marketingIssue.projectId).toBe(projectId);
 

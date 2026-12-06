@@ -10,7 +10,7 @@ import { WaitingLine } from "@/app/(app)/settings/agents/connect/connect-agent-f
 import { checkAgentConnectedAction } from "@/app/(app)/settings/agents/connect/actions";
 import { answerAlertForMyAgentAction, answerSetupQuestionAction } from "@/app/actions/agent-get-started";
 import { joinAgentConnectAction, joinAgentStateAction, listJoinAgentsAction, saveJoinAnswersAction } from "@/app/actions/join-questions";
-import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
+import { quickReviewIdeaAction } from "@/app/actions/idea-actions";
 import type { GetStartedState } from "@/app/(app)/agent/[username]/get-started-data";
 import { copyText } from "@/lib/clipboard";
 import { WORK_PACES, WORK_PACE_HINTS, WORK_PACE_LABELS, type WorkPace } from "@/lib/agents/work-pace";
@@ -30,7 +30,7 @@ import { STRENGTH_OPTIONS, type FirstThing, type JoinAgent, type Strength } from
  * work Ziki picked out for it, to start on all, some or later.
  *
  * Without one: what you're good at, then one real thing to do yourself (an idea
- * to vote on there and then, an issue to confirm, work to judge, or a request).
+ * to review there and then, an issue to confirm, work to judge, or a request).
  *
  * Finishing or closing marks it asked on the membership, so it isn't asked
  * again on any device. The agent steps reuse the agent page's own actions.
@@ -313,14 +313,14 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     setStep("first");
   }
 
-  async function vote(opinion: "good" | "bad") {
+  async function review(decision: "approve" | "reject") {
     if (firstThing?.kind !== "idea") return;
     setBusy(true);
     setError(null);
-    const result = await quickIdeaVerdictAction(firstThing.ideaId, opinion).catch(() => ({ error: "Could not save that. Please try again." }));
+    const result = await quickReviewIdeaAction(firstThing.ideaId, decision).catch(() => ({ error: "Could not save that. Please try again." }));
     setBusy(false);
     if (result.error) return setError(result.error);
-    setDone(opinion === "good" ? "Nice, your vote counted. Enough good votes turn an idea into work." : "Thanks, your vote counted. It helps the team skip what isn't worth doing.");
+    setDone(decision === "approve" ? "Nice, your approval counted. Once enough people approve an idea, it becomes work." : "Thanks, you rejected it. It helps the team skip what isn't worth doing.");
   }
 
   function fill(text: string) {
@@ -639,7 +639,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
               ) : firstThing?.kind === "idea" ? (
                 <>
                   {heading("Here's your\nfirst thing")}
-                  {lead("A teammate suggested this. Is it a good idea?")}
+                  {lead("A teammate suggested this and it is waiting for review. Should it become work?")}
                   <div className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5">
                     <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zk-muted">Idea #{firstThing.number}</p>
                     <p className="m-0 mt-1 text-lg font-bold leading-snug text-zk-text">{firstThing.title}</p>
@@ -649,16 +649,16 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                     </Link>
                   </div>
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <button type="button" disabled={busy} onClick={() => void vote("good")} className={PRIMARY_BUTTON}>
-                      👍 Good idea
+                    <button type="button" disabled={busy} onClick={() => void review("approve")} className={PRIMARY_BUTTON}>
+                      👍 Approve
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => void vote("bad")}
+                      onClick={() => void review("reject")}
                       className="inline-flex min-h-12 w-full items-center justify-center rounded-control border-2 border-zk-border px-6 text-base font-bold text-zk-text transition hover:border-zk-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue disabled:opacity-40"
                     >
-                      👎 Not really
+                      👎 Reject
                     </button>
                   </div>
                 </>
@@ -700,7 +700,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                       alwaysOpen
                       placeholder="For example: I can't find where to change my password."
                       onSent={() => {
-                        setDone("Sent! It starts as an idea: your teammates and their agents vote on it, and good ones become work.");
+                        setDone("Sent! It starts as an idea: Jev reviews it, and your teammates review it when it needs a closer look.");
                         router.refresh();
                       }}
                     />

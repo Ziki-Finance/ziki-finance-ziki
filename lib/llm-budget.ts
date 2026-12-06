@@ -236,8 +236,16 @@ export async function reserveLlmBudget(input: {
   });
 }
 
-/** Charge a reservation what the call's usage says, at the price it was reserved at. Settles once. */
-export async function settleLlmUsage(reservationId: string, tokens: LlmTokens, now: Date = new Date()): Promise<number> {
+/**
+ * Charge a reservation what the call's usage says, at the price it was reserved at. Settles once. `reportedCostUsd` is
+ * what the provider said the call cost, kept beside it for reference (the allowance is charged at the stored price).
+ */
+export async function settleLlmUsage(
+  reservationId: string,
+  tokens: LlmTokens,
+  now: Date = new Date(),
+  reportedCostUsd: number | null = null,
+): Promise<number> {
   const row = await prisma.llmUsage.findUnique({
     where: { id: reservationId },
     select: { status: true, costMicroUsd: true, inputUsdPerMillion: true, outputUsdPerMillion: true },
@@ -253,6 +261,9 @@ export async function settleLlmUsage(reservationId: string, tokens: LlmTokens, n
       outputTokens: Math.max(0, Math.trunc(tokens.outputTokens)),
       costMicroUsd: cost,
       settledAt: now,
+      ...(reportedCostUsd !== null && Number.isFinite(reportedCostUsd) && reportedCostUsd >= 0
+        ? { reportedCostUsd: new Prisma.Decimal(reportedCostUsd.toFixed(8)) }
+        : {}),
     },
   });
   return cost;

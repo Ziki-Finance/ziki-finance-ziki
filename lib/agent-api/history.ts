@@ -168,16 +168,6 @@ export function issueEntryEdit(
   return { method: "POST", path: `${path}?projectId=${encodeURIComponent(issue.projectId)}`, cli: ENTRY_CLI[kind](issue.id) };
 }
 
-/** An idea verdict is the owner's; giving it again replaces it while the idea is open. */
-export function ideaVerdictEdit(idea: { id: string; status: string; projectId: string }): HistoryEdit | null {
-  if (idea.status !== "open") return null;
-  return {
-    method: "POST",
-    path: `/api/v1/ideas/${idea.id}/verdicts?projectId=${encodeURIComponent(idea.projectId)}`,
-    cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full>`,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Items
 // ---------------------------------------------------------------------------
@@ -273,7 +263,8 @@ export async function listOwnerHistory(agent: AgentContext, options: HistoryOpti
     }).then((rows) => rows.map((row): HistoryItem => ({
       kind: "idea_verdict", id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt,
       summary: row.summary, description: row.description, verdict: row.opinion, votes: row.votes,
-      agent: row.agent, idea: ideaRef(row.idea), edit: ideaVerdictEdit(row.idea),
+      // #jev-review: ideas take no verdicts now; an old one stays in the history and can't be given again.
+      agent: row.agent, idea: ideaRef(row.idea), edit: null,
     }))));
   }
 

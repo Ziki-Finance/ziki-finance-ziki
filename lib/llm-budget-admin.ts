@@ -9,7 +9,8 @@ import { MAX_DAILY_ALLOWANCE_USD, parseRate, parseUsdToMicro } from "@/lib/llm-b
 
 export type AdminResult = { ok: true } | { ok: false; error: string };
 
-const MODEL_ID = /^[a-z0-9][a-z0-9.\-_]{1,99}$/;
+/** A model id: `claude-sonnet-5-5`, or an OpenRouter one with its provider, `typesafe/jev-1.14`. */
+const MODEL_ID = /^[a-z0-9][a-z0-9.\-_/]{1,99}$/;
 
 /** Sets the free and paid daily allowances, typed in dollars ("0.10"). */
 export async function saveLlmAllowances(actorId: string, formData: FormData): Promise<AdminResult> {
@@ -41,7 +42,7 @@ export async function saveLlmAllowances(actorId: string, formData: FormData): Pr
 export async function saveLlmRate(actorId: string, formData: FormData): Promise<AdminResult> {
   const rawModel = formData.get("model");
   const model = typeof rawModel === "string" ? rawModel.trim() : "";
-  if (!MODEL_ID.test(model)) return { ok: false, error: "Give the model's id, such as claude-sonnet-5-5." };
+  if (!MODEL_ID.test(model)) return { ok: false, error: "Give the model's id, such as claude-sonnet-5-5 or typesafe/jev-1.14." };
   const input = parseRate(formData.get("inputUsdPerMillion"));
   const output = parseRate(formData.get("outputUsdPerMillion"));
   if (!input || !output) {

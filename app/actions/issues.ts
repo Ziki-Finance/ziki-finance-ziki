@@ -35,6 +35,7 @@ import { resolveOrganisationMentions, organisationMemberWhere } from "@/lib/orga
 import { assetForWork } from "@/lib/marketing/assets";
 import { parseIdeaTrack, typeFitsTrack } from "@/lib/marketing/idea-track";
 import { structureIdea } from "@/lib/idea-structuring";
+import { reviewNewIdea } from "@/lib/idea-review";
 import { linkLlmUsageToIdea } from "@/lib/llm-budget";
 import { LLM_BUDGET_NOTICE, LLM_BUDGET_NOTICE_PARAM } from "@/lib/llm-budget-notice";
 import {
@@ -410,6 +411,8 @@ export async function createBugAction(
     if (foreignKey) return { error: foreignKey };
     throw error;
   }
+  // #jev-review: Jev judges it now: it becomes an issue at once, or waits for people to review it. Never fails the filing.
+  await reviewNewIdea(idea.id, { organisationId, userId });
 
   revalidatePath("/[org]/[project]", "layout");
   // The Marketing assistant files drafts from its chat and stays on it (#marketing-assistant).

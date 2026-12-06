@@ -428,7 +428,8 @@ describe("seeing an idea", () => {
   it("lists the project's ideas and names a bad filter", async () => {
     const page = await listAgentIdeas(scope, new URLSearchParams("status=open"));
     expect(db.idea.findMany.mock.calls[0][0].where).toMatchObject({ organisationId: "t1", projectId: "p1", track: "product", isDeleted: false, status: "open" });
-    expect(page.items[0]).toMatchObject({ id: "i1", convertible: true });
+    expect(page.items[0]).toMatchObject({ id: "i1", review: expect.objectContaining({ approvals: expect.any(Number) }) });
+    expect(page.items[0]).not.toHaveProperty("convertible");
     await expect(listAgentIdeas(scope, new URLSearchParams("status=idea"))).rejects.toMatchObject({ status: 400 });
   });
 
