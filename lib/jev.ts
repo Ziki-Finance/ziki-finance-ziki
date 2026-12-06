@@ -22,6 +22,11 @@ export const JEV_AUTO_APPROVE_MIN_CONFIDENCE = 0.7;
 export const REVIEW_LEVELS = ["auto_approve", "human_review", "escalated_review"] as const;
 export type ReviewLevel = (typeof REVIEW_LEVELS)[number];
 
+/** The OpenRouter key: `OPEN_ROUTER_KEY`, or the spellings OpenRouter's own docs use. Empty when none is set. */
+export function openRouterKey(): string {
+  return (process.env.OPEN_ROUTER_KEY || process.env.OPENROUTER_API_KEY || process.env.OPENROUTER_KEY || process.env.OPEN_ROUTER_API_KEY || "").trim();
+}
+
 /** The model to call: `JEV_MODEL` when set, else Jev 1.14. */
 export function jevModel(): string {
   return process.env.JEV_MODEL?.trim() || JEV_DEFAULT_MODEL;
@@ -149,7 +154,7 @@ export function readJevResponse(body: unknown, model: string): JevAnswer {
 /** Asks Jev how much review the idea needs. Never throws: every failure comes back as `ok: false`. */
 export async function askJev(state: JevIdeaState, options: JevCallOptions = {}): Promise<JevAnswer> {
   const model = options.model ?? jevModel();
-  const apiKey = (options.apiKey === undefined ? process.env.OPEN_ROUTER_KEY : options.apiKey)?.trim();
+  const apiKey = (options.apiKey === undefined ? openRouterKey() : options.apiKey)?.trim();
   if (!apiKey) return { ok: false, model, reason: "no_api_key", usage: null };
   const fetchImpl: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init));
   const controller = new AbortController();

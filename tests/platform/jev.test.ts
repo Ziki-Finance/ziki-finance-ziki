@@ -4,6 +4,7 @@ import {
   JEV_ENDPOINT,
   askJev,
   jevModel,
+  openRouterKey,
   readJevResponse,
   reviewOutcome,
   type JevAnswer,
@@ -113,6 +114,14 @@ describe("askJev", () => {
     const fetchImpl = respond(200, answerBody("auto_approve", 0.99));
     expect(await askJev(state, { fetchImpl })).toMatchObject({ ok: false, reason: "no_api_key" });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("reads the key as OPEN_ROUTER_KEY, or as OpenRouter's own OPENROUTER_API_KEY", () => {
+    vi.stubEnv("OPEN_ROUTER_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", " sk-or-test ");
+    expect(openRouterKey()).toBe("sk-or-test");
+    vi.stubEnv("OPEN_ROUTER_KEY", "primary");
+    expect(openRouterKey()).toBe("primary");
   });
 
   it("calls the model JEV_MODEL names, else Jev 1.14", () => {

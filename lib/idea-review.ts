@@ -17,6 +17,7 @@ import {
 import {
   askJev,
   jevModel,
+  openRouterKey,
   reviewOutcome,
   type JevAnswer,
   type JevIdeaState,
@@ -210,7 +211,7 @@ export async function reviewNewIdea(ideaId: string, actor: LlmActor, deps: Revie
       return await applyReview(idea.id, heldWithoutCall("security_finding", "escalated_review"), null);
     }
     const flaggedByFiler = Boolean(idea.humanApprovalKind);
-    if (!process.env.OPEN_ROUTER_KEY?.trim()) return await applyReview(idea.id, heldWithoutCall("no_api_key"), null);
+    if (!openRouterKey()) return await applyReview(idea.id, heldWithoutCall("no_api_key"), null);
 
     const state = jevStateFor(idea);
     const model = jevModel();
