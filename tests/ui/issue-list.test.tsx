@@ -339,7 +339,7 @@ describe("issue list layout", () => {
     expect(Object.keys(counted(stages(html)))).toEqual(["Overview", "New", "In Progress", "Delivered"]);
   });
 
-  it("shows a new project's waiting idea under New Tickets & Features instead of No tasks yet, and No tasks yet only when there is nothing at all", async () => {
+  it("shows a new project's waiting idea under Human Review instead of No tasks yet, and No tasks yet only when there is nothing at all", async () => {
     count.mockResolvedValue(0);
     findMany.mockResolvedValue([]);
     ideaCount.mockResolvedValue(1);

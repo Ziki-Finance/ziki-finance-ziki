@@ -55,7 +55,7 @@ function LinksIcon({ size }: { size: number }) {
 const ICON_BUTTON =
   "relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zk-border bg-zk-surface text-zk-text2 hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
-/** Beside the stage tabs, at the top right: the project's settings, as an icon. Designs to choose are the Overview's Design Changes tab. */
+/** Beside the stage tabs, at the top right: the project's settings, as an icon. Designs to choose are the Overview's Human Review tab. */
 export function ProjectIconLinks({
   settingsHref,
 }: {

@@ -133,7 +133,7 @@ const HIDDEN_WHEN_EMPTY = new Set(["active", "needs"]);
 
 export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {}, lead }: {
   items: WorkFeedItem[];
-  /** Above the list, under the tabs: on the Design Changes tab, the ideas held for human approval (#human-approval-gate). */
+  /** Above the list, under the tabs: on the Human Review tab, the ideas held for human approval (#human-approval-gate). */
   lead?: React.ReactNode;
   /** A control at the right of a section's title, by section key. */
   groupActions?: Record<string, React.ReactNode>;
@@ -142,7 +142,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   /** How many there are in all, counted into Needs your OK. */
   justAddedCount?: number;
   /**
-   * The New Tickets & Features tab's tools, at the right of its heading: the Fixes / Features filter and Autotest. Set
+   * The Human Review tab's tools, at the right of its heading: the Fixes / Features filter and Autotest. Set
    * only on that tab, which then always shows its heading, even with nothing to list.
    */
   ideasTools?: React.ReactNode;
@@ -276,16 +276,16 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
         </ul>
   );
 
-  // New tickets (#ideas-section): the suggestions (Fixes and Features) waiting for your OK, a page at a time, with the
+  // Waiting for review (#ideas-section): the suggestions (Fixes and Features) waiting for your OK, a page at a time, with the
   // filter and Autotest at the right of the heading.
   const ideasSection = justAdded.length > 0 || ideasTools ? (
     <section aria-labelledby="work-feed-ideas">
       <WorkFeedSectionBar>
-        <WorkFeedSectionTitle id="work-feed-ideas" count={justAddedCount}>New Tickets</WorkFeedSectionTitle>
+        <WorkFeedSectionTitle id="work-feed-ideas" count={justAddedCount}>Waiting for review</WorkFeedSectionTitle>
         {ideasTools ? <div className="ml-auto flex items-center gap-2">{ideasTools}</div> : null}
       </WorkFeedSectionBar>
       {justAdded.length > 0 ? (
-        cards([], "New Tickets", <IdeaOkCards ideas={justAdded} flash={flash} />)
+        cards([], "Waiting for review", <IdeaOkCards ideas={justAdded} flash={flash} />)
       ) : (
         <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
       )}
@@ -308,7 +308,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
         // Nothing listed: the empty state, unless the lead (held ideas) is the list.
         lead ? null : <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
       ) : (
-        // A tab's list, or one section in full; on New Tickets & Features the new tickets come first.
+        // A tab's list, or one section in full; on Human Review the new tickets come first.
         <div className="flex flex-col gap-6">
           {ideasSection}
           {items.length > 0 ? cards(items, "Work", null) : null}
@@ -617,7 +617,7 @@ function DeliveredActions({ item, className = "" }: { item: WorkFeedItem; classN
   );
 }
 
-/** A new idea for the New Tickets & Features tab; `files` holds its first image, shown as the card's picture (#idea-screenshot). */
+/** A new idea for the Human Review tab; `files` holds its first image, shown as the card's picture (#idea-screenshot). */
 export type JustAddedIdea = {
   id: string;
   number: number;

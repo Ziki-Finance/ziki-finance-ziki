@@ -145,14 +145,14 @@ const YOUR_CALL_STATUS = "your_call";
 /** Your Work: the issues assigned to you (a claim held for you), a stage of its own shown only while there are any. */
 const YOUR_WORK_STATUS = "your_work";
 /**
- * Project Overview's list tab: Work Feed (the default), `features` (New Tickets & Features), `design` (Design Changes:
- * the ideas held for human approval) or `delivered`.
+ * Project Overview's list tab: Work Feed (the default), `features` (Human Review: everything waiting for a person, the
+ * ideas Jev held for review and the ones held for human approval) or `delivered`. The old Design Changes tab
+ * (`view=design`) is part of Human Review now and opens it.
  */
 const OVERVIEW_TAB_PARAM = "view";
 const OVERVIEW_TABS = [
   ["all", "Work Feed"],
-  ["features", "New Tickets & Features"],
-  ["design", "Design Changes"],
+  ["features", "Human Review"],
   ["delivered", "Live"],
 ] as const;
 /** The Filter's Assigned to me (#work-feed): any tab narrowed to the issues assigned to you (a claim held for you). */
@@ -182,7 +182,7 @@ const FEED_SECTION_STEPS: Record<FeedSection, readonly Substatus[]> = {
   needs: ["requires_review", "on_dev", "on_staging", "on_prod", "published", "force_merged"],
 };
 const OVERVIEW_STEP_PARAM = "step";
-/** How many suggestions the New Tickets & Features tab shows on a page (pages under it). */
+/** How many suggestions the Human Review tab shows on a page (pages under it). */
 const NEW_TICKETS_SHOWN = 30;
 /** How many cards each section shows before its Show all link. */
 const FEED_SECTION_SIZE = 6;
@@ -294,8 +294,6 @@ const OVERVIEW_TAB_ICONS: Record<OverviewTab, string> = {
   all: "M4 6h16M4 12h16M4 18h10",
   // A sparkle: something new being built.
   features: "M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z",
-  // A pen nib: design.
-  design: "M12 19l7-7 3 3-7 7-3-3zM18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5zM2 2l7.6 7.6M11 13a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   // A box: delivered.
   delivered: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8",
 };
@@ -309,8 +307,7 @@ function TabIcon({ tab }: { tab: OverviewTab }) {
 /** What each Overview tab says while it is empty. */
 const OVERVIEW_EMPTY: Record<OverviewTab, { title: string; description: string }> = {
   all: { title: "No work yet", description: "Tell the agents what you want done in the box above: it shows up here as they take it on." },
-  features: { title: "No new tickets", description: "New tickets and feature ideas show up here while they're still ideas, until they're approved and become issues." },
-  design: { title: "Nothing waiting for your approval", description: "Ideas that need a person's approval before they become issues (a design change, a new feature or something else the rules name) show up here." },
+  features: { title: "Nothing waiting for review", description: "New tickets, features and design changes that need a person's OK show up here, until they're approved and become issues." },
   delivered: { title: "Nothing approved yet", description: "Delivered work moves here from Done once it's approved, and Live work once someone confirms it looks fine." },
 };
 /** Work Feed: everything not closed, live included. */
@@ -573,7 +570,8 @@ export async function IssuesList({
   // the project's tickets delivered this week, by anyone. My Work: what you hold.
   const isYourWorkView = statusParam === YOUR_WORK_STATUS && !isDeletedView;
   const overviewParam = toSingleQueryParam(params[OVERVIEW_TAB_PARAM]);
-  const overviewTab: OverviewTab = OVERVIEW_TABS.find(([tab]) => tab === overviewParam)?.[0] ?? "all";
+  // Design Changes merged into Human Review: its old address opens Human Review.
+  const overviewTab: OverviewTab = overviewParam === "design" ? "features" : OVERVIEW_TABS.find(([tab]) => tab === overviewParam)?.[0] ?? "all";
   // Assigned to me (the Filter): what you or your agents hold, on whichever tab.
   const isMyWorkTab = isYourWorkView && toSingleQueryParam(params[OVERVIEW_MINE_PARAM]) === "1";
   const overviewStateParam = toSingleQueryParam(params[OVERVIEW_STATE_PARAM]);
@@ -584,11 +582,8 @@ export async function IssuesList({
       ...and,
       ...(isMyWorkTab ? [userId ? yourWorkWhere(userId) : { id: { in: [] } }] : []),
       overviewTab === "features"
-          // New Tickets & Features: issues not delivered yet, waiting for an agent or being worked on.
+          // Human Review: issues not delivered yet, waiting for an agent or being worked on.
           ? { status: { in: ["open", "in_progress"] as Status[] } }
-          : overviewTab === "design"
-            // Design Changes holds ideas, not issues: the ones held for human approval, listed above.
-            ? { id: { in: [] } }
             : overviewTab === "delivered"
               // Delivered: live work someone confirmed looks fine (#live-confirmed).
               ? DELIVERED_TAB_WHERE
@@ -636,7 +631,7 @@ export async function IssuesList({
     where.AND = [...and, workCategoryWhere(workCategory, categoryTypes)];
   }
   // The Overview (#work-feed) is one list of work on every tab, newest first: the Work Feed (mixed), and the same list narrowed to
-  // Active Work, Design Changes, Delivered or My Work (the tab's own `where` above), and to one status by the filter.
+  // Active Work, Human Review, Delivered or My Work (the tab's own `where` above), and to one status by the filter.
   const feedView = isYourWorkView && !qParam;
   const sectionParam = toSingleQueryParam(params[OVERVIEW_SECTION_PARAM]);
   const overviewSection: FeedSection | null = overviewTab === "all" ? FEED_SECTIONS.find(({ key }) => key === sectionParam)?.key ?? null : null;
@@ -644,7 +639,7 @@ export async function IssuesList({
   const overviewStep: Substatus | null = overviewSection ? FEED_SECTION_STEPS[overviewSection].find((step) => step === stepParam) ?? null : null;
   type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[] };
   const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>() };
-  // New Tickets & Features (#ideas-section): everything still at the idea stage, this project's open ideas newest first,
+  // Human Review (#ideas-section): everything still at the idea stage, the ideas Jev held for review included, this project's open ideas newest first,
   // each with Approve while you may review it (#jev-review; marked once you approved it). The one the chat just filed flashes there.
   // On the organisation-wide list (every project), every project's ideas.
   // External feedback is reviewed in its portal. Its converted issue enters the normal feed.
@@ -689,8 +684,8 @@ export async function IssuesList({
         ideaKind ? db.idea.count({ where: ideasShownWhere }) : Promise.resolve(-1),
       ]).then(([rows, all, shown]) => [rows, all, shown < 0 ? all : shown] as [JustAddedIdea[], number, number]), [[], 0, 0] as [JustAddedIdea[], number, number])
     : [[] as JustAddedIdea[], 0, 0];
-  // Design Changes (#human-approval-gate): every idea held for human approval, of any kind.
-  const heldIdeas: HeldIdeaRow[] = feedView && overviewTab === "design"
+  // Also on Human Review (#human-approval-gate): every idea held for human approval, of any kind, listed first.
+  const heldIdeas: HeldIdeaRow[] = feedView && overviewTab === "features"
     ? await loadOrEmpty("ideas held for approval", async () => (await listHeldIdeas(
         allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id },
         userId ?? null,
@@ -848,7 +843,7 @@ export async function IssuesList({
           if (overviewSection === "needs" && page === 1 && items[0]) items[0] = { ...items[0], justDelivered: true };
           return { items, groups: null, total, page, counts, steps };
         }
-        // New Tickets & Features lists ideas only (above), no issues.
+        // Human Review lists ideas only (above), no issues.
         if (overviewTab === "features") return emptyFeed;
         // The other tabs: newest first; the Status filter narrows to one status, and its counts are the tab's.
         const feedWhere: Prisma.BugWhereInput = overviewState ? { AND: [where, { status: overviewState }] } : where;
@@ -886,15 +881,8 @@ export async function IssuesList({
         where: { AND: [{ ...(allProjects ? { organisationId } : { projectId: project.id }), isDeleted: false }, DELIVERED_TAB_WHERE] },
       }), 0)
     : 0;
-  // What waits on the Design Changes tab: ideas held for human approval (#human-approval-gate).
-  const designCount = withOverviewLook
-    ? await loadOrEmpty("design changes count", async () => {
-        if (feedView && overviewTab === "design") return heldIdeas.length;
-        const scope = allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id };
-        return (await listHeldIdeas(scope, userId ?? null)).length;
-      }, 0)
-    : 0;
-  // New tickets waiting for your OK, shown on the New Tickets & Features tab (#ideas-section).
+  // What waits on the Human Review tab: open ideas waiting for a person's OK (#ideas-section), held ones
+  // (#human-approval-gate) among them.
   const newTicketsCount = withOverviewLook
     ? justAdded.length > 0
       ? ideasToOkCount
@@ -910,14 +898,11 @@ export async function IssuesList({
           {tab === "delivered" && deliveredCount > 0 ? (
             <span className="ml-0.5 rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{deliveredCount}</span>
           ) : null}
-          {tab === "design" && designCount > 0 ? (
-            <span className="ml-0.5 rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{designCount}</span>
-          ) : null}
           {tab === "features" && newTicketsCount > 0 ? (
             <span className="ml-0.5 rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{newTicketsCount}</span>
           ) : null}
         </Link>,
-        // A small + after New Tickets & Features plans a new feature (#add-feature).
+        // A small + after Human Review plans a new feature (#add-feature).
         ...(tab === "features"
           ? [
               ...(everyProject
@@ -1442,7 +1427,7 @@ export async function IssuesList({
   // already empty, so a populated list pays nothing for it. It counts the
   // same scope the list shows, including ?project=all, so an empty filter
   // across a busy organisation is "no issues match", not "no issues yet".
-  // A project whose only work is new tickets waiting for your OK isn't empty: New Tickets & Features lists them.
+  // A project whose only work is new tickets waiting for your OK isn't empty: Human Review lists them.
   let isFirstRun = false;
   if (totalCount === 0 && !isDeletedView && newTicketsCount === 0) {
     try {
@@ -1778,7 +1763,8 @@ export async function IssuesList({
           <WorkFeed
             items={feed.items}
             groups={feed.groups?.map((group) => ({ ...group, moreHref: group.count > group.items.length ? sectionHref(group.key) : null }))}
-            justAdded={justAdded}
+            // A held idea is listed once, in the held list above the rest.
+            justAdded={heldIdeas.length > 0 ? justAdded.filter((idea) => !heldIdeas.some((held) => held.id === idea.id)) : justAdded}
             justAddedCount={ideasShownCount}
             lead={heldIdeas.length > 0 ? <HeldIdeas ideas={heldIdeas} /> : undefined}
             ideasTools={overviewTab === "features" ? (

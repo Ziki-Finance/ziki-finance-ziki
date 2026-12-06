@@ -4,7 +4,7 @@ import { workflowFor } from "@/lib/workflow";
 import { humanApprovalLabel } from "@/lib/human-approval-defaults";
 import { ideaPath, refOf } from "@/lib/project-paths";
 
-/** One idea held for human approval (#human-approval-gate), as the Overview's Design Changes tab lists it. */
+/** One idea held for human approval (#human-approval-gate), as the Overview's Human Review tab lists it. */
 export type HeldIdea = {
   id: string;
   number: number;
