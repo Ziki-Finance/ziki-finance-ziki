@@ -20,6 +20,9 @@ vi.mock("@/lib/organisation-access", () => ({ organisationAccessFor }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    bug: { findFirst: vi.fn() },
+    idea: { findFirst: vi.fn() },
+    comment: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
     membership: { findUnique: vi.fn() },
     projectMembership: { findUnique: vi.fn() },
     attachment: {
@@ -273,5 +276,56 @@ describe("audio attachments", () => {
 
     const beyond = await GET(new NextRequest("http://localhost:3000/api/attachments/att-1", { headers: { range: "bytes=500-" } }), { params: Promise.resolve({ id: "att-1" }) });
     expect(beyond.status).toBe(416);
+  });
+});
+
+/** Comments on ideas (#idea-comments): where they may go, who sees them, and an idea's number on the issue route. */
+describe("comments on ideas", () => {
+  const scope = { organisationId: "organisation-ziki", projectId: "project-1" };
+  const ideaFindFirst = () => vi.mocked(prisma.idea.findFirst) as unknown as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("refuses stage-entry placements, and takes a reply only under a top-level comment on the same idea", async () => {
+    const { placeIdeaComment } = await import("@/lib/idea-comments");
+    for (const entry of [{ confirmationId: "c1" }, { deliveryId: "d1" }, { testVerdictId: "t1" }, { mergeReviewId: "m1" }]) {
+      await expect(placeIdeaComment(prisma as never, { id: "idea-1" }, entry)).rejects.toMatchObject({ status: 422, code: "not_on_ideas" });
+    }
+    const commentFindFirst = vi.mocked(prisma.comment.findFirst) as unknown as ReturnType<typeof vi.fn>;
+    commentFindFirst.mockResolvedValueOnce(null);
+    await expect(placeIdeaComment(prisma as never, { id: "idea-1" }, { parentId: "reply-or-elsewhere" })).rejects.toMatchObject({ status: 422, code: "not_found" });
+    expect(commentFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "reply-or-elsewhere", ideaId: "idea-1", deletedAt: null, parentId: null },
+    }));
+    commentFindFirst.mockResolvedValueOnce({ authorId: "ada" });
+    await expect(placeIdeaComment(prisma as never, { id: "idea-1" }, { parentId: "root" })).resolves.toEqual({ parentId: "root", parentAuthorId: "ada" });
+    await expect(placeIdeaComment(prisma as never, { id: "idea-1" }, {})).resolves.toEqual({ parentId: null, parentAuthorId: null });
+  });
+
+  it("answers 409 is_idea, naming the idea's comments route, when the issue route is given an idea's number", async () => {
+    const { listAgentIssueComments } = await import("@/lib/agent-api/issues");
+    vi.mocked(prisma.bug.findFirst).mockResolvedValue(null);
+    ideaFindFirst().mockResolvedValue({ id: "idea-1", number: 12 });
+    await expect(listAgentIssueComments(scope, "12", new URLSearchParams())).rejects.toMatchObject({
+      status: 409,
+      body: expect.objectContaining({ error: "is_idea", ideaNumber: 12, commentsUrl: "/api/v1/ideas/12/comments" }),
+    });
+    // Neither an issue nor an idea: still a plain 404.
+    ideaFindFirst().mockResolvedValue(null);
+    await expect(listAgentIssueComments(scope, "13", new URLSearchParams())).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("hides the comments of an idea in a type the reader may not see, as the idea read does (#category-access)", async () => {
+    const { listAgentIdeaComments } = await import("@/lib/agent-api/idea-comments");
+    ideaFindFirst().mockResolvedValue({ id: "idea-1", number: 12, typeId: "security", reporterId: "someone-else", issue: null });
+    const hidden = { all: false as const, hiddenTypeIds: ["security"], reporterId: "owner-1" };
+    await expect(listAgentIdeaComments(scope, "12", new URLSearchParams(), hidden)).rejects.toMatchObject({ status: 404 });
+    expect(prisma.comment.findMany).not.toHaveBeenCalled();
+    // Its reporter still sees it.
+    ideaFindFirst().mockResolvedValue({ id: "idea-1", number: 12, typeId: "security", reporterId: "owner-1", issue: null });
+    await expect(listAgentIdeaComments(scope, "12", new URLSearchParams(), hidden)).resolves.toMatchObject({ items: [], nextCursor: null });
+    expect(prisma.comment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ ideaId: "idea-1", deletedAt: null }) }));
   });
 });

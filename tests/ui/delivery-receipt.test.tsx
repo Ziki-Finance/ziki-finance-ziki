@@ -4,6 +4,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DeliveriesPanel, DeliveryReceiptCard, type DeliveryView } from "@/components/issue-review-entries";
 
+vi.mock("@/app/actions/idea-comments", () => ({ addIdeaCommentAction: vi.fn() }));
 vi.mock("@/app/actions/issues", () => ({ addCommentAction: vi.fn() }));
 
 /** The delivery receipt on the issue page (#delivery-receipt): verified, not verified and reviewer steps under the delivery. */

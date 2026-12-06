@@ -202,6 +202,7 @@ function client(held: Array<() => void> | null) {
       },
     },
     issueType: { findUnique: async () => null, findMany: async () => [] },
+    comment: { findMany: async () => [] },
     user: { findMany: async () => [] },
     agent: { findMany: async () => [] },
     organisation: { findMany: async () => [] },

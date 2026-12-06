@@ -34,6 +34,7 @@ import { workflowFor } from "@/lib/workflow";
 import { ideaVoteTotals, NO_VOTES } from "@/lib/idea-vote-totals";
 import { searchWorkItems } from "@/lib/search-index";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
+import { latestIdeaComments } from "@/lib/agent-api/idea-comments";
 import { convertVettedIdea } from "@/lib/agent-api/idea-verdicts";
 import { HUMAN_APPROVAL_JUDGEMENTS, humanApprovalLabel } from "@/lib/human-approval-defaults";
 import { requireHumanApprovalJudgement } from "@/lib/human-approval";
@@ -292,6 +293,8 @@ export async function readAgentIdea(scope: Scope, ref: string, db: PrismaClient 
     ...json,
     attachments: idea.attachments.map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })),
     votes,
+    // #idea-comments: its latest 100 comments, newest first, as an issue read keeps; page with GET .../comments.
+    comments: await latestIdeaComments(idea.id),
   };
 }
 

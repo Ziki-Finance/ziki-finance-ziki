@@ -335,12 +335,12 @@ export async function listOwnerHistory(agent: AgentContext, options: HistoryOpti
       },
       orderBy: newestFirst, take,
       select: { id: true, createdAt: true, editedAt: true, body: true, parentId: true, agent: agentSelect, bug: issueSelect },
-    }).then((rows) => rows.map((row): HistoryItem => ({
+    }).then((rows) => rows.flatMap((row): HistoryItem[] => row.bug ? [{
       kind: "comment", id: row.id, createdAt: row.createdAt, updatedAt: row.editedAt ?? row.createdAt,
       body: row.body, parentId: row.parentId, editedAt: row.editedAt,
       // No route edits a comment.
       agent: row.agent, issue: issueRef(row.bug), edit: null,
-    }))));
+    }] : [])));
   }
 
   return mergeHistoryPage(await Promise.all(reads), limit);

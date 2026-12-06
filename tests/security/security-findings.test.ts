@@ -13,6 +13,7 @@ const db = vi.hoisted(() => ({
   issueType: { findMany: vi.fn(), findFirst: vi.fn(), upsert: vi.fn() },
   bug: { findMany: vi.fn() },
   idea: { findMany: vi.fn(), findFirst: vi.fn(), findUniqueOrThrow: vi.fn() },
+  comment: { findMany: vi.fn(async () => []) },
   project: { findMany: vi.fn() },
   securityFinding: { findMany: vi.fn() },
   $extends: vi.fn(),

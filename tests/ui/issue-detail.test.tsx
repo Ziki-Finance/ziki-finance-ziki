@@ -19,6 +19,7 @@ vi.mock("@/app/actions/issues", () => ({
   addCommentAction: mocks.addComment,
   editPullRequestUrlAction: mocks.editPullRequestUrl,
 }));
+vi.mock("@/app/actions/idea-comments", () => ({ addIdeaCommentAction: vi.fn() }));
 vi.mock("@/app/actions/confirmations", () => ({ giveConfirmationAction: vi.fn() }));
 const decisionActions = vi.hoisted(() => ({ respond: vi.fn(async () => ({ ok: true as const })), agree: vi.fn(async () => ({ ok: true as const })) }));
 vi.mock("@/app/actions/your-decision", () => ({ respondToCloseAction: decisionActions.respond, agreeWithCloseAction: decisionActions.agree }));

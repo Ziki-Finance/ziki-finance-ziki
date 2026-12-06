@@ -23,7 +23,7 @@ export function attachmentIdsInMarkdown(text: string | null | undefined): string
  */
 export type AttachmentTarget =
   | { bugId: string; commentId?: string | null; confirmationId?: string | null }
-  | { ideaId: string }
+  | { ideaId: string; commentId?: string | null }
   | { securityFindingId: string };
 
 /**
@@ -42,7 +42,7 @@ export async function linkAttachments(
       "securityFindingId" in target
         ? { securityFindingId: target.securityFindingId }
         : "ideaId" in target
-          ? { ideaId: target.ideaId }
+          ? { ideaId: target.ideaId, commentId: target.commentId ?? null }
           : { bugId: target.bugId, commentId: target.commentId ?? null, confirmationId: target.confirmationId ?? null },
   });
   return result.count;

@@ -80,15 +80,18 @@ const THREAD_ROOT = {
   mergeReviewId: null,
 } as const;
 
-/** The root comment of `commentId`'s thread on this issue, or null. */
-async function rootOf(db: Db, bugId: string, commentId: string) {
+/** What the comments are on: an issue (`bugId`) or an idea (#idea-comments). */
+type CommentOwner = { bugId: string } | { ideaId: string };
+
+/** The root comment of `commentId`'s thread on this issue or idea, or null. */
+async function rootOf(db: Db, on: CommentOwner, commentId: string) {
   let current = await db.comment.findFirst({
-    where: { id: commentId, bugId },
+    where: { id: commentId, ...on },
     select: { id: true, parentId: true, createdAt: true },
   });
   for (let i = 0; current?.parentId && i < MAX_LEVELS; i++) {
     current = await db.comment.findFirst({
-      where: { id: current.parentId, bugId },
+      where: { id: current.parentId, ...on },
       select: { id: true, parentId: true, createdAt: true },
     });
   }
@@ -97,26 +100,28 @@ async function rootOf(db: Db, bugId: string, commentId: string) {
 
 export async function loadCommentWindow(
   db: Db,
-  bugId: string,
+  /** The issue's id, or `{ ideaId }` for an idea's comments (#idea-comments). */
+  owner: string | { ideaId: string },
   options: { threads: number; target?: string | null },
 ): Promise<CommentWindow> {
+  const on: CommentOwner = typeof owner === "string" ? { bugId: owner } : { ideaId: owner.ideaId };
   // Replies to a confirmation entry (#issue-confirmations), a test verdict
   // or a merge review (#review-entries) show
   // under their entry, not in the conversation's threads.
   const [totalThreads, visibleCount] = await Promise.all([
-    db.comment.count({ where: { bugId, ...THREAD_ROOT } }),
-    db.comment.count({ where: { bugId, deletedAt: null } }),
+    db.comment.count({ where: { ...on, ...THREAD_ROOT } }),
+    db.comment.count({ where: { ...on, deletedAt: null } }),
   ]);
 
   // A permalink to a comment outside the window widens the window down to
   // its thread, so the link lands on it and what's between stays in order.
   let take = options.threads;
   if (options.target) {
-    const root = await rootOf(db, bugId, options.target);
+    const root = await rootOf(db, on, options.target);
     if (root) {
       const fromRoot = await db.comment.count({
         where: {
-          bugId,
+          ...on,
           ...THREAD_ROOT,
           OR: [
             { createdAt: { gt: root.createdAt } },
@@ -129,7 +134,7 @@ export async function loadCommentWindow(
   }
 
   const roots = await db.comment.findMany({
-    where: { bugId, ...THREAD_ROOT },
+    where: { ...on, ...THREAD_ROOT },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take,
     select: { id: true },
@@ -140,7 +145,7 @@ export async function loadCommentWindow(
   let frontier = ids;
   for (let level = 0; frontier.length > 0 && level < MAX_LEVELS; level++) {
     const children = await db.comment.findMany({
-      where: { bugId, parentId: { in: frontier } },
+      where: { ...on, parentId: { in: frontier } },
       select: { id: true },
     });
     frontier = children.map((c) => c.id);

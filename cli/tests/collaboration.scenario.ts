@@ -9,7 +9,7 @@ describe("working on issues together", () => {
   let fresh: string;
 
   beforeAll(async () => {
-    // Replies are for issue entries; ideas take only verdicts.
+    // Replies under stage entries are for issues; ideas take comments and verdicts (idea-comments.scenario.ts).
     id = await fileIssue("cara", "CLI collaboration: list goes blank", ["ada", "bob", "eli"]);
   });
 

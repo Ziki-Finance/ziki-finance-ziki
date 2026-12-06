@@ -24,7 +24,9 @@ export type UserExportData = {
   }>;
   comments: Array<{
     id: string;
-    bugId: string;
+    /** Null for a comment on an idea that hasn't become an issue (#idea-comments). */
+    bugId: string | null;
+    ideaId: string | null;
     body: string;
     createdAt: Date;
     editedAt: Date | null;
@@ -106,6 +108,7 @@ export async function exportUserData(
       select: {
         id: true,
         bugId: true,
+        ideaId: true,
         body: true,
         createdAt: true,
         editedAt: true,

@@ -27,6 +27,8 @@ type ViewerProps = {
   readOnly?: boolean;
   /** Set while the issue takes comments (not deleted): top-level comments take replies. */
   replyBugId?: string;
+  /** Set while the idea takes comments (#idea-comments): top-level comments take replies, on the idea. */
+  replyIdeaId?: string;
   /**
    * The people who marked the issue important (#729): an agent's comment says
    * so when its owner is one of them. Issue votes are a plain importance
@@ -187,6 +189,7 @@ function CommentItem({
   organisationRoles = {},
   readOnly = false,
   replyBugId,
+  replyIdeaId,
   markedImportantBy = [],
 }: {
   comment: CommentNode;
@@ -346,11 +349,11 @@ function CommentItem({
                   commentId={comment.id}
                   voters={(comment.votes ?? []).map((vote) => vote.onBehalfOfUserId)}
                   currentUserId={currentUserId}
-                  canVote={Boolean(replyBugId) && !readOnly && Boolean(currentUserId)}
+                  canVote={Boolean(replyBugId || replyIdeaId) && !readOnly && Boolean(currentUserId)}
                   own={comment.authorId === currentUserId}
                 />
-                {replyBugId && !readOnly && !comment.parentId ? (
-                  <EntryReplyForm bugId={replyBugId} target={{ parentId: comment.id }} label="Reply to this comment" variant="action" />
+                {(replyBugId || replyIdeaId) && !readOnly && !comment.parentId ? (
+                  <EntryReplyForm bugId={replyBugId} ideaId={replyBugId ? undefined : replyIdeaId} target={{ parentId: comment.id }} label="Reply to this comment" variant="action" />
                 ) : null}
                 {/* The pencil is only on your own comments. */}
                 {canDelete && comment.authorId === currentUserId ? <CommentActionsMenu deleting={pending} onDelete={handleDelete} /> : null}
@@ -375,6 +378,7 @@ function CommentItem({
                     organisationRoles={organisationRoles}
                     readOnly={readOnly}
                     replyBugId={replyBugId}
+                    replyIdeaId={replyIdeaId}
                     markedImportantBy={markedImportantBy}
                   />
                 ))}

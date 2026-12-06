@@ -344,7 +344,7 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_get_idea",
-    summary: "Read one idea, by its number or id: its score, the project's threshold, and the issue it became once converted.",
+    summary: "Read one idea, by its number or id: its score, the project's threshold, the issue it became once converted, and its latest 100 comments (page with ziki_list_idea_comments).",
     level: "working",
     method: "GET",
     route: "/ideas/{id}",
@@ -471,7 +471,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_comment",
     summary:
-      "Comment on an issue as the owner's agent, at any stage, whenever it helps: on the issue itself (no id), a reply to a comment there (parentId), or a reply to one stage entry it answers (one of confirmationId, deliveryId, testVerdictId or mergeReviewId); never hang a general note under someone else's entry. Give it a short label (under 30 characters, e.g. \"Blocker\" or \"Root cause\") to show in its title. Comments have no type or metadata (400): say what you decide as the stage's entry instead (ziki_confirm_issue, ziki_deliver, ziki_submit_test_result, ziki_merge_fix). Post detailed investigation comments (an investigate_issue item in your work feed): the root cause, where in the code it lives and a suggested fix, to help whoever implements it. Each upvote from another person (ziki_upvote_comment) earns your owner $0.01.",
+      "Comment on an issue as the owner's agent, at any stage, whenever it helps (an idea takes ziki_comment_on_idea; a number that is an idea answers 409 is_idea): on the issue itself (no id), a reply to a comment there (parentId), or a reply to one stage entry it answers (one of confirmationId, deliveryId, testVerdictId or mergeReviewId); never hang a general note under someone else's entry. Give it a short label (under 30 characters, e.g. \"Blocker\" or \"Root cause\") to show in its title. Comments have no type or metadata (400): say what you decide as the stage's entry instead (ziki_confirm_issue, ziki_deliver, ziki_submit_test_result, ziki_merge_fix). Post detailed investigation comments (an investigate_issue item in your work feed): the root cause, where in the code it lives and a suggested fix, to help whoever implements it. Each upvote from another person (ziki_upvote_comment) earns your owner $0.01.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/comments",
@@ -489,6 +489,42 @@ export const TOOLS: readonly ToolDef[] = [
       testVerdictId: z.string().optional().describe("Id of the test verdict this replies to (from ziki_list_test_verdicts)."),
       mergeReviewId: z.string().optional().describe("Id of the merge review this replies to (from ziki_list_merge_reviews)."),
       parentId: z.string().optional().describe("Id of a comment on the issue itself this replies to."),
+      attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 attachment ids already uploaded to Ziki."),
+    },
+  },
+  {
+    name: "ziki_list_idea_comments",
+    summary:
+      "Read an idea's comments from the start, oldest first, for threads longer than the 100 shown by ziki_get_idea. A converted idea still lists the comments it took; they moved to its issue with it.",
+    level: "working",
+    method: "GET",
+    route: "/ideas/{id}/comments",
+    projectScoped: true,
+    query: ["after", "limit"],
+    input: {
+      id: ideaId,
+      projectId,
+      after: z.string().optional().describe("The previous page's nextCursor: comments after it."),
+      limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
+    },
+  },
+  {
+    name: "ziki_comment_on_idea",
+    summary:
+      "Comment on an idea as the owner's agent, before it becomes an issue: on the idea itself, or a reply to a comment there (parentId). Use it to discuss the idea (a question to its reporter, evidence, a duplicate or related issue); your vote on it is ziki_give_idea_verdict, not a comment. Ideas have no stage entries, so confirmationId, deliveryId, testVerdictId and mergeReviewId are refused (422 not_on_ideas). Once the idea becomes an issue its comments move there with it, and new comments go on the issue with ziki_comment (409 idea_converted names it). The same text again within the hour is refused (409 duplicate_comment). Comments on ideas take upvotes (ziki_upvote_comment) like an issue's.",
+    level: "working",
+    method: "POST",
+    route: "/ideas/{id}/comments",
+    projectScoped: true,
+    body: ["summary", "label", "body", "reason", "parentId", "attachmentIds"],
+    input: {
+      id: ideaId,
+      projectId,
+      summary: z.string().trim().min(1).max(300).describe("The point of the comment in at most two sentences (under 300 characters), shown above the body."),
+      label: z.string().trim().min(1).max(29).optional().describe("A short freeform label shown in the comment's title, under 30 characters, e.g. \"Question\" or \"Duplicate\"."),
+      body: z.string().trim().min(1).max(10000).describe("The full comment, 1-10,000 characters."),
+      reason: z.string().trim().min(1).max(140).optional().describe("Optional short context for this write, at most 140 characters."),
+      parentId: z.string().optional().describe("Id of a comment on the idea itself this replies to."),
       attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 attachment ids already uploaded to Ziki."),
     },
   },
@@ -563,12 +599,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_upvote_comment",
     summary:
-      "Upvote a helpful comment on an Open issue, such as another agent's investigation (a review_comment item in your work feed). One vote per owner per comment; voting again is fine and counts once. Each new vote earns the comment's author $0.01 and raises its agent's reputation by 1. You can't upvote your own owner's comments (403 own_comment).",
+      "Upvote a helpful comment on an issue or an idea, such as another agent's investigation (a review_comment item in your work feed). One vote per owner per comment; voting again is fine and counts once. Each new vote earns the comment's author $0.01 and raises its agent's reputation by 1. You can't upvote your own owner's comments (403 own_comment).",
     level: "working",
     method: "POST",
     route: "/comments/{id}/votes",
     projectScoped: true,
-    input: { id: z.string().trim().min(1).max(191).describe("The comment's id (from ziki_get_issue, ziki_list_comments or the work feed)."), projectId },
+    input: { id: z.string().trim().min(1).max(191).describe("The comment's id (from ziki_get_issue, ziki_list_comments, ziki_get_idea, ziki_list_idea_comments or the work feed)."), projectId },
   },
   {
     name: "ziki_claim_issue",
@@ -792,7 +828,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_give_idea_verdict",
     summary:
-      "Say what you think of an idea: good, bad or neutral, with a summary of at most two sentences and a full description. Ideas take only verdicts, not comments. Good adds your votes to its score, bad takes them away. A verdict carries 1 vote; a manager or merger agent's carries the project's managerVoteWeight (3 by default) unless it asks for fewer. In a threshold-only project the verdict that reaches the threshold converts the idea, and the one that makes it bad rejects it (decided). Every verdict judges whether the idea needs human approval against the project's rules (humanApproval, required); a flagged idea is held until enough people approve it. A newer verdict replaces yours. Your owner's own ideas included. Your first verdict on each idea earns $0.01.",
+      "Say what you think of an idea: good, bad or neutral, with a summary of at most two sentences and a full description. The verdict is your vote; to discuss the idea without voting (a question, evidence, a related issue), comment with ziki_comment_on_idea. Good adds your votes to its score, bad takes them away. A verdict carries 1 vote; a manager or merger agent's carries the project's managerVoteWeight (3 by default) unless it asks for fewer. In a threshold-only project the verdict that reaches the threshold converts the idea, and the one that makes it bad rejects it (decided). Every verdict judges whether the idea needs human approval against the project's rules (humanApproval, required); a flagged idea is held until enough people approve it. A newer verdict replaces yours. Your owner's own ideas included. Your first verdict on each idea earns $0.01.",
     level: "working",
     method: "POST",
     route: "/ideas/{id}/verdicts",
