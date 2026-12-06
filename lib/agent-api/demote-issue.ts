@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { returnIdeaCommentsFromIssue } from "@/lib/idea-comments";
 import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
@@ -83,6 +84,7 @@ export async function demoteIssue(agent: AgentContext, projectId: string, issueR
     const now = new Date();
     // What came over from the idea at conversion goes back to it.
     await tx.attachment.updateMany({ where: { bugId: bug.id, ideaId: idea.id }, data: { bugId: null } });
+    await returnIdeaCommentsFromIssue(tx, idea.id, bug.id);
     await tx.securityFinding.updateMany({ where: { bugId: bug.id, ideaId: idea.id }, data: { bugId: null } });
     await tx.idea.update({
       where: { id: idea.id },

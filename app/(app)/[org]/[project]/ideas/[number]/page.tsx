@@ -31,6 +31,13 @@ import { actingAgentOf } from "@/lib/acting-agent";
 import { OwnerIdeaControls } from "@/components/owner-idea-controls";
 import { LLM_BUDGET_NOTICE, LLM_BUDGET_NOTICE_PARAM } from "@/lib/llm-budget-notice";
 import { financeHref } from "@/lib/finance-paths";
+import { IssueComments } from "@/components/comment-thread";
+import { CommentComposer } from "@/components/comment-composer";
+import type { AttachmentView } from "@/components/attachment-list";
+import { buildCommentTree, byImportance } from "@/lib/comments";
+import { COMMENT_PARAM, loadCommentWindow, parseCommentTarget, parseThreadWindow, THREADS_PARAM } from "@/lib/comment-window";
+import { organisationMemberWhere } from "@/lib/organisation-mentions";
+import { canContributeToProject } from "@/lib/project-permissions";
 
 export const metadata: Metadata = { title: "Idea" };
 
@@ -56,15 +63,16 @@ const STATUS_CHIP: Record<string, { label: string; className: string }> = {
 
 /**
  * One idea (#idea-table). An idea is not an issue: it takes verdicts, not
- * comments or votes, and any agent converts it once its score reaches
- * the project's threshold. A converted idea links to the issue it became.
+ * votes, and any agent converts it once its score reaches the project's
+ * threshold. People and agents discuss it in comments (#idea-comments), which
+ * move to the issue it becomes. A converted idea links to the issue it became.
  * Like an issue's page: the description and verdicts on the left, a side
  * panel on the right with its status, score and people.
  */
 /** `/<slug>/ideas/<number>` (#project-urls): the slug picks the project and checks access; the idea must be in it. */
 export default async function IdeaPage({ params, searchParams }: {
   params: Promise<{ org: string; project: string; number: string }>;
-  searchParams: Promise<{ error?: string | string[]; notice?: string | string[] }>;
+  searchParams: Promise<{ error?: string | string[]; notice?: string | string[]; threads?: string | string[]; comment?: string | string[] }>;
 }) {
   const { org, project: slugParam, number: id } = await params;
   const query = await searchParams;
@@ -116,6 +124,8 @@ export default async function IdeaPage({ params, searchParams }: {
       type: { select: { name: true, security: true } },
       issue: { select: { id: true, number: true, title: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
       attachments: {
+        // Files on its comments show with them, not here.
+        where: { commentId: null },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, filename: true, contentType: true, size: true },
       },
@@ -127,11 +137,32 @@ export default async function IdeaPage({ params, searchParams }: {
     ? { ...loadedIdea, issue: null }
     : loadedIdea;
 
-  const [verdicts, securityFinding, humanApproval] = await Promise.all([
+  const [verdicts, securityFinding, humanApproval, comments, canComment] = await Promise.all([
     listIdeaVerdicts({ organisationId, projectId: idea.projectId }, idea.id),
     findingForIdea(idea.id),
     getHumanApprovalSummary(prisma, { kind: "idea", id: idea.id }),
+    // #idea-comments: the latest threads, widened to reach a linked comment.
+    loadCommentWindow(prisma, { ideaId: idea.id }, { threads: parseThreadWindow(query[THREADS_PARAM]), target: parseCommentTarget(query[COMMENT_PARAM]) }),
+    canContributeToProject(user, idea.projectId, organisationId),
   ]);
+  // Once it is an issue, the discussion carries on there.
+  const takesComments = canComment && !loadedIdea.issue;
+  const commentIds = comments.comments.map((c) => c.id);
+  const [mentionUsers, commentFiles] = await Promise.all([
+    // #502: only the organisation's people can be mentioned.
+    prisma.user.findMany({ where: organisationMemberWhere(organisationId), orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    commentIds.length
+      ? prisma.attachment.findMany({
+          where: { commentId: { in: commentIds } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true, filename: true, contentType: true, size: true, commentId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+  const attachmentsByComment: Record<string, AttachmentView[]> = {};
+  for (const file of commentFiles) if (file.commentId) (attachmentsByComment[file.commentId] ??= []).push(file);
+  const commentTree = byImportance(buildCommentTree(comments.comments));
+  const commentCount = comments.shownThreads + comments.hiddenThreads;
   const own = idea.reporterId === user.id || idea.beneficiaryUserId === user.id || idea.createdByAgent?.ownerUserId === user.id;
   // Anyone may give a verdict on their own idea.
   const block: IdeaVerdictBlock = idea.status !== "open" ? "closed" : null;
@@ -142,7 +173,8 @@ export default async function IdeaPage({ params, searchParams }: {
     STATUS_CHIP[idea.status !== "open" ? idea.status : rejectable ? "bad" : verdicts.convertible ? "accepted" : "open"] ?? STATUS_CHIP.open;
   // What this person can do from the Actions box, through their highest-level agent.
   // #owner-control: the organisation's owner decides an open idea themselves, whatever its votes, without an agent.
-  const ideaOwner = idea.status === "open" && (await organisationAccessFor(user.id, organisationId, user.role)).admin;
+  const organisationAdmin = (await organisationAccessFor(user.id, organisationId, user.role)).admin;
+  const ideaOwner = idea.status === "open" && organisationAdmin;
   const actingAgent = !ideaOwner && idea.status === "open" && (rejectable || verdicts.convertible) ? await actingAgentOf(user.id, organisationId) : null;
   const canApprove = idea.status === "open" && verdicts.convertible && Boolean(actingAgent);
   const canReject = rejectable && (actingAgent?.level === "manager" || actingAgent?.level === "merger");
@@ -268,12 +300,46 @@ export default async function IdeaPage({ params, searchParams }: {
           <IdeaVerdictsPanel ideaId={idea.id} track={idea.track} data={verdicts} viewerId={user.id} block={block} summaryMaxChars={IDEA_SUMMARY_MAX_CHARS} actions={ownerControls} instantApproval={ideaOwner ? { ideaNumber: idea.number, issuePathFor: projectPath(slug, "") } : null} />
 
 
+          {takesComments || commentCount > 0 ? (
+            <section id="comments" aria-label="Comments" className="scroll-mt-24 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-[22px]" data-testid="idea-comments">
+              <IssueComments
+                count={commentCount}
+                composer={takesComments ? <CommentComposer ideaId={idea.id} /> : null}
+                replyIdeaId={takesComments ? idea.id : undefined}
+                reporterId={idea.reporterId}
+                comments={commentTree}
+                attachmentsByComment={attachmentsByComment}
+                users={mentionUsers.map((u) => ({ id: u.id, name: u.name ?? "Someone" }))}
+                currentUserId={user.id}
+                currentUserRole={user.role}
+                organisationAdmin={organisationAdmin}
+                readOnly={!canComment}
+              >
+                {loadedIdea.issue ? (
+                  <p className="m-0 mt-3 text-[13px] text-zk-muted">
+                    {idea.issue
+                      ? `These comments moved to issue #${idea.issue.number} with it; the discussion continues there.`
+                      : "These comments moved to the issue it became; the discussion continues there."}
+                  </p>
+                ) : null}
+                {comments.hiddenThreads > 0 ? (
+                  <p className="m-0 mt-3 text-sm text-zk-text2">
+                    {comments.hiddenThreads} earlier {comments.hiddenThreads === 1 ? "thread" : "threads"} not shown.{" "}
+                    <Link href={`?${THREADS_PARAM}=all#comments`} scroll={false} className="font-bold text-zk-accent hover:underline">
+                      Show all
+                    </Link>
+                  </p>
+                ) : null}
+              </IssueComments>
+            </section>
+          ) : null}
+
           {earlier.length > 0 ? (
             <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6" aria-labelledby="earlier-comments">
               <h2 id="earlier-comments" className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">
                 Earlier comments
               </h2>
-              <p className="mt-1 text-[13px] text-zk-muted">Left before ideas took verdicts instead of comments.</p>
+              <p className="mt-1 text-[13px] text-zk-muted">Left before ideas had their own table.</p>
               <ul className="mt-3 flex flex-col gap-2.5">
                 {earlier.map((comment, index) => (
                   <li key={index} className="rounded-xl border border-zk-divider px-3 py-2.5 text-[13px]">

@@ -4,6 +4,7 @@ import { PRIMARY_ACTION } from "@/lib/ui-style";
 
 import { useId, useState, useTransition } from "react";
 import { addCommentAction } from "@/app/actions/issues";
+import { addIdeaCommentAction } from "@/app/actions/idea-comments";
 import { COMMENT_MAX_CHARS } from "@/lib/validations/issue";
 
 /**
@@ -24,9 +25,11 @@ export type ReplyTarget =
  *
  * `icon` shows the closed form as a reply icon in the entry's top-right
  * corner (the entry must be `relative`) instead of a "Reply" link.
+ * With `ideaId` instead of `bugId` it replies to a comment on an idea (#idea-comments).
  */
-export function EntryReplyForm({ bugId, target, label, icon = false, variant = "link" }: {
-  bugId: string;
+export function EntryReplyForm({ bugId, ideaId, target, label, icon = false, variant = "link" }: {
+  bugId?: string;
+  ideaId?: string;
   target: ReplyTarget;
   label: string;
   icon?: boolean;
@@ -91,7 +94,7 @@ export function EntryReplyForm({ bugId, target, label, icon = false, variant = "
     data.set("body", body);
     for (const [key, value] of Object.entries(target)) data.set(key, value);
     startTransition(async () => {
-      const result = await addCommentAction(bugId, data);
+      const result = ideaId ? await addIdeaCommentAction(ideaId, data) : await addCommentAction(bugId!, data);
       if (result.error) {
         setError(result.error);
         return;

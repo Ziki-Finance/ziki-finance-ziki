@@ -27,22 +27,29 @@ export type WebEventType =
  */
 export async function publishWebEvent(
   db: Db,
-  input: { bugId: string; type: WebEventType; actorUserId: string; payload?: EventPayload },
+  input: { bugId: string | null; ideaId?: string | null; type: WebEventType; actorUserId: string; payload?: EventPayload },
 ): Promise<void> {
   if (!db?.bug?.findUnique || !db?.user?.findUnique) return;
-  const [bug, actor] = await Promise.all([
-    db.bug.findUnique({ where: { id: input.bugId }, select: { organisationId: true, projectId: true } }),
+  // #idea-comments: a comment on an idea that isn't an issue yet names the idea instead.
+  const ideaOnly = !input.bugId && input.ideaId ? input.ideaId : null;
+  if (!input.bugId && !ideaOnly) return;
+  const [owner, actor] = await Promise.all([
+    input.bugId
+      ? db.bug.findUnique({ where: { id: input.bugId }, select: { organisationId: true, projectId: true } })
+      : db.idea.findUnique({ where: { id: ideaOnly! }, select: { organisationId: true, projectId: true } }),
     db.user.findUnique({ where: { id: input.actorUserId }, select: { name: true } }),
   ]);
-  if (!bug) return;
+  if (!owner) return;
   await publish(db, {
-    organisationId: bug.organisationId,
+    organisationId: owner.organisationId,
     type: input.type,
     bugId: input.bugId,
+    ...(ideaOnly ? { projectId: owner.projectId } : {}),
     actorAgentId: null,
     payload: {
-      issueId: input.bugId,
-      projectId: bug.projectId,
+      ...(input.bugId ? { issueId: input.bugId } : {}),
+      ...(input.ideaId ? { ideaId: input.ideaId } : {}),
+      projectId: owner.projectId,
       ...input.payload,
       actor: { type: "user", id: input.actorUserId, name: actor?.name ?? null },
     },

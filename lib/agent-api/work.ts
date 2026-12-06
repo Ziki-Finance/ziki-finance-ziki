@@ -800,6 +800,7 @@ async function openIssueComments(
   ]);
   const commenters = new Map<string, Set<string>>();
   for (const row of rows) {
+    if (!row.bug) continue;
     const owners = commenters.get(row.bug.id) ?? new Set<string>();
     owners.add(row.authorId);
     if (row.agent) owners.add(row.agent.ownerUserId);
@@ -817,7 +818,7 @@ async function openIssueComments(
     commenterOwners: [...(commenters.get(issue.id) ?? [])],
   }));
   const comments = rows
-    .filter((row) => !row.parentId)
+    .flatMap((row) => (!row.parentId && row.bug ? [{ ...row, bug: row.bug }] : []))
     .map((row) => ({
       id: row.id,
       issue: row.bug,

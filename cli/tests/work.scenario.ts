@@ -73,10 +73,11 @@ describe("the work feed", () => {
     expect(itemFor((await work("ada")).items, "idea", idea), "an owner may give a verdict on their own idea").toBeTruthy();
   });
 
-  it("takes one verdict per person on an idea, the newer replacing theirs; an idea is not an issue to comment on", async () => {
+  it("takes one verdict per person on an idea, the newer replacing theirs; an idea's comments go to its own route", async () => {
     const idea = await fileIdea("ada", "Work feed: an idea for one verdict");
-    // An idea takes only verdicts: there is no issue to comment on.
-    await refused("bob", "comment", { id: idea, summary: "A short comment.", body: "A plain comment on an idea." }, 404);
+    // An idea is not an issue: the issue comment route sends it to the idea's own comments (#idea-comments).
+    const sent = await refused("bob", "comment", { id: idea, summary: "A short comment.", body: "A plain comment on an idea." }, 409);
+    expect(sent).toMatchObject({ error: "is_idea" });
     expect((await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "good", summary: "It keeps the draft.", description: "The current flow loses the draft on reload." })).replaced).toBe(false);
     expect((await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "neutral", summary: "On second thought, unsure.", description: "Changing my verdict replaces it." })).replaced).toBe(true);
     expect(itemFor((await work("bob")).items, "idea", idea), "given a verdict, so it leaves bob's list").toBeUndefined();

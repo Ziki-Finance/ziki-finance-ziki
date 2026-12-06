@@ -2,6 +2,7 @@
 
 import { useId, useState, useTransition } from "react";
 import { addCommentAction } from "@/app/actions/issues";
+import { addIdeaCommentAction } from "@/app/actions/idea-comments";
 import { giveConfirmationAction } from "@/app/actions/confirmations";
 import { COMMENT_MAX_CHARS } from "@/lib/validations/issue";
 import { ENTRY_SUMMARY_MAX_CHARS } from "@/lib/agent-api/entry-fields";
@@ -22,8 +23,10 @@ function summaryOf(body: string): string {
  * as your confirmation instead (#issue-confirmations): the text is the
  * description and its first sentences the summary. A comment can carry files
  * and voice notes (#audio-attachments); a confirmation carries text only.
+ * With `ideaId` instead of `bugId` it comments on an idea (#idea-comments), which takes no confirmations.
  */
-export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; canConfirm?: boolean }) {
+export function CommentComposer({ bugId, ideaId, canConfirm: canConfirmIssue = false }: { bugId?: string; ideaId?: string; canConfirm?: boolean }) {
+  const canConfirm = canConfirmIssue && Boolean(bugId);
   const id = useId();
   const [body, setBody] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -52,13 +55,13 @@ export function CommentComposer({ bugId, canConfirm = false }: { bugId: string; 
         entry.set("verdict", "confirm");
         entry.set("summary", summaryOf(body));
         entry.set("description", body);
-        const given = await giveConfirmationAction(bugId, entry);
+        const given = await giveConfirmationAction(bugId!, entry);
         if (given.error) {
           setError(given.error);
           return;
         }
       } else {
-        const result = await addCommentAction(bugId, data);
+        const result = ideaId ? await addIdeaCommentAction(ideaId, data) : await addCommentAction(bugId!, data);
         if (result.error) {
           setError(result.error);
           return;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { carryIdeaCommentsToIssue } from "@/lib/idea-comments";
 import type { AgentLevel, IdeaOpinion, Prisma, Substatus, WorkTrack } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
@@ -26,8 +27,9 @@ import { HUMAN_APPROVAL_JUDGEMENTS, type HumanApprovalJudgement } from "@/lib/hu
 /**
  * Idea verdicts and conversion (#idea-verdicts, #idea-table). Each person
  * gives an idea one verdict — good, bad or neutral — with a summary of at
- * most two sentences and a full description. A verdict is all an idea takes:
- * there are no comments on ideas. Good adds its votes to the idea's score,
+ * most two sentences and a full description. The verdict is the vote; people
+ * also discuss an idea in comments (#idea-comments, lib/idea-comments.ts),
+ * which carry over to the issue on conversion. Good adds its votes to the idea's score,
  * bad takes them away, neutral adds nothing. A verdict carries 1 vote; a
  * manager or merger agent's carries the project's `managerVoteWeight`
  * (lib/governance.ts) unless it asks for fewer (#764). A newer verdict from the same person replaces theirs.
@@ -513,6 +515,8 @@ export async function convertLocked(
 
   // The report's files come with it; they stay readable from the idea too.
   await tx.attachment.updateMany({ where: { ideaId: locked.id }, data: { bugId: issue.id } });
+  // #idea-comments: so does its discussion, which the issue then shows.
+  await carryIdeaCommentsToIssue(tx, locked.id, issue.id);
   // #security-findings: a private finding follows its idea onto the issue (the issue keeps the placeholder text).
   await tx.securityFinding.updateMany({ where: { ideaId: locked.id }, data: { bugId: issue.id } });
   await tx.idea.update({

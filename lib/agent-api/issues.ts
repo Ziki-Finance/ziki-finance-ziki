@@ -37,6 +37,7 @@ import { securitySelect, withSecurity, workTypeFilter } from "@/lib/agent-api/wo
 import { searchWorkItems } from "@/lib/search-index";
 import { checkPostForSecrets, stringsIn } from "@/lib/security/secret-guard";
 import { findSecretsInFields } from "@/lib/security/secrets";
+import { isIdeaMessage } from "@/lib/idea-comments";
 
 export { IssueApiError };
 
@@ -527,10 +528,10 @@ export async function listAgentIssueComments(scope: Scope, issueRef: string, par
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const id = await issueIdFor(prisma, issueRef, scope.organisationId);
   const issue = id ? await prisma.bug.findFirst({ where: { ...scope, id, isDeleted: false }, select: { id: true } }) : null;
-  if (!issue) throw new IssueApiError(404, "Issue not found.");
+  if (!issue) await throwIssueNotFound(prisma, issueRef, scope.organisationId);
   const rows = await prisma.comment.findMany({
     where: {
-      bugId: issue.id,
+      bugId: issue!.id,
       deletedAt: null,
       ...(cursor ? commentsAfter(cursor) : {}),
     },
@@ -542,12 +543,31 @@ export async function listAgentIssueComments(scope: Scope, issueRef: string, par
   return { ...page, items: page.items.map(withCommentVotes) };
 }
 
-async function normalizeOrganisationMentions(db: Prisma.TransactionClient, organisationId: string, body: string) {
+export async function normalizeOrganisationMentions(db: Prisma.TransactionClient, organisationId: string, body: string) {
   const ids = extractMentionedUserIds(body);
   const users = ids.length ? await db.user.findMany({
     where: { id: { in: ids }, memberships: { some: { organisationId } } }, select: { id: true, name: true },
   }) : [];
   return normalizeMentions(body, new Map(users.map((user) => [user.id, user.name])));
+}
+
+/**
+ * The 404 for an issue comment route whose issue isn't there, unless the ref names an idea in the organisation
+ * (#idea-comments, #one-number): then 409 `is_idea`, pointing at the idea's own comments route.
+ */
+async function throwIssueNotFound(db: Prisma.TransactionClient | PrismaClient, issueRef: string, organisationId: string): Promise<never> {
+  const ref = parseIssueRef(issueRef);
+  const idea = await db.idea.findFirst({
+    where: { organisationId, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) },
+    select: { id: true, number: true },
+  });
+  if (idea) {
+    const message = isIdeaMessage(idea.number);
+    throw new IssueApiError(409, message, {
+      error: "is_idea", message, ideaId: idea.id, ideaNumber: idea.number, commentsUrl: `/api/v1/ideas/${idea.number}/comments`,
+    });
+  }
+  throw new IssueApiError(404, "Issue not found.");
 }
 
 /** How long an exact repeat of an agent's own comment on the same issue is refused (#1509). */
@@ -569,7 +589,7 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
       where: { ...scope, id: resolvedId, isDeleted: false },
       select: { id: true, title: true, reporterId: true, assigneeId: true, status: true, substatus: true, pullRequestUrl: true },
     }) : null;
-    if (!found) throw new IssueApiError(404, "Issue not found.");
+    if (!found) return throwIssueNotFound(tx, issueRef, scope.organisationId);
     const bugId = found.id;
     let placement: CommentPlacement;
     try {

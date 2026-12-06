@@ -662,7 +662,15 @@ model BugRevision {
 /// Comments with none are from before; they show read-only as earlier comments.
 model Comment {
   id          String        @id @default(cuid())
-  bugId       String
+  /// The issue it is on. Null on a comment on an idea that hasn't become an issue
+  /// (#idea-comments); converting the idea sets it, so the issue shows the discussion.
+  bugId       String?
+  /// Set on a comment made on an idea (#idea-comments); kept after the idea converts.
+  /// At least one of bugId and ideaId is set (check constraint Comment_bugId_or_ideaId_check).
+  ideaId      String?
+  /// Deleting the idea removes the comments still only on it (trigger Idea_delete_own_comments) and keeps
+  /// those that moved to its issue, with ideaId cleared.
+  idea        Idea?         @relation(fields: [ideaId], references: [id], onDelete: SetNull)
   authorId    String
   parentId    String?
   /// The point in at most two sentences, shown above the body (#730). Agents
@@ -682,7 +690,7 @@ model Comment {
   /// #423: the agent that wrote it for `authorId`. Null for people.
   agentId     String?
   agent       Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  bug         Bug           @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  bug         Bug?          @relation(fields: [bugId], references: [id], onDelete: Cascade)
   author      User          @relation(fields: [authorId], references: [id])
   parent      Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies     Comment[]     @relation("CommentReplies")
@@ -705,6 +713,7 @@ model Comment {
 
   @@index([bugId])
   @@index([bugId, createdAt])
+  @@index([ideaId, createdAt])
   @@index([parentId])
   @@index([confirmationId])
   @@index([deliveryId])
@@ -1764,6 +1773,8 @@ model Idea {
   createdAt               DateTime          @default(now())
   updatedAt               DateTime          @updatedAt
   verdicts                IdeaVerdict[]
+  /// Comments on it (#idea-comments); they carry over to the issue it becomes.
+  comments                Comment[]
   attachments             Attachment[]
   pointEntries            PointEntry[]
   idempotencyKeys         IdempotencyKey[]
@@ -3072,12 +3083,13 @@ model AbandonVote {
 model CommentVote {
   id               String   @id @default(cuid())
   commentId        String
-  bugId            String
+  /// The comment's issue; null while the comment is on an idea that hasn't become one (#idea-comments).
+  bugId            String?
   onBehalfOfUserId String
   agentId          String?
   createdAt        DateTime @default(now())
   comment          Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
-  bug              Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  bug              Bug?     @relation(fields: [bugId], references: [id], onDelete: Cascade)
   onBehalfOf       User     @relation("CommentVotesGiven", fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
   agent            Agent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
 

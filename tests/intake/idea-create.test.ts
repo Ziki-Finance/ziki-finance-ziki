@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   issueType: { findUnique: vi.fn() },
   bug: { findMany: vi.fn(), count: vi.fn(), groupBy: vi.fn(), findFirst: vi.fn() },
   idea: { create: vi.fn(), findMany: vi.fn(), count: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), groupBy: vi.fn() },
+  comment: { findMany: vi.fn(async () => []) },
   user: { upsert: vi.fn() },
   featurePlan: { upsert: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
   featurePlanItem: { findMany: vi.fn(), create: vi.fn() },

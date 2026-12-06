@@ -16,6 +16,8 @@ const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn(async () => ({ name: "Ada" })) },
   bugActivity: { createMany: vi.fn() },
   attachment: { updateMany: vi.fn() },
+  comment: { updateMany: vi.fn() },
+  commentVote: { updateMany: vi.fn() },
   securityFinding: { updateMany: vi.fn() },
   projectWorkflow: { findUnique: vi.fn() },
 }));
@@ -288,7 +290,7 @@ describe("convertIdea", () => {
     agentId: `agent-${ownerId}`, name: ownerId, ownerId, organisationId: "t1", level, burst: false, keyId: "k1",
   });
 
-  it("creates the issue from the idea's report, moves its files, and marks the idea converted", async () => {
+  it("creates the issue from the idea's report, moves its files and comments, and marks the idea converted", async () => {
     const result = await convertIdea(agentOf("working"), "p1", "7");
     expect(result).toMatchObject({ ideaId: "i1", ideaNumber: 7, issueId: "b9", issueNumber: 42, ideaScore: 3, ideaThreshold: 3 });
     expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -305,6 +307,9 @@ describe("convertIdea", () => {
       }),
     }));
     expect(db.attachment.updateMany).toHaveBeenCalledWith({ where: { ideaId: "i1" }, data: { bugId: "b9" } });
+    // #idea-comments: its discussion and the upvotes on it move to the issue, keeping ideaId.
+    expect(db.comment.updateMany).toHaveBeenCalledWith({ where: { ideaId: "i1", bugId: null }, data: { bugId: "b9" } });
+    expect(db.commentVote.updateMany).toHaveBeenCalledWith({ where: { bugId: null, comment: { ideaId: "i1" } }, data: { bugId: "b9" } });
     expect(db.idea.update).toHaveBeenCalledWith({
       where: { id: "i1" },
       data: { status: "converted", convertedAt: expect.any(Date), convertedByAgentId: "agent-dana", issueId: "b9" },
