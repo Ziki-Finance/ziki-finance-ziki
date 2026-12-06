@@ -181,7 +181,7 @@ function NewProjectForm({ orgSlug, defaults, inheritedGates, onCancel }: { orgSl
         <details className="rounded-xl border border-zk-border bg-zk-card p-3.5">
           <summary className="cursor-pointer text-xs font-semibold text-zk-text">Workflow gates</summary>
           <p className="mt-2 text-xs text-zk-muted">
-            What ideas and new issues wait for. Each follows the organisation&apos;s setting unless you change it.
+            What a new issue waits for. It follows the organisation&apos;s setting unless you change it.
           </p>
           <div className="mt-3">
             <WorkflowGateFields idPrefix="new-project" stored={{}} inherited={inheritedGates} inheritLabel="Organisation setting" />

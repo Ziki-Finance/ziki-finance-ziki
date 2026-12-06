@@ -86,7 +86,7 @@ export function WorkflowSettingsForm({
           {result.error}
         </p>
       ) : null}
-      <section className="space-y-3" aria-labelledby="workflow-gates-heading">
+      <div role="group" className="space-y-3" aria-labelledby="workflow-gates-heading">
         <div className="space-y-1">
           <h3 id="workflow-gates-heading" className="text-sm font-semibold text-zk-text">Gates</h3>
           <p className="text-xs text-zk-muted">
@@ -100,7 +100,7 @@ export function WorkflowSettingsForm({
           inheritLabel="Organisation setting"
           errors={result && !result.ok ? result.fieldErrors : undefined}
         />
-      </section>
+      </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium text-zk-text">Governance</legend>
         {PROJECT_GOVERNANCE.map((mode) => (

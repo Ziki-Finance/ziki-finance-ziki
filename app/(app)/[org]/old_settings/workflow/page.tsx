@@ -20,8 +20,8 @@ export default async function OrgWorkflowPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <OrgPageHeader title="Workflow">
-        What ideas and new issues wait for in {org.name}&apos;s projects. A project follows these unless its own workflow
-        settings change them.
+        What a new issue waits for in {org.name}&apos;s projects. A project follows this unless its own workflow settings
+        change it.
       </OrgPageHeader>
 
       {org.admin ? (

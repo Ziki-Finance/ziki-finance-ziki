@@ -92,7 +92,7 @@ function GateField({
     { value: "on", label: "Require" },
   ];
   return (
-    <fieldset className="space-y-1.5" aria-describedby={`${id}-hint`}>
+    <fieldset className="m-0 min-w-0 space-y-1.5 border-0 p-0" aria-describedby={`${id}-hint`}>
       <legend className="text-sm font-medium text-zk-text">{WORKFLOW_GATE_LABELS[gate]}</legend>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
         {options.map((option) => (
