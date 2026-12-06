@@ -74,7 +74,7 @@ export function ideaCategoryWhere(category: WorkCategory, types: CategoryTypes):
 
 /**
  * What a suggestion (an idea, not yet accepted) is, as people and agents see it: a Fix or a Feature. A design change
- * counts as a Feature here (the Design Changes tab lists those on their own).
+ * counts as a Feature here (the Human Review tab lists those with the rest).
  */
 export type IdeaKind = "fix" | "feature";
 export const IDEA_KIND_PARAM = "kind";

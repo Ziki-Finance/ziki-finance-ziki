@@ -6,7 +6,7 @@ import { TOOL_BUTTON } from "@/lib/ui-style";
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
 /**
- * Autotest, beside the New Tickets & Features filter: a button that opens a dialog with one switch, "agents test the
+ * Autotest, beside the Human Review filter: a button that opens a dialog with one switch, "agents test the
  * app on their own and file what they find". The interface only for now: the switch isn't saved and nothing runs yet.
  */
 export function AutotestButton() {
