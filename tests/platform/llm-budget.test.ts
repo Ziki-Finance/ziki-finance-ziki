@@ -17,6 +17,7 @@ type UsageRow = {
   id: string; organisationId: string; day: Date; purpose: string; model: string; userId: string | null; agentId: string | null;
   ideaId: string | null; status: "reserved" | "settled" | "released"; reservedMicroUsd: number; inputTokens: number; outputTokens: number;
   costMicroUsd: number; inputUsdPerMillion: Prisma.Decimal; outputUsdPerMillion: Prisma.Decimal; createdAt: Date; settledAt: Date | null;
+  reportedCostUsd?: Prisma.Decimal | null;
 };
 
 const store = vi.hoisted(() => ({
@@ -264,8 +265,9 @@ vi.mock("@/lib/human-approval", async (importOriginal) => ({
 }));
 vi.mock("@/lib/marketing/assets", () => ({ assetForWork: vi.fn(async () => null) }));
 vi.mock("@/lib/attachment-link", () => ({ linkAttachments: vi.fn(async () => 0), attachmentIdsInMarkdown: () => [] }));
-vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ ideaThreshold: 3, humanApprovalsNeeded: 1 })) }));
-vi.mock("@/lib/idea-vote-totals", () => ({ ideaVoteTotals: vi.fn(async () => new Map()), NO_VOTES: { good: 0, bad: 0, neutral: 0 } }));
+vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ humanApprovalsNeeded: 1 })) }));
+// #jev-review: the new idea's review is its own test (tests/intake/idea-review.test.ts).
+vi.mock("@/lib/idea-review", () => ({ reviewNewIdea: vi.fn(async () => null) }));
 vi.mock("@/lib/security-findings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/security-findings")>()),
   findingForIdea: vi.fn(async () => null),
@@ -498,6 +500,25 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
     expect(await settleLlmUsage(reserved.reservation.id, { inputTokens: 100_000, outputTokens: 100_000 })).toBe(180);
     await releaseLlmReservation(reserved.reservation.id);
     expect(usages()[0]).toMatchObject({ status: "settled", costMicroUsd: 180 });
+  });
+
+  it("keeps what the provider says a call cost beside the charge, charging the stored price (#jev-review)", async () => {
+    store.rates.set("typesafe/jev-1.14", { model: "typesafe/jev-1.14", inputUsdPerMillion: new Prisma.Decimal("0.042"), outputUsdPerMillion: new Prisma.Decimal("0.042") });
+    const reserved = await reserveLlmBudget({ actor: actorA, purpose: "idea_review", model: "typesafe/jev-1.14", worstCase: { inputTokens: 3000, outputTokens: 1000 } });
+    if (!reserved.ok) throw new Error("expected a reservation");
+    // 528 + 47 tokens at $0.042 per million: 24.15 micro-dollars, rounded up.
+    expect(await settleLlmUsage(reserved.reservation.id, { inputTokens: 528, outputTokens: 47 }, NOW, 0.000022176)).toBe(25);
+    expect(usages()[0]).toMatchObject({ purpose: "idea_review", status: "settled", costMicroUsd: 25 });
+    expect(String(usages()[0].reportedCostUsd)).toBe("0.00002218");
+    expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - 25);
+  });
+
+  it("refuses a Jev call once the day's allowance can't cover its worst case", async () => {
+    store.rates.set("typesafe/jev-1.14", { model: "typesafe/jev-1.14", inputUsdPerMillion: new Prisma.Decimal("0.042"), outputUsdPerMillion: new Prisma.Decimal("0.042") });
+    store.settings = { freeDailyMicroUsd: 100, paidDailyMicroUsd: 100 };
+    const reserved = await reserveLlmBudget({ actor: actorA, purpose: "idea_review", model: "typesafe/jev-1.14", worstCase: { inputTokens: 3_000_000, outputTokens: 1000 } });
+    expect(reserved).toMatchObject({ ok: false, reason: "exhausted" });
+    expect(usages()).toEqual([]);
   });
 
   it("prices tokens from the stored rate, rounding up to the micro-dollar", () => {
@@ -757,6 +778,10 @@ describe("only super admins set prices and allowances", () => {
   });
 
   it("saves a super admin's allowances and price, with a record of who changed what", async () => {
+    // A model id with its provider, as OpenRouter names Jev (#jev-review).
+    expect(await saveLlmRateAction({}, form({ model: "typesafe/jev-1.14", inputUsdPerMillion: "0.042", outputUsdPerMillion: "0.042" }))).toEqual({ message: "Price saved." });
+    expect(store.rates.get("typesafe/jev-1.14")?.inputUsdPerMillion.toString()).toBe("0.042");
+    store.changes = [];
     expect(await saveLlmAllowancesAction({}, form({ freeDailyUsd: "0.25", paidDailyUsd: "$2" }))).toEqual({ message: "Allowances saved." });
     expect(store.settings).toMatchObject({ freeDailyMicroUsd: 250_000, paidDailyMicroUsd: 2_000_000 });
     expect(await saveLlmRateAction({}, form({ model: STRUCTURING_MODEL, inputUsdPerMillion: "2.5", outputUsdPerMillion: "12" }))).toEqual({ message: "Price saved." });

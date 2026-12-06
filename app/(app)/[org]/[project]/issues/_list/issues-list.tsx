@@ -1,4 +1,5 @@
 import { ACTIVITY_LABELS } from "@/lib/activity-log";
+import { IDEA_REVIEW_SELECT, ideaReviewFields, needsMyReviewWhere } from "@/lib/idea-review-rows";
 import { PRIMARY_ACTION } from "@/lib/ui-style";
 import { IssuePriorityBadge } from "@/components/issue-priority-badge";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
@@ -54,8 +55,6 @@ import { IdeaFeed } from "@/components/idea-feed";
 import { IdeasList, type IdeaListRow } from "@/components/ideas-list";
 import { WhimsicalEmptyState } from "@/components/whimsical-empty-state";
 import { isUnstructuredDraft } from "@/lib/ideas";
-import { workflowFor } from "@/lib/workflow";
-import { ideaVotes, isBadIdea } from "@/lib/idea-rejection";
 import { archiveReasonLabel } from "@/lib/idea-archive";
 import { statuses } from "@/lib/validations/issue";
 import { boundSearchTerm, escapeSearchQuery, toSingleQueryParam } from "@/lib/search";
@@ -116,7 +115,6 @@ import { PROD_CONFIRMATIONS_NEEDED } from "@/lib/live-confirm";
 import { LiveRefresh } from "@/components/live-refresh";
 import { ConfirmDots } from "@/components/confirm-dots";
 import { ExpandableRow, RowToggle } from "@/components/expandable-row";
-import { ideaVoteTotals, NO_VOTES } from "@/lib/idea-vote-totals";
 import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { CategoryBadge } from "@/components/category-badge";
 import { bugSearchSort, ideaSearchSort, searchWorkItems, typesenseFilter } from "@/lib/search-index";
@@ -647,7 +645,7 @@ export async function IssuesList({
   type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[] };
   const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>() };
   // New Tickets & Features (#ideas-section): everything still at the idea stage, this project's open ideas newest first,
-  // each with Approve Idea (your good verdict; marked once you gave it). The one the chat just filed flashes there.
+  // each with Approve while you may review it (#jev-review; marked once you approved it). The one the chat just filed flashes there.
   // On the organisation-wide list (every project), every project's ideas.
   // External feedback is reviewed in its portal. Its converted issue enters the normal feed.
   const ideasToOkWhere: Prisma.IdeaWhereInput = {
@@ -671,8 +669,10 @@ export async function IssuesList({
             id: true, number: true, title: true, typeId: true, createdAt: true, projectId: true, reporter: { select: { name: true } }, project: { select: { slug: true, organisation: { select: { slug: true } } } },
             // #idea-screenshot: its first image (not a comment's), shown as the card's picture.
             attachments: { where: { commentId: null, contentType: { startsWith: "image/" } }, orderBy: { createdAt: "asc" }, take: 1, select: { id: true, filename: true, contentType: true, size: true } },
-            // Whether you already approved it (your good verdict).
-            verdicts: { where: { onBehalfOfUserId: userId ?? "", opinion: "good" }, take: 1, select: { id: true } },
+            // #jev-review: its review, and whether it is yours to review.
+            reviewState: true, reviewApprovalsNeeded: true, reporterId: true, beneficiaryUserId: true,
+            createdByAgent: { select: { ownerUserId: true } },
+            reviews: { select: { reviewerId: true, decision: true } },
           },
         }).then(async (rows) => {
           const needed = await approvalsNeededFor(rows.map((row) => row.projectId));
@@ -680,7 +680,7 @@ export async function IssuesList({
             id: row.id, number: row.number, title: row.title, at: row.createdAt, by: row.reporter?.name ?? null, href: ideaPath(refOf(row.project), row.number),
             projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
             files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
-            approved: row.verdicts.length > 0,
+            ...ideaReviewFields(row, userId ?? null),
             kind: ideaKindOf(row, categoryTypes),
             held: heldKindOf(row, needed),
           }));
@@ -1245,6 +1245,9 @@ export async function IssuesList({
   // Rejected ideas (#idea-rejected), with the same scope and search as new
   // ones. Archived ideas (#idea-archive) show here too, labelled Archived.
   const rejectedIdeaWhere: Prisma.IdeaWhereInput = { ...ideaWhere, status: { in: ["rejected", "archived"] } };
+  // #jev-review: Needs my review, the open ideas held for review that the viewer may still review (`?review=mine`).
+  const reviewMine = ideasView === "new" && toSingleQueryParam(params.review) === "mine" && Boolean(userId);
+  const myReviewWhere: Prisma.IdeaWhereInput = { AND: [ideaWhere, needsMyReviewWhere(userId ?? "")] };
   // #project-links: the project's site and GitHub repository, and whether you can set them.
   const [projectLinks, canEditProjectLinks] = await Promise.all([
     loadOrEmpty("project links", () => prisma.project.findUnique({ where: { id: project.id }, select: { siteUrl: true, repoUrl: true, appStoreUrl: true, playStoreUrl: true, downloadUrl: true, productKinds: true, productOther: true } }), null),
@@ -1281,7 +1284,7 @@ export async function IssuesList({
         )
       : 0;
   // The Ideas tab's counts show on every tab; drafts only while Ideas is open.
-  const [ideasCount, rejectedIdeasCount, draftIds] = await Promise.all([
+  const [ideasCount, rejectedIdeasCount, draftIds, myReviewCount] = await Promise.all([
     organisationId && !isDeletedView ? loadOrEmpty("ideas tab", () => db.idea.count({ where: ideaWhere }), 0) : 0,
     organisationId && !isDeletedView ? loadOrEmpty("rejected ideas tab", () => db.idea.count({ where: rejectedIdeaWhere }), 0) : 0,
     organisationId && isIdeasView
@@ -1294,13 +1297,14 @@ export async function IssuesList({
           [] as string[],
         )
       : ([] as string[]),
+    organisationId && isIdeasView && userId ? loadOrEmpty("ideas needing my review", () => db.idea.count({ where: myReviewWhere }), 0) : 0,
   ]);
 
   // New ideas are the Overview's New Ideas tab (#work-feed): one list of cards, newest first, not grouped by kind.
   // The Ideas lists page like the issue lists (#ideas-pages), 25 at a time.
   const ideaPagination = calculatePagination({
     page: pageParam,
-    totalCount: ideasView === "drafts" ? draftIds.length : ideasView === "rejected" ? rejectedIdeasCount : ideasCount,
+    totalCount: ideasView === "drafts" ? draftIds.length : ideasView === "rejected" ? rejectedIdeasCount : reviewMine ? myReviewCount : ideasCount,
   });
   const ideaPageParams: Record<string, string | undefined> = Object.fromEntries(
     Object.entries(params)
@@ -1309,7 +1313,7 @@ export async function IssuesList({
   );
   const ideaRows: IdeaListRow[] = isIdeasView && organisationId
     ? await loadOrEmpty("ideas list", async () => {
-        const originalIdeaWhere = ideasView === "drafts" ? { ...ideaWhere, id: { in: draftIds } } : ideasView === "rejected" ? rejectedIdeaWhere : ideaWhere;
+        const originalIdeaWhere = ideasView === "drafts" ? { ...ideaWhere, id: { in: draftIds } } : ideasView === "rejected" ? rejectedIdeaWhere : reviewMine ? myReviewWhere : ideaWhere;
         let indexedIdeaIds: string[] | null = null;
         if (qParam && boundSearchTerm(qParam).length >= 3 && ideasView !== "drafts") {
           try {
@@ -1340,10 +1344,9 @@ export async function IssuesList({
             ...HELD_SELECT,
             id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true,
             status: true, archiveReason: true, archiveDuplicateOf: true, rejectedAt: true, archivedAt: true,
-            // Its newest verdict, for the Last update column.
-            verdicts: { orderBy: { updatedAt: "desc" }, take: 1, select: { updatedAt: true } },
+            ...IDEA_REVIEW_SELECT,
             reporter: { select: { name: true } },
-            _count: { select: { verdicts: true, humanApprovals: { where: { decision: "approved" } } } },
+            _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
           },
         });
         let validatedRows = rows;
@@ -1367,57 +1370,36 @@ export async function IssuesList({
             ...HELD_SELECT,
             id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true,
             status: true, archiveReason: true, archiveDuplicateOf: true, rejectedAt: true, archivedAt: true,
-            verdicts: { orderBy: { updatedAt: "desc" }, take: 1, select: { updatedAt: true } },
-            reporter: { select: { name: true } }, _count: { select: { verdicts: true, humanApprovals: { where: { decision: "approved" } } } },
+            ...IDEA_REVIEW_SELECT,
+            reporter: { select: { name: true } }, _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
           } });
         } else rows = validatedRows;
-        const thresholds = new Map<string, number | null>();
-        for (const id of new Set(rows.map((row) => row.projectId))) {
-          thresholds.set(id, await workflowFor(id).then((w) => w.ideaThreshold).catch(() => null));
-        }
-        // Each idea's weighted votes (#724): the good and bad columns, and to mark the bad ones red (lib/idea-rejection.ts).
-        const totals = await ideaVoteTotals(prisma, rows.map((row) => row.id));
         const approvalsNeeded = await approvalsNeededFor(rows.map((row) => row.projectId));
-        // Ideas the viewer already gave a verdict on, any way (#idea-path): those show their way on, not Approve.
-        const approvedByMe = new Set(
-          userId
-            ? (await prisma.ideaVerdict.findMany({
-                where: { ideaId: { in: rows.map((row) => row.id) }, onBehalfOfUserId: userId },
-                select: { ideaId: true },
-              })).map((verdict) => verdict.ideaId)
-            : [],
-        );
-        const listed = rows.map((row) => {
-          const votes = totals.get(row.id) ?? NO_VOTES;
-          return { row, votes };
+        return rows.map((row) => {
+          const review = ideaReviewFields(row, userId ?? null);
+          return {
+            id: row.id,
+            number: row.number,
+            ref: projectRefs.get(row.projectId),
+            projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
+            title: row.title,
+            createdAt: row.createdAt,
+            reporterName: row.reporter.name,
+            // Opened in place (#work-feed): what it says, trimmed for a quick glance.
+            summary: row.summary ?? null,
+            body: feedBody(row.description),
+            rejected: ideasView === "rejected" && row.status === "rejected",
+            archived: row.status === "archived" ? archiveReasonLabel(row.archiveReason, row.archiveDuplicateOf) : null,
+            review: review.review,
+            canReview: review.canReview,
+            myReview: review.myReview,
+            held: row.status === "open" && row.reviewState === null ? heldKindOf(row, approvalsNeeded) : null,
+            // The latest thing that happened to it: an edit, a review, a rejection or archiving.
+            lastUpdateAt: new Date(Math.max(
+              ...[row.updatedAt, ...row.reviews.map((r) => r.createdAt), row.rejectedAt, row.archivedAt].filter((date): date is Date => Boolean(date)).map((date) => date.getTime()),
+            )),
+          };
         });
-        return listed.map(({ row, votes }) => ({
-          id: row.id,
-          number: row.number,
-          ref: projectRefs.get(row.projectId),
-          projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
-          title: row.title,
-          score: row.score,
-          threshold: thresholds.get(row.projectId) ?? null,
-          createdAt: row.createdAt,
-          reporterName: row.reporter.name,
-          // Opened in place (#work-feed): what it says, trimmed for a quick glance.
-          summary: row.summary ?? null,
-          body: feedBody(row.description),
-          verdicts: row._count.verdicts,
-          rejected: ideasView === "rejected",
-          archived: row.status === "archived" ? archiveReasonLabel(row.archiveReason, row.archiveDuplicateOf) : null,
-          good: votes.good,
-          badVotes: votes.bad,
-          approvedByMe: approvedByMe.has(row.id),
-          held: row.status === "open" ? heldKindOf(row, approvalsNeeded) : null,
-          // The latest thing that happened to it: an edit, a verdict, a rejection or archiving.
-          lastUpdateAt: new Date(Math.max(
-            ...[row.updatedAt, row.verdicts[0]?.updatedAt, row.rejectedAt, row.archivedAt].filter((date): date is Date => Boolean(date)).map((date) => date.getTime()),
-          )),
-          bad: ideasView !== "rejected" && (thresholds.get(row.projectId) ?? null) !== null
-            && isBadIdea(ideaVotes([{ opinion: "good", votes: votes.good }, { opinion: "bad", votes: votes.bad }, { opinion: "neutral", votes: votes.neutral }]), thresholds.get(row.projectId)!),
-        }));
       }, [] as IdeaListRow[])
     : [];
 
@@ -1642,7 +1624,8 @@ export async function IssuesList({
               <StatusFilterChips
                 label={false}
                 filters={[
-                  { label: "New ideas", count: ideasCount, href: ideasPath(listRef), selected: ideasView === "new" },
+                  { label: "New ideas", count: ideasCount, href: ideasPath(listRef), selected: ideasView === "new" && !reviewMine },
+                  { label: "Needs my review", count: myReviewCount, href: ideasPath(listRef, "new", "review=mine"), selected: reviewMine },
                   { label: "Rejected", count: rejectedIdeasCount, href: ideasPath(listRef, "rejected"), selected: ideasView === "rejected" },
                 ]}
                 more={
@@ -1768,8 +1751,10 @@ export async function IssuesList({
               ideasView === "drafts"
                 ? "No unstructured draft ideas are waiting to be structured."
                 : ideasView === "rejected"
-                  ? "No rejected or archived ideas. A manager agent rejects a bad idea: one whose votes reach the threshold and whose bad and neutral votes outnumber its good ones. It archives an obsolete one: already implemented, a duplicate or in the wrong project."
-                  : undefined
+                  ? "No rejected or archived ideas. A reviewer rejects an idea held for review; a manager agent archives an obsolete one: already implemented, a duplicate or in the wrong project."
+                  : reviewMine
+                    ? "Nothing is waiting for your review."
+                    : undefined
             }
           />
         ) : null}

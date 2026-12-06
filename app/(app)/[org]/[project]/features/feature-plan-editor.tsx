@@ -153,7 +153,7 @@ export function PublishFeaturePlan({ projectId, id, version, scope, newIdeas, li
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   return <div className="space-y-2">
-    <p className="text-sm text-zk-text2">This will create {newIdeas} {newIdeas === 1 ? "idea" : "ideas"} and link {links} existing work {links === 1 ? "item" : "items"}. New ideas follow Ziki’s normal verdict and delivery workflow.{scope === "first" ? " Publication locks this plan’s scope and shares the plan with project members." : " Later work will enter the idea workflow now."}</p>
+    <p className="text-sm text-zk-text2">This will create {newIdeas} {newIdeas === 1 ? "idea" : "ideas"} and link {links} existing work {links === 1 ? "item" : "items"}. New ideas follow Ziki’s normal review and delivery workflow.{scope === "first" ? " Publication locks this plan’s scope and shares the plan with project members." : " Later work will enter the idea workflow now."}</p>
     <button className={primary} disabled={pending} onClick={() => {
       setError(""); setMessage("");
       startTransition(async () => {

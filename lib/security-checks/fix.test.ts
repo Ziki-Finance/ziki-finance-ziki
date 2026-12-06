@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
-vi.mock("@/lib/agent-api/idea-verdicts", () => ({ convertClientVettedIdea: vi.fn() }));
+vi.mock("@/lib/agent-api/idea-decisions", () => ({ convertClientVettedIdea: vi.fn() }));
 
-import { convertClientVettedIdea } from "@/lib/agent-api/idea-verdicts";
+import { convertClientVettedIdea } from "@/lib/agent-api/idea-decisions";
 import { listFixProjects, sendCheckFindings } from "./fix";
 
 const client = { userId: "u1", organisationId: "o1", superAdmin: false };

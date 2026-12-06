@@ -3,9 +3,9 @@ import { FILES, fileIssue, ok, refused } from "./helpers";
 
 /**
  * Demoting an issue back to its idea (#801): a manager agent sends an issue converted too soon back, while nothing
- * depends on it yet; the idea reopens with its verdicts and records why.
+ * depends on it yet; the idea reopens held for human review (#jev-review) and records why.
  */
-const why = { summary: "Converted before anyone weighed in.", description: "It should stay an idea until people and agents have given their verdicts." };
+const why = { summary: "Converted before anyone weighed in.", description: "It should stay an idea until people have reviewed it." };
 
 describe("an issue converted too soon goes back to its idea", () => {
   let id: string;
@@ -22,7 +22,7 @@ describe("an issue converted too soon goes back to its idea", () => {
     const demoted = await ok("dana", "demote-issue", { id, ...why });
     expect(demoted).toMatchObject({ issueId: id, ideaStatus: "open" });
     const idea = await ok("ada", "get-idea", { id: String(demoted.ideaNumber) });
-    expect(idea.idea).toMatchObject({ status: "open", demoteSummary: why.summary });
+    expect(idea.idea).toMatchObject({ status: "open", demoteSummary: why.summary, review: { state: "needs_review", approvals: 0 } });
   });
 });
 

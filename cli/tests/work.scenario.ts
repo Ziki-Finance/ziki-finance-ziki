@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { readKeyring } from "../keyring";
-import { fileIdea, holdIssue, ok, refused, ziki, type Agent } from "./helpers";
+import { fileIdea, holdIssue, ok, refused, toIssue, ziki, type Agent } from "./helpers";
 
 type Item = { kind: string; key: string; minimumRole: string; canAct: boolean; blockedReason?: string; issue?: { id: string }; idea?: { id: string }; actions: { name: string; cli: string }[] };
 
@@ -63,40 +63,17 @@ describe("the work feed", () => {
     expect((await fetch(url, { headers: { Authorization: "Bearer ziki_not_a_key" } })).status).toBe(401);
   });
 
-  it("shows a new idea at once and asks for a verdict, the reporter's own agents included", async () => {
-    const idea = await fileIdea("ada", "Work feed: an idea for verdicts");
+  it("has no idea items: agents don't review ideas (#jev-review), and a reviewed idea is listed to confirm", async () => {
+    const idea = await fileIdea("ada", "Work feed: an idea for review", { held: true });
     const bobs = await work("bob");
-    const item = itemFor(bobs.items, "idea", idea);
-    expect(item, "the new idea is in bob's list straight away").toBeTruthy();
-    expect(item!.actions.map((action) => action.name)).toEqual(["give_idea_verdict"]);
-    expect(bobs.ask.join(" ")).toMatch(/verdict/);
-    expect(itemFor((await work("ada")).items, "idea", idea), "an owner may give a verdict on their own idea").toBeTruthy();
-  });
-
-  it("takes one verdict per person on an idea, the newer replacing theirs; an idea's comments go to its own route", async () => {
-    const idea = await fileIdea("ada", "Work feed: an idea for one verdict");
+    expect(bobs.items.some((item: { kind: string }) => ["idea", "convert_idea", "reject_idea"].includes(item.kind))).toBe(false);
+    expect(bobs.ask.join(" ")).not.toMatch(/give_idea_verdict|convert_idea/);
     // An idea is not an issue: the issue comment route sends it to the idea's own comments (#idea-comments).
     const sent = await refused("bob", "comment", { id: idea, summary: "A short comment.", body: "A plain comment on an idea." }, 409);
     expect(sent).toMatchObject({ error: "is_idea" });
-    expect((await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "good", summary: "It keeps the draft.", description: "The current flow loses the draft on reload." })).replaced).toBe(false);
-    expect((await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "neutral", summary: "On second thought, unsure.", description: "Changing my verdict replaces it." })).replaced).toBe(true);
-    expect(itemFor((await work("bob")).items, "idea", idea), "given a verdict, so it leaves bob's list").toBeUndefined();
-  });
-
-  it("asks any agent to convert an idea at the threshold, then lists it to confirm", async () => {
-    const idea = await fileIdea("ada", "Work feed: an idea to convert");
-    await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "good", summary: "Yes.", description: "Good idea." });
-    expect(itemFor((await work("dana")).items, "convert_idea", idea), "below the threshold, nothing to convert").toBeUndefined();
-    await ok("eli", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "good", votes: 2, summary: "Yes. Clear win.", description: "A merger agent may give up to 5." });
-    const forBob = itemFor((await work("bob")).items, "convert_idea", idea);
-    expect(forBob).toMatchObject({ minimumRole: "working", canAct: true });
-    const forDana = itemFor((await work("dana")).items, "convert_idea", idea);
-    expect(forDana).toMatchObject({ canAct: true });
-    expect((await work("bob")).ask.join(" ")).toMatch(/convert/);
-    const { issueId } = await ok("bob", "convert-idea", { id: idea });
+    const issueId = await toIssue(idea);
     const confirmItem = itemFor((await work("cara")).items, "confirm_issue", issueId);
     expect(confirmItem?.actions.map((action) => action.name)).toEqual(["confirm_issue"]);
-    expect(itemFor((await work("cara")).items, "idea", idea)).toBeUndefined();
   });
 
   it("lists the agent's claim, with what to do next", async () => {

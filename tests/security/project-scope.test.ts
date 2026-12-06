@@ -54,7 +54,7 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/lib/coins/welcome-bonus", () => ({ giveWelcomeBonus }));
 vi.mock("@/lib/workflow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/workflow")>()),
-  workflowFor: vi.fn(async () => ({ ideaThreshold: 3, revisionLimit: 2 })),
+  workflowFor: vi.fn(async () => ({ revisionLimit: 2 })),
 }));
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),

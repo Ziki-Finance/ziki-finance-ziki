@@ -28,7 +28,8 @@ export type HeldIdea = {
  */
 export async function listHeldIdeas(where: Prisma.IdeaWhereInput, viewerId: string | null): Promise<HeldIdea[]> {
   const rows = await prisma.idea.findMany({
-    where: { ...where, isDeleted: false, status: "open", humanApprovalKind: { not: null } },
+    // #jev-review: an idea in review is approved there, not through the older human approval gate.
+    where: { ...where, isDeleted: false, status: "open", humanApprovalKind: { not: null }, reviewState: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 200,
     select: {

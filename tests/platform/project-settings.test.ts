@@ -102,7 +102,6 @@ function form(values: Record<string, string | number | boolean> = {}) {
   const data = new FormData();
   data.set("slug", "web");
   const merged = {
-    ideaThreshold: 3,
     // One more than the default (3), so a plain save is a change.
     confirmationsNeeded: 4,
     verdictsNeeded: 3,

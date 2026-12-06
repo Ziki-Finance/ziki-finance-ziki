@@ -4,7 +4,7 @@ import { parseIdeaTrack } from "@/lib/marketing/idea-track";
 import { NextResponse, type NextRequest } from "next/server";
 import { reportSummarySchema } from "@/lib/validations/report-summary";
 import { z } from "zod";
-import type { IdeaStatus, Prisma, PrismaClient } from "@prisma/client";
+import type { IdeaReviewState, IdeaStatus, Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { typeForCategory } from "@/lib/work-category";
 import type { AgentContext } from "@/lib/agents/require-agent";
@@ -31,11 +31,11 @@ import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
 import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { workflowFor } from "@/lib/workflow";
-import { ideaVoteTotals, NO_VOTES } from "@/lib/idea-vote-totals";
 import { searchWorkItems } from "@/lib/search-index";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { latestIdeaComments } from "@/lib/agent-api/idea-comments";
-import { convertVettedIdea } from "@/lib/agent-api/idea-verdicts";
+import { convertVettedIdea } from "@/lib/agent-api/idea-decisions";
+import { reviewNewIdea, type JevRecord } from "@/lib/idea-review";
 import { HUMAN_APPROVAL_JUDGEMENTS, humanApprovalLabel } from "@/lib/human-approval-defaults";
 import { requireHumanApprovalJudgement } from "@/lib/human-approval";
 import { structureIdea, type StructuringOutcome } from "@/lib/idea-structuring";
@@ -45,9 +45,9 @@ import { agentAccess, canSeeType, fallbackTypeId, securityTypeIdFor } from "@/li
 
 /**
  * Ideas through the agent API (#idea-table). Every report is an idea: an
- * agent files one with `POST /api/v1/ideas`, people and agents give it
- * verdicts, and any agent converts it to an issue once its score
- * reaches the project's `ideaThreshold` (lib/agent-api/idea-verdicts.ts).
+ * agent files one with `POST /api/v1/ideas`, and Jev judges it at once
+ * (#jev-review, lib/idea-review.ts): it becomes an issue then, or waits for
+ * people to review it. Ideas take no votes.
  * Ideas and issues share one number sequence per organisation (#one-number).
  */
 
@@ -98,6 +98,7 @@ export const createIdeaSchema = createBugSchema
   .strict();
 
 export const IDEA_STATUSES = ["open", "converted", "rejected", "archived"] as const satisfies readonly IdeaStatus[];
+export const IDEA_REVIEW_STATES = ["live", "needs_review", "needs_escalated_review", "rejected"] as const satisfies readonly IdeaReviewState[];
 
 export const ideaSelect = {
   id: true,
@@ -109,7 +110,10 @@ export const ideaSelect = {
   track: true,
   rationale: true,
   status: true,
-  score: true,
+  reviewState: true,
+  reviewApprovalsNeeded: true,
+  jevResult: true,
+  reviews: { select: { decision: true } },
   typeId: true,
   assetId: true,
   proofLinks: true,
@@ -134,9 +138,16 @@ export const ideaSelect = {
 
 type IdeaRow = Prisma.IdeaGetPayload<{ select: typeof ideaSelect }>;
 
-/** The idea as the API shows it: the issue it became, and whether it can be converted now. */
-export function ideaJson<T extends IdeaRow>(idea: T, ideaThreshold: number, humanApprovalsNeeded = 1) {
-  const { issue, rationale, humanApprovals, humanApprovalKind, humanApprovalReason, ...rest } = idea;
+/** What Jev said about an idea, as the API shows it: no prices, which are the organisation's settings. */
+function jevJson(value: Prisma.JsonValue | null) {
+  const jev = value as JevRecord | null;
+  if (!jev) return null;
+  return { model: jev.model, outcome: jev.outcome, choice: jev.choice, probabilities: jev.probabilities, confidence: jev.confidence, reason: jev.reason };
+}
+
+/** The idea as the API shows it: the issue it became, and where review stands (#jev-review). */
+export function ideaJson<T extends IdeaRow>(idea: T, humanApprovalsNeeded = 1) {
+  const { issue, rationale, humanApprovals, humanApprovalKind, humanApprovalReason, reviewState, reviewApprovalsNeeded, jevResult, reviews, ...rest } = idea;
   const approvalsCount = (humanApprovals ?? []).filter((a) => a.decision === "approved").length;
   const rejectionsCount = (humanApprovals ?? []).filter((a) => a.decision === "rejected").length;
   // #human-approval-gate: held until enough people approve; a rejection keeps it held.
@@ -147,7 +158,13 @@ export function ideaJson<T extends IdeaRow>(idea: T, ideaThreshold: number, huma
     ...(idea.track === "marketing" ? { rationale } : {}),
     issueId: issue?.id ?? null,
     issueNumber: issue?.number ?? null,
-    ideaThreshold,
+    review: {
+      state: reviewState,
+      approvalsNeeded: reviewApprovalsNeeded,
+      approvals: (reviews ?? []).filter((r) => r.decision === "approve").length,
+      rejections: (reviews ?? []).filter((r) => r.decision === "reject").length,
+      jev: jevJson(jevResult),
+    },
     humanApproval: {
       required: Boolean(humanApprovalKind),
       kind: humanApprovalKind ?? null,
@@ -159,12 +176,11 @@ export function ideaJson<T extends IdeaRow>(idea: T, ideaThreshold: number, huma
       satisfied: humanApprovalSatisfied,
       held: idea.status === "open" && !humanApprovalSatisfied,
     },
-    convertible: idea.status === "open" && idea.score >= ideaThreshold && humanApprovalSatisfied,
   };
 }
 
 /**
- * `?track=`, `?status=`, `?convertible=`, `?security=`, `?typeId=`, `?q=` and the shared cursor, newest first.
+ * `?track=`, `?status=`, `?review=`, `?security=`, `?typeId=`, `?q=` and the shared cursor, newest first.
  * `db` is the asking agent's client (`agentAccess`): ideas in a type it may not see are left out.
  */
 export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
@@ -174,16 +190,16 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: 
   if (rawStatus && !(IDEA_STATUSES as readonly string[]).includes(rawStatus)) {
     throw new IssueApiError(400, `status must be one of ${IDEA_STATUSES.join(", ")}.`);
   }
-  const convertibleRaw = params.get("convertible");
-  if (convertibleRaw !== null && convertibleRaw !== "true" && convertibleRaw !== "false") {
-    throw new IssueApiError(400, "convertible must be true or false.");
+  const rawReview = params.get("review");
+  if (rawReview && !(IDEA_REVIEW_STATES as readonly string[]).includes(rawReview)) {
+    throw new IssueApiError(400, `review must be one of ${IDEA_REVIEW_STATES.join(", ")}.`);
   }
   const cursorRaw = params.get("cursor");
   const cursor = decodeCursor(cursorRaw);
   if (cursorRaw !== null && !cursor) throw new IssueApiError(400, "Invalid cursor.");
   const limit = pageSize(params.get("limit"));
   if (limit === null) throw new IssueApiError(400, LIMIT_RANGE_ERROR);
-  const { ideaThreshold, humanApprovalsNeeded } = await workflowFor(scope.projectId);
+  const { humanApprovalsNeeded } = await workflowFor(scope.projectId);
   const q = params.get("q")?.trim();
   const term = q ? escapeSearchQuery(boundSearchTerm(q)) : null;
   const where: Prisma.IdeaWhereInput = {
@@ -191,8 +207,7 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: 
     track: track.track,
     isDeleted: false,
     ...(rawStatus ? { status: rawStatus as IdeaStatus } : {}),
-    ...(convertibleRaw === "true" ? { status: "open", score: { gte: ideaThreshold } } : {}),
-    ...(convertibleRaw === "false" ? { NOT: { status: "open", score: { gte: ideaThreshold } } } : {}),
+    ...(rawReview ? { reviewState: rawReview as IdeaReviewState } : {}),
     // #category-access: only security work, none of it, or one type.
     ...(workTypeFilter(params) ?? {}),
   };
@@ -203,8 +218,6 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: 
     try {
       const filters = [
         ...(rawStatus ? [`status:=${rawStatus}`] : []),
-        ...(convertibleRaw === "true" ? ["status:=open", `score:>=${ideaThreshold}`] : []),
-        ...(convertibleRaw === "false" ? [`(status:!=open || score:<${ideaThreshold})`] : []),
         // Typesense supports numeric ranges, not string range filters. Fetch
         // through the cursor timestamp, then apply the full (time, id) cursor
         // predicate in PostgreSQL before counting the page.
@@ -238,10 +251,8 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: 
     rows = await db.idea.findMany({ where: { ...where, ...(term ? { AND: matching({ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }) } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaListSelect });
   }
   const page = toPage(rows, limit);
-  // #724: each idea's weighted good, bad and neutral votes, as the Ideas list shows them.
-  const totals = await ideaVoteTotals(prisma, page.items.map((row) => row.id));
   // #category-access: each idea says whether it is security work, as its detail read does.
-  return { ...page, items: page.items.map((row) => ({ ...ideaJson(withSecurity(row), ideaThreshold, humanApprovalsNeeded), votes: totals.get(row.id) ?? NO_VOTES })) };
+  return { ...page, items: page.items.map((row) => ideaJson(withSecurity(row), humanApprovalsNeeded)) };
 }
 
 const ideaListSelect = { ...ideaSelect, ...securitySelect } satisfies Prisma.IdeaSelect;
@@ -271,7 +282,7 @@ export async function findIdea(scope: Scope, ref: string, db: PrismaClient = pri
 export async function readAgentIdea(scope: Scope, ref: string, db: PrismaClient = prisma) {
   const found = await findIdea(scope, ref, db);
   if (!found) throw new IssueApiError(404, "Idea not found.");
-  const [idea, { ideaThreshold, humanApprovalsNeeded }] = await Promise.all([
+  const [idea, { humanApprovalsNeeded }] = await Promise.all([
     db.idea.findUniqueOrThrow({
       where: { id: found.id },
       select: {
@@ -286,13 +297,11 @@ export async function readAgentIdea(scope: Scope, ref: string, db: PrismaClient 
     }),
     workflowFor(scope.projectId),
   ]);
-  const votes = (await ideaVoteTotals(prisma, [idea.id])).get(idea.id) ?? NO_VOTES;
-  const json = ideaJson(withSecurity(idea), ideaThreshold, humanApprovalsNeeded);
+  const json = ideaJson(withSecurity(idea), humanApprovalsNeeded);
   // #722: each file with the URL an agent reads it from, with its key.
   return {
     ...json,
     attachments: idea.attachments.map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })),
-    votes,
     // #idea-comments: its latest 100 comments, newest first, as an issue read keeps; page with GET .../comments.
     comments: await latestIdeaComments(idea.id),
   };
@@ -519,6 +528,11 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     },
   });
   if (result.status !== 200 && result.status !== 201) return NextResponse.json(result, { status: result.status });
+  // #jev-review: Jev judges the new idea now: it goes live as an issue, or waits for review. Never on a replay (it was
+  // judged when first filed) or an already-vetted filing (it is an issue already). Never fails the request.
+  if (result.status === 201 && !result.replayed && !input.alreadyVetted) {
+    await reviewNewIdea(result.ideaId, { organisationId: scope.organisationId, agentId: agent.agentId });
+  }
   // A reused key can refer to another project; never return an out-of-scope idea.
   const idea = await readAgentIdea(scope, result.ideaId, access.db);
   return NextResponse.json({

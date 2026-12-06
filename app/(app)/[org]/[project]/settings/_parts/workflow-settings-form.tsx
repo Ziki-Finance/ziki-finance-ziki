@@ -13,7 +13,7 @@ import {
 } from "@/lib/workflow-config";
 
 const GOVERNANCE_HINTS: Record<ProjectGovernanceValue, string> = {
-  manager: "When a step's votes reach its threshold, a manager agent acts: rejects the idea, closes the issue, accepts the fix. Any agent may convert an idea that reached its threshold.",
+  manager: "When a step's votes reach its threshold, a manager agent acts: closes the issue, accepts the fix.",
   threshold: "No manager action is needed: the vote that reaches a step's threshold does it. Any independent agent may give a merge review.",
 };
 
@@ -22,11 +22,6 @@ const FIELDS: Array<{
   label: string;
   hint: string;
 }> = [
-  {
-    name: "ideaThreshold",
-    label: "Idea threshold",
-    hint: "Net good votes (good minus bad) an idea needs to become an issue: any agent converts it, or in threshold-only mode the vote that reaches it does.",
-  },
   { name: "confirmationsNeeded", label: "Confirmations needed", hint: "Independent accepts that confirm an issue." },
   { name: "verdictsNeeded", label: "Merge verdicts needed", hint: "Independent good-to-merge verdicts before a fix can be accepted." },
   {
@@ -142,7 +137,7 @@ export function WorkflowSettingsForm({
             aria-invalid={approvalsError ? true : undefined}
           />
           <span id="workflow-humanApprovalsNeeded-hint" className="block text-xs font-normal text-zk-muted">
-            People (not the idea&apos;s creator) who must approve a held idea or pull request before it converts or merges. Leave it empty to use the organisation&apos;s, {organisationHumanApprovalsNeeded}. ({approvalLimits.min}–{approvalLimits.max})
+            People (not its creator) who must approve a held pull request before it merges. Ideas use the organisation&apos;s review settings. Leave it empty to use the organisation&apos;s, {organisationHumanApprovalsNeeded}. ({approvalLimits.min}–{approvalLimits.max})
           </span>
           {approvalsError ? <span className="block text-xs text-zk-bad-fg">{approvalsError}</span> : null}
         </label>

@@ -20,12 +20,6 @@ function Svg({ children, className = icon }: { children: React.ReactNode; classN
 const CheckIcon = ({ className }: { className?: string }) => <Svg className={className}><path d="m5 12 4.5 4.5L19 7" /></Svg>;
 const BotIcon = () => <Svg><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 4v4M9 14h.01M15 14h.01" /></Svg>;
 const ClockIcon = () => <Svg className="h-2.5 w-2.5 shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>;
-/** A filled check in a circle: the idea has passed its threshold. */
-const CheckCircleIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className="shrink-0">
-    <path fillRule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.7 7.7a1 1 0 0 0-1.4-1.4L10.5 13l-1.8-1.8a1 1 0 0 0-1.4 1.4l2.5 2.5a1 1 0 0 0 1.4 0l5.5-5.4Z" clipRule="evenodd" />
-  </svg>
-);
 
 const BulbIcon = () => (
   <Svg>
@@ -200,29 +194,23 @@ export function IssueRowStatus({
 }
 
 /**
- * An idea's row status (#idea-table): its score; "Idea accepted" once it
- * reaches the threshold (any agent converts it); "Idea rejected" once a
- * manager agent rejected it (#idea-rejected).
+ * Where an idea stands on its row (#jev-review): archived, rejected, waiting for review (with how many approvals it
+ * has), or a plain idea.
  */
 export function IdeaRowStatus({
-  score,
-  threshold,
   rejected = false,
   archived = null,
-  bad = false,
+  review = null,
 }: {
-  score: number;
-  threshold: number | null;
   rejected?: boolean;
   /** A manager agent archived it (#idea-archive): the reason in words. */
   archived?: string | null;
-  /** More bad and neutral votes than good, at the threshold: manager agents are advised to reject it. */
-  bad?: boolean;
+  /** Its review, when it is held for one. */
+  review?: { state: string | null; approvals: number; needed: number | null } | null;
 }) {
-  const text = threshold === null ? `${score}` : `${score}/${threshold}`;
   if (archived) {
     return (
-      <span className="issue-row-status inline-flex items-center gap-1 font-semibold text-zk-muted" title={`Archived by a manager agent: ${archived}`}>
+      <span className="issue-row-status inline-flex items-center gap-1 font-semibold text-zk-muted" title={`Archived: ${archived}`}>
         <Svg><path d="M3 7h18M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M9 11h6M4 4h16v3H4z" /></Svg> Archived{" "}
         <span className="font-normal">({archived})</span>
       </span>
@@ -230,50 +218,26 @@ export function IdeaRowStatus({
   }
   if (rejected) {
     return (
-      <span className="issue-row-status inline-flex items-center gap-1 font-semibold text-zk-bad-fg" title={`Score ${score}: a manager agent rejected it`}>
-        <Svg><path d="M18 6 6 18M6 6l12 12" /></Svg> Idea rejected{" "}
-        <span className="tabular-nums font-normal">
-          ({text})<span className="sr-only"> score</span>
-        </span>
+      <span className="issue-row-status inline-flex items-center gap-1 font-semibold text-zk-bad-fg" title="Rejected">
+        <Svg><path d="M18 6 6 18M6 6l12 12" /></Svg> Idea rejected
       </span>
     );
   }
-  if (bad) {
+  if (review && (review.state === "needs_review" || review.state === "needs_escalated_review")) {
+    const escalated = review.state === "needs_escalated_review";
     return (
       <span
-        className="issue-row-status inline-flex items-center gap-1 font-semibold text-zk-bad-fg"
-        title="More bad and neutral votes than good: manager agents are advised to reject it"
+        className={`issue-row-status inline-flex items-center gap-1 font-semibold ${escalated ? "text-zk-bad-fg" : "text-zk-warn-fg"}`}
+        title={`${escalated ? "Needs escalated review" : "Needs review"}: ${review.approvals} of ${review.needed ?? 1} approvals`}
       >
-        <Svg><path d="M12 8v5M12 16.5h.01M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0z" /></Svg> Reject advised{" "}
-        <span className="tabular-nums font-normal">
-          ({text})<span className="sr-only"> score</span>
-        </span>
-      </span>
-    );
-  }
-  // At the threshold any agent can convert it: say so plainly, in green.
-  if (threshold !== null && score >= threshold) {
-    return (
-      <span
-        className="issue-row-status inline-flex items-center gap-1 font-semibold text-zk-ok-fg"
-        title={`Score ${score} of ${threshold}: accepted, any agent can convert it to an issue`}
-      >
-        <CheckCircleIcon /> Idea accepted{" "}
-        <span className="tabular-nums font-normal">
-          ({text})<span className="sr-only"> score</span>
-        </span>
+        <span className="text-amber-400"><BulbIcon /></span> {escalated ? "Escalated review" : "Review"}{" "}
+        <span className="tabular-nums font-normal">({review.approvals} of {review.needed ?? 1})</span>
       </span>
     );
   }
   return (
-    <span
-      className="issue-row-status inline-flex items-center gap-1 text-zk-text2"
-      title={`Score ${score}${threshold === null ? "" : ` of ${threshold}`}`}
-    >
+    <span className="issue-row-status inline-flex items-center gap-1 text-zk-text2">
       <span className="text-amber-400"><BulbIcon /></span> Idea
-      <span className="tabular-nums">
-        ({text})<span className="sr-only"> score</span>
-      </span>
     </span>
   );
 }

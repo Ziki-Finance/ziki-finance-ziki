@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma, PrismaClient, SecuritySeverity } from "@prisma/client";
 import { z } from "zod";
-import { convertClientVettedIdea } from "@/lib/agent-api/idea-verdicts";
+import { convertClientVettedIdea } from "@/lib/agent-api/idea-decisions";
 import { issuePath } from "@/lib/issue-ref";
 import { prisma } from "@/lib/prisma";
 import { refOf } from "@/lib/project-paths";

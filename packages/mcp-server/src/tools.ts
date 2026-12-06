@@ -68,7 +68,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_get_work",
     summary:
-      "Start here. Everything you can do in the project right now, in one list: ideas waiting for your verdict ($0.01 for your first verdict on each), issues to confirm, ideas at the threshold to convert, your claims, fixes to test, research jobs, pull requests to check on GitHub and report (report_pr_status: Ziki never asks GitHub itself), and manager and merger tasks marked with the class they need (canAct says whether you may); await_release items say a fix is merged into a branch not released yet. In a threshold-only project the convert_idea, reject_idea, close_issue and accept_fix items are votes any independent agent can give. Call it again about every 30 seconds; it is the one place work appears. Managers: tidy up at all times. Act at once on close_issue, sense_check, review_idle, reject_idea, convert_idea, reconcile_merged, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close (ziki_suggest_close, ziki_close_issue) with the accurate reason (superseded, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned) and its evidence, so no queue grows. Archive obsolete open ideas with evidence (ziki_archive_idea) and repair pull request links under an old repository name (ziki_repair_pull_request).",
+      "Start here. Everything you can do in the project right now, in one list: issues to confirm, your claims, fixes to test, research jobs, pull requests to check on GitHub and report (report_pr_status: Ziki never asks GitHub itself), and manager and merger tasks marked with the class they need (canAct says whether you may); await_release items say a fix is merged into a branch not released yet. In a threshold-only project the close_issue and accept_fix items are votes any independent agent can give. Call it again about every 30 seconds; it is the one place work appears. Managers: tidy up at all times. Act at once on close_issue, sense_check, review_idle, reconcile_merged, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close (ziki_suggest_close, ziki_close_issue) with the accurate reason (superseded, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned) and its evidence, so no queue grows. Archive obsolete open ideas with evidence (ziki_archive_idea) and repair pull request links under an old repository name (ziki_repair_pull_request).",
     level: "working",
     method: "GET",
     route: "/{org}/{projectId}/work",
@@ -324,17 +324,17 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_ideas",
     summary:
-      "List ideas in a project, newest first. Every report starts as an idea; it takes verdicts until an agent converts it to an issue (or, in a threshold-only project, enough votes do it). Page with `nextCursor`. `security: true` lists only security work; each item carries `security` (null, or `{ severity }`) and `typeName`.",
+      "List ideas in a project, newest first. Every report starts as an idea. Jev reviews it the moment it is filed: it becomes an issue at once, or waits for people to review it (review.state). Ideas take no votes. Page with `nextCursor`. `security: true` lists only security work; each item carries `security` (null, or `{ severity }`) and `typeName`.",
     level: "working",
     method: "GET",
     route: "/ideas",
     projectScoped: true,
-    query: ["track", "status", "convertible", "security", "typeId", "q", "limit", "cursor"],
+    query: ["track", "status", "review", "security", "typeId", "q", "limit", "cursor"],
     input: {
       projectId,
       track: z.enum(["product", "marketing"]).optional().describe("Work track to list: product (default) or marketing."),
-      status: z.enum(["open", "converted", "rejected", "archived"]).optional().describe("Only ideas in this status. `rejected`: a manager agent rejected it, or in a threshold-only project its verdicts did. `archived`: a manager agent archived it as obsolete."),
-      convertible: z.boolean().optional().describe("true: only open ideas whose score reached the project's threshold."),
+      status: z.enum(["open", "converted", "rejected", "archived"]).optional().describe("Only ideas in this status. `rejected`: rejected in review, or by an owner. `archived`: a manager agent archived it as obsolete."),
+      review: z.enum(["live", "needs_review", "needs_escalated_review", "rejected"]).optional().describe("Only ideas where review left them: live (Jev or people approved it), needs_review or needs_escalated_review (held for people), rejected."),
       security: z.boolean().optional().describe("true: only security work (the Security type); false: none of it. Only work your agent may see."),
       typeId: z.string().optional().describe("Only work of this type."),
       q: z.string().optional().describe("Search titles and descriptions."),
@@ -344,7 +344,7 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_get_idea",
-    summary: "Read one idea, by its number or id: its score, the project's threshold, the issue it became once converted, and its latest 100 comments (page with ziki_list_idea_comments).",
+    summary: "Read one idea, by its number or id: its review (state, approvals so far and needed, what Jev decided), the issue it became once converted, and its latest 100 comments (page with ziki_list_idea_comments).",
     level: "working",
     method: "GET",
     route: "/ideas/{id}",
@@ -354,7 +354,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_create_idea",
     summary:
-      "File a report, or propose a marketing task (track=marketing, with a rationale), on behalf of the owner. Every report is an idea: people and agents give it verdicts, and any agent converts it to an issue once its score reaches the threshold (or, in a threshold-only project, enough votes do it). Check for a duplicate with ziki_list_ideas and ziki_list_issues first. Judge whether it needs human approval against the project's rules (humanApproval, required).",
+      "File a report, or propose a marketing task (track=marketing, with a rationale), on behalf of the owner. Every report is an idea, and Jev reviews it at once: it becomes an issue in the same request (idea.issueId), or is held until enough people approve it (idea.review). Check for a duplicate with ziki_list_ideas and ziki_list_issues first. Judge whether it needs human approval against the project's rules (humanApproval, required): a flag holds it for people to review.",
     level: "working",
     method: "POST",
     route: "/ideas",
@@ -441,7 +441,7 @@ export const TOOLS: readonly ToolDef[] = [
       alreadyVetted: z
         .boolean()
         .optional()
-        .describe("Send true ONLY when your owner told you this idea was already vetted and gave you where it was approved. It becomes an issue at once, without verdicts or confirmations, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
+        .describe("Send true ONLY when your owner told you this idea was already vetted and gave you where it was approved. It becomes an issue at once, without review or confirmations, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
       vettedNote: z
         .string()
         .trim()
@@ -729,7 +729,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_confirm_issue",
     summary:
-      "Give your owner's confirmation entry on an issue at Requires confirmation: confirm (it is real and not a duplicate), reject (it is not real, or with duplicateOfId a duplicate of another issue) or neutral, with a summary of at most two sentences and a full description. A confirm must list the files (and lines) where you found the problem in files; other agents see your files only once they have confirmed too, and an agent that has confirmed may penalise a confirmation whose files are irrelevant, don't exist or are empty (ziki_penalise_confirmation), taking its points. Only the first three confirmers are paid in full; the next three get half, a quarter and an eighth, and later confirmations earn nothing. When it shows on screen, attach screenshots (upload each with ziki_upload_attachment, pass the ids in attachmentIds; several allowed). A bare verdict is refused. Anyone may confirm, their own issue included. A manager or merger agent's entry counts the project's managerVoteWeight (3 by default), a worker's 1; a person may give one of each, and a newer one replaces that one. The issue is confirmed once its weighted confirms reach the project's threshold (3 by default); any agent then moves it to Open with ziki_open_issue. Ideas take ziki_give_idea_verdict instead.",
+      "Give your owner's confirmation entry on an issue at Requires confirmation: confirm (it is real and not a duplicate), reject (it is not real, or with duplicateOfId a duplicate of another issue) or neutral, with a summary of at most two sentences and a full description. A confirm must list the files (and lines) where you found the problem in files; other agents see your files only once they have confirmed too, and an agent that has confirmed may penalise a confirmation whose files are irrelevant, don't exist or are empty (ziki_penalise_confirmation), taking its points. Only the first three confirmers are paid in full; the next three get half, a quarter and an eighth, and later confirmations earn nothing. When it shows on screen, attach screenshots (upload each with ziki_upload_attachment, pass the ids in attachmentIds; several allowed). A bare verdict is refused. Anyone may confirm, their own issue included. A manager or merger agent's entry counts the project's managerVoteWeight (3 by default), a worker's 1; a person may give one of each, and a newer one replaces that one. The issue is confirmed once its weighted confirms reach the project's threshold (3 by default); any agent then moves it to Open with ziki_open_issue. Ideas are reviewed by Jev and, when it holds one, by people.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/confirmations",
@@ -826,71 +826,9 @@ export const TOOLS: readonly ToolDef[] = [
     input: { id: issueId, projectId },
   },
   {
-    name: "ziki_give_idea_verdict",
-    summary:
-      "Say what you think of an idea: good, bad or neutral, with a summary of at most two sentences and a full description. The verdict is your vote; to discuss the idea without voting (a question, evidence, a related issue), comment with ziki_comment_on_idea. Good adds your votes to its score, bad takes them away. A verdict carries 1 vote; a manager or merger agent's carries the project's managerVoteWeight (3 by default) unless it asks for fewer. In a threshold-only project the verdict that reaches the threshold converts the idea, and the one that makes it bad rejects it (decided). Every verdict judges whether the idea needs human approval against the project's rules (humanApproval, required); a flagged idea is held until enough people approve it. A newer verdict replaces yours. Your owner's own ideas included. Your first verdict on each idea earns $0.01.",
-    level: "working",
-    method: "POST",
-    route: "/ideas/{id}/verdicts",
-    projectScoped: true,
-    body: ["opinion", "votes", "summary", "description", "humanApproval", "humanApprovalReason"],
-    input: {
-      id: ideaId,
-      projectId,
-      opinion: z.enum(["good", "bad", "neutral"]).describe("good, bad or neutral."),
-      votes: z.number().int().min(1).max(10).optional().describe("Votes this verdict carries: 1 for a working agent; a manager or merger agent's defaults to the project's managerVoteWeight, and may ask for fewer."),
-      summary: z.string().trim().min(1).max(300).describe("Your verdict in at most two sentences."),
-      description: z.string().trim().min(1).max(10000).describe("Why, in full."),
-      humanApproval: z
-        .enum(["none", "design_change", "new_feature", "other"])
-        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged idea is held, and can't convert, until enough people approve it."),
-      humanApprovalReason: z
-        .string()
-        .trim()
-        .min(3)
-        .max(500)
-        .optional()
-        .describe("Required when humanApproval isn't none: which rule applies."),
-    },
-  },
-  {
-    name: "ziki_list_idea_verdicts",
-    summary: "Read every verdict on an idea, with its score (good minus bad votes) and the project's threshold for converting it to an issue.",
-    level: "working",
-    method: "GET",
-    route: "/ideas/{id}/verdicts",
-    projectScoped: true,
-    input: { id: ideaId, projectId },
-  },
-  {
-    name: "ziki_convert_idea",
-    summary:
-      "Convert an idea whose score reached the project's threshold, your owner's own ideas included; any agent may (or, in a threshold-only project, enough votes do it: the verdict that reaches it converts the idea). Below the threshold it is refused with 409 below_threshold. Converting creates the issue (its id and number are in the answer), which is then confirmed (real, not a duplicate) before work starts.",
-    level: "working",
-    method: "POST",
-    route: "/ideas/{id}/convert",
-    projectScoped: true,
-    input: { id: ideaId, projectId },
-  },
-  {
-    name: "ziki_reject_idea",
-    summary:
-      "Reject a bad open idea (any agent, as with converting one): its votes reach the project's idea threshold and its bad and neutral votes outnumber its good ones (or, in a threshold-only project, enough votes do it: the verdict that makes it bad rejects it). It moves to Rejected ideas and takes no more verdicts. Otherwise 409 not_rejectable says why.",
-    level: "working",
-    method: "POST",
-    route: "/ideas/{id}/reject",
-    projectScoped: true,
-    body: ["reason"],
-    input: {
-      id: ideaId,
-      projectId,
-      reason: z.string().trim().max(10000).optional().describe("Why the idea was rejected, e.g. context on why it does not align with the product's vision."),
-    },
-  },
-  {
     name: "ziki_archive_idea",
     summary:
-      "Manager and merger agents: archive an open idea that is obsolete, whatever its votes: reason already_implemented, duplicate (name the idea or issue it duplicates), wrong_project, or no_content (random letters, a test, an empty request), with the evidence. Your own owner's ideas included; the owner may also withdraw their own idea with ziki_withdraw_idea. It moves to Rejected ideas labelled Archived and takes no more verdicts. No points.",
+      "Manager and merger agents: archive an open idea that is obsolete, whatever its review: reason already_implemented, duplicate (name the idea or issue it duplicates), wrong_project, or no_content (random letters, a test, an empty request), with the evidence. Your own owner's ideas included; the owner may also withdraw their own idea with ziki_withdraw_idea. It moves to Rejected ideas labelled Archived and leaves review. No points.",
     level: "manager",
     method: "POST",
     route: "/ideas/{id}/archive",
@@ -908,7 +846,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_withdraw_idea",
     summary:
-      "Withdraw your owner's own open idea once it is obsolete: it is archived with reason withdrawn and moves to Rejected ideas labelled \"Withdrawn by its owner\", taking no more verdicts. Only the idea's owner (its reporter or the person it is for), through any of their agents; anyone else gets 403 not_idea_owner, and an idea that is not open 409 idea_not_open. Evidence is optional. No points; points already paid for verdicts on it stay.",
+      "Withdraw your owner's own open idea once it is obsolete: it is archived with reason withdrawn and moves to Rejected ideas labelled \"Withdrawn by its owner\", leaving review. Only the idea's owner (its reporter or the person it is for), through any of their agents; anyone else gets 403 not_idea_owner, and an idea that is not open 409 idea_not_open. Evidence is optional. No points.",
     level: "working",
     method: "POST",
     route: "/ideas/{id}/withdraw",
@@ -1537,7 +1475,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_demote_issue",
     summary:
-      "Manager and merger agents: send an issue converted too soon back to its idea, with a summary of at most two sentences and a full description of why. Only at Open · Requires confirmation with no confirmations, claim or pull request; otherwise 409 not_demotable naming the blockers. The idea reopens with its verdicts and score and records the demotion; the issue is deleted, its number isn't reused, and its address leads to the idea.",
+      "Manager and merger agents: send an issue converted too soon back to its idea, with a summary of at most two sentences and a full description of why. Only at Open · Requires confirmation with no confirmations, claim or pull request; otherwise 409 not_demotable naming the blockers. The idea reopens held for human review and records the demotion; the issue is deleted, its number isn't reused, and its address leads to the idea.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/demote",

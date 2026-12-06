@@ -1,7 +1,7 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issues";
-import { archiveIdea } from "@/lib/agent-api/idea-verdicts";
+import { archiveIdea } from "@/lib/agent-api/idea-decisions";
 import { archiveIdeaSchema } from "@/lib/idea-archive";
 
 /**

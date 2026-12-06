@@ -78,7 +78,7 @@ function confirmationRules(requireFiles: boolean) {
   };
 }
 
-/** The entry's body. Summary and description follow the idea verdict rules (`ideaVerdictFields`). */
+/** The entry's body: a summary and a description, as every stage entry carries (lib/agent-api/entry-fields.ts). */
 export const confirmationSchema = confirmationFields.superRefine(confirmationRules(true));
 /** A bulk confirm's entries (#bulk-confirm): the manager's one judgement covers them all, so files are optional. */
 const bulkEntrySchema = confirmationFields.superRefine(confirmationRules(false));
