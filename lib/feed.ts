@@ -1,5 +1,5 @@
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { defaultProjectIdFor } from "@/lib/organisation-context";
@@ -72,9 +72,10 @@ export async function feedProject(organisationId: string, requested?: string | n
   return prisma.project.findFirst({ where: { id, organisationId }, select: { id: true, name: true } });
 }
 
-export async function readFeed(organisationId: string, projectId: string, cursor: FeedCursor | null, limit: number = FEED_PAGE_SIZE) {
+/** `db` is the reader's client (lib/category-access.ts): issues in a type they may not see are left out. */
+export async function readFeed(organisationId: string, projectId: string, cursor: FeedCursor | null, limit: number = FEED_PAGE_SIZE, db: PrismaClient = prisma) {
   const pageSize = Math.min(Math.max(Math.trunc(limit) || FEED_PAGE_SIZE, 1), FEED_MAX_PAGE_SIZE);
-  const rows = await prisma.bug.findMany({
+  const rows = await db.bug.findMany({
     where: feedWhere(organisationId, projectId, cursor),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: pageSize + 1,

@@ -9,6 +9,7 @@ const links = [
   { href: "/superadmin/leads", label: "Leads" },
   { href: "/superadmin/rewards", label: "Platform rewards" },
   { href: "/superadmin/money", label: "Money" },
+  { href: "/superadmin/llm", label: "LLM budget" },
   { href: "/superadmin/compare", label: "Compare directory" },
   { href: "/superadmin/skill-approvals", label: "Skill Approvals" },
   { href: "/superadmin/on-call", label: "On-call people" },

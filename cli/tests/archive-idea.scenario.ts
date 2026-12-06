@@ -3,10 +3,10 @@ import { fileIdea, ok, refused } from "./helpers";
 
 /**
  * Archiving an obsolete idea (#idea-archive). A manager (or merger) agent
- * archives an open idea, whatever its votes, as already implemented, a
+ * archives an open idea, whatever its review, as already implemented, a
  * duplicate (naming what it duplicates), the wrong project, or with no content
  * to act on (#1518), with evidence. Its own owner's ideas included (#793).
- * Archived, it takes no more verdicts.
+ * Archived, it can't be archived again.
  */
 describe("a manager archives an obsolete idea", () => {
   let id: string;
@@ -43,9 +43,7 @@ describe("a manager archives an obsolete idea", () => {
     expect(archived).toMatchObject({ ideaId: junk, status: "archived", reason: "no_content" });
   });
 
-  it("takes no more verdicts and can't be archived twice", async () => {
-    const verdict = await refused("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", summary: "Worth doing.", description: "Bob thinks so." }, 409);
-    expect(verdict).toMatchObject({ error: "idea_archived" });
+  it("can't be archived twice", async () => {
     expect(await refused("eli", "archive-idea", { id, reason: "wrong_project", evidence: "Belongs elsewhere." }, 409)).toMatchObject({ error: "idea_archived" });
   });
 });

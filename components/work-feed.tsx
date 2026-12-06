@@ -8,7 +8,9 @@ import type React from "react";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { approveDeliveredWorkAction, confirmLiveWorkAction } from "@/app/actions/human-steps";
-import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
+import { quickReviewIdeaAction } from "@/app/actions/idea-actions";
+import { IdeaReviewBadge } from "@/components/idea-review-badge";
+import type { ReviewStateValue } from "@/lib/idea-review-labels";
 import { CelebrationStyles, DancingAgent, Fireworks, Hearts } from "@/components/celebrate";
 import { LocalTime } from "@/components/local-time";
 import { IDEA_ADDED_EVENT } from "@/lib/just-added";
@@ -131,7 +133,7 @@ const HIDDEN_WHEN_EMPTY = new Set(["active", "needs"]);
 
 export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {}, lead }: {
   items: WorkFeedItem[];
-  /** Above the list, under the tabs: on the Design Changes tab, the ideas held for human approval (#human-approval-gate). */
+  /** Above the list, under the tabs: on the Human Review tab, the ideas held for human approval (#human-approval-gate). */
   lead?: React.ReactNode;
   /** A control at the right of a section's title, by section key. */
   groupActions?: Record<string, React.ReactNode>;
@@ -140,7 +142,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   /** How many there are in all, counted into Needs your OK. */
   justAddedCount?: number;
   /**
-   * The New Tickets & Features tab's tools, at the right of its heading: the Fixes / Features filter and Autotest. Set
+   * The Human Review tab's tools, at the right of its heading: the Fixes / Features filter and Autotest. Set
    * only on that tab, which then always shows its heading, even with nothing to list.
    */
   ideasTools?: React.ReactNode;
@@ -274,16 +276,16 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
         </ul>
   );
 
-  // New tickets (#ideas-section): the suggestions (Fixes and Features) waiting for your OK, a page at a time, with the
+  // Waiting for review (#ideas-section): the suggestions (Fixes and Features) waiting for your OK, a page at a time, with the
   // filter and Autotest at the right of the heading.
   const ideasSection = justAdded.length > 0 || ideasTools ? (
     <section aria-labelledby="work-feed-ideas">
       <WorkFeedSectionBar>
-        <WorkFeedSectionTitle id="work-feed-ideas" count={justAddedCount}>New Tickets</WorkFeedSectionTitle>
+        <WorkFeedSectionTitle id="work-feed-ideas" count={justAddedCount}>Waiting for review</WorkFeedSectionTitle>
         {ideasTools ? <div className="ml-auto flex items-center gap-2">{ideasTools}</div> : null}
       </WorkFeedSectionBar>
       {justAdded.length > 0 ? (
-        cards([], "New Tickets", <IdeaOkCards ideas={justAdded} flash={flash} />)
+        cards([], "Waiting for review", <IdeaOkCards ideas={justAdded} flash={flash} />)
       ) : (
         <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
       )}
@@ -306,7 +308,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
         // Nothing listed: the empty state, unless the lead (held ideas) is the list.
         lead ? null : <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
       ) : (
-        // A tab's list, or one section in full; on New Tickets & Features the new tickets come first.
+        // A tab's list, or one section in full; on Human Review the new tickets come first.
         <div className="flex flex-col gap-6">
           {ideasSection}
           {items.length > 0 ? cards(items, "Work", null) : null}
@@ -615,8 +617,7 @@ function DeliveredActions({ item, className = "" }: { item: WorkFeedItem; classN
   );
 }
 
-/** A new idea that needs your OK (#just-added): open, and you haven't given it a verdict yet. */
-/** A new idea for the New Tickets & Features tab; `files` holds its first image, shown as the card's picture (#idea-screenshot). */
+/** A new idea for the Human Review tab; `files` holds its first image, shown as the card's picture (#idea-screenshot). */
 export type JustAddedIdea = {
   id: string;
   number: number;
@@ -626,7 +627,12 @@ export type JustAddedIdea = {
   href: string;
   projectName: string | null;
   files: WorkFeedItem["files"];
+  /** You approved it in review (#jev-review). */
   approved: boolean;
+  /** You may approve it now: it is held for review, it isn't yours and you haven't reviewed it. */
+  canReview: boolean;
+  /** Its review, while it is held. */
+  review?: { state: ReviewStateValue | null; approvals: number; needed: number | null } | null;
   /** What the suggestion is (lib/work-category.ts `ideaKindOf`): a Fix or a Feature, not yet accepted. */
   kind: "fix" | "feature";
   /** #human-approval-gate: the kind it is held for until enough people approve it; null when it isn't held. */
@@ -640,8 +646,8 @@ function ProjectTag({ name }: { name: string | null }) {
 }
 
 /**
- * New ideas at the top of Needs your OK (#just-added): each highlighted as something to do, with Approve (your good
- * verdict, as on the ideas list). The one the chat has just filed flashes, so it is clear where it went.
+ * New ideas at the top of Needs your OK (#just-added): each highlighted as something to do, with Approve (your review
+ * approval, #jev-review) when you may review it. The one the chat has just filed flashes, so it is clear where it went.
  */
 function IdeaOkCards({ ideas, flash }: { ideas: JustAddedIdea[]; flash: number | null }) {
   return (
@@ -665,7 +671,7 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
     start(async () => {
       let message: string | null;
       try {
-        message = (await quickIdeaVerdictAction(idea.id, "good"))?.error ?? null;
+        message = (await quickReviewIdeaAction(idea.id, "approve"))?.error ?? null;
       } catch {
         message = "Could not save that. Please try again.";
       }
@@ -709,12 +715,14 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
           </span>
           {approved ? (
             <span className={PILL} style={PILL_TONES.green}>✓ Approved</span>
-          ) : (
-            <button type="button" onClick={approve} disabled={pending} aria-label={`Approve ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number}: give it your good verdict`} className={IDEA_RAISED}>
+          ) : idea.canReview ? (
+            <button type="button" onClick={approve} disabled={pending} aria-label={`Approve ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number} in review`} className={IDEA_RAISED}>
               <LightBulb />
               Approve
             </button>
-          )}
+          ) : idea.review ? (
+            <IdeaReviewBadge state={idea.review.state} approvals={idea.review.approvals} needed={idea.review.needed} />
+          ) : null}
           {error ? <p role="alert" className="m-0 max-w-[220px] text-[12px] text-zk-bad-fg">{error}</p> : null}
         </div>
       </div>

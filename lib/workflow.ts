@@ -24,7 +24,7 @@ const cache = new Map<string, { value: ProjectWorkflowValues; expiresAt: number 
  * module constant. A missing row falls back to the defaults so a project that
  * predates the migration, or a test double without the delegate, still works.
  *
- * The idea vote threshold and the issue confirmations (#workflow-gates) are the project's own, else its
+ * The issue confirmations (#workflow-gates) are the project's own, else its
  * organisation's, else none (0 is off). The human approvals count follows the same order, ending at 1.
  *
  * The cache is keyed by project id, so one project's settings can never be
@@ -52,7 +52,6 @@ export async function workflowFor(
         confirmationsNeeded: true,
         verdictsNeeded: true,
         autoMerge: true,
-        ideaThreshold: true,
         abandonCheckMinutes: true,
         abandonThreshold: true,
         closeThreshold: true,
@@ -63,7 +62,7 @@ export async function workflowFor(
         humanApprovalsNeeded: true,
         // #human-approval-gate: a project without its own count uses its organisation's.
         project: {
-          select: { organisation: { select: { humanApprovalsNeeded: true, defaultIdeaThreshold: true, defaultConfirmationsNeeded: true } } },
+          select: { organisation: { select: { humanApprovalsNeeded: true, defaultConfirmationsNeeded: true } } },
         },
       },
     })) as WorkflowRow | null;
@@ -84,7 +83,7 @@ export async function workflowFor(
   // #human-approval-gate: the project's count, else its organisation's, else 1.
   const { project, ...dials } = row;
   const organisation = project?.organisation;
-  const gates = resolveWorkflowGates(dials, organisation && { ideaThreshold: organisation.defaultIdeaThreshold, confirmationsNeeded: organisation.defaultConfirmationsNeeded });
+  const gates = resolveWorkflowGates(dials, organisation && { confirmationsNeeded: organisation.defaultConfirmationsNeeded });
   const value = workflowValues({ ...dials, ...gates }, organisation?.humanApprovalsNeeded);
   // A transaction client sees data that may roll back; only the shared client
   // populates the process-wide cache.
@@ -100,7 +99,7 @@ export async function workflowFor(
 
 type WorkflowRow = StoredWorkflow & {
   project?: {
-    organisation?: { humanApprovalsNeeded?: number | null; defaultIdeaThreshold?: number | null; defaultConfirmationsNeeded?: number | null } | null;
+    organisation?: { humanApprovalsNeeded?: number | null; defaultConfirmationsNeeded?: number | null } | null;
   } | null;
 };
 
@@ -114,10 +113,9 @@ export async function organisationWorkflowGates(
 ): Promise<{ stored: Required<StoredWorkflowGates>; inherited: WorkflowGateValues }> {
   const organisation = await db.organisation.findUnique({
     where: { id: organisationId },
-    select: { defaultIdeaThreshold: true, defaultConfirmationsNeeded: true },
+    select: { defaultConfirmationsNeeded: true },
   });
   const stored = {
-    ideaThreshold: organisation?.defaultIdeaThreshold ?? null,
     confirmationsNeeded: organisation?.defaultConfirmationsNeeded ?? null,
   };
   return { stored, inherited: resolveWorkflowGates(null, stored) };

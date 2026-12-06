@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { requireProject } from "@/lib/project-route";
 import { actingAgentOf } from "@/lib/acting-agent";
 import { workFeed, type WorkItem, type WorkKind } from "@/lib/agent-api/work";
@@ -34,10 +35,9 @@ export const metadata = { title: "Workstream" };
 
 /**
  * The summary at the top: each kind of work under the issue status it moves
- * (Ideas, then the issue's main statuses), so the page reads at a glance.
+ * (the issue's main statuses), so the page reads at a glance.
  */
 const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
-  { label: "Ideas", kinds: ["idea", "convert_idea", "reject_idea"] },
   { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_importance", "investigate_issue", "review_offer"] },
   { label: "In progress", kinds: ["active_claim", "claim_window", "owner_message", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },
@@ -92,7 +92,8 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
   }).filter((group) => group.label !== "Other" || group.total > 0);
 
   // Query issues expedited into the Priority Blocking Queue
-  const boostedBugs = await prisma.bug.findMany({
+  // #category-access: only the work this person may see.
+  const boostedBugs = await scopedPrisma(await categoryViewerFor(user, organisationId)).bug.findMany({
     where: {
       projectId: project.id,
       isDeleted: false,

@@ -4,7 +4,7 @@ import { workflowFor } from "@/lib/workflow";
 import { humanApprovalLabel } from "@/lib/human-approval-defaults";
 import { ideaPath, refOf } from "@/lib/project-paths";
 
-/** One idea held for human approval (#human-approval-gate), as the Overview's Design Changes tab lists it. */
+/** One idea held for human approval (#human-approval-gate), as the Overview's Human Review tab lists it. */
 export type HeldIdea = {
   id: string;
   number: number;
@@ -28,7 +28,8 @@ export type HeldIdea = {
  */
 export async function listHeldIdeas(where: Prisma.IdeaWhereInput, viewerId: string | null): Promise<HeldIdea[]> {
   const rows = await prisma.idea.findMany({
-    where: { ...where, isDeleted: false, status: "open", humanApprovalKind: { not: null } },
+    // #jev-review: an idea in review is approved there, not through the older human approval gate.
+    where: { ...where, isDeleted: false, status: "open", humanApprovalKind: { not: null }, reviewState: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 200,
     select: {

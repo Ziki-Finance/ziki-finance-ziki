@@ -3,13 +3,15 @@ import { prisma } from "@/lib/prisma";
 import { issueHref } from "@/lib/issue-ref";
 import { ideaPath, refOf } from "@/lib/project-paths";
 import type { FirstThing, Strength } from "@/lib/join-questions";
+import { categoryViewerForUserId, ideaAccessWhere } from "@/lib/category-access";
+import { needsMyReviewWhere } from "@/lib/idea-review-rows";
 
 type Kind = "idea" | "confirm" | "judge" | "request";
 
 /**
  * What to look for first for a member without an agent, from what they're good
  * at (#join-questions): a tester confirms an issue, a coder or reviewer judges
- * delivered work, and everyone else votes on an idea. The request box is
+ * delivered work, and everyone else reviews an idea held for review (#jev-review). The request box is
  * always last, since it is always there.
  */
 export function firstThingOrder(strengths: readonly Strength[]): Kind[] {
@@ -29,14 +31,14 @@ function issueWhere(organisationId: string, userId: string, where: Prisma.BugWhe
 
 async function find(kind: Kind, organisationId: string, userId: string): Promise<FirstThing | null> {
   if (kind === "idea") {
+    const viewer = await categoryViewerForUserId(userId, organisationId);
     const idea = await prisma.idea.findFirst({
       where: {
-        organisationId,
-        status: "open",
-        isDeleted: false,
-        reporterId: { not: userId },
-        project: { archivedAt: null },
-        verdicts: { none: { onBehalfOfUserId: userId } },
+        AND: [
+          { organisationId, status: "open", isDeleted: false, project: { archivedAt: null }, securityFinding: { is: null } },
+          needsMyReviewWhere(userId),
+          ideaAccessWhere(viewer),
+        ],
       },
       orderBy: { createdAt: "desc" },
       select: { id: true, number: true, title: true, summary: true, project: projectSelect },

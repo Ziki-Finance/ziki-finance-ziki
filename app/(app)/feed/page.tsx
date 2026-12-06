@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { feedProject, feedWhere, FEED_PAGE_SIZE } from "@/lib/feed";
-import { prisma } from "@/lib/prisma";
+import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { LocalTime } from "@/components/local-time";
 import { issueHref } from "@/lib/issue-ref";
 
@@ -18,7 +18,7 @@ export default async function FeedPage({ searchParams }: {
   if (Array.isArray(projectId)) notFound();
   const project = organisationId ? await feedProject(organisationId, projectId) : null;
   if (organisationId && !project) notFound();
-  const issues = organisationId && project ? await prisma.bug.findMany({
+  const issues = organisationId && project ? await scopedPrisma(await categoryViewerFor(user, organisationId)).bug.findMany({
     where: feedWhere(organisationId, project.id, null),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: FEED_PAGE_SIZE,

@@ -34,7 +34,6 @@ export async function recordSecurityVerification(
     const finding = await tx.securityFinding.findFirst({
       where: { id: findingId, organisationId: access.organisationId! },
       select: {
-        disclosedAt: true,
         bug: { select: {
           id: true, status: true, substatus: true, isDeleted: true, assigneeId: true,
           deliveries: { where: { OR: [{ beneficiaryUserId: user.id }, { agent: { ownerUserId: user.id } }] }, select: { id: true }, take: 1 },
@@ -50,9 +49,8 @@ export async function recordSecurityVerification(
     if (evidenceId) {
       const linked = await linkAttachments(tx, { ids: [evidenceId], uploaderId: user.id, securityFindingId: findingId });
       if (!linked) return { error: "Upload a new evidence file for this verification." };
-      if (finding.disclosedAt) {
-        await tx.attachment.update({ where: { id: evidenceId }, data: { bugId: bug.id } });
-      }
+      // The evidence shows on the issue too, where only who may see security work sees it (#category-access).
+      await tx.attachment.update({ where: { id: evidenceId }, data: { bugId: bug.id } });
     }
 
     const reopened = outcome === "reopen";

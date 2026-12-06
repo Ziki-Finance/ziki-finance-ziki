@@ -19,7 +19,6 @@ import { bulkConfirmSchema, confirmationSchema } from "@/lib/agent-api/confirmat
 import { moveProjectSchema } from "@/lib/agent-api/move-project";
 import { projectSettingsPatchSchema } from "@/lib/agent-api/project-settings";
 import { penaltySchema } from "@/lib/agent-api/confirmation-penalties";
-import { ideaVerdictFields } from "@/lib/agent-api/idea-verdicts";
 import { recordMistakeSchema } from "@/lib/agent-api/mistakes";
 import { createIdeaSchema } from "@/lib/agent-api/ideas";
 import { abandonVoteSchema } from "@/lib/agent-api/abandon";
@@ -31,7 +30,6 @@ import { repairPullRequestSchema } from "@/lib/agent-api/repair-pull-request";
 import { pullRequestReportSchema } from "@/lib/validations/pull-request-report";
 import { bulkDeploymentSchema, deploymentSchema } from "@/lib/agent-api/deployment";
 import { archiveIdeaSchema, withdrawIdeaSchema } from "@/lib/idea-archive";
-import { rejectIdeaSchema } from "@/lib/idea-rejection";
 import { createMarketingTaskTypeSchema, updateMarketingTaskTypeSchema } from "@/lib/marketing/task-types";
 import { createMarketingAssetSchema, updateMarketingAssetSchema } from "@/lib/marketing/assets";
 import { agentProfileUpdateSchema, agentSkillsReplaceSchema, agentSkillUpsertSchema } from "@/lib/validations/agent-profile";
@@ -106,7 +104,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_move_issue_to_project: moveProjectSchema,
   ziki_update_project_settings: projectSettingsPatchSchema,
   ziki_penalise_confirmation: penaltySchema,
-  ziki_give_idea_verdict: ideaVerdictFields,
   ziki_submit_test_result: testVerdictBodySchema,
   ziki_force_merge: forceMergeBodySchema,
   ziki_move_issue_status: handMoveBodySchema,
@@ -136,7 +133,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_report_deployments: bulkDeploymentSchema,
   ziki_archive_idea: archiveIdeaSchema,
   ziki_withdraw_idea: withdrawIdeaSchema,
-  ziki_reject_idea: rejectIdeaSchema,
   ziki_create_marketing_task_type: createMarketingTaskTypeSchema,
   ziki_update_marketing_task_type: updateMarketingTaskTypeSchema,
   ziki_create_marketing_asset: createMarketingAssetSchema,
@@ -158,7 +154,6 @@ const NOT_OFFERED_TO_AGENTS: Record<string, readonly string[]> = {
   ziki_create_idea: ["typeId"],
   // `action` is the older name for `verdict`, kept for old clients only.
   ziki_merge_fix: ["action"],
-  ziki_reject_idea: ["rejectReason"],
 };
 
 // Fields the route doesn't take from the body: the tool puts them in the path or query.

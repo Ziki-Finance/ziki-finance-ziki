@@ -8,7 +8,7 @@ import { OrganisationWorkflowForm } from "./workflow-form";
 export const metadata: Metadata = { title: "Workflow" };
 
 /**
- * The organisation's workflow gates (#workflow-gates): the idea vote threshold and the confirmations a new issue needs.
+ * The organisation's workflow gates (#workflow-gates): the confirmations a new issue needs.
  * Its projects follow them unless a project sets its own. Owners and admins change them; members read them. (The human
  * approvals count and rules are on the General page: #human-approval-gate.)
  */

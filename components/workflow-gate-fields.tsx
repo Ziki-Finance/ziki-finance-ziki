@@ -12,8 +12,6 @@ import {
 } from "@/lib/workflow-config";
 
 const GATE_HINTS: Record<WorkflowGate, string> = {
-  ideaThreshold:
-    "Net good votes (good minus bad) an idea needs before it can become an issue. Off: an idea becomes an issue as soon as it is filed, once any human approval it needs is in.",
   confirmationsNeeded: "Weighted confirms that confirm a new issue before work starts. Off: new issues start Open.",
 };
 

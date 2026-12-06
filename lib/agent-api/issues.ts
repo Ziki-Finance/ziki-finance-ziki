@@ -4,7 +4,7 @@ import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { GUEST_BLOCKED_ACTIONS, GUEST_BLOCKED_MESSAGE } from "@/lib/agents/guest-access";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import type { AgentLevel, Prisma } from "@prisma/client";
+import type { AgentLevel, Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { agentErrorResponse, requireAgent, type AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
@@ -32,10 +32,12 @@ import { latestPullRequestReport, pullRequestStateView } from "@/lib/agent-api/p
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { entrySummary } from "@/lib/agent-api/entry-fields";
 import { actionReason } from "@/lib/agent-api/action-reason";
-import { findingForBug, findingView, type FindingRow, type FindingViewer } from "@/lib/security-findings";
+import { agentAccess, canSeeWork } from "@/lib/category-access";
+import { securitySelect, withSecurity, workTypeFilter } from "@/lib/agent-api/work-types";
 import { searchWorkItems } from "@/lib/search-index";
 import { checkPostForSecrets, stringsIn } from "@/lib/security/secret-guard";
 import { findSecretsInFields } from "@/lib/security/secrets";
+import { isIdeaMessage } from "@/lib/idea-comments";
 
 export { IssueApiError };
 
@@ -125,17 +127,18 @@ function ticketRefIn(pathname: string): { kind: "issues" | "ideas"; ref: string 
   return { kind: match[1] as "issues" | "ideas", ref: match[2] };
 }
 
-async function rememberTicketProject(request: NextRequest, organisationId: string): Promise<void> {
+async function rememberTicketProject(request: NextRequest, organisationId: string): Promise<{ typeId: string | null; reporterId: string } | null> {
   const route = ticketRefIn(request.nextUrl.pathname);
-  if (!route) return;
+  if (!route) return null;
   const ref = parseIssueRef(route.ref);
   const where = { organisationId, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) };
-  const select = { projectId: true, project: { select: { slug: true } } } as const;
+  const select = { projectId: true, typeId: true, reporterId: true, project: { select: { slug: true } } } as const;
   // Numbers are one sequence per organisation (#one-number): a number names one issue or one idea.
   const found = route.kind === "issues"
     ? (await prisma.bug.findFirst({ where, select })) ?? (await prisma.idea.findFirst({ where, select }))
     : (await prisma.idea.findFirst({ where, select })) ?? (await prisma.bug.findFirst({ where, select }));
   if (found?.projectId) ticketProjects.set(request.nextUrl.searchParams, { projectId: found.projectId, slug: found.project?.slug ?? found.projectId });
+  return found ?? null;
 }
 
 export async function agentIssueRequest(
@@ -151,7 +154,9 @@ export async function agentIssueRequest(
     agent = await requireAgent(request);
     requireLevel(agent, level === "read" ? "working" : level);
     // A lookup that fails only means the route needs its projectId, as before.
-    await rememberTicketProject(request, agent.organisationId).catch(() => undefined);
+    const ticket = await rememberTicketProject(request, agent.organisationId).catch(() => null);
+    // #category-access: a ticket in a type the agent may not see doesn't exist for it, on every route that names it.
+    if (ticket && !canSeeWork((await agentAccess(agent)).viewer, ticket)) throw new IssueApiError(404, "Issue not found.");
     // On-call guests (12 Nov plan, D2): nothing that outlasts the stay.
     if (agent.guest && GUEST_BLOCKED_ACTIONS.has(action)) {
       throw new IssueApiError(403, GUEST_BLOCKED_MESSAGE, { error: "guest_not_allowed", message: GUEST_BLOCKED_MESSAGE });
@@ -289,7 +294,8 @@ export function pullRequestFilter(raw: string | null): Prisma.BugWhereInput | nu
   };
 }
 
-export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
+/** `db` is the asking agent's client (lib/category-access.ts): issues in a type it may not see are left out. */
+export async function listAgentIssues(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
   const parsedTrack = parseTrackFilter(params.get("track"));
   if (!parsedTrack.ok) throw new IssueApiError(400, parsedTrack.message, { error: "invalid_request", field: "track" });
   const status = enumFilter("status", params.get("status"), statusSchema.options);
@@ -312,20 +318,24 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
   const limit = pageSize(params.get("limit"));
   if (limit === null) throw new IssueApiError(422, LIMIT_RANGE_ERROR);
   const q = params.get("q")?.trim();
-  // #460: same escaped, bounded title/description match the app list uses. AND keeps it apart from the cursor's OR.
-  const search: Prisma.BugWhereInput = q
-    ? { AND: [{ OR: [
-        { title: { contains: escapeSearchQuery(boundSearchTerm(q)), mode: "insensitive" } },
-        { description: { contains: escapeSearchQuery(boundSearchTerm(q)), mode: "insensitive" } },
-      ] }] }
-    : {};
+  // #category-access: `?security=` and `?typeId=`, inside what the agent may see.
+  const types = workTypeFilter(params);
+  // Narrowing conditions go in one AND, so a filter never replaces another (or the cursor's OR).
+  const narrowing: Prisma.BugWhereInput[] = [...(pullRequest ? [pullRequest] : []), ...((types?.AND ?? []) as Prisma.BugWhereInput[])];
   const baseFiltered: Prisma.BugWhereInput = {
     ...scope, ...trackFilter(parsedTrack.track), isDeleted: false,
     ...(status ? { status } : {}),
     ...(substatus ? { substatus } : {}),
     ...(assigneeId !== undefined ? { assigneeId } : {}),
-    ...(pullRequest ? { AND: [pullRequest] } : {}),
+    ...(narrowing.length ? { AND: narrowing } : {}),
   };
+  // #460: same escaped, bounded title/description match the app list uses. AND keeps it apart from the cursor's OR.
+  const search: Prisma.BugWhereInput = q
+    ? { AND: [...narrowing, { OR: [
+        { title: { contains: escapeSearchQuery(boundSearchTerm(q)), mode: "insensitive" } },
+        { description: { contains: escapeSearchQuery(boundSearchTerm(q)), mode: "insensitive" } },
+      ] }] }
+    : {};
   let rows;
   if (q && boundSearchTerm(q).length >= 3) {
     try {
@@ -347,28 +357,31 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams) {
         found = batch.found;
         if (page === 1 && found === 0) throw new Error("Typesense returned no candidates; verifying with PostgreSQL.");
         ids.push(...batch.hits.map((hit) => hit.id));
-        const currentRows = await prisma.bug.findMany({
+        const currentRows = await db.bug.findMany({
           where: { ...baseFiltered, ...cursorWhere(cursor), id: { in: ids } },
-          orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect,
+          orderBy: cursorOrderBy(), take: limit + 1, select: issueListSelect,
         });
         const literalQuery = boundSearchTerm(q).toLocaleLowerCase();
         rows = currentRows.filter((row) => row.title.toLocaleLowerCase().includes(literalQuery) || row.description.toLocaleLowerCase().includes(literalQuery));
         if (rows.length > limit || page * batchSize >= found || batch.hits.length === 0) break;
         page += 1;
       }
-      const sourceCount = await prisma.bug.count({ where: { ...baseFiltered, ...search, ...cursorWhere(cursor) } });
+      const sourceCount = await db.bug.count({ where: { ...baseFiltered, ...search, ...cursorWhere(cursor) } });
       if (rows.length < Math.min(limit + 1, sourceCount)) throw new Error("Typesense candidate page is incomplete; verifying with PostgreSQL.");
     } catch (error) {
       console.error("[agent-api/issues] Typesense search failed; using PostgreSQL", error);
       const where: Prisma.BugWhereInput = { ...baseFiltered, ...search, ...cursorWhere(cursor) };
-      rows = await prisma.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect });
+      rows = await db.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueListSelect });
     }
   } else {
     const where: Prisma.BugWhereInput = { ...baseFiltered, ...search, ...cursorWhere(cursor) };
-    rows = await prisma.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueSelect });
+    rows = await db.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueListSelect });
   }
-  return toPage(rows.map(withImportance), limit);
+  // #category-access: each issue says whether it is security work, as its detail read does.
+  return toPage(rows.map((row) => withSecurity(withImportance(row))), limit);
 }
+
+const issueListSelect = { ...issueSelect, ...securitySelect } satisfies Prisma.BugSelect;
 
 /**
  * #importance: an issue's importance, read from `Bug.voteCount`, which keeps its
@@ -399,34 +412,20 @@ const confirmationSelect = {
 } satisfies Prisma.IssueConfirmationSelect;
 
 /**
- * #security-findings: a private finding's block on an issue or idea read. Always its
- * severity and whether it is disclosed; the real title, summary, description and
- * files only when the asking agent may see them (`canView`).
+ * `db` is the asking agent's client (`agentAccess`): the same one its lists read through, so an issue it can open is in
+ * its lists and one it may not see is a 404 here.
  */
-export function securityJson(row: FindingRow | null, viewer: FindingViewer | null) {
-  if (!row) return null;
-  const view = findingView(row, viewer);
-  return {
-    severity: view.severity,
-    disclosed: view.disclosed,
-    disclosedAt: view.disclosedAt,
-    canView: view.canView,
-    details: view.details
-      ? { ...view.details, attachments: view.details.attachments.map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })) }
-      : null,
-  };
-}
-
-export async function readAgentIssue(scope: Scope, id: string, viewer: FindingViewer | null = null) {
+export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient = prisma) {
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const ref = parseIssueRef(id);
   const where = { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false };
   // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
-  const found = await prisma.bug.findFirst({ where, select: { id: true } });
-  if (found) await refreshIssueClaims(found.id);
-  const issue = await prisma.bug.findFirst({
+  const found = await db.bug.findFirst({ where, select: { id: true } });
+  if (!found) throw new IssueApiError(404, "Issue not found.");
+  await refreshIssueClaims(found.id);
+  const issue = await db.bug.findFirst({
     where,
-    select: { ...issueSelect, voteCount: true, comments: {
+    select: { ...issueSelect, ...securitySelect, voteCount: true, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
       select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
@@ -446,7 +445,7 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
   if (!issue) throw new IssueApiError(404, "Issue not found.");
   const confirmed = await isConfirmed(issue.id);
   return {
-    ...withImportance(issue),
+    ...withSecurity(withImportance(issue)),
     // #comment-votes: each comment carries its upvotes as `votes`.
     comments: (issue.comments ?? []).map(withCommentVotes),
     // #722: each file with the URL an agent reads it from, with its key.
@@ -461,8 +460,6 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
       : null,
     // #pr-reports: the latest independent report on the linked pull request, with who filed it and its age, or null.
     pullRequestState: pullRequestStateView(await latestPullRequestReport(issue.id, issue.pullRequestUrl)),
-    // #security-findings: null for an ordinary issue.
-    security: securityJson(await findingForBug(issue.id), viewer),
   };
 }
 
@@ -471,14 +468,15 @@ export async function readAgentIssue(scope: Scope, id: string, viewer: FindingVi
  * project and track: the numbers the issue tabs show. Deleted ones are not counted.
  * `all` is every issue.
  */
-export async function countAgentIssues(scope: Scope, params: URLSearchParams) {
+export async function countAgentIssues(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
   const parsedTrack = parseTrackFilter(params.get("track"));
   if (!parsedTrack.ok) throw new IssueApiError(400, parsedTrack.message, { error: "invalid_request", field: "track" });
-  const selectedTrack = trackFilter(parsedTrack.track);
+  // #category-access: `?security=` and `?typeId=` count only that work, inside what the agent may see.
+  const selectedTrack = { ...trackFilter(parsedTrack.track), ...(workTypeFilter(params) ?? {}) };
   const [issueRows, substatusRows, ideaRows] = await Promise.all([
-    prisma.bug.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
-    prisma.bug.groupBy({ by: ["substatus"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
-    prisma.idea.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
+    db.bug.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
+    db.bug.groupBy({ by: ["substatus"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
+    db.idea.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
   ]);
   const issues = Object.fromEntries(statusSchema.options.map((status) => [status, 0])) as Record<(typeof statusSchema.options)[number], number>;
   for (const row of issueRows) issues[row.status] = row._count._all;
@@ -530,10 +528,10 @@ export async function listAgentIssueComments(scope: Scope, issueRef: string, par
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const id = await issueIdFor(prisma, issueRef, scope.organisationId);
   const issue = id ? await prisma.bug.findFirst({ where: { ...scope, id, isDeleted: false }, select: { id: true } }) : null;
-  if (!issue) throw new IssueApiError(404, "Issue not found.");
+  if (!issue) await throwIssueNotFound(prisma, issueRef, scope.organisationId);
   const rows = await prisma.comment.findMany({
     where: {
-      bugId: issue.id,
+      bugId: issue!.id,
       deletedAt: null,
       ...(cursor ? commentsAfter(cursor) : {}),
     },
@@ -545,12 +543,31 @@ export async function listAgentIssueComments(scope: Scope, issueRef: string, par
   return { ...page, items: page.items.map(withCommentVotes) };
 }
 
-async function normalizeOrganisationMentions(db: Prisma.TransactionClient, organisationId: string, body: string) {
+export async function normalizeOrganisationMentions(db: Prisma.TransactionClient, organisationId: string, body: string) {
   const ids = extractMentionedUserIds(body);
   const users = ids.length ? await db.user.findMany({
     where: { id: { in: ids }, memberships: { some: { organisationId } } }, select: { id: true, name: true },
   }) : [];
   return normalizeMentions(body, new Map(users.map((user) => [user.id, user.name])));
+}
+
+/**
+ * The 404 for an issue comment route whose issue isn't there, unless the ref names an idea in the organisation
+ * (#idea-comments, #one-number): then 409 `is_idea`, pointing at the idea's own comments route.
+ */
+async function throwIssueNotFound(db: Prisma.TransactionClient | PrismaClient, issueRef: string, organisationId: string): Promise<never> {
+  const ref = parseIssueRef(issueRef);
+  const idea = await db.idea.findFirst({
+    where: { organisationId, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) },
+    select: { id: true, number: true },
+  });
+  if (idea) {
+    const message = isIdeaMessage(idea.number);
+    throw new IssueApiError(409, message, {
+      error: "is_idea", message, ideaId: idea.id, ideaNumber: idea.number, commentsUrl: `/api/v1/ideas/${idea.number}/comments`,
+    });
+  }
+  throw new IssueApiError(404, "Issue not found.");
 }
 
 /** How long an exact repeat of an agent's own comment on the same issue is refused (#1509). */
@@ -572,7 +589,7 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
       where: { ...scope, id: resolvedId, isDeleted: false },
       select: { id: true, title: true, reporterId: true, assigneeId: true, status: true, substatus: true, pullRequestUrl: true },
     }) : null;
-    if (!found) throw new IssueApiError(404, "Issue not found.");
+    if (!found) return throwIssueNotFound(tx, issueRef, scope.organisationId);
     const bugId = found.id;
     let placement: CommentPlacement;
     try {

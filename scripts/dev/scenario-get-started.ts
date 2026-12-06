@@ -19,7 +19,7 @@
  */
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { buildAlertSummary, itemKey, HOLD_MS, PROJECT_LINE_KEYS, type ProjectCounts, type ShareItem } from "@/lib/agents/work-alerts";
-import { ideaPath, projectRef } from "@/lib/project-paths";
+import { projectRef } from "@/lib/project-paths";
 import { issuePath } from "@/lib/issue-ref";
 
 const ALERT_ID = "scn-gs-alert";
@@ -53,16 +53,14 @@ async function main() {
     const ref = projectRef(project.organisation.slug, project.slug);
     const origin = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3001").replace(/\/$/, "");
     const live = { projectId: project.id, isDeleted: false };
-    const [confirm, judge, ideas] = await Promise.all([
+    const [confirm, judge] = await Promise.all([
       db.bug.findMany({ where: { ...live, substatus: "requires_confirmation" }, orderBy: { number: "asc" }, take: 2, select: { id: true, number: true, title: true } }),
       db.bug.findMany({ where: { ...live, substatus: "requires_review" }, orderBy: { number: "asc" }, take: 1, select: { id: true, number: true, title: true } }),
-      db.idea.findMany({ where: { projectId: project.id, status: "open" }, orderBy: { number: "asc" }, take: 1, select: { id: true, number: true, title: true } }),
     ]);
 
     const items: ShareItem[] = [
       ...confirm.map((row) => ({ key: itemKey("issue", row.number), line: "issues_need_confirmation" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
       ...judge.map((row) => ({ key: itemKey("issue", row.number), line: "deliveries_need_judgement" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
-      ...ideas.map((row) => ({ key: itemKey("idea", row.number), line: "ideas_waiting" as const, type: "idea" as const, id: row.id, number: row.number, title: row.title, url: origin + ideaPath(ref, row.number) })),
     ];
     if (!items.length) throw new Error("The Demo project has no work waiting to share.");
 

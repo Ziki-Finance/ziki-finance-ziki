@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
+import { prisma } from "@/lib/prisma";
+import { recordIdeaReview } from "@/lib/idea-review";
 import { loadDotEnv } from "../env";
+import { SANDBOX_AGENTS, sandbox, sandboxOwnerEmail } from "../setup";
 import { run } from "../run";
 import { closeClaimWindow } from "./clock";
 
@@ -77,11 +80,12 @@ export function unique(label: string): string {
   return `${label} ${Date.now().toString(36)}${(counter++).toString(36)}`;
 }
 
-/** Files a fresh report as `agent`, which is always an idea, and returns the idea's id. */
-export async function fileIdea(agent: Agent, label: string): Promise<string> {
+/** Files a fresh report as `agent`, which is always an idea, and returns the idea's id. `held` keeps it held for review. */
+export async function fileIdea(agent: Agent, label: string, options: { held?: boolean } = {}): Promise<string> {
   // Scenario titles look alike on purpose, so skip the similar-title check (tested on its own).
   const created = await ok(agent, "create-idea", {
-    humanApproval: "none",
+    // #jev-review: an idea its filer flags as needing human approval is never made live by Jev, so it is held.
+    ...(options.held ? { humanApproval: "new_feature", humanApprovalReason: "New features need an owner's approval." } : { humanApproval: "none" }),
     title: unique(label),
     summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
     description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",
@@ -91,26 +95,36 @@ export async function fileIdea(agent: Agent, label: string): Promise<string> {
   return created.idea.id as string;
 }
 
-/**
- * Converts an idea, which creates the issue: each of `givers` says it is a
- * good idea (the default threshold is 3 net votes), then dana, the manager
- * agent, converts it. Returns the new issue's id.
- */
-export async function toIssue(ideaId: string, givers: [Agent, Agent, Agent]): Promise<string> {
-  // Three people's verdicts, sent together: each is its own write, and the server locks the idea for each.
-  // One vote each: a manager or merger agent's verdict would otherwise carry its full weight (#764) and reach the
-  // threshold alone, so the later verdicts would be refused.
-  await Promise.all(givers.map((agent) =>
-    ok(agent, "give-idea-verdict", { humanApproval: "none", id: ideaId, opinion: "good", votes: 1, summary: "Worth doing.", description: `${agent} thinks this is worth doing.` }),
-  ));
-  const converted = await ok("dana", "convert-idea", { id: ideaId });
-  expect(converted.ideaId).toBe(ideaId);
-  return converted.issueId as string;
+/** The sandbox user who owns `agent`: a person, who may review held ideas (#jev-review). */
+export async function ownerOf(agent: Agent): Promise<{ id: string; role: string }> {
+  const entry = SANDBOX_AGENTS.find((candidate) => candidate.agent === agent)!;
+  return prisma.user.findUniqueOrThrow({ where: { email: sandboxOwnerEmail(entry.owner, sandbox().organisationSlug) }, select: { id: true, role: true } });
 }
 
-/** Files a report as `agent` and converts it, returning the issue's id (not yet confirmed). */
-export async function fileIssue(agent: Agent, label: string, givers: [Agent, Agent, Agent]): Promise<string> {
-  return toIssue(await fileIdea(agent, label), givers);
+/**
+ * Makes an idea an issue (#jev-review): Jev reviews every new idea as it is filed, and an idea it made live is one
+ * already. One it held waits for people, so the owners of `reviewers` approve it in the web app's place, one after
+ * another, until enough have (1, or 2 when escalated). Agents have no way to approve an idea. Returns the issue's id.
+ */
+export async function toIssue(ideaId: string, reviewers: readonly Agent[] = ["bob", "cara", "eli"]): Promise<string> {
+  for (const reviewer of [null, ...reviewers]) {
+    const idea = await prisma.idea.findUniqueOrThrow({ where: { id: ideaId }, select: { issueId: true, reviewState: true, reporterId: true, beneficiaryUserId: true } });
+    if (idea.issueId) return idea.issueId;
+    if (!reviewer) continue;
+    expect(idea.reviewState, "a new idea is live or held for review, never unreviewed").toMatch(/^needs_(escalated_)?review$/);
+    const person = await ownerOf(reviewer);
+    // Its filer's owner can't review it.
+    if (person.id === idea.reporterId || person.id === idea.beneficiaryUserId) continue;
+    await recordIdeaReview({ user: person, ideaId, decision: "approve", note: "Worth doing." });
+  }
+  const done = await prisma.idea.findUniqueOrThrow({ where: { id: ideaId }, select: { issueId: true } });
+  if (!done.issueId) throw new Error(`Idea ${ideaId} is still held after ${reviewers.length} approvals.`);
+  return done.issueId;
+}
+
+/** Files a report as `agent` and makes it an issue, returning the issue's id (not yet confirmed). */
+export async function fileIssue(agent: Agent, label: string, reviewers?: readonly Agent[]): Promise<string> {
+  return toIssue(await fileIdea(agent, label), reviewers);
 }
 
 /**

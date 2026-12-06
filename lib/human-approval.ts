@@ -138,7 +138,7 @@ export async function humanApprovalRulesFor(projectId: string, db: Db = prisma):
   });
 }
 
-/** The judgement every idea verdict and agent filing carries: a kind or `none`, and which rule applies when it is a kind. */
+/** The judgement every agent filing carries: a kind or `none`, and which rule applies when it is a kind. */
 export type HumanApprovalJudgementInput = { humanApproval?: HumanApprovalJudgement; humanApprovalReason?: string };
 
 /**

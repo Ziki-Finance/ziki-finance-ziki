@@ -9,7 +9,7 @@ describe("working on issues together", () => {
   let fresh: string;
 
   beforeAll(async () => {
-    // Replies are for issue entries; ideas take only verdicts.
+    // Replies under stage entries are for issues; ideas take comments (idea-comments.scenario.ts).
     id = await fileIssue("cara", "CLI collaboration: list goes blank", ["ada", "bob", "eli"]);
   });
 
@@ -103,7 +103,7 @@ describe("working on issues together", () => {
   });
 
   it("lists a converted issue to confirm in the work feed, the one queue (#714)", async () => {
-    // Ideas take verdicts; the feed lists the issue to confirm once converting creates it.
+    // The feed lists the issue to confirm once its review (#jev-review) creates it.
     fresh = await fileIssue("ada", "CLI collaboration: needs confirming", ["bob", "cara", "eli"]);
     const item = await feedItem("bob", "confirm_issue", fresh);
     expect(item?.actions?.map((action) => action.name)).toEqual(["confirm_issue"]);

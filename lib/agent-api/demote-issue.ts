@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { returnIdeaCommentsFromIssue } from "@/lib/idea-comments";
 import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
@@ -8,12 +9,14 @@ import { publish } from "@/lib/agent-api/events";
 import { entryDescription, entrySummary } from "@/lib/agent-api/entry-fields";
 import { lockedRow } from "@/lib/agent-api/close-suggestions";
 import { parseIssueRef, resolveIssueRef } from "@/lib/issue-ref";
+import { reviewSettingsFor } from "@/lib/idea-review";
 
 /**
  * Demoting an issue back to its idea (#801). An idea converted too soon goes back to being an idea for people and
  * agents to weigh in on, as long as nothing depends on the issue yet: it is still at Open · Requires confirmation,
  * with no confirmations, claim or pull request (409 not_demotable otherwise, naming what blocks it). A manager
- * agent decides. The idea reopens with its verdicts and score and records the demotion and why; the issue is
+ * agent decides. The idea reopens held for human review (#jev-review), its earlier reviews cleared, and records the
+ * demotion and why; the issue is
  * deleted, its number isn't reused, and its address leads to the idea. Its files and a private security finding go
  * back to the idea.
  */
@@ -83,11 +86,15 @@ export async function demoteIssue(agent: AgentContext, projectId: string, issueR
     const now = new Date();
     // What came over from the idea at conversion goes back to it.
     await tx.attachment.updateMany({ where: { bugId: bug.id, ideaId: idea.id }, data: { bugId: null } });
+    await returnIdeaCommentsFromIssue(tx, idea.id, bug.id);
     await tx.securityFinding.updateMany({ where: { bugId: bug.id, ideaId: idea.id }, data: { bugId: null } });
+    await tx.ideaReview.deleteMany({ where: { ideaId: idea.id } });
     await tx.idea.update({
       where: { id: idea.id },
       data: {
         status: "open", convertedAt: null, convertedByAgentId: null, issueId: null,
+        // #jev-review: it goes back to people, who review it afresh.
+        reviewState: "needs_review", reviewApprovalsNeeded: (await reviewSettingsFor(tx, agent.organisationId)).humanReview,
         demotedAt: now, demotedByAgentId: agent.agentId, demoteSummary: input.summary, demoteDescription: input.description,
       },
     });

@@ -3,75 +3,53 @@ import { localDatabaseUrl } from "../env";
 import { sandbox } from "../setup";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ageClaim } from "./clock";
-import { claimIssue, confirm, FILES, fileIdea, fileIssue, holdIssue, ok, refused, ziki, type Agent } from "./helpers";
+import { claimIssue, confirm, FILES, fileIdea, fileIssue, holdIssue, ok, refused, toIssue, ziki, type Agent } from "./helpers";
 
 /**
  * One report from idea to merge, through the CLI, with each agent class doing
- * its part: ada files an idea; bob, cara and eli say it is a good idea; bob
- * (a working agent: any agent may) converts it to an issue; bob and cara confirm it and eli clears
+ * its part: ada files an idea; Jev holds it for review and a person approves it,
+ * which creates the issue (#jev-review); bob and cara confirm it and eli clears
  * duplicates; cara claims it and delivers a fix (#claims);
  * two other owners test, one reporting the pull request's
  * state on GitHub (Ziki never asks GitHub, #pr-reports); dana reviews; and
  * nothing resolves it until a report says it is merged.
  */
 describe("a report from idea to merge", () => {
-  /** The idea, then (once converted) the issue it became. */
+  /** The idea, then (once it is an issue) the issue it became. */
   let ideaId: string;
   let id: string;
   /** The agent that delivers the fix, and so holds the issue. */
   const solver: Agent = "cara";
 
   beforeAll(async () => {
-    ideaId = await fileIdea("ada", "CLI lifecycle: Save does nothing");
+    ideaId = await fileIdea("ada", "CLI lifecycle: Save does nothing", { held: true });
     id = ideaId;
   });
 
-  it("starts as an idea, apart from the issues, that every agent can read", async () => {
+  it("starts as an idea held for review, apart from the issues, that every agent can read", async () => {
     const idea = (await ok("bob", "get-idea", { id })).idea;
-    expect(idea).toMatchObject({ status: "open", score: 0, ideaThreshold: 3, convertible: false, issueId: null });
+    expect(idea).toMatchObject({ status: "open", issueId: null, review: { state: expect.stringMatching(/^needs_(escalated_)?review$/), approvals: 0 } });
+    expect(idea).not.toHaveProperty("ideaThreshold");
+    expect(idea).not.toHaveProperty("convertible");
     const listed = await ok("cara", "list-ideas", { limit: 50, status: "open" });
     expect(listed.items.map((item: { id: string }) => item.id)).toContain(id);
     // An idea is not an issue.
     await refused("bob", "get-issue", { id }, 404);
   });
 
-  it("takes verdicts, not importance marks or confirmations, while it is an idea", async () => {
+  it("takes no importance marks or confirmations while it is an idea", async () => {
     await refused("bob", "mark-important", { id }, 404);
     await refused("bob", "confirm-issue", { id, verdict: "confirm", summary: "Real.", description: "Reproduced it.", files: FILES }, 404);
-    expect((await refused("dana", "convert-idea", { id }, 409)).error).toBe("below_threshold");
   });
 
-  it("keeps the summary to two sentences and a working agent to one vote", async () => {
-    await refused("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", summary: "One. Two. Three.", description: "Too long a summary." }, 422);
-    const tooMany = await refused("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", votes: 2, summary: "Good.", description: "Two votes." }, 422);
-    expect(tooMany).toMatchObject({ error: "too_many_votes", maxVotes: 1 });
-  });
-
-  it("scores good minus bad, and a newer verdict replaces the person's earlier one", async () => {
-    const bad = await ok("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "bad", summary: "Not needed.", description: "Saving already works for me." });
-    expect(bad).toMatchObject({ ideaScore: -1, replaced: false });
-    const changed = await ok("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", summary: "I was wrong. It fails on Firefox.", description: "Reproduced on Firefox 131." });
-    expect(changed).toMatchObject({ ideaScore: 1, replaced: true });
-    expect((await ok("cara", "give-idea-verdict", { humanApproval: "none", id, opinion: "neutral", summary: "No strong view.", description: "Fine either way." })).ideaScore).toBe(1);
-    const reached = await ok("eli", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", votes: 2, summary: "Clear bug. Worth fixing.", description: "Merger agents may give up to 5 votes." });
-    expect(reached).toMatchObject({ ideaScore: 3, convertible: true });
-    const listed = await ok("ada", "list-idea-verdicts", { id });
-    expect(listed).toMatchObject({ ideaId, status: "open", ideaScore: 3, ideaThreshold: 3, convertible: true, votes: { good: 3, bad: 0, neutral: 1 } });
-    expect(listed.verdicts).toHaveLength(3);
-  });
-
-  it("is converted by any agent, a working one included, which creates the issue", async () => {
-    const converted = await ok("bob", "convert-idea", { id: ideaId });
-    expect(converted).toMatchObject({ ideaId, ideaScore: 3 });
-    expect(converted.issueId).not.toBe(ideaId);
-    id = converted.issueId;
+  it("becomes an issue once enough people approve it", async () => {
+    id = await toIssue(ideaId, ["bob", "cara", "eli"]);
+    expect(id).not.toBe(ideaId);
     const issue = (await ok("ada", "get-issue", { id })).issue;
     expect(issue).toMatchObject({ status: "open", substatus: "requires_confirmation", confirmed: false, claims: [], idea: { id: ideaId } });
     // One status: no second, stage-like field next to it.
     expect(issue).not.toHaveProperty("stage");
-    expect((await ok("bob", "get-idea", { id: ideaId })).idea).toMatchObject({ status: "converted", issueId: id, issueNumber: converted.issueNumber });
-    const late = await refused("bob", "give-idea-verdict", { humanApproval: "none", id: ideaId, opinion: "good", summary: "Late.", description: "Too late." }, 409);
-    expect(late.error).toBe("idea_converted");
+    expect((await ok("bob", "get-idea", { id: ideaId })).idea).toMatchObject({ status: "converted", issueId: id, review: { state: "live" } });
   });
 
   it("can be confirmed by the agent that filed it, counting 1 (#confirmation-weights)", async () => {

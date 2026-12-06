@@ -74,14 +74,12 @@ export function bugSearchSort(sort: string, boostFirst = true): string {
 
 export function ideaSearchSort(sort: string): string {
   const sorts: Record<string, string> = {
-    score: "score:desc,createdAt:desc,sourceId:desc",
-    score_asc: "score:asc,createdAt:desc,sourceId:desc",
     title: "title:asc,sourceId:asc",
     title_desc: "title:desc,sourceId:desc",
     updated: "updatedAt:desc,sourceId:desc",
     updated_asc: "updatedAt:asc,sourceId:asc",
   };
-  return sorts[sort] ?? sorts.score;
+  return sorts[sort] ?? sorts.updated;
 }
 
 export function typesenseFilter(field: string, value: unknown): string | null {

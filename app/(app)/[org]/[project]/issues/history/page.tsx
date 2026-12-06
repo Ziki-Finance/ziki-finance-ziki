@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import "./history.css";
 import { prisma } from "@/lib/prisma";
+import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { bugInOrganisation } from "@/lib/organisation-context";
 import { requireProject } from "@/lib/project-route";
 import { issuesPath, projectPath } from "@/lib/project-paths";
@@ -67,7 +68,9 @@ const movementTone = (m: MergeMovement | null, path: MergePath) =>
 /** `/<slug>/issues/history` (#project-urls): the slug picks the project and checks access. */
 export default async function MergeHistoryPage({ params: routeParams, searchParams }: { params: Promise<{ org: string; project: string }>; searchParams: SearchParams }) {
   const { org, project: slugParam } = await routeParams;
-  const { organisationId: projectOrganisationId, project } = await requireProject(org, slugParam);
+  const { user, organisationId: projectOrganisationId, project } = await requireProject(org, slugParam);
+  // #category-access: only the work this person may see.
+  const db = scopedPrisma(await categoryViewerFor(user, projectOrganisationId));
   const organisationId: string | null = projectOrganisationId;
   const projectId: string | null = project.id;
 
@@ -87,12 +90,12 @@ export default async function MergeHistoryPage({ params: routeParams, searchPara
 
   const counts = Object.fromEntries(
     await Promise.all(
-      bucketTabs.map(async ({ value }) => [value, await prisma.bug.count({ where: { AND: [completed, bucketWhere(value)] } })] as const),
+      bucketTabs.map(async ({ value }) => [value, await db.bug.count({ where: { AND: [completed, bucketWhere(value)] } })] as const),
     ),
   ) as Record<MergeBucket, number>;
 
   const pagination = calculatePagination({ page: params.page, pageSize: PAGE_SIZE, totalCount: counts[bucket] });
-  const bugs = await prisma.bug.findMany({
+  const bugs = await db.bug.findMany({
     where,
     orderBy: [{ updatedAt: "desc" }, { number: "desc" }],
     skip: releaseView ? 0 : pagination.skip,

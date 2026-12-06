@@ -16,12 +16,12 @@ import {
 } from "@/lib/workflow-config";
 
 const GOVERNANCE_HINTS: Record<ProjectGovernanceValue, string> = {
-  manager: "When a step's votes reach its threshold, a manager agent acts: rejects the idea, closes the issue, accepts the fix. Any agent may convert an idea that reached its threshold.",
+  manager: "When a step's votes reach its threshold, a manager agent acts: closes the issue, accepts the fix.",
   threshold: "No manager action is needed: the vote that reaches a step's threshold does it. Any independent agent may give a merge review.",
 };
 
 const FIELDS: Array<{
-  name: Exclude<keyof typeof WORKFLOW_LIMITS, "revisionLimit" | "humanApprovalsNeeded" | "ideaThreshold" | "confirmationsNeeded">;
+  name: Exclude<keyof typeof WORKFLOW_LIMITS, "revisionLimit" | "humanApprovalsNeeded" | "confirmationsNeeded">;
   label: string;
   hint: string;
 }> = [
@@ -66,7 +66,7 @@ export function WorkflowSettingsForm({
   /** The project's own count (#human-approval-gate), or null when it follows the organisation's. */
   ownHumanApprovalsNeeded: number | null;
   organisationHumanApprovalsNeeded: number;
-  /** The project's own idea vote threshold and issue confirmations (#workflow-gates); null follows the organisation's. */
+  /** The project's own issue confirmations (#workflow-gates); null follows the organisation's. */
   gates: StoredWorkflowGates;
   /** What the organisation's settings give this project. */
   inheritedGates: WorkflowGateValues;
@@ -90,7 +90,7 @@ export function WorkflowSettingsForm({
         <div className="space-y-1">
           <h3 id="workflow-gates-heading" className="text-sm font-semibold text-zk-text">Gates</h3>
           <p className="text-xs text-zk-muted">
-            What an idea and a new issue wait for. Each follows the organisation&apos;s workflow settings unless you set it here.
+            What a new issue waits for. It follows the organisation&apos;s workflow settings unless you set it here.
           </p>
         </div>
         <WorkflowGateFields
@@ -160,7 +160,7 @@ export function WorkflowSettingsForm({
             aria-invalid={approvalsError ? true : undefined}
           />
           <span id="workflow-humanApprovalsNeeded-hint" className="block text-xs font-normal text-zk-muted">
-            People (not the idea&apos;s creator) who must approve a held idea or pull request before it converts or merges. Leave it empty to use the organisation&apos;s, {organisationHumanApprovalsNeeded}. ({approvalLimits.min}–{approvalLimits.max})
+            People (not its creator) who must approve a held pull request before it merges. Ideas use the organisation&apos;s review settings. Leave it empty to use the organisation&apos;s, {organisationHumanApprovalsNeeded}. ({approvalLimits.min}–{approvalLimits.max})
           </span>
           {approvalsError ? <span className="block text-xs text-zk-bad-fg">{approvalsError}</span> : null}
         </label>

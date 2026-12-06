@@ -21,7 +21,6 @@ export type ProjectWorkflowValues = {
   confirmationsNeeded: number;
   verdictsNeeded: number;
   autoMerge: boolean;
-  ideaThreshold: number;
   abandonCheckMinutes: number;
   abandonThreshold: number;
   closeThreshold: number;
@@ -40,8 +39,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   verdictsNeeded: 3,
   // The accepted fix's linked PR is merged automatically when possible.
   autoMerge: true,
-  // An idea can be converted to an issue once good minus bad votes reach 3.
-  ideaThreshold: 3,
   // In progress work with no update for 2 hours is idle (lib/agent-api/idle.ts): held work
   // is put up for a sense check (#abandon), work nobody holds goes to a manager agent (#idle).
   abandonCheckMinutes: 120,
@@ -70,7 +67,6 @@ export const WORKFLOW_LIMITS = {
   // 0 turns the gate off (#workflow-gates).
   confirmationsNeeded: { min: 0, max: 5 },
   verdictsNeeded: { min: 1, max: 5 },
-  ideaThreshold: { min: 0, max: 100 },
   abandonCheckMinutes: { min: 0, max: 10080 },
   abandonThreshold: { min: 1, max: 100 },
   closeThreshold: { min: 1, max: 100 },
@@ -79,6 +75,9 @@ export const WORKFLOW_LIMITS = {
   revisionLimit: { min: 1, max: 10 },
   humanApprovalsNeeded: { min: 1, max: 10 },
 } as const;
+
+/** #jev-review: how many people other than the filer approve an idea held for review, or for escalated review. */
+export const REVIEW_APPROVAL_LIMITS = { min: 1, max: 10 } as const;
 
 const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
   const { min, max } = WORKFLOW_LIMITS[field];
@@ -112,36 +111,33 @@ export const organisationApprovalsSchema = boundedInt("humanApprovalsNeeded", "H
  */
 export const revisionLimitSchema = boundedInt("revisionLimit", "Revision limit");
 
-/**
- * A stored row: the project's own human approvals count may be null, meaning its organisation's (#human-approval-gate),
- * and so may its idea threshold and confirmations, which follow its organisation's (#workflow-gates).
- */
-export type StoredWorkflow = Omit<Partial<ProjectWorkflowValues>, "humanApprovalsNeeded" | "ideaThreshold" | "confirmationsNeeded"> & {
+/** A stored row: the project's own human approvals count may be null, meaning its organisation's. */
+export type StoredWorkflow = Omit<Partial<ProjectWorkflowValues>, "humanApprovalsNeeded" | "confirmationsNeeded"> & {
   humanApprovalsNeeded?: number | null;
-  ideaThreshold?: number | null;
+  /** Null follows the organisation's (#workflow-gates). */
   confirmationsNeeded?: number | null;
 };
 
 /**
- * Workflow gates (#workflow-gates): what an idea and a new issue wait for. An organisation sets them for its projects
- * and a project may set its own. Zero turns a gate off. (The human approvals count is separate: #human-approval-gate.)
+ * Workflow gates (#workflow-gates): what a new issue waits for. An organisation sets them for its projects and a
+ * project may set its own. Zero turns a gate off. Today there is one, the confirmations an issue needs; the human
+ * approvals count is separate (#human-approval-gate), as is idea review (#jev-review).
  */
-export const WORKFLOW_GATES = ["ideaThreshold", "confirmationsNeeded"] as const;
+export const WORKFLOW_GATES = ["confirmationsNeeded"] as const;
 export type WorkflowGate = (typeof WORKFLOW_GATES)[number];
 export type WorkflowGateValues = Pick<ProjectWorkflowValues, WorkflowGate>;
 /** A project's or an organisation's stored gates: null inherits (a project the organisation's, the organisation the built-in default). */
 export type StoredWorkflowGates = { [gate in WorkflowGate]?: number | null };
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
-  ideaThreshold: "Idea vote threshold",
   confirmationsNeeded: "Issue confirmations",
 };
 
-/** The gates of projects made before #workflow-gates, which they keep: the migration wrote them on each project. */
-export const LEGACY_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ ideaThreshold: 3, confirmationsNeeded: 3 });
+/** The gates of projects made before #workflow-gates, which they keep: the migration left them on each project. */
+export const LEGACY_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ confirmationsNeeded: 3 });
 
-/** The built-in default, when neither the project nor its organisation sets a gate: no idea vote gate, no confirmation gate. */
-export const BUILT_IN_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ ideaThreshold: 0, confirmationsNeeded: 0 });
+/** The built-in default, when neither the project nor its organisation sets a gate: no confirmation gate. */
+export const BUILT_IN_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ confirmationsNeeded: 0 });
 
 /** The gates a project works by: its own, else its organisation's, else the built-in default. */
 export function resolveWorkflowGates(
@@ -149,7 +145,6 @@ export function resolveWorkflowGates(
   organisation: StoredWorkflowGates | null | undefined,
 ): WorkflowGateValues {
   return {
-    ideaThreshold: project?.ideaThreshold ?? organisation?.ideaThreshold ?? BUILT_IN_WORKFLOW_GATES.ideaThreshold,
     confirmationsNeeded: project?.confirmationsNeeded ?? organisation?.confirmationsNeeded ?? BUILT_IN_WORKFLOW_GATES.confirmationsNeeded,
   };
 }
@@ -169,7 +164,6 @@ const gateValue = (gate: WorkflowGate) => {
 
 /** A project's or an organisation's gates as saved. */
 export const workflowGatesSchema = z.object({
-  ideaThreshold: gateValue("ideaThreshold"),
   confirmationsNeeded: gateValue("confirmationsNeeded"),
 });
 export type WorkflowGatesInput = z.infer<typeof workflowGatesSchema>;
@@ -204,7 +198,6 @@ export function workflowValues(
     confirmationsNeeded: row?.confirmationsNeeded ?? DEFAULT_PROJECT_WORKFLOW.confirmationsNeeded,
     verdictsNeeded: row?.verdictsNeeded ?? DEFAULT_PROJECT_WORKFLOW.verdictsNeeded,
     autoMerge: row?.autoMerge ?? DEFAULT_PROJECT_WORKFLOW.autoMerge,
-    ideaThreshold: row?.ideaThreshold ?? DEFAULT_PROJECT_WORKFLOW.ideaThreshold,
     abandonCheckMinutes: row?.abandonCheckMinutes ?? DEFAULT_PROJECT_WORKFLOW.abandonCheckMinutes,
     abandonThreshold: row?.abandonThreshold ?? DEFAULT_PROJECT_WORKFLOW.abandonThreshold,
     closeThreshold: row?.closeThreshold ?? DEFAULT_PROJECT_WORKFLOW.closeThreshold,
@@ -215,3 +208,21 @@ export function workflowValues(
     humanApprovalsNeeded: row?.humanApprovalsNeeded ?? organisationHumanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
   };
 }
+
+/** #jev-review: the organisation's two review counts. Escalated review needs at least as many people as review. */
+export const organisationReviewSchema = z
+  .object({
+    reviewApprovalsNeeded: z
+      .number({ error: "Approvals for review must be a number." })
+      .int("Approvals for review must be a whole number.")
+      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
+      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
+    escalatedReviewApprovalsNeeded: z
+      .number({ error: "Approvals for escalated review must be a number." })
+      .int("Approvals for escalated review must be a whole number.")
+      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for escalated review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
+      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for escalated review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
+  })
+  .refine((value) => value.escalatedReviewApprovalsNeeded >= value.reviewApprovalsNeeded, {
+    message: "Escalated review must need at least as many approvals as review.",
+  });

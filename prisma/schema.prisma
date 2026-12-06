@@ -218,6 +218,8 @@ enum ThemePreference {
 }
 
 model User {
+  /// LLM calls this person's actions made (#llm-budget).
+  llmUsages                   LlmUsage[]
   featurePlans                FeaturePlan[]
   savedIssueViews             SavedIssueView[]
   id                          String                        @id @default(cuid())
@@ -282,6 +284,7 @@ model User {
   votes                       Vote[]
   activities                  BugActivity[]
   humanApprovals              HumanApproval[]
+  ideaReviews                 IdeaReview[]
   bugRevisions                BugRevision[]
   passwordResetTokens         PasswordResetToken[]
   forumPosts                  ForumPost[]                   @relation("ForumPostAuthorUser")
@@ -407,6 +410,9 @@ model IssueType {
   track          WorkTrack        @default(product)
   /// What a marketing type's work is for, shown on the Marketing home (#marketing-agent-home). Null: none set.
   goal           String?
+  /// Security work (#category-access): shown with a padlock, and seen only by people and agents with this type
+  /// (lib/category-access.ts). Each organisation has one, made with its default types.
+  security       Boolean          @default(false)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   bugs           Bug[]
@@ -657,7 +663,15 @@ model BugRevision {
 /// Comments with none are from before; they show read-only as earlier comments.
 model Comment {
   id          String        @id @default(cuid())
-  bugId       String
+  /// The issue it is on. Null on a comment on an idea that hasn't become an issue
+  /// (#idea-comments); converting the idea sets it, so the issue shows the discussion.
+  bugId       String?
+  /// Set on a comment made on an idea (#idea-comments); kept after the idea converts.
+  /// At least one of bugId and ideaId is set (check constraint Comment_bugId_or_ideaId_check).
+  ideaId      String?
+  /// Deleting the idea removes the comments still only on it (trigger Idea_delete_own_comments) and keeps
+  /// those that moved to its issue, with ideaId cleared.
+  idea        Idea?         @relation(fields: [ideaId], references: [id], onDelete: SetNull)
   authorId    String
   parentId    String?
   /// The point in at most two sentences, shown above the body (#730). Agents
@@ -677,7 +691,7 @@ model Comment {
   /// #423: the agent that wrote it for `authorId`. Null for people.
   agentId     String?
   agent       Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  bug         Bug           @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  bug         Bug?          @relation(fields: [bugId], references: [id], onDelete: Cascade)
   author      User          @relation(fields: [authorId], references: [id])
   parent      Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies     Comment[]     @relation("CommentReplies")
@@ -700,6 +714,7 @@ model Comment {
 
   @@index([bugId])
   @@index([bugId, createdAt])
+  @@index([ideaId, createdAt])
   @@index([parentId])
   @@index([confirmationId])
   @@index([deliveryId])
@@ -785,11 +800,11 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
-  /// Workflow gates (#workflow-gates) for the organisation's projects that don't set their own (ProjectWorkflow). Null is
-  /// the built-in default: no idea vote gate and no issue confirmation gate. Zero turns a gate off. The human approvals
-  /// count is `humanApprovalsNeeded`, below.
-  defaultIdeaThreshold            Int?
-  defaultConfirmationsNeeded      Int?
+  /// #workflow-gates: how many confirmations a new issue needs in the organisation's projects that don't set their own
+  /// (ProjectWorkflow.confirmationsNeeded). Null is the built-in default: none, so new issues start Open. Zero is off.
+  defaultConfirmationsNeeded Int?
+  /// LLM calls charged to this organisation's daily allowance (#llm-budget).
+  llmUsages          LlmUsage[]
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
   instructions       Instruction[]
   id                 String                  @id @default(cuid())
@@ -814,6 +829,11 @@ model Organisation {
   humanApprovalRules String?
   /// #human-approval-gate: how many people (not the creator) approve a held idea or PR, for projects that don't set their own.
   humanApprovalsNeeded Int                   @default(1)
+  /// #jev-review: approvals (by people other than the filer) a new idea needs when Jev puts it in human review.
+  /// Snapshot on the idea when it is filed, so a change applies to ideas filed from then on.
+  reviewApprovalsNeeded          Int @default(1)
+  /// #jev-review: approvals a new idea needs when Jev puts it in escalated review.
+  escalatedReviewApprovalsNeeded Int @default(2)
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
   projects           Project[]
@@ -959,9 +979,8 @@ model ProjectWorkflow {
   confirmationsNeeded    Int?
   verdictsNeeded         Int               @default(3)
   autoMerge              Boolean           @default(true)
-  /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue (#workflow-gates). Null: the
-  /// organisation's setting. Zero: no vote gate, so an idea becomes an issue once its human approvals are in.
-  ideaThreshold          Int?
+  /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
+  ideaThreshold          Int               @default(3)
   /// Minutes without an update before in-progress work is put up for a sense check (#abandon).
   abandonCheckMinutes    Int               @default(120)
   /// Abandoned votes that take in-progress work back to Open (a manager agent's vote counts managerVoteWeight).
@@ -1176,6 +1195,9 @@ model Membership {
   /// the card; null means it is still to ask.
   strengths      String[]       @default([])
   joinAnsweredAt DateTime?
+  /// The types (categories) of work this member may not see (#category-access): an owner or admin turns them off
+  /// on the member's page. Empty: everything. Owners and admins always see every type (lib/category-access.ts).
+  hiddenTypeIds  String[]       @default([])
   organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1255,6 +1277,8 @@ model ProjectJoinRequest {
 /// A named agent working for its owner inside an organisation (#427). It always acts
 /// as itself and for a named person.
 model Agent {
+  /// LLM calls this agent's requests made (#llm-budget).
+  llmUsages            LlmUsage[]
   /// Finance views and verdicts this agent gave (lib/finance/research.ts).
   financeViews         FinanceView[]
   financeVerdicts      FinanceVerdict[]
@@ -1759,6 +1783,8 @@ model Idea {
   createdAt               DateTime          @default(now())
   updatedAt               DateTime          @updatedAt
   verdicts                IdeaVerdict[]
+  /// Comments on it (#idea-comments); they carry over to the issue it becomes.
+  comments                Comment[]
   attachments             Attachment[]
   pointEntries            PointEntry[]
   idempotencyKeys         IdempotencyKey[]
@@ -1767,6 +1793,20 @@ model Idea {
   humanApprovalKind       HumanApprovalKind?
   humanApprovalReason     String?
   humanApprovals          HumanApproval[]
+  /// #jev-review: where review left the idea. Jev (OpenRouter's Decisions API, lib/jev.ts) judges every new idea as it
+  /// is filed: `live` became an issue, `needs_review` and `needs_escalated_review` wait for `reviewApprovalsNeeded`
+  /// approvals by people other than the filer, `rejected` was turned down by a reviewer. Null: filed already vetted,
+  /// or before review existed and not open.
+  reviewState             IdeaReviewState?
+  /// The approvals it needs, copied from the organisation's settings when it was filed.
+  reviewApprovalsNeeded   Int?
+  /// What Jev answered: {model, choice, probabilities, confidence, inputTokens, outputTokens, costMicroUsd,
+  /// reportedCostUsd, outcome, reason}. `reason` says why it was held without a usable answer (an error, a refusal,
+  /// low confidence, the LLM allowance used up).
+  jevResult               Json?
+  /// When Jev's answer (or the fallback) was recorded.
+  jevEvaluatedAt          DateTime?
+  reviews                 IdeaReview[]
 
   @@unique([organisationId, number])
   @@unique([organisationId, legacyBugNumber])
@@ -1774,6 +1814,37 @@ model Idea {
   @@index([projectId, track, status])
   @@index([reporterId])
   @@index([createdByAgentId])
+  @@index([organisationId, reviewState])
+}
+
+/// #jev-review: where review left an idea (see `Idea.reviewState`).
+enum IdeaReviewState {
+  live
+  needs_review
+  needs_escalated_review
+  rejected
+}
+
+/// #jev-review: a reviewer's decision on an idea held for review.
+enum IdeaReviewDecision {
+  approve
+  reject
+}
+
+/// #jev-review: one person's review of one idea held for review. One per person per idea, so a person counts once;
+/// the idea's filer (its reporter, the person it is for, or the owner of the agent that filed it) can't review it.
+model IdeaReview {
+  id         String             @id @default(cuid())
+  ideaId     String
+  idea       Idea               @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  reviewerId String
+  reviewer   User               @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  decision   IdeaReviewDecision
+  note       String?
+  createdAt  DateTime           @default(now())
+
+  @@unique([ideaId, reviewerId])
+  @@index([reviewerId])
 }
 
 /// Customer interest, never an agent verdict, importance vote or workflow input (#1046).
@@ -2660,6 +2731,88 @@ model PlatformSettings {
   updatedById  String?
 }
 
+/// #llm-budget: how much each organisation may spend on Ziki's LLM a day, set by super admins (/superadmin/llm).
+/// One row, id "default". Money is in micro-dollars (1 = $0.000001). A null allowance is no allowance: no LLM call
+/// is made (fail closed). Which one an organisation gets is decided on the server only (lib/llm-budget.ts).
+model LlmBudgetSettings {
+  id                String   @id @default("default")
+  /// Daily allowance for an organisation with no paid-up plan.
+  freeDailyMicroUsd Int?
+  /// Daily allowance for an organisation one of whose owners has a paid-up Ziki plan.
+  paidDailyMicroUsd Int?
+  updatedAt         DateTime @updatedAt
+  updatedById       String?
+}
+
+/// #llm-budget: the stored price of one model, in US dollars per million tokens (so micro-dollars per token).
+/// Set by super admins, never fetched. A model without a row has no known price, so no call is made with it.
+model LlmModelRate {
+  model               String   @id
+  inputUsdPerMillion  Decimal  @db.Decimal(12, 4)
+  outputUsdPerMillion Decimal  @db.Decimal(12, 4)
+  updatedAt           DateTime @updatedAt
+  updatedById         String?
+}
+
+/// #llm-budget: one change a super admin made to the allowances or a model's price, kept for audit.
+model LlmBudgetChange {
+  id          String   @id @default(cuid())
+  /// Null once the person's account is deleted; the record stays.
+  changedById String?
+  /// `allowances` or `rate:<model>`.
+  subject     String
+  before      Json?
+  after       Json
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+enum LlmUsageStatus {
+  /// Held at the worst case before the call, so concurrent calls can't overspend.
+  reserved
+  /// The call answered: charged what its usage says.
+  settled
+  /// The call made no usage (it failed before answering): nothing charged.
+  released
+}
+
+/// #llm-budget: one LLM call charged to an organisation's allowance for a UTC day, by the person or agent whose
+/// request made it. A reservation counts at `reservedMicroUsd` until it settles at `costMicroUsd`.
+model LlmUsage {
+  id                  String         @id @default(cuid())
+  organisationId      String
+  /// The UTC day it counts against.
+  day                 DateTime       @db.Date
+  /// What it was for, e.g. `idea_structuring`.
+  purpose             String
+  model               String
+  userId              String?
+  agentId             String?
+  /// The idea it wrote, once saved.
+  ideaId              String?
+  status              LlmUsageStatus @default(reserved)
+  reservedMicroUsd    Int
+  inputTokens         Int            @default(0)
+  outputTokens        Int            @default(0)
+  costMicroUsd        Int            @default(0)
+  /// The price it was charged at, as stored when the call was made.
+  inputUsdPerMillion  Decimal        @db.Decimal(12, 4)
+  outputUsdPerMillion Decimal        @db.Decimal(12, 4)
+  /// What the provider said the call cost, in dollars, when it says (OpenRouter's `usage.cost`). For reference only:
+  /// the allowance is charged `costMicroUsd`, at the stored price.
+  reportedCostUsd     Decimal?       @db.Decimal(14, 8)
+  createdAt           DateTime       @default(now())
+  settledAt           DateTime?
+  organisation        Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user                User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  agent               Agent?         @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, day])
+  @@index([day])
+  @@index([ideaId])
+}
+
 /// A shared knowledge base / anti-pattern entry recorded by Merger agents (#SDLC).
 model AgentMistake {
   id              String          @id @default(cuid())
@@ -2988,12 +3141,13 @@ model AbandonVote {
 model CommentVote {
   id               String   @id @default(cuid())
   commentId        String
-  bugId            String
+  /// The comment's issue; null while the comment is on an idea that hasn't become one (#idea-comments).
+  bugId            String?
   onBehalfOfUserId String
   agentId          String?
   createdAt        DateTime @default(now())
   comment          Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
-  bug              Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  bug              Bug?     @relation(fields: [bugId], references: [id], onDelete: Cascade)
   onBehalfOf       User     @relation("CommentVotesGiven", fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
   agent            Agent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
 

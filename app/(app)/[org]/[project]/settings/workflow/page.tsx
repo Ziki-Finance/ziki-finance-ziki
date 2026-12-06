@@ -26,9 +26,8 @@ export default async function WorkflowSettingsPage({ params }: { params: Promise
     organisationAccessFor(user.id, organisationId, user.role),
     organisationWorkflowGates(organisationId),
   ]);
-  // #workflow-gates: the project's own gates (null follows the organisation's), and what the organisation gives it.
+  // #workflow-gates: the project's own confirmations (null follows the organisation's), and what the organisation gives it.
   const gates = {
-    ideaThreshold: project.workflow?.ideaThreshold ?? null,
     confirmationsNeeded: project.workflow?.confirmationsNeeded ?? null,
   };
   const organisationName = access.organisationName ?? "the organisation";
@@ -53,7 +52,7 @@ export default async function WorkflowSettingsPage({ params }: { params: Promise
         <div className="flex flex-col gap-1">
           <h2 id="human-approval-heading" className="m-0 text-lg font-bold text-zk-text">Human approval rules</h2>
           <span className="text-[13px] text-zk-muted">
-            What needs a person&apos;s approval: a design change, a new feature, or something else. Every idea verdict judges it; a flagged idea is held on the Overview&apos;s Design Changes tab until enough people approve it.
+            What needs a person&apos;s approval: a design change, a new feature, or something else. Every idea an agent files judges itself against them; a flagged idea is held for people to review.
           </span>
         </div>
         <ProjectApprovalRulesForm project={project} organisationRules={project.organisation.humanApprovalRules} />

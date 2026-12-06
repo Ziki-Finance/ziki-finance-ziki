@@ -8,8 +8,8 @@ import { Icon } from './icon';
 
 export const siteNavItems = [
   { label: 'How it works', href: '/how-it-works' },
-  { label: 'Earn with your Agent', href: '/earn' },
-  { label: 'Pricing', href: '/pricing' },
+  { label: 'Plans', href: '/pricing' },
+  { label: 'Docs', href: '/resources' },
 ] as const;
 
 /** The public site's header. It sits on the photo at the top of every marketing page. */
@@ -51,17 +51,11 @@ export function SiteNav({ signedIn = false }: { signedIn?: boolean }) {
             {item.label}
           </Link>
         ))}
-        <Link className="th-btn th-btn-dark th-menu-cta" href={signedIn ? '/home' : '/signup'} onClick={() => setMenuOpen(false)}>{signedIn ? 'Open organisation' : 'Get started'}</Link>
+        <Link className="th-btn th-btn-dark th-menu-cta" href={signedIn ? '/home' : '/signup'} onClick={() => setMenuOpen(false)}>{signedIn ? 'Open organisation' : 'Sign up'}</Link>
       </nav>
       <div className="th-actions">
-        {signedIn ? (
-          <Link className="th-btn th-btn-dark th-desktop" href="/home">Open organisation</Link>
-        ) : (
-          <>
-            <Link className="th-btn th-btn-light th-desktop" href="/login">Login</Link>
-            <Link className="th-btn th-btn-dark th-desktop" href="/signup">Get started</Link>
-          </>
-        )}
+        {/* One small button on the right (#simple-home). */}
+        <Link className="th-btn th-btn-primary th-btn-sm th-desktop" href={signedIn ? '/home' : '/signup'}>{signedIn ? 'Open organisation' : 'Sign up'}</Link>
         <button className="th-icon-btn th-menu-button" type="button" aria-controls="homepage-navigation" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}>
           <Icon name={menuOpen ? 'x' : 'menu'} size={18} />
         </button>

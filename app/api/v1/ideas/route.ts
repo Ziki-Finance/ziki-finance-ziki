@@ -1,13 +1,14 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
+import { agentAccess } from "@/lib/category-access";
 import { agentIssueRequest, issueProject } from "@/lib/agent-api/issues";
 import { createAgentIdea, listAgentIdeas } from "@/lib/agent-api/ideas";
 
-/** GET ?projectId=&track=product|marketing&status=open|converted|rejected|archived&convertible=true|false&q=&cursor=&limit= — ideas, newest first. */
+/** GET ?projectId=&track=product|marketing&status=open|converted|rejected|archived&review=live|needs_review|needs_escalated_review|rejected&q=&cursor=&limit= — ideas, newest first. */
 export async function GET(request: NextRequest) {
   return agentIssueRequest(request, "ideas.list", "read", null, async (agent) => {
     const scope = await issueProject(agent, request.nextUrl.searchParams);
-    return NextResponse.json(await listAgentIdeas(scope, request.nextUrl.searchParams));
+    return NextResponse.json(await listAgentIdeas(scope, request.nextUrl.searchParams, (await agentAccess(agent)).db));
   });
 }
 

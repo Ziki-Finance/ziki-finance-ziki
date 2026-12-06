@@ -19,6 +19,7 @@ vi.mock("@/app/actions/issues", () => ({
   addCommentAction: mocks.addComment,
   editPullRequestUrlAction: mocks.editPullRequestUrl,
 }));
+vi.mock("@/app/actions/idea-comments", () => ({ addIdeaCommentAction: vi.fn() }));
 vi.mock("@/app/actions/confirmations", () => ({ giveConfirmationAction: vi.fn() }));
 const decisionActions = vi.hoisted(() => ({ respond: vi.fn(async () => ({ ok: true as const })), agree: vi.fn(async () => ({ ok: true as const })) }));
 vi.mock("@/app/actions/your-decision", () => ({ respondToCloseAction: decisionActions.respond, agreeWithCloseAction: decisionActions.agree }));
@@ -635,3 +636,39 @@ describe("TakeItBackPanel (#851)", () => {
   });
 });
 
+
+describe("AttachmentList (#attachment-preview)", () => {
+  it("opens an attachment in a preview on a plain click, steps with the arrow keys, keeps ctrl-click as a new tab, and closes", async () => {
+    const dialogOpen = new WeakSet<HTMLDialogElement>();
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.setAttribute("open", ""); dialogOpen.add(this); } });
+    Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute("open"); dialogOpen.delete(this); this.dispatchEvent(new Event("close")); } });
+    const { AttachmentList } = await import("@/components/attachment-list");
+    render(
+      <AttachmentList
+        attachments={[
+          { id: "a1", filename: "shot.png", contentType: "image/png", size: 2048 },
+          { id: "a2", filename: "spec.pdf", contentType: "application/pdf", size: 4096 },
+        ]}
+      />,
+    );
+
+    // Ctrl-click leaves the link alone (its own new tab), so no preview opens.
+    const pdfLink = screen.getByRole("link", { name: /spec\.pdf/ });
+    expect(fireEvent.click(pdfLink, { ctrlKey: true })).toBe(true);
+    expect(screen.queryByRole("dialog", { name: "spec.pdf" })).not.toBeInTheDocument();
+
+    // A plain click opens the preview instead of navigating to the file.
+    expect(fireEvent.click(pdfLink)).toBe(false);
+    const dialog = await screen.findByRole("dialog", { name: "spec.pdf" });
+    expect(dialog).toHaveTextContent("2 of 2");
+    expect(dialog.querySelector("iframe")).toHaveAttribute("src", expect.stringContaining("/api/attachments/a2"));
+
+    // The arrow keys step to the other attachment.
+    fireEvent.keyDown(document, { key: "ArrowRight" });
+    expect(await screen.findByRole("dialog", { name: "shot.png" })).toHaveTextContent("1 of 2");
+
+    // The close button closes it.
+    await userEvent.click(screen.getAllByRole("button", { name: "Close preview" })[1]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});

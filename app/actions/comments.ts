@@ -36,32 +36,44 @@ export type CommentActionResult = { error?: string; ok?: boolean };
 
 async function loadComment(commentId: unknown, user: { id: string; role?: string | null }) {
   if (typeof commentId !== "string" || commentId.trim().length === 0) return null;
-  const comment = await prisma.comment.findUnique({
+  const found = await prisma.comment.findUnique({
     where: { id: commentId },
     select: {
       id: true,
       bugId: true,
+      ideaId: true,
       authorId: true,
       body: true,
       deletedAt: true,
       author: { select: { name: true } },
       bug: { select: { isDeleted: true, title: true, organisationId: true, projectId: true } },
+      // #idea-comments: a comment on an idea that hasn't become an issue has no issue.
+      idea: { select: { isDeleted: true, title: true, organisationId: true, projectId: true } },
     },
   });
-  if (!comment) return null;
+  const owner = found?.bug ?? found?.idea;
+  if (!found || !owner) return null;
+  const comment = { ...found, owner };
   if (user.role === "super_admin") return comment;
   const canAccess = Boolean(
     await prisma.projectMembership.findFirst({
-      where: { projectId: comment.bug.projectId, userId: user.id },
+      where: { projectId: owner.projectId, userId: user.id },
       select: { id: true },
     }) ||
     await prisma.membership.findFirst({
-      where: { organisationId: comment.bug.organisationId, userId: user.id },
+      where: { organisationId: owner.organisationId, userId: user.id },
       select: { id: true },
     })
   );
   if (!canAccess) return null;
   return comment;
+}
+
+/** Where to refresh after a comment changes: its issue's page, or its idea's. */
+function revalidateCommentOwner(comment: { bugId: string | null; ideaId: string | null }) {
+  revalidateIssue();
+  if (comment.bugId) revalidatePath(`/bugs/${comment.bugId}`);
+  if (comment.ideaId) revalidatePath("/[org]/[project]/ideas/[number]", "page");
 }
 
 /** Edit a comment's body. Authors only; mentions are re-verified (#150). */
@@ -81,7 +93,7 @@ export async function updateCommentAction(
 
   const comment = await loadComment(commentId, user);
   if (!comment) return { error: COMMENT_ERRORS.notFound };
-  if (comment.bug.isDeleted) return { error: COMMENT_ERRORS.issueDeleted };
+  if (comment.owner.isDeleted) return { error: COMMENT_ERRORS.issueDeleted };
   if (comment.deletedAt) return { error: COMMENT_ERRORS.deleted };
   if (!canEditComment(user.id, comment)) return { error: COMMENT_ERRORS.notAuthor };
 
@@ -92,11 +104,12 @@ export async function updateCommentAction(
 
   // #secret-protection: an edit is a post too.
   const secrets = await checkPostForSecrets({
-    organisationId: comment.bug.organisationId,
-    projectId: comment.bug.projectId,
+    organisationId: comment.owner.organisationId,
+    projectId: comment.owner.projectId,
     actor: { kind: "user", userId: user.id },
     source: "comment",
     bugId: comment.bugId,
+    ideaId: comment.ideaId,
     commentId: comment.id,
     fields: { body: parsed.data.body },
     noun: "this comment",
@@ -106,12 +119,12 @@ export async function updateCommentAction(
   const mentionedIds = extractMentionedUserIds(parsed.data.body);
   const known = mentionedIds.length
     ? await prisma.user.findMany({
-        where: { id: { in: mentionedIds }, ...organisationMemberWhere(comment.bug.organisationId) },
+        where: { id: { in: mentionedIds }, ...organisationMemberWhere(comment.owner.organisationId) },
         select: { id: true, name: true },
       })
     : [];
   // #603: agent tags survive only for agents in this issue's organisation.
-  const agents = await mentionedAgents(prisma, comment.bug.organisationId, parsed.data.body);
+  const agents = await mentionedAgents(prisma, comment.owner.organisationId, parsed.data.body);
   const body = normalizeMentions(
     parsed.data.body,
     new Map([
@@ -132,28 +145,31 @@ export async function updateCommentAction(
     await linkAttachments(tx, {
       ids: attachmentIdsInMarkdown(body),
       uploaderId: user.id,
-      bugId: comment.bugId,
+      ...(comment.bugId ? { bugId: comment.bugId } : { ideaId: comment.ideaId! }),
       commentId: comment.id,
     });
 
-    await tx.bugActivity.updateMany({
-      where: {
-        bugId: comment.bugId,
-        type: "commented",
-        metadata: { path: ["commentId"], equals: comment.id },
-      },
-      data: {
-        summary: commentedSummary(body),
-        metadata: {
-          field: "comment",
-          commentId: comment.id,
-          commentPreview: commentPreview(body),
-        } as Prisma.InputJsonValue,
-      },
-    });
+    if (comment.bugId) {
+      await tx.bugActivity.updateMany({
+        where: {
+          bugId: comment.bugId,
+          type: "commented",
+          metadata: { path: ["commentId"], equals: comment.id },
+        },
+        data: {
+          summary: commentedSummary(body),
+          metadata: {
+            field: "comment",
+            commentId: comment.id,
+            commentPreview: commentPreview(body),
+          } as Prisma.InputJsonValue,
+        },
+      });
+    }
     // #600: agents following the thread see the edit.
     await publishWebEvent(tx, {
       bugId: comment.bugId,
+      ideaId: comment.ideaId,
       type: "comment.edited",
       actorUserId: user.id,
       payload: { commentId: comment.id, authorId: comment.authorId },
@@ -166,8 +182,7 @@ export async function updateCommentAction(
     return result;
   }
 
-  revalidateIssue();
-  revalidatePath(`/bugs/${comment.bugId}`);
+  revalidateCommentOwner(comment);
   return { ok: true };
 }
 
@@ -183,9 +198,9 @@ export async function deleteCommentAction(
   const user = await requireUser();
   const comment = await loadComment(commentId, user);
   if (!comment) return { error: COMMENT_ERRORS.notFound };
-  if (comment.bug.isDeleted) return { error: COMMENT_ERRORS.issueDeleted };
+  if (comment.owner.isDeleted) return { error: COMMENT_ERRORS.issueDeleted };
   if (comment.deletedAt) return { error: COMMENT_ERRORS.deleted };
-  const access = await organisationAccessFor(user.id, comment.bug.organisationId, user.role);
+  const access = await organisationAccessFor(user.id, comment.owner.organisationId, user.role);
   if (!canDeleteComment(user.id, user.role, comment, access.admin)) {
     return { error: COMMENT_ERRORS.cannotDelete };
   }
@@ -205,7 +220,7 @@ export async function deleteCommentAction(
       await tx.attachment.deleteMany({ where: { commentId: comment.id } });
 
       // Scrub the text preview from the activity entry that recorded it.
-      await tx.bugActivity.updateMany({
+      if (comment.bugId) await tx.bugActivity.updateMany({
         where: {
           bugId: comment.bugId,
           type: "commented",
@@ -217,7 +232,8 @@ export async function deleteCommentAction(
         },
       });
 
-      if (isModeration) {
+      // An idea has no activity log; only an issue's records the moderation.
+      if (isModeration && comment.bugId) {
         await tx.bugActivity.create({
           data: {
             bugId: comment.bugId,
@@ -230,6 +246,7 @@ export async function deleteCommentAction(
       }
       await publishWebEvent(tx, {
         bugId: comment.bugId,
+        ideaId: comment.ideaId,
         type: "comment.deleted",
         actorUserId: user.id,
         payload: { commentId: comment.id, authorId: comment.authorId, moderated: isModeration },
@@ -246,8 +263,7 @@ export async function deleteCommentAction(
     return { error: COMMENT_ERRORS.failed };
   }
 
-  revalidateIssue();
-  revalidatePath(`/bugs/${comment.bugId}`);
+  revalidateCommentOwner(comment);
   return { ok: true };
 }
 
@@ -269,12 +285,11 @@ export async function upvoteCommentAction(commentId: string): Promise<UpvoteComm
   try {
     const result = await castCommentVote({
       commentId,
-      bugScope: bugInOrganisation(await currentOrganisationIdFor(user.id)),
+      scope: bugInOrganisation(await currentOrganisationIdFor(user.id)),
       voterUserId: user.id,
       agentId: null,
     });
-    revalidateIssue();
-    revalidatePath(`/bugs/${result.bugId}`);
+    revalidateCommentOwner(result);
     return { ok: true, votes: result.votes };
   } catch (error) {
     if (error instanceof IssueApiError) return { error: error.message };

@@ -1,3 +1,4 @@
+import { agentAccess } from "@/lib/category-access";
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issues";
@@ -6,7 +7,6 @@ import { findIdea } from "@/lib/agent-api/ideas";
 import { prisma } from "@/lib/prisma";
 import { formatStructuredDescription, type IdeaStructureInput } from "@/lib/ideas";
 import { audit } from "@/lib/agents/audit";
-import { isPrivateFinding, PRIVATE_FINDING_EDIT_MESSAGE } from "@/lib/security-findings";
 
 type Params = { id: string };
 
@@ -20,7 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<P
   return agentIssueRequest(request, "ideas.structure", "working", ref, async (agent) => {
     const body = (await issueJson(request).catch(() => ({}))) as IdeaStructureInput & { title?: string; projectId?: string };
     const scope = await issueProject(agent, request.nextUrl.searchParams, body.projectId);
-    const found = await findIdea(scope, ref);
+    const found = await findIdea(scope, ref, (await agentAccess(agent)).db);
     if (!found) throw new IssueApiError(404, "Idea not found.");
     const idea = await prisma.idea.findUniqueOrThrow({
       where: { id: found.id },
@@ -28,9 +28,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<P
     });
     if (idea.status !== "open") {
       throw new IssueApiError(400, "Only open ideas can be structured.");
-    }
-    if (await isPrivateFinding({ ideaId: idea.id })) {
-      throw new IssueApiError(409, PRIVATE_FINDING_EDIT_MESSAGE, { error: "security_finding_private", message: PRIVATE_FINDING_EDIT_MESSAGE });
     }
 
     const nextTitle = body.title?.trim() || idea.title;

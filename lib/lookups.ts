@@ -3,7 +3,7 @@ import { TAGS } from "@/lib/cache-tags";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
 import { personUnreadCount } from "@/lib/messages";
-import { ensureDefaultIssueTypes } from "@/lib/issue-types";
+import { FALLBACK_TYPE_NAME, ensureDefaultIssueTypes } from "@/lib/issue-types";
 
 /**
  * Cached reads for data that changes only through an admin action (#297, #317).
@@ -32,6 +32,8 @@ export type IssueTypeLookup = {
   description: string | null;
   template: string | null;
   isActive: boolean;
+  /** The security type (#category-access): shown with a padlock. */
+  security: boolean;
 };
 
 /**
@@ -62,7 +64,7 @@ async function readIssueTypes(organisationId: string): Promise<IssueTypeLookup[]
   try {
     return await prisma.issueType.findMany({
       where: { organisationId, ...PRODUCT_TRACK },
-      select: { id: true, name: true, description: true, template: true, isActive: true },
+      select: { id: true, name: true, description: true, template: true, isActive: true, security: true },
       orderBy: { name: "asc" },
     });
   } catch (error) {
@@ -72,14 +74,14 @@ async function readIssueTypes(organisationId: string): Promise<IssueTypeLookup[]
     console.error("[lookups] IssueType.template is missing; reading types without it", error);
     const rows = await prisma.issueType.findMany({
       where: { organisationId, ...PRODUCT_TRACK },
-      select: { id: true, name: true, description: true, isActive: true },
+      select: { id: true, name: true, description: true, isActive: true, security: true },
       orderBy: { name: "asc" },
     });
     return rows.map((row) => ({ ...row, template: null }));
   }
 }
 
-const cachedIssueTypes = unstable_cache(readIssueTypes, ["lookup", "issue-types", "v2"], {
+const cachedIssueTypes = unstable_cache(readIssueTypes, ["lookup", "issue-types", "v3"], {
   tags: [TAGS.issueTypes],
   revalidate: LOOKUP_TTL_SECONDS,
 });
@@ -89,7 +91,8 @@ export async function getIssueTypes(organisationId?: string | null): Promise<Iss
   if (!organisationId) return [];
   // The organisation id is part of the cache key, so organisations don't share types.
   const types = await cachedIssueTypes(organisationId);
-  if (types.length > 0) return types;
+  // Every organisation has the category types (#category-access); an older one gets them the first time it is read.
+  if (types.some((type) => type.name.toLowerCase() === FALLBACK_TYPE_NAME.toLowerCase())) return types;
   await ensureDefaultIssueTypes(organisationId);
   return readIssueTypes(organisationId);
 }

@@ -168,16 +168,6 @@ export function issueEntryEdit(
   return { method: "POST", path: `${path}?projectId=${encodeURIComponent(issue.projectId)}`, cli: ENTRY_CLI[kind](issue.id) };
 }
 
-/** An idea verdict is the owner's; giving it again replaces it while the idea is open. */
-export function ideaVerdictEdit(idea: { id: string; status: string; projectId: string }): HistoryEdit | null {
-  if (idea.status !== "open") return null;
-  return {
-    method: "POST",
-    path: `/api/v1/ideas/${idea.id}/verdicts?projectId=${encodeURIComponent(idea.projectId)}`,
-    cli: `give-idea-verdict --id ${idea.id} --opinion good|bad|neutral --summary <two sentences at most> --description <why, in full>`,
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Items
 // ---------------------------------------------------------------------------
@@ -273,7 +263,8 @@ export async function listOwnerHistory(agent: AgentContext, options: HistoryOpti
     }).then((rows) => rows.map((row): HistoryItem => ({
       kind: "idea_verdict", id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt,
       summary: row.summary, description: row.description, verdict: row.opinion, votes: row.votes,
-      agent: row.agent, idea: ideaRef(row.idea), edit: ideaVerdictEdit(row.idea),
+      // #jev-review: ideas take no verdicts now; an old one stays in the history and can't be given again.
+      agent: row.agent, idea: ideaRef(row.idea), edit: null,
     }))));
   }
 
@@ -335,12 +326,12 @@ export async function listOwnerHistory(agent: AgentContext, options: HistoryOpti
       },
       orderBy: newestFirst, take,
       select: { id: true, createdAt: true, editedAt: true, body: true, parentId: true, agent: agentSelect, bug: issueSelect },
-    }).then((rows) => rows.map((row): HistoryItem => ({
+    }).then((rows) => rows.flatMap((row): HistoryItem[] => row.bug ? [{
       kind: "comment", id: row.id, createdAt: row.createdAt, updatedAt: row.editedAt ?? row.createdAt,
       body: row.body, parentId: row.parentId, editedAt: row.editedAt,
       // No route edits a comment.
       agent: row.agent, issue: issueRef(row.bug), edit: null,
-    }))));
+    }] : [])));
   }
 
   return mergeHistoryPage(await Promise.all(reads), limit);

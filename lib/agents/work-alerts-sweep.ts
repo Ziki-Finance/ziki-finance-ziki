@@ -11,7 +11,7 @@ import { OPEN_TO_CLAIM_WHERE } from "@/lib/agent-api/claims";
 import type { ProjectWorkflowValues } from "@/lib/workflow-config";
 import { absoluteUrl } from "@/lib/site-url";
 import { issuePath } from "@/lib/issue-ref";
-import { ideaPath, projectRef } from "@/lib/project-paths";
+import { projectRef } from "@/lib/project-paths";
 import {
   ALERT_WINDOW_MS,
   FAIRNESS_WINDOW_MS,
@@ -85,15 +85,7 @@ export async function projectCounts(db: Db, projectId: string, now: Date): Promi
     return { waiting, stuck };
   };
 
-  const ideaWhere = { projectId, status: "open", ...PRODUCT_TRACK } satisfies Prisma.IdeaWhereInput;
-  const ideaCutoff = cutoff("ideas_waiting");
-  const [ideasWaiting, ideasStuck] = await Promise.all([
-    db.idea.count({ where: ideaWhere }),
-    db.idea.count({ where: { ...ideaWhere, createdAt: { lt: ideaCutoff }, verdicts: { none: { updatedAt: { gte: ideaCutoff } } } } }),
-  ]);
-
   return {
-    ideas_waiting: { waiting: ideasWaiting, stuck: ideasStuck },
     issues_need_confirmation: await bySubstatus("issues_need_confirmation", { substatus: "requires_confirmation" }),
     open_to_claim: await bySubstatus("open_to_claim", OPEN_TO_CLAIM_WHERE),
     deliveries_need_judgement: await bySubstatus("deliveries_need_judgement", { substatus: "requires_review" }),
@@ -106,8 +98,7 @@ const clampSlots = (needed: number) => Math.min(MAX_SLOTS, Math.max(1, needed));
 
 /**
  * The items waiting on each line, oldest first, with how many agents each may
- * still go to (before holds) and who may not take it: an idea's owners and
- * the agents that already gave it a verdict; an issue's existing confirmers
+ * still go to (before holds) and who may not take it: an issue's existing confirmers
  * and judges; the agents that worked on a delivery, who can't judge or review
  * their own work.
  */
@@ -115,8 +106,6 @@ async function projectItems(
   db: Db,
   project: { id: string; ref: ReturnType<typeof projectRef> },
   workflow: ProjectWorkflowValues,
-  agentsOf: (userIds: (string | null)[]) => string[],
-  ownerOf: (agentId: string | null) => string | null,
 ): Promise<WorkItem[]> {
   const issue = { projectId: project.id, isDeleted: false, ...PRODUCT_TRACK } satisfies Prisma.BugWhereInput;
   const base = { id: true, number: true, title: true, createdAt: true } as const;
@@ -124,12 +113,7 @@ async function projectItems(
   const read = { orderBy: [{ createdAt: "asc" as const }, { number: "asc" as const }], take: ITEMS_PER_LINE };
   const issueUrl = (number: number) => absoluteUrl(issuePath(project.ref, number));
 
-  const [ideas, confirmations, toClaim, deliveries, accepted, merges] = await Promise.all([
-    db.idea.findMany({
-      where: { projectId: project.id, status: "open", ...PRODUCT_TRACK },
-      ...read,
-      select: { ...base, score: true, reporterId: true, beneficiaryUserId: true, createdByAgentId: true, verdicts: { select: { agentId: true } } },
-    }),
+  const [confirmations, toClaim, deliveries, accepted, merges] = await Promise.all([
     db.bug.findMany({ where: { ...issue, substatus: "requires_confirmation" }, ...read, select: { ...base, confirmations: { select: { agentId: true, verdict: true } } } }),
     db.bug.findMany({ where: { ...issue, ...OPEN_TO_CLAIM_WHERE }, ...read, select: { ...base, claims: { where: { releasedAt: null }, select: { agentId: true } } } }),
     db.bug.findMany({ where: { ...issue, substatus: "requires_review" }, ...read, select: { ...base, ...workers, testVerdicts: { select: { agentId: true } } } }),
@@ -150,16 +134,6 @@ async function projectItems(
   });
 
   return [
-    // No vote gate (#workflow-gates): an idea waits only for its human approvals, so no agent is asked to vote on it.
-    ...(workflow.ideaThreshold === 0 ? [] : ideas).map((row) => ({
-      ...item("ideas_waiting", row, clampSlots(workflow.ideaThreshold - row.score), [
-        ...row.verdicts.map((verdict) => verdict.agentId),
-        row.createdByAgentId,
-        ...agentsOf([row.reporterId, row.beneficiaryUserId, ownerOf(row.createdByAgentId)]),
-      ]),
-      type: "idea" as const,
-      url: absoluteUrl(ideaPath(project.ref, row.number)),
-    })),
     ...confirmations.map((row) =>
       item(
         "issues_need_confirmation",
@@ -331,14 +305,10 @@ async function sweepProject(
       const shares = new Map<string, AgentShare>();
       if (drafting.length) {
         const draftingIds = new Set(drafting.map((plan) => plan.agent.id));
-        const owners = new Map<string, string[]>();
-        for (const agent of agents) owners.set(agent.ownerUserId, [...(owners.get(agent.ownerUserId) ?? []), agent.id]);
         const items = await projectItems(
           tx,
           { id: project.id, ref: projectRef(project.organisation.slug, project.slug) },
           workflow,
-          (userIds) => userIds.flatMap((userId) => (userId ? (owners.get(userId) ?? []) : [])),
-          (agentId) => agents.find((agent) => agent.id === agentId)?.ownerUserId ?? null,
         );
         // Live holds of other agents take a slot each, unless that agent already gave the item its entry.
         // The agents drafted now give up their old holds, so theirs don't count.

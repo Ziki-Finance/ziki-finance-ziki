@@ -8,11 +8,16 @@ import {
   renameOrganisationAction,
   setOrganisationArchivedAction,
   updateOrganisationHumanApprovalAction,
+  updateOrganisationReviewAction,
 } from "@/app/(app)/organisations/actions";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_HUMAN_APPROVAL_RULES_TEXT } from "@/lib/human-approval-defaults";
-import { WORKFLOW_LIMITS } from "@/lib/workflow-config";
+import { REVIEW_APPROVAL_LIMITS, WORKFLOW_LIMITS } from "@/lib/workflow-config";
 import { loadOrg } from "./org-context";
+import { organisationUsageReport } from "@/lib/llm-budget";
+import { LlmBudgetLine, LlmUsageBreakdown } from "@/components/llm-usage-report";
+import { financeHref } from "@/lib/finance-paths";
+import Link from "next/link";
 import { OrgMessages, OrgPageHeader, ReadOnlyNote, oneParam, orgCard } from "./org-ui";
 
 export const metadata: Metadata = { title: "Organisation settings" };
@@ -35,8 +40,10 @@ export default async function OrgSettingsPage({
   // #human-approval-gate: the organisation's own rules and approvals count.
   const approval = await prisma.organisation.findUnique({
     where: { id: org.id },
-    select: { humanApprovalRules: true, humanApprovalsNeeded: true },
+    select: { humanApprovalRules: true, humanApprovalsNeeded: true, reviewApprovalsNeeded: true, escalatedReviewApprovalsNeeded: true },
   });
+  // #llm-budget: the organisation's daily LLM allowance and what it spent; who spent it, for owners and admins.
+  const llmUsage = await organisationUsageReport(org.id);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -81,12 +88,28 @@ export default async function OrgSettingsPage({
         )}
       </section>
 
+      <section aria-labelledby="org-llm-usage" className={orgCard}>
+        <h3 id="org-llm-usage" className="text-base font-semibold text-zk-text">
+          LLM usage
+        </h3>
+        <p className="mt-1 text-sm text-zk-text2">
+          Ziki&apos;s LLM writes up ideas filed from the web form, and from agents that use the LLM endpoint. Each call is
+          charged to {org.name}&apos;s daily allowance, which resets at midnight UTC. When it is used up, ideas are saved as
+          typed.{" "}
+          <Link href={financeHref("plan")} className="font-medium text-zk-accent hover:underline">Upgrade</Link> for a higher allowance.
+        </p>
+        <div className="mt-3 space-y-4">
+          <LlmBudgetLine report={llmUsage} />
+          {org.admin ? <LlmUsageBreakdown report={llmUsage} /> : null}
+        </div>
+      </section>
+
       <section aria-labelledby="org-human-approval" className={orgCard}>
         <h3 id="org-human-approval" className="text-base font-semibold text-zk-text">
           Human approval
         </h3>
         <p className="mt-1 text-sm text-zk-text2">
-          Agents judge every idea against these rules when they give a verdict. An idea that needs a person&apos;s approval (a design change, a new feature, or something else) is held on each project&apos;s Design Changes tab until enough people approve it.
+          Agents judge every idea they file against these rules, and a flagged idea is held for people to review. A pull request that needs a person&apos;s approval is held until enough people approve it.
         </p>
         <div className="mt-3 rounded-xl border border-zk-border bg-zk-tint/50 p-3">
           <p className="m-0 text-xs font-bold tracking-[0.06em] text-zk-muted uppercase">Default rules, always in force</p>
@@ -122,7 +145,7 @@ export default async function OrgSettingsPage({
                 defaultValue={approval?.humanApprovalsNeeded ?? 1}
                 className="block w-24 rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 text-sm text-zk-text"
               />
-              <span className="block text-xs font-normal text-zk-muted">People (not the idea&apos;s creator) who must approve a held idea or pull request, in projects that don&apos;t set their own.</span>
+              <span className="block text-xs font-normal text-zk-muted">People (not its creator) who must approve a held pull request, in projects that don&apos;t set their own.</span>
             </label>
             <Button type="submit" variant="secondary">
               Save human approval
@@ -132,6 +155,58 @@ export default async function OrgSettingsPage({
           <div className="mt-3 space-y-1 text-sm text-zk-text2">
             {approval?.humanApprovalRules ? <p className="m-0 whitespace-pre-line">{approval.humanApprovalRules}</p> : <p className="m-0">No rules of its own.</p>}
             <p className="m-0">Approvals needed: <span className="tabular-nums">{approval?.humanApprovalsNeeded ?? 1}</span></p>
+          </div>
+        )}
+      </section>
+
+      <section aria-labelledby="org-idea-review" className={orgCard}>
+        <h3 id="org-idea-review" className="text-base font-semibold text-zk-text">
+          Idea review
+        </h3>
+        <p className="mt-1 text-sm text-zk-text2">
+          Jev judges every new idea the moment it is added: it becomes an issue at once, or is held for review or escalated review until enough people other than its filer approve it. One rejection rejects it. A held idea keeps the count it was held with.
+        </p>
+        {org.admin ? (
+          <form action={updateOrganisationReviewAction} className="mt-3 space-y-3">
+            <input type="hidden" name="organisationId" value={org.id} />
+            <label htmlFor="organisation-review-approvals" className="block space-y-1 text-sm font-medium text-zk-text">
+              Approvals for review
+              <input
+                id="organisation-review-approvals"
+                name="reviewApprovalsNeeded"
+                type="number"
+                inputMode="numeric"
+                min={REVIEW_APPROVAL_LIMITS.min}
+                max={REVIEW_APPROVAL_LIMITS.max}
+                step={1}
+                required
+                defaultValue={approval?.reviewApprovalsNeeded ?? 1}
+                className="block w-24 rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 text-sm text-zk-text"
+              />
+            </label>
+            <label htmlFor="organisation-escalated-review-approvals" className="block space-y-1 text-sm font-medium text-zk-text">
+              Approvals for escalated review
+              <input
+                id="organisation-escalated-review-approvals"
+                name="escalatedReviewApprovalsNeeded"
+                type="number"
+                inputMode="numeric"
+                min={REVIEW_APPROVAL_LIMITS.min}
+                max={REVIEW_APPROVAL_LIMITS.max}
+                step={1}
+                required
+                defaultValue={approval?.escalatedReviewApprovalsNeeded ?? 2}
+                className="block w-24 rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 text-sm text-zk-text"
+              />
+            </label>
+            <Button type="submit" variant="secondary">
+              Save idea review
+            </Button>
+          </form>
+        ) : (
+          <div className="mt-3 space-y-1 text-sm text-zk-text2">
+            <p className="m-0">Approvals for review: <span className="tabular-nums">{approval?.reviewApprovalsNeeded ?? 1}</span></p>
+            <p className="m-0">Approvals for escalated review: <span className="tabular-nums">{approval?.escalatedReviewApprovalsNeeded ?? 2}</span></p>
           </div>
         )}
       </section>

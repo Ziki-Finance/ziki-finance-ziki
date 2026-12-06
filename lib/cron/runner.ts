@@ -16,7 +16,6 @@ import { JOB_HANDLERS } from "@/lib/jobs/handlers";
 import { followPreviewBuilds } from "@/lib/previews/builds";
 import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { retryPendingWithdrawals } from "@/lib/coins/withdraw";
-import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
 import { sweepFallback } from "@/lib/security-checks/fallback";
 import { sweepTesting } from "@/lib/agent-api/testing-sweep";
 import { sweepWorkAlerts, type WorkAlertSweepResult } from "@/lib/agents/work-alerts-sweep";
@@ -280,15 +279,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     } catch (err) {
       recordSweepFailure("withdrawals", err);
       result.sweeps.withdrawals = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
-    // 3b''. Turn the ideas that wait for no votes (no idea vote gate, #workflow-gates) and have their human approvals
-    // into issues, as a catch-up for any that weren't converted when they were filed or approved.
-    try {
-      await convertReadyIdeas();
-      recordSweepSuccess("readyIdeas");
-    } catch (err) {
-      recordSweepFailure("readyIdeas", err);
     }
 
     // 4. Webhook Deliveries

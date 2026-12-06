@@ -126,6 +126,8 @@ export function IdeaChat({
       setError(result.error);
       return;
     }
+    // #llm-budget: filed as typed because the organisation's LLM allowance is used up.
+    if (result?.notice) setError(result.notice);
     if (chatSlug && result?.ideaNumber) {
       files.clear();
       router.refresh();
@@ -184,6 +186,8 @@ export function IdeaChat({
         if (result?.error) setError(result.error);
         else if (onSent && result?.ok) {
           setText("");
+          // #llm-budget: filed as typed because the organisation's LLM allowance is used up.
+          if (result.notice) setError(result.notice);
           onSent();
         }
       } catch (thrown) {

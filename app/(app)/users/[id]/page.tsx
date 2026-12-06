@@ -20,6 +20,9 @@ import { TeamAgentList } from "@/components/team-agent-list";
 import { MemberAssignedWork } from "@/components/member-assigned-work";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { settableLevels } from "@/lib/agents/levels";
+import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
+import { isOrganisationAdmin } from "@/lib/organisation-role";
+import { MemberTypeAccess } from "@/components/member-type-access";
 
 type ProfileProps = { params: Promise<{ id: string }> };
 
@@ -56,32 +59,34 @@ export default async function ProfilePage({ params }: ProfileProps) {
   const organisationId = await currentOrganisationIdFor(viewer.id);
   // #425, #439: a profile is another way to read issues. No membership, no issues.
   const scope = bugInOrganisation(organisationId);
+  // #category-access: only the work the viewer may see is listed and counted.
+  const db = scopedPrisma(await categoryViewerFor(viewer, organisationId));
 
   const [person, reported, assigned, counts, assignedTotal] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
       select: { id: true, name: true, role: true, createdAt: true, walletAddress: true },
     }),
-    prisma.bug.findMany({
+    db.bug.findMany({
       where: { reporterId: id, isDeleted: false, ...scope },
       select: { id: true, number: true, title: true, status: true, createdAt: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
       orderBy: { createdAt: "desc" },
       take: RECENT,
     }),
-    prisma.bug.findMany({
+    db.bug.findMany({
       where: { assigneeId: id, isDeleted: false, ...scope },
       select: { id: true, number: true, title: true, status: true, updatedAt: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
       orderBy: { updatedAt: "desc" },
       take: RECENT,
     }),
-    prisma.bug.groupBy({
+    db.bug.groupBy({
       by: ["status"],
       where: { reporterId: id, isDeleted: false, ...scope },
       _count: { _all: true },
     }),
     // Counted rather than taken from `assigned.length`, which stops at RECENT
     // and would quietly under-report anyone with more than that.
-    prisma.bug.count({ where: { assigneeId: id, isDeleted: false, ...scope } }),
+    db.bug.count({ where: { assigneeId: id, isDeleted: false, ...scope } }),
   ]);
 
   if (!person) notFound();
@@ -97,7 +102,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
   const organisationMembership = organisationId
     ? await prisma.membership.findFirst({
         where: { organisationId, userId: person.id },
-        select: { id: true },
+        select: { id: true, role: true, hiddenTypeIds: true },
       })
     : null;
   const agents = organisationId && organisationMembership
@@ -110,6 +115,15 @@ export default async function ProfilePage({ params }: ProfileProps) {
   const viewerIsAdmin = organisationId ? await isAdminOfOrganisation(viewer, organisationId) : false;
   const manageLevels = organisationId && viewer.id !== person.id && viewerIsAdmin
     ? settableLevels({ isOwner: false, isAdminOfOrganisation: true })
+    : null;
+  // #category-access: the types of work this member may see, which an owner or admin changes here. Owners and admins
+  // always see every type.
+  const typeAccess = organisationId && organisationMembership && viewerIsAdmin && !isOrganisationAdmin(organisationMembership.role)
+    ? (await prisma.issueType.findMany({
+        where: { organisationId },
+        orderBy: [{ track: "asc" }, { name: "asc" }],
+        select: { id: true, name: true, security: true },
+      })).map((type) => ({ ...type, allowed: !organisationMembership.hiddenTypeIds.includes(type.id) }))
     : null;
   // What their earnings here paid for, by role, for the person and the organisation's admins.
   const byRole = organisationId && (viewer.id === person.id || viewerIsAdmin)
@@ -185,6 +199,19 @@ export default async function ProfilePage({ params }: ProfileProps) {
         <TeamAgentList agents={agents} manageLevels={manageLevels} />
         <MemberAssignedWork work={assignedWork} className="mt-3" />
       </section>
+
+      {typeAccess ? (
+        <section className="rounded-panel border border-zk-border bg-zk-surface p-4 sm:p-5" aria-labelledby="profile-types-heading">
+          <h2 id="profile-types-heading" className="text-sm font-semibold uppercase tracking-wide text-zk-muted">
+            Work they can see
+          </h2>
+          <p className="mt-1 text-sm text-zk-text2">
+            Untick a type and its work disappears for {person.name} everywhere: lists, search, counts, the work feed and its
+            pages. Work they reported stays theirs to see.
+          </p>
+          <MemberTypeAccess userId={person.id} name={person.name} types={typeAccess} />
+        </section>
+      ) : null}
 
       <IssueList
         heading="Reported"

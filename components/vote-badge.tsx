@@ -1,7 +1,6 @@
 "use client";
 
 import { useOptimistic, useState, useTransition } from "react";
-import { quickIdeaVerdictAction } from "@/app/actions/idea-verdicts";
 import { toggleVoteAction } from "@/app/actions/issues";
 import { voteNoteCommentAction } from "@/app/(app)/[org]/[project]/settings/notes/actions";
 
@@ -9,7 +8,7 @@ type Direction = "up" | "down";
 
 /**
  * The one vote box on a list row, everywhere a row shows votes (the issue
- * list and the ideas list): up votes over down votes, coloured by
+ * list): up votes over down votes, coloured by
  * where the row stands, red when the down votes are at least the up votes.
  * When only one side has votes only that count shows,
  * larger and centred; hovering or focusing it shows both. A box that counts
@@ -147,36 +146,6 @@ function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, a
         {single ? null : part("down", counts.down, onlyUp ? hidden : onlyDown ? big : small, testId.down)}
       </span>
     </span>
-  );
-}
-
-/**
- * An idea's verdicts on its row: good votes over bad, green once its score
- * reaches the threshold.
- * While it is open a tap gives a good or bad verdict (quickIdeaVerdictAction).
- */
-export function IdeaVoteBadge({ ideaId, good, bad, score, threshold, votable }: {
-  ideaId: string;
-  good: number;
-  bad: number;
-  score: number;
-  threshold: number | null;
-  /** The idea is still open, so a tap records a verdict. */
-  votable: boolean;
-}) {
-  const passed = threshold !== null && score >= threshold;
-  return (
-    <VoteBadge
-      up={good}
-      down={bad}
-      label={({ up, down }) =>
-        `${up} good, ${down} bad; idea score ${score}${threshold === null ? "" : ` of ${threshold}`}${passed ? ", idea accepted" : ""}`}
-      positive={passed}
-      votable={votable}
-      words={{ up: "vote good on", down: "vote bad on", upCount: "good", downCount: "bad", noun: "idea" }}
-      act={(direction) => quickIdeaVerdictAction(ideaId, direction === "up" ? "good" : "bad")}
-      testId={{ box: "idea-score-badge", up: "idea-good-votes-badge", down: "idea-bad-votes-badge" }}
-    />
   );
 }
 

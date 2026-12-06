@@ -20,7 +20,7 @@ import { acceptShareLink, resetShareLink, revokeShareLink } from "@/lib/share-in
 import { prisma } from "@/lib/prisma";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { invalidateAllWorkflows } from "@/lib/workflow";
-import { organisationApprovalsSchema } from "@/lib/workflow-config";
+import { organisationApprovalsSchema, organisationReviewSchema } from "@/lib/workflow-config";
 
 import { RATE_LIMIT_MESSAGE, consumeRateLimit } from "@/lib/rate-limit";
 import {
@@ -154,6 +154,29 @@ export async function updateOrganisationHumanApprovalAction(formData: FormData):
   invalidateAllWorkflows();
   revalidatePath("/", "layout");
   redirect(`${back}?notice=${encodeURIComponent("Human approval settings saved.")}`);
+}
+
+/**
+ * #jev-review: how many people other than the filer approve an idea Jev held for review, and for escalated review.
+ * A held idea keeps the count it was held with; a new count applies to ideas held from now on. Owners and admins.
+ */
+export async function updateOrganisationReviewAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const organisationId = String(formData.get("organisationId") ?? "");
+  const organisation = await memberOrganisationById(prisma, user.id, organisationId);
+  if (!organisation) redirect("/organisations");
+  const back = await orgSettingsPath();
+  if (!(await isAdminOfOrganisation(user, organisationId))) {
+    redirect(`${back}?error=${encodeURIComponent("Only owners and admins can change the idea review settings.")}`);
+  }
+  const parsed = organisationReviewSchema.safeParse({
+    reviewApprovalsNeeded: Number(formData.get("reviewApprovalsNeeded")),
+    escalatedReviewApprovalsNeeded: Number(formData.get("escalatedReviewApprovalsNeeded")),
+  });
+  if (!parsed.success) redirect(`${back}?error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
+  await prisma.organisation.update({ where: { id: organisationId }, data: parsed.data });
+  revalidatePath("/", "layout");
+  redirect(`${back}?notice=${encodeURIComponent("Idea review settings saved.")}`);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import type { AgentLevel, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { agentAccess } from "@/lib/category-access";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { hasLevel, requireLevel } from "@/lib/agents/levels";
 import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
@@ -308,7 +309,8 @@ export async function triageQueue(
   const workflow = await workflowFor(project.id);
   const thresholdOnly = isThresholdOnly(workflow);
 
-  const rows = await prisma.bug.findMany({
+  // #category-access: only the issues this agent may see.
+  const rows = await (await agentAccess(agent)).db.bug.findMany({
     where: {
       organisationId: scope.organisationId,
       projectId: project.id,

@@ -31,6 +31,7 @@ const navigation = vi.hoisted(() => ({
   notFound: vi.fn(() => { throw new Error("NOT_FOUND"); }),
 }));
 
+vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/lib/organisation-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/organisation-context")>()),
   currentOrganisationIdFor: vi.fn(),
@@ -52,6 +53,12 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => ({
   consumeRateLimit: vi.fn(async () => ({ allowed: true })),
 }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn() }));
+// The #llm-budget cases file an idea all the way through; publishing its event is not what they test.
+const events = vi.hoisted(() => ({ stub: false }));
+vi.mock("@/lib/agent-api/events", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/agent-api/events")>();
+  return { ...real, publish: (...args: Parameters<typeof real.publish>) => (events.stub ? Promise.resolve({ id: "event-1" }) : real.publish(...args)) };
+});
 vi.mock("@/lib/join-first-thing", () => ({ pickFirstThing }));
 vi.mock("@/lib/agents/registry", () => ({ activateAgent, createAgent: vi.fn() }));
 vi.mock("@/lib/feature-flags", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/feature-flags")>()), isAgentPlatformEnabled: () => true }));
@@ -97,6 +104,7 @@ import { resolveSessionUserId } from "@/lib/session-user";
 import { currentOrganisationIdFor, NO_ORGANISATION_MESSAGE } from "@/lib/organisation-context";
 import { canContributeToProject } from "@/lib/project-permissions";
 import { createBugAction, requestRetestAction, updateBugAction } from "@/app/actions/issues";
+import { structureIdea } from "@/lib/idea-structuring";
 import { joinAgentConnectAction, saveJoinAnswersAction } from "@/app/actions/join-questions";
 
 const organisationOf = currentOrganisationIdFor as unknown as ReturnType<typeof vi.fn>;
@@ -169,6 +177,51 @@ describe("issue actions are organisation-scoped (#425)", () => {
       projectId: "project-zedu",
       beneficiaryUserId: "user-1",
     });
+  });
+
+  it("charges the form's LLM write-up to the project's organisation and the signed-in person, whatever the form says (#llm-budget)", async () => {
+    organisationOf.mockResolvedValue("organisation-zedu");
+    ideaCreate.mockRejectedValue(new Error("stop after create"));
+    await createBugAction(form({
+      title: "Login button does nothing",
+      description: "Clicking Login on the sign-in page does nothing at all, on Chrome and Firefox.",
+      proofLinks: "",
+      projectId: "project-zedu",
+      organisationId: "organisation-acme",
+      userId: "someone-else",
+      plan: "paid",
+    })).catch(() => undefined);
+    expect(vi.mocked(structureIdea)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(structureIdea).mock.calls[0][1]).toEqual({ organisationId: "organisation-zedu", userId: "user-1" });
+  });
+
+  it("files the idea as typed when the LLM allowance is used up, and says to upgrade (#llm-budget)", async () => {
+    organisationOf.mockResolvedValue("organisation-zedu");
+    events.stub = true;
+    try {
+      vi.mocked(structureIdea).mockResolvedValueOnce({
+        status: "budget_exhausted",
+        budget: { day: "2026-12-05", plan: "free", configured: true, allowanceMicroUsd: 100_000, usedMicroUsd: 100_000, remainingMicroUsd: 0 },
+      });
+      ideaCreate.mockResolvedValue({ id: "idea-1", number: 7 });
+      projectFindFirst.mockResolvedValue({ id: "project-zedu", slug: "zedu", organisationId: "organisation-zedu", organisation: { slug: "zedu" } });
+      const result = await createBugAction(form({
+        title: "Login button does nothing",
+        description: "Clicking Login on the sign-in page does nothing at all, on Chrome and Firefox.",
+        proofLinks: "",
+        projectId: "project-zedu",
+        stay: "true",
+      }));
+      expect(ideaCreate.mock.calls[0][0].data).toMatchObject({
+        title: "Login button does nothing",
+        description: "Clicking Login on the sign-in page does nothing at all, on Chrome and Firefox.",
+      });
+      expect(result).toMatchObject({ ok: true, ideaNumber: 7 });
+      expect(result.notice).toMatch(/not subscribed to more LLM usage/);
+      expect(result.notice).toMatch(/Upgrade/);
+    } finally {
+      events.stub = false;
+    }
   });
 
   it("refuses a project from another organisation", async () => {

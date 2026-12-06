@@ -63,13 +63,12 @@ vi.mock("@/lib/project-route", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: { pointEntry: { aggregate: vi.fn(async () => ({ _sum: { points: 120 } })) } },
 }));
-vi.mock("@/app/actions/idea-verdicts", () => ({
-  giveIdeaVerdictAction: vi.fn(),
-  quickIdeaVerdictAction: vi.fn(),
+vi.mock("@/app/actions/idea-comments", () => ({ addIdeaCommentAction: vi.fn() }));
+vi.mock("@/app/actions/idea-actions", () => ({
   withdrawIdeaFromPage: vi.fn(),
   withdrawIdeaAction: vi.fn(),
-  approveIdeaAction: vi.fn(),
-  rejectIdeaAction: vi.fn(),
+  reviewIdeaAction: vi.fn(),
+  quickReviewIdeaAction: vi.fn(),
 }));
 vi.mock("@/app/actions/owner-moves", () => ({
   ownerMoveIssueAction: vi.fn(),
@@ -304,18 +303,13 @@ describe("component accessibility (axe)", () => {
     await expectNoA11yViolations(member.container);
   });
 
-  it("keeps rejected marketing ideas and their verdicts accessible", async () => {
+  it("keeps rejected marketing ideas and why they were rejected accessible", async () => {
     const item: RejectedIdea = {
       id: "idea1", number: 7, title: "Write a launch post", summary: "A post about the launch.",
       rationale: "People keep asking what changed.",
       typeName: "Blog post", reporterName: "Ada", createdAt: new Date("2026-11-04"),
-      score: 1, threshold: 3, votes: { good: 1, bad: 0, neutral: 0 },
-      verdicts: [{
-        id: "v1", opinion: "good", votes: 1, summary: "Worth doing.",
-        description: "It serves the current focus.", by: "Bola", agentName: "Bola's agent",
-        updatedAt: new Date("2026-11-04"),
-      }],
-      status: "rejected", rejectedAt: new Date("2026-11-05"), rejectedBy: "a manager agent", archivedAt: null, archivedBy: null,
+      rejectReason: "Off the current focus.",
+      status: "rejected", rejectedAt: new Date("2026-11-05"), rejectedBy: "Bola", archivedAt: null, archivedBy: null,
       archiveReason: null,
     };
     const { container } = render(<RejectedIdeas slug={projectRef("acme", "acme")} initial={{ ok: true, items: [item], total: 1, page: 1, totalPages: 1, from: 1, to: 1 }} />);
@@ -590,13 +584,10 @@ describe("component accessibility (axe)", () => {
         title: "Contrast audit for idea cards",
         summary: "Cards should use surface tokens in dark mode.",
         body: "Full description of idea.",
-        score: 2,
-        threshold: 3,
         reporterName: "Dara",
         createdAt: new Date(),
-        verdicts: 2,
-        good: 2,
-        badVotes: 0,
+        review: { state: "needs_review", approvals: 0, needed: 1 },
+        canReview: true,
         ref: projectRef("demo", "demo"),
       };
 

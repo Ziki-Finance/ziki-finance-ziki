@@ -23,7 +23,7 @@ export type HeldIdeaRow = {
 
 /**
  * Needs your approval (#human-approval-gate): the ideas held until enough people approve them, every kind, at the top
- * of the Overview's Design Changes tab. Each says the approvals so far, with Approve
+ * of the Overview's Human Review tab. Each says the approvals so far, with Approve
  * and Reject (the idea's page has the same). A rejection keeps it held.
  */
 export function HeldIdeas({ ideas }: { ideas: HeldIdeaRow[] }) {

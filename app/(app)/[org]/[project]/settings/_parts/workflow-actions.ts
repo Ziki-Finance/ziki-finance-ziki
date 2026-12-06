@@ -7,7 +7,6 @@ import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { currentOrganisationIdFor, NO_ORGANISATION_MESSAGE } from "@/lib/organisation-context";
 import { prisma } from "@/lib/prisma";
 import { invalidateWorkflow } from "@/lib/workflow";
-import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
 import {
   DEFAULT_PROJECT_WORKFLOW,
   WORKFLOW_GATES,
@@ -47,8 +46,8 @@ async function projectSettingsAccess(slug: string) {
 }
 
 /**
- * Save one project's workflow dials (#595) and gates (#workflow-gates: each the project's own number, 0 for off, or
- * null to follow the organisation). Organisation owners/admins only.
+ * Save one project's workflow dials (#595) and its confirmations gate (#workflow-gates: the project's own number, 0
+ * for off, or null to follow the organisation). Organisation owners/admins only.
  */
 export async function updateProjectWorkflowAction(
   _previous: WorkflowActionResult | undefined,
@@ -93,6 +92,7 @@ export async function updateProjectWorkflowAction(
       changes[field] = { from: current[field], to: parsed.data[field] };
     }
   }
+
   // The gates as stored: null is "the organisation's", not a default number. A project with no row works by the
   // defaults (lib/workflow.ts); a gate the form left out stays as it is.
   for (const gate of WORKFLOW_GATES) {
@@ -126,8 +126,6 @@ export async function updateProjectWorkflowAction(
       return { ok: false, error: "Couldn't save the workflow settings. Try again." };
     }
     invalidateWorkflow(access.project.id);
-    // A gate lowered or turned off can leave ideas with nothing left to wait for.
-    await convertReadyIdeas({ projectId: access.project.id }).catch(() => 0);
   }
 
   revalidatePath("/[org]/[project]/settings", "layout");

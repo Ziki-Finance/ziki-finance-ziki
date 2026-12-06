@@ -1,3 +1,4 @@
+import { agentAccess } from "@/lib/category-access";
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
@@ -33,7 +34,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       );
     }
     const scope = await issueProject(agent, request.nextUrl.searchParams, parsed.data.projectId);
-    const found = await findIdea(scope, id);
+    const found = await findIdea(scope, id, (await agentAccess(agent)).db);
     if (!found) return NextResponse.json({ error: "Idea not found." }, { status: 404 });
 
     const idea = await prisma.idea.findUniqueOrThrow({

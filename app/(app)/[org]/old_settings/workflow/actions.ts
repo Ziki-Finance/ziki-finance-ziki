@@ -5,7 +5,6 @@ import { requireUser } from "@/lib/auth-helpers";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { prisma } from "@/lib/prisma";
 import { invalidateAllWorkflows } from "@/lib/workflow";
-import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
 import { WORKFLOW_GATES, gateFromForm, workflowGatesSchema } from "@/lib/workflow-config";
 
 export type OrganisationWorkflowResult =
@@ -13,7 +12,7 @@ export type OrganisationWorkflowResult =
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
 /**
- * Save an organisation's workflow gates (#workflow-gates): the idea vote threshold and the issue confirmations its
+ * Save an organisation's workflow gates (#workflow-gates): the issue confirmations its
  * projects follow when they don't set their own. Owners and admins (and the site super admin) only. The human
  * approvals count is saved with the organisation's human approval settings (#human-approval-gate).
  */
@@ -44,7 +43,6 @@ export async function updateOrganisationWorkflowAction(
       where: { id: organisationId },
       data: {
         // A gate the form leaves out stays as it is.
-        ...(parsed.data.ideaThreshold !== undefined ? { defaultIdeaThreshold: parsed.data.ideaThreshold } : {}),
         ...(parsed.data.confirmationsNeeded !== undefined ? { defaultConfirmationsNeeded: parsed.data.confirmationsNeeded } : {}),
       },
     });
@@ -53,7 +51,6 @@ export async function updateOrganisationWorkflowAction(
   }
   // Every project that follows these picks them up now, here; other instances within the cache's TTL.
   invalidateAllWorkflows();
-  await convertReadyIdeas({ organisationId }).catch(() => 0);
   revalidatePath("/", "layout");
   return { ok: true };
 }

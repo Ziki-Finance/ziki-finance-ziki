@@ -145,6 +145,8 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
         select: {
           agentId: true,
           body: true,
+          // #idea-comments: a comment on an idea that isn't an issue yet is named by the idea.
+          idea: { select: { number: true } },
           author: { select: { name: true } },
           agent: { select: { name: true } },
           parent: { select: { agentId: true } },
@@ -155,7 +157,9 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
         },
       });
       if (!comment) return [];
-      const issue = await issueLabel(db, event.bugId);
+      const issue = !event.bugId && comment.idea
+        ? { short: `idea #${comment.idea.number}`, long: `idea #${comment.idea.number}` }
+        : await issueLabel(db, event.bugId);
       const who = comment.agent?.name ?? comment.author?.name ?? "Someone";
       const parentAgentId =
         comment.parent?.agentId ?? comment.confirmation?.agentId ?? comment.testVerdict?.agentId ?? comment.mergeReview?.agentId ?? null;

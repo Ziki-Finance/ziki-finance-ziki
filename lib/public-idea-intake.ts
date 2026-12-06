@@ -1,4 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { reviewNewIdea } from "@/lib/idea-review";
+import type { LlmActor } from "@/lib/llm-budget";
 import { z } from "zod";
 import { publish } from "@/lib/agent-api/events";
 import { findSimilarIssues } from "@/lib/agent-api/create-policy";
@@ -144,6 +146,8 @@ type PublicIdeaDependencies = {
   db?: PublicIntakeDb;
   consume?: (items: RateLimitItem[]) => Promise<{ allowed: boolean; retryAfterMs: number }>;
   emit?: typeof publish;
+  /** #jev-review: judges the new idea once it is saved (lib/idea-review.ts). */
+  review?: (ideaId: string, actor: LlmActor) => Promise<unknown>;
 };
 
 function publicIdeaDescription(input: Pick<PublicIdeaInput, "description" | "stepsToReproduce" | "expectedBehavior" | "actualBehavior">): string {
@@ -375,6 +379,8 @@ export async function createPublicIdea(
       });
       return created;
     });
+    // #jev-review: Jev judges it now (spam and abuse are held for escalated review). Never fails the filing.
+    await (dependencies.review ?? reviewNewIdea)(idea.id, { organisationId: project.organisationId, userId: dependencies.submittedById ?? null });
     return { status: 201, ideaId: idea.id, ideaNumber: idea.number, trackingPath, replayed: false };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

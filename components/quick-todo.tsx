@@ -10,7 +10,7 @@ const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 /**
  * The small + beside Todo (#quick-todo): a tiny box to jot down something to do. It is filed like anything typed into
  * the project, so Ziki's LLM writes it up (a title and the standard headings, lib/idea-structuring.ts); for an owner or
- * admin it is then accepted at once and lands in Todo, otherwise it waits under New Tickets for approval.
+ * admin it is then accepted at once and lands in Todo, otherwise it waits under Human Review for approval.
  */
 export function QuickTodo({ projectId, canAccept }: { projectId: string; canAccept: boolean }) {
   const router = useRouter();
@@ -68,8 +68,13 @@ export function QuickTodo({ projectId, canAccept }: { projectId: string; canAcce
           }
         }
         setText("");
-        setOpen(false);
         router.refresh();
+        // #llm-budget: added as typed; keep the box open to say why it wasn't written up.
+        if (filed.notice) {
+          setError(filed.notice);
+          return;
+        }
+        setOpen(false);
       } catch {
         setError("Could not add it. Try again.");
       }

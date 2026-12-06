@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { reviewNewIdea } from "@/lib/idea-review";
 import { isDeepStrictEqual } from "node:util";
 import { prisma } from "@/lib/prisma";
 import type { SessionAppUser } from "@/lib/auth-helpers";
@@ -94,7 +95,8 @@ export async function saveFeaturePlan(user: SessionAppUser, projectId: string, i
 /** First and Later publish separately; the plan row lock and receipts make both retry-safe. */
 export async function publishFeaturePlan(user: SessionAppUser, projectId: string, id: string, expectedVersion: number, scope: FeatureScope) {
   const project = await featureProject(user, projectId);
-  return prisma.$transaction(async (tx) => {
+  const newIdeaIds: string[] = [];
+  const result = await prisma.$transaction(async (tx) => {
     const plan = await ownedPlan(tx, user.id, projectId, id, expectedVersion);
     const draft = featureDraftSchema.parse(plan.draft);
     if (scope === "later" && !plan.publishedAt) throw new FeaturePlanError("Publish the first version before the later improvements.");
@@ -132,6 +134,7 @@ export async function publishFeaturePlan(user: SessionAppUser, projectId: string
             actor: { kind: "user", id: user.id, name: user.name ?? null } },
         });
         link = { position, ideaId: idea.id, bugId: null };
+        newIdeaIds.push(idea.id);
         created++;
       }
       await tx.featurePlanItem.create({ data: { planId: id, ...link } });
@@ -139,6 +142,9 @@ export async function publishFeaturePlan(user: SessionAppUser, projectId: string
     if (selected.length && !plan.publishedAt) await tx.featurePlan.update({ where: { id }, data: { publishedAt: new Date() } });
     return { created, linked: selected.length - created, replayed: selected.length === 0 };
   }, { timeout: 20_000 });
+  // #jev-review: Jev judges each new idea once the plan is saved. Never fails the publication.
+  for (const ideaId of newIdeaIds) await reviewNewIdea(ideaId, { organisationId: project.organisationId, userId: user.id });
+  return result;
 }
 
 /** Live state only. Delivery, merge and deployment remain distinct; deleted work stays visible as unavailable. */
