@@ -72,6 +72,9 @@ describe("the work feed", () => {
     const sent = await refused("bob", "comment", { id: idea, summary: "A short comment.", body: "A plain comment on an idea." }, 409);
     expect(sent).toMatchObject({ error: "is_idea" });
     const issueId = await toIssue(idea);
+    // The review ran in this process, not the server's, so its cached feed (20 s) doesn't know yet: a write through
+    // the API drops that cache, as any agent write does.
+    await ok("bob", "comment", { id: issueId, summary: "A short comment.", body: "A plain comment on the new issue." });
     const confirmItem = itemFor((await work("cara")).items, "confirm_issue", issueId);
     expect(confirmItem?.actions.map((action) => action.name)).toEqual(["confirm_issue"]);
   });
