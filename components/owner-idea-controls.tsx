@@ -2,7 +2,7 @@
 
 import { useId, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ownerAcceptIdeaAction, ownerArchiveIdeaAction, ownerRejectIdeaAction } from "@/app/actions/owner-moves";
+import { ownerArchiveIdeaAction, ownerRejectIdeaAction } from "@/app/actions/owner-moves";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -15,28 +15,21 @@ const ARCHIVE_CHOICES = [
 ] as const;
 
 /**
- * The organisation owner's say on an idea (#owner-control): accept it as an
- * issue now, whatever its votes; turn it down with a reason; or, from the ⋯
- * menu, archive it. No agent needed.
+ * The organisation owner's say on an idea (#owner-control), from the ⋯ menu: turn it down with a reason, or
+ * archive it. No agent needed. Accepting it now, whatever its votes, is Instant Approval in the Add verdict dialog
+ * (components/instant-approval-button.tsx).
  */
 export function OwnerIdeaControls({
   ideaId,
   ideaNumber,
-  issuePathFor,
-  score,
-  threshold,
   more,
 }: {
   ideaId: string;
   ideaNumber: number;
-  /** The new issue's address, from its number. */
-  issuePathFor: string;
-  score: number;
-  threshold: number;
   /** Other rare idea actions for the ⋯ menu (Withdraw, when it's the owner's own idea). */
   more?: ReactNode;
 }) {
-  const [mode, setMode] = useState<null | "accept" | "reject" | "archive">(null);
+  const [mode, setMode] = useState<null | "reject" | "archive">(null);
   const [reason, setReason] = useState("");
   const [archiveReason, setArchiveReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +38,6 @@ export function OwnerIdeaControls({
   const router = useRouter();
   const reasonId = useId();
   const archiveId = useId();
-  const early = score < threshold;
 
   const reset = () => {
     setMode(null);
@@ -57,14 +49,6 @@ export function OwnerIdeaControls({
   const submit = () => {
     setError(null);
     startTransition(async () => {
-      if (mode === "accept") {
-        const result = await ownerAcceptIdeaAction(ideaId);
-        if ("error" in result) return setError(result.error);
-        toast(`Idea #${ideaNumber} is now an issue.`);
-        if (result.issueNumber) router.push(`${issuePathFor}/${result.issueNumber}`);
-        else router.refresh();
-        return;
-      }
       const result =
         mode === "reject" ? await ownerRejectIdeaAction(ideaId, reason) : await ownerArchiveIdeaAction(ideaId, archiveReason, reason);
       if ("error" in result) return setError(result.error);
@@ -78,19 +62,8 @@ export function OwnerIdeaControls({
     return (
       <div className="flex flex-col gap-2.5 text-sm" data-testid="owner-idea-confirm">
         <p className="m-0 font-semibold text-zk-text">
-          {mode === "accept"
-            ? `Turn idea #${ideaNumber} into an issue?`
-            : mode === "reject"
-              ? `Turn down idea #${ideaNumber}?`
-              : `Archive idea #${ideaNumber}?`}
+          {mode === "reject" ? `Turn down idea #${ideaNumber}?` : `Archive idea #${ideaNumber}?`}
         </p>
-        {mode === "accept" ? (
-          <p className="m-0 text-xs text-zk-text2">
-            {early
-              ? `It has ${score} of the ${threshold} votes it would normally need. As the owner you can accept it now. Agents will then confirm it and take on the work.`
-              : "Agents will confirm it and take on the work."}
-          </p>
-        ) : null}
         {mode === "archive" ? (
           <label htmlFor={archiveId} className="flex flex-col gap-1 text-xs text-zk-text2">
             Why?
@@ -109,7 +82,7 @@ export function OwnerIdeaControls({
             </select>
           </label>
         ) : null}
-        {mode !== "accept" ? (
+        {mode ? (
           <label htmlFor={reasonId} className="flex flex-col gap-1 text-xs text-zk-text2">
             {mode === "reject" ? "Why not? Whoever suggested it will see this." : "Show where: the pull request, the other idea, or the right project."}
             <textarea
@@ -131,8 +104,8 @@ export function OwnerIdeaControls({
           <Button type="button" variant="ghost" disabled={pending} onClick={reset}>
             Back
           </Button>
-          <Button type="button" variant={mode === "accept" ? "primary" : "danger"} disabled={pending} onClick={submit}>
-            {pending ? "Saving…" : mode === "accept" ? "Accept idea" : mode === "reject" ? "Turn down" : "Archive"}
+          <Button type="button" variant="danger" disabled={pending} onClick={submit}>
+            {pending ? "Saving…" : mode === "reject" ? "Turn down" : "Archive"}
           </Button>
         </div>
       </div>
@@ -141,14 +114,11 @@ export function OwnerIdeaControls({
 
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="owner-idea-controls">
-      <Button type="button" onClick={() => setMode("accept")}>
-        Accept idea
-      </Button>
-      <Button type="button" variant="danger-secondary" onClick={() => setMode("reject")}>
-        Turn down…
-      </Button>
       <div className="ml-auto">
         <IssueActionsMenu>
+          <Button type="button" variant="danger-secondary" onClick={() => setMode("reject")}>
+            Turn down…
+          </Button>
           <Button type="button" variant="danger-secondary" onClick={() => setMode("archive")}>
             Archive idea…
           </Button>

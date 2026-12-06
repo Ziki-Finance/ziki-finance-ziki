@@ -34,7 +34,7 @@ export async function loadFreshOrganisation(db: PrismaClient, passwordHash: stri
   const user = await db.user.upsert({
     where: { email: FRESH_LOGIN_EMAIL },
     update: { name: "Fresh Signup", passwordHash },
-    create: { id: USER_ID, email: FRESH_LOGIN_EMAIL, name: "Fresh Signup", emailVerified: new Date(), emailNotifications: false, passwordHash },
+    create: { id: USER_ID, email: FRESH_LOGIN_EMAIL, name: "Fresh Signup", emailVerified: new Date(), passwordHash },
     select: { id: true },
   });
   // A rerun gives the account a clean start: in no organisation but this one.

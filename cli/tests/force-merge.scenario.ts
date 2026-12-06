@@ -12,6 +12,7 @@ import { claimIssue, confirm, FILES, feedItem, fileIssue, ok, refused, unique } 
 async function forceMerged(label: string): Promise<{ id: string; pullRequestUrl: string }> {
   const pullRequestUrl = `https://github.com/emerjent/ziki/pull/${80_000 + Math.floor(Math.random() * 9_000)}`;
   const created = await ok("ada", "create-idea", {
+    humanApproval: "none",
     title: unique(label),
     summary: "A local change opened as a pull request.\nRecorded on Ziki as it was opened.",
     description: "Worked on locally with my person; the pull request has no Ziki issue yet.",

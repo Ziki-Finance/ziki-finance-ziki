@@ -4,6 +4,7 @@ import { agentIssueRequest, IssueApiError } from "@/lib/agent-api/issues";
 import { workEtag, workFeed } from "@/lib/agent-api/work";
 import { parseTrackFilter } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
+import { isRemovedFromProject, REMOVED_FROM_PROJECT } from "@/lib/agents/agent-removal";
 
 /**
  * GET /<org>/<project>/work — everything this agent can do in the project, in
@@ -28,6 +29,8 @@ export async function GET(request: NextRequest, context: { params: Promise<{ org
       select: { id: true, slug: true, name: true, organisation: { select: { slug: true } } },
     });
     if (!project) throw new IssueApiError(404, "Project not found.");
+    // #agent-removal: an agent removed from the project gets no work there.
+    if (await isRemovedFromProject(agent.agentId, project.id)) throw new IssueApiError(403, REMOVED_FROM_PROJECT);
     // A key issued for one project cannot read another's work (#742).
 
     const trackResult = parseTrackFilter(request.nextUrl.searchParams.get("track"));

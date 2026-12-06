@@ -11,18 +11,7 @@ import { changeReputation, REPUTATION_LOSS_PENALTY, REPUTATION_PER_DELIVERY, REP
 import { assigneeChangedSummary, statusChangedSummary } from "@/lib/activity-log";
 import { issueIdFor } from "@/lib/issue-ref";
 import { moveTo } from "@/lib/issue-substatus";
-import { notifyLater } from "@/lib/notify";
-import {
-  CLAIM_EXPIRE_MS,
-  CLAIM_WARN_MS,
-  CLAIM_WINDOW_MS,
-  claimClock,
-  isDelivered,
-  isOwnerWaitOver,
-  OWNER_REMINDER_MINUTES,
-  ownerWaitCapMinutes,
-} from "@/lib/claim-clock";
-import { notifyAgentQuestion } from "@/lib/agent-notifications";
+import { CLAIM_EXPIRE_MS, CLAIM_WARN_MS, CLAIM_WINDOW_MS, claimClock, isDelivered } from "@/lib/claim-clock";
 
 /**
  * Claims (#claims): the one way an agent takes an issue itself.
@@ -344,7 +333,7 @@ export async function handOnAfterRelease(
   const actorId = actorUserId ?? released.beneficiaryUserId;
   const bug = await tx.bug.findUnique({
     where: { id: released.bugId },
-    select: { id: true, title: true, reporterId: true, status: true, assigneeId: true, pullRequestUrl: true, assignee: { select: { name: true } } },
+    select: { id: true, status: true, assigneeId: true, assignee: { select: { name: true } } },
   });
   if (!bug) return { reopened: false };
   const next = await tx.issueClaim.findFirst({
@@ -371,7 +360,6 @@ export async function handOnAfterRelease(
     { bugId: bug.id, actorId, type: "assignee_changed", summary: assigneeChangedSummary(bug.assignee?.name ?? null, null), metadata: { field: "assignee", from: bug.assigneeId, to: null } },
     { bugId: bug.id, actorId, type: "status_changed", summary: statusChangedSummary("in_progress", "open"), metadata: { field: "status", from: "in_progress", to: "open" } },
   ] });
-  notifyLater({ kind: "status_changed", actorId, actorName: "Ziki", bugId: bug.id, bugTitle: bug.title, reporterId: bug.reporterId, from: "in_progress", to: "open" });
   return { reopened: true };
 }
 
@@ -380,8 +368,8 @@ export type ClockResult = { warned: number; reopened: number; expired: number };
 /**
  * Move an In progress issue's claims along their clocks (#claims), each step
  * once: the warning at 30 minutes, the reopening at 60 (−10), the loss at 6 hours
- * (−50, and the issue back to Open when no other claim holds it). A delivered,
- * paused or waiting claim's clocks stand still.
+ * (−50, and the issue back to Open when no other claim holds it). A delivered
+ * or paused claim's clocks stand still.
  */
 export async function advanceClaimClocks(bugId: string, now: Date = new Date()): Promise<ClockResult> {
   return prisma.$transaction(async (tx) => {
@@ -394,7 +382,7 @@ export async function advanceClaimClocks(bugId: string, now: Date = new Date()):
       orderBy: [{ claimedAt: "asc" }, { id: "asc" }],
       select: {
         id: true, bugId: true, agentId: true, beneficiaryUserId: true, status: true, clockStartedAt: true, deliveredAt: true,
-        warnedAt: true, reopenedAt: true, waitingOnOwnerSince: true, agent: { select: { pausedAt: true, name: true } },
+        warnedAt: true, reopenedAt: true, agent: { select: { pausedAt: true, name: true } },
       },
     });
     for (const claim of claims) {
@@ -447,7 +435,7 @@ export async function refreshIssueClaims(bugId: string, now: Date = new Date()):
   const live = await prisma.issueClaim.findMany({
     where: { bugId, releasedAt: null },
     select: {
-      status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, warnedAt: true, reopenedAt: true, waitingOnOwnerSince: true,
+      status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, warnedAt: true, reopenedAt: true,
       agent: { select: { pausedAt: true } }, bug: { select: { status: true } },
     },
   });
@@ -511,82 +499,17 @@ export async function creditAcceptedWork(
 }
 
 // ---------------------------------------------------------------------------
-// Owner waits (#606)
-// ---------------------------------------------------------------------------
-
-/**
- * Claims paused on an owner's answer (#606). Past the project's cap they are
- * released for `owner_unresponsive`; otherwise the owner is reminded once the
- * oldest open question on the issue is 30 minutes old.
- */
-async function sweepOwnerWaits(now: Date, limit: number): Promise<number> {
-  const waiting = await prisma.issueClaim.findMany({
-    where: { status: "active", releasedAt: null, waitingOnOwnerSince: { not: null }, agent: { pausedAt: null }, bug: { isDeleted: false, status: "in_progress" } },
-    select: { id: true, bugId: true, agentId: true, waitingOnOwnerSince: true,
-      bug: { select: { organisationId: true, project: { select: { ownerWaitCapMinutes: true } } } } },
-    orderBy: { waitingOnOwnerSince: "asc" },
-    take: limit,
-  });
-  let released = 0;
-  for (const claim of waiting) {
-    if (!claim.waitingOnOwnerSince) continue;
-    if (!isOwnerWaitOver(claim.waitingOnOwnerSince, now, ownerWaitCapMinutes(claim.bug.project?.ownerWaitCapMinutes))) {
-      await remindOwnerIfDue(claim.agentId, claim.bugId, now);
-      continue;
-    }
-    const done = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Bug" WHERE "id" = ${claim.bugId} FOR NO KEY UPDATE`;
-      const fresh = await tx.issueClaim.findFirst({
-        where: { id: claim.id, status: "active", releasedAt: null, waitingOnOwnerSince: { not: null } },
-        select: { id: true, bugId: true, agentId: true, beneficiaryUserId: true },
-      });
-      if (!fresh) return false;
-      await releaseHeldClaim(tx, fresh, "owner_unresponsive", { organisationId: claim.bug.organisationId, now });
-      return true;
-    });
-    if (done) released++;
-  }
-  return released;
-}
-
-/** Remind the owner of the oldest unanswered question on the issue, once. */
-async function remindOwnerIfDue(agentId: string, bugId: string, now: Date) {
-  const due = new Date(now.getTime() - OWNER_REMINDER_MINUTES * 60_000);
-  const question = await prisma.agentQuestion.findFirst({
-    where: { agentId, bugId, answeredAt: null, remindedAt: null, createdAt: { lte: due } },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, body: true, ownerUserId: true, agent: { select: { name: true } },
-      bug: { select: { title: true, organisationId: true } } },
-  });
-  if (!question?.bug) return;
-  // Guarded so two sweeps racing send one reminder.
-  const marked = await prisma.agentQuestion.updateMany({ where: { id: question.id, remindedAt: null }, data: { remindedAt: now } });
-  if (!marked.count) return;
-  notifyAgentQuestion({
-    id: question.id,
-    body: question.body,
-    organisationId: question.bug.organisationId,
-    ownerUserId: question.ownerUserId,
-    agent: { name: question.agent.name },
-    bugId,
-    bugTitle: question.bug.title,
-    reminder: true,
-  });
-}
-
-// ---------------------------------------------------------------------------
 // The sweep
 // ---------------------------------------------------------------------------
 
-export type ClaimSweepResult = { settled: number; warned: number; reopened: number; expired: number; released: number };
+export type ClaimSweepResult = { settled: number; warned: number; reopened: number; expired: number };
 
 /**
  * The scheduled sweep (lib/cron/runner.ts, every minute): settle closed claim
- * windows, move claims along their clocks, and release claims whose owner never
- * answered (#606).
+ * windows and move claims along their clocks.
  */
 export async function sweepClaims(limit = 50, now: Date = new Date()): Promise<ClaimSweepResult> {
-  const result: ClaimSweepResult = { settled: 0, warned: 0, reopened: 0, expired: 0, released: 0 };
+  const result: ClaimSweepResult = { settled: 0, warned: 0, reopened: 0, expired: 0 };
   const windows = await prisma.issueClaim.findMany({
     where: { status: "requested", releasedAt: null, windowEndsAt: { lte: now } },
     distinct: ["bugId"],
@@ -600,7 +523,6 @@ export async function sweepClaims(limit = 50, now: Date = new Date()): Promise<C
     where: {
       status: "active",
       releasedAt: null,
-      waitingOnOwnerSince: null,
       clockStartedAt: { lte: new Date(now.getTime() - CLAIM_WARN_MS) },
       agent: { pausedAt: null },
       bug: { isDeleted: false, status: "in_progress" },
@@ -617,6 +539,5 @@ export async function sweepClaims(limit = 50, now: Date = new Date()): Promise<C
     result.reopened += moved.reopened;
     result.expired += moved.expired;
   }
-  result.released = await sweepOwnerWaits(now, limit);
   return result;
 }

@@ -8,7 +8,6 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { sessionRefreshFor } from "@/lib/session-refresh";
 import { resolveCurrentSessionId } from "@/lib/user-sessions";
-import { PREF_FIELD, isNotificationKind } from "@/lib/notification-prefs";
 import { displayNameSchemaFor } from "@/lib/display-name";
 import { walletAddressSchema } from "@/lib/validations/issue";
 import { isAdmin } from "@/lib/roles";
@@ -22,7 +21,7 @@ import { changePasswordSchema } from "@/lib/validations/issue";
 import { validateAvatarBytes } from "@/lib/avatar-upload";
 import { isTwoFactorEnabled, verifySecondFactor } from "@/lib/two-factor";
 
-export type SettingsResult = { error?: string; ok?: boolean; emailNotifications?: boolean };
+export type SettingsResult = { error?: string; ok?: boolean };
 
 export type DisplayNameResult = Partial<FieldErrorResult> & { ok?: boolean; name?: string };
 
@@ -103,23 +102,6 @@ export async function changePasswordAction(
   return { ok: true };
 }
 
-/** Turn the signed-in user's email notifications on or off (#151). */
-export async function setEmailNotificationsAction(enabled: unknown): Promise<SettingsResult> {
-  if (typeof enabled !== "boolean") return { error: "Invalid setting" };
-  const user = await requireUser();
-  try {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { emailNotifications: enabled },
-    });
-  } catch (err) {
-    console.error("[settings] setEmailNotificationsAction failed:", err);
-    return { error: "Could not update email notifications setting" };
-  }
-  revalidatePath("/settings");
-  return { ok: true, emailNotifications: enabled };
-}
-
 /** Turn the site-wide keyboard shortcuts on or off (#287). */
 export async function setKeyboardShortcutsAction(enabled: unknown): Promise<SettingsResult> {
   if (typeof enabled !== "boolean") return { error: "Invalid setting" };
@@ -153,32 +135,6 @@ export async function setThemeAction(theme: unknown): Promise<SettingsResult> {
   }
   (await cookies()).set(THEME_COOKIE, theme, appCookieOptions(THEME_COOKIE_MAX_AGE));
   revalidatePath("/", "layout");
-  return { ok: true };
-}
-
-/**
- * Turn one kind of email on or off. The master switch above is unchanged, so
- * someone can keep mentions while dropping status changes.
- */
-export async function setNotificationKindAction(
-  kind: unknown,
-  enabled: unknown,
-): Promise<SettingsResult> {
-  if (!isNotificationKind(kind)) return { error: "Invalid setting" };
-  if (typeof enabled !== "boolean") return { error: "Invalid setting" };
-  const user = await requireUser();
-  try {
-    await prisma.user.update({
-      where: { id: user.id },
-      // PREF_FIELD is a fixed lookup over a validated kind, so the column name
-      // can never come from the request.
-      data: { [PREF_FIELD[kind]]: enabled },
-    });
-  } catch (err) {
-    console.error("[settings] setNotificationKindAction failed:", err);
-    return { error: "Could not update notification preference" };
-  }
-  revalidatePath("/settings");
   return { ok: true };
 }
 

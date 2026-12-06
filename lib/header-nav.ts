@@ -44,14 +44,6 @@ export function agentsSkillHref(tagSlug: string): string {
 export function isNavItemActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
   const path = pathname.replace(/\/+$/, "") || "/";
-  if (href === "/inbox") {
-    return (
-      path === "/inbox" ||
-      path.startsWith("/inbox/") ||
-      path === "/questions" ||
-      path.startsWith("/questions/")
-    );
-  }
   // Site admin covers every page under /superadmin, not only the users list it opens on.
   if (href === SITE_ADMIN_HREF) {
     return path === "/superadmin" || path.startsWith("/superadmin/");

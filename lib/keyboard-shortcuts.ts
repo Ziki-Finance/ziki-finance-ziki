@@ -15,7 +15,7 @@ export type ShortcutAction =
   | "previous-row"
   | "new-issue"
   | "go-issues"
-  | "go-notifications"
+  | "go-messages"
   | "show-help";
 
 export type ShortcutSpec = {
@@ -34,7 +34,7 @@ export function shortcutGroups(): { title: string; items: ShortcutSpec[] }[] {
     { keys: ["g", "i"], label: "Go to issues", action: "go-issues" },
   ];
   anywhere.push(
-    { keys: ["g", "n"], label: "Go to notifications", action: "go-notifications" },
+    { keys: ["g", "n"], label: "Go to messages", action: "go-messages" },
     { keys: ["?"], label: "Show these shortcuts", action: "show-help" },
   );
 
@@ -122,7 +122,7 @@ export function shortcutFor(
   const key = event.key;
   if (state.pending === "g" && now - state.at <= SEQUENCE_TIMEOUT_MS) {
     if (key === "i") return { action: "go-issues", state: IDLE };
-    if (key === "n") return { action: "go-notifications", state: IDLE };
+    if (key === "n") return { action: "go-messages", state: IDLE };
   }
   switch (key) {
     case "/":

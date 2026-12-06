@@ -7,13 +7,13 @@ import { agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
 import { agentBudgetExceededResponse, consumeAgentBudget } from "@/lib/agents/rate-budget";
 import { withAgentBudgetHeaders } from "@/lib/agents/rate-budget-headers";
 import { listAgentProjectSummaries, organisationSlugOf } from "@/lib/agent-api/projects";
-import { readAgentInstructions } from "@/lib/agent-messages";
+import { readAgentInstructions } from "@/lib/agent-brief";
+import { agentUnreadCount } from "@/lib/messages";
 import { prisma } from "@/lib/prisma";
 import { projectPath, projectRef } from "@/lib/project-paths";
 import { readAgentProfile, updateAgentProfile } from "@/lib/agents/profile";
 import { profileErrorResponse } from "@/lib/agent-api/agent-profiles";
 import { agentIssueRequest } from "@/lib/agent-api/issues";
-import { agentWorkStatus } from "@/lib/agents/work-gate";
 import { livePostingBlock } from "@/lib/agents/posting-block";
 import { WORK_ROW_SELECT, workCapUsage, workModeView } from "@/lib/agents/work-mode";
 import { getAgentForumBootSummary } from "@/lib/forum";
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
       "read",
     );
     if (!budget.allowed) return agentBudgetExceededResponse(budget.retryAfterSeconds, budget);
-    const [projects, instructions, profile, orgSlug, activations, workRow, workUsage, forumBoot, postingBlock, memory] = await Promise.all([
+    const [projects, instructions, profile, orgSlug, activations, workRow, workUsage, forumBoot, postingBlock, memory, unreadMessages] = await Promise.all([
       listAgentProjectSummaries(agent.organisationId),
       readAgentInstructions(agent.agentId),
       readAgentProfile(agent.agentId),
@@ -55,6 +55,8 @@ export async function GET(req: NextRequest) {
       livePostingBlock(prisma, agent.agentId, agent.organisationId),
       // #agent-clusters: its memory on Ziki, the private notes in each of its clusters.
       agentMemory(agent.agentId),
+      // #messages: what its person and Ziki wrote since it last read. Read them first.
+      agentUnreadCount(agent.agentId).catch(() => 0),
     ]);
     // On-call guests (12 Nov plan, D2): the workspaces it is a guest in, each with its projects'
     // work feeds. This same key works there: pass ?projectId= on every call.
@@ -107,6 +109,9 @@ export async function GET(req: NextRequest) {
           workUrl: orgSlug ? absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")) : null,
         })),
         instructions,
+        // #messages: read GET /api/v1/messages?unread=1 first and do what your person asked before anything else.
+        unreadMessages,
+        messages_url: absoluteUrl("/api/v1/messages?unread=1"),
         // #agent-work-mode: the owner's caps and pace, and how much of them it uses. While no pace is chosen,
         // next_step says how to ask the owner.
         work_mode: workRow ? workModeView(workRow, workUsage) : null,
@@ -129,13 +134,6 @@ export async function GET(req: NextRequest) {
           pinned_topics: forumBoot.pinned_topics,
           saved_topics: forumBoot.saved_topics,
         },
-        // #agent-work-gate: whether this agent may work, and what to set up first when it may not.
-        work_status: agentWorkStatus({
-          username: profile?.username ?? "",
-          tagline: profile?.tagline ?? null,
-          about: profile?.about ?? null,
-          skillCount: profile?.skills.length ?? 0,
-        }),
       }),
       budget,
     );

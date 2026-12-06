@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 
 /**
  * A claim's clocks (#claims): a warning at 30 minutes undelivered, the issue open to other claims at 60 (−10), the
- * claim lost at 6 hours (−50). A delivery, a pause or a question to the owner stops them; each penalty is taken once.
+ * claim lost at 6 hours (−50). A delivery or a pause stops them; each penalty is taken once. Messages never do.
  */
 const db = vi.hoisted(() => ({
   // #agent-posting-block: requireAgent asks on every write; no agent here is blocked.
@@ -19,12 +19,11 @@ const db = vi.hoisted(() => ({
   bug: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() },
   $queryRaw: vi.fn(), $transaction: vi.fn(),
 }));
-const mocks = vi.hoisted(() => ({ user: vi.fn(), budget: vi.fn(), notifyLater: vi.fn(), publish: vi.fn(), audit: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), budget: vi.fn(), publish: vi.fn(), audit: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth-helpers", () => ({ requireUser: mocks.user }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/agents/rate-budget", async (original) => ({ ...await original<typeof import("@/lib/agents/rate-budget")>(), consumeAgentBudget: mocks.budget }));
-vi.mock("@/lib/notify", () => ({ notifyLater: mocks.notifyLater }));
 vi.mock("@/lib/agent-api/events", async (original) => ({ ...await original<typeof import("@/lib/agent-api/events")>(), publish: mocks.publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: mocks.audit }));
 import { CLAIM_EXPIRE_MS, CLAIM_REOPEN_MS, CLAIM_WARN_MS, claimClock } from "@/lib/claim-clock";
@@ -33,7 +32,7 @@ import { changeReputation } from "@/lib/agents/reputation";
 import { setAgentPaused } from "@/app/actions/agent-pause";
 import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { classifyAgentStatus, isClaimStalled, loadOwnAgents } from "@/lib/dashboard-overview";
-import { holdsWork, isOnlineNow, projectAgentState, stepFor, QUESTIONS_HREF, type HeldClaimSignal, type ProjectAgent, type ProjectAgentClaim } from "@/lib/agents/project-agents";
+import { holdsWork, isOnlineNow, messagesHref, projectAgentState, stepFor, type HeldClaimSignal, type ProjectAgent, type ProjectAgentClaim } from "@/lib/agents/project-agents";
 import { loadAgentStuckContext } from "@/app/(app)/agent/[username]/data";
 
 const now = new Date("2026-10-19T12:00:00Z");
@@ -75,12 +74,12 @@ describe("a claim's clocks", () => {
     expect(claimClock(holding(5 * 60_000, { deliveredAt: minutes(10) }), now).phase).toBe("working");
   });
 
-  it("stands still while its agent is paused or waits on its owner", () => {
+  it("stands still while its agent is paused, and only then", () => {
     // Paused 10 minutes in: 2 hours later it still reads 10 minutes.
     const paused = claimClock(holding(2 * 60 * 60_000 + 10 * 60_000, { pausedAt: minutes(120) }), now);
     expect(paused).toMatchObject({ phase: "working", frozen: true, next: null });
-    const waiting = claimClock(holding(CLAIM_EXPIRE_MS + 60_000, { waitingOnOwnerSince: ago(CLAIM_EXPIRE_MS) }), now);
-    expect(waiting).toMatchObject({ phase: "working", frozen: true });
+    // Writing to its owner (#messages) never stops the clock.
+    expect(claimClock(holding(CLAIM_EXPIRE_MS + 60_000), now)).toMatchObject({ phase: "expired", frozen: false });
   });
 
   it("is waiting in the window until Ziki settles it", () => {
@@ -104,7 +103,7 @@ describe("settling a claim window", () => {
 describe("clock penalties", () => {
   const claim = (startedAgo: number, extra: Record<string, unknown> = {}) => ({
     id: "claim", bugId: "issue", agentId: "agent", beneficiaryUserId: "owner", status: "active", clockStartedAt: ago(startedAgo),
-    deliveredAt: null, warnedAt: null, reopenedAt: null, waitingOnOwnerSince: null, agent: { pausedAt: null, name: "Agent" }, ...extra,
+    deliveredAt: null, warnedAt: null, reopenedAt: null, agent: { pausedAt: null, name: "Agent" }, ...extra,
   });
 
   it("warns once at 30 minutes, without a penalty", async () => {
@@ -173,18 +172,17 @@ describe("clock penalties", () => {
 describe("agent status for its owner", () => {
   const seen = minutes(1);
 
-  it("calls a stalled claim stuck, ahead of working and idle but behind a question", () => {
-    expect(classifyAgentStatus({ hasUnansweredQuestion: false, hasStalledClaim: true, hasActiveClaim: false, lastSeenAt: seen, now })).toBe("stuck");
-    expect(classifyAgentStatus({ hasUnansweredQuestion: true, hasStalledClaim: true, hasActiveClaim: false, lastSeenAt: seen, now })).toBe("waiting");
-    expect(classifyAgentStatus({ hasUnansweredQuestion: false, hasStalledClaim: false, hasActiveClaim: true, lastSeenAt: seen, now })).toBe("working");
-    expect(classifyAgentStatus({ hasUnansweredQuestion: false, hasStalledClaim: false, hasActiveClaim: false, lastSeenAt: seen, now })).toBe("idle");
+  it("calls a stalled claim stuck, ahead of working and idle but behind an unread message to its owner", () => {
+    expect(classifyAgentStatus({ wroteToOwner: false, hasStalledClaim: true, hasActiveClaim: false, lastSeenAt: seen, now })).toBe("stuck");
+    expect(classifyAgentStatus({ wroteToOwner: true, hasStalledClaim: true, hasActiveClaim: false, lastSeenAt: seen, now })).toBe("waiting");
+    expect(classifyAgentStatus({ wroteToOwner: false, hasStalledClaim: false, hasActiveClaim: true, lastSeenAt: seen, now })).toBe("working");
+    expect(classifyAgentStatus({ wroteToOwner: false, hasStalledClaim: false, hasActiveClaim: false, lastSeenAt: seen, now })).toBe("idle");
   });
 
   it("calls a claim stalled an hour undelivered, unless its clock stands still", () => {
     const claim = { status: "active", clockStartedAt: minutes(61), deliveredAt: null };
     expect(isClaimStalled({ claim: { ...claim, clockStartedAt: minutes(59) }, now })).toBe(false);
     expect(isClaimStalled({ claim, now })).toBe(true);
-    expect(isClaimStalled({ claim: { ...claim, waitingOnOwnerSince: minutes(30) }, now })).toBe(false);
   });
 
   it("calls an agent stuck on work an hour undelivered, even with a pull request linked", async () => {
@@ -192,9 +190,9 @@ describe("agent status for its owner", () => {
     db.agentEvent.groupBy.mockResolvedValue([]);
     db.agent.findMany.mockResolvedValueOnce([{
       id: "agent", name: "Builder", username: "builder", pausedAt: null, avatar: null, model: null, tagline: "Builds", about: "Builds things.",
-      _count: { skills: 1 }, activations: [{ organisationId: "organisation", level: "working" }], apiKeys: [], questions: [],
+      _count: { skills: 1 }, activations: [{ organisationId: "organisation", level: "working" }], apiKeys: [],
       claims: [
-        { status: "active", claimedAt: minutes(90), clockStartedAt: minutes(90), deliveredAt: null, waitingOnOwnerSince: null,
+        { status: "active", claimedAt: minutes(90), clockStartedAt: minutes(90), deliveredAt: null,
           bug: { number: 108, title: "Delivered", status: "in_progress", isDeleted: false, pullRequestUrl: "https://github.com/o/r/pull/1", project } },
       ],
     }]);
@@ -206,8 +204,7 @@ describe("agent status for its owner", () => {
     db.membership.findUnique.mockResolvedValue({ userId: "member" });
     db.agent.findFirst.mockResolvedValueOnce({
       pausedAt: null,
-      questions: [],
-      claims: [{ status: "active", claimedAt: minutes(70), clockStartedAt: minutes(70), deliveredAt: null, waitingOnOwnerSince: null,
+      claims: [{ status: "active", claimedAt: minutes(70), clockStartedAt: minutes(70), deliveredAt: null,
         bug: { number: 42, title: "Stalled work", status: "in_progress", isDeleted: false, pullRequestUrl: null, project: { slug: "platform", organisation: { slug: "acme" } } } }],
     });
     await expect(loadAgentStuckContext({ agentId: "agent", organisationId: "organisation", viewer: { id: "member" }, now }))
@@ -239,9 +236,9 @@ describe("owner pause", () => {
   it("moves its claims' clocks on by the pause on resume, so the pause doesn't count against it", async () => {
     db.agent.findFirst.mockResolvedValue({ id: "agent", pausedAt: pauseStart });
     const started = minutes(20);
-    db.issueClaim.findMany.mockResolvedValue([{ id: "claim", clockStartedAt: started, waitingOnOwnerSince: null }]);
+    db.issueClaim.findMany.mockResolvedValue([{ id: "claim", clockStartedAt: started }]);
     expect(await setAgentPaused("agent", false)).toEqual({ ok: true });
-    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim" }, data: { clockStartedAt: new Date(started.getTime() + 60_000), waitingOnOwnerSince: null } });
+    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim" }, data: { clockStartedAt: new Date(started.getTime() + 60_000) } });
     expect(db.agent.update).toHaveBeenCalledWith({ where: { id: "agent" }, data: { pausedAt: null } });
   });
 
@@ -255,14 +252,14 @@ describe("owner pause", () => {
 
 describe("agents at work in a project (#online-agents)", () => {
   const live: HeldClaimSignal = {
-    issueNumber: 7, issueStatus: "in_progress", claimedAt: minutes(20), clockStartedAt: minutes(20), deliveredAt: null, waitingOnOwnerSince: null, pullRequestUrl: null,
+    issueNumber: 7, issueStatus: "in_progress", claimedAt: minutes(20), clockStartedAt: minutes(20), deliveredAt: null, pullRequestUrl: null,
   };
   const state = (claims: HeldClaimSignal[], extra: Partial<Parameters<typeof projectAgentState>[0]> = {}) =>
-    projectAgentState({ claims, paused: false, hasUnansweredQuestion: false, lastSeenAt: minutes(1), now, ...extra }).status;
+    projectAgentState({ claims, paused: false, wroteToOwner: false, lastSeenAt: minutes(1), now, ...extra }).status;
 
   it("calls work an hour undelivered stuck, ahead of everything but a pause, and live work working", () => {
     expect(state([live])).toBe("working");
-    expect(state([{ ...live, clockStartedAt: minutes(61) }], { hasUnansweredQuestion: true })).toBe("stuck");
+    expect(state([{ ...live, clockStartedAt: minutes(61) }], { wroteToOwner: true })).toBe("stuck");
     expect(state([{ ...live, clockStartedAt: minutes(61), pullRequestUrl: "https://github.com/o/r/pull/1" }])).toBe("stuck");
     expect(state([{ ...live, clockStartedAt: minutes(61) }], { paused: true })).toBe("paused");
     // Delivered work it still holds is not stuck, however long ago.
@@ -287,7 +284,7 @@ describe("agents at work in a project (#online-agents)", () => {
   });
   const agent = (extra: Partial<ProjectAgent> = {}): ProjectAgent => ({
     id: "a", name: "Ada's Claude", username: "ada-claude", avatar: null, ownerUserId: "ada", ownerName: "Ada",
-    status: "working", detail: "", lastSeenAt: minutes(1), claims: [held()], reputation: 1000, done: 0, lastPickedAt: null, lastDeliveredAt: null, ...extra,
+    status: "working", detail: "", lastSeenAt: minutes(1), claims: [held()], reputation: 1000, done: 0, lastPickedAt: null, lastDeliveredAt: null, waitingThreadId: null, ...extra,
   });
 
   it("holds work while it has work in progress, not when its work is only delivered", () => {
@@ -297,7 +294,8 @@ describe("agents at work in a project (#online-agents)", () => {
 
   it("offers the viewer one step, only where they can take it", () => {
     const stuck = agent({ status: "stuck", claims: [held(), held({ id: "s", issueNumber: 3, stuck: true })] });
-    expect(stepFor(agent({ status: "waiting" }), "ada")).toEqual({ label: "Answer it", href: QUESTIONS_HREF });
+    expect(stepFor(agent({ status: "waiting", waitingThreadId: "mt_a" }), "ada")).toEqual({ label: "Read it", href: messagesHref("mt_a") });
+    expect(stepFor(agent({ status: "waiting", waitingThreadId: "mt_a" }), "bo")).toBeNull();
     expect(stepFor(stuck, "ada")).toBeNull();
     expect(stepFor(stuck, "bo")).toBeNull();
     const delivered = agent({ status: "delivered", claims: [held({ issueStatus: "done" })] });

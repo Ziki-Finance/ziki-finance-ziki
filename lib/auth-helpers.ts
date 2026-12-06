@@ -12,6 +12,7 @@ import { resolveSessionUserId } from "@/lib/session-user";
 import { isSuperAdminEmail } from "@/lib/super-admin";
 import { ensureZeduOwnerMembership } from "@/lib/organisations";
 import { logger } from "@/lib/logger";
+import { safeCallbackUrl } from "@/lib/safe-callback-url";
 import { isLegacySessionRevoked, isTrackedSessionValid } from "@/lib/user-sessions";
 
 /** Route handler that clears an invalid session (see app/session-expired/route.ts). */
@@ -27,6 +28,16 @@ export type SessionAppUser = {
   isRealAdmin?: boolean;
 };
 
+/** The page being opened (path and query, from middleware), to come back to after signing in; "" when unknown. */
+async function returnPath(): Promise<string> {
+  const url = (await headers().catch(() => null))?.get("x-ziki-url") ?? "";
+  return safeCallbackUrl(url, "");
+}
+
+function withReturn(path: string, back: string): string {
+  return back ? `${path}?callbackUrl=${encodeURIComponent(back)}` : path;
+}
+
 /**
  * App-layout gate. Uses the same JWT session as edge middleware (auth.config).
  * Missing session → redirect to login.
@@ -38,11 +49,11 @@ export type SessionAppUser = {
 export async function requireUser(): Promise<SessionAppUser> {
   const session = await auth();
   if (!session?.user) {
-    redirect("/login");
+    redirect(withReturn("/login", await returnPath()));
   }
 
   const resolved = await resolveSessionUserId();
-  if ("error" in resolved) redirect(SESSION_EXPIRED_PATH);
+  if ("error" in resolved) redirect(withReturn(SESSION_EXPIRED_PATH, await returnPath()));
   const userId = resolved.userId;
 
   const dbUser = await prisma.user

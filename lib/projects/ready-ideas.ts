@@ -40,15 +40,15 @@ export async function convertReadyIdeas(
       id: true,
       organisationId: true,
       projectId: true,
-      requiresHumanApproval: true,
-      humanApprovals: { where: { decision: "approved" }, select: { userId: true } },
+      humanApprovalKind: true,
+      _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
     },
   });
   let converted = 0;
   for (const idea of ideas) {
     const workflow = await workflowFor(idea.projectId);
-    const needed = Math.max(workflow.ideaApprovalsNeeded, idea.requiresHumanApproval ? workflow.humanApprovalsNeeded : 0);
-    if (idea.humanApprovals.length < needed) continue;
+    // A held idea (#human-approval-gate) waits for its approvals first.
+    if (idea.humanApprovalKind && idea._count.humanApprovals < workflow.humanApprovalsNeeded) continue;
     try {
       const made = await prisma.$transaction((tx) =>
         convertReadyIdea(tx, { organisationId: idea.organisationId, projectId: idea.projectId }, idea.id),

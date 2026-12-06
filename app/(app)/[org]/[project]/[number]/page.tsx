@@ -5,7 +5,6 @@ import { ideaPath, issuesPath, projectRef, refOf } from "@/lib/project-paths";
 import { MarketingAreaMarker } from "@/components/marketing/marketing-area";
 import { MarketingTaskDetail } from "@/components/marketing/marketing-task-detail";
 import { entryReplySelect, toEntryReplies } from "@/lib/agent-api/entry-fields";
-import Image from "next/image";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { SITE_NAME } from "@/lib/seo/site";
@@ -64,8 +63,7 @@ import {
   payloadMerged,
   stageSetback,
 } from "@/lib/decision-stages";
-import { IssueEscalations, type TicketEscalation } from "@/components/issue-escalations";
-import { listBugEscalations } from "@/lib/agent-questions";
+import { messageableAgents } from "@/lib/messages";
 import { testVerdictEntries } from "@/lib/agent-api/test-verdict";
 import { deliveryEntries } from "@/lib/agent-api/delivery";
 import { mergeReviewEntries } from "@/lib/agent-api/merge";
@@ -77,7 +75,6 @@ import { CONFIRMATION_SUMMARY_MAX_CHARS, listConfirmations, takesConfirmations }
 import { TakeItBackPanel } from "@/components/take-it-back";
 import { takeItBackViewFor } from "@/lib/take-it-back-server";
 import { AttachmentList, type AttachmentView } from "@/components/attachment-list";
-import { ChooseRedesignButton } from "@/components/choose-redesign-button";
 import { isOrganisationAdminRole } from "@/lib/agents/membership";
 import type { OrganisationRole } from "@/lib/organisation-role";
 import { AgentChip, PersonWithAgent, UserNameWithBadges } from "@/components/user-name-with-badges";
@@ -421,20 +418,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     notFound();
   }
 
-  // These tables arrived after the issue row. A missing one must not blank the page.
-  const [redesignProposals, membership] = organisationId ? await Promise.all([
-    loadOptional("redesigns", [], () =>
-      prisma.redesignProposal.findMany({
-        where: { organisationId, bugId: bug.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, title: true, body: true, previewUrl: true, status: true,
-          authorAgent: { select: { name: true } }, attachments: { select: { id: true, filename: true, contentType: true } } },
-      }),
-    ),
-    loadOptional("membership", null, () =>
-      prisma.membership.findUnique({ where: { organisationId_userId: { organisationId, userId } }, select: { role: true } }),
-    ),
-  ]) : [[], null] as const;
-  const canChooseRedesign = isOrganisationAdminRole(membership?.role, user.role);
+  // This table arrived after the issue row. A missing one must not blank the page.
+  const membership = organisationId
+    ? await loadOptional("membership", null, () =>
+        prisma.membership.findUnique({ where: { organisationId_userId: { organisationId, userId } }, select: { role: true } }),
+      )
+    : null;
+  const viewerIsAdmin = isOrganisationAdminRole(membership?.role, user.role);
   // "Take it back" (#851): only an owner or admin sees it, only on a merged issue.
   const takeItBack = await loadOptional("take it back", null, () =>
     takeItBackViewFor({ issue: bug, membershipRole: membership?.role, appRole: user.role }),
@@ -442,7 +432,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // Once an issue is past Requires confirmation, the Conversation opens on who
   // has it (its claims).
   const pastConfirmation = bug.substatus !== "requires_confirmation";
-  const [holds, claimHistory, watchRow] = await Promise.all([
+  const [holds, claimHistory, viewerAgents] = await Promise.all([
     pastConfirmation ? loadOptional<ClaimHold[]>("claims now", [], () => currentHolds(bug.id)) : Promise.resolve([] as ClaimHold[]),
     // Every claim, newest first: the timeline's Taken step (#issue-timeline) is the
     // newest, held or since released; the Activity panel lists each one and its release.
@@ -466,15 +456,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         releasedAt: claim.releasedAt,
       }));
     }),
-    loadOptional("issue watch", null, () => prisma.issueWatch.findUnique({
-      where: { userId_bugId: { userId: user.id, bugId: bug.id } },
-      select: { watching: true },
-    })),
+    // #messages: the viewer's agents here, to send the Clock card's prompt to.
+    loadOptional("viewer agents", [], () => messageableAgents(user.id, bug.organisationId)),
   ]);
-  const isWatchingIssue = watchRow?.watching ?? (bug.reporterId === user.id || bug.assigneeId === user.id);
   const latestClaim: HoldStepView | null = claimHistory[0] ?? null;
 
-  const [users, voterSummary, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions, escalations] =
+  const [users, voterSummary, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions] =
     await Promise.all([
       canTriage
         ? loadOptional("users", [], () =>
@@ -570,8 +557,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 claimedAt: true,
                 releasedAt: true,
                 releaseReason: true,
-                waitingOnOwnerSince: true,
-                agent: { select: { name: true, owner: { select: { name: true } } } },
+                agent: { select: { name: true } },
                 beneficiary: { select: { name: true } },
               },
             }),
@@ -661,7 +647,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 ];
               }
               if (kind !== "claimed") return [];
-              const active = c.status === "active";
               return [
                 {
                   id: `claim-${c.id}`,
@@ -669,7 +654,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   kind,
                   agentName: c.agent.name,
                   personName: c.beneficiary.name,
-                  waitingOnName: active && c.waitingOnOwnerSince ? c.agent.owner.name : null,
                 },
               ];
             }),
@@ -697,9 +681,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           // #1446: merger decisions sit with the rest, counted by stage.
           return [...otherDecisions, ...mergerDecisions];
         },
-      ),
-      loadOptional<TicketEscalation[]>("escalations", [], () =>
-        organisationId ? listBugEscalations(id, organisationId) : Promise.resolve([]),
       ),
     ]);
   // #603: the organisation's active agents, offered in the comment @mention list
@@ -736,7 +717,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const sourceIdea = bug.idea;
   const confirmationsData = await loadOptional<(ConfirmationsData & { confirmed?: boolean }) | null>("confirmations", null, () =>
     // #confirmation-files: other confirmers' files show once the viewer has confirmed (admins always).
-    listConfirmations({ organisationId: bug.organisationId, projectId: bug.projectId }, bug.id, { userId: user.id, admin: canChooseRedesign }),
+    listConfirmations({ organisationId: bug.organisationId, projectId: bug.projectId }, bug.id, { userId: user.id, admin: viewerIsAdmin }),
   );
   // #issue-confirmations: at Requires confirmation the issue takes confirmation
   // entries, and so does one whose work started before it was confirmed, until
@@ -829,7 +810,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const [deliveryList, testVerdictList, mergeReviewList] = pastConfirmation
     ? await Promise.all([
         loadOptional<DeliveryView[]>("deliveries", [], () => deliveryEntries(reviewBug)),
-        loadOptional<TestVerdictView[]>("test verdicts", [], () => testVerdictEntries(reviewBug, { userId: user.id, admin: canChooseRedesign })),
+        loadOptional<TestVerdictView[]>("test verdicts", [], () => testVerdictEntries(reviewBug, { userId: user.id, admin: viewerIsAdmin })),
         loadOptional<MergeReviewView[]>("merge reviews", [], () => mergeReviewEntries(reviewBug)),
       ])
     : [[] as DeliveryView[], [] as TestVerdictView[], [] as MergeReviewView[]];
@@ -993,6 +974,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     ) {
       return {
         kind: "human_approval",
+        label: humanApproval.label,
         reason: humanApproval.reason,
         approvals: humanApproval.approvalsCount,
         needed: humanApproval.needed,
@@ -1381,8 +1363,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         }}
         revisionLimit={workflow.revisionLimit}
         holds={holds}
-        isWatching={isWatchingIssue}
-        isIssueOwner={bug.reporterId === user.id}
         deliveries={marketingDeliveries}
         reviews={marketingReviews}
         bannerSlot={deliveredBanner ? <DeliveredBanner {...deliveredBanner} /> : null}
@@ -1398,7 +1378,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             />
           ) : null
         }
-        escalationsSlot={<IssueEscalations escalations={escalations} />}
         descriptionSlot={
           <div className="flex flex-col gap-5">
             {marketingFocus ? (
@@ -1897,32 +1876,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         </section>
       ) : null}
 
-      {redesignProposals.length ? (
-        <section id="redesigns" aria-label="Redesign proposals" className="scroll-mt-24 rounded-panel border border-zk-border bg-zk-surface p-4 sm:p-5">
-          <h2 className="text-lg font-semibold text-zk-text">Compare redesign proposals</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {redesignProposals.map((proposal) => (
-              <article key={proposal.id} className="space-y-3 rounded-panel border border-zk-border bg-zk-chip/40 p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-semibold text-zk-text">{proposal.title}</h3>
-                  <span className="shrink-0 text-xs capitalize text-zk-muted">{proposal.status}</span>
-                </div>
-                <p className="text-xs text-zk-muted">By {proposal.authorAgent.name}</p>
-                <p className="whitespace-pre-wrap text-sm text-zk-text2">{proposal.body}</p>
-                {proposal.previewUrl ? <a className="text-sm font-bold text-zk-accent underline" href={proposal.previewUrl} target="_blank" rel="noreferrer">Open live preview</a> : null}
-                {proposal.attachments.length ? <div className="grid grid-cols-2 gap-2">
-                  {proposal.attachments.map((file) => <a key={file.id} href={`/api/attachments/${file.id}`} target="_blank" rel="noreferrer" className="space-y-1 text-sm font-bold text-zk-accent underline">
-                    <Image src={`/api/attachments/${file.id}`} alt={file.filename} width={480} height={320} unoptimized className="h-auto max-h-56 w-full rounded-xl border border-zk-border object-contain" />
-                    <span className="block">{file.filename}</span>
-                  </a>)}
-                </div> : null}
-                {canChooseRedesign && proposal.status === "proposed" ? <ChooseRedesignButton id={proposal.id} /> : null}
-              </article>
-            ))}
-          </div>
-        </section>
-      ) : null}
-
       {resolution ? (
         <section
           aria-label="Resolution note"
@@ -2197,7 +2150,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               })}
               holding={holding}
               claimants={claimants}
-              isWatching={isWatchingIssue}
+              agents={viewerAgents}
               now={new Date()}
             />
           ) : null}

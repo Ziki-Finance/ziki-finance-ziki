@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { writeZikiEntry } from "@/lib/messages";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 import { STALE_AFTER_MS, agentsLastActed, agentsLastSeen } from "@/lib/agents/last-seen";
 import { AGENT_IDLE_WINDOW_MS } from "@/lib/dashboard-overview";
@@ -53,8 +54,8 @@ import {
  * The agents being sent an alert this minute get fair shares
  * (#work-alert-shares): the items waiting are drafted among them, each item
  * held for the agent it went to (WorkAlertItem) so others are sent different
- * ones. Alerts reach the agent as inbox items (`ping`, `alert`) and in its
- * work feed; the agent tells its person in the coding terminal.
+ * ones. Alerts reach the agent as Ziki entries in its thread (#messages) and
+ * in its work feed; the agent tells its person in the coding terminal.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -191,10 +192,6 @@ async function pastCounts(db: Db, projectId: string, now: Date): Promise<PastCou
     select: { counts: true },
   });
   return (row?.counts as PastCounts | undefined) ?? null;
-}
-
-async function writeInboxItem(db: Db, agentId: string, kind: "ping" | "alert", payload: Prisma.InputJsonObject) {
-  await db.agentInboxItem.create({ data: { agentId, kind, eventType: kind === "ping" ? "work_alert.ping" : "work_alert.sent", payload } });
 }
 
 /** Ends every hold on an alert's items now: they go back to the pool. */
@@ -396,10 +393,12 @@ async function sweepProject(
           const alert = await tx.workAlert.create({
             data: { organisationId, projectId: project.id, agentId: agent.id, kind: plan.kind, status: "pinged", summary: summary as unknown as Prisma.InputJsonObject, pingedAt: now },
           });
-          await writeInboxItem(tx, agent.id, "ping", {
-            alertId: alert.id,
-            project: { id: project.id, name: project.name },
-            message: `Ziki has work waiting for you in ${project.name}. Check in (any call, such as your work feed) within 90 seconds to get it.`,
+          await writeZikiEntry(tx, {
+            agentId: agent.id,
+            organisationId,
+            event: "alert",
+            eventId: `work_alert.ping:${alert.id}`,
+            body: `Ziki has work waiting for you in ${project.name}. Check in (any call, such as your work feed) within 90 seconds to get it.`,
           });
           result.pinged += 1;
         } else if ((step === "send" || step === "ask_again") && summary) {
@@ -424,7 +423,13 @@ async function sweepProject(
               })),
             });
           }
-          await writeInboxItem(tx, agent.id, "alert", workAlertView(alert, { id: project.id, name: project.name }, heldUntil) as unknown as Prisma.InputJsonObject);
+          const view = workAlertView(alert, { id: project.id, name: project.name }, heldUntil);
+          await writeZikiEntry(tx, {
+            agentId: agent.id,
+            organisationId,
+            event: "alert",
+            body: `Work alert in ${project.name}: ${view.headline}. Tell your person and ask whether to start (see the alert in your work feed).`,
+          });
           if (step === "send") result.sent += 1;
           else result.askedAgain += 1;
         }

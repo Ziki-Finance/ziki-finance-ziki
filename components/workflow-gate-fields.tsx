@@ -13,12 +13,8 @@ import {
 
 const GATE_HINTS: Record<WorkflowGate, string> = {
   ideaThreshold:
-    "Net good votes (good minus bad) an idea needs before it can become an issue. Off: an idea becomes an issue as soon as its human approvals are in.",
-  ideaApprovalsNeeded:
-    "Members, other than the person who filed it, who must approve every idea before it becomes an issue.",
+    "Net good votes (good minus bad) an idea needs before it can become an issue. Off: an idea becomes an issue as soon as it is filed, once any human approval it needs is in.",
   confirmationsNeeded: "Weighted confirms that confirm a new issue before work starts. Off: new issues start Open.",
-  humanApprovalsNeeded:
-    "Members, other than the creator, who must approve an idea or pull request flagged under the human approval guidelines.",
 };
 
 type Mode = "inherit" | "off" | "on";
@@ -33,7 +29,7 @@ function describe(value: number): string {
 }
 
 /**
- * The four workflow gates (#workflow-gates) as a form's fields: each inherits (`inheritLabel`, showing the value it
+ * The workflow gates (#workflow-gates) as a form's fields: each inherits (`inheritLabel`, showing the value it
  * inherits), is off, or takes a number. Read back with `gateFromForm` (lib/workflow-config.ts).
  */
 export function WorkflowGateFields({

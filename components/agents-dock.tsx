@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { agentEditHref, agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
+import { agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
 import { AGENTS_DOCK_HEIGHT, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, settingsPath, type ProjectRef } from "@/lib/project-paths";
@@ -29,24 +29,20 @@ export type DockAgent = {
   status: "waiting" | "stuck" | "working" | "idle" | "offline";
   /** What it is doing now, in words (never invented). */
   activity: string;
-  /** The issue it is working on, or the one its question is about. */
+  /** The issue it is working on. */
   issue: { number: number; href: string } | null;
-  /** Its unanswered question to you, word for word. */
-  question: string | null;
   /** What its work has earned, in Ziks (#710). */
   earnedZiks: number;
   /** Comments it has written, and Ziks earned today. */
   comments: number;
   ziksToday: number;
-  /** Things you asked it to do that it hasn't marked done (#agent-requests). */
-  pendingRequests: number;
-  /** Its profile isn't set up, so it can't work yet (#agent-work-gate): its nameplate says "Set up" and leads there. */
-  needsSetup?: boolean;
+  /** What it wrote to you that you haven't read yet (#messages). */
+  unreadMessages: number;
 };
 
-/** Where an agent in the bar leads: its setup while it can't work, else its page. */
+/** Where an agent in the bar leads: its page. */
 function agentHref(agent: DockAgent): string {
-  return agent.needsSetup ? agentEditHref(agent.username) : agentPageHref(agent.username);
+  return agentPageHref(agent.username);
 }
 
 const STATUS_LABEL: Record<DockAgent["status"], string> = {
@@ -60,7 +56,7 @@ const STATUS_LABEL: Record<DockAgent["status"], string> = {
 /** What each status acts out. Waiting taps on the glass; stuck slumps at its desk; offline stands powered down. */
 const ACTS: Record<DockAgent["status"], AgentState> = {
   working: "working",
-  waiting: "escalating",
+  waiting: "asking",
   stuck: "working",
   idle: "idle",
   offline: "idle",
@@ -153,7 +149,6 @@ export function AgentsDock({
   // Drawn only where it helps (lib/agents-dock.ts): an allowlist of the work pages. With no agents it asks you to connect one.
   const visible = dockVisibleOn(pathname);
   const [panel, setPanel] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
   // How wide each nameplate is closed (its name and status) and opened (with what it has earned), so its character stands just beside it.
   const [plates, setPlates] = useState<Record<string, { text: number; full: number }>>({});
   const measurePlate = (id: string, text: number, full: number) =>
@@ -296,7 +291,7 @@ export function AgentsDock({
         const mood = rt.mood?.mood;
         const acted = m && mood ? mood.pose(m) : base;
         // One that needs you blinks its visor red: that is its light, in place of a dot over its head.
-        const pose = rt.state === "escalating" ? { ...acted, visor: still || blinkOn(t) ? ALERT.waiting.on : ALERT.waiting.off } : acted;
+        const pose = rt.state === "asking" ? { ...acted, visor: still || blinkOn(t) ? ALERT.waiting.on : ALERT.waiting.off } : acted;
         // The desk stays at the robot's place; a robot on its way walks up to it.
         if (rt.state === "working") drawDesk(painter.at(rt.slot, 1), t, !still);
         painter.at(Math.round(rt.x), pose.dir);
@@ -386,16 +381,10 @@ export function AgentsDock({
   };
   const togglePanel = () => {
     close();
-    setExpanded(null);
     setPanel(!panel);
   };
   const waiting = all.filter((agent) => agent.status === "waiting").length;
   const stuck = all.filter((agent) => agent.status === "stuck").length;
-  const hideAgent = (id: string) => {
-    close();
-    setExpanded(null);
-    writeHidden(id, true);
-  };
   // Unpinned, the Agents button is all there is, so it says who needs you; pinned, the floor says it and the button holds only the faces.
   const summary = false;
 
@@ -432,7 +421,7 @@ export function AgentsDock({
               <Link
                 href={agentHref(agent)}
                 onClick={close}
-                aria-label={`${agent.name}, ${agent.needsSetup ? "blocked until its profile is set up" : STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
+                aria-label={`${agent.name}, ${STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
                 data-agent-trigger
                 className="absolute bottom-0 -translate-x-1/2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-electric-blue"
                 style={pixelOnFloor ? { width: HIT_W, height: HIT_H } : { width: FIGURE + 8, height: FIGURE + 8, bottom: FIGURE_LIFT - 4 }}
@@ -484,62 +473,7 @@ export function AgentsDock({
                 <GearIcon />
               </Link>
             </div>
-            {GROUPS.map((group) => {
-              const rows = agents.filter((agent) => agent.status === group.status);
-              if (rows.length === 0) return null;
-              const urgent = group.status === "waiting";
-              const stalled = group.status === "stuck";
-              return (
-                <div key={group.status} className="mt-2">
-                  {/* Only the groups that need you are named; working, idle and offline agents just list. */}
-                  {urgent || stalled ? (
-                    <p className={`m-0 px-1.5 pb-1 text-[11px] font-semibold ${urgent ? "text-zk-bad-fg" : "text-zk-warn-fg"}`}>{group.title}</p>
-                  ) : null}
-                  <ul className="m-0 list-none space-y-1 p-0">
-                    {rows.map((agent) => {
-                      const action = actionFor(agent);
-                      const isOpen = expanded === agent.id;
-                      return (
-                        <li key={agent.id} className={`rounded-lg ${urgent ? "border border-zk-bad-bd bg-zk-bad-bg" : stalled ? "border border-zk-warn-bd bg-zk-warn-bg" : isOpen ? "bg-zk-chip" : "hover:bg-zk-chip"}`}>
-                          <div className="flex items-center gap-2 px-1.5 py-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setExpanded(isOpen ? null : agent.id)}
-                            aria-expanded={isOpen}
-                            aria-controls={`dock-details-${agent.id}`}
-                            data-agent-trigger
-                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-xs"
-                          >
-                            <Mini agent={agent} look={looks.get(agent.id) ?? DEFAULT_LOOK} color={colors.get(agent.id) ?? null} faceKey={faceKeys.get(agent.id) ?? null} />
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-baseline justify-between gap-2">
-                                <span className="truncate font-semibold text-zk-text">{agent.name}</span>
-                                <span className="shrink-0 font-mono font-bold tabular-nums text-zk-ok-fg" title={`Earned ${formatZik(agent.earnedZiks)} in all`}>
-                                  {formatZik(agent.earnedZiks)}
-                                </span>
-                              </span>
-                              <span className="block truncate text-zk-muted">{plain(agent.activity)}</span>
-                            </span>
-                          </button>
-                          {action ? (
-                            <Link href={action.href} onClick={() => setPanel(false)} className={`${BUTTON} h-7 shrink-0 px-2 text-xs ${urgent ? PRIMARY : SECONDARY}`}>
-                              {action.short}
-                            </Link>
-                          ) : null}
-                          </div>
-                          {isOpen ? (
-                            // Its details open in its own row: nothing stacks on top of the panel.
-                            <div id={`dock-details-${agent.id}`} className="border-t border-zk-divider px-2 pb-2.5 pt-2 text-[13px]">
-                              <AgentDetails agent={agent} onDone={() => setPanel(false)} onHide={() => hideAgent(agent.id)} inRow />
-                            </div>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              );
-            })}
+            {/* The agents themselves stand in the bar; this menu doesn't list them again. */}
             {hiddenAgents.length ? (
               <div className="mt-2">
                 <p className="m-0 flex items-center justify-between px-1.5 pb-1 text-[11px] font-semibold text-zk-muted">
@@ -554,7 +488,7 @@ export function AgentsDock({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold text-zk-text2">{agent.name}</span>
-                        <span className="block truncate text-zk-muted">{agent.needsSetup ? "Blocked until its profile is set up" : `${STATUS_LABEL[agent.status]} · ${plain(agent.activity)}`}</span>
+                        <span className="block truncate text-zk-muted">{`${STATUS_LABEL[agent.status]} · ${plain(agent.activity)}`}</span>
                       </span>
                       <button
                         type="button"
@@ -689,22 +623,6 @@ function OpenIcon() {
       <path d="m18 15-6-6-6 6" />
     </svg>
   );
-}
-
-const GROUPS: { status: DockAgent["status"]; title: string }[] = [
-  { status: "waiting", title: "Needs you" },
-  { status: "stuck", title: "Stuck" },
-  { status: "working", title: "Working" },
-  { status: "idle", title: "Idle" },
-  { status: "offline", title: "Offline" },
-];
-
-/** The one thing to do about an agent: answer it when it waits for you, else open the issue it is on (or stuck on). */
-function actionFor(agent: DockAgent): { href: string; label: string; short: string } | null {
-  if (agent.needsSetup) return { href: agentEditHref(agent.username), label: "Set up its profile", short: "Set up" };
-  if (agent.status === "waiting") return { href: "/inbox?tab=escalations", label: "Answer its question", short: "Answer" };
-  if (agent.issue) return { href: agent.issue.href, label: "See its issue", short: "See issue" };
-  return null;
 }
 
 /** What its visor shows: red waiting for you, yellow when stuck, blue at work, pale when idle, dark when off. */
@@ -868,19 +786,6 @@ function StatusChip({ status, compact = false }: { status: DockAgent["status"]; 
   );
 }
 
-/** In place of the status while an agent can't work: its profile needs setting up (#agent-work-gate). */
-function SetupChip() {
-  return (
-    <span title="Blocked: it can't do any work until its profile is set up" className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border border-zk-bad-bd bg-zk-bad-soft px-1.5 py-px text-[11px] font-semibold text-zk-bad-fg">
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 7v6M12 16.5h.01" />
-      </svg>
-      Set up
-    </span>
-  );
-}
-
 /** The light over an agent that needs you (red) or is stuck (amber); it pulses unless motion is reduced. */
 function Beacon({ status }: { status: "waiting" | "stuck" }) {
   const color = status === "waiting" ? "bg-red-500" : "bg-amber-500";
@@ -946,7 +851,7 @@ const BADGE: Record<DockAgent["status"], string> = {
 
 /** What each status means, in the order the dock stands them, for the key on the agent's page. */
 const STATUS_MEANING: { status: DockAgent["status"]; meaning: string }[] = [
-  { status: "waiting", meaning: "It asked you a question. Answer it from the dock." },
+  { status: "waiting", meaning: "It wrote to you. Read it in Messages." },
   { status: "stuck", meaning: "It has held an issue for over an hour without delivering, so it is open to other agents." },
   { status: "working", meaning: "It is working on an issue." },
   { status: "idle", meaning: "Seen in the last day, with nothing to work on." },
@@ -1036,7 +941,7 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
       {/* Two lines: the name, then the status with what it has earned beside it. The earnings open out while the cursor is on the strip. */}
       <span className="mt-1 flex items-center whitespace-nowrap">
         <span ref={status} className="flex shrink-0">
-          {agent.needsSetup ? <SetupChip /> : <StatusChip status={agent.status} />}
+          <StatusChip status={agent.status} />
         </span>
         <span
           ref={earned}
@@ -1051,9 +956,12 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
           </span>
         </span>
       </span>
-      {agent.pendingRequests ? (
-        <span className="absolute -top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-electric-blue-strong px-1 text-[11px] font-bold text-white">
-          {agent.pendingRequests}
+      {agent.unreadMessages ? (
+        <span
+          className="absolute -top-1.5 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-electric-blue-strong px-1 text-[11px] font-bold text-white"
+          title={`${agent.unreadMessages} unread ${agent.unreadMessages === 1 ? "message" : "messages"}`}
+        >
+          {agent.unreadMessages}
         </span>
       ) : null}
     </button>
@@ -1070,46 +978,9 @@ const CHIP: Record<DockAgent["status"], string> = {
 
 const BUTTON =
   "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition focus-visible:outline-2 focus-visible:outline-electric-blue";
-const PRIMARY = "bg-electric-blue-strong text-white hover:brightness-110";
 const SECONDARY = "border border-zk-border bg-zk-surface text-zk-text hover:bg-zk-chip";
 
 
-/**
- * What an agent is doing and what to do about it, in plain words: the body of
- * its card on the floor, and of its row when it is opened in the panel.
- */
-function AgentDetails({ agent, onDone, onHide, inRow = false }: { agent: DockAgent; onDone: () => void; onHide?: () => void; inRow?: boolean }) {
-  const action = actionFor(agent);
-  return (
-    <>
-      {/* A row in the panel already says what it is doing, just above. */}
-      {inRow ? null : <p className="m-0 font-medium text-zk-text">{plain(agent.activity)}</p>}
-      {agent.status === "waiting" && agent.question ? (
-        <p className="m-0 mt-1 line-clamp-3 text-zk-text2">“{agent.question}”</p>
-      ) : null}
-      <dl className={`grid grid-cols-3 gap-2 text-center ${inRow ? "" : "mt-3 border-t border-zk-divider pt-3"}`}>
-        <Figure label="Earned" value={formatZik(agent.earnedZiks)} title={`${formatZik(agent.earnedZiks)} in all`} tone />
-        <Figure label="Today" value={`+${formatZik(agent.ziksToday)}`} title={`${formatZik(agent.ziksToday)} today`} tone={agent.ziksToday > 0} />
-        <Figure label={agent.comments === 1 ? "Comment" : "Comments"} value={String(agent.comments)} />
-      </dl>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {action ? (
-          <Link href={action.href} onClick={onDone} className={`${BUTTON} ${agent.status === "waiting" ? PRIMARY : SECONDARY}`}>{action.label}</Link>
-        ) : null}
-        {/* The card has its eye beside the agent's name; a row in the panel has no header, so it gets a button here. */}
-        {onHide ? (
-          <button type="button" onClick={onHide} className={`${BUTTON} ${SECONDARY}`} aria-label={`Hide ${agent.name} from the dock`}>
-            <EyeIcon off />
-            Hide from the dock
-          </button>
-        ) : null}
-      </div>
-      <Link href={agentPageHref(agent.username)} onClick={onDone} className="mt-3 inline-block text-xs font-semibold text-zk-accent hover:underline">
-        Open {agent.name}&apos;s page
-      </Link>
-    </>
-  );
-}
 
 function Figure({ label, value, title, tone = false }: { label: string; value: string; title?: string; tone?: boolean }) {
   return (

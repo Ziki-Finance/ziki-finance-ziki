@@ -30,8 +30,6 @@ export type ProjectWorkflowValues = {
   acceptThreshold: number;
   revisionLimit: number;
   humanApprovalsNeeded: number;
-  /** #workflow-gates: human approvals every idea needs before it becomes an issue. */
-  ideaApprovalsNeeded: number;
 };
 
 export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.freeze({
@@ -61,8 +59,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   revisionLimit: 2,
   // #human-approval-gate: human members (excluding the creator) needed to approve a flagged idea or PR.
   humanApprovalsNeeded: 1,
-  // Projects made before #workflow-gates have no approval on every idea.
-  ideaApprovalsNeeded: 0,
 });
 
 /**
@@ -71,6 +67,7 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
  * database too; the upper bounds keep a typo from disabling a workflow.
  */
 export const WORKFLOW_LIMITS = {
+  // 0 turns the gate off (#workflow-gates).
   confirmationsNeeded: { min: 0, max: 5 },
   verdictsNeeded: { min: 1, max: 5 },
   ideaThreshold: { min: 0, max: 100 },
@@ -80,8 +77,7 @@ export const WORKFLOW_LIMITS = {
   managerVoteWeight: { min: 1, max: 10 },
   acceptThreshold: { min: 1, max: 100 },
   revisionLimit: { min: 1, max: 10 },
-  humanApprovalsNeeded: { min: 0, max: 10 },
-  ideaApprovalsNeeded: { min: 0, max: 10 },
+  humanApprovalsNeeded: { min: 1, max: 10 },
 } as const;
 
 const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
@@ -102,13 +98,35 @@ export const workflowSettingsSchema = z.object({
   governance: z.enum(PROJECT_GOVERNANCE, { error: "Pick a governance mode." }),
   managerVoteWeight: boundedInt("managerVoteWeight", "Manager vote weight"),
   acceptThreshold: boundedInt("acceptThreshold", "Accept threshold"),
+  // #human-approval-gate: null follows the organisation's count.
+  humanApprovalsNeeded: boundedInt("humanApprovalsNeeded", "Human approvals needed").nullable(),
 });
 
+/** The organisation's human approvals count (#human-approval-gate), for projects that set none. */
+export const organisationApprovalsSchema = boundedInt("humanApprovalsNeeded", "Human approvals needed");
+
 /**
- * Workflow gates (#workflow-gates): the four dials an organisation sets for its projects and a project may set for
- * itself. Zero turns a gate off.
+ * The marketing revision limit. Apart from the form above because the marketing
+ * settings save it (M-API-6): the product form doesn't send it, and saving that
+ * form leaves it as it is.
  */
-export const WORKFLOW_GATES = ["ideaThreshold", "ideaApprovalsNeeded", "confirmationsNeeded", "humanApprovalsNeeded"] as const;
+export const revisionLimitSchema = boundedInt("revisionLimit", "Revision limit");
+
+/**
+ * A stored row: the project's own human approvals count may be null, meaning its organisation's (#human-approval-gate),
+ * and so may its idea threshold and confirmations, which follow its organisation's (#workflow-gates).
+ */
+export type StoredWorkflow = Omit<Partial<ProjectWorkflowValues>, "humanApprovalsNeeded" | "ideaThreshold" | "confirmationsNeeded"> & {
+  humanApprovalsNeeded?: number | null;
+  ideaThreshold?: number | null;
+  confirmationsNeeded?: number | null;
+};
+
+/**
+ * Workflow gates (#workflow-gates): what an idea and a new issue wait for. An organisation sets them for its projects
+ * and a project may set its own. Zero turns a gate off. (The human approvals count is separate: #human-approval-gate.)
+ */
+export const WORKFLOW_GATES = ["ideaThreshold", "confirmationsNeeded"] as const;
 export type WorkflowGate = (typeof WORKFLOW_GATES)[number];
 export type WorkflowGateValues = Pick<ProjectWorkflowValues, WorkflowGate>;
 /** A project's or an organisation's stored gates: null inherits (a project the organisation's, the organisation the built-in default). */
@@ -116,45 +134,27 @@ export type StoredWorkflowGates = { [gate in WorkflowGate]?: number | null };
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
   ideaThreshold: "Idea vote threshold",
-  ideaApprovalsNeeded: "Idea approvals",
   confirmationsNeeded: "Issue confirmations",
-  humanApprovalsNeeded: "Flagged change approvals",
 };
 
 /** The gates of projects made before #workflow-gates, which they keep: the migration wrote them on each project. */
-export const LEGACY_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({
-  ideaThreshold: 3,
-  ideaApprovalsNeeded: 0,
-  confirmationsNeeded: 3,
-  humanApprovalsNeeded: 1,
-});
+export const LEGACY_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ ideaThreshold: 3, confirmationsNeeded: 3 });
 
-/**
- * The built-in default, when neither the project nor its organisation sets a gate: no idea vote and no confirmation
- * gate, and one human approval when someone other than the creator could give it (more than one member).
- */
-export function builtInWorkflowGates(humanMembers: number): WorkflowGateValues {
-  const approvals = humanMembers > 1 ? 1 : 0;
-  return { ideaThreshold: 0, ideaApprovalsNeeded: approvals, confirmationsNeeded: 0, humanApprovalsNeeded: approvals };
-}
+/** The built-in default, when neither the project nor its organisation sets a gate: no idea vote gate, no confirmation gate. */
+export const BUILT_IN_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ ideaThreshold: 0, confirmationsNeeded: 0 });
 
 /** The gates a project works by: its own, else its organisation's, else the built-in default. */
 export function resolveWorkflowGates(
   project: StoredWorkflowGates | null | undefined,
   organisation: StoredWorkflowGates | null | undefined,
-  humanMembers: number,
 ): WorkflowGateValues {
-  const builtIn = builtInWorkflowGates(humanMembers);
-  const pick = (gate: WorkflowGate) => project?.[gate] ?? organisation?.[gate] ?? builtIn[gate];
   return {
-    ideaThreshold: pick("ideaThreshold"),
-    ideaApprovalsNeeded: pick("ideaApprovalsNeeded"),
-    confirmationsNeeded: pick("confirmationsNeeded"),
-    humanApprovalsNeeded: pick("humanApprovalsNeeded"),
+    ideaThreshold: project?.ideaThreshold ?? organisation?.ideaThreshold ?? BUILT_IN_WORKFLOW_GATES.ideaThreshold,
+    confirmationsNeeded: project?.confirmationsNeeded ?? organisation?.confirmationsNeeded ?? BUILT_IN_WORKFLOW_GATES.confirmationsNeeded,
   };
 }
 
-/** One gate from a form: empty inherits (null), otherwise a whole number in the gate's range. */
+/** One gate from a form: a number (0 is off), null to inherit, or left out to keep. */
 const gateValue = (gate: WorkflowGate) => {
   const { min, max } = WORKFLOW_LIMITS[gate];
   const label = WORKFLOW_GATE_LABELS[gate];
@@ -167,12 +167,10 @@ const gateValue = (gate: WorkflowGate) => {
     .optional();
 };
 
-/** A project's or an organisation's gates as saved: each a number (0 is off), null to inherit, or left out to keep. */
+/** A project's or an organisation's gates as saved. */
 export const workflowGatesSchema = z.object({
   ideaThreshold: gateValue("ideaThreshold"),
-  ideaApprovalsNeeded: gateValue("ideaApprovalsNeeded"),
   confirmationsNeeded: gateValue("confirmationsNeeded"),
-  humanApprovalsNeeded: gateValue("humanApprovalsNeeded"),
 });
 export type WorkflowGatesInput = z.infer<typeof workflowGatesSchema>;
 
@@ -195,18 +193,12 @@ export function gateFromForm(formData: FormData, gate: WorkflowGate): number | n
 }
 
 /**
- * The marketing revision limit. Apart from the form above because the marketing
- * settings save it (M-API-6): the product form doesn't send it, and saving that
- * form leaves it as it is.
- */
-export const revisionLimitSchema = boundedInt("revisionLimit", "Revision limit");
-
-/**
- * A stored row, with defaults for a missing row or a test double. The gates must already be resolved
- * (`resolveWorkflowGates`): a stored null means "inherit", not these defaults.
+ * A stored row, with defaults for a missing row or a test double. `organisationHumanApprovalsNeeded` is the
+ * organisation's count (#human-approval-gate), used when the project sets none.
  */
 export function workflowValues(
-  row: { [K in keyof ProjectWorkflowValues]?: ProjectWorkflowValues[K] | null } | null | undefined,
+  row: StoredWorkflow | null | undefined,
+  organisationHumanApprovalsNeeded?: number | null,
 ): ProjectWorkflowValues {
   return {
     confirmationsNeeded: row?.confirmationsNeeded ?? DEFAULT_PROJECT_WORKFLOW.confirmationsNeeded,
@@ -220,7 +212,6 @@ export function workflowValues(
     managerVoteWeight: row?.managerVoteWeight ?? DEFAULT_PROJECT_WORKFLOW.managerVoteWeight,
     acceptThreshold: row?.acceptThreshold ?? DEFAULT_PROJECT_WORKFLOW.acceptThreshold,
     revisionLimit: row?.revisionLimit ?? DEFAULT_PROJECT_WORKFLOW.revisionLimit,
-    humanApprovalsNeeded: row?.humanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
-    ideaApprovalsNeeded: row?.ideaApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.ideaApprovalsNeeded,
+    humanApprovalsNeeded: row?.humanApprovalsNeeded ?? organisationHumanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
   };
 }

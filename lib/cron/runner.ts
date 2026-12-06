@@ -59,7 +59,7 @@ export type PlatformSweepsResult = {
     workAlerts: { status: "ok" | "error"; error?: string } & Partial<WorkAlertSweepResult>;
     jobReviewOffers: { status: "ok" | "error"; expired?: number; offered?: number; error?: string };
     reviewOffers: { status: "ok" | "error"; expired?: number; error?: string };
-    claims: { status: "ok" | "error"; settled?: number; warned?: number; reopened?: number; expired?: number; released?: number; error?: string };
+    claims: { status: "ok" | "error"; settled?: number; warned?: number; reopened?: number; expired?: number; error?: string };
     securityChecks: {
       status: "ok" | "error";
       started?: number;
@@ -72,7 +72,7 @@ export type PlatformSweepsResult = {
       error?: string;
     };
     orphanedIssues: { status: "ok" | "error"; reopened?: number; error?: string };
-    testing: { status: "ok" | "error"; toOwners?: number; escalated?: number; summaries?: number; error?: string };
+    testing: { status: "ok" | "error"; toOwners?: number; reminded?: number; error?: string };
     pipelineCleanup: { status: "ok" | "error"; error?: string } & Partial<PipelineSweepResult>;
     draftStructuring: {
       status: "ok" | "error";
@@ -174,11 +174,11 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       };
     }
 
-    // 2. Claims (#claims): settle closed claim windows, move claims along their clocks, release unanswered owner waits.
+    // 2. Claims (#claims): settle closed claim windows, move claims along their clocks.
     try {
       const res = await sweepClaims();
       recordSweepSuccess("claims");
-      result.sweeps.claims = { status: "ok", settled: res.settled, warned: res.warned, reopened: res.reopened, expired: res.expired, released: res.released };
+      result.sweeps.claims = { status: "ok", settled: res.settled, warned: res.warned, reopened: res.reopened, expired: res.expired };
     } catch (err) {
       recordSweepFailure("claims", err);
       result.sweeps.claims = { status: "error", error: err instanceof Error ? err.message : String(err) };
@@ -198,7 +198,7 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       result.sweeps.securityChecks = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
-    // 2a. Deeper testing (#deeper-testing): rows past their day, proof escalations, the weekly line.
+    // 2a. Deeper testing (#deeper-testing): rows past their day, reminders to agents that judge without proof.
     try {
       const res = await sweepTesting();
       recordSweepSuccess("testing");

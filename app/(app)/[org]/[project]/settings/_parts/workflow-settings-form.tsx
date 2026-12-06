@@ -21,7 +21,7 @@ const GOVERNANCE_HINTS: Record<ProjectGovernanceValue, string> = {
 };
 
 const FIELDS: Array<{
-  name: keyof typeof WORKFLOW_LIMITS;
+  name: Exclude<keyof typeof WORKFLOW_LIMITS, "revisionLimit" | "humanApprovalsNeeded" | "ideaThreshold" | "confirmationsNeeded">;
   label: string;
   hint: string;
 }> = [
@@ -56,12 +56,17 @@ const FIELDS: Array<{
 export function WorkflowSettingsForm({
   slug,
   workflow,
+  ownHumanApprovalsNeeded,
+  organisationHumanApprovalsNeeded,
   gates,
   inheritedGates,
 }: {
   slug: string;
   workflow: ProjectWorkflowValues;
-  /** The project's own gates (#workflow-gates); null inherits the organisation's. */
+  /** The project's own count (#human-approval-gate), or null when it follows the organisation's. */
+  ownHumanApprovalsNeeded: number | null;
+  organisationHumanApprovalsNeeded: number;
+  /** The project's own idea vote threshold and issue confirmations (#workflow-gates); null follows the organisation's. */
   gates: StoredWorkflowGates;
   /** What the organisation's settings give this project. */
   inheritedGates: WorkflowGateValues;
@@ -70,6 +75,8 @@ export function WorkflowSettingsForm({
     updateProjectWorkflowAction,
     undefined,
   );
+  const approvalsError = result && !result.ok ? result.fieldErrors?.humanApprovalsNeeded : undefined;
+  const approvalLimits = WORKFLOW_LIMITS.humanApprovalsNeeded;
 
   return (
     <form action={action} className="space-y-4">
@@ -83,8 +90,7 @@ export function WorkflowSettingsForm({
         <div className="space-y-1">
           <h3 id="workflow-gates-heading" className="text-sm font-semibold text-zk-text">Gates</h3>
           <p className="text-xs text-zk-muted">
-            What an idea and a new issue wait for. Each follows the organisation&apos;s workflow settings unless you set
-            it here.
+            What an idea and a new issue wait for. Each follows the organisation&apos;s workflow settings unless you set it here.
           </p>
         </div>
         <WorkflowGateFields
@@ -137,6 +143,27 @@ export function WorkflowSettingsForm({
             </label>
           );
         })}
+        {/* #human-approval-gate: left empty, the project follows its organisation's count. */}
+        <label htmlFor="workflow-humanApprovalsNeeded" className="block space-y-1 text-sm font-medium text-zk-text">
+          Human approvals needed
+          <Input
+            id="workflow-humanApprovalsNeeded"
+            name="humanApprovalsNeeded"
+            type="number"
+            inputMode="numeric"
+            min={approvalLimits.min}
+            max={approvalLimits.max}
+            step={1}
+            defaultValue={ownHumanApprovalsNeeded ?? ""}
+            placeholder={`${organisationHumanApprovalsNeeded} (the organisation's)`}
+            aria-describedby="workflow-humanApprovalsNeeded-hint"
+            aria-invalid={approvalsError ? true : undefined}
+          />
+          <span id="workflow-humanApprovalsNeeded-hint" className="block text-xs font-normal text-zk-muted">
+            People (not the idea&apos;s creator) who must approve a held idea or pull request before it converts or merges. Leave it empty to use the organisation&apos;s, {organisationHumanApprovalsNeeded}. ({approvalLimits.min}–{approvalLimits.max})
+          </span>
+          {approvalsError ? <span className="block text-xs text-zk-bad-fg">{approvalsError}</span> : null}
+        </label>
       </div>
       <label className="flex items-start gap-2 text-sm text-zk-text">
         <input

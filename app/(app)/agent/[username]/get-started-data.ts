@@ -3,16 +3,6 @@ import { prisma } from "@/lib/prisma";
 import { workAlertView } from "@/lib/agents/work-alerts";
 import { paceOf, type WorkPace } from "@/lib/agents/work-pace";
 
-/**
- * A question is open in both places (the card and the agent's terminal), or
- * its first work is on the way: the page refreshes every few seconds then, so
- * an answer given in the terminal shows here and the card moves on.
- */
-export function setupWaiting(state: GetStartedState): boolean {
-  if (!state.connected) return false;
-  return !state.paceChosen || state.welcomeDue || (state.alert !== null && state.alert.answer === null);
-}
-
 /** How long after an agent is added the card keeps saying Ziki is finding work for it. */
 const WELCOME_WAIT_MS = 30 * 60_000;
 
@@ -41,7 +31,7 @@ export type GetStartedState = {
 };
 
 /**
- * What the agent's Get started card shows its owner (#agent-get-started): how
+ * Where the agent's setup stands for its owner (#agent-get-started): how
  * much it takes on, and the work Ziki has picked out for it
  * (its open work alert in the organisation the owner is in). Null while the
  * agent is paused.

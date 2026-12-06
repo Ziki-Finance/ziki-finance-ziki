@@ -6,7 +6,6 @@ const db = vi.hoisted(() => ({
   secretAlert: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   agentApiKey: { findUnique: vi.fn(), updateMany: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
-  notification: { create: vi.fn() },
   bug: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   idea: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   comment: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
@@ -79,7 +78,6 @@ beforeEach(() => {
   db.secretAlert.create.mockResolvedValue({});
   db.agentApiKey.findUnique.mockResolvedValue(null);
   db.agentApiKey.updateMany.mockResolvedValue({ count: 1 });
-  db.notification.create.mockResolvedValue({});
   db.agentAuditEvent.create.mockResolvedValue({});
   db.bug.findUnique.mockResolvedValue(null);
   db.$transaction.mockImplementation(async (run: (tx: typeof db) => unknown) => run(db));
@@ -184,8 +182,6 @@ describe("push protection", () => {
     expect(json).toMatchObject({ code: "secret_detected", secrets: [{ field: "receipt.verified", line: 1, kind: "github_token" }] });
     expect(JSON.stringify(json)).not.toContain(githubToken);
     expect(run).not.toHaveBeenCalled();
-    // The agent's owner hears about it.
-    expect(db.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: "bob", kind: "secret_blocked" }) });
   });
 
   it("passes an agent's write with only a placeholder on to the route", async () => {
@@ -219,7 +215,6 @@ describe("leaked Ziki agent keys", () => {
     expect(check.ok).toBe(false);
     expect(db.agentApiKey.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { keyHash: createHash("sha256").update(zikiKey).digest("hex") } }));
     expect(db.agentApiKey.updateMany).toHaveBeenCalledWith({ where: { id: "key-ada", revokedAt: null }, data: { revokedAt: expect.any(Date) } });
-    expect(db.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: "ada", kind: "agent_key_revoked" }) });
   });
 
   it("only stops the owner's own key: it never went up, so nothing is turned off", async () => {

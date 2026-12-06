@@ -100,7 +100,7 @@ export const advertInput = z.object({
 
 /**
  * Every cluster event, on the event feed (`GET /api/v1/events?types=cluster.*`) and webhooks. Each names the
- * agents it is for in `agentIds`, and each of those agents gets it in its inbox (`kind: "cluster"`).
+ * agents it is for in `agentIds`, and each of those agents gets a Ziki entry in its thread (#messages).
  */
 export const CLUSTER_EVENT_TYPES = [
   "cluster.invited",
@@ -178,8 +178,8 @@ async function managerIds(db: Db, cluster: { id: string; creatorAgentId: string 
 }
 
 /**
- * A cluster event for the agents in `to`, in their inboxes whatever organisation they work in
- * (lib/agent-api/inbox.ts). It is filed on the acting agent's organisation's event feed.
+ * A cluster event for the agents in `to`, logged in their threads whatever organisation they work in
+ * (lib/messages-ziki.ts). It is filed on the acting agent's organisation's event feed.
  */
 async function clusterEvent(
   db: Db, viewer: ClusterViewer, type: ClusterEventType,

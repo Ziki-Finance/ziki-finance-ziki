@@ -5,10 +5,11 @@ import { BASE_PATH } from "@/lib/base-path";
 import {
   ATTACHMENT_ACCEPT,
   ATTACHMENT_HELP,
-  MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_ITEM,
   formatBytes,
+  maxBytesForFile,
 } from "@/lib/attachments";
+import { VoiceRecorder } from "@/components/voice-recorder";
 
 type Item =
   | { key: string; name: string; state: "uploading" }
@@ -17,7 +18,8 @@ type Item =
 
 /**
  * Attach files to an issue or comment (#215). Each file uploads as soon as
- * it's picked; the ids go out with the form as `attachmentIds`.
+ * it's picked, or recorded as a voice note (#audio-attachments); the ids go
+ * out with the form as `attachmentIds`.
  */
 export function AttachmentPicker({
   name = "attachmentIds",
@@ -91,7 +93,7 @@ export function AttachmentPicker({
     }
   }
 
-  function pick(files: FileList | null) {
+  function pick(files: FileList | File[] | null) {
     if (!files) return;
     const room = MAX_ATTACHMENTS_PER_ITEM - items.filter((i) => i.state !== "error").length;
     const chosen = Array.from(files).slice(0, Math.max(0, room));
@@ -102,13 +104,13 @@ export function AttachmentPicker({
     update((list) => [
       ...list,
       ...added.map(({ file, key }) =>
-        file.size > MAX_ATTACHMENT_BYTES
-          ? { key, name: file.name, state: "error" as const, error: "File is too large (max 5 MB)." }
+        file.size > maxBytesForFile(file)
+          ? { key, name: file.name, state: "error" as const, error: `File is too large (max ${formatBytes(maxBytesForFile(file))}).` }
           : { key, name: file.name, state: "uploading" as const },
       ),
     ]);
     added
-      .filter(({ file }) => file.size <= MAX_ATTACHMENT_BYTES)
+      .filter(({ file }) => file.size <= maxBytesForFile(file))
       .forEach(({ file, key }) => void upload(file, key));
     if (inputRef.current) inputRef.current.value = "";
   }
@@ -145,6 +147,7 @@ export function AttachmentPicker({
             className="sr-only"
           />
         </label>
+        <VoiceRecorder disabled={disabled || full} onRecorded={(file) => pick([file])} />
         <span id={helpId} className="text-xs text-zk-muted">
           {ATTACHMENT_HELP}
         </span>

@@ -5,12 +5,12 @@ import { requireUser } from "@/lib/auth-helpers";
 import { isAgentLevel } from "@/lib/agents/levels";
 import type { AgentLevel } from "@prisma/client";
 import { consumePairingLimit } from "@/lib/agents/rate-limit";
-import { approvePairing, findPendingPairing } from "@/lib/agents/pairing";
+import { approvePairing, findPendingPairing, reconnectingAgent } from "@/lib/agents/pairing";
+import { prisma } from "@/lib/prisma";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, revokeAgent, setAgentLevel } from "@/lib/agents/registry";
 import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
-import { parseWorkSettings } from "@/lib/agents/work-mode";
 
 /** Shown when the platform is off (#505): no new agents or keys get issued. */
 const PLATFORM_OFF = "The agent platform is turned off on this site.";
@@ -134,9 +134,13 @@ export type PairingActionResult =
       code: string;
       name: string;
       model: string | null;
+      /** The short description it offered (#agent-profile); the owner keeps, edits or clears it. */
+      description: string | null;
       level: AgentLevel;
       /** What the agent proposed (#431); the owner approves, edits or clears it. */
       instructions: string | null;
+      /** The name of the person's own agent this reconnects (#agent-reconnect); null makes a new agent. */
+      reconnecting: string | null;
     }
   | { ok: true; step: "done"; name: string }
   | { ok: false; error: string };
@@ -155,16 +159,17 @@ export async function pairAgentAction(
 
   const code = String(formData.get("code") ?? "");
   if (formData.get("intent") === "approve") {
-    // #agent-work-mode: the owner sets its caps before it gets a key.
-    const work = parseWorkSettings(formData);
-    if (!work.ok) return { ok: false, error: work.error };
+    // The owner names it, may describe it, and picks the organisation it joins; the rest is set later in its settings.
+    const organisationId = formData.get("organisationId");
     const result = await approvePairing(
       user,
       code,
       new Date(),
-      await currentOrganisationIdFor(user.id),
+      typeof organisationId === "string" && organisationId ? organisationId : await currentOrganisationIdFor(user.id),
       formData.get("instructions") ?? undefined,
-      work.settings,
+      undefined,
+      formData.get("name") ?? undefined,
+      formData.get("description") ?? undefined,
     );
     if (!result.ok) return result;
     revalidatePath("/agents/mine");
@@ -181,7 +186,9 @@ export async function pairAgentAction(
     code,
     name: pending.proposedName,
     model: pending.proposedModel,
+    description: pending.proposedDescription,
     level: pending.proposedLevel ?? "working",
     instructions: pending.proposedInstructions,
+    reconnecting: (await reconnectingAgent(prisma, pending.reconnectAgentId, user.id))?.name ?? null,
   };
 }

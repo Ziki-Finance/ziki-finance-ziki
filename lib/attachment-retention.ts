@@ -3,7 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 /**
  * Uploads nobody ever attached are deleted after this long (#543).
  *
- * An upload is stored unlinked until the issue, comment or redesign it was
+ * An upload is stored unlinked until the issue, comment or finding it was
  * made for is saved. Abandoned forms left those rows, with their bytes,
  * in Postgres forever. A week is generous on purpose: unsent drafts are kept
  * in the browser (#326), and an image in a draft someone finishes days later
@@ -33,7 +33,7 @@ export const SWEEP_BATCH = 500;
 type Db = Pick<PrismaClient, "attachment">;
 
 function unlinkedBefore(cutoff: Date) {
-  return { bugId: null, ideaId: null, commentId: null, redesignProposalId: null, securityFindingId: null, createdAt: { lt: cutoff } };
+  return { bugId: null, ideaId: null, commentId: null, securityFindingId: null, createdAt: { lt: cutoff } };
 }
 
 /**

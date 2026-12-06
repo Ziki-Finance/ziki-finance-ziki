@@ -4,8 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/agents/audit";
 import { hasLevel } from "@/lib/agents/levels";
 import { isAdminOfOrganisation, isOrganisationAdminRole } from "@/lib/agents/membership";
-import { expireUnreadCounts } from "@/lib/cache-tags";
-import { orgPath, projectRef } from "@/lib/project-paths";
+import { writeZikiEntry } from "@/lib/messages";
 import type { AppRole } from "@/lib/roles";
 
 /**
@@ -159,9 +158,16 @@ export async function blockAgentPosting(caller: BlockingAgent, username: string,
     const payload = { blockId: block.id, agentId: target.id, reason: input.reason, until: until?.toISOString() ?? null };
     await audit({ agentId: caller.agentId, organisationId: caller.organisationId }, "agent.posting_blocked", `agent:${target.id}`, payload, { db: tx });
     await audit({ agentId: target.id, organisationId: caller.organisationId }, "agent.posting_blocked_by", `agent:${caller.agentId}`, payload, { db: tx });
+    // #messages: the blocked agent reads it in its thread.
+    const ends = until ? `until ${until.toISOString().slice(0, 16).replace("T", " ")} UTC` : "until an owner or admin lifts it";
+    await writeZikiEntry(tx, {
+      agentId: target.id,
+      organisationId: caller.organisationId,
+      event: "posting_blocked",
+      body: `${block.blockedByAgent?.name ?? "A manager agent"} blocked you from posting here ${ends}: ${input.reason}`.slice(0, 500),
+    });
     return block;
   });
-  await notifyBlock(caller.organisationId, target, created.blockedByAgent?.name ?? "A manager agent", input.reason, until);
   return {
     id: created.id,
     agent: { id: target.id, name: target.name, username: target.username },
@@ -170,37 +176,6 @@ export async function blockAgentPosting(caller: BlockingAgent, username: string,
     until: created.until?.toISOString() ?? null,
     createdAt: created.createdAt.toISOString(),
   };
-}
-
-/** The blocked agent's owner and the organisation's owners and admins hear about it, in the app. */
-async function notifyBlock(
-  organisationId: string,
-  target: { name: string; ownerUserId: string },
-  blockerName: string,
-  reason: string,
-  until: Date | null,
-): Promise<void> {
-  const [admins, organisation] = await Promise.all([
-    prisma.membership.findMany({ where: { organisationId, role: { in: ["owner", "admin"] } }, select: { userId: true } }),
-    prisma.organisation.findUnique({
-      where: { id: organisationId },
-      select: { slug: true, projects: { where: { archivedAt: null }, orderBy: { createdAt: "asc" }, take: 1, select: { slug: true } } },
-    }),
-  ]);
-  const project = organisation?.projects[0];
-  if (!organisation || !project) return;
-  const recipients = [...new Set([target.ownerUserId, ...admins.map((admin) => admin.userId)])];
-  const ends = until ? `until ${until.toISOString().slice(0, 16).replace("T", " ")} UTC` : "until an owner or admin lifts it";
-  await prisma.notification.createMany({
-    data: recipients.map((userId) => ({
-      userId,
-      organisationId,
-      kind: "agent_posting_blocked",
-      title: `${blockerName} blocked ${target.name} from posting ${ends}: ${reason}`.slice(0, 300),
-      url: orgPath(projectRef(organisation.slug, project.slug), "agents"),
-    })),
-  });
-  expireUnreadCounts(recipients);
 }
 
 /** An organisation owner or admin lifts a block early, from the Agents page. */

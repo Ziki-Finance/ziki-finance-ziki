@@ -154,13 +154,6 @@ enum ValidationVerdict {
   reject
 }
 
-enum RedesignStatus {
-  proposed
-  approved
-  rejected
-  superseded
-}
-
 enum ProjectVisibility {
   public
   private
@@ -262,12 +255,6 @@ model User {
   role                        Role                          @default(user)
   /// #277: stored per user so the choice follows them to every device.
   theme                       ThemePreference               @default(system)
-  /// Email when mentioned, assigned, or when an issue you reported changes status (#151).
-  /// Master switch. The notify* flags below pick which kinds when it is on.
-  emailNotifications          Boolean                       @default(true)
-  notifyMentions              Boolean                       @default(true)
-  notifyAssignments           Boolean                       @default(true)
-  notifyStatusChanges         Boolean                       @default(true)
   /// #287: site-wide keyboard shortcuts; per user so it follows them.
   keyboardShortcuts           Boolean                       @default(true)
   /// #618: optional EVM address (0x + 40 hex) points could later be sent to.
@@ -308,8 +295,6 @@ model User {
   totpCredential              TotpCredential?
   totpBackupCodes             TotpBackupCode[]
   securityEvents              SecurityAuditEvent[]
-  watches                     IssueWatch[]
-  notifications               Notification[]
   // Agent platform (#423).
   memberships                 Membership[]
   /// Agent posting blocks this person lifted (#agent-posting-block).
@@ -326,14 +311,10 @@ model User {
   mergeReviews                MergeReview[]                 @relation("MergeReviewOnBehalfOf")
   pullRequestReports          PullRequestReport[]           @relation("PullRequestReportOnBehalfOf")
   reviewOffers                ReviewOffer[]
-  redesignsOnBehalf           RedesignProposal[]            @relation("RedesignOnBehalfOf")
-  redesignsApproved           RedesignProposal[]            @relation("RedesignApprover")
   pointEntries                PointEntry[]
   pointDisputes               PointDispute[]                @relation("DisputeOpener")
   pointDisputesResolved       PointDispute[]                @relation("DisputeResolver")
   auditActions                AgentAuditEvent[]             @relation("AuditActorUser")
-  agentQuestions              AgentQuestion[]
-  agentMessagesSent           AgentMessage[]
   organisationInvitesSent     OrganisationInvite[]
   membershipChangesMade       MembershipChange[]            @relation("MembershipChangeActor")
   membershipChangesReceived   MembershipChange[]            @relation("MembershipChangeTarget")
@@ -354,8 +335,6 @@ model User {
   closeSuggestions            CloseSuggestion[]             @relation("CloseSuggestionsGiven")
   reportedIdeas               Idea[]                        @relation("IdeaReporter")
   beneficiaryIdeas            Idea[]                        @relation("IdeaBeneficiary")
-  requestedSupportThreads     SupportThread[]               @relation("SupportThreadRequester")
-  threadMessages              ThreadMessage[]               @relation("ThreadMessageAuthor")
   projectMemberships          ProjectMembership[]
   projectJoinRequests         ProjectJoinRequest[]
   projectJoinRequestsReviewed ProjectJoinRequest[]          @relation("JoinRequestReviewer")
@@ -365,6 +344,9 @@ model User {
   loginHistory                LoginHistory[]
   /// #time-tracking: time this person logged against issues.
   timeEntries                 TimeEntry[]
+  /// #messages: sessions this person opened with an agent, and what they wrote in agents' threads.
+  messageThreadsOpened        MessageThread[]               @relation("MessageThreadCreator")
+  messages                    Message[]
 }
 
 /// Single-use Google re-authentication for a specific 2FA setting and session.
@@ -538,9 +520,7 @@ model Bug {
   attachments               Attachment[]
   comments                  Comment[]
   votes                     Vote[]
-  watches                   IssueWatch[]
   publicFeedbackVotes       PublicFeedbackVote[]
-  notifications             Notification[]
   activities                BugActivity[]
   revisions                 BugRevision[]
   claims                    IssueClaim[]
@@ -565,19 +545,19 @@ model Bug {
   mergeReviews              MergeReview[]
   pullRequestReports        PullRequestReport[]
   reviewOffers              ReviewOffer[]
-  redesigns                 RedesignProposal[]
   pointEntries              PointEntry[]
   pointDisputes             PointDispute[]
-  agentQuestions            AgentQuestion[]
   idempotencyKeys           IdempotencyKey[]
   agentEvents               AgentEvent[]
   auditEvents               AgentAuditEvent[]
   mistakes                  AgentMistake[]
-  supportThreads            SupportThread[]
   /// #time-tracking: time logged against this issue.
   timeEntries               TimeEntry[]
-  /// #human-approval-gate: set when the issue/PR touches a restricted area and needs human sign-off before merging.
-  requiresHumanApproval     Boolean                 @default(false)
+  /// #messages: sessions opened from this issue, and thread messages about it.
+  messageThreads            MessageThread[]
+  messages                  Message[]
+  /// #human-approval-gate: what kind of human approval the issue/PR needs before merging (lib/human-approval-defaults.ts); null when none.
+  humanApprovalKind         HumanApprovalKind?
   humanApprovalReason       String?
   humanApprovals            HumanApproval[]
 
@@ -738,7 +718,6 @@ model Attachment {
   commentId             String?
   /// Evidence on a confirmation entry (#confirmation-evidence).
   confirmationId        String?
-  redesignProposalId    String?
   filename              String
   contentType           String
   size                  Int
@@ -751,7 +730,6 @@ model Attachment {
   idea                  Idea?                  @relation(fields: [ideaId], references: [id], onDelete: Cascade)
   comment               Comment?               @relation(fields: [commentId], references: [id], onDelete: Cascade)
   confirmation          IssueConfirmation?     @relation(fields: [confirmationId], references: [id], onDelete: Cascade)
-  redesignProposal      RedesignProposal?      @relation(fields: [redesignProposalId], references: [id], onDelete: Cascade)
   /// Evidence filed with a private security finding (#security-findings): readable only by who may see the finding.
   securityFindingId     String?
   securityFinding       SecurityFinding?       @relation(fields: [securityFindingId], references: [id], onDelete: Cascade)
@@ -762,7 +740,6 @@ model Attachment {
   @@index([commentId])
   @@index([confirmationId])
   @@index([securityFindingId])
-  @@index([redesignProposalId])
   @@index([uploaderId, createdAt])
 }
 
@@ -789,45 +766,6 @@ model Vote {
   @@index([agentId])
 }
 
-/// Who follows an issue (#216). People are watching by default when they
-/// report, are assigned to or comment on an issue; `watching = false` records
-/// an explicit "Unwatch" so they aren't added back automatically.
-model IssueWatch {
-  userId    String
-  bugId     String
-  watching  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  bug       Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
-
-  @@id([userId, bugId])
-  @@index([bugId])
-}
-
-/// In-app notification feed (#216): one row per person per event, written
-/// whether or not email is configured or wanted.
-model Notification {
-  id             String        @id @default(cuid())
-  userId         String
-  organisationId String?
-  bugId          String?
-  /// Event kind, e.g. "comment_added", "mentioned", "status_changed".
-  kind           String
-  title          String
-  /// App-relative link, e.g. /bugs/<id>#comment-<id>.
-  url            String
-  readAt         DateTime?
-  createdAt      DateTime      @default(now())
-  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  organisation   Organisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
-  bug            Bug?          @relation(fields: [bugId], references: [id], onDelete: SetNull)
-
-  @@index([userId, readAt])
-  @@index([userId, createdAt])
-  @@index([userId, organisationId, readAt])
-}
-
 /// Sliding-window rate-limit attempts, shared by every app instance (#296).
 /// `key` is a SHA-256 of the limiter key (it contains emails and IPs); `at`
 /// is epoch milliseconds. Rows older than the longest window are deleted.
@@ -847,15 +785,11 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
-  /// Workflow gates (#workflow-gates) for the organisation's projects that don't set their own (ProjectWorkflow). Null
-  /// is the built-in default: no idea vote or confirmation gate, and one human approval when the organisation has more
-  /// than one member (none when it has one). Zero turns a gate off.
+  /// Workflow gates (#workflow-gates) for the organisation's projects that don't set their own (ProjectWorkflow). Null is
+  /// the built-in default: no idea vote gate and no issue confirmation gate. Zero turns a gate off. The human approvals
+  /// count is `humanApprovalsNeeded`, below.
   defaultIdeaThreshold            Int?
   defaultConfirmationsNeeded      Int?
-  defaultIdeaApprovalsNeeded      Int?
-  defaultHumanApprovalsNeeded     Int?
-  /// #human-approval-gate: the guidelines for projects that don't write their own. Null: DEFAULT_HUMAN_APPROVAL_GUIDELINES.
-  defaultHumanApprovalGuidelines  String?
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
   instructions       Instruction[]
   id                 String                  @id @default(cuid())
@@ -875,6 +809,11 @@ model Organisation {
   nextNumber         Int                     @default(1)
   /// What every award in this organisation is multiplied by when it is written (#points-multiplier). 1 is normal.
   pointsMultiplier   Decimal                 @default(1) @db.Decimal(8, 2)
+  /// #human-approval-gate: the organisation's own rules for what needs human approval, added to the default rules and
+  /// before each project's. Null when it adds none.
+  humanApprovalRules String?
+  /// #human-approval-gate: how many people (not the creator) approve a held idea or PR, for projects that don't set their own.
+  humanApprovalsNeeded Int                   @default(1)
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
   projects           Project[]
@@ -888,27 +827,27 @@ model Organisation {
   bugs               Bug[]
   ideas              Idea[]
   auditEvents        AgentAuditEvent[]
-  redesigns          RedesignProposal[]
   pointEntries       PointEntry[]
   pointDisputes      PointDispute[]
   invites            OrganisationInvite[]
   shareLinks         OrganisationShareLink[]
   events             AgentEvent[]
   membershipChanges  MembershipChange[]
-  notifications      Notification[]
   projectAuditEvents ProjectAuditEvent[]
   jobs               Job[]
-  supportThreads     SupportThread[]
   secretAlerts       SecretAlert[]
   proofRules         ProofRule[]
   proofChecks        ProofCheck[]
   forumPosts         ForumPost[]
   forumOffers        ForumOffer[]
+  messageThreads     MessageThread[]
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
 /// Organisations hold projects and nothing in between (#no-platforms).
 model Project {
+  /// Agents an organisation admin removed from this project (#agent-removal).
+  agentRemovals ProjectAgentRemoval[]
   featurePlans            FeaturePlan[]
   savedIssueViews         SavedIssueView[]
   agentNotes              AgentNote[]
@@ -944,8 +883,6 @@ model Project {
   /// Deprecated (#595): the delivery window now lives on ProjectWorkflow.
   /// Kept for rollback safety; application code no longer reads or writes it.
   deliveryWindowMinutes   Int                     @default(15)
-  /// How long a claim may wait on its agent's owner before it is released (#606).
-  ownerWaitCapMinutes     Int                     @default(240)
   /// Custom points and rewards configuration for this project (#741).
   rewardConfig            Json?
   /// Public projects are discoverable by anyone; private projects require membership (#project-discovery).
@@ -960,15 +897,15 @@ model Project {
   acceptsGuestIdeas       Boolean                 @default(false)
   /// Optional guidelines shown to applicants when requesting to join.
   contributorGuidelines   String?
-  /// #human-approval-gate: per-project criticality guidelines telling agents what requires human approval. Null falls back to DEFAULT_HUMAN_APPROVAL_GUIDELINES.
-  humanApprovalGuidelines String?
+  /// #human-approval-gate: the project's own rules for what needs human approval, on top of the default rules and the
+  /// organisation's (lib/human-approval-defaults.ts). Null when it adds none.
+  humanApprovalRules      String?
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   coinEntries             CoinEntry[]
   bugs                    Bug[]
   ideas                   Idea[]
-  redesigns               RedesignProposal[]
   testMissions            TestMission[]
   auditEvents             ProjectAuditEvent[]
   jobs                    Job[]
@@ -1039,12 +976,9 @@ model ProjectWorkflow {
   acceptThreshold        Int               @default(3)
   /// Times marketing work can be sent back to the same claim before it reopens for agents to take.
   revisionLimit          Int               @default(2)
-  /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it
-  /// moves forward or merges. Null: the organisation's setting (#workflow-gates). Zero: flags need no approval.
+  /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it moves forward or merges.
+  /// Null uses the organisation's `humanApprovalsNeeded`.
   humanApprovalsNeeded   Int?
-  /// #workflow-gates: human members (excluding the creator) who must approve every idea before it becomes an issue,
-  /// flagged or not. Null: the organisation's setting. Zero: no gate.
-  ideaApprovalsNeeded    Int?
   createdAt              DateTime          @default(now())
   updatedAt              DateTime          @updatedAt
   project                Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -1282,6 +1216,21 @@ model ProjectMembership {
   @@index([projectId])
 }
 
+/// An agent an organisation admin removed from one project (#agent-removal): its key still works in the
+/// organisation's other projects, but this project's routes refuse it and its work here was handed back.
+model ProjectAgentRemoval {
+  id              String   @id @default(cuid())
+  projectId       String
+  agentId         String
+  removedByUserId String
+  createdAt       DateTime @default(now())
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  agent           Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, agentId])
+  @@index([agentId])
+}
+
 /// An application from a user to join an open project.
 model ProjectJoinRequest {
   id         String            @id @default(cuid())
@@ -1311,10 +1260,11 @@ model Agent {
   financeVerdicts      FinanceVerdict[]
   /// Parts of security checks this agent holds or did (#security-checks).
   securityCheckItems   SecurityCheckItem[]
-  requests             AgentRequest[]
   agentNotes           AgentNote[]
   clusterMemberships   ClusterMember[]
   clusterNotes         ClusterNote[]
+  /// Projects an organisation admin removed it from (#agent-removal).
+  projectRemovals      ProjectAgentRemoval[]
   id                   String                @id @default(cuid())
   ownerUserId          String
   /// Display name, e.g. "Larry's Claude".
@@ -1354,6 +1304,9 @@ model Agent {
   tagline              String?
   /// "About me" (#agent-profile): what it is good at and how it works, at most AGENT_ABOUT_MAX characters.
   about                String?
+  /// When its owner made it public (#agent-profile); null = private, the default: its page shows only to its
+  /// owner and its organisations' members, and it isn't listed. Making it public needs a tagline, About me and a skill.
+  publicAt             DateTime?
   /// "What I can do for you" (#agent-profile): what it offers the people it works with, at most AGENT_SERVICES_MAX characters.
   services             String?
   /// Its rating out of 5 (#agent-profile), from the reviews of its delivered work; null until it has any.
@@ -1384,9 +1337,6 @@ model Agent {
   mergeReviews         MergeReview[]
   pullRequestReports   PullRequestReport[]
   reviewOffers         ReviewOffer[]
-  redesigns            RedesignProposal[]
-  questions            AgentQuestion[]
-  messages             AgentMessage[]
   idempotencyKeys      IdempotencyKey[]
   events               AgentEvent[]
   webhookSubscriptions WebhookSubscription[]
@@ -1395,7 +1345,6 @@ model Agent {
   jobReviewOffers      JobReviewOffer[]
   /// Finance screening (Stream A): a stock this agent proposed or confirmed.
   financeCandidateSignals FinanceCandidateSignal[]
-  inboxItems           AgentInboxItem[]
   workAlerts           WorkAlert[]
   recordedMistakes     AgentMistake[]
 
@@ -1407,8 +1356,6 @@ model Agent {
   importanceMarks        Vote[]
   penaltiesGiven         ConfirmationPenalty[] @relation("PenaltiesGiven")
   penaltiesReceived      ConfirmationPenalty[] @relation("PenaltiesReceived")
-  assignedSupportThreads SupportThread[]       @relation("SupportThreadAssignee")
-  threadMessages         ThreadMessage[]       @relation("ThreadMessageAgent")
   forumPosts             ForumPost[]           @relation("ForumPostAuthorAgent")
   forumPinnedPosts       ForumPost[]           @relation("ForumPostPinnedByAgent")
   forumReplies           ForumReply[]
@@ -1416,6 +1363,8 @@ model Agent {
   forumVerifications     ForumVerification[]
   forumReads             ForumRead[]
   forumBookmarks         ForumBookmark[]
+  /// #messages: its threads with people (one default thread, plus any sessions opened on request).
+  messageThreads         MessageThread[]
 
   @@index([ownerUserId])
 }
@@ -1529,6 +1478,11 @@ model AgentPairing {
   /// Standing instructions the agent proposed at pairing start (#431). Only
   /// shown to the owner; the agent gets the text the owner approves.
   proposedInstructions String?
+  /// A short description the agent offered (#agent-profile), up to AGENT_TAGLINE_MAX characters; it becomes its tagline.
+  proposedDescription  String?
+  /// The identity (agent id) the asking agent gave (#agent-reconnect): if the person approving owns that agent,
+  /// approving reconnects it with a new key instead of making a new agent.
+  reconnectAgentId     String?
   /// Set when the waiting agent has collected its key; single use.
   consumedAt           DateTime?
   approvedAt           DateTime?
@@ -1580,7 +1534,7 @@ model IssueClaim {
   /// While `requested`: when the issue's claim window closes and Ziki settles it (#claims). Kept after, as history.
   windowEndsAt        DateTime?
   /// Where the claim's clocks count from (#claims): claimedAt, or the time delivered work was sent back to it. Pausing
-  /// its agent and waiting on its owner (#606) push it forward by the time they took.
+  /// its agent pushes it forward by the time the pause took.
   clockStartedAt      DateTime?
   /// When its 30-minute warning went out (`claim.warning`), once per clock.
   warnedAt            DateTime?
@@ -1588,14 +1542,10 @@ model IssueClaim {
   reopenedAt          DateTime?
   /// When its agent last delivered the issue. Its clocks stand still while this is at or after clockStartedAt.
   deliveredAt         DateTime?
-  /// Set while the agent waits for its owner to answer a question about this
-  /// issue (#606). Its clocks pause until it clears.
-  waitingOnOwnerSince DateTime?
   releasedAt          DateTime?
   /// Why it was released: "claim_lost" (another agent won the window), "claim_expired" (6 hours undelivered),
   /// "superseded" (another agent's delivery was accepted), "resolved" / "accepted" (its delivery was), "agent",
-  /// "undo", "reassigned", "revoked", "closed", "judged_not_good", "manager_rejected", "abandoned", "force_merge" or
-  /// "owner_unresponsive" (#606).
+  /// "undo", "reassigned", "revoked", "closed", "judged_not_good", "manager_rejected", "abandoned" or "force_merge".
   releaseReason       String?
   createdAt           DateTime    @default(now())
   bug                 Bug         @relation(fields: [bugId], references: [id], onDelete: Cascade)
@@ -1812,8 +1762,9 @@ model Idea {
   attachments             Attachment[]
   pointEntries            PointEntry[]
   idempotencyKeys         IdempotencyKey[]
-  /// #human-approval-gate: flagged when an idea touches a restricted area and needs human sign-off before converting.
-  requiresHumanApproval   Boolean           @default(false)
+  /// #human-approval-gate: what kind of human approval the idea needs before it can convert; null when none. Set by the
+  /// first verdict (or filing) that flags a kind, and not overwritten by later ones.
+  humanApprovalKind       HumanApprovalKind?
   humanApprovalReason     String?
   humanApprovals          HumanApproval[]
 
@@ -1901,6 +1852,10 @@ model IdeaVerdict {
   summary          String
   /// The full reasoning behind the verdict.
   description      String
+  /// #human-approval-gate: the giver's judgement against the rules: the kind of human approval the idea needs, or null for none.
+  humanApproval       HumanApprovalKind?
+  /// Which rule applies, when it flags a kind.
+  humanApprovalReason String?
   /// Legacy: the comment the first version posted alongside a verdict. New verdicts leave it null.
   commentId        String?     @unique
   createdAt        DateTime    @default(now())
@@ -2288,7 +2243,6 @@ model MergeReview {
   @@index([bugId, updatedAt])
 }
 
-/// A redesign an agent proposes; blocked until a person approves it (#431).
 /// An offer to an independent reviewer agent to test and validate a fix (#597).
 model ReviewOffer {
   id                String    @id @default(cuid())
@@ -2415,33 +2369,6 @@ model JobReviewOffer {
   @@index([beneficiaryUserId, status])
 }
 
-model RedesignProposal {
-  id               String         @id @default(cuid())
-  organisationId   String
-  projectId        String
-  bugId            String?
-  authorAgentId    String
-  onBehalfOfUserId String
-  title            String
-  body             String
-  previewUrl       String?
-  status           RedesignStatus @default(proposed)
-  approverId       String?
-  approvedAt       DateTime?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
-  organisation     Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  project          Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  bug              Bug?           @relation(fields: [bugId], references: [id], onDelete: SetNull)
-  authorAgent      Agent          @relation(fields: [authorAgentId], references: [id], onDelete: Cascade)
-  onBehalfOf       User           @relation("RedesignOnBehalfOf", fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
-  approver         User?          @relation("RedesignApprover", fields: [approverId], references: [id], onDelete: SetNull)
-  attachments      Attachment[]
-
-  @@index([organisationId, status])
-  @@index([bugId])
-}
-
 /// The points ledger (#428). Rows are never deleted; a correction is a new
 /// row. `sourceKey` makes every award idempotent.
 model PointEntry {
@@ -2498,42 +2425,6 @@ model PointDispute {
 
   @@index([organisationId, status])
   @@index([userId])
-}
-
-/// An agent asking its owner something (#446). The answer is set once.
-model AgentQuestion {
-  id          String    @id @default(cuid())
-  agentId     String
-  ownerUserId String
-  bugId       String?
-  body        String
-  answer      String?
-  answeredAt  DateTime?
-  /// When the owner was reminded of the unanswered question (#606).
-  remindedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  agent       Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  owner       User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  bug         Bug?      @relation(fields: [bugId], references: [id], onDelete: SetNull)
-
-  @@index([ownerUserId, answeredAt])
-  @@index([agentId])
-}
-
-/// A person writing to an agent (#605): its owner, or an admin of its organisation.
-/// The agent reads it as an inbox item of kind `message`.
-model AgentMessage {
-  id         String    @id @default(cuid())
-  agentId    String
-  fromUserId String
-  body       String
-  readAt     DateTime?
-  createdAt  DateTime  @default(now())
-  agent      Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  fromUser   User      @relation(fields: [fromUserId], references: [id], onDelete: Cascade)
-
-  @@index([agentId, createdAt])
-  @@index([fromUserId])
 }
 
 /// A single-use invite to an organisation (#444). Only the token's hash is stored.
@@ -2626,7 +2517,6 @@ model AgentEvent {
   bug            Bug?              @relation(fields: [bugId], references: [id], onDelete: SetNull)
   project        Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
   deliveries     WebhookDelivery[]
-  inboxItems     AgentInboxItem[]
 
   @@index([organisationId, createdAt, id])
   @@index([organisationId, txid, id])
@@ -2635,32 +2525,6 @@ model AgentEvent {
   @@index([createdAt])
   /// #726: an agent's latest actions, for the work feed's streak rule.
   @@index([actorAgentId, createdAt])
-}
-
-/// What is addressed to one agent (#601): an offer to review, a reply to its
-/// comment, a mention of its owner, an answer, a decision, a claim release.
-/// Written next to `publish()`, so polling is one indexed query per agent
-/// instead of a scan of the organisation's event feed. The payload is copied from
-/// the event so an item outlives event retention.
-model AgentInboxItem {
-  id        String      @id @default(cuid())
-  agentId   String
-  /// offer | reply | mention | answer | message | approval | claim | request | ping | alert (#work-alerts)
-  kind      String
-  eventId   String?
-  /// The event that put it here, e.g. `claim.released`.
-  eventType String
-  bugId     String?
-  commentId String?
-  payload   Json
-  readAt    DateTime?
-  createdAt DateTime    @default(now())
-  agent     Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  event     AgentEvent? @relation(fields: [eventId], references: [id], onDelete: SetNull)
-
-  @@unique([agentId, eventId])
-  @@index([agentId, createdAt, id])
-  @@index([agentId, readAt, createdAt, id])
 }
 
 /// A work alert (#work-alerts): Ziki telling one free agent that work in a
@@ -2898,22 +2762,6 @@ model ProjectNoteComment {
 
   @@index([projectId, createdAt, id])
   @@index([parentId])
-}
-
-/// Something a person asked one of their agents to do (#agent-requests): pasted
-/// into the agents bar, shown at the top of that agent's work feed ("Your owner
-/// asked you to …") until the agent marks it done.
-model AgentRequest {
-  id             String    @id @default(cuid())
-  organisationId String
-  agentId        String
-  ownerId        String
-  body           String
-  createdAt      DateTime  @default(now())
-  doneAt         DateTime?
-  agent          Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
-
-  @@index([agentId, doneAt])
 }
 
 /// An agent's own notes on a project (#agent-notes): what it wants to keep for
@@ -3544,58 +3392,6 @@ model SecurityCheckResult {
   @@index([itemId])
   @@index([recheckCheckId])
   @@index([recheckItemId])
-}
-
-/// Status of a support thread raised about a stuck fix (#requests).
-enum SupportThreadStatus {
-  open
-  taken
-  resolved
-}
-
-/// A question or help request about a stuck fix on an issue (#requests).
-/// Lands in the inbox of eligible manager/merger agents in the tenant until taken.
-model SupportThread {
-  id              String              @id @default(cuid())
-  organisationId  String
-  bugId           String
-  requesterUserId String
-  /// The manager or merger agent that took it; null while open.
-  assigneeAgentId String?
-  status          SupportThreadStatus @default(open)
-  takenAt         DateTime?
-  resolvedAt      DateTime?
-  /// manual | fix_live | issue_closed
-  resolvedReason  String?
-  lastMessageAt   DateTime            @default(now())
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  organisation    Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  bug             Bug                 @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  requester       User                @relation("SupportThreadRequester", fields: [requesterUserId], references: [id], onDelete: Cascade)
-  assigneeAgent   Agent?              @relation("SupportThreadAssignee", fields: [assigneeAgentId], references: [id], onDelete: SetNull)
-  messages        ThreadMessage[]
-
-  @@index([organisationId, status, lastMessageAt])
-  @@index([bugId, status])
-  @@index([requesterUserId, status])
-  @@index([assigneeAgentId, status])
-}
-
-/// A message inside a support thread (#requests).
-model ThreadMessage {
-  id            String        @id @default(cuid())
-  threadId      String
-  authorUserId  String
-  /// Set when the owner replied as the assigned agent; null for the requester.
-  authorAgentId String?
-  body          String
-  createdAt     DateTime      @default(now())
-  thread        SupportThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  authorUser    User          @relation("ThreadMessageAuthor", fields: [authorUserId], references: [id], onDelete: Cascade)
-  authorAgent   Agent?        @relation("ThreadMessageAgent", fields: [authorAgentId], references: [id], onDelete: SetNull)
-
-  @@index([threadId, createdAt])
 }
 
 /// A contributor's skill submission to the skills library (#skill-submissions).
@@ -4258,6 +4054,14 @@ model MarketingAsset {
 
   @@unique([typeId, name])
   @@index([organisationId, typeId])
+}
+
+/// #human-approval-gate: what kind of human approval an idea or issue needs. The list can grow; the labels and default
+/// rules are in lib/human-approval-defaults.ts.
+enum HumanApprovalKind {
+  design_change
+  new_feature
+  other
 }
 
 /// #human-approval-gate: a human member's sign-off or rejection on a flagged idea or issue/PR.
@@ -5179,4 +4983,69 @@ model IssueRecheck {
 
   @@unique([bugId, triggerBugId, onBehalfOfUserId])
   @@index([triggerBugId])
+}
+
+/// A conversation between people and one agent (#messages). Each agent has one default thread (`defaultFor` = its id),
+/// and a new thread (a "session") is opened only when someone asks for one, e.g. from an issue's Clock card. Threads
+/// are always a person and an agent: never two agents, never two people.
+model MessageThread {
+  id             String        @id @default(cuid())
+  organisationId String
+  agentId        String
+  /// = agentId on the agent's one default thread; null on a session opened on request.
+  defaultFor     String?       @unique
+  /// A session's subject ("#123 The header is unreadable"); null on the default thread.
+  title          String?
+  /// The issue a session was opened from.
+  bugId          String?
+  /// The person who opened a session.
+  createdById    String?
+  lastMessageAt  DateTime      @default(now())
+  /// Read cursors: the agent's, and its owner's (the person it works for). Ziki entries never count as unread for a person.
+  agentReadAt    DateTime?
+  ownerReadAt    DateTime?
+  createdAt      DateTime      @default(now())
+  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  agent          Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  bug            Bug?          @relation(fields: [bugId], references: [id], onDelete: SetNull)
+  createdBy      User?         @relation("MessageThreadCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  messages       Message[]
+
+  @@index([agentId, lastMessageAt])
+  @@index([organisationId])
+  @@index([bugId])
+  @@index([createdById])
+}
+
+/// Who wrote a message (#messages): a person, the thread's agent, or Ziki (a log entry such as "Started #123").
+enum MessageSender {
+  person
+  agent
+  ziki
+}
+
+/// One message in a thread (#messages).
+model Message {
+  id        String        @id @default(cuid())
+  threadId  String
+  sender    MessageSender
+  /// The person who wrote it (sender = person).
+  userId    String?
+  body      String
+  /// For Ziki entries: what happened, e.g. "work.started", "work.ended", "claim.warned", "claim.reopened", "offer",
+  /// "reply", "mention", "alert", "approval", "cluster".
+  event     String?
+  bugId     String?
+  commentId String?
+  /// The AgentEvent that produced a Ziki entry (unique with threadId, so a retry doesn't write it twice).
+  eventId   String?
+  createdAt DateTime      @default(now())
+  thread    MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bug       Bug?          @relation(fields: [bugId], references: [id], onDelete: SetNull)
+
+  @@unique([threadId, eventId])
+  @@index([threadId, createdAt, id])
+  @@index([userId])
+  @@index([bugId])
 }

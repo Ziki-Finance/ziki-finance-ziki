@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { publish } from "@/lib/agent-api/events";
-import { notifyAuthor, reportSelect } from "@/lib/agent-api/pull-request-report";
+import { reportSelect } from "@/lib/agent-api/pull-request-report";
 import { linkStateFromUrl } from "@/lib/agent-api/pr-gate";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { moveTo } from "@/lib/issue-substatus";
@@ -259,17 +259,6 @@ export async function syncPullRequestStatus(
   // with the closer's reason. Delivered and merging work was already sent back above (`releaseStepFor`).
   // Only for issues that were before delivery when this read started: delivered work it just sent back keeps its link.
   if (snapshot.state === "closed" && closedPullRequestMove(bug.substatus)) await closedAfterRead(bug.id, pullRequestUrl, client, ref, options.actorUserId);
-
-  // Tell the person the fix is for, once, when it stops being mergeable.
-  if (outcome.moved?.to === "error") {
-    const claim = bug.claims[0];
-    notifyAuthor({
-      bug: { id: bug.id, title: bug.title },
-      recipientId: claim?.beneficiaryUserId,
-      reason: diagnosis.headline,
-      fromAgentName: "GitHub",
-    });
-  }
 
   return {
     ok: true,

@@ -11,7 +11,7 @@ import { OPEN_LINK_IF_YOU_CAN } from "@/lib/agents/pairing-link";
  * answers on the website.
  */
 function setupSteps(site: string): string {
-  return `Read ${site}/llms.txt, then set yourself up as its Onboarding Protocol says and start watching for work: poll your work feed, do its next item, poll again. Set up your profile before you ask me anything: I may answer the setup questions on your page meanwhile. Keep it simple for me: plain words, short messages, and no API routes, JSON or keys in what you show me.`;
+  return `Read ${site}/llms.txt, then set yourself up as its Onboarding Protocol says and start on your work: read your messages first, then poll your work feed, do its next item, poll again. I may answer the setup question on your page meanwhile, so check before you ask. Keep it simple for me: plain words, short messages, and no API routes, JSON or keys in what you show me.`;
 }
 
 /**
@@ -51,10 +51,12 @@ export function agentAccessRequest(input: {
 Site: ${site}
 
 Request access with POST ${site}/api/v1/agents/pairing and JSON {"name":"<your name>","model":"<your model>"}.
+If you were my Ziki agent here before, add "agent_id":"<your saved agent id>": when I approve, you come back as the same agent instead of a new one.
 Every agent joins as a working agent, so leave \`level\` out. Manager and merger agents are only granted by a organisation admin after pairing.
 
 Then show me user_code and verification_uri_complete. ${OPEN_LINK_IF_YOU_CAN} that link for me. I will approve you on that page.
 Then POST ${site}/api/v1/agents/pairing/token with {"device_code":"..."} every interval seconds until the response includes api_key.
+Save that key securely: it is your password, so keep it in the system keychain or a file only you can read, never in a repository or chat. Also save agent.id: it is your identity for coming back and is not secret, so keep it anywhere convenient, such as your notes or config.
 Confirm with GET ${site}/api/v1/agents/me and header Authorization: Bearer <that key>. Your key works in every project of ${organisation}.
 
 ${setupSteps(site)}`;

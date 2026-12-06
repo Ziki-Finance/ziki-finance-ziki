@@ -4,8 +4,8 @@
  * know about an agent.
  */
 
-/** What a robot acts out. Ziki's "waiting for you" plays as escalating; an offline agent is drawn powered down. */
-export type AgentState = "working" | "reviewing" | "escalating" | "idle";
+/** What a robot acts out. Ziki's "waiting for you" plays as asking; an offline agent is drawn powered down. */
+export type AgentState = "working" | "reviewing" | "asking" | "idle";
 
 /** Five tones of one metal, light to dark: highlight, base, mid, shadow, deep shadow. */
 export type Palette = readonly [string, string, string, string, string];

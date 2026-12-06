@@ -1,5 +1,7 @@
 "use client";
 
+import { HumanApprovalChip } from "@/components/human-approval-chip";
+import type { HumanApprovalKindValue } from "@/lib/human-approval-defaults";
 import { ThumbPreview } from "@/components/thumb-preview";
 import Link from "next/link";
 import type React from "react";
@@ -20,7 +22,7 @@ import { STATUS_BADGE } from "@/lib/status-badge";
 import { WORK_FEED_PILL, WorkFeedSectionBar, WorkFeedSectionTitle } from "@/components/work-feed-layout";
 
 /** What a section of the feed holds, and what it asks of you (#work-feed). */
-export type WorkFeedKind = "design" | "delivered" | "live" | "working" | "waiting";
+export type WorkFeedKind = "delivered" | "live" | "working" | "waiting";
 
 export type WorkFeedItem = {
   id: string;
@@ -127,8 +129,10 @@ const FIRST_GROUPS = new Set(["active"]);
 /** Sections left out while they are empty: In Progress and Done (`needs`). Todo always shows. */
 const HIDDEN_WHEN_EMPTY = new Set(["active", "needs"]);
 
-export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {} }: {
+export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {}, lead }: {
   items: WorkFeedItem[];
+  /** Above the list, under the tabs: on the Design Changes tab, the ideas held for human approval (#human-approval-gate). */
+  lead?: React.ReactNode;
   /** A control at the right of a section's title, by section key. */
   groupActions?: Record<string, React.ReactNode>;
   /** New ideas that need your OK (#just-added), newest first, at the top of Needs your OK; the one just filed flashes. */
@@ -274,12 +278,10 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   // filter and Autotest at the right of the heading.
   const ideasSection = justAdded.length > 0 || ideasTools ? (
     <section aria-labelledby="work-feed-ideas">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
-        <h2 id="work-feed-ideas" className="m-0 inline text-[15px] font-semibold text-zk-text">
-          New Tickets <span className="ml-1 text-[13px] font-medium tabular-nums text-zk-muted">{justAddedCount}</span>
-        </h2>
-        {ideasTools ? <div className="flex items-center gap-2">{ideasTools}</div> : null}
-      </div>
+      <WorkFeedSectionBar>
+        <WorkFeedSectionTitle id="work-feed-ideas" count={justAddedCount}>New Tickets</WorkFeedSectionTitle>
+        {ideasTools ? <div className="ml-auto flex items-center gap-2">{ideasTools}</div> : null}
+      </WorkFeedSectionBar>
       {justAdded.length > 0 ? (
         cards([], "New Tickets", <IdeaOkCards ideas={justAdded} flash={flash} />)
       ) : (
@@ -292,6 +294,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
     <section aria-label={title}>
       {/* No title: the tabs on the left say which list this is, the Status filter is on the right. */}
       {toolbar ? <div className="mb-4 flex flex-wrap items-center justify-between gap-2">{toolbar}</div> : null}
+      {lead ? <div className="mb-6">{lead}</div> : null}
       {groups ? (
         // The Work Feed's sections, each with its few newest cards and a link to all of them.
         <div className="flex flex-col gap-6">
@@ -300,7 +303,8 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
           {groups.filter((group) => !FIRST_GROUPS.has(group.key) && (group.count > 0 || !HIDDEN_WHEN_EMPTY.has(group.key))).map(groupSection)}
         </div>
       ) : items.length === 0 && justAdded.length === 0 && !ideasTools ? (
-        <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
+        // Nothing listed: the empty state, unless the lead (held ideas) is the list.
+        lead ? null : <div className="rounded-2xl border border-zk-border bg-zk-surface p-5">{empty}</div>
       ) : (
         // A tab's list, or one section in full; on New Tickets & Features the new tickets come first.
         <div className="flex flex-col gap-6">
@@ -625,6 +629,8 @@ export type JustAddedIdea = {
   approved: boolean;
   /** What the suggestion is (lib/work-category.ts `ideaKindOf`): a Fix or a Feature, not yet accepted. */
   kind: "fix" | "feature";
+  /** #human-approval-gate: the kind it is held for until enough people approve it; null when it isn't held. */
+  held?: HumanApprovalKindValue | null;
 };
 
 /** Which project a row belongs to (Desktop, Web, …), as a small tag, on the organisation-wide feed. */
@@ -673,13 +679,16 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
     <li>
       <div
         // The same row as the work around it (#just-added); only a flash marks the one just filed.
-        className={`flex items-center gap-4 rounded-2xl border border-zk-border bg-zk-surface px-5 py-4 transition hover:bg-zk-chip ${flashing ? "zk-flash" : ""}`}
+        className={`flex items-center gap-4 bg-zk-surface px-3 py-3.5 transition hover:bg-zk-chip ${flashing ? "zk-flash" : ""}`}
         style={flashing ? { animation: "zk-flash 1.6s ease-in-out 3" } : undefined}
       >
         <Link href={idea.href} className={`flex min-w-0 flex-1 items-center gap-4 text-left ${focus}`}>
           <IssueThumb item={{ title: idea.title, files: idea.files }} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15px] font-semibold text-zk-text">{cleanTitle(idea.title)}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              {idea.held ? <HumanApprovalChip kind={idea.held} /> : null}
+              <span className="block truncate text-[15px] font-semibold text-zk-text">{cleanTitle(idea.title)}</span>
+            </span>
             <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
               <ProjectTag name={idea.projectName} />
               {flashing ? <span className="font-medium text-zk-text2">Just added · </span> : null}

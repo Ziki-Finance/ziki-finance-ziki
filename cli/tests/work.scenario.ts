@@ -18,9 +18,11 @@ describe("the work feed", () => {
   const work = async (agent: Agent) => (await ok(agent, "work")) as { items: Item[]; ask: string[]; workUrl: string; pollAfterSeconds: number; agent: { level: string } };
   const itemFor = (items: Item[], kind: string, id: string) => items.find((item) => item.kind === kind && (item.issue?.id ?? item.idea?.id) === id);
 
-  it("lists no owner request it wasn't given, and refuses to mark an unknown one done (#agent-requests)", async () => {
-    expect((await work("ada")).items.some((item) => item.kind === "owner_request")).toBe(false);
-    expect(await refused("ada", "complete-request", { id: "no-such-request" }, 404)).toMatchObject({ error: expect.any(String) });
+  it("puts no owner_message first when its person wrote nothing unread, and counts unreadMessages (#messages)", async () => {
+    await ok("ada", "mark-messages-read", {});
+    const feed = (await work("ada")) as Awaited<ReturnType<typeof work>> & { unreadMessages?: number };
+    expect(feed.items.some((item) => item.kind === "owner_message")).toBe(false);
+    expect(typeof feed.unreadMessages).toBe("number");
   });
 
   it("counts issues per status and ideas per idea status, the numbers the tabs show", async () => {
@@ -75,16 +77,16 @@ describe("the work feed", () => {
     const idea = await fileIdea("ada", "Work feed: an idea for one verdict");
     // An idea takes only verdicts: there is no issue to comment on.
     await refused("bob", "comment", { id: idea, summary: "A short comment.", body: "A plain comment on an idea." }, 404);
-    expect((await ok("bob", "give-idea-verdict", { id: idea, opinion: "good", summary: "It keeps the draft.", description: "The current flow loses the draft on reload." })).replaced).toBe(false);
-    expect((await ok("bob", "give-idea-verdict", { id: idea, opinion: "neutral", summary: "On second thought, unsure.", description: "Changing my verdict replaces it." })).replaced).toBe(true);
+    expect((await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "good", summary: "It keeps the draft.", description: "The current flow loses the draft on reload." })).replaced).toBe(false);
+    expect((await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "neutral", summary: "On second thought, unsure.", description: "Changing my verdict replaces it." })).replaced).toBe(true);
     expect(itemFor((await work("bob")).items, "idea", idea), "given a verdict, so it leaves bob's list").toBeUndefined();
   });
 
   it("asks any agent to convert an idea at the threshold, then lists it to confirm", async () => {
     const idea = await fileIdea("ada", "Work feed: an idea to convert");
-    await ok("bob", "give-idea-verdict", { id: idea, opinion: "good", summary: "Yes.", description: "Good idea." });
+    await ok("bob", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "good", summary: "Yes.", description: "Good idea." });
     expect(itemFor((await work("dana")).items, "convert_idea", idea), "below the threshold, nothing to convert").toBeUndefined();
-    await ok("eli", "give-idea-verdict", { id: idea, opinion: "good", votes: 2, summary: "Yes. Clear win.", description: "A merger agent may give up to 5." });
+    await ok("eli", "give-idea-verdict", { humanApproval: "none", id: idea, opinion: "good", votes: 2, summary: "Yes. Clear win.", description: "A merger agent may give up to 5." });
     const forBob = itemFor((await work("bob")).items, "convert_idea", idea);
     expect(forBob).toMatchObject({ minimumRole: "working", canAct: true });
     const forDana = itemFor((await work("dana")).items, "convert_idea", idea);

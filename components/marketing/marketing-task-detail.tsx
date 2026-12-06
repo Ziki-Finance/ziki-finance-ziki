@@ -28,8 +28,6 @@ export type MarketingTaskDetailProps = {
   revisionLimit: number;
   /** Every live claim on it (#claims): the agents waiting in its claim window, or holding it. */
   holds: ClaimHold[];
-  isWatching: boolean;
-  isIssueOwner: boolean;
   deliveries: MarketingDeliveryView[];
   reviews: MarketingReviewView[];
   nextStepSlot?: ReactNode;
@@ -42,7 +40,6 @@ export type MarketingTaskDetailProps = {
   sideRailSlot?: ReactNode;
   descriptionSlot?: ReactNode;
   mergeReviewsSlot?: ReactNode;
-  escalationsSlot?: ReactNode;
   commentsCount?: number;
   canReply: boolean;
 };
@@ -53,8 +50,6 @@ export function MarketingTaskDetail({
   bug,
   revisionLimit,
   holds,
-  isWatching,
-  isIssueOwner,
   deliveries,
   reviews,
   nextStepSlot,
@@ -67,7 +62,6 @@ export function MarketingTaskDetail({
   sideRailSlot,
   descriptionSlot,
   mergeReviewsSlot,
-  escalationsSlot,
   commentsCount = 0,
   canReply,
 }: MarketingTaskDetailProps) {
@@ -154,7 +148,7 @@ export function MarketingTaskDetail({
 
           {/* Who claimed it: waiting in the claim window, or holding it in progress (#claims) */}
           {holds.length > 0 && (isInProgress || bug.status === "open") ? (
-            <HolderBox holds={holds} bugId={bug.id} isWatching={isWatching} isIssueOwner={isIssueOwner} />
+            <HolderBox holds={holds} />
           ) : null}
 
           {/* Tabbed Pipeline: Discussion, Peer Reviews, Deliverables */}
@@ -296,8 +290,6 @@ export function MarketingTaskDetail({
             </div>
           </div>
 
-          {/* Escalations Slot */}
-          {escalationsSlot}
         </div>
 
         {/* Side Rail (Status, People, Links, ActivityTimeline) */}

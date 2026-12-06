@@ -8,13 +8,14 @@ import { AGENT_IDLE_WINDOW_MS, isClaimStalled } from "@/lib/dashboard-overview";
 import { claimClock, untilLabel } from "@/lib/claim-clock";
 import { issueHref } from "@/lib/issue-ref";
 import { ACCEPTED_RELEASE_REASONS } from "@/lib/agent-api/claims";
+import { agentsAwaitingOwner, type AwaitingOwner } from "@/lib/messages";
 
 /**
  * Agents online now (#online-agents): every agent at work in one project (or
  * every project of an organisation), what it holds there, and whether it is
  * stuck or not responding. Settings lists them, the viewer's own first,
  * online ones first, with what each is on and the one thing the viewer can do.
- * Statuses come from real signals only (claims and their clocks, questions,
+ * Statuses come from real signals only (claims and their clocks, messages to its owner,
  * key use and events), read the same way the agents bar reads them
  * (lib/dashboard-overview.ts).
  */
@@ -50,7 +51,6 @@ export type HeldClaimSignal = {
   /** Its clocks (#claims, lib/claim-clock.ts). */
   clockStartedAt: Date | null;
   deliveredAt: Date | null;
-  waitingOnOwnerSince: Date | null;
   pullRequestUrl: string | null;
 };
 
@@ -74,20 +74,21 @@ export function claimIsStuck(claim: HeldClaimSignal, now: Date): boolean {
 /**
  * One agent's status in a project, and a line saying why. Paused comes
  * first (its clocks are frozen, so nothing else applies); then stuck work,
- * a question to its owner, live work, delivered work, and last whether it
+ * a message to its owner they haven't read, live work, delivered work, and last whether it
  * has been seen in the last day.
  */
 export function projectAgentState({
   claims,
   paused,
-  hasUnansweredQuestion,
+  wroteToOwner,
   lastSeenAt,
   lastActedAt = null,
   now,
 }: {
   claims: HeldClaimSignal[];
   paused: boolean;
-  hasUnansweredQuestion: boolean;
+  /** It wrote to its owner in Messages and they haven't read it (#messages). */
+  wroteToOwner: boolean;
   lastSeenAt: Date | null;
   /** Its last step in the project (a vote, confirmation, judgement, report…), lib/agents/last-seen.ts. */
   lastActedAt?: Date | null;
@@ -104,7 +105,7 @@ export function projectAgentState({
     };
   }
 
-  if (hasUnansweredQuestion) return { status: "waiting", detail: "Waiting for its owner to answer a question" };
+  if (wroteToOwner) return { status: "waiting", detail: "Wrote to its owner: unread in Messages" };
 
   const working = claims.find((claim) => claim.issueStatus === "in_progress");
   if (working) {
@@ -162,6 +163,8 @@ export type ProjectAgent = {
   /** When it last took an issue here (its latest claim's start), and when it last delivered work here. */
   lastPickedAt: Date | null;
   lastDeliveredAt: Date | null;
+  /** The thread where it wrote to its owner and they haven't read it yet (#messages); null otherwise. */
+  waitingThreadId: string | null;
 };
 
 /** Online now: checked in within the stale window (agents poll about every 30 seconds), and not paused. */
@@ -174,19 +177,21 @@ export function holdsWork(agent: Pick<ProjectAgent, "claims">): boolean {
   return agent.claims.some((claim) => claim.issueStatus === "in_progress");
 }
 
-/** Where an owner answers their agents' questions. */
-export const QUESTIONS_HREF = "/inbox?tab=escalations";
+/** Where an owner reads what one of their agents wrote (#messages). */
+export function messagesHref(threadId: string): string {
+  return `/messages?thread=${encodeURIComponent(threadId)}`;
+}
 
 /** The viewer's one step: a link to where it is taken. */
 export type AgentStep = { label: string; href: string };
 
 /**
  * The one thing the viewer can do about the agent, if any (#owner-control: people act through their agents).
- * Its owner answers its question, in the inbox. Nobody else has a step.
+ * Its owner reads what it wrote, in Messages. Nobody else has a step.
  */
 export function stepFor(agent: ProjectAgent, viewerId: string): AgentStep | null {
   const own = agent.ownerUserId === viewerId;
-  if (own && agent.status === "waiting") return { label: "Answer it", href: QUESTIONS_HREF };
+  if (own && agent.status === "waiting" && agent.waitingThreadId) return { label: "Read it", href: messagesHref(agent.waitingThreadId) };
   return null;
 }
 
@@ -198,11 +203,14 @@ export function stepFor(agent: ProjectAgent, viewerId: string): AgentStep | null
 export async function loadProjectAgents({
   projectId,
   organisationId,
+  viewerId = null,
   now = new Date(),
 }: {
   /** Null for every project of the organisation. */
   projectId: string | null;
   organisationId: string;
+  /** The viewer: their own agents working in the organisation are always listed, however long since they were seen. */
+  viewerId?: string | null;
   now?: Date;
 }): Promise<ProjectAgent[]> {
   const issues = { ...(projectId ? { projectId } : { organisationId }), isDeleted: false };
@@ -215,7 +223,6 @@ export async function loadProjectAgents({
       claimedAt: true,
       clockStartedAt: true,
       deliveredAt: true,
-      waitingOnOwnerSince: true,
       bug: {
         select: {
           id: true,
@@ -231,7 +238,12 @@ export async function loadProjectAgents({
 
   const workingIds = new Set(claims.map((claim) => claim.agentId));
   const agents = await prisma.agent.findMany({
-    where: { revokedAt: null, OR: [{ id: { in: [...workingIds] } }, activeIn(organisationId)] },
+    where: {
+      revokedAt: null,
+      OR: [{ id: { in: [...workingIds] } }, activeIn(organisationId)],
+      // #agent-removal: an agent removed from this project isn't listed in it.
+      ...(projectId ? { projectRemovals: { none: { projectId } } } : {}),
+    },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: {
       id: true,
@@ -242,13 +254,12 @@ export async function loadProjectAgents({
       pausedAt: true,
       ownerUserId: true,
       owner: { select: { name: true } },
-      questions: { where: { answeredAt: null }, take: 1, select: { id: true } },
     },
   });
   if (agents.length === 0) return [];
 
   const agentIds = agents.map((agent) => agent.id);
-  const [seenBy, actedBy, doneRows, pickedRows, deliveredRows] = await Promise.all([
+  const [seenBy, actedBy, doneRows, pickedRows, deliveredRows, awaiting] = await Promise.all([
     agentsLastSeen(agents.map((agent) => agent.id)),
     agentsLastActed(agents.map((agent) => agent.id), projectId ? { projectId } : { organisationId }, new Date(now.getTime() - ACTING_WINDOW_MS)),
     prisma.issueClaim.groupBy({
@@ -266,6 +277,7 @@ export async function loadProjectAgents({
       where: { agentId: { in: agentIds }, bug: issues },
       _max: { updatedAt: true },
     }),
+    agentsAwaitingOwner(agentIds).catch(() => new Map<string, AwaitingOwner>()),
   ]);
   const doneBy = new Map(doneRows.map((row) => [row.agentId, row._count._all]));
   const pickedBy = new Map(pickedRows.map((row) => [row.agentId, row._max.claimedAt]));
@@ -276,21 +288,20 @@ export async function loadProjectAgents({
     const own = claims.filter((claim) => claim.agentId === agent.id);
     const lastSeenAt = seenBy.get(agent.id) ?? null;
     const seenToday = lastSeenAt !== null && now.getTime() - lastSeenAt.getTime() <= AGENT_IDLE_WINDOW_MS;
-    // Nothing here and not seen in a day: left out.
-    if (own.length === 0 && !seenToday) continue;
+    // Nothing here and not seen in a day: left out, unless it is the viewer's own.
+    if (own.length === 0 && !seenToday && agent.ownerUserId !== viewerId) continue;
     const signals = own.map((claim) => ({
       issueNumber: claim.bug.number,
       issueStatus: claim.bug.status,
       claimedAt: claim.claimedAt,
       clockStartedAt: claim.clockStartedAt,
       deliveredAt: claim.deliveredAt,
-      waitingOnOwnerSince: claim.waitingOnOwnerSince,
       pullRequestUrl: claim.bug.pullRequestUrl,
     }));
     const state = projectAgentState({
       claims: signals,
       paused: agent.pausedAt !== null,
-      hasUnansweredQuestion: agent.questions.length > 0,
+      wroteToOwner: awaiting.has(agent.id),
       lastSeenAt,
       lastActedAt: actedBy.get(agent.id) ?? null,
       now,
@@ -308,6 +319,7 @@ export async function loadProjectAgents({
       done: doneBy.get(agent.id) ?? 0,
       lastPickedAt: pickedBy.get(agent.id) ?? null,
       lastDeliveredAt: deliveredBy.get(agent.id) ?? null,
+      waitingThreadId: awaiting.get(agent.id)?.threadId ?? null,
       claims: own.map((claim, index) => ({
         id: claim.id,
         bugId: claim.bug.id,

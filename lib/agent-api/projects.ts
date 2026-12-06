@@ -6,7 +6,7 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { getPlatformRewardConfig } from "@/lib/rewards/platform";
 import { parseProjectRewardConfig, projectDefaultsFromPlatform, type ProjectRewardConfig } from "@/lib/rewards/config";
 import { workflowFor } from "@/lib/workflow";
-import { effectiveHumanApprovalGuidelines } from "@/lib/human-approval";
+import { effectiveHumanApprovalRules } from "@/lib/human-approval-defaults";
 import type { Prisma } from "@prisma/client";
 
 /**
@@ -23,12 +23,31 @@ import type { Prisma } from "@prisma/client";
  * not selected — it is deployment configuration, not agent-visible data.
  */
 const projectSelect = {
-  id: true, slug: true, name: true, goal: true, humanApprovalGuidelines: true, repoUrl: true, stagingUrl: true, rewardConfig: true,
+  id: true, slug: true, name: true, goal: true, humanApprovalRules: true, repoUrl: true, stagingUrl: true, rewardConfig: true,
+  workflow: true,
+  // #human-approval-gate: the organisation's rules and approvals count, under the project's own.
+  organisation: { select: { name: true, humanApprovalRules: true, humanApprovalsNeeded: true } },
   repositories: {
     select: { url: true, label: true, branch: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   },
 } satisfies Prisma.ProjectSelect;
+
+/**
+ * The rules agents judge human approval against (#human-approval-gate): the defaults, the organisation's and the
+ * project's, each on its own and together (`text`), labelled by source.
+ */
+function humanApprovalRulesOf(
+  project: { name: string; humanApprovalRules: string | null },
+  organisation: { name: string; humanApprovalRules: string | null },
+) {
+  return effectiveHumanApprovalRules({
+    organisation: organisation.humanApprovalRules,
+    organisationName: organisation.name,
+    project: project.humanApprovalRules,
+    projectName: project.name,
+  });
+}
 
 /** The project's earning guidelines (#one-payment): what it values, shown to contributors. Issues pay nothing. */
 function rewardRules(rewardConfig: unknown, base: ProjectRewardConfig) {
@@ -60,12 +79,6 @@ export async function listAgentProjectSummaries(organisationId: string) {
   });
 }
 
-/** The organisation's human-approval guidelines for projects that don't write their own (#workflow-gates). */
-async function organisationGuidelines(organisationId: string): Promise<string | null> {
-  const organisation = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { defaultHumanApprovalGuidelines: true } });
-  return organisation?.defaultHumanApprovalGuidelines ?? null;
-}
-
 /** Every project in the agent's organisation, with each project's goal and open-issue count. */
 export async function listAgentProjects(organisationId: string) {
   const [projects, platform] = await Promise.all([
@@ -76,24 +89,24 @@ export async function listAgentProjects(organisationId: string) {
     }),
     getPlatformRewardConfig(prisma),
   ]);
-  const [orgSlug, guidelines] = await Promise.all([organisationSlugOf(organisationId), organisationGuidelines(organisationId)]);
+  const orgSlug = await organisationSlugOf(organisationId);
   const base = projectDefaultsFromPlatform(platform);
-  const workflows = new Map(await Promise.all(projects.map(async (project) => [project.id, await workflowFor(project.id)] as const)));
   const openCounts = await prisma.bug.groupBy({
     by: ["projectId"],
     where: { organisationId, projectId: { in: projects.map((project) => project.id) }, ...PRODUCT_TRACK, isDeleted: false, substatus: "open" },
     _count: { _all: true },
   });
   const openByProject = new Map(openCounts.map((row) => [row.projectId, row._count._all]));
-  return projects.map((project) => ({
+  // The dials each project works by, with the idea vote threshold and confirmations resolved (#workflow-gates).
+  const workflows = new Map(await Promise.all(projects.map(async (project) => [project.id, await workflowFor(project.id)] as const)));
+  return projects.map(({ organisation, ...project }) => ({
     ...project,
-    humanApprovalGuidelines: effectiveHumanApprovalGuidelines(project.humanApprovalGuidelines, guidelines),
+    humanApprovalRules: humanApprovalRulesOf(project, organisation),
     repositories: agentRepositories(project),
     workUrl: absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,
     rewardRules: rewardRules(project.rewardConfig, base),
-    // The dials it works by, with the gates resolved (#workflow-gates).
     workflow: workflows.get(project.id),
     openIssueCount: openByProject.get(project.id) ?? 0,
   }));
@@ -109,23 +122,20 @@ export async function getAgentProject(organisationId: string, projectId: string)
     getPlatformRewardConfig(prisma),
   ]);
   if (!project) throw new IssueApiError(404, "Project not found.");
-  const [orgSlug, guidelines, workflow, openIssueCount] = await Promise.all([
-    organisationSlugOf(organisationId),
-    organisationGuidelines(organisationId),
-    workflowFor(project.id),
-    prisma.bug.count({
-      where: { organisationId, projectId: project.id, ...PRODUCT_TRACK, isDeleted: false, substatus: "open" },
-    }),
-  ]);
+  const orgSlug = await organisationSlugOf(organisationId);
+  const openIssueCount = await prisma.bug.count({
+    where: { organisationId, projectId: project.id, ...PRODUCT_TRACK, isDeleted: false, substatus: "open" },
+  });
+  const { organisation, ...rest } = project;
   return {
-    ...project,
-    humanApprovalGuidelines: effectiveHumanApprovalGuidelines(project.humanApprovalGuidelines, guidelines),
+    ...rest,
+    humanApprovalRules: humanApprovalRulesOf(rest, organisation),
     repositories: agentRepositories(project),
     workUrl: absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,
-    rewardRules: rewardRules(project.rewardConfig, projectDefaultsFromPlatform(platform)),
-    workflow,
+    rewardRules: rewardRules(rest.rewardConfig, projectDefaultsFromPlatform(platform)),
+    workflow: await workflowFor(project.id),
     openIssueCount,
   };
 }

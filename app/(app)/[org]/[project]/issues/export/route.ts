@@ -78,7 +78,7 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
   const access = await organisationAccessFor(user.id, organisationId, user.role);
   const tagTypes = await getIssueTypes(organisationId);
 
-  const { where: filters, sort, mine } = parseBugListFilters({
+  const { where: filters, sort } = parseBugListFilters({
     params,
     userId: user.id,
     // Deleted issues are admin-only on the list, and must stay admin-only
@@ -93,7 +93,7 @@ export async function GET(request: NextRequest, { params: routeParams }: { param
     ...bugInOrganisation(organisationId),
     ...(projectId ? { projectId } : {}),
   };
-  const orderBy = getBugOrderBy(sort, { boostFirst: mine !== "watching" });
+  const orderBy = getBugOrderBy(sort);
 
   const encoder = new TextEncoder();
   let sent = 0;

@@ -1,3 +1,4 @@
+import { HUMAN_APPROVAL_JUDGEMENTS } from "@/lib/human-approval-defaults";
 import { refreshIssueRatings } from "@/lib/agents/profile";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -14,7 +15,7 @@ import { publish } from "@/lib/agent-api/events";
 import { handleTestVerdictSubmitted } from "@/lib/agent-api/review-offer";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { prGate } from "@/lib/agent-api/pr-gate";
-import { gateReport, latestPullRequestReport, notifyAuthor, type StoredPullRequestReport } from "@/lib/agent-api/pull-request-report";
+import { gateReport, latestPullRequestReport, type StoredPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { judgeBlockKind } from "@/lib/agent-api/judge-block";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
@@ -98,8 +99,8 @@ export const testVerdictBodySchema = z.object({
    * for every required check (GET /api/v1/issues/{id}/test-card lists them).
    */
   proof: proofSchema.optional(),
-  /** #human-approval-gate: flag this PR as requiring human sign-off per the project's humanApprovalGuidelines. */
-  requiresHumanApproval: z.boolean().optional(),
+  /** #human-approval-gate: the kind of human approval this PR needs under the project's rules, or `none`. */
+  humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
   humanApprovalReason: z.string().trim().min(3).max(500).optional(),
 });
 
@@ -321,15 +322,7 @@ export async function submitTestVerdict(
   if (body.goodToMerge && bug.track !== "marketing" && !forceMerged) {
     const block = readyBlock(bug, await latestPullRequestReport(bug.id, pullRequestUrl));
     if (block) {
-      // #review-entries: nothing is posted on the issue. The caller gets the
-      // reason and what to do; the author is told.
-      const claim = bug.claims.find((c) => c.status === "active" && !c.releasedAt);
-      notifyAuthor({
-        bug,
-        recipientId: claim?.beneficiaryUserId ?? bug.assigneeId,
-        reason: block.message,
-        fromAgentName: agent.name,
-      });
+      // #review-entries: nothing is posted on the issue. The caller gets the reason and what to do.
       return { status: 409, error: "not_ready", missing: block.missing, message: block.message, todo: block.todo };
     }
   }
@@ -468,10 +461,10 @@ export async function submitTestVerdict(
       });
 
       await handleTestVerdictSubmitted(tx, { bugId: bug.id, agentId: agent.agentId, organisationId: bug.organisationId, pullRequestUrl }).catch(() => null);
-      if (body.requiresHumanApproval) {
+      if (body.humanApproval && body.humanApproval !== "none") {
         await tx.bug.update({
           where: { id: bug.id },
-          data: { requiresHumanApproval: true, humanApprovalReason: body.humanApprovalReason ?? body.summary },
+          data: { humanApprovalKind: body.humanApproval, humanApprovalReason: body.humanApprovalReason ?? body.summary },
         });
       }
       return { status: 201 as const, verdict };

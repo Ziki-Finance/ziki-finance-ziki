@@ -7,6 +7,7 @@ import { freeUsername, removeAgentPicture, replaceAgentSkills, setAgentPicture, 
 import { agentUsernameSchema } from "@/lib/validations/agent-profile";
 import { generateApiKey } from "@/lib/agents/keys";
 import { sealSecret } from "@/lib/secret-box";
+import { GOING_PUBLIC_AVAILABLE, GOING_PUBLIC_SOON, describeMissingForPublic, missingForPublic } from "@/lib/agents/public-profile";
 import { CREATION_LEVELS, DEFAULT_AGENT_LEVEL, canSetLevel } from "@/lib/agents/levels";
 import { isAgentAvatar } from "@/lib/agents/avatars";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
@@ -55,7 +56,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export type IssuedKey = { agentId: string; name: string; level: AgentLevel; rawKey: string; prefix: string };
 
 /** A new key for the agent in one organisation (#user-agents), sealed so its owner can copy it again. */
-async function insertKey(db: Db, agentId: string, organisationId: string) {
+export async function insertKey(db: Db, agentId: string, organisationId: string) {
   const key = generateApiKey();
   await db.agentApiKey.create({
     data: { agentId, organisationId, keyHash: key.hash, prefix: key.prefix, sealedKey: sealSecret(key.raw) },
@@ -372,6 +373,32 @@ export async function setAgentAvatar(actor: Actor, agentId: string, avatar: unkn
 }
 
 /**
+ * Makes the agent public or private (#agent-profile). Private is the default. Going public is coming soon, so it
+ * is refused until GOING_PUBLIC_AVAILABLE; then it needs a profile that says what it is (a tagline, an About me
+ * and at least one skill). Going private is always allowed.
+ */
+export async function setAgentPublic(actor: Actor, agentId: string, makePublic: boolean, now = new Date()): Promise<ManageResult> {
+  const agent = await ownedAgent(actor, agentId);
+  if (!agent) return { ok: false, error: NOT_FOUND };
+  if (agent.revokedAt) return { ok: false, error: "That agent is revoked." };
+  const before = await prisma.agent.findUniqueOrThrow({
+    where: { id: agentId },
+    select: { publicAt: true, tagline: true, about: true, _count: { select: { skills: true } } },
+  });
+  if (Boolean(before.publicAt) === makePublic) return { ok: true };
+  if (makePublic) {
+    if (!GOING_PUBLIC_AVAILABLE) return { ok: false, error: GOING_PUBLIC_SOON };
+    const missing = missingForPublic({ tagline: before.tagline, about: before.about, skillCount: before._count.skills });
+    if (missing.length) return { ok: false, error: `To make it public, give it ${describeMissingForPublic(missing)} first.` };
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.agent.update({ where: { id: agentId }, data: { publicAt: makePublic ? now : null } });
+    await auditWhereActive(agent, makePublic ? "agent.made_public" : "agent.made_private", { by: "owner" }, actor.id, tx);
+  });
+  return { ok: true };
+}
+
+/**
  * Turns the higher read budget on or off in one organisation (#440; writes
  * have no hourly cap since #699), optionally until a time (#596). That
  * organisation's admin or a site admin may do this; an owner who is not an admin cannot.
@@ -447,6 +474,22 @@ export async function rotateKey(agent: AgentContext, now = new Date()): Promise<
     const key = await insertKey(tx, agent.agentId, agent.organisationId);
     await audit(agent, "agent.key_rotated", `agent:${agent.agentId}`, { prefix: key.prefix }, { db: tx });
     return { agentId: agent.agentId, name: agent.name, level: agent.level, rawKey: key.raw, prefix: key.prefix };
+  });
+}
+
+/**
+ * Signing out (#agent-reconnect): the key it called with stops at once and nothing replaces it. The agent stays, with
+ * its id (its identity), history and work; it comes back by pairing again with `agent_id`, approved by its owner.
+ */
+export async function signOutKey(agent: AgentContext, now = new Date()): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const revoked = await tx.agentApiKey.updateMany({
+      where: { id: agent.keyId, agentId: agent.agentId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    if (revoked.count !== 1) return false;
+    await audit(agent, "agent.signed_out", `agent:${agent.agentId}`, null, { db: tx });
+    return true;
   });
 }
 

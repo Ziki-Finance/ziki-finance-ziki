@@ -39,7 +39,6 @@ const GROUP_STATUS_VALUES: Record<string, Status[]> = {
  * Active filters chip, so the two always read the same ("Live", not "Resolved").
  */
 const STATUS_FILTER_LABELS: Record<string, string> = {
-  escalated: "Inbox",
   ideas: "Ideas",
   open: "Open",
   in_progress: "In progress",

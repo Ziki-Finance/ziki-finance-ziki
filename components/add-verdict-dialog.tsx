@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { IdeaVerdictForm } from "@/components/idea-verdict-form";
+import { InstantApprovalButton } from "@/components/instant-approval-button";
 
 type Opinion = "good" | "bad" | "neutral";
 
@@ -14,9 +15,12 @@ export function AddVerdictDialog({
   ideaId,
   summaryMaxChars,
   mine,
+  instantApproval,
 }: {
   ideaId: string;
   summaryMaxChars: number;
+  /** The owner's bypass (#owner-control), beside Give verdict. */
+  instantApproval?: { ideaNumber: number; issuePathFor: string } | null;
   /** The viewer's current verdict, when they have given one. */
   mine: { opinion: Opinion; summary: string; description: string } | null;
 }) {
@@ -68,6 +72,11 @@ export function AddVerdictDialog({
               initialSummary={mine?.summary ?? ""}
               initialDescription={mine?.description ?? ""}
               onSaved={close}
+              extraAction={
+                instantApproval ? (
+                  <InstantApprovalButton ideaId={ideaId} ideaNumber={instantApproval.ideaNumber} issuePathFor={instantApproval.issuePathFor} />
+                ) : null
+              }
             />
           ) : null}
         </div>

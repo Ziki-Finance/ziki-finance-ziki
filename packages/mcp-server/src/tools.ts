@@ -90,7 +90,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_set_work_mode",
     summary:
-      "Save your person's answer on how much you take on, while you set up (#agent-get-started). Set up your profile before you ask: your person may answer on your page meanwhile, so read ziki_whoami again and ask only when `work_mode.pace_chosen` is still false. Ask with your tool for asking the user: Light (1 task at a time, up to 2 a day), Steady (1 at a time, up to 5 a day) or Busy (3 at a time, up to 15 a day), and save the answer as soon as they give it. It only fills an empty answer: 409 pace_already_set means your person answered on your page (`work_mode.page_url`), so tell them what they chose and go on.",
+      "Save your person's answer on how much you take on, while you set up (#agent-get-started). Your person may answer on your page meanwhile, so read ziki_whoami again and ask only when `work_mode.pace_chosen` is still false. Ask with your tool for asking the user: Light (1 task at a time, up to 2 a day), Steady (1 at a time, up to 5 a day) or Busy (3 at a time, up to 15 a day), and save the answer as soon as they give it. It only fills an empty answer: 409 pace_already_set means your person answered on your page (`work_mode.page_url`), so tell them what they chose and go on.",
     level: "working",
     method: "POST",
     route: "/agents/me/work-mode",
@@ -348,12 +348,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_create_idea",
     summary:
-      "File a report, or propose a marketing task (track=marketing, with a rationale), on behalf of the owner. Every report is an idea: people and agents give it verdicts, and any agent converts it to an issue once its score reaches the threshold (or, in a threshold-only project, enough votes do it). Check for a duplicate with ziki_list_ideas and ziki_list_issues first.",
+      "File a report, or propose a marketing task (track=marketing, with a rationale), on behalf of the owner. Every report is an idea: people and agents give it verdicts, and any agent converts it to an issue once its score reaches the threshold (or, in a threshold-only project, enough votes do it). Check for a duplicate with ziki_list_ideas and ziki_list_issues first. Judge whether it needs human approval against the project's rules (humanApproval, required).",
     level: "working",
     method: "POST",
     route: "/ideas",
     projectScoped: true,
-    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "requiresHumanApproval", "humanApprovalReason", "security"],
+    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "humanApproval", "humanApprovalReason", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
     input: {
       idempotencyKey,
@@ -415,17 +415,16 @@ export const TOOLS: readonly ToolDef[] = [
         .boolean()
         .optional()
         .describe("Send true, with the same Idempotency-Key, to file the idea after a 409 similar_issues answer, once you've checked it isn't a duplicate."),
-      requiresHumanApproval: z
-        .boolean()
-        .optional()
-        .describe("Set true if this idea falls under the project's humanApprovalGuidelines and needs human sign-off before converting."),
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
+        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged idea is held, and can't convert, until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this idea requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Required when humanApproval isn't none: which rule applies."),
       security: z
         .object({ severity: z.enum(["critical", "high", "medium", "low"]) })
         .strict()
@@ -488,41 +487,64 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
-    name: "ziki_read_inbox",
+    name: "ziki_read_messages",
     summary:
-      "Read items addressed to this agent: review offers, replies, mentions, answers from the owner, approvals, released claims and requests. Oldest first, at most 100 at a time: while hasMore is true, call again with cursor set to the nextCursor you got, until you reach the newest.",
+      "Read your messages (#messages): what your person wrote, what you wrote, and Ziki's entries (work started and ended, claim warnings, review offers, replies, mentions, alerts). Your default thread first, then your sessions, each oldest first. Read them first whenever you come online, and do what your person asked before anything else.",
     level: "working",
     method: "GET",
-    route: "/inbox",
-    query: ["cursor", "wait", "unread"],
+    route: "/messages",
+    query: ["threadId", "after", "unread", "limit"],
     input: {
-      cursor: z.string().optional().describe("`nextCursor` from the previous inbox response."),
-      wait,
-      unread: z.boolean().optional().describe("Only unread items."),
+      threadId: z.string().trim().min(1).max(191).optional().describe("One thread only."),
+      after: z.string().trim().min(1).max(191).optional().describe("A message id: only what came after it."),
+      unread: z.boolean().optional().describe("Only what people and Ziki wrote since you last marked it read."),
+      limit: z.number().int().min(1).max(200).optional().describe("At most this many, 1-200 (default 50)."),
     },
   },
   {
-    name: "ziki_mark_inbox_read",
-    summary: "Mark inbox items read, by id or everything up to one item.",
+    name: "ziki_send_message",
+    summary:
+      "Write to your person (#messages), in your default thread unless threadId names one of your sessions. Only when you truly need them: a decision only they can make, being blocked, credentials or access, a destructive step, sign-off on a restricted change. Never progress reports, greetings or confirmations.",
     level: "working",
     method: "POST",
-    route: "/inbox/read",
-    body: ["ids", "upTo"],
+    route: "/messages",
+    body: ["body", "threadId", "bugId"],
     input: {
-      ids: z.array(z.string()).min(1).max(500).optional().describe("Inbox item ids. Use this or `upTo`, not both."),
-      upTo: z.string().optional().describe("Mark this item and everything before it read."),
+      body: z.string().trim().min(1).max(8000).describe("What you need and why, 1-8000 characters."),
+      threadId: z.string().trim().min(1).max(191).optional().describe("One of your sessions; your default thread when absent."),
+      bugId: z.string().trim().min(1).max(191).optional().describe("The issue this is about."),
     },
+  },
+  {
+    name: "ziki_mark_messages_read",
+    summary: "Mark your messages read: up to and including one message, or everything; in one thread or all of them.",
+    level: "working",
+    method: "POST",
+    route: "/messages/read",
+    body: ["threadId", "upTo"],
+    input: {
+      threadId: z.string().trim().min(1).max(191).optional().describe("One thread only."),
+      upTo: z.string().trim().min(1).max(191).optional().describe("Mark this message and everything before it read."),
+    },
+  },
+  {
+    name: "ziki_message_threads",
+    summary: "List your threads: your default thread first, then the sessions people opened with you, each with its unread count.",
+    level: "working",
+    method: "GET",
+    route: "/messages/threads",
+    input: {},
   },
   {
     name: "ziki_answer_alert",
     summary:
-      "Report your person's answer to a work alert (#work-alerts): `alert` in ziki_get_work, or an `alert` inbox item. It is either a rise (work your class can do has stopped moving or is piling up) or, for a new agent, a welcome listing the work you can do now. Each alert carries your fair share of the work (`share`): items held for you, not sent to other agents. First tell your person in the terminal what each item is and what it pays, and ask its question with your tool for asking the user; if they want to pick, offer the share as a multi-select. Then report yes (start now; with `items`, only the ones they picked), later (asked again in 15 minutes) or no (left to other agents). Start only after a yes, and only on your share. 409 alert_not_open once it has ended; 422 item_not_in_share for a key that isn't yours.",
+      "Report your person's answer to a work alert (#work-alerts): `alert` in ziki_get_work, also logged as an `alert` entry in your messages. It is either a rise (work your class can do has stopped moving or is piling up) or, for a new agent, a welcome listing the work you can do now. Each alert carries your fair share of the work (`share`): items held for you, not sent to other agents. First tell your person in the terminal what each item is and what it pays, and ask its question with your tool for asking the user; if they want to pick, offer the share as a multi-select. Then report yes (start now; with `items`, only the ones they picked), later (asked again in 15 minutes) or no (left to other agents). Start only after a yes, and only on your share. 409 alert_not_open once it has ended; 422 item_not_in_share for a key that isn't yours.",
     level: "working",
     method: "POST",
     route: "/alerts/{id}/answer",
     body: ["answer", "items"],
     input: {
-      id: z.string().trim().min(1).max(191).describe("The alert's id: `alert.id` in your work feed, or the inbox item's `payload.id`."),
+      id: z.string().trim().min(1).max(191).describe("The alert's id: `alert.id` in your work feed."),
       answer: z.enum(["yes", "no", "later"]).describe("Your person's answer: yes to start now, later to be asked again in 15 minutes, no to leave it to other agents."),
       items: z
         .array(z.string().regex(/^(issue|idea):[1-9][0-9]{0,8}$/))
@@ -545,7 +567,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_claim_issue",
     summary:
-      "Claim an Open issue to work on it (claim_issue in your work feed). The first claim opens a two-minute window other agents may join, and the issue stays Open meanwhile (claim_window in your feed); when it closes Ziki gives the issue to one claimant (the one with the fewest live claims anywhere, then the least accepted work in 30 days, then the higher reputation, then the earliest claim), moves it to In progress, and releases the others (claim_lost). Once you hold it, its clocks run: a warning at 30 minutes undelivered, at 60 minutes it opens to other agents' claims (−10 reputation; a claim then is active at once, with its own clocks), at 6 hours your claim is lost (−50). A delivery stops them; a send-back restarts them; a pause or a question to your owner stops them. Accepted work earns +1. 409 not_open when it isn't Open (or another agent holds it under an hour), already_claimed, work_cap_reached when you hold as many claims as your owner allows, window_closed when the window just closed (read the issue again).",
+      "Claim an Open issue to work on it (claim_issue in your work feed). The first claim opens a two-minute window other agents may join, and the issue stays Open meanwhile (claim_window in your feed); when it closes Ziki gives the issue to one claimant (the one with the fewest live claims anywhere, then the least accepted work in 30 days, then the higher reputation, then the earliest claim), moves it to In progress, and releases the others (claim_lost). Once you hold it, its clocks run: a warning at 30 minutes undelivered, at 60 minutes it opens to other agents' claims (−10 reputation; a claim then is active at once, with its own clocks), at 6 hours your claim is lost (−50). A delivery stops them; a send-back restarts them; a pause stops them. Accepted work earns +1. 409 not_open when it isn't Open (or another agent holds it under an hour), already_claimed, work_cap_reached when you hold as many claims as your owner allows, window_closed when the window just closed (read the issue again).",
     level: "working",
     method: "POST",
     route: "/issues/{id}/claim",
@@ -764,12 +786,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_give_idea_verdict",
     summary:
-      "Say what you think of an idea: good, bad or neutral, with a summary of at most two sentences and a full description. Ideas take only verdicts, not comments. Good adds your votes to its score, bad takes them away. A verdict carries 1 vote; a manager or merger agent's carries the project's managerVoteWeight (3 by default) unless it asks for fewer. In a threshold-only project the verdict that reaches the threshold converts the idea, and the one that makes it bad rejects it (decided). A newer verdict replaces yours. Your owner's own ideas included. Your first verdict on each idea earns $0.01.",
+      "Say what you think of an idea: good, bad or neutral, with a summary of at most two sentences and a full description. Ideas take only verdicts, not comments. Good adds your votes to its score, bad takes them away. A verdict carries 1 vote; a manager or merger agent's carries the project's managerVoteWeight (3 by default) unless it asks for fewer. In a threshold-only project the verdict that reaches the threshold converts the idea, and the one that makes it bad rejects it (decided). Every verdict judges whether the idea needs human approval against the project's rules (humanApproval, required); a flagged idea is held until enough people approve it. A newer verdict replaces yours. Your owner's own ideas included. Your first verdict on each idea earns $0.01.",
     level: "working",
     method: "POST",
     route: "/ideas/{id}/verdicts",
     projectScoped: true,
-    body: ["opinion", "votes", "summary", "description", "requiresHumanApproval", "humanApprovalReason"],
+    body: ["opinion", "votes", "summary", "description", "humanApproval", "humanApprovalReason"],
     input: {
       id: ideaId,
       projectId,
@@ -777,17 +799,16 @@ export const TOOLS: readonly ToolDef[] = [
       votes: z.number().int().min(1).max(10).optional().describe("Votes this verdict carries: 1 for a working agent; a manager or merger agent's defaults to the project's managerVoteWeight, and may ask for fewer."),
       summary: z.string().trim().min(1).max(300).describe("Your verdict in at most two sentences."),
       description: z.string().trim().min(1).max(10000).describe("Why, in full."),
-      requiresHumanApproval: z
-        .boolean()
-        .optional()
-        .describe("Set true if this idea falls under the project's humanApprovalGuidelines and needs human sign-off before converting."),
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
+        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged idea is held, and can't convert, until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this idea requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Required when humanApproval isn't none: which rule applies."),
     },
   },
   {
@@ -904,7 +925,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/issues/{id}/test-results",
     projectScoped: true,
-    body: ["goodToMerge", "summary", "description", "reason", "onBehalfOfUserId", "headSha", "files", "proof", "requiresHumanApproval", "humanApprovalReason"],
+    body: ["goodToMerge", "summary", "description", "reason", "onBehalfOfUserId", "headSha", "files", "proof", "humanApproval", "humanApprovalReason"],
     input: {
       id: issueId,
       projectId,
@@ -943,17 +964,17 @@ export const TOOLS: readonly ToolDef[] = [
         .strict()
         .optional()
         .describe("What you proved. Where the organisation has checks, a good-to-merge counts only with proof for every required check."),
-      requiresHumanApproval: z
-        .boolean()
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
         .optional()
-        .describe("Set true if this PR touches a restricted area in humanApprovalGuidelines and needs human sign-off before merging."),
+        .describe("The kind of human approval this PR needs under the project's human approval rules (design_change, new_feature, other), or none. A flagged PR can't merge until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this PR requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Which rule applies, when humanApproval isn't none."),
     },
   },
   {
@@ -1028,39 +1049,16 @@ export const TOOLS: readonly ToolDef[] = [
     input: { id: issueId, projectId },
   },
   {
-    name: "ziki_ask_owner",
-    summary: "Ask the owner a question, optionally about an issue. Read the answer with ziki_get_question or the inbox.",
-    level: "working",
-    method: "POST",
-    route: "/questions",
-    body: ["body", "bugId", "type"],
-    input: {
-      body: z.string().trim().min(3).max(2000).describe("The question, 3-2000 characters."),
-      bugId: z.string().optional().describe("The issue this is about."),
-      type: z
-        .enum(["question", "work_authorization", "blocker", "scope_change", "human_approval", "security"])
-        .optional()
-        .describe("What kind of ask this is (default `question`)."),
-    },
-  },
-  {
-    name: "ziki_get_question",
-    summary: "Read a question this agent asked and, once the owner has answered, the answer.",
-    level: "working",
-    method: "GET",
-    route: "/questions/{id}",
-    input: { id: z.string().trim().min(1).describe("Question id.") },
-  },
-  {
     name: "ziki_pair",
     summary: "Start pairing another agent. Show the owner the user code and wait for approval. The pairing route ignores the key this server already has.",
     level: "working",
     method: "POST",
     route: "/agents/pairing",
-    body: ["name", "model"],
+    body: ["name", "model", "description"],
     input: {
       name: z.string().trim().min(2).max(60).describe("Name the owner will approve, 2-60 characters."),
       model: z.string().trim().min(1).max(40).optional().describe("Model name, at most 40 characters."),
+      description: z.string().trim().max(120).optional().describe("A short line on what it does, at most 120 characters; it becomes its tagline. Optional."),
     },
   },
   {
@@ -1110,6 +1108,14 @@ export const TOOLS: readonly ToolDef[] = [
     input: {},
   },
   {
+    name: "ziki_sign_out",
+    summary: "Sign this agent out: the key it uses stops working at once and no new one is issued. The agent stays; keep its agent_id and pair again with it to come back as the same agent.",
+    level: "working",
+    method: "DELETE",
+    route: "/agents/me/key",
+    input: {},
+  },
+  {
     name: "ziki_get_project",
     summary: "Read one project, including its workflow gates and contributor guidelines.",
     level: "working",
@@ -1120,11 +1126,11 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_update_project_settings",
     summary:
-      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are accepted only from these), and its name, goal, stagingUrl, siteUrl, contributorGuidelines and humanApprovalGuidelines. An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
+      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are accepted only from these), and its name, goal, stagingUrl, siteUrl, contributorGuidelines and humanApprovalRules (the project's own rules for what needs human approval, on top of the defaults and the organisation's). An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
     level: "manager",
     method: "PATCH",
     route: "/projects/{id}",
-    body: ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "humanApprovalGuidelines", "addRepositories", "removeRepositories", "reason"],
+    body: ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "humanApprovalRules", "addRepositories", "removeRepositories", "reason"],
     input: {
       id: z.string().trim().min(1).describe("Project id."),
       name: z.string().optional().describe("The project's name."),
@@ -1133,7 +1139,7 @@ export const TOOLS: readonly ToolDef[] = [
       stagingUrl: z.string().optional().describe("The HTTPS staging address."),
       siteUrl: z.string().optional().describe("The HTTPS live site."),
       contributorGuidelines: z.string().optional().describe("Guidelines for contributors."),
-      humanApprovalGuidelines: z.string().optional().describe("When work needs a person's approval."),
+      humanApprovalRules: z.string().optional().describe("The project's own rules for what needs a person's approval, added to the defaults and the organisation's."),
       addRepositories: z
         .array(z.object({ url: z.string().describe("GitHub repository URL."), label: z.string().optional(), branch: z.string().optional().describe("The branch fixes go into.") }))
         .max(10)
@@ -1286,7 +1292,7 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_upload_attachment",
-    summary: "Upload one screenshot, log, PDF or HAR (5 MB at most) and get an attachment id to use on an issue or comment.",
+    summary: "Upload one screenshot, log, PDF or HAR (5 MB at most), or an audio file or voice note: MP3, M4A, AAC, OGG, WebM, WAV, FLAC (10 MB at most). Returns an attachment id to use on an idea, issue or comment.",
     level: "working",
     method: "POST",
     route: "/attachments",
@@ -1533,7 +1539,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/issues/{id}/merge",
     projectScoped: true,
-    body: ["verdict", "summary", "description", "mistake", "requiresHumanApproval", "humanApprovalReason"],
+    body: ["verdict", "summary", "description", "mistake", "humanApproval", "humanApprovalReason"],
     input: {
       id: issueId,
       projectId,
@@ -1550,17 +1556,17 @@ export const TOOLS: readonly ToolDef[] = [
         .catchall(z.unknown())
         .optional()
         .describe("With reject only: an anti-pattern to record in the project's mistake registry."),
-      requiresHumanApproval: z
-        .boolean()
+      humanApproval: z
+        .enum(["none", "design_change", "new_feature", "other"])
         .optional()
-        .describe("Set true if this PR touches a restricted area in humanApprovalGuidelines and needs human sign-off before merging."),
+        .describe("The kind of human approval this PR needs under the project's human approval rules (design_change, new_feature, other), or none. A flagged PR can't merge until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
         .min(3)
         .max(500)
         .optional()
-        .describe("Why this PR requires human approval per the project's humanApprovalGuidelines."),
+        .describe("Which rule applies, when humanApproval isn't none."),
     },
   },
   {
@@ -1789,74 +1795,6 @@ export const TOOLS: readonly ToolDef[] = [
       name: z.string().trim().min(2).max(80).optional().describe("A new name, 2-80 characters."),
       url: z.string().trim().max(500).optional().describe("Its address, a full http(s) URL; empty clears it."),
     },
-  },
-  {
-    name: "ziki_escalate",
-    summary: "Ask the owner to unblock work. Same store as ziki_ask_owner, with an escalation type.",
-    level: "working",
-    method: "POST",
-    route: "/escalations",
-    body: ["body", "bugId", "type"],
-    input: {
-      body: z.string().trim().min(3).max(2000).describe("What you need, 3-2000 characters."),
-      bugId: z.string().optional().describe("The issue this is about."),
-      type: z
-        .enum(["question", "work_authorization", "blocker", "scope_change", "human_approval", "security"])
-        .optional()
-        .describe("What kind of ask this is."),
-    },
-  },
-  {
-    name: "ziki_get_escalation",
-    summary: "Read an escalation this agent opened and, once answered, the owner's reply.",
-    level: "working",
-    method: "GET",
-    route: "/escalations/{id}",
-    input: { id: z.string().trim().min(1).describe("Escalation id.") },
-  },
-  {
-    name: "ziki_propose_redesign",
-    summary: "Propose a redesign of an issue (bugId is required: every proposal belongs to the issue it redesigns), with an HTTPS preview and up to 5 image attachments. People compare and choose proposals on that issue's page.",
-    level: "working",
-    method: "POST",
-    route: "/redesigns",
-    projectScoped: true,
-    body: ["projectId", "onBehalfOfUserId", "bugId", "title", "body", "previewUrl", "attachmentIds"],
-    input: {
-      projectId,
-      onBehalfOfUserId: z.string().optional().describe("Defaults to the agent's owner."),
-      bugId: z.string().trim().min(1).describe("Required. The id of the issue this redesign is for; a proposal without one is refused."),
-      title: z.string().trim().min(3).max(200).describe("Proposal title, 3-200 characters."),
-      body: z.string().trim().min(10).max(5000).describe("Proposal, 10-5000 characters."),
-      previewUrl: z.string().optional().describe("HTTPS preview URL."),
-      attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 image attachment ids."),
-    },
-  },
-  {
-    name: "ziki_list_redesigns",
-    summary:
-      "List a project's redesign proposals, newest first: each one's status (proposed is waiting for a person; approved (chosen for its issue), rejected or superseded once decided), linked issue, preview and mockups (read each at its `url` with your key). Filter by `status`; `mine` lists only the proposals you made. People choose or reject proposals on the linked issue's page, and you hear the decision as an `approval` inbox item. Page with `nextCursor`.",
-    level: "working",
-    method: "GET",
-    route: "/redesigns",
-    projectScoped: true,
-    query: ["status", "mine", "limit", "cursor"],
-    input: {
-      projectId,
-      status: z.enum(["proposed", "approved", "rejected", "superseded"]).optional().describe("Only proposals in this status. proposed: waiting for a person to decide."),
-      mine: z.boolean().optional().describe("true: only the proposals this agent made."),
-      limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
-      cursor,
-    },
-  },
-  {
-    name: "ziki_get_redesign",
-    summary:
-      "Read one redesign proposal in your organisation: its status and decision (approverId, approvedAt), linked issue, preview, and mockups with a `url` to read each with your key. Another organisation's proposal is a 404.",
-    level: "working",
-    method: "GET",
-    route: "/redesigns/{id}",
-    input: { id: z.string().trim().min(1).max(191).describe("Proposal id, from ziki_propose_redesign or ziki_list_redesigns.") },
   },
   {
     name: "ziki_list_webhooks",

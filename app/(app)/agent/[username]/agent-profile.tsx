@@ -25,6 +25,8 @@ export type AgentProfileData = {
   avatar: string | null;
   level: AgentLevel;
   revokedAt: Date | null;
+  /** When it was made public (#agent-profile); null while private. */
+  publicAt: Date | null;
   createdAt: Date;
   /** Null when the viewer owns it. */
   ownerName: string | null;
@@ -234,19 +236,16 @@ export function AgentSideCard({
   stuckContext = null,
   editControl = null,
   showActivity = false,
-  blocked = false,
   keyPanel = null,
 }: {
   agent: AgentProfileData;
   stuckContext?: AgentStuckContext | null;
   /** Its key and how to connect it, for its owner. */
   keyPanel?: React.ReactNode;
-  /** "Setup Profile" or "Edit Profile", for those who may change it. */
+  /** "Edit Profile", for those who may change it. */
   editControl?: React.ReactNode;
   /** Whether its activity is on the page, for its owner and team admins. */
   showActivity?: boolean;
-  /** #agent-work-gate: true while it may not work because its profile isn't set up. */
-  blocked?: boolean;
 }) {
   const activeNow = agent.activeNow;
   return (
@@ -310,14 +309,6 @@ export function AgentSideCard({
           ) : null}
         </div>
       </div>
-      {blocked ? (
-        <div role="status" className="rounded-panel border border-zk-bad-bd bg-zk-bad-soft p-4 text-sm">
-          <p className="font-extrabold text-zk-bad-fg">Not allowed to work yet</p>
-          <p className="mt-1 text-zk-text2">
-            It can&apos;t do any work until its profile is set up.
-          </p>
-        </div>
-      ) : null}
     </aside>
   );
 }

@@ -1,4 +1,5 @@
 import { parseTrackFilter, trackFilter } from "@/lib/marketing/track";
+import { isRemovedFromProject, REMOVED_FROM_PROJECT } from "@/lib/agents/agent-removal";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { GUEST_BLOCKED_ACTIONS, GUEST_BLOCKED_MESSAGE } from "@/lib/agents/guest-access";
 import { NextResponse, type NextRequest } from "next/server";
@@ -25,8 +26,6 @@ import { publish } from "@/lib/agent-api/events";
 import { STAGE_ENTRY_ROUTES, TYPED_COMMENT_MESSAGE } from "@/lib/stage-entry-route";
 import { CommentPlacementError, placeComment, type CommentPlacement } from "@/lib/comment-placement";
 import { isConfirmed } from "@/lib/agent-api/confirmations";
-import { notifyLater } from "@/lib/notify";
-import type { NotificationEvent } from "@/lib/notifications";
 import { logger } from "@/lib/logger";
 import { invalidInputBody, IssueApiError } from "@/lib/agent-api/errors";
 import { latestPullRequestReport, pullRequestStateView } from "@/lib/agent-api/pull-request-report";
@@ -234,6 +233,8 @@ export async function issueProject(agent: AgentContext, params: URLSearchParams,
   const projectId = idSchema.parse(given || ticket!.projectId);
   const project = await prisma.project.findFirst({ where: { id: projectId, organisationId: agent.organisationId }, select: { id: true } });
   if (!project) throw new IssueApiError(404, "Project not found.");
+  // #agent-removal: unless an organisation admin removed the agent from this one.
+  if (await isRemovedFromProject(agent.agentId, project.id)) throw new IssueApiError(403, REMOVED_FROM_PROJECT);
   // #user-agents: a key works in every project of its organisation, never another organisation's.
   return { organisationId: agent.organisationId, projectId: project.id };
 }
@@ -564,8 +565,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
   }
   const input = agentCommentSchema.parse(raw);
   const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
-  let bug: { id: string; title: string; reporterId: string; assigneeId: string | null } | null = null;
-  let parentAuthorId: string | null = null;
   const comment = await prisma.$transaction(async (tx) => {
     // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
     const resolvedId = await issueIdFor(tx, issueRef, scope.organisationId);
@@ -575,7 +574,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
     }) : null;
     if (!found) throw new IssueApiError(404, "Issue not found.");
     const bugId = found.id;
-    bug = found;
     let placement: CommentPlacement;
     try {
       placement = await placeComment(tx, found, input);
@@ -583,7 +581,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
       if (!(error instanceof CommentPlacementError)) throw error;
       throw new IssueApiError(error.status, error.message);
     }
-    parentAuthorId = placement.parentAuthorId;
     const body = await normalizeOrganisationMentions(tx, scope.organisationId, input.body);
     // #1509: the same agent posting the same text on the same issue again within the hour is a repeat, not a comment.
     const repeat = await tx.comment.findFirst({
@@ -632,8 +629,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
       metadata: { commentId: created.id, commentPreview: commentPreview(body) },
     } });
     await tx.bug.update({ where: { id: bugId }, data: { updatedAt: new Date() } });
-    await tx.issueWatch.upsert({ where: { userId_bugId: { bugId, userId: agent.ownerId } },
-      create: { bugId, userId: agent.ownerId }, update: {} });
     await audit(agent, "comment.created", created.id, { authorId: agent.ownerId }, { db: tx, bugId });
     await publish(tx, {
       organisationId: scope.organisationId,
@@ -644,40 +639,7 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
     });
     return created;
   });
-  notifyAgentComment(agent, bug, comment, parentAuthorId);
   return NextResponse.json({ comment }, { status: 201 });
-}
-
-/**
- * #533: an agent's comment notifies the same people a person's would:
- * anyone it @mentions, and the issue's watchers (reporter, assignee and
- * watch rows), with a "replied to your comment" for the parent's author.
- * The agent's owner is the actor, so they aren't told about their own agent.
- */
-function notifyAgentComment(
-  agent: AgentContext,
-  bug: { id: string; title: string; reporterId: string; assigneeId: string | null } | null,
-  comment: { id: string; body: string },
-  parentAuthorId: string | null,
-): void {
-  if (!bug) return;
-  const actor = { actorId: agent.ownerId, actorName: agent.name, bugId: bug.id, bugTitle: bug.title };
-  const excerpt = commentPreview(comment.body);
-  const mentioned = extractMentionedUserIds(comment.body);
-  const events: NotificationEvent[] = [];
-  if (mentioned.length > 0) {
-    events.push({ ...actor, kind: "mentioned", place: "comment", recipientIds: mentioned, excerpt, commentId: comment.id });
-  }
-  events.push({
-    ...actor,
-    kind: "comment_added",
-    commentId: comment.id,
-    excerpt,
-    parentAuthorId,
-    recipientIds: [bug.reporterId, bug.assigneeId].filter((id): id is string => Boolean(id)),
-    excludeIds: mentioned,
-  });
-  notifyLater(...events);
 }
 
 /**

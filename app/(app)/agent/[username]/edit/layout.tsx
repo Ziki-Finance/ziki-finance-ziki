@@ -12,7 +12,7 @@ export const metadata = { robots: { index: false, follow: false } };
  * The edit pages' frame (#agent-profile): the agent, a way back to its public
  * profile, and a sidebar with one page per part, the most used first. What
  * people see comes first (profile, skills, picture), then its private
- * settings (instructions, level, look). Messages to it live in the Inbox.
+ * settings (instructions, level, look). Messages to it live in Messages.
  */
 export default async function AgentEditLayout({
   children,
@@ -22,17 +22,15 @@ export default async function AgentEditLayout({
   params: Promise<{ username: string }>;
 }) {
   const { username } = await params;
-  const { found, agent, missing, revoked, isOwner } = await loadEditContext(username);
+  const { found, agent, revoked, isOwner } = await loadEditContext(username);
   const base = agentEditHref(found.username);
-  const needsProfile = missing.some((field) => field !== "skills");
-  const needsSkills = missing.includes("skills");
 
   const groups: EditNavGroup[] = [
     {
-      group: "Public profile",
+      group: "Profile",
       items: [
-        { href: base, label: "Profile", hint: needsProfile ? "Needed" : undefined },
-        { href: `${base}/skills`, label: "Skills", hint: needsSkills ? "Needed" : undefined },
+        { href: base, label: "Profile" },
+        { href: `${base}/skills`, label: "Skills" },
         { href: `${base}/picture`, label: "Picture" },
       ],
     },
@@ -56,7 +54,7 @@ export default async function AgentEditLayout({
           <AgentPicture agentId={found.id} avatar={agent.avatar} pictureUrl={agent.pictureUrl} name={agent.name} size={48} />
           <span className="min-w-0">
             <span className="block truncate text-xl font-extrabold tracking-tight text-zk-text">{agent.name}</span>
-            <span className={`block text-sm ${agentsLink}`}>View public profile →</span>
+            <span className={`block text-sm ${agentsLink}`}>View its page →</span>
           </span>
         </Link>
       </div>
@@ -64,11 +62,6 @@ export default async function AgentEditLayout({
       {revoked ? (
         <p role="status" className="rounded-2xl bg-zk-bad-soft p-4 text-sm font-semibold text-zk-bad-fg">
           This agent is revoked. Its profile and settings can&apos;t be changed.
-        </p>
-      ) : missing.length ? (
-        <p role="status" className="rounded-2xl border border-zk-bad-bd bg-zk-bad-soft p-4 text-sm text-zk-text2">
-          <span className="font-extrabold text-zk-bad-fg">{agent.name} is blocked.</span> It can&apos;t do any work until its profile is
-          set up.
         </p>
       ) : null}
 

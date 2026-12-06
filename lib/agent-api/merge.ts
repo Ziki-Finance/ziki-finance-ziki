@@ -13,7 +13,6 @@ import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/
 import { creditAcceptedWork, restartClaimClocks } from "@/lib/agent-api/claims";
 import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
 import { afterSendBack, judgementCounts, trackRules } from "@/lib/marketing/track";
-import { assertRedesignOpen } from "@/lib/redesigns";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
@@ -25,17 +24,17 @@ import { reopenOriginalAfterRevert } from "@/lib/take-it-back-server";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { recordMistake, recordMistakeSchema, type RecordMistakeInput } from "@/lib/agent-api/mistakes";
 import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
+import { HUMAN_APPROVAL_JUDGEMENTS, type HumanApprovalJudgement } from "@/lib/human-approval-defaults";
 import { prGate, type PrGate } from "@/lib/agent-api/pr-gate";
-import { gateReport, latestPullRequestReport, notifyAuthor } from "@/lib/agent-api/pull-request-report";
+import { gateReport, latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { moveTo } from "@/lib/issue-substatus";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
-import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
- * A merger accepting a fix (#434). The gate: the issue is confirmed, no
- * redesign is waiting for a person, and the project's required reviewers whose
+ * A merger accepting a fix (#434). The gate: the issue is confirmed, it has the
+ * human approvals it needs, and the project's required reviewers whose
  * owners differ said the fix is good to merge. Neither the agent holding the claim
  * nor any agent of the claim holder's owner may be one of those reviewers,
  * and the merger itself must be independent of the fix it accepts (#493):
@@ -148,7 +147,7 @@ export type AcceptFixResult =
   | {
       status: 409;
       error: "not_ready";
-      missing: "already_accepted" | "redesign" | "human_approval" | "confirmation" | "verdicts" | "claim" | "pull_request";
+      missing: "already_accepted" | "human_approval" | "confirmation" | "verdicts" | "claim" | "pull_request";
       message: string;
       /** What the fix's author has to do, when the refusal is theirs to fix. */
       todo?: string;
@@ -181,7 +180,8 @@ export const mergeReviewBodySchema = z.object({
   description: entryDescription,
   mistake: recordMistakeSchema.omit({ bugId: true }).optional(),
   projectId: z.string().optional(),
-  requiresHumanApproval: z.boolean().optional(),
+  /** #human-approval-gate: with `verdict: "reject"`, the kind of human approval the pull request needs (or `none`). */
+  humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
   humanApprovalReason: z.string().trim().min(3).max(500).optional(),
 });
 
@@ -190,7 +190,7 @@ export type MergeReviewInput = {
   summary: string;
   description: string;
   mistake?: Omit<RecordMistakeInput, "bugId">;
-  requiresHumanApproval?: boolean;
+  humanApproval?: HumanApprovalJudgement;
   humanApprovalReason?: string;
 };
 
@@ -201,7 +201,7 @@ export function parseMergeReview(
   const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const parsed = mergeReviewBodySchema.safeParse(body);
   if (parsed.success) {
-    const { verdict, summary, description, mistake, requiresHumanApproval, humanApprovalReason } = parsed.data;
+    const { verdict, summary, description, mistake, humanApproval, humanApprovalReason } = parsed.data;
     return {
       ok: true,
       review: {
@@ -209,7 +209,7 @@ export function parseMergeReview(
         summary,
         description,
         ...(mistake ? { mistake } : {}),
-        ...(requiresHumanApproval !== undefined ? { requiresHumanApproval } : {}),
+        ...(humanApproval !== undefined ? { humanApproval } : {}),
         ...(humanApprovalReason ? { humanApprovalReason } : {}),
       },
     };
@@ -359,7 +359,7 @@ async function reviewFix(
   }
   if (marketing) {
     // D1: a manager accepts Done · Accepted marketing work straight to Live ·
-    // Published. No confirmation, redesign or pull request gate, and no
+    // Published. No confirmation or pull request gate, and no
     // deployment reports to wait for.
     if (bug.substatus !== "accepted") {
       return {
@@ -418,17 +418,13 @@ async function reviewFix(
   }
 
   try {
-    await assertRedesignOpen(bug.id);
     await assertHumanApprovalSatisfied(prisma, { kind: "issue", id: bug.id }, workflow.humanApprovalsNeeded);
   } catch (error) {
     if (error instanceof IssueApiError) {
-      const missing = error.body && typeof error.body === "object" && "error" in error.body && error.body.error === "human_approval_required"
-        ? ("human_approval" as const)
-        : ("redesign" as const);
       return {
         status: 409 as const,
         error: "not_ready" as const,
-        missing,
+        missing: "human_approval" as const,
         message: error.message,
       };
     }
@@ -470,12 +466,7 @@ async function reviewFix(
     repo: repoForPullRequest(bug.project, bug.pullRequestUrl),
   });
   const block = acceptBlock(gate, report?.mergeable === false ? conflictComment(claim?.agent.name).todo : undefined);
-  if (block) {
-    if (block.error === "pr_not_ready" || block.error === "pr_broken") {
-      notifyAuthor({ bug, recipientId: claim?.beneficiaryUserId ?? bug.assigneeId, reason: block.message, fromAgentName: agent.name });
-    }
-    return { status: 409, ...block };
-  }
+  if (block) return { status: 409, ...block };
   // #489: the accept binds to the commit the testers approved; a reported head
   // past it carries commits nobody judged.
   const reportedHead = report?.headSha ?? null;
@@ -688,7 +679,6 @@ async function acceptMarketing(
 ): Promise<AcceptFixResult> {
   const moved = moveTo(trackRules(bug.track).acceptMovesTo);
   await tx.bug.update({ where: { id: bug.id }, data: moved });
-  await closeSupportThreadsForIssue(tx, { bugId: bug.id, reason: "fix_live" });
   await tx.bugActivity.create({
     data: {
       bugId: bug.id,
@@ -766,7 +756,6 @@ export async function finalizeResolved(tx: Prisma.TransactionClient, input: Fina
   const rewardedReviewerUserIds = [...input.rewardedReviewerUserIds];
   const record = input.record ?? {};
   await tx.bug.update({ where: { id: bug.id }, data: moveTo("on_dev") });
-  await closeSupportThreadsForIssue(tx, { bugId: bug.id, reason: "fix_live" });
   // #review-entries: the merge is recorded here, not in a comment.
   await tx.bugActivity.create({
     data: {
@@ -1011,8 +1000,8 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
       where: { id: bug.id },
       data: {
         ...moveTo("in_progress"),
-        ...(review.requiresHumanApproval
-          ? { requiresHumanApproval: true, humanApprovalReason: review.humanApprovalReason ?? review.summary }
+        ...(review.humanApproval && review.humanApproval !== "none"
+          ? { humanApprovalKind: review.humanApproval, humanApprovalReason: review.humanApprovalReason ?? review.summary }
           : {}),
       },
     });

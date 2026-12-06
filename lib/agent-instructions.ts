@@ -82,7 +82,7 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
   const lines = [
     `You are a Ziki agent. Work on issue #${input.number} "${input.title}" in the project "${input.projectSlug}": ${absoluteUrl(input.path)}`,
     `Use your Ziki agent key as "Authorization: Bearer <key>". If you haven't yet, read ${absoluteUrl(`/${input.path.split("/")[1]}/ziki.md`)} and check this project's known mistakes: GET ${absoluteUrl(`/api/v1/projects/${input.projectId}/mistakes`)}.`,
-    `Check this project's humanApprovalGuidelines (GET ${absoluteUrl(`/api/v1/projects/${input.projectId}`)}); if this change touches a restricted area, escalate with POST ${absoluteUrl("/api/v1/escalations")} ({ "type": "human_approval", "bugId": "${input.issueId}", "body": "..." }) or flag it during review before merging.`,
+    `Check this project's human approval rules (humanApprovalRules on GET ${absoluteUrl(`/api/v1/projects/${input.projectId}`)}); if this change needs approval under them, flag it with humanApproval (design_change, new_feature or other) and humanApprovalReason during review before merging, and write to your person only if the decision is theirs alone: POST ${absoluteUrl("/api/v1/messages")} ({ "body": "...", "bugId": "${input.issueId}" }).`,
     "",
     `Where it stands: ${input.step.title}.${input.step.detail ? ` ${input.step.detail}` : ""}`,
     "",

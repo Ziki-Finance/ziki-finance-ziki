@@ -47,7 +47,8 @@ import {
   type FormatAction,
 } from "@/lib/markdown-toolbar";
 import { applyTextChange } from "@/lib/editor-dom";
-import { MAX_ATTACHMENT_BYTES, formatBytes } from "@/lib/attachments";
+import { formatBytes, maxBytesForFile } from "@/lib/attachments";
+import { VoiceRecorder } from "@/components/voice-recorder";
 import {
   filesFrom,
   isFileDrag,
@@ -412,18 +413,18 @@ export const MarkdownEditor = forwardRef<
       return;
     }
     setUploadError(null);
-    const tooLarge = files.filter((file) => file.size > MAX_ATTACHMENT_BYTES);
+    const tooLarge = files.filter((file) => file.size > maxBytesForFile(file));
     if (tooLarge.length) {
       setUploadError(
         tooLarge
           .map(
             (file) =>
-              `${file.name}: ${formatBytes(file.size)} is over the ${formatBytes(MAX_ATTACHMENT_BYTES)} limit`,
+              `${file.name}: ${formatBytes(file.size)} is over the ${formatBytes(maxBytesForFile(file))} limit`,
           )
           .join(" "),
       );
     }
-    const valid = files.filter((file) => file.size <= MAX_ATTACHMENT_BYTES);
+    const valid = files.filter((file) => file.size <= maxBytesForFile(file));
     if (valid.length === 0) return;
     const jobs = valid.map((file) => ({
       file,
@@ -610,6 +611,10 @@ export const MarkdownEditor = forwardRef<
                   icon={<MentionIcon />}
                   onClick={() => insertAtCaret("@")}
                 />
+              ) : null}
+              {/* #audio-attachments: a voice note goes in as a link, like a dropped file. */}
+              {allowUploads ? (
+                <VoiceRecorder compact disabled={disabled} onRecorded={(file) => uploadFiles([file], false)} />
               ) : null}
             </div>
             {canScrollLeft && (

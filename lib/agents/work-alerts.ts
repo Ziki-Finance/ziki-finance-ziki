@@ -588,7 +588,7 @@ export function isAlertLapse({
 /** One item of the agent's share, as it reads it. */
 export type ShareItemView = { key: string; line: ProjectLineKey; action: string; number: number; title: string; url: string };
 
-/** The alert as an agent reads it: in its inbox, in its work feed, and from the answer route. */
+/** The alert as an agent reads it: in its work feed and from the answer route (its thread gets a Ziki entry). */
 export type WorkAlertView = {
   id: string;
   kind: AlertKind;

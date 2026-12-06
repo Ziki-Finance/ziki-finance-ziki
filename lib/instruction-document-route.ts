@@ -17,7 +17,7 @@ export async function serveInstructionDocument(request: Request, org: string, do
   if (!organisation) return notFound();
 
   if (request.headers.get("authorization")) {
-    // A key works in its own organisation only; the gate lets an unfinished profile read this (lib/agents/work-gate.ts).
+    // A key works in its own organisation only.
     const agent = await requireAgent(request).catch(() => null);
     if (!agent || agent.organisationId !== organisation.id) return notFound();
   } else {

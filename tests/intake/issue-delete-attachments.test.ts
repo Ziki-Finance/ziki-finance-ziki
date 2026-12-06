@@ -41,9 +41,6 @@ vi.mock("@/lib/session-user", () => ({
   SESSION_EXPIRED_MESSAGE: "Session expired, sign in again",
 }));
 
-const closeSupportThreadsForIssue = vi.hoisted(() => vi.fn(async () => undefined));
-vi.mock("@/lib/support-threads", () => ({ closeSupportThreadsForIssue }));
-
 const db = vi.hoisted(() => {
   const tx = {
     bug: { update: vi.fn() },

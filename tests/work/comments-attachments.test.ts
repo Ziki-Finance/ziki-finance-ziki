@@ -24,13 +24,21 @@ vi.mock("@/lib/prisma", () => ({
     attachment: {
       findUnique: vi.fn(),
       delete: vi.fn(),
+      create: vi.fn(async ({ data }: { data: { filename: string; contentType: string; size: number } }) => ({ id: "att-new", filename: data.filename, contentType: data.contentType, size: data.size })),
     },
   },
 }));
+vi.mock("@/lib/session-user", () => ({ resolveSessionUserId: vi.fn(async () => ({ userId: "user-1" })) }));
+vi.mock("@/lib/rate-limit", () => ({ consumeRateLimit: vi.fn(async () => ({ allowed: true })), RATE_LIMIT_MESSAGE: "Slow down." }));
+vi.mock("@/lib/attachment-retention", () => ({ pruneUnlinkedUploads: vi.fn(async () => 0) }));
+vi.mock("@/lib/organisation-context", () => ({ currentOrganisationIdFor: vi.fn(async () => "organisation-ziki") }));
+vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets: vi.fn(async () => ({ ok: true })) }));
 
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { GET, DELETE } from "@/app/api/attachments/[id]/route";
+import { POST as upload } from "@/app/api/uploads/route";
+import { checkAttachment } from "@/lib/attachments";
 import { canDeleteComment, canEditComment } from "@/lib/comment-permissions";
 
 const userMock = vi.mocked(requireUser) as unknown as ReturnType<typeof vi.fn>;
@@ -50,7 +58,7 @@ describe("GET /api/attachments/[id]", () => {
     membershipFindUnique.mockResolvedValue(null);
     vi.mocked(prisma.projectMembership.findUnique).mockResolvedValue(null);
     const parent = { isDeleted: false, organisationId: "org", projectId: "project", project: { visibility: "public" } };
-    const file = { uploaderId: "reporter", filename: "shot.png", contentType: "image/png", size: 3, data: Buffer.from("png"), bug: null, idea: parent, comment: null, redesignProposal: null };
+    const file = { uploaderId: "reporter", filename: "shot.png", contentType: "image/png", size: 3, data: Buffer.from("png"), bug: null, idea: parent, comment: null };
     findUnique.mockResolvedValue(file);
     expect((await makeRequest("private-shot")).status).toBe(404);
     membershipFindUnique.mockResolvedValue({ userId: "triager" });
@@ -74,7 +82,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("pdf-data"),
       bug: null,
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-1");
     expect(res.status).toBe(404);
@@ -89,7 +96,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("log-content"),
       bug: null,
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-1");
     expect(res.status).toBe(200);
@@ -108,7 +114,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("png-bytes"),
       bug: { isDeleted: true },
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-2");
     expect(res.status).toBe(404);
@@ -124,7 +129,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("png-bytes"),
       bug: { isDeleted: true, organisationId: "organisation-ziki" },
       comment: null,
-      redesignProposal: null,
     });
     const res = await makeRequest("att-2");
     expect(res.status).toBe(404);
@@ -140,7 +144,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("webp-bytes"),
       bug: { isDeleted: false, organisationId: "organisation-ziki" },
       comment: null,
-      redesignProposal: null,
     });
     membershipFindUnique.mockResolvedValue({ userId: "user-3" });
     const res = await makeRequest("att-3");
@@ -158,7 +161,6 @@ describe("GET /api/attachments/[id]", () => {
       data: Buffer.from("png-bytes"),
       bug: null,
       comment: { bug: { isDeleted: false, organisationId: "organisation-ziki" } },
-      redesignProposal: null,
     });
     membershipFindUnique.mockResolvedValue(null);
     const res = await makeRequest("att-comment");
@@ -185,10 +187,8 @@ describe("DELETE /api/attachments/[id] (#658)", () => {
       uploaderId: "other-user",
       bugId: "bug-1",
       commentId: null,
-      redesignProposalId: null,
       bug: { organisationId: "organisation-ziki" },
       comment: null,
-      redesignProposal: null,
     });
 
     const res = await makeDeleteRequest("att-2");
@@ -215,5 +215,62 @@ describe("comment permissions", () => {
     expect(canDeleteComment("me", "super_admin", theirs)).toBe(true);
     expect(canDeleteComment("me", "admin", theirs)).toBe(false);
     expect(canDeleteComment(undefined, "user", theirs)).toBe(false);
+  });
+});
+
+/** Voice notes and audio files (#audio-attachments): the bytes decide the type, audio gets 10 MB, and players can seek. */
+describe("audio attachments", () => {
+  const webm = (size: number) => { const bytes = new Uint8Array(size); bytes.set([0x1a, 0x45, 0xdf, 0xa3]); return bytes; };
+  const mp3 = Uint8Array.from([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  const m4a = Uint8Array.from([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+  const heic = Uint8Array.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
+  const MB = 1024 * 1024;
+  beforeEach(() => vi.clearAllMocks());
+
+  function uploadRequest(bytes: Uint8Array<ArrayBuffer>, name: string) {
+    const form = new FormData();
+    form.set("file", new File([bytes], name, { type: "audio/webm" }));
+    return upload(new NextRequest("http://localhost:3000/api/uploads", { method: "POST", body: form }));
+  }
+
+  it("accepts recorded and common audio by its bytes, and refuses what only claims to be audio", () => {
+    expect(checkAttachment(webm(64), "voice-note.webm")).toMatchObject({ ok: true, kind: "audio", contentType: "audio/webm" });
+    expect(checkAttachment(mp3, "song.mp3")).toMatchObject({ ok: true, kind: "audio", contentType: "audio/mpeg" });
+    expect(checkAttachment(m4a, "memo.m4a")).toMatchObject({ ok: true, kind: "audio", contentType: "audio/mp4" });
+    expect(checkAttachment(heic, "photo.m4a")).toMatchObject({ ok: false, reason: "type" });
+    expect(checkAttachment(new TextEncoder().encode("<svg onload=alert(1)>"), "note.mp3")).toMatchObject({ ok: false, reason: "type" });
+  });
+
+  it("allows audio up to 10 MB while other files stay at 5 MB", () => {
+    expect(checkAttachment(webm(8 * MB), "long.webm")).toMatchObject({ ok: true, kind: "audio" });
+    expect(checkAttachment(webm(10 * MB + 1), "too-long.webm")).toMatchObject({ ok: false, reason: "too-large" });
+    const png = new Uint8Array(6 * MB);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(checkAttachment(png, "shot.png")).toMatchObject({ ok: false, reason: "too-large" });
+  });
+
+  it("stores an uploaded voice note as audio, and refuses one over the limit with 413", async () => {
+    const saved = await uploadRequest(webm(2 * MB), "voice-note.webm");
+    expect(saved.status).toBe(201);
+    expect(await saved.json()).toMatchObject({ contentType: "audio/webm", filename: "voice-note.webm" });
+
+    const refused = await uploadRequest(webm(10 * MB + 1), "too-long.webm");
+    expect(refused.status).toBe(413);
+    expect(prisma.attachment.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves audio inline and answers a Range request with just that part", async () => {
+    userMock.mockResolvedValue({ id: "user-1", role: "member" });
+    const data = Buffer.from(webm(100));
+    findUnique.mockResolvedValue({ uploaderId: "user-1", filename: "voice-note.webm", contentType: "audio/webm", size: 100, data, bug: null, comment: null });
+
+    const part = await GET(new NextRequest("http://localhost:3000/api/attachments/att-1", { headers: { range: "bytes=0-3" } }), { params: Promise.resolve({ id: "att-1" }) });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("Content-Range")).toBe("bytes 0-3/100");
+    expect(part.headers.get("Content-Disposition")).toMatch(/^inline/);
+    expect([...new Uint8Array(await part.arrayBuffer())]).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+
+    const beyond = await GET(new NextRequest("http://localhost:3000/api/attachments/att-1", { headers: { range: "bytes=500-" } }), { params: Promise.resolve({ id: "att-1" }) });
+    expect(beyond.status).toBe(416);
   });
 });

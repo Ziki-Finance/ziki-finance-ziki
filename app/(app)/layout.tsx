@@ -20,8 +20,7 @@ import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { firstProjectRefFor } from "@/lib/project-route";
 import { organisationsForUser } from "@/lib/organisations";
 import type { OrganisationRole } from "@/lib/organisation-role";
-import { countPendingEscalations } from "@/lib/agent-questions";
-import { countIdeasAwaitingApproval } from "@/lib/idea-approvals";
+import { personUnreadByAgent } from "@/lib/messages";
 import { loadOwnAgents } from "@/lib/dashboard-overview";
 import { AgentsDock, type DockAgent } from "@/components/agents-dock";
 import { appVersionLabel } from "@/lib/deployed-version";
@@ -204,32 +203,19 @@ export default async function AppLayout({
   }
   // For links on pages whose URL names no project yet (#project-urls).
   const defaultProjectSlug = await firstProjectRefFor(user.id).catch(() => null);
-  // A missing Notification table must not take down every signed-in page.
+  // #messages: what the person's agents wrote to them, unread. A failed read must not take down every signed-in page.
   let unreadCount = 0;
   try {
-    // Cached per user and expired by every write that changes it (#317), so
-    // ordinary navigation doesn't pay for a count query.
     unreadCount = await getUnreadCount(user.id);
   } catch (error) {
-    console.error("[layout] notification count failed", error);
+    console.error("[layout] unread messages count failed", error);
   }
 
-  let pendingEscalationsCount = 0;
   let dockAgents: DockAgent[] = [];
   // Members of this organisation, for the Leaderboard link: nobody ranks against no one. Null when it couldn't be read.
   let memberCount: number | null = null;
   const dockOrganisationId = organisationId;
   if (organisationId) {
-    try {
-      // #workflow-gates: ideas waiting on this person's approval are waiting escalations too.
-      const [questions, ideas] = await Promise.all([
-        countPendingEscalations(user.id, organisationId),
-        countIdeasAwaitingApproval(user.id, organisationId),
-      ]);
-      pendingEscalationsCount = questions + ideas;
-    } catch (error) {
-      console.error("[layout] pending escalations count failed", error);
-    }
     try {
       memberCount = await prisma.membership.count({ where: { organisationId } });
     } catch (error) {
@@ -244,10 +230,13 @@ export default async function AppLayout({
       const [earned, activity, pending] = await Promise.all([
         agentEarnings(prisma, dockOrganisationId ?? organisationId, ids),
         agentActivity(prisma, dockOrganisationId ?? organisationId, ids, startOfToday),
-        prisma.agentRequest.groupBy({ by: ["agentId"], where: { agentId: { in: ids }, doneAt: null }, _count: { _all: true } }),
+        personUnreadByAgent(user.id),
       ]);
-      const pendingBy = new Map(pending.map((row) => [row.agentId, row._count._all]));
-      dockAgents = agents.map((agent) => ({ id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status, activity: agent.activity, issue: agent.issue, question: agent.question, needsSetup: agent.needsSetup, earnedZiks: earned.get(agent.id) ?? 0, ...(activity.get(agent.id) ?? { comments: 0, ziksToday: 0 }), pendingRequests: pendingBy.get(agent.id) ?? 0 }));
+      // #messages: an agent that wrote to you stands first in the dock, as needing you.
+      dockAgents = agents.map((agent) => {
+        const unreadMessages = pending.get(agent.id) ?? 0;
+        return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: unreadMessages > 0 ? "waiting" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: earned.get(agent.id) ?? 0, ...(activity.get(agent.id) ?? { comments: 0, ziksToday: 0 }), unreadMessages };
+      });
     } catch (error) {
       console.error("[layout] agents failed", error);
     }
@@ -288,7 +277,6 @@ export default async function AppLayout({
           isRealSuperAdmin={user.isRealSuperAdmin}
           isRealAdmin={user.isRealAdmin}
           unreadCount={unreadCount}
-          pendingEscalationsCount={pendingEscalationsCount}
           userId={user.id}
           organisationOptions={organisationOptions}
           externalProjects={externalProjects}

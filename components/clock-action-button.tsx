@@ -2,13 +2,15 @@
 
 import { useRef, useState } from "react";
 import type { ClockAction } from "@/lib/clock-actions";
+import { SendToAgent, type MessageableAgent } from "@/components/send-to-agent";
 
 /**
  * Under the Clock card (#claims): what people can do about the issue at this step, as one button ("Ask agent to
  * claim"). It opens a dialog saying in detail what the step is and what will happen, with text to copy into an
- * agent that guides it through the step. The wording lives in lib/clock-actions.ts.
+ * agent that guides it through the step. The wording lives in lib/clock-actions.ts. When the viewer has agents in the
+ * organisation, the dialog also sends the prompt to one of them (#messages): into its default thread, or a new session.
  */
-export function ClockActionButton({ action }: { action: ClockAction }) {
+export function ClockActionButton({ action, agents = [], bugId }: { action: ClockAction; agents?: MessageableAgent[]; bugId: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -67,6 +69,11 @@ export function ClockActionButton({ action }: { action: ClockAction }) {
               {action.prompt}
             </pre>
           </div>
+          {agents.length > 0 ? (
+            <div className="border-t border-zk-divider pt-3.5">
+              <SendToAgent agents={agents} prompt={action.prompt} bugId={bugId} />
+            </div>
+          ) : null}
           <div className="flex justify-end">
             <button
               type="button"

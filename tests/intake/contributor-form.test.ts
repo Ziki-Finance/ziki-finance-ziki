@@ -61,7 +61,7 @@ describe("contributor form intake (#989)", () => {
   describe("one-box drafting & validation", () => {
     it("attributes signed-in feedback to the submitting account", async () => {
       const result = await createPublicIdea(ref, {
-        description: "Notification preferences disappear after restarting the application.",
+        description: "Theme preferences disappear after restarting the application.",
         trackingToken: "s".repeat(32),
       }, publicHeaders, { db: db as never, consume: rateLimit.consume, emit, submittedById: "account_123" });
       expect(result.status).toBe(201);

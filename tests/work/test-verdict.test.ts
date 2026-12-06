@@ -73,9 +73,6 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 const tested = vi.hoisted(() => ({ refreshJudgedStatus: vi.fn() }));
 vi.mock("@/lib/agent-api/tested-status", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agent-api/tested-status")>()), refreshJudgedStatus: tested.refreshJudgedStatus }));
 
-const notify = vi.hoisted(() => ({ notifyMergeFailed: vi.fn() }));
-vi.mock("@/lib/agent-notifications", () => ({ notifyMergeFailed: notify.notifyMergeFailed }));
-
 const PR = "https://github.com/Zedu-Endor/issue-tracker/pull/42";
 
 /** The latest independent report on the pull request (#pr-reports); by default open, checks passing, no conflict. */
@@ -314,7 +311,6 @@ describe("submitTestVerdict: good to merge needs a ready pull request, as report
     expect(result).toMatchObject({ status: 409, error: "not_ready", missing: "deployment_verification" });
     expect(recorded()).toBe(0);
     expect(refusal(result)).toMatch(/^The latest report says its checks are failing.*What to do: The author opens the pull request's Checks tab/);
-    expect(notify.notifyMergeFailed).toHaveBeenCalledWith(expect.objectContaining({ recipientId: "ada" }));
   });
 
   it("always records a not-good-to-merge verdict, even when the pull request isn't ready", async () => {

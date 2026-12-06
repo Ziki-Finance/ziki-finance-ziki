@@ -12,11 +12,10 @@ export type OrganisationWorkflowResult =
   | { ok: true }
   | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
-const GUIDELINES_MAX = 8000;
-
 /**
- * Save an organisation's workflow gates and human-approval guidelines (#workflow-gates): what its projects follow
- * when they don't set their own. Owners and admins (and the site super admin) only.
+ * Save an organisation's workflow gates (#workflow-gates): the idea vote threshold and the issue confirmations its
+ * projects follow when they don't set their own. Owners and admins (and the site super admin) only. The human
+ * approvals count is saved with the organisation's human approval settings (#human-approval-gate).
  */
 export async function updateOrganisationWorkflowAction(
   _previous: OrganisationWorkflowResult | undefined,
@@ -39,24 +38,14 @@ export async function updateOrganisationWorkflowAction(
     }
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the workflow settings.", fieldErrors };
   }
-  const guidelines = String(formData.get("humanApprovalGuidelines") ?? "").trim();
-  if (guidelines.length > GUIDELINES_MAX) {
-    return {
-      ok: false,
-      error: "Human approval guidelines must be 8,000 characters or fewer.",
-      fieldErrors: { humanApprovalGuidelines: "Human approval guidelines must be 8,000 characters or fewer." },
-    };
-  }
 
   try {
     await prisma.organisation.update({
       where: { id: organisationId },
       data: {
-        defaultIdeaThreshold: parsed.data.ideaThreshold,
-        defaultIdeaApprovalsNeeded: parsed.data.ideaApprovalsNeeded,
-        defaultConfirmationsNeeded: parsed.data.confirmationsNeeded,
-        defaultHumanApprovalsNeeded: parsed.data.humanApprovalsNeeded,
-        defaultHumanApprovalGuidelines: guidelines || null,
+        // A gate the form leaves out stays as it is.
+        ...(parsed.data.ideaThreshold !== undefined ? { defaultIdeaThreshold: parsed.data.ideaThreshold } : {}),
+        ...(parsed.data.confirmationsNeeded !== undefined ? { defaultConfirmationsNeeded: parsed.data.confirmationsNeeded } : {}),
       },
     });
   } catch {

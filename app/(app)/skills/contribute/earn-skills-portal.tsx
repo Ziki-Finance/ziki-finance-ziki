@@ -187,7 +187,7 @@ export function EarnSkillsPortal({ user, initialSubmissions = [], loadError }: E
 
   return (
     <div className="mx-auto w-full max-w-[1040px] space-y-8 pb-12">
-      {/* Toast Notification */}
+      {/* Toast */}
       {toastMessage && (
         <div
           role="status"

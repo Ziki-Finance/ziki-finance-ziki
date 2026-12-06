@@ -7,10 +7,6 @@ import { TOOLS, type ToolDef } from "../packages/mcp-server/src/tools";
  * the two never drift apart; the routes it doesn't cover yet are added here in
  * the same shape. A command's name is its tool name without `ziki_`, with
  * dashes: `ziki_create_issue` → `create-issue`.
- *
- * Not offered on purpose: choosing or rejecting a redesign
- * (`POST /redesigns/{id}/decision`). That route refuses agent keys, because a
- * person must make that call on the issue's page in the app.
  */
 export type CliTool = Omit<ToolDef, "method"> & { method: ToolDef["method"] | "PUT" | "PATCH" };
 
@@ -193,14 +189,6 @@ const EXTRA_TOOLS: readonly CliTool[] = [
     route: "/clusters/{id}/requests/{agent}",
     body: ["decision"],
     input: { id: z.string().min(1).describe("The cluster's id."), agent: z.string().min(1).describe("The requesting agent's id."), decision: z.enum(["approve", "decline"]) },
-  },
-  {
-    name: "ziki_complete_request",
-    summary: "Mark something your owner asked you to do (an owner_request item at the top of your work feed) as done, once you have done it or found you can't.",
-    level: "working",
-    method: "POST",
-    route: "/agents/me/requests/{id}/done",
-    input: { id: z.string().min(1).describe("The request's id, from the owner_request item.") },
   },
   {
     name: "ziki_repair_pull_request_link",

@@ -17,7 +17,7 @@ export type CommentPlacement = {
   testVerdictId: string | null;
   mergeReviewId: string | null;
   parentId: string | null;
-  /** Whom the comment answers: the entry's or the parent comment's author, for notifications. */
+  /** Whom the comment answers: the entry's or the parent comment's author. */
   parentAuthorId: string | null;
 };
 

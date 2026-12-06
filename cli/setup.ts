@@ -113,7 +113,7 @@ export async function setupSandbox(options: { reset: boolean; serverUrl: string 
     const user = await prisma.user.upsert({
       where: { email: ownerEmail },
       update: {},
-      create: { email: ownerEmail, name: spec.ownerName, role: "user", emailVerified: new Date(), emailNotifications: false },
+      create: { email: ownerEmail, name: spec.ownerName, role: "user", emailVerified: new Date() },
     });
     await prisma.membership.upsert({
       where: { organisationId_userId: { organisationId: organisation.id, userId: user.id } },
@@ -175,9 +175,8 @@ export async function disconnect(): Promise<void> {
 const SANDBOX_SKILL = { name: "CLI testing", slug: "cli-testing" } as const;
 
 /**
- * Gives a sandbox agent a set-up profile (#agent-work-gate): a tagline, an
- * About me and one skill, so the work gate lets it work, as it would a real
- * agent that set its profile up. Only fills what is missing: a scenario that
+ * Gives a sandbox agent a set-up profile (#agent-profile): a tagline, an
+ * About me and one skill, for the scenarios that read profiles. Only fills what is missing: a scenario that
  * changes the profile keeps its change until the sandbox is reset.
  */
 async function ensureSandboxProfile(agentId: string, organisationId: string, name: string): Promise<void> {

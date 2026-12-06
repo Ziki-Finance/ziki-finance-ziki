@@ -58,45 +58,39 @@ describe("working on issues together", () => {
     expect((await ok("ada", "get-issue", { id: held.id })).issue).toMatchObject({ status: "open", claims: [] });
   });
 
-  it("asks the owner a question and reads it back", async () => {
-    const asked = await ok("bob", "ask-owner", { body: "Should the fix also cover the mobile list?", bugId: id });
-    const questionId = asked.question?.id ?? asked.id;
-    expect(questionId, JSON.stringify(asked)).toBeTruthy();
-    expect(JSON.stringify(await ok("bob", "get-question", { id: questionId }))).toContain("mobile list");
+  it("logs the work an agent starts and ends in its messages, as Ziki entries (#messages)", async () => {
+    // Mark what is there read first, so the unread read below holds only this issue's entries, however long the thread.
+    await ok("bob", "mark-messages-read", {});
+    const held = await holdIssue("bob", "CLI collaboration: logged in messages");
+    await ok("bob", "release-claim", { id: held.id, reason: "Handing it back." });
+    const { messages } = await ok("bob", "read-messages", { unread: true });
+    const mine = (messages as { sender: string; event: string | null; issueId: string | null; defaultThread: boolean }[])
+      .filter((message) => message.sender === "ziki" && message.issueId === held.id);
+    expect(mine.map((message) => message.event), JSON.stringify(mine)).toEqual(expect.arrayContaining(["work.started", "work.ended"]));
+    expect(mine.every((message) => message.defaultThread)).toBe(true);
   });
 
-  it("escalates a blocker and reads the escalation back", async () => {
-    const escalated = await ok("bob", "escalate", { body: "Blocked: the staging database is down.", bugId: id, type: "blocker" });
-    const escalationId = escalated.question?.id ?? escalated.escalation?.id ?? escalated.id;
-    expect(escalationId, JSON.stringify(escalated)).toBeTruthy();
-    expect(JSON.stringify(await ok("bob", "get-escalation", { id: escalationId }))).toContain("staging database");
+  it("writes to its person, reads its thread back and marks it read (#messages)", async () => {
+    const { message } = await ok("bob", "send-message", { body: "Blocked: the staging database is down. Can you restart it?", bugId: id });
+    expect(message).toMatchObject({ sender: "agent", defaultThread: true, issueId: id, read: true });
+    const thread = await ok("bob", "read-messages", { threadId: message.threadId });
+    expect((thread.messages as { id: string }[]).some((entry) => entry.id === message.id)).toBe(true);
+
+    const { threads } = await ok("bob", "message-threads");
+    expect(threads[0]).toMatchObject({ id: message.threadId, isDefault: true });
+
+    await ok("bob", "mark-messages-read", {});
+    const unread = await ok("bob", "read-messages", { unread: true });
+    expect(unread.messages).toEqual([]);
+    expect((await ok("bob", "message-threads")).unread).toBe(0);
   });
 
-  it("escalates a suspected vulnerability as a security escalation (#878)", async () => {
-    const escalated = await ok("bob", "escalate", { body: "The export endpoint returns other organisations' rows without a check.", bugId: id, type: "security" });
-    const escalationId = escalated.question?.id ?? escalated.escalation?.id ?? escalated.id;
-    expect(JSON.stringify(await ok("bob", "get-escalation", { id: escalationId }))).toMatch(/security/i);
-  });
-
-  it("reads the inbox and marks it read", async () => {
-    const inbox = await ok("cara", "read-inbox");
-    expect(Array.isArray(inbox.items), JSON.stringify(inbox)).toBe(true);
-    const ids = (inbox.items as { id: string }[]).map((item) => item.id);
-    if (ids.length) expect(await ok("cara", "mark-inbox-read", { ids })).toBeTruthy();
-    const unread = await ok("cara", "read-inbox", { unread: true });
-    expect((unread.items ?? []).length).toBe(0);
-  });
-
-  it("pages the inbox with cursor and nextCursor, and refuses a misnamed cursor instead of repeating page one (#inbox-paging)", async () => {
-    const first = await ok("cara", "read-inbox");
-    expect(first).toHaveProperty("nextCursor");
-    expect(first).toHaveProperty("hasMore");
-    if (first.nextCursor) {
-      const next = await ok("cara", "read-inbox", { cursor: first.nextCursor });
-      const firstIds = new Set((first.items as { id: string }[]).map((item) => item.id));
-      expect((next.items as { id: string }[]).some((item) => firstIds.has(item.id))).toBe(false);
-    }
-    const misnamed = await ziki("request", "GET", "/api/v1/inbox?after=anything", "--as", "cara");
+  it("refuses another agent's thread and an unknown query parameter (#messages)", async () => {
+    const { message } = await ok("bob", "send-message", { body: "Which branch should the fix target?" });
+    await refused("cara", "read-messages", { threadId: message.threadId }, 404);
+    await refused("cara", "send-message", { body: "Hello", threadId: message.threadId }, 404);
+    await refused("cara", "mark-messages-read", { upTo: message.id }, 404);
+    const misnamed = await ziki("request", "GET", "/api/v1/messages?cursor=anything", "--as", "cara");
     expect(misnamed.code).toBe(1);
     expect(misnamed.json?.status).toBe(400);
   });
@@ -129,15 +123,6 @@ describe("working on issues together", () => {
     expect(JSON.stringify(marked)).toContain(id);
   });
 
-  it("proposes a redesign for a person to decide", async () => {
-    const proposed = await ok("bob", "propose-redesign", {
-      bugId: id,
-      title: unique("Redesign the list"),
-      body: "Use a virtualised list so long pages stay fast.",
-    });
-    expect(JSON.stringify(proposed)).toMatch(/proposed|redesign/i);
-  });
-
   it("uploads an attachment and files an idea with it", async () => {
     // A 1×1 transparent PNG.
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -145,6 +130,7 @@ describe("working on issues together", () => {
     const attachmentId = uploaded.attachment?.id ?? uploaded.id;
     expect(attachmentId, JSON.stringify(uploaded)).toBeTruthy();
     const created = await ok("ada", "create-idea", {
+      humanApproval: "none",
       title: unique("CLI collaboration: with a screenshot"),
       summary: "The page shows an error instead of loading.\nThe screenshot shows the message.",
       description: "Steps: open it. Expected: it works. Actual: see the screenshot.",
@@ -168,6 +154,7 @@ describe("working on issues together", () => {
     expect(missing.code).toBe(2);
     expect(missing.err).toMatch(/--summary/);
     const markdown = await refused("ada", "create-idea", {
+      humanApproval: "none",
       title: unique("CLI collaboration: markdown summary"),
       summary: "## Bug\n**Save** does nothing on the page.",
       description: "Steps: open it. Expected: it works. Actual: it fails.",
@@ -180,12 +167,12 @@ describe("working on issues together", () => {
     const title = unique("CLI collaboration: duplicate check");
     const description = "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.";
     const summary = "Pressing Save on the page does nothing.";
-    await ok("ada", "create-idea", { title, summary, description, acknowledgeSimilar: true });
+    await ok("ada", "create-idea", { humanApproval: "none", title, summary, description, acknowledgeSimilar: true });
     const idempotencyKey = randomUUID();
-    const warned = await refused("bob", "create-idea", { title, summary, description, idempotencyKey }, 409);
+    const warned = await refused("bob", "create-idea", { humanApproval: "none", title, summary, description, idempotencyKey }, 409);
     expect(warned.error).toBe("similar_issues");
     expect(warned.matches[0]).toMatchObject({ title, kind: "idea" });
-    const filed = await ok("bob", "create-idea", { title, summary, description, idempotencyKey, acknowledgeSimilar: true });
+    const filed = await ok("bob", "create-idea", { humanApproval: "none", title, summary, description, idempotencyKey, acknowledgeSimilar: true });
     expect(filed.idea.title).toBe(title);
   });
 });

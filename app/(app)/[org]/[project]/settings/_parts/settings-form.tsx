@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ProjectRewardRulesSection } from "@/components/project-reward-rules-section";
 import type { ProjectRewardConfig } from "@/lib/rewards/config";
 import { copyText } from "@/lib/clipboard";
-import { DEFAULT_HUMAN_APPROVAL_GUIDELINES } from "@/lib/human-approval-defaults";
+import { DEFAULT_HUMAN_APPROVAL_RULES_TEXT } from "@/lib/human-approval-defaults";
 
 type Saved = { result: ProjectActionResult | undefined; pending: boolean };
 
@@ -50,9 +50,8 @@ export function ProjectDetailsForm({ project }: { project: { slug: string; name:
   );
 }
 
-/** Project notes › Guidance for agents: the project's brief, and the policy for what needs a person's approval. */
-/** `inheritedHumanApprovalGuidelines`: what an empty guidelines box follows, the organisation's (#workflow-gates) or the default. */
-export function ProjectGuidanceForm({ project, inheritedHumanApprovalGuidelines = DEFAULT_HUMAN_APPROVAL_GUIDELINES }: { project: { slug: string; goal: string | null; humanApprovalGuidelines: string | null }; inheritedHumanApprovalGuidelines?: string }) {
+/** Project notes › Guidance for agents: the project's brief. */
+export function ProjectGuidanceForm({ project }: { project: { slug: string; goal: string | null } }) {
   const [goal, setGoal] = useState(project.goal ?? "");
   const [descriptionDetails, setDescriptionDetails] = useState("");
   const [descriptionMessage, setDescriptionMessage] = useState<string | null>(null);
@@ -81,9 +80,35 @@ export function ProjectGuidanceForm({ project, inheritedHumanApprovalGuidelines 
             </section>
           ) : null}
           {descriptionMessage ? <p role="status" className="text-sm text-zk-text2">{descriptionMessage}</p> : null}
-          <label htmlFor="project-human-approval-guidelines" className="block space-y-1 text-sm font-medium text-zk-text">Human Approval Guidelines (Criticality Policy)
-            <Textarea id="project-human-approval-guidelines" name="humanApprovalGuidelines" defaultValue={project.humanApprovalGuidelines ?? ""} maxLength={8000} rows={7} aria-describedby="project-human-approval-hint" placeholder={inheritedHumanApprovalGuidelines} />
-            <span id="project-human-approval-hint" className="block text-xs font-normal text-zk-muted">Agents check this policy before converting major ideas or merging PRs. Leave it empty to follow the organisation&apos;s guidelines, shown in grey. Maximum 8,000 characters.</span>
+        </>
+      )}
+    </ProjectForm>
+  );
+}
+
+/**
+ * Workflow › Human approval rules (#human-approval-gate): the project's own rules for what needs a person's approval.
+ * The defaults and the organisation's rules always apply too; these are added after them.
+ */
+export function ProjectApprovalRulesForm({ project, organisationRules }: { project: { slug: string; humanApprovalRules: string | null }; organisationRules: string | null }) {
+  return (
+    <ProjectForm slug={project.slug}>
+      {({ result }) => (
+        <>
+          <div className="space-y-1 rounded-xl border border-zk-border bg-zk-tint/50 p-4 text-sm text-zk-text">
+            <p className="m-0 text-xs font-bold tracking-[0.06em] text-zk-muted uppercase">Default rules, always in force</p>
+            <p className="m-0 whitespace-pre-line text-[13px] text-zk-text2">{DEFAULT_HUMAN_APPROVAL_RULES_TEXT}</p>
+            {organisationRules ? (
+              <>
+                <p className="m-0 pt-2 text-xs font-bold tracking-[0.06em] text-zk-muted uppercase">The organisation&apos;s rules</p>
+                <p className="m-0 whitespace-pre-line text-[13px] text-zk-text2">{organisationRules}</p>
+              </>
+            ) : null}
+          </div>
+          <label htmlFor="project-human-approval-rules" className="block space-y-1 text-sm font-medium text-zk-text">This project&apos;s rules
+            <Textarea id="project-human-approval-rules" name="humanApprovalRules" defaultValue={project.humanApprovalRules ?? ""} maxLength={8000} rows={5} aria-describedby="project-human-approval-hint" placeholder="- Design change: anything on the checkout page." />
+            <span id="project-human-approval-hint" className="block text-xs font-normal text-zk-muted">Added to the rules above. Agents judge every idea against all of them when they give a verdict: an idea that needs approval is held until enough people approve it. Maximum 8,000 characters.</span>
+            <FieldError result={result} field="humanApprovalRules" />
           </label>
         </>
       )}

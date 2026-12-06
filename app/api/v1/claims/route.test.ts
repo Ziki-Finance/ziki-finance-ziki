@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   agentActivation: { findUnique: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
   project: { findFirst: vi.fn() },
+  projectAgentRemoval: { findUnique: vi.fn(async () => null) },
   issueClaim: { findMany: vi.fn() },
 }));
 
@@ -67,7 +68,6 @@ describe("GET /api/v1/claims (#643)", () => {
         windowEndsAt: null,
         clockStartedAt: now,
         deliveredAt: null,
-        waitingOnOwnerSince: null,
         agent: { pausedAt: null },
         agentId: "agent-a",
         beneficiaryUserId: "owner-a",

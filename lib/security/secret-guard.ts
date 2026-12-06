@@ -1,8 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { audit } from "@/lib/agents/audit";
-import { expireUnreadCounts } from "@/lib/cache-tags";
-import { MANAGE_AGENTS_HREF } from "@/lib/header-nav";
 import { issueHref } from "@/lib/issue-ref";
 import { ideaPath, refOf } from "@/lib/project-paths";
 import {
@@ -159,20 +157,6 @@ async function recordBlocked(post: SecretPost, found: readonly FieldSecretMatch[
 
     if (key && revoke) {
       await revokeLeakedKey(key, { organisationId, reason: "posted_by_someone_else", url: post.url ?? null, now });
-    } else if (key && post.actor.kind === "agent") {
-      // An agent tried to post its own key. Nothing went up, but the key is
-      // somewhere in what the agent works with: its owner should know.
-      await notifyOwner(key.agent.ownerUserId, organisationId, {
-        kind: "secret_blocked",
-        title: `Ziki stopped ${key.agent.name} from posting its own agent key. Nothing was posted; if it printed the key anywhere else, get a new one.`,
-        url: `/agent/${encodeURIComponent(key.agent.username)}/edit/key`,
-      });
-    } else if (post.actor.kind === "agent") {
-      await notifyOwner(post.actor.ownerId, organisationId, {
-        kind: "secret_blocked",
-        title: `Ziki stopped ${post.actor.agentName} from posting ${articled(SECRET_KINDS[match.kind].label)} (${match.preview}). Nothing was posted.`,
-        url: post.url ?? MANAGE_AGENTS_HREF,
-      });
     }
   }
 }
@@ -233,28 +217,9 @@ export async function revokeLeakedKey(
   } catch (error) {
     logger.error("[secret-protection] could not audit a leaked key's revocation", { keyId: key.id }, error);
   }
-  await notifyOwner(key.agent.ownerUserId, key.organisationId, {
-    kind: "agent_key_revoked",
-    title: `Ziki turned off ${key.agent.name}'s key (${key.prefix}…) because it was found in a post. Get a new key to keep it working.`,
-    url: `/agent/${encodeURIComponent(key.agent.username)}/edit/key`,
-  });
   return true;
 }
 
-async function notifyOwner(userId: string, organisationId: string | null, notice: { kind: string; title: string; url: string }) {
-  try {
-    await prisma.notification.create({
-      data: { userId, organisationId, kind: notice.kind, title: notice.title.slice(0, 300), url: notice.url },
-    });
-    expireUnreadCounts([userId]);
-  } catch (error) {
-    logger.error("[secret-protection] could not notify an owner", { kind: notice.kind }, error);
-  }
-}
-
-function articled(label: string): string {
-  return `${/^[aeiou]/i.test(label) ? "an" : "a"} ${label}`;
-}
 
 /**
  * Every string in an agent's JSON body, named by where it is ("description",

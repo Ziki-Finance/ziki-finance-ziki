@@ -75,8 +75,10 @@ describe("tools over MCP", () => {
       ["ziki_list_test_verdicts", { id: "i1" }, "GET", "/api/v1/issues/i1/test-results"],
       ["ziki_merge_fix", { id: "i1", verdict: "reject", summary: "Reject.", description: "Add a regression test." }, "POST", "/api/v1/issues/i1/merge"],
       ["ziki_list_merge_reviews", { id: "i1" }, "GET", "/api/v1/issues/i1/merge-reviews"],
-      ["ziki_ask_owner", { body: "Which endpoint?", bugId: "i1" }, "POST", "/api/v1/questions"],
-      ["ziki_read_inbox", { unread: true, wait: 0 }, "GET", "/api/v1/inbox"],
+      ["ziki_send_message", { body: "Which endpoint?", bugId: "i1" }, "POST", "/api/v1/messages"],
+      ["ziki_read_messages", { unread: true }, "GET", "/api/v1/messages"],
+      ["ziki_mark_messages_read", {}, "POST", "/api/v1/messages/read"],
+      ["ziki_message_threads", {}, "GET", "/api/v1/messages/threads"],
       ["ziki_suggest_close", { id: "i1", reason: "duplicate", summary: "#2 covers it.", evidence: "#2 asks for the same export fix.", duplicateOf: 2 }, "POST", "/api/v1/issues/i1/close-suggestions"],
       ["ziki_close_issue", { id: "i1", reason: "not_reproducible", evidence: "Three runs on main, request ids r1 to r3, all pass." }, "POST", "/api/v1/issues/i1/close"],
       ["ziki_reopen_issue", { id: "i1", evidence: "Fails again: request id r9." }, "POST", "/api/v1/issues/i1/reopen"],
@@ -91,8 +93,8 @@ describe("tools over MCP", () => {
   });
 
   it("files an idea, with its required summary, without sending fields the route rejects", async () => {
-    await call("ziki_create_idea", { title: "Bug title", summary: "Pressing Save does nothing on the page.", description: "Steps to reproduce it" });
-    expect(JSON.parse(sent().init.body as string)).toEqual({ title: "Bug title", summary: "Pressing Save does nothing on the page.", description: "Steps to reproduce it" });
+    await call("ziki_create_idea", { title: "Bug title", summary: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
+    expect(JSON.parse(sent().init.body as string)).toEqual({ title: "Bug title", summary: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
     expect((sent().init.headers as Record<string, string>)["Idempotency-Key"]).toBeTruthy();
   });
 

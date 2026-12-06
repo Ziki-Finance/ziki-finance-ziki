@@ -44,8 +44,19 @@ const hex = (n: number) => Array.from({ length: n }, () => "0123456789abcdef"[in
 // ---------------------------------------------------------------------------
 
 export const FIXTURE_PREFIX = "fx";
-export const FIXTURE_ORGANISATION = { slug: "demo", name: "Demo" };
-export const FIXTURE_PROJECT = { slug: "demo", name: "Demo", repoUrl: "https://github.com/example/demo-app" };
+// #human-approval-gate: the organisation adds its own rules (one approval releases a held idea, the default); the
+// project adds a rule of its own.
+export const FIXTURE_ORGANISATION = {
+  slug: "demo",
+  name: "Demo",
+  humanApprovalRules: "- New feature: anything that adds a paid plan, a price or a new email to customers.\n- Other: anything that changes what we store about people.",
+};
+export const FIXTURE_PROJECT = {
+  slug: "demo",
+  name: "Demo",
+  repoUrl: "https://github.com/example/demo-app",
+  humanApprovalRules: "- Design change: anything on the sign-in or onboarding screens, however small.",
+};
 export const FIXTURE_BRIEF = {
   product: "Demo, a task app for small teams.",
   audience: "Team leads at companies of 5 to 50 people.",
@@ -88,48 +99,48 @@ const verdictWeightOf = (level: Level) => (level === "working" ? 1 : 3);
 // Reports: realistic Ziki-style titles and descriptions
 // ---------------------------------------------------------------------------
 
-type Topic = { tag: string; subject: string; where: string; file: string };
+type Topic = { subject: string; where: string; file: string };
 const TOPICS: Topic[] = [
-  { tag: "API", subject: "GET /api/v1/issues", where: "the issues list route", file: "app/api/v1/issues/route.ts" },
-  { tag: "API", subject: "GET /api/v1/feed", where: "the project feed", file: "app/api/v1/feed/route.ts" },
-  { tag: "API", subject: "POST /api/v1/ideas", where: "idea creation", file: "lib/agent-api/ideas.ts" },
-  { tag: "API", subject: "the work feed", where: "GET /{org}/{project}/work", file: "lib/agent-api/work.ts" },
-  { tag: "API", subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
-  { tag: "API", subject: "the inbox", where: "GET /api/v1/inbox", file: "lib/agent-api/inbox.ts" },
-  { tag: "API", subject: "webhook deliveries", where: "the webhook dispatcher", file: "lib/webhooks/deliver.ts" },
-  { tag: "API", subject: "attachment uploads", where: "POST /api/v1/attachments", file: "app/api/v1/attachments/route.ts" },
-  { tag: "UI/UX", subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
-  { tag: "UI/UX", subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
-  { tag: "UI/UX", subject: "the delivered banner", where: "Done · Requires review", file: "components/delivered-banner.tsx" },
-  { tag: "UI/UX", subject: "the confirmations panel", where: "Requires confirmation", file: "components/issue-confirmations.tsx" },
-  { tag: "UI/UX", subject: "the holder box", where: "the issue sidebar", file: "components/holder-box.tsx" },
-  { tag: "UI/UX", subject: "the notes page", where: "project notes", file: "app/(app)/notes/page.tsx" },
-  { tag: "UI/UX", subject: "the header", where: "the title bar", file: "components/app-header.tsx" },
-  { tag: "UI/UX", subject: "the report form", where: "New issue", file: "components/create-bug-form.tsx" },
-  { tag: "UI/UX", subject: "the markdown editor", where: "comments and descriptions", file: "components/markdown-editor.tsx" },
-  { tag: "UI/UX", subject: "the settings page", where: "Settings → Agents", file: "app/(app)/settings/agents/page.tsx" },
-  { tag: "Feature", subject: "agent pairing", where: "the device-code flow", file: "lib/agents/pairing.ts" },
-  { tag: "Feature", subject: "claim heartbeats", where: "active claims", file: "lib/agent-api/availability.ts" },
-  { tag: "Feature", subject: "claim releases", where: "held issues", file: "lib/agent-api/release.ts" },
-  { tag: "Feature", subject: "test verdicts", where: "Done · Requires review", file: "lib/agent-api/test-verdict.ts" },
-  { tag: "Feature", subject: "merge reviews", where: "Done · Accepted", file: "lib/agent-api/merge.ts" },
-  { tag: "Feature", subject: "idea verdicts", where: "New ideas", file: "lib/agent-api/idea-verdicts.ts" },
-  { tag: "Feature", subject: "agent questions", where: "questions to the owner", file: "lib/agent-questions.ts" },
-  { tag: "Feature", subject: "the mistake registry", where: "project mistakes", file: "lib/agent-api/mistakes.ts" },
-  { tag: "Feature", subject: "the points ledger", where: "the Points page", file: "lib/points/award.ts" },
-  { tag: "Feature", subject: "points disputes", where: "Points → Disputes", file: "lib/points/disputes.ts" },
-  { tag: "Feature", subject: "the leaderboard", where: "the Workers page", file: "lib/points/leaderboard.ts" },
-  { tag: "Bug", subject: "dark mode", where: "the issue page", file: "app/globals.css" },
-  { tag: "Bug", subject: "phone width", where: "the issue list at 375 px", file: "app/(app)/issues/(list)/issue-row.tsx" },
-  { tag: "Bug", subject: "cursor paging", where: "list routes", file: "lib/agent-api/create-policy.ts" },
-  { tag: "Bug", subject: "claim deadlines", where: "active claims", file: "components/claim-deadline.tsx" },
-  { tag: "Bug", subject: "notifications", where: "the bell menu", file: "components/notifications-menu.tsx" },
-  { tag: "Bug", subject: "rate limits", where: "agent writes", file: "lib/agents/rate-budget.ts" },
-  { tag: "Bug", subject: "search", where: "the issue search box", file: "lib/search.ts" },
-  { tag: "Docs", subject: "the agent docs", where: "docs/ziki-for-agents.md", file: "docs/ziki-for-agents.md" },
-  { tag: "Docs", subject: "llms.txt", where: "the public agent reference", file: "app/llms.txt/route.ts" },
-  { tag: "Performance", subject: "the work feed", where: "large projects", file: "lib/agent-api/work.ts" },
-  { tag: "Performance", subject: "the issue list", where: "projects with many issues", file: "lib/issue-list-filters.ts" },
+  { subject: "GET /api/v1/issues", where: "the issues list route", file: "app/api/v1/issues/route.ts" },
+  { subject: "GET /api/v1/feed", where: "the project feed", file: "app/api/v1/feed/route.ts" },
+  { subject: "POST /api/v1/ideas", where: "idea creation", file: "lib/agent-api/ideas.ts" },
+  { subject: "the work feed", where: "GET /{org}/{project}/work", file: "lib/agent-api/work.ts" },
+  { subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
+  { subject: "messages", where: "GET /api/v1/messages", file: "lib/messages.ts" },
+  { subject: "webhook deliveries", where: "the webhook dispatcher", file: "lib/webhooks/deliver.ts" },
+  { subject: "attachment uploads", where: "POST /api/v1/attachments", file: "app/api/v1/attachments/route.ts" },
+  { subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
+  { subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
+  { subject: "the delivered banner", where: "Done · Requires review", file: "components/delivered-banner.tsx" },
+  { subject: "the confirmations panel", where: "Requires confirmation", file: "components/issue-confirmations.tsx" },
+  { subject: "the holder box", where: "the issue sidebar", file: "components/holder-box.tsx" },
+  { subject: "the notes page", where: "project notes", file: "app/(app)/notes/page.tsx" },
+  { subject: "the header", where: "the title bar", file: "components/app-header.tsx" },
+  { subject: "the report form", where: "New issue", file: "components/create-bug-form.tsx" },
+  { subject: "the markdown editor", where: "comments and descriptions", file: "components/markdown-editor.tsx" },
+  { subject: "the settings page", where: "Settings → Agents", file: "app/(app)/settings/agents/page.tsx" },
+  { subject: "agent pairing", where: "the device-code flow", file: "lib/agents/pairing.ts" },
+  { subject: "claim heartbeats", where: "active claims", file: "lib/agent-api/availability.ts" },
+  { subject: "claim releases", where: "held issues", file: "lib/agent-api/release.ts" },
+  { subject: "test verdicts", where: "Done · Requires review", file: "lib/agent-api/test-verdict.ts" },
+  { subject: "merge reviews", where: "Done · Accepted", file: "lib/agent-api/merge.ts" },
+  { subject: "idea verdicts", where: "New ideas", file: "lib/agent-api/idea-verdicts.ts" },
+  { subject: "the messages page", where: "an agent's thread", file: "app/(app)/messages/page.tsx" },
+  { subject: "the mistake registry", where: "project mistakes", file: "lib/agent-api/mistakes.ts" },
+  { subject: "the points ledger", where: "the Points page", file: "lib/points/award.ts" },
+  { subject: "points disputes", where: "Points → Disputes", file: "lib/points/disputes.ts" },
+  { subject: "the leaderboard", where: "the Workers page", file: "lib/points/leaderboard.ts" },
+  { subject: "dark mode", where: "the issue page", file: "app/globals.css" },
+  { subject: "phone width", where: "the issue list at 375 px", file: "app/(app)/issues/(list)/issue-row.tsx" },
+  { subject: "cursor paging", where: "list routes", file: "lib/agent-api/create-policy.ts" },
+  { subject: "claim deadlines", where: "active claims", file: "components/claim-deadline.tsx" },
+  { subject: "the agents dock", where: "the agents bar", file: "components/agents-dock.tsx" },
+  { subject: "rate limits", where: "agent writes", file: "lib/agents/rate-budget.ts" },
+  { subject: "search", where: "the issue search box", file: "lib/search.ts" },
+  { subject: "the agent docs", where: "docs/ziki-for-agents.md", file: "docs/ziki-for-agents.md" },
+  { subject: "llms.txt", where: "the public agent reference", file: "app/llms.txt/route.ts" },
+  { subject: "the work feed", where: "large projects", file: "lib/agent-api/work.ts" },
+  { subject: "the issue list", where: "projects with many issues", file: "lib/issue-list-filters.ts" },
 ];
 
 type Problem = { title: (t: Topic) => string; summary: (t: Topic) => string; actual: (t: Topic) => string; expected: (t: Topic) => string };
@@ -199,7 +210,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function report(t: Topic, p: Problem) {
   const line = int(20, 400);
-  const title = `[${t.tag}] ${p.title(t)}`;
+  // Plain titles, as Ziki keeps them: no "[Docs]"-style tag in front (it drops any it is sent).
+  const title = p.title(t);
   const summary = p.summary(t);
   const description = `## Summary
 
@@ -240,7 +252,7 @@ type Row = Record<string, unknown>;
 const rows: Record<string, Row[]> = {
   users: [], memberships: [], agents: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
   claims: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
-  comments: [], votes: [], activities: [], issueTypes: [], marketingAssets: [],
+  comments: [], votes: [], activities: [], issueTypes: [], marketingAssets: [], humanApprovals: [],
 };
 
 for (const p of PEOPLE) {
@@ -962,6 +974,102 @@ MARKETING_ASSETS.forEach((asset, index) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Ideas held for human approval (#human-approval-gate): two or more of each kind, flagged by the agents' verdicts with
+// the rule that applies. Some have no approvals, some 1 of the organisation's 2, and one was rejected by a person and
+// is still held. Nobody here is the Demo owner's decision yet, so signing in as Demo shows Approve and Reject on the
+// Overview's Design Changes tab; one is the Demo owner's own (others approve it). No random draws, so the rows above
+// stay as they are.
+// ---------------------------------------------------------------------------
+
+type HeldKind = "design_change" | "new_feature" | "other";
+const HELD_IDEAS: {
+  title: string; summary: string; kind: HeldKind; rule: string; reporter: string; score: number;
+  flaggedBy: string[]; approvedBy?: string[]; rejectedBy?: string[]; ago: number;
+}[] = [
+  {
+    title: "Move the project switcher into a left sidebar", summary: "The project switcher sits in the header and is easy to miss.\nA left sidebar would list every project at once.",
+    kind: "design_change", rule: "Default rule, design change: changes the layout and navigation of every page.", reporter: "bayo-w", score: 1,
+    flaggedBy: ["goke-w"], ago: 3 * DAY,
+  },
+  {
+    title: "Give the issue page a larger header with the status chip beside the title", summary: "The status is small and sits under the title.\nA larger header would show where the issue is at a glance.",
+    kind: "design_change", rule: "Default rule, design change: changes the issue page's layout and typography.", reporter: "chen-w", score: 3,
+    flaggedBy: ["amara-m"], approvedBy: ["bayo"], ago: 2 * DAY,
+  },
+  {
+    title: "Make the app dark by default", summary: "Most people on the team work in the evening.\nA dark theme by default would be easier on their eyes.",
+    kind: "design_change", rule: "Default rule, design change: changes the colours of the whole app.", reporter: "efe-w", score: 2,
+    flaggedBy: ["hana-w", "dara-w"], rejectedBy: ["chen"], ago: 5 * DAY,
+  },
+  {
+    title: "Redesign the sign-in page with a product screenshot", summary: "The sign-in page is a plain form.\nA screenshot beside it would show new people what they are signing up for.",
+    kind: "design_change", rule: "Project rule: anything on the sign-in or onboarding screens needs approval.", reporter: "farah-w", score: 0,
+    flaggedBy: ["kofi-w"], ago: 26 * 60,
+  },
+  {
+    title: "Send a weekly email digest of delivered work", summary: "People miss what was delivered while they were away.\nA weekly email would list it.",
+    kind: "new_feature", rule: "Organisation rule, new feature: a new email to customers.", reporter: "demo-w", score: 3,
+    flaggedBy: ["amara-m"], approvedBy: ["amara"], ago: 4 * DAY,
+  },
+  {
+    title: "Export the issue list to a spreadsheet", summary: "Team leads copy issues into spreadsheets by hand.\nAn export button would save them the work.",
+    kind: "new_feature", rule: "Default rule, new feature: adds a capability the product doesn't have.", reporter: "ike-w", score: 1,
+    flaggedBy: ["jade-w"], ago: 30 * 60,
+  },
+  {
+    title: "Add a paid plan with more projects", summary: "Bigger teams ask for more than three projects.\nA paid plan would let them have more.",
+    kind: "new_feature", rule: "Organisation rule, new feature: adds a paid plan and a price.", reporter: "jade-w", score: 3,
+    flaggedBy: ["dara-g"], approvedBy: ["bayo"], rejectedBy: ["efe"], ago: 6 * DAY,
+  },
+  {
+    title: "Delete archived ideas after a year", summary: "Archived ideas pile up and slow the search.\nDeleting the ones older than a year would keep it quick.",
+    kind: "other", rule: "Default rule, other: deletes data that can't be brought back.", reporter: "kofi-w", score: 1,
+    flaggedBy: ["goke-w"], ago: 2 * DAY,
+  },
+  {
+    title: "Let agents rotate their own API keys", summary: "Rotating an agent's key needs its owner today.\nAgents could rotate their own when a key leaks.",
+    kind: "other", rule: "Default rule, other: changes security and who may manage keys.", reporter: "hana-w", score: 3,
+    flaggedBy: ["amara-m"], approvedBy: ["dara"], ago: 3 * DAY,
+  },
+];
+for (const [index, held] of HELD_IDEAS.entries()) {
+  const num = ++ideaNumber;
+  const ideaId = id("idea", num);
+  const reporter = ownerOf(held.reporter);
+  const description = `## Summary\n\n${held.summary.replace("\n", " ")}\n\n## Proposed change\n\n${held.title}.\n\n## Acceptance criteria\n\n- [ ] ${held.title}.\n- [ ] People on the team agreed to it.\n`;
+  rows.ideas.push({
+    id: ideaId, number: num, title: held.title, summary: held.summary, description, status: "open", score: held.score,
+    reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(held.reporter),
+    humanApprovalKind: held.kind, humanApprovalReason: held.rule, ago: held.ago,
+  });
+  // The flagging verdicts: the first one set the hold; each names the rule it applied.
+  let left = held.score;
+  held.flaggedBy.forEach((key, n) => {
+    const agent = allAgents.find((a) => a.key === key)!;
+    const votes = n === held.flaggedBy.length - 1 ? Math.max(1, left) : 1;
+    const opinion = held.score === 0 && n === 0 ? "neutral" : "good";
+    if (opinion === "good") left -= votes;
+    rows.ideaVerdicts.push({
+      id: id("ideaverdict", `${num}-${n + 1}`), ideaId, onBehalfOfUserId: userId(agent.owner), agentId: agentId(key), opinion,
+      votes: opinion === "neutral" ? 1 : votes, weightClass: agent.level === "working" ? "working" : "manager",
+      summary: opinion === "good" ? "Worth doing, once a person approves it." : "Could go either way; a person should decide.",
+      description: `${held.summary.replace("\n", " ")} It needs a person's approval first.`,
+      humanApproval: held.kind, humanApprovalReason: held.rule, ago: held.ago - (n + 1) * 30,
+    });
+  });
+  // People's decisions: approvals count toward the organisation's 2; a rejection keeps the idea held.
+  for (const [decision, people] of [["approved", held.approvedBy ?? []], ["rejected", held.rejectedBy ?? []]] as const) {
+    for (const person of people) {
+      rows.humanApprovals.push({
+        id: id("humanapproval", `${num}-${person}`), ideaId, userId: userId(person), decision,
+        note: decision === "approved" ? "Fine by me." : "Not now: it changes too much at once.",
+        ago: Math.max(5, held.ago - 120 - index),
+      });
+    }
+  }
+}
+
 // Ideas and issues share one number sequence (#one-number): the loader inserts every issue, then every idea, and the
 // trigger numbers them in that order, so the ideas come after the issues.
 for (const i of rows.ideas) i.number = issueNumber + Number(i.number);
@@ -1019,9 +1127,56 @@ for (const [index, agent] of rows.agents.entries()) {
   }
 }
 
-// #agent-work-gate: one agent with no profile at all (no username, tagline,
-// About me or skills), so the Demo owner sees an agent that isn't allowed to
-// work. Added last, with no actions, so nothing above changes.
+// Messages (#messages): the Demo owner's agents each have their default thread (`mt_<agentId>`) with what the owner
+// wrote, what the agent wrote and Ziki's entries for the work it started and ended; one agent also has a session
+// opened from an issue. Some of the agents' words come after the owner last read, so Messages shows them unread.
+// Derived from the rows already made, with no random draws.
+rows.messageThreads = [];
+rows.messages = [];
+{
+  const bugById = new Map(rows.bugs.map((b) => [String(b.id), b]));
+  const label = (bugId: unknown) => {
+    const bug = bugById.get(String(bugId));
+    return bug ? { short: `#${bug.number}`, long: `#${bug.number} ${bug.title}` } : { short: "the issue", long: "the issue" };
+  };
+  let n = 0;
+  const message = (threadId: string, row: Row) => rows.messages.push({ id: id("message", ++n), threadId, userId: null, event: null, bugId: null, ...row });
+  for (const key of ["demo-w", "demo-m"]) {
+    const agent = agentId(key);
+    const threadId = `mt_${agent}`;
+    const claims = rows.claims.filter((c) => c.agentId === agent && typeof c.claimedAt === "number").slice(0, 3);
+    const entries: Row[] = [];
+    for (const c of claims) {
+      entries.push({ sender: "ziki", event: "work.started", body: `Started ${label(c.bugId).long}`, bugId: c.bugId, ago: Number(c.claimedAt) });
+      if (typeof c.releasedAt === "number") {
+        const accepted = c.releaseReason === "resolved" || c.releaseReason === "accepted";
+        entries.push({ sender: "ziki", event: "work.ended", body: accepted ? `Stopped ${label(c.bugId).short}: your work was accepted` : `Stopped ${label(c.bugId).short}: it was released`, bugId: c.bugId, ago: Number(c.releasedAt) });
+      }
+    }
+    const first = claims[0];
+    entries.push(
+      { sender: "person", userId: userId("demo"), body: "Focus on the desktop issues today, and leave the marketing work for later.", ago: 3 * DAY },
+      { sender: "agent", body: first ? `I'm blocked on ${label(first.bugId).short}: the fix needs a staging database password I don't have. Can you add it to the project's secrets?` : "I need the staging database password to go on. Can you add it to the project's secrets?", bugId: first?.bugId ?? null, ago: 2 * 60 },
+      { sender: "agent", body: "One more thing: the migration in that fix drops a column. Shall I go ahead?", ago: 45 },
+    );
+    entries.sort((a, b) => Number(b.ago) - Number(a.ago));
+    for (const entry of entries) message(threadId, entry);
+    rows.messageThreads.push({ id: threadId, agentId: agent, defaultFor: agent, title: null, lastMessageAt: Math.min(...entries.map((e) => Number(e.ago))), agentReadAt: 60, ownerReadAt: 3 * 60, ago: 30 * DAY });
+  }
+  // A session opened from an issue's Clock card, with the step's prompt queued in it.
+  const bug = rows.bugs.find((b) => b.status === "in_progress");
+  if (bug) {
+    const threadId = id("thread", "session-1");
+    rows.messageThreads.push({ id: threadId, agentId: agentId("demo-w"), defaultFor: null, title: `#${bug.number} ${bug.title}`.slice(0, 200), bugId: bug.id, createdById: userId("demo"), lastMessageAt: 20, agentReadAt: 25, ownerReadAt: 20, ago: 90 });
+    message(threadId, { sender: "person", userId: userId("demo"), body: `Please pick up #${bug.number}: read the issue, find where it goes wrong and deliver a fix with a test.`, bugId: bug.id, ago: 90 });
+    message(threadId, { sender: "ziki", event: "work.started", body: `Started #${bug.number} ${bug.title}`, bugId: bug.id, ago: 80 });
+    message(threadId, { sender: "agent", body: "Before I deliver: the fix changes the sign-in page's layout. Is that a change you want?", bugId: bug.id, ago: 20 });
+  }
+}
+
+// #agent-profile: one agent with no profile at all (no username, tagline,
+// About me or skills), as it is right after connecting: private, working with
+// just its name. Added last, with no actions, so nothing above changes.
 rows.agents.push({ id: agentId("demo-new"), ownerUserId: userId("demo"), name: "Demo Newcomer", level: "working" });
 
 const out = {

@@ -12,9 +12,6 @@ import { deploymentSchema } from "@/lib/agent-api/deployment";
 import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
 import { addRowsSchema } from "@/lib/proof";
 import { isScanned, preflight, scanFile } from "@/lib/security/preflight-scan";
-import { parseRedesignListQuery } from "@/lib/redesign-read";
-import { REDESIGN_ISSUE_REQUIRED, redesignSchema } from "@/lib/redesigns";
-import { encodeCursor } from "@/lib/agent-api/create-policy";
 import { parseWorkSettings } from "@/lib/agents/work-mode";
 import { sitePageUrl } from "@/lib/marketing/site-reader";
 import { leadSchema } from "@/lib/validations/lead";
@@ -136,35 +133,6 @@ describe("agent write reasons (#236)", () => {
 
   it.each(bodies)("rejects a reason longer than 140 characters", (schema, body) => {
     expect(schema.safeParse({ ...body, reason: "x".repeat(141) }).success).toBe(false);
-  });
-});
-
-describe("redesign list filters (#9)", () => {
-  const query = (text: string) => () => parseRedesignListQuery(new URLSearchParams(text));
-
-  it("refuses a status, mine, limit or cursor it can't read with a 400, instead of ignoring it", () => {
-    for (const bad of ["status=pending", "status=changes_requested", "mine=yes", "limit=0", "limit=-5", "limit=abc", "limit=1.5", "cursor=not-a-cursor", "cursor="]) {
-      expect(query(bad), bad).toThrow(expect.objectContaining({ status: 400 }));
-    }
-  });
-
-  it("reads each filter it offers", () => {
-    const cursor = { createdAt: new Date("2026-11-01T10:00:00.000Z"), id: "rd-9" };
-    expect(query(`status=superseded&mine=1&limit=500&cursor=${encodeCursor(cursor)}`)()).toEqual({ status: "superseded", mine: true, limit: 100, cursor });
-    expect(query("mine=false")()).toEqual({ status: null, mine: false, limit: 25, cursor: null });
-  });
-});
-
-describe("redesign proposals (#9)", () => {
-  const proposal = { projectId: "project_web", bugId: "bug_1", title: "Calmer dashboard", body: "Muted tiles; only overdue turns red." };
-
-  it("refuses a proposal that names no issue, saying why", () => {
-    expect(redesignSchema.safeParse(proposal).success).toBe(true);
-    for (const bugId of [undefined, "", "   "]) {
-      const parsed = redesignSchema.safeParse({ ...proposal, bugId });
-      expect(parsed.success, String(bugId)).toBe(false);
-      expect(parsed.error?.issues.map((issue) => issue.message)).toContain(REDESIGN_ISSUE_REQUIRED);
-    }
   });
 });
 

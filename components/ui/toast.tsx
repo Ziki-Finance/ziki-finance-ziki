@@ -18,11 +18,11 @@ import {
   type ToastTone,
 } from "@/lib/toast-store";
 
-type Notify = (message: React.ReactNode, tone?: ToastTone) => void;
+type ShowToast = (message: React.ReactNode, tone?: ToastTone) => void;
 
-const ToastContext = createContext<Notify | null>(null);
+const ToastContext = createContext<ShowToast | null>(null);
 
-const noop: Notify = () => {};
+const noop: ShowToast = () => {};
 
 /**
  * Show a short confirmation or error. Safe to call from anywhere under the
@@ -30,7 +30,7 @@ const noop: Notify = () => {};
  * that is reused on a provider-less route (the link-preview shell, say) still
  * renders.
  */
-export function useToast(): Notify {
+export function useToast(): ShowToast {
   return useContext(ToastContext) ?? noop;
 }
 
@@ -53,7 +53,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setToasts((list) => dismissToast(list, id));
   }, []);
 
-  const notify = useCallback<Notify>(
+  const showToast = useCallback<ShowToast>(
     (message, tone = "success") => {
       const id = nextToastId();
       setToasts((list) => addToast(list, { id, message, tone }));
@@ -77,7 +77,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const polite = toasts.filter((t) => t.tone !== "error");
   const assertive = toasts.filter((t) => t.tone === "error");
 
-  const value = useMemo(() => notify, [notify]);
+  const value = useMemo(() => showToast, [showToast]);
 
   return (
     <ToastContext.Provider value={value}>
@@ -89,7 +89,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 px-3 pb-4 sm:items-end sm:px-4">
         <ToastRegion
-          label="Notifications"
+          label="Status messages"
           live="polite"
           toasts={polite}
           onDismiss={dismiss}

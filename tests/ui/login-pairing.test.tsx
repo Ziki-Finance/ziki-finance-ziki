@@ -41,6 +41,7 @@ vi.mock("@/components/theme-toggle", () => ({
     }),
 }));
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("next/image", () => ({
   default: (props: { alt?: string }) => createElement("img", { alt: props.alt ?? "" }),
 }));
@@ -118,30 +119,51 @@ describe("pairing an agent (#431)", () => {
     render(
       <PairForm
         initialCode="ABCD-2345"
-        pending={{ name: "Ada's Claude", model: "Claude", level: "working", instructions }}
+        pending={{ name: "Ada's Claude", model: "Claude", description: null, level: "working", instructions, reconnecting: null }}
         unknownCode={false}
-        organisationName="Ziki"
-        instructionsMaxLength={4000}
+        organisations={[{ id: "org-ziki", name: "Ziki" }, { id: "org-acme", name: "Acme" }]}
+        currentOrganisationId="org-ziki"
+        limitAgents={null}
       />,
     );
 
-  it("keeps the owner's edit after a failed approval, and resubmits it rather than the agent's proposal", async () => {
+  it("keeps the owner's name and organisation after a failed approval, and resubmits them with the agent's brief", async () => {
     pairAgentAction.mockReset();
     pairAgentAction.mockResolvedValue({ ok: false, error: "Open an organisation first." });
     renderForm("Focus on desktop bugs.");
-    fireEvent.change(screen.getByLabelText(/Standing instructions/), { target: { value: "Owner-edited brief." } });
-    fireEvent.change(screen.getByLabelText("Max tasks at once"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Desktop fixer" } });
+    fireEvent.change(screen.getByLabelText("Organisation"), { target: { value: "org-acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
     await screen.findByText("Open an organisation first.");
     fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
     await waitFor(() => expect(pairAgentAction).toHaveBeenCalledTimes(2));
     const resubmitted = pairAgentAction.mock.calls[1][1] as FormData;
-    expect(resubmitted.get("instructions")).toBe("Owner-edited brief.");
-    expect(resubmitted.get("maxActiveTasks")).toBe("2");
+    expect(resubmitted.get("name")).toBe("Desktop fixer");
+    expect(resubmitted.get("organisationId")).toBe("org-acme");
+    expect(resubmitted.get("instructions")).toBe("Focus on desktop bugs.");
+  });
+
+  it("lists the agents to revoke while at the cap, and not once this one is approved", async () => {
+    pairAgentAction.mockReset();
+    pairAgentAction.mockResolvedValue({ ok: true, step: "done", name: "Ada's Claude" });
+    render(
+      <PairForm
+        initialCode="ABCD-2345"
+        pending={{ name: "Ada's Claude", model: "Claude", description: null, level: "working", instructions: null, reconnecting: null }}
+        unknownCode={false}
+        organisations={[{ id: "org-ziki", name: "Ziki" }]}
+        currentOrganisationId="org-ziki"
+        limitAgents={[{ id: "a1", name: "Old bot", model: null, paused: false, lastActiveAt: null, claimsLast30Days: 0 }]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
+    await screen.findByText("Agent approved");
+    expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
   });
 
   it("formats the pairing code and won't continue until it is valid", () => {
-    render(<PairForm initialCode="" pending={null} unknownCode={false} organisationName="Ziki" instructionsMaxLength={4000} />);
+    render(<PairForm initialCode="" pending={null} unknownCode={false} organisations={[{ id: "org-ziki", name: "Ziki" }]} currentOrganisationId="org-ziki" limitAgents={null} />);
     const input = screen.getByLabelText(/Pairing code/) as HTMLInputElement;
     expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(input, { target: { value: "abcd2345" } });

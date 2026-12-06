@@ -10,7 +10,7 @@ const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
   ideaVerdict: { findUnique: vi.fn(), upsert: vi.fn(), findMany: vi.fn() },
-  idea: { update: vi.fn(), findUniqueOrThrow: vi.fn() },
+  idea: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
   bug: { create: vi.fn(), update: vi.fn() },
   issueClaim: { count: vi.fn(async () => 0), create: vi.fn(async () => ({ id: "c1" })) },
   user: { findUnique: vi.fn(async () => ({ name: "Ada" })) },
@@ -55,7 +55,7 @@ const report = {
   createdByAgentId: "agent-ada",
 };
 
-const input = { opinion: "good" as const, summary: "Useful. It saves a click.", description: "The activity list is long; an icon would keep the page short." };
+const input = { opinion: "good" as const, summary: "Useful. It saves a click.", description: "The activity list is long; an icon would keep the page short.", humanApproval: "none" as const };
 const person = { organisationId: "t1", userId: "bob" };
 
 beforeEach(() => {
@@ -68,6 +68,8 @@ beforeEach(() => {
   db.ideaVerdict.findMany.mockResolvedValue([{ opinion: "good", votes: 1 }]);
   db.projectWorkflow.findUnique.mockResolvedValue(null);
   db.idea.findUniqueOrThrow.mockResolvedValue(report);
+  // No human approval needed unless a test says so (#human-approval-gate).
+  db.idea.findUnique.mockResolvedValue(null);
   db.bug.create.mockResolvedValue({ id: "b9", number: 42 });
 });
 
@@ -174,6 +176,37 @@ describe("giveIdeaVerdict", () => {
     const result = await giveIdeaVerdict(person, "p1", "i1", { ...input, opinion: "bad" });
     expect(result).toMatchObject({ ideaScore: 2, convertible: false });
     expect(db.ideaVerdict.upsert).toHaveBeenCalled();
+  });
+
+  it("refuses a verdict that doesn't judge human approval, and a flag without its rule (#human-approval-gate)", async () => {
+    const { humanApproval: _none, ...unjudged } = input;
+    await expect(giveIdeaVerdict(person, "p1", "7", unjudged)).rejects.toMatchObject({
+      status: 422, body: { error: "human_approval_judgement_required", field: "humanApproval" },
+    });
+    await expect(giveIdeaVerdict(person, "p1", "7", { ...input, humanApproval: "design_change" })).rejects.toMatchObject({
+      status: 422, body: { error: "human_approval_reason_required" },
+    });
+    expect(db.ideaVerdict.upsert).not.toHaveBeenCalled();
+  });
+
+  it("holds the idea on a verdict that flags a kind, keeping the first flag's kind (#human-approval-gate)", async () => {
+    // Enough good votes to reach the threshold: held, it isn't convertible.
+    db.projectWorkflow.findUnique.mockResolvedValue(DEFAULT_PROJECT_WORKFLOW);
+    db.$queryRaw.mockResolvedValue([idea({ score: 2 })]);
+    db.ideaVerdict.findMany.mockResolvedValue([{ opinion: "good", votes: 2 }, { opinion: "good", votes: 1 }]);
+    db.idea.findUnique.mockResolvedValue({ projectId: "p1", humanApprovalKind: "design_change", humanApprovalReason: "Changes the layout.", humanApprovals: [] });
+
+    const result = await giveIdeaVerdict(person, "p1", "7", { ...input, humanApproval: "design_change", humanApprovalReason: "Changes the layout." });
+
+    expect(db.ideaVerdict.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ humanApproval: "design_change", humanApprovalReason: "Changes the layout." }),
+    }));
+    expect(db.idea.updateMany).toHaveBeenCalledWith({
+      where: { id: "i1", humanApprovalKind: null },
+      data: { humanApprovalKind: "design_change", humanApprovalReason: "Changes the layout." },
+    });
+    expect(result).toMatchObject({ ideaScore: 3, convertible: false });
+    expect(db.bug.create).not.toHaveBeenCalled();
   });
 
   it("refuses more votes than the giver may give", async () => {
@@ -305,7 +338,32 @@ describe("convertIdea", () => {
     await convertIdea(agentOf("working"), "p1", "7");
 
     const data = db.bug.create.mock.calls[0][0].data;
-    expect(data).not.toHaveProperty("watches");
+  });
+
+  it("holds a flagged idea until the project's number of people approve it, a rejection included (#human-approval-gate)", async () => {
+    db.projectWorkflow.findUnique.mockResolvedValue({ ...DEFAULT_PROJECT_WORKFLOW, humanApprovalsNeeded: 2 });
+    const held = (decisions: Array<"approved" | "rejected">) => ({
+      projectId: "p1", humanApprovalKind: "design_change", humanApprovalReason: "Changes the layout.",
+      humanApprovals: decisions.map((decision, n) => ({ userId: `u${n}`, decision })),
+    });
+    db.idea.findUnique.mockResolvedValue(held(["approved", "rejected"]));
+    await expect(convertIdea(agentOf("working"), "p1", "7")).rejects.toMatchObject({
+      status: 409, body: { error: "human_approval_required", kind: "design_change", approvalsCount: 1, needed: 2 },
+    });
+    expect(db.bug.create).not.toHaveBeenCalled();
+    // The second approval releases it.
+    db.idea.findUnique.mockResolvedValue(held(["approved", "rejected", "approved"]));
+    await expect(convertIdea(agentOf("working"), "p1", "7")).resolves.toMatchObject({ issueId: "b9" });
+  });
+
+  it("uses the organisation's count when the project sets none (#human-approval-gate)", async () => {
+    db.projectWorkflow.findUnique.mockResolvedValue({ ...DEFAULT_PROJECT_WORKFLOW, humanApprovalsNeeded: null, project: { organisation: { humanApprovalsNeeded: 2 } } });
+    db.idea.findUnique.mockResolvedValue({
+      projectId: "p1", humanApprovalKind: "new_feature", humanApprovalReason: "A new capability.",
+      humanApprovals: [{ userId: "u1", decision: "approved" }],
+    });
+    await expect(convertIdea(agentOf("working"), "p1", "7")).rejects.toMatchObject({ status: 409, body: { error: "human_approval_required", needed: 2 } });
+    expect(db.bug.create).not.toHaveBeenCalled();
   });
 
   it("needs an open idea and a score at the threshold", async () => {
@@ -318,9 +376,9 @@ describe("convertIdea", () => {
   });
 
   it("follows the project's gates (#workflow-gates): no vote gate converts at any score, no confirmations starts the issue Open", async () => {
-    const organisation = { defaultIdeaThreshold: null, defaultIdeaApprovalsNeeded: null, defaultConfirmationsNeeded: null, defaultHumanApprovalsNeeded: null, _count: { memberships: 1 } };
-    // A new project's row: every gate inherits; a one-member organisation's built-in default has them all off.
-    db.projectWorkflow.findUnique.mockResolvedValue({ ideaThreshold: null, ideaApprovalsNeeded: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation } });
+    const organisation = { humanApprovalsNeeded: 1, defaultIdeaThreshold: null, defaultConfirmationsNeeded: null };
+    // A new project's row: every gate inherits, and the organisation's built-in default has them off.
+    db.projectWorkflow.findUnique.mockResolvedValue({ ideaThreshold: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation } });
     db.$queryRaw.mockResolvedValue([idea({ score: 0 })]);
     await expect(convertIdea(agentOf("working"), "p1", "7")).resolves.toMatchObject({ issueId: "b9", ideaThreshold: 0 });
     expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "open", substatus: "open" }) }));
@@ -328,7 +386,7 @@ describe("convertIdea", () => {
     // The organisation asks for votes: below them the idea stays an idea.
     db.bug.create.mockClear();
     resetWorkflowCache();
-    db.projectWorkflow.findUnique.mockResolvedValue({ ideaThreshold: null, ideaApprovalsNeeded: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation: { ...organisation, defaultIdeaThreshold: 2 } } });
+    db.projectWorkflow.findUnique.mockResolvedValue({ ideaThreshold: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation: { ...organisation, defaultIdeaThreshold: 2 } } });
     await expect(convertIdea(agentOf("working"), "p1", "7")).rejects.toMatchObject({ status: 409, body: { error: "below_threshold", ideaThreshold: 2 } });
     expect(db.bug.create).not.toHaveBeenCalled();
   });

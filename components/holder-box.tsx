@@ -30,15 +30,9 @@ function BigIcon({ children }: { children: React.ReactNode }) {
  */
 export function HolderBox({
   holds,
-  bugId,
-  isWatching,
-  isIssueOwner,
   hasPullRequest = false,
 }: {
   holds: ClaimHold[];
-  bugId: string;
-  isWatching: boolean;
-  isIssueOwner: boolean;
   hasPullRequest?: boolean;
 }) {
   if (holds.length === 0) return null;
@@ -81,7 +75,7 @@ export function HolderBox({
       {hasPullRequest && !waiting ? (
         <p className="mt-3 rounded-xl border border-zk-border bg-zk-surface px-4 py-3 text-sm text-zk-text2">Fix submitted · waiting for review.</p>
       ) : (
-        <ClaimClock bugId={bugId} claim={claimClockView(clocked)} isWatching={isWatching} isIssueOwner={isIssueOwner} />
+        <ClaimClock claim={claimClockView(clocked)} />
       )}
     </section>
   );

@@ -106,7 +106,7 @@ export function SkillApprovalsManager({ initialSubmissions = [] }: SkillApproval
 
   return (
     <div className="w-full max-w-full space-y-8 overflow-hidden">
-      {/* Toast Notification */}
+      {/* Toast */}
       {toastMessage && (
         <div
           role="status"

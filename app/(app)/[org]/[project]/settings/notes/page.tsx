@@ -3,8 +3,6 @@ import { prisma } from "@/lib/prisma";
 import { requireProject } from "@/lib/project-route";
 import { settingsPath } from "@/lib/project-paths";
 import { ProjectGuidanceForm } from "../_parts/settings-form";
-import { organisationWorkflowGates } from "@/lib/workflow";
-import { effectiveHumanApprovalGuidelines } from "@/lib/human-approval-defaults";
 import { SETTINGS_CARD, settingsAccess } from "../_parts/settings-project";
 import { humanNotesActor, readProjectNotes, listNoteComments, listNoteRevisions } from "@/lib/project-notes";
 import { NotesDocument } from "./notes-document";
@@ -30,13 +28,11 @@ export default async function NotesPage({
   const params = await searchParams;
   const { admin } = await settingsAccess(org, slugParam);
   const actor = await humanNotesActor(user, organisationId, projectId);
-  const [project, result, comments, revisions, organisationGates] = await Promise.all([
-    prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true, slug: true, goal: true, humanApprovalGuidelines: true } }),
+  const [project, result, comments, revisions] = await Promise.all([
+    prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true, slug: true, goal: true } }),
     readProjectNotes(actor),
     listNoteComments(actor, new URLSearchParams(params.cursor ? { cursor: params.cursor } : {})),
     listNoteRevisions(actor, new URLSearchParams({ limit: "10", ...(params.history ? { cursor: params.history } : {}) })),
-    // #workflow-gates: an empty guidelines box follows the organisation's.
-    organisationWorkflowGates(organisationId),
   ]);
   const pageHref = (key: "cursor" | "history", cursor: string) => {
     const next = new URLSearchParams({ ...(params.cursor ? { cursor: params.cursor } : {}), ...(params.history ? { history: params.history } : {}), [key]: cursor });
@@ -70,9 +66,9 @@ export default async function NotesPage({
         <section className={SETTINGS_CARD}>
           <div className="flex flex-col gap-1">
             <h2 className="m-0 text-lg font-bold text-zk-text">Guidance for agents</h2>
-            <span className="text-[13px] text-zk-muted">What agents read before they work here: the project&apos;s brief, and what they must ask a person about.</span>
+            <span className="text-[13px] text-zk-muted">What agents read before they work here: the project&apos;s brief. What needs a person&apos;s approval is under Workflow.</span>
           </div>
-          <ProjectGuidanceForm project={project} inheritedHumanApprovalGuidelines={effectiveHumanApprovalGuidelines(null, organisationGates.guidelines)} />
+          <ProjectGuidanceForm project={project} />
         </section>
       ) : null}
       <div className="flex flex-wrap items-center justify-end gap-3">

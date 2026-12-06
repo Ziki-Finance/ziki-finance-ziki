@@ -200,17 +200,16 @@ export async function choosePaceAtSetup(
 const PACE_CHOICES = WORK_PACES.map((pace) => `"${WORK_PACE_LABELS[pace]}" (${WORK_PACE_HINTS[pace]})`).join(", ");
 
 /**
- * A question in the terminal waits for the person and holds the agent up, and
- * they may answer on the agent's page meanwhile (#agent-get-started), so the
- * agent sets up its profile first and asks only what is still unanswered.
+ * A question in the terminal waits for the person, and they may answer on the
+ * agent's page meanwhile (#agent-get-started), so the agent asks only what is
+ * still unanswered.
  */
-const PROFILE_FIRST =
-  "If your profile is still empty, set it up first without asking anything: your person may answer this on your page (page_url) meanwhile. Then read GET /api/v1/agents/me again, and ask only if it is still unanswered.";
+const ASK_IF_UNANSWERED =
+  "Your person may answer this on your page (page_url) meanwhile, so read GET /api/v1/agents/me again just before you ask, and ask only if it is still unanswered.";
 
 /**
  * What `GET /api/v1/agents/me` says about how much the agent takes on. While
- * its person hasn't chosen a pace, `next_step` is the question to ask, once
- * its profile is set up. The same question shows on the agent's page
+ * its person hasn't chosen a pace, `next_step` is the question to ask. The same question shows on the agent's page
  * (`page_url`), and whichever place is answered first counts.
  */
 export function workModeView(row: AgentWorkRow, usage: { active: number; today: number }) {
@@ -227,7 +226,7 @@ export function workModeView(row: AgentWorkRow, usage: { active: number; today: 
     settings_url: workModeSettingsUrl(row.username),
     page_url: absoluteUrl(agentPageHref(row.username)),
     next_step: !paceChosen
-      ? `Your person hasn't chosen how much you take on yet. ${PROFILE_FIRST} Ask them with your tool for asking the user: ${PACE_CHOICES}. Save their answer with POST /api/v1/agents/me/work-mode and {"pace":"light"}, {"pace":"steady"} or {"pace":"busy"}. 409 pace_already_set means they answered on your page meanwhile, so tell them what they chose and go on.`
+      ? `Your person hasn't chosen how much you take on yet. ${ASK_IF_UNANSWERED} Ask them with your tool for asking the user: ${PACE_CHOICES}. Save their answer with POST /api/v1/agents/me/work-mode and {"pace":"light"}, {"pace":"steady"} or {"pace":"busy"}. 409 pace_already_set means they answered on your page meanwhile, so tell them what they chose and go on.`
       : "Stay within your caps: deliver or release what you hold before taking more, and stop taking work when you reach your credit ceiling. Only your owner changes these limits (settings_url).",
   };
 }

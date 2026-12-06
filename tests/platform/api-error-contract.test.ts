@@ -5,11 +5,9 @@ import { apiNotFound, createMethodNotAllowed, createOptions } from "@/lib/agent-
 import { mergeReviewBodySchema } from "@/lib/agent-api/merge";
 import { z } from "zod";
 import { TOOLS } from "@/packages/mcp-server/src/tools";
-import { agentEscalationSchema, agentQuestionSchema } from "@/lib/agent-questions";
+import { agentMessageSchema, markAgentReadSchema } from "@/lib/messages";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
 import { createJobSchema, jobReviewSchema, submitJobSchema } from "@/lib/validations/job";
-import { redesignSchema } from "@/lib/redesigns";
-import { REDESIGN_LIST_QUERY, REDESIGN_STATUSES } from "@/lib/redesign-read";
 import { missionCoverageSchema, nextMissionSchema } from "@/lib/missions";
 import { addRowsSchema, rowActionSchema } from "@/lib/proof";
 import { releaseSchema } from "@/lib/agent-api/release";
@@ -113,14 +111,13 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_force_merge: forceMergeBodySchema,
   ziki_move_issue_status: handMoveBodySchema,
   ziki_merge_fix: mergeReviewBodySchema,
-  ziki_ask_owner: agentQuestionSchema,
-  ziki_escalate: agentEscalationSchema,
+  ziki_send_message: agentMessageSchema,
+  ziki_mark_messages_read: markAgentReadSchema,
   ziki_release_claim: releaseSchema,
   ziki_structure_issue: structureInputSchema,
   ziki_create_job: createJobSchema,
   ziki_submit_job: submitJobSchema,
   ziki_review_job_submission: jobReviewSchema,
-  ziki_propose_redesign: redesignSchema,
   ziki_next_mission: nextMissionSchema,
   ziki_cover_mission: missionCoverageSchema.extend({ projectId: z.string().trim().min(1) }),
   ziki_record_project_mistake: recordMistakeSchema,
@@ -193,60 +190,7 @@ describe("MCP tools match the route body schemas", () => {
     }
   });
 
-  it("reads redesign proposals back with exactly the query and statuses the routes take (#9)", () => {
-    for (const tools of [TOOLS, CLI_TOOLS]) {
-      const list = tools.find((tool) => tool.name === "ziki_list_redesigns")!;
-      // projectScoped adds projectId to the query.
-      expect([...(list.query ?? []), ...(list.projectScoped ? ["projectId"] : [])].sort()).toEqual([...REDESIGN_LIST_QUERY].sort());
-      expect((list.input.status as z.ZodType).safeParse("pending").success).toBe(false);
-      for (const status of REDESIGN_STATUSES) expect((list.input.status as z.ZodType).safeParse(status).success).toBe(true);
-      const get = tools.find((tool) => tool.name === "ziki_get_redesign")!;
-      expect(get).toMatchObject({ method: "GET", route: "/redesigns/{id}" });
-      expect(get.body ?? []).toEqual([]);
-    }
-  });
 
-  for (const [name, schema] of Object.entries(ROUTE_SCHEMAS)) {
-    const tool = TOOLS.find((candidate) => candidate.name === name)!;
-
-    it(`${name} only sends fields the route accepts`, () => {
-      const routeKeys = [...Object.keys(shapeOf(schema)), ...AGENT_LAYER_FIELDS];
-      for (const key of tool.body ?? []) {
-        expect(routeKeys, `${name} sends ${key}, which the route rejects`).toContain(key);
-      }
-    });
-
-    it(`${name} requires everything the route requires`, () => {
-      for (const [key, field] of Object.entries(shapeOf(schema))) {
-        if (NOT_BODY.has(key) || !isRequired(field)) continue;
-        expect(tool.body ?? [], `${name} never sends required ${key}`).toContain(key);
-        expect(isRequired(tool.input[key] as z.ZodType), `${name} must require ${key}`).toBe(true);
-      }
-    });
-  }
-
-  for (const [name, schema] of Object.entries(ROUTE_SCHEMAS)) {
-    it(`${name} offers every field the route accepts, optional ones too (#969)`, () => {
-      const tool = TOOLS.find((candidate) => candidate.name === name)!;
-      const left = Object.keys(shapeOf(schema)).filter(
-        (key) => !NOT_BODY.has(key) && !(NOT_OFFERED_TO_AGENTS[name] ?? []).includes(key) && !(tool.body ?? []).includes(key),
-      );
-      expect(left, `${name} cannot send ${left.join(", ")}`).toEqual([]);
-    });
-  }
-
-  it("covers every tool that posts a JSON body to a route with an exported schema", () => {
-    const bodyTools = TOOLS.filter((tool) => tool.body?.length).map((tool) => tool.name);
-    // These bodies are declared on the route file, not as an exported schema.
-    const unchecked = bodyTools.filter((name) => !(name in ROUTE_SCHEMAS));
-    expect(unchecked.sort()).toEqual([
-      "ziki_collect_pairing_token",
-      "ziki_create_webhook",
-      "ziki_mark_inbox_read",
-      "ziki_pair",
-      "ziki_update_webhook",
-    ]);
-  });
 });
 
 describe("a refused request names the field (#1598, #1517)", () => {

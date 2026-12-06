@@ -20,7 +20,6 @@ vi.mock("@/app/actions/issues", () => ({
   editPullRequestUrlAction: mocks.editPullRequestUrl,
 }));
 vi.mock("@/app/actions/confirmations", () => ({ giveConfirmationAction: vi.fn() }));
-vi.mock("@/app/actions/watch", () => ({ setWatchingAction: vi.fn() }));
 const decisionActions = vi.hoisted(() => ({ respond: vi.fn(async () => ({ ok: true as const })), agree: vi.fn(async () => ({ ok: true as const })) }));
 vi.mock("@/app/actions/your-decision", () => ({ respondToCloseAction: decisionActions.respond, agreeWithCloseAction: decisionActions.agree }));
 
@@ -482,11 +481,8 @@ describe("Marketing task detail (M-UI-4)", () => {
           expireAt: null,
           deliveredAt: null,
           frozen: false,
-          waitingOnOwner: false,
           agentPaused: false,
         }]}
-        isWatching={false}
-        isIssueOwner={false}
         deliveries={[]}
         reviews={[]}
         commentsSlot={<div data-testid="comments-content">Comments Content</div>}

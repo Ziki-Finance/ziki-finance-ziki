@@ -6,7 +6,7 @@ import { ZEDU_SLUG } from "@/lib/organisation";
 import { readActiveOrganisationCookie } from "@/lib/organisations";
 
 /**
- * The organisation every read and write of issues, comments and notifications is
+ * The organisation every read and write of issues and comments is
  * scoped to (#425).
  *
  * The organisation comes from the person's membership, never from merely having a
@@ -111,22 +111,6 @@ export function isMissingOrganisationColumnError(error: unknown): boolean {
 /** Comments on issues in `organisationId`. */
 export function commentInOrganisation(organisationId: string | null): { bug: OrganisationScope } {
   return { bug: bugInOrganisation(organisationId) };
-}
-
-/**
- * Notifications in `organisationId`. Personal notifications without an organisation stay
- * visible in each organisation; the feed can bypass this scope for all organisations.
- * A organisation invite is personal too: the recipient is not in that organisation yet,
- * so hiding it behind the destination organisation means they never see it.
- */
-export function notificationInOrganisation(
-  organisationId: string | null,
-  allOrganisations = false,
-): Prisma.NotificationWhereInput {
-  if (allOrganisations) return {};
-  const invite = { kind: "organisation_invite" };
-  if (!organisationId) return { OR: [{ organisationId: null }, invite] };
-  return { OR: [{ organisationId: null }, { organisationId }, invite] };
 }
 
 /** Shown when someone without a organisation tries to file an issue. */

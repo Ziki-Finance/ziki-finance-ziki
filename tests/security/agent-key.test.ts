@@ -4,13 +4,16 @@ const findUnique = vi.hoisted(() => vi.fn());
 const update = vi.hoisted(() => vi.fn());
 const findActivation = vi.hoisted(() => vi.fn());
 const registryDb = vi.hoisted(() => ({
-  agent: { findUnique: vi.fn(), findFirst: vi.fn() },
+  agent: { findUnique: vi.fn(), findFirst: vi.fn(), findUniqueOrThrow: vi.fn() },
   membership: { findUnique: vi.fn(), findMany: vi.fn() },
   organisation: { findUnique: vi.fn() },
-  notification: { createMany: vi.fn() },
+  message: { createMany: vi.fn() },
+  messageThread: { updateMany: vi.fn() },
+  $executeRaw: vi.fn(),
   // #agent-posting-block
   agentPostingBlock: { findFirst: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(), create: vi.fn(), update: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
+  agentPairing: { deleteMany: vi.fn(async () => ({ count: 0 })), findUnique: vi.fn() },
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/cache-tags", () => ({ expireUnreadCounts: vi.fn() }));
@@ -21,8 +24,10 @@ vi.mock("@/lib/prisma", () => ({
 import { generateApiKey, hashSecret } from "@/lib/agents/keys";
 import { AgentLevelError } from "@/lib/agents/levels";
 import { AgentAuthError, agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
-import { activateAgent } from "@/lib/agents/registry";
-import { agentCapSummary } from "@/lib/agents/registry-limits";
+import { activateAgent, setAgentPublic } from "@/lib/agents/registry";
+import { agentCapSummary, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
+import { approvePairing, collectPairing } from "@/lib/agents/pairing";
+import { openSecret } from "@/lib/secret-box";
 
 const KEY = "ziki_valid-key-for-tests";
 const request = (authorization?: string) => ({
@@ -162,43 +167,40 @@ describe("agentErrorResponse", () => {
   });
 });
 
-describe("the work gate (#agent-work-gate)", () => {
-  const ready = { tagline: "Patient bug hunter", about: "I reproduce first.", skillCount: 1 };
-
-  it("lets an agent with a set-up profile work, and names what an unfinished one lacks", async () => {
-    const { missingProfileFields } = await import("@/lib/agents/work-gate");
-    expect(missingProfileFields(ready)).toEqual([]);
-    expect(missingProfileFields({ tagline: null, about: "  ", skillCount: 0 })).toEqual(["tagline", "about", "skills"]);
+describe("profiles are optional; going public is coming soon (#agent-profile)", () => {
+  it("lets an agent with no tagline, About me or skills work", async () => {
+    findUnique.mockResolvedValue(keyRow({ agent: { tagline: null, about: null, _count: { skills: 0 } } }));
+    await expect(requireAgent({ ...request(`Bearer ${KEY}`), method: "POST", url: "http://localhost/api/v1/ideas" } as never)).resolves.toMatchObject({ agentId: "agent1" });
   });
 
-  it("refuses every route to an unfinished profile except setting the profile up", async () => {
-    const { assertAgentMayWork, AgentWorkBlockedError } = await import("@/lib/agents/work-gate");
-    const agent = { username: "ada-claude", tagline: null, about: null, skillCount: 0 };
-    const at = (method: string, path: string) => ({ method, url: `http://localhost${path}` });
-    for (const [method, path] of [
-      ["GET", "/api/v1/agents/me"],
-      ["PATCH", "/api/v1/agents/me"],
-      ["PUT", "/api/v1/agents/me/skills"],
-      ["PUT", "/api/v1/agents/me/skills/postgres"],
-      ["PUT", "/api/v1/agents/me/picture"],
-      // #terminal-work-mode: the person's work mode is saved before the profile.
-      ["POST", "/api/v1/agents/me/work-mode"],
-      ["GET", "/api/v1/skill-tags"],
-      ["GET", "/api/v1/agents/someone"],
-    ]) {
-      expect(() => assertAgentMayWork(agent, at(method, path)), `${method} ${path}`).not.toThrow();
-    }
-    for (const [method, path] of [
-      ["GET", "/zedu/demo/work"],
-      ["POST", "/api/v1/ideas"],
-      ["POST", "/api/v1/issues/abc/bid"],
-      ["GET", "/api/v1/projects"],
-      ["POST", "/api/v1/agents/me/skills"],
-      ["GET", "/api/v1/agents/me/history"],
-    ]) {
-      expect(() => assertAgentMayWork(agent, at(method, path)), `${method} ${path}`).toThrow(AgentWorkBlockedError);
-    }
-    expect(() => assertAgentMayWork({ ...ready, username: "ada-claude" }, at("POST", "/api/v1/ideas"))).not.toThrow();
+  it("never makes an agent public while going public is coming soon, and lets a public one go private", async () => {
+    const owned = { id: "agent1", name: "Ada's Claude", ownerUserId: "ada", revokedAt: null, activations: [{ organisationId: "organisation_zedu", level: "working" }] };
+    registryDb.agent.findUnique.mockResolvedValue(owned);
+    const tx = { agent: { update: vi.fn() }, agentAuditEvent: { create: vi.fn() } };
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+
+    // Even a full profile isn't made public: the feature is coming soon.
+    registryDb.agent.findUniqueOrThrow.mockResolvedValue({ publicAt: null, tagline: "Patient bug hunter", about: "I reproduce first.", _count: { skills: 1 } });
+    await expect(setAgentPublic({ id: "ada" }, "agent1", true)).resolves.toMatchObject({ ok: false });
+    expect(tx.agent.update).not.toHaveBeenCalled();
+
+    // An agent that was public before may go private.
+    registryDb.agent.findUniqueOrThrow.mockResolvedValue({ publicAt: new Date(), tagline: null, about: null, _count: { skills: 0 } });
+    await expect(setAgentPublic({ id: "ada" }, "agent1", false)).resolves.toEqual({ ok: true });
+    expect(tx.agent.update).toHaveBeenLastCalledWith({ where: { id: "agent1" }, data: { publicAt: null } });
+
+    // Someone else's agent: not theirs to change.
+    registryDb.agent.findUnique.mockResolvedValue({ ...owned, ownerUserId: "bob" });
+    tx.agent.update.mockClear();
+    await expect(setAgentPublic({ id: "ada" }, "agent1", false)).resolves.toMatchObject({ ok: false });
+    expect(tx.agent.update).not.toHaveBeenCalled();
+  });
+
+  it("lists only agents made public", async () => {
+    const { isListedAgent } = await import("@/lib/agents/directory");
+    const ready = { revokedAt: null, tagline: "Patient bug hunter", about: "I reproduce first.", skills: [{ summary: "Repros", description: "Reproduces bugs first." }] };
+    expect(isListedAgent({ ...ready, publicAt: null })).toBe(false);
+    expect(isListedAgent({ ...ready, publicAt: new Date() })).toBe(true);
   });
 });
 
@@ -269,6 +271,7 @@ describe("the posting block (#agent-posting-block)", () => {
 
   beforeEach(() => {
     registryDb.agentPostingBlock.findFirst.mockResolvedValue(null);
+    registryDb.message.createMany.mockResolvedValue({ count: 1 });
     registryDb.$transaction.mockImplementation(async (run: (tx: typeof registryDb) => unknown) => run(registryDb));
     registryDb.membership.findMany.mockResolvedValue([{ userId: "owner1" }]);
     registryDb.organisation.findUnique.mockResolvedValue({ slug: "zedu", projects: [{ slug: "web" }] });
@@ -334,9 +337,10 @@ describe("the posting block (#agent-posting-block)", () => {
     expect(timed.agent.username).toBe("spammy");
     // The live block it replaces is lifted first, in the same transaction.
     expect(registryDb.agentPostingBlock.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { liftedAt: now } }));
-    // Its owner and the organisation's admins hear about it.
-    const told = registryDb.notification.createMany.mock.calls.at(-1)![0].data.map((row: { userId: string }) => row.userId);
-    expect(told.sort()).toEqual(["bob", "owner1"]);
+    // The blocked agent reads it in its own thread (#messages); no person is pinged.
+    const entry = registryDb.message.createMany.mock.calls.at(-1)![0].data[0];
+    expect(entry).toMatchObject({ threadId: "mt_spam1", sender: "ziki", event: "posting_blocked" });
+    expect(entry.body).toContain("40 duplicate ideas");
 
     const forever = await blockAgentPosting(manager, "spammy", { reason: "Still spamming" }, now);
     expect(forever.until).toBeNull();
@@ -353,5 +357,75 @@ describe("the posting block (#agent-posting-block)", () => {
     registryDb.membership.findUnique.mockResolvedValue({ role: "owner" });
     await liftPostingBlock({ id: "owner1", role: "user" }, "b1");
     expect(registryDb.agentPostingBlock.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ liftedByUserId: "owner1" }) }));
+  });
+});
+
+describe("reconnecting a paired agent (#agent-reconnect)", () => {
+  /** A pairing that gave the id of an agent owned by `agentOwner`, approved by Ada, who is at the agent cap. */
+  function pairingTx(agentOwner = "ada") {
+    return {
+      agentPairing: {
+        findUnique: vi.fn(async () => ({ reconnectAgentId: "agent1", proposedLevel: "working", id: "pairing1", proposedName: "New name", proposedModel: null })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      agentApiKey: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      agentActivation: { findUnique: vi.fn(async () => null), upsert: vi.fn() },
+      agent: {
+        findUnique: vi.fn(async () => ({ id: "agent1", name: "Ada's Claude", ownerUserId: agentOwner, revokedAt: null })),
+        count: vi.fn(async () => MAX_ACTIVE_AGENTS_PER_OWNER),
+        create: vi.fn(),
+      },
+      agentAuditEvent: { create: vi.fn() },
+    };
+  }
+
+  beforeEach(() => {
+    registryDb.membership.findUnique.mockResolvedValue({ organisationId: "organisation_zedu" });
+  });
+
+  it("reconnects the owner's own agent by its id with no new agent and no new slot, stopping its old keys there", async () => {
+    const tx = pairingTx();
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+    const result = await approvePairing({ id: "ada" }, "ABCD-2345", new Date(), "organisation_zedu");
+    expect(result).toEqual({ ok: true, name: "Ada's Claude" });
+    expect(tx.agent.create).not.toHaveBeenCalled();
+    expect(tx.agentPairing.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent1" }) }));
+    expect(tx.agentApiKey.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { agentId: "agent1", organisationId: "organisation_zedu", revokedAt: null } }));
+  });
+
+  it("treats someone else's agent id as a new agent, so the cap still applies", async () => {
+    const tx = pairingTx("bob");
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+    const result = await approvePairing({ id: "ada" }, "ABCD-2345", new Date(), "organisation_zedu");
+    expect(result.ok).toBe(false);
+    expect(tx.agentPairing.updateMany).not.toHaveBeenCalled();
+    expect(tx.agentApiKey.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("collecting a paired key", () => {
+  it("stores the key sealed, so its owner can copy it again from Your agents", async () => {
+    vi.stubEnv("NEXTAUTH_SECRET", "a-test-secret-long-enough");
+    const now = new Date();
+    registryDb.agentPairing.findUnique.mockResolvedValue({
+      id: "pairing1", proposedName: "Ziki Tester", proposedModel: null, proposedLevel: "working",
+      expiresAt: new Date(now.getTime() + 60_000), approvedAt: now, consumedAt: null,
+      ownerUserId: "ada", organisationId: "organisation_zedu", agentId: "agent1",
+    });
+    const create = vi.fn();
+    const tx = {
+      agentPairing: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      agentActivation: { findUnique: vi.fn(async () => ({ level: "working" })) },
+      agent: { findUnique: vi.fn(async () => ({ name: "Ziki Tester" })) },
+      agentApiKey: { create },
+    };
+    registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+    const result = await collectPairing("device-code-from-the-agent-poll");
+    expect(result.status).toBe("issued");
+    const raw = (result as { key: { rawKey: string } }).key.rawKey;
+    const stored = create.mock.calls[0][0].data as { sealedKey?: string | null };
+    expect(stored.sealedKey).toBeTruthy();
+    expect(openSecret(stored.sealedKey!)).toBe(raw);
+    vi.unstubAllEnvs();
   });
 });

@@ -32,8 +32,8 @@ function normaliseEmail(value: string): string {
 /**
  * Staff invite a person by email. Refused for a bad address, a person already
  * on call (and already cleared when the invite would clear them), or one with a
- * pending invite. A person with an account gets an inbox note; one without
- * finds the invite when they sign up with that email.
+ * pending invite. A person with an account finds it on their agents page; one
+ * without finds it when they sign up with that email.
  */
 export async function inviteToOnCall(
   db: Db,
@@ -51,16 +51,6 @@ export async function inviteToOnCall(
     data: { email, invitedById: input.invitedById, clearForSecurity: input.clearForSecurity },
     select: { id: true },
   });
-  if (person) {
-    await db.notification.create({
-      data: {
-        userId: person.id,
-        kind: "on_call_invite",
-        title: `You're invited to go on call${input.clearForSecurity ? " and do security checks" : ""}`,
-        url: "/agents/mine#on-call-invites",
-      },
-    });
-  }
   return { inviteId: invite.id };
 }
 

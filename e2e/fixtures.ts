@@ -96,7 +96,6 @@ export async function fileIssue(page: Page, title: string) {
           // A project that needs no confirmations (#workflow-gates, the default) starts its issues Open.
           status: "open",
           substatus: "open",
-          watches: { create: { userId: idea.reporterId } },
         },
         select: { id: true, number: true },
       });

@@ -42,18 +42,12 @@ const db = vi.hoisted(() => ({
   projectWorkflow: { findUnique: vi.fn() },
   project: { findFirst: vi.fn() },
   agentMistake: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), findMany: vi.fn() },
-  supportThread: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
-  notification: { createMany: vi.fn() },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
-const redesign = vi.hoisted(() => ({ assertRedesignOpen: vi.fn() }));
-vi.mock("@/lib/redesigns", () => ({ assertRedesignOpen: redesign.assertRedesignOpen }));
 
-const notify = vi.hoisted(() => ({ notifyMergeFailed: vi.fn() }));
-vi.mock("@/lib/agent-notifications", () => ({ notifyMergeFailed: notify.notifyMergeFailed }));
 
 
 import { acceptFix as acceptFixRaw } from "@/lib/agent-api/merge";
@@ -188,7 +182,6 @@ beforeEach(() => {
   db.agentEvent.create.mockResolvedValue({ id: "e1" });
   db.webhookSubscription.findMany.mockResolvedValue([]);
   db.agentAuditEvent.findMany.mockResolvedValue([]);
-  redesign.assertRedesignOpen.mockResolvedValue(undefined);
   db.testVerdict.findMany.mockImplementation(async ({ where }: { where: { pullRequestUrl?: string } }) =>
     state.verdicts.filter(
       (v) => v.bugId === "bug1" && v.goodToMerge && (where.pullRequestUrl === undefined || v.pullRequestUrl === where.pullRequestUrl),
@@ -391,7 +384,6 @@ describe("acceptFix: the latest pull request report must say it can merge (#pr-r
 
     expect(result).toMatchObject({ status: 409, error: "needs_pr_report", todo: expect.stringContaining("pull-request-status") });
     acceptsNothing();
-    expect(notify.notifyMergeFailed).not.toHaveBeenCalled();
   });
 
   it("does not accept when the reported head commit moved after the testers approved it", async () => {
@@ -462,9 +454,8 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       where: { id: "bug1" },
       data: { status: "resolved", substatus: "published" },
     });
-    // No pull request, confirmation, redesign or PR report gate is consulted.
+    // No pull request, confirmation or PR report gate is consulted.
     expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
-    expect(redesign.assertRedesignOpen).not.toHaveBeenCalled();
     expect(db.issueConfirmation.findMany).not.toHaveBeenCalled();
   });
 

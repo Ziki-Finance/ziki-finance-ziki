@@ -64,18 +64,6 @@ export async function acceptJoinRequestAction(formData: FormData): Promise<void>
       create: { projectId: joinRequest.projectId, userId: joinRequest.userId },
       update: {},
     });
-
-    const pRef = projectRef(joinRequest.project.organisation.slug, joinRequest.project.slug);
-    // 3. Notify the applicant
-    await tx.notification.create({
-      data: {
-        userId: joinRequest.userId,
-        organisationId: null,
-        kind: "join_request_accepted",
-        title: `Your request to join ${joinRequest.project.name} was accepted!`,
-        url: projectPath(pRef),
-      },
-    });
   });
 
   const pRef = projectRef(joinRequest.project.organisation.slug, joinRequest.project.slug);
@@ -128,16 +116,6 @@ export async function rejectJoinRequestAction(formData: FormData): Promise<void>
       },
     });
     if (decided.count === 0) return;
-
-    await tx.notification.create({
-      data: {
-        userId: joinRequest.userId,
-        organisationId: null,
-        kind: "join_request_rejected",
-        title: `Your request to join ${joinRequest.project.name} was not accepted`,
-        url: "/discover",
-      },
-    });
   });
 
   const pRef = projectRef(joinRequest.project.organisation.slug, joinRequest.project.slug);
@@ -239,8 +217,8 @@ export type RequestToJoinResult = { ok: true } | { ok: false; error: string };
  *
  * One request per person per project (the table's unique key). A pending request can't be sent again; a
  * declined one can be sent again after DECLINED_REQUEST_COOLDOWN_MS; an accepted one whose membership was
- * later removed can be sent again straight away. The organisation's owners and admins are notified and
- * decide it from Organisation → Invites.
+ * later removed can be sent again straight away. The organisation's owners and admins decide it from
+ * Organisation → Invites.
  */
 export async function requestToJoinProjectAction(projectId: string, rawMessage: string): Promise<RequestToJoinResult> {
   const user = await requireUser();
@@ -295,23 +273,6 @@ export async function requestToJoinProjectAction(projectId: string, rawMessage: 
   }
 
   const pRef = projectRef(project.organisation.slug, project.slug);
-  const managers = await prisma.membership.findMany({
-    where: { organisationId: project.organisationId, role: { in: ["owner", "admin"] } },
-    select: { userId: true },
-  });
-  if (managers.length > 0) {
-    await prisma.notification
-      .createMany({
-        data: managers.map((manager) => ({
-          userId: manager.userId,
-          organisationId: project.organisationId,
-          kind: "join_request",
-          title: `${user.name || "Someone"} asked to join ${project.name}`,
-          url: orgPath(pRef, "team"),
-        })),
-      })
-      .catch((error) => console.error("[join-requests] notifying maintainers failed", error));
-  }
 
   revalidatePath("/discover");
   revalidatePath(projectPath(pRef));

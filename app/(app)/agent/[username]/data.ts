@@ -54,11 +54,6 @@ export async function loadAgentStuckContext({
     },
     select: {
       pausedAt: true,
-      questions: {
-        where: { answeredAt: null, OR: [{ bug: { organisationId } }, { bugId: null }] },
-        take: 1,
-        select: { id: true },
-      },
       claims: {
         where: { status: "active", releasedAt: null, bug: { organisationId } },
         orderBy: [{ claimedAt: "desc" }, { id: "desc" }],
@@ -68,7 +63,6 @@ export async function loadAgentStuckContext({
           claimedAt: true,
           clockStartedAt: true,
           deliveredAt: true,
-          waitingOnOwnerSince: true,
           bug: {
             select: {
               number: true,
@@ -91,7 +85,8 @@ export async function loadAgentStuckContext({
   const clockInput = claim ? { ...claim, pausedAt: agent.pausedAt } : null;
   const stalled = Boolean(claimHeld && clockInput && isClaimStalled({ claim: clockInput, now }));
   const status = classifyAgentStatus({
-    hasUnansweredQuestion: agent.questions.length > 0,
+    // Only whether it is stuck matters here, so what it wrote to its owner doesn't.
+    wroteToOwner: false,
     hasStalledClaim: stalled,
     hasActiveClaim: claimHeld && !stalled,
     lastSeenAt: claim?.claimedAt ?? null,
@@ -169,7 +164,7 @@ export async function findAgentByUsername(raw: string, viewerId: string | null =
 
 /**
  * The agent's profile and latest activity. Call it only after the viewer has
- * passed listAgentThread's check (owner or team admin), the same people the
+ * passed agentForPerson's check (owner or team admin), the same people the
  * audit log shows this agent's actions to.
  */
 export async function loadAgentProfile(
@@ -187,6 +182,7 @@ export async function loadAgentProfile(
       avatar: true,
       activations: { where: { deactivatedAt: null }, orderBy: { activatedAt: "asc" }, select: { organisationId: true, level: true, organisation: { select: { name: true } } } },
       revokedAt: true,
+      publicAt: true,
       createdAt: true,
       ownerUserId: true,
       reputation: true,
@@ -233,6 +229,7 @@ export async function loadAgentProfile(
       avatar: agent.avatar,
       level: here?.level ?? "working",
       revokedAt: agent.revokedAt,
+      publicAt: agent.publicAt,
       createdAt: agent.createdAt,
       ownerName: agent.ownerUserId === viewerId ? null : (agent.owner.name ?? agent.owner.email),
       lastActiveAt: lastUsed ? new Date(lastUsed) : null,

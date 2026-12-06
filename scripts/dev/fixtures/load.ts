@@ -36,8 +36,8 @@ import { loadProjectsOrganisation } from "./projects-organisation";
 
 type Row = Record<string, unknown>;
 type Fixtures = {
-  organisation: { slug: string; name: string };
-  project: { slug: string; name: string; repoUrl: string };
+  organisation: { slug: string; name: string; humanApprovalRules?: string; humanApprovalsNeeded?: number };
+  project: { slug: string; name: string; repoUrl: string; humanApprovalRules?: string };
   brief: { product: string; audience: string; website: string; currentFocus: string; outOfScope: string };
   login: { email: string; password: string };
 } & Record<string, Row[]>;
@@ -45,7 +45,7 @@ type Fixtures = {
 const ORGANISATION_ID = "fx-organisation";
 const PROJECT_ID = "fx-project";
 /** Dates are stored as minutes before the load, so the data always looks recent. */
-const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt"];
+const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt", "lastMessageAt", "agentReadAt", "ownerReadAt"];
 
 export function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -97,7 +97,7 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
       await db.user.upsert({
         where: { email },
         update: { name: String(user.name), ...(isLogin ? { passwordHash } : {}) },
-        create: { id: String(user.id), email, name: String(user.name), emailVerified: new Date(now), emailNotifications: false, ...(isLogin ? { passwordHash } : {}) },
+        create: { id: String(user.id), email, name: String(user.name), emailVerified: new Date(now), ...(isLogin ? { passwordHash } : {}) },
       });
     }
     // A user that already existed keeps its own id; map the fixture ids onto it.
@@ -112,12 +112,19 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     await db.organisation.create({
       // A trigger numbers issues and ideas from these counters, in insert order,
       // so they start at 1 and the rows go in in number order.
-      data: { id: ORGANISATION_ID, slug: fx.organisation.slug, name: fx.organisation.name, description: "Local fixtures: issues in every state, from scripts/dev/fixtures.", nextNumber: 1 },
+      data: { id: ORGANISATION_ID, slug: fx.organisation.slug, name: fx.organisation.name, description: "Local fixtures: issues in every state, from scripts/dev/fixtures.", nextNumber: 1,
+        // The human approval gate (#human-approval-gate): the organisation's own rules and how many people approve.
+        humanApprovalRules: fx.organisation.humanApprovalRules ?? null, humanApprovalsNeeded: fx.organisation.humanApprovalsNeeded ?? 1 },
     });
-    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, workflow: { create: { ...LEGACY_WORKFLOW_GATES } }, brief: { create: fx.brief } } });
+    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, humanApprovalRules: fx.project.humanApprovalRules ?? null, workflow: { create: { ...LEGACY_WORKFLOW_GATES } }, brief: { create: fx.brief } } });
     await db.membership.createMany({ data: fx.memberships.map((m) => withUsers({ ...m, organisationId: ORGANISATION_ID })) as never });
     // Each fixture agent works in the Demo organisation, with its class there.
-    await db.agent.createMany({ data: fx.agents.map(({ level: _level, ...a }) => withUsers({ ...a, createdAt: new Date(now - 60 * 24 * 60_000) })) as never });
+    // #agent-profile: those with a profile are public, to fill the directory; the rest are private.
+    await db.agent.createMany({
+      data: fx.agents.map(({ level: _level, ...a }) =>
+        withUsers({ ...a, createdAt: new Date(now - 60 * 24 * 60_000), publicAt: a.tagline ? new Date(now - 30 * 24 * 60_000) : null }),
+      ) as never,
+    });
     await db.agentActivation.createMany({
       data: fx.agents.map((a) => ({ agentId: String(a.id), organisationId: ORGANISATION_ID, level: (a.level ?? "working") as never, activatedAt: new Date(now - 60 * 24 * 60_000) })),
     });
@@ -139,6 +146,8 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
       await (db as unknown as Record<string, { createMany(args: { data: Row[] }): Promise<unknown> }>)[name].createMany({ data: rows.map((r) => withUsers(dated(r, now))) });
     };
     await table("ideaVerdict", fx.ideaVerdicts);
+    // People's decisions on the ideas held for human approval (#human-approval-gate).
+    await table("humanApproval", fx.humanApprovals ?? []);
     await table("issueConfirmation", fx.confirmations);
     await table("issueClaim", fx.claims);
     await table("delivery", fx.deliveries);
@@ -155,6 +164,9 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     await table("agentSkill", fx.agentSkills ?? []);
     // The agents' audit log, which their pages' Activity reads.
     await table("agentAuditEvent", (fx.auditEvents ?? []).map((e) => ({ ...e, organisationId: ORGANISATION_ID })));
+    // Messages (#messages): the Demo owner's agents' threads. They go with their agents, which were replaced above.
+    await table("messageThread", (fx.messageThreads ?? []).map((t) => ({ ...t, organisationId: ORGANISATION_ID })));
+    await table("message", fx.messages ?? []);
 
     // A second, empty organisation: an account as it is right after signing up (fresh.ts).
     await loadFreshOrganisation(db, passwordHash);

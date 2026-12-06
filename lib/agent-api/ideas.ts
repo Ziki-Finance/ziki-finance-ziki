@@ -10,7 +10,6 @@ import { typeForCategory } from "@/lib/work-category";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { audit } from "@/lib/agents/audit";
 import { convertReadyIdeas } from "@/lib/projects/ready-ideas";
-import type { ProjectWorkflowValues } from "@/lib/workflow-config";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import {
@@ -25,7 +24,7 @@ import {
 import { issueJson, issueProject, securityJson } from "@/lib/agent-api/issues";
 import { createBugSchema } from "@/lib/validations/issue";
 import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_ITEM, checkAttachment } from "@/lib/attachments";
+import { MAX_ATTACHMENTS_PER_ITEM, MAX_UPLOAD_BYTES, checkAttachment } from "@/lib/attachments";
 import { MULTIPART_OVERHEAD_BYTES, readLimitedMultipart } from "@/lib/attachment-body";
 import { createHash } from "node:crypto";
 import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
@@ -36,6 +35,8 @@ import { ideaVoteTotals, NO_VOTES } from "@/lib/idea-vote-totals";
 import { searchWorkItems } from "@/lib/search-index";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
 import { convertVettedIdea } from "@/lib/agent-api/idea-verdicts";
+import { HUMAN_APPROVAL_JUDGEMENTS, humanApprovalLabel } from "@/lib/human-approval-defaults";
+import { requireHumanApprovalJudgement } from "@/lib/human-approval";
 import { agentFindingViewer, createFinding, findingForIdea, placeholderTitle, type FindingViewer, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, SECURITY_SEVERITIES } from "@/lib/security-findings";
 
 /**
@@ -72,8 +73,13 @@ export const createIdeaSchema = createBugSchema
     alreadyVetted: z.boolean().optional(),
     /** Where and by whom it was approved, for example "Approved by Mark, sheet row 42". Shown on the issue. */
     vettedNote: z.string().trim().min(5).max(300).optional(),
-    /** #human-approval-gate: set true if this idea falls under the project's humanApprovalGuidelines. */
-    requiresHumanApproval: z.boolean().optional(),
+    /**
+     * #human-approval-gate: the filer's judgement against the project's rules: `none`, or the kind of human approval
+     * the idea needs (it is then held until enough people approve it). Required: filing without it is refused, with
+     * the rules in the error. Optional here only so that refusal can name the rules.
+     */
+    humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
+    /** Which rule applies; required when `humanApproval` isn't `none`. */
     humanApprovalReason: z.string().trim().min(3).max(500).optional(),
     attachmentIds: attachmentIdsSchema,
     // Up to three plain lines a person can read at a glance (#report-summary).
@@ -116,7 +122,7 @@ export const ideaSelect = {
   archivedAt: true,
   createdAt: true,
   updatedAt: true,
-  requiresHumanApproval: true,
+  humanApprovalKind: true,
   humanApprovalReason: true,
   humanApprovals: { select: { decision: true } },
   issue: { select: { id: true, number: true } },
@@ -125,16 +131,12 @@ export const ideaSelect = {
 type IdeaRow = Prisma.IdeaGetPayload<{ select: typeof ideaSelect }>;
 
 /** The idea as the API shows it: the issue it became, and whether it can be converted now. */
-export function ideaJson(
-  idea: IdeaRow,
-  gates: Pick<ProjectWorkflowValues, "ideaThreshold" | "humanApprovalsNeeded" | "ideaApprovalsNeeded">,
-) {
-  const { issue, rationale, humanApprovals, ...rest } = idea;
-  const { ideaThreshold } = gates;
-  // The one rule (lib/human-approval.ts): every idea needs ideaApprovalsNeeded, a flagged one at least humanApprovalsNeeded.
-  const needed = Math.max(gates.ideaApprovalsNeeded, idea.requiresHumanApproval ? gates.humanApprovalsNeeded : 0);
+export function ideaJson(idea: IdeaRow, ideaThreshold: number, humanApprovalsNeeded = 1) {
+  const { issue, rationale, humanApprovals, humanApprovalKind, humanApprovalReason, ...rest } = idea;
   const approvalsCount = (humanApprovals ?? []).filter((a) => a.decision === "approved").length;
-  const humanApprovalSatisfied = approvalsCount >= needed;
+  const rejectionsCount = (humanApprovals ?? []).filter((a) => a.decision === "rejected").length;
+  // #human-approval-gate: held until enough people approve; a rejection keeps it held.
+  const humanApprovalSatisfied = !humanApprovalKind || approvalsCount >= humanApprovalsNeeded;
   return {
     ...rest,
     // Only marketing ideas carry a rationale.
@@ -143,12 +145,15 @@ export function ideaJson(
     issueNumber: issue?.number ?? null,
     ideaThreshold,
     humanApproval: {
-      required: idea.requiresHumanApproval || needed > 0,
-      reason: idea.humanApprovalReason ?? null,
+      required: Boolean(humanApprovalKind),
+      kind: humanApprovalKind ?? null,
+      label: humanApprovalKind ? humanApprovalLabel(humanApprovalKind) : null,
+      reason: humanApprovalReason ?? null,
       approvalsCount,
-      // Not required: what a flag would need, as getHumanApprovalSummary says.
-      needed: needed > 0 ? needed : gates.humanApprovalsNeeded,
+      rejectionsCount,
+      needed: humanApprovalsNeeded,
       satisfied: humanApprovalSatisfied,
+      held: idea.status === "open" && !humanApprovalSatisfied,
     },
     convertible: idea.status === "open" && idea.score >= ideaThreshold && humanApprovalSatisfied,
   };
@@ -171,8 +176,7 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams) {
   if (cursorRaw !== null && !cursor) throw new IssueApiError(400, "Invalid cursor.");
   const limit = pageSize(params.get("limit"));
   if (limit === null) throw new IssueApiError(400, LIMIT_RANGE_ERROR);
-  const workflow = await workflowFor(scope.projectId);
-  const { ideaThreshold } = workflow;
+  const { ideaThreshold, humanApprovalsNeeded } = await workflowFor(scope.projectId);
   const q = params.get("q")?.trim();
   const term = q ? escapeSearchQuery(boundSearchTerm(q)) : null;
   const where: Prisma.IdeaWhereInput = {
@@ -225,7 +229,7 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams) {
   const page = toPage(rows, limit);
   // #724: each idea's weighted good, bad and neutral votes, as the Ideas list shows them.
   const totals = await ideaVoteTotals(prisma, page.items.map((row) => row.id));
-  return { ...page, items: page.items.map((row) => ({ ...ideaJson(row, workflow), votes: totals.get(row.id) ?? NO_VOTES })) };
+  return { ...page, items: page.items.map((row) => ({ ...ideaJson(row, ideaThreshold, humanApprovalsNeeded), votes: totals.get(row.id) ?? NO_VOTES })) };
 }
 
 function ideaCursorWhere(cursor: IssueCursor): Prisma.IdeaWhereInput {
@@ -249,7 +253,7 @@ export async function findIdea(scope: Scope, ref: string) {
 export async function readAgentIdea(scope: Scope, ref: string, viewer: FindingViewer | null = null) {
   const found = await findIdea(scope, ref);
   if (!found) throw new IssueApiError(404, "Idea not found.");
-  const [idea, workflow] = await Promise.all([
+  const [idea, { ideaThreshold, humanApprovalsNeeded }] = await Promise.all([
     prisma.idea.findUniqueOrThrow({
       where: { id: found.id },
       select: {
@@ -263,7 +267,7 @@ export async function readAgentIdea(scope: Scope, ref: string, viewer: FindingVi
     workflowFor(scope.projectId),
   ]);
   const votes = (await ideaVoteTotals(prisma, [idea.id])).get(idea.id) ?? NO_VOTES;
-  const json = ideaJson(idea, workflow) as ReturnType<typeof ideaJson> & { attachments: typeof idea.attachments };
+  const json = ideaJson(idea, ideaThreshold, humanApprovalsNeeded) as ReturnType<typeof ideaJson> & { attachments: typeof idea.attachments };
   // #722: each file with the URL an agent reads it from, with its key.
   return {
     ...json,
@@ -313,9 +317,9 @@ async function linkAgentIdeaAttachments(
 async function ideaCreateBody(agent: AgentContext, request: NextRequest): Promise<{ body: unknown; uploaded: string[]; digests: string[] }> {
   const type = request.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("multipart/form-data")) return { body: await issueJson(request), uploaded: [], digests: [] };
-  const read = await readLimitedMultipart(request, MAX_ATTACHMENTS_PER_ITEM * MAX_ATTACHMENT_BYTES + MULTIPART_OVERHEAD_BYTES);
+  const read = await readLimitedMultipart(request, MAX_ATTACHMENTS_PER_ITEM * MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES);
   if (!read.ok) {
-    const message = read.reason === "too-large" ? "Over the size limit: up to 5 files of 5 MB each." : "Send multipart/form-data with a `payload` part and `file` parts.";
+    const message = read.reason === "too-large" ? "Over the size limit: up to 5 files of 5 MB each (10 MB for audio)." : "Send multipart/form-data with a `payload` part and `file` parts.";
     throw new IssueApiError(read.status, message);
   }
   const raw = read.form.get("payload");
@@ -335,7 +339,7 @@ async function ideaCreateBody(agent: AgentContext, request: NextRequest): Promis
   for (const file of files) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const check = checkAttachment(bytes, file.name);
-    if (!check.ok) throw new IssueApiError(bytes.byteLength > MAX_ATTACHMENT_BYTES ? 413 : 415, `${file.name}: ${check.error}`);
+    if (!check.ok) throw new IssueApiError(check.reason === "too-large" ? 413 : 415, `${file.name}: ${check.error}`);
     checked.push({ bytes, filename: check.filename, contentType: check.contentType });
   }
   const uploaded: string[] = [];
@@ -378,19 +382,13 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   }
   const { track, rationale } = fields.value;
   assertVettedFields(input);
-  if (input.requiresHumanApproval && input.alreadyVetted) {
-    const message = "An idea that requires human approval cannot skip the gate with alreadyVetted.";
+  if (input.humanApproval && input.humanApproval !== "none" && input.alreadyVetted) {
+    const message = "An idea that needs human approval cannot skip the gate with alreadyVetted.";
     throw new IssueApiError(409, message, { error: "human_approval_required", message });
   }
   const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
-  if (input.alreadyVetted) {
-    // #workflow-gates: where every idea needs human approvals, a vetted idea still waits for them.
-    const { ideaApprovalsNeeded } = await workflowFor(scope.projectId);
-    if (ideaApprovalsNeeded > 0) {
-      const message = `Every idea in this project needs ${ideaApprovalsNeeded} human approval${ideaApprovalsNeeded === 1 ? "" : "s"} before it becomes an issue, so alreadyVetted can't skip them. File it without alreadyVetted.`;
-      throw new IssueApiError(409, message, { error: "human_approval_required", message, needed: ideaApprovalsNeeded });
-    }
-  }
+  // #human-approval-gate: the filer judges the idea against the rules, as every verdict does.
+  const judgement = await requireHumanApprovalJudgement(input, scope.projectId);
   const beneficiaryUserId = agent.ownerId;
   // #idea-kind: a Fix or a Feature is filed under the organisation's type for it.
   const typeId = input.typeId ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined);
@@ -407,6 +405,8 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     // Product requests hash as they always did, so their keys keep replaying.
     ...(track === "marketing" ? { track, rationale } : {}),
     ...(input.alreadyVetted ? { alreadyVetted: true, vettedNote: input.vettedNote } : {}),
+    // A flag changes what is made, so a replay must send the same one; `none` hashes as before.
+    ...(judgement.kind ? { humanApproval: judgement.kind, humanApprovalReason: judgement.reason } : {}),
     // Files sent in this request hash by content, not by the ids they were just given (#722).
     ...(input.attachmentIds?.filter((id) => !uploaded.includes(id)).length
       ? { attachmentIds: [...new Set(input.attachmentIds.filter((id) => !uploaded.includes(id)))].sort() }
@@ -450,9 +450,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
           reporterId: beneficiaryUserId,
           beneficiaryUserId,
           createdByAgentId: agent.agentId,
-          ...(input.requiresHumanApproval
-            ? { requiresHumanApproval: true, humanApprovalReason: input.humanApprovalReason ?? null }
-            : {}),
+          ...(judgement.kind ? { humanApprovalKind: judgement.kind, humanApprovalReason: judgement.reason } : {}),
         },
         select: { id: true, number: true },
       });
@@ -492,7 +490,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     },
   });
   if (result.status !== 200 && result.status !== 201) return NextResponse.json(result, { status: result.status });
-  // #workflow-gates: an idea that waits for no votes or approvals becomes an issue at once (a vetted one already did).
+  // #workflow-gates: an idea that waits for no votes and has no approval to wait for becomes an issue at once (a vetted one already did).
   if (!input.alreadyVetted) await convertReadyIdeas({ ideaId: result.ideaId }).catch(() => 0);
   // A reused key can refer to another project; never return an out-of-scope idea.
   const idea = await readAgentIdea(scope, result.ideaId, await agentFindingViewer(agent));

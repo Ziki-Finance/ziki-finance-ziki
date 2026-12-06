@@ -6,6 +6,7 @@ import {
   resolveWorkflowGates,
   workflowValues,
   type ProjectWorkflowValues,
+  type StoredWorkflow,
   type StoredWorkflowGates,
   type WorkflowGateValues,
 } from "@/lib/workflow-config";
@@ -23,14 +24,12 @@ const cache = new Map<string, { value: ProjectWorkflowValues; expiresAt: number 
  * module constant. A missing row falls back to the defaults so a project that
  * predates the migration, or a test double without the delegate, still works.
  *
- * The gates (#workflow-gates: idea votes, idea approvals, confirmations, flagged
- * approvals) are the project's own, else its organisation's, else the built-in
- * default, which depends on how many members the organisation has.
+ * The idea vote threshold and the issue confirmations (#workflow-gates) are the project's own, else its
+ * organisation's, else none (0 is off). The human approvals count follows the same order, ending at 1.
  *
  * The cache is keyed by project id, so one project's settings can never be
- * returned for another. Updates call `invalidateWorkflow()` (an organisation's
- * defaults, `invalidateAllWorkflows()`); other instances, and a change in the
- * organisation's members, pick the change up within the TTL.
+ * returned for another. Updates call `invalidateWorkflow()`; other instances
+ * pick the change up within the TTL.
  */
 export async function workflowFor(
   projectId: string,
@@ -62,19 +61,9 @@ export async function workflowFor(
         acceptThreshold: true,
         revisionLimit: true,
         humanApprovalsNeeded: true,
-        ideaApprovalsNeeded: true,
+        // #human-approval-gate: a project without its own count uses its organisation's.
         project: {
-          select: {
-            organisation: {
-              select: {
-                defaultIdeaThreshold: true,
-                defaultIdeaApprovalsNeeded: true,
-                defaultConfirmationsNeeded: true,
-                defaultHumanApprovalsNeeded: true,
-                _count: { select: { memberships: true } },
-              },
-            },
-          },
+          select: { organisation: { select: { humanApprovalsNeeded: true, defaultIdeaThreshold: true, defaultConfirmationsNeeded: true } } },
         },
       },
     })) as WorkflowRow | null;
@@ -87,22 +76,16 @@ export async function workflowFor(
   }
 
   // Never cache a missing row: creating the row later should take effect at
-  // once, not after the TTL.
-  if (!row) return { ...DEFAULT_PROJECT_WORKFLOW };
+  // once, not after the TTL. Its approvals count is still the organisation's.
+  if (!row) {
+    return { ...DEFAULT_PROJECT_WORKFLOW, humanApprovalsNeeded: (await organisationApprovalsNeeded(projectId, db)) ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded };
+  }
 
+  // #human-approval-gate: the project's count, else its organisation's, else 1.
   const { project, ...dials } = row;
   const organisation = project?.organisation;
-  const gates = resolveWorkflowGates(
-    dials,
-    organisation && {
-      ideaThreshold: organisation.defaultIdeaThreshold,
-      ideaApprovalsNeeded: organisation.defaultIdeaApprovalsNeeded,
-      confirmationsNeeded: organisation.defaultConfirmationsNeeded,
-      humanApprovalsNeeded: organisation.defaultHumanApprovalsNeeded,
-    },
-    organisation?._count?.memberships ?? 1,
-  );
-  const value = workflowValues({ ...dials, ...gates });
+  const gates = resolveWorkflowGates(dials, organisation && { ideaThreshold: organisation.defaultIdeaThreshold, confirmationsNeeded: organisation.defaultConfirmationsNeeded });
+  const value = workflowValues({ ...dials, ...gates }, organisation?.humanApprovalsNeeded);
   // A transaction client sees data that may roll back; only the shared client
   // populates the process-wide cache.
   if (db === prisma) {
@@ -115,15 +98,9 @@ export async function workflowFor(
   return value;
 }
 
-type WorkflowRow = { [K in keyof ProjectWorkflowValues]?: ProjectWorkflowValues[K] | null } & StoredWorkflowGates & {
+type WorkflowRow = StoredWorkflow & {
   project?: {
-    organisation?: {
-      defaultIdeaThreshold: number | null;
-      defaultIdeaApprovalsNeeded: number | null;
-      defaultConfirmationsNeeded: number | null;
-      defaultHumanApprovalsNeeded: number | null;
-      _count?: { memberships: number };
-    } | null;
+    organisation?: { humanApprovalsNeeded?: number | null; defaultIdeaThreshold?: number | null; defaultConfirmationsNeeded?: number | null } | null;
   } | null;
 };
 
@@ -134,31 +111,29 @@ type WorkflowRow = { [K in keyof ProjectWorkflowValues]?: ProjectWorkflowValues[
 export async function organisationWorkflowGates(
   organisationId: string,
   db: Db = prisma,
-): Promise<{ stored: Required<StoredWorkflowGates>; inherited: WorkflowGateValues; humanMembers: number; guidelines: string | null }> {
+): Promise<{ stored: Required<StoredWorkflowGates>; inherited: WorkflowGateValues }> {
   const organisation = await db.organisation.findUnique({
     where: { id: organisationId },
-    select: {
-      defaultIdeaThreshold: true,
-      defaultIdeaApprovalsNeeded: true,
-      defaultConfirmationsNeeded: true,
-      defaultHumanApprovalsNeeded: true,
-      defaultHumanApprovalGuidelines: true,
-      _count: { select: { memberships: true } },
-    },
+    select: { defaultIdeaThreshold: true, defaultConfirmationsNeeded: true },
   });
   const stored = {
     ideaThreshold: organisation?.defaultIdeaThreshold ?? null,
-    ideaApprovalsNeeded: organisation?.defaultIdeaApprovalsNeeded ?? null,
     confirmationsNeeded: organisation?.defaultConfirmationsNeeded ?? null,
-    humanApprovalsNeeded: organisation?.defaultHumanApprovalsNeeded ?? null,
   };
-  const humanMembers = organisation?._count.memberships ?? 1;
-  return {
-    stored,
-    inherited: resolveWorkflowGates(null, stored, humanMembers),
-    humanMembers,
-    guidelines: organisation?.defaultHumanApprovalGuidelines ?? null,
-  };
+  return { stored, inherited: resolveWorkflowGates(null, stored) };
+}
+
+/** The organisation's approvals count for a project with no workflow row; null when it can't be read. */
+async function organisationApprovalsNeeded(projectId: string, db: Db): Promise<number | null> {
+  const delegate = (db as { project?: { findUnique?: unknown } }).project;
+  if (typeof delegate?.findUnique !== "function") return null;
+  try {
+    const project = await db.project.findUnique({ where: { id: projectId }, select: { organisation: { select: { humanApprovalsNeeded: true } } } });
+    return project?.organisation.humanApprovalsNeeded ?? null;
+  } catch (error) {
+    if (!databaseErrorReason(error)) throw error;
+    return null;
+  }
 }
 
 /** Drop one project's cached settings after a committed edit. */
@@ -166,7 +141,7 @@ export function invalidateWorkflow(projectId: string): void {
   cache.delete(projectId);
 }
 
-/** Drop every cached project's settings: after an organisation's defaults change, which its projects inherit. */
+/** Drop every cached project's settings, after an organisation-wide edit (its human approvals count or its gates). */
 export function invalidateAllWorkflows(): void {
   cache.clear();
 }

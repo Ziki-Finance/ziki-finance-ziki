@@ -3,7 +3,7 @@ import { activeIn } from "@/lib/agents/active-in";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { writeInbox } from "@/lib/agent-api/inbox";
+import { writeEventEntries } from "@/lib/messages-ziki";
 import { eventStreamBus, type StreamEvent } from "@/lib/events/stream-bus";
 import { logger } from "@/lib/logger";
 
@@ -85,9 +85,6 @@ export const AGENT_EVENT_TYPES = [
   "job.review.requested",
   "job.submission.reviewed",
   "project.mistake_recorded",
-  "question.answered",
-  "question.asked",
-  "redesign.proposed",
   "review.completed",
   "review.requested",
   "security.disclosed",
@@ -243,8 +240,8 @@ export async function publish(
     data: subscriptions.map(({ id }) => ({ subscriptionId: id, eventId: event.id, nextAttemptAt: new Date() })),
     skipDuplicates: true,
   });
-  // #601: what this event addresses to one agent goes to its inbox too.
-  await writeInbox(db, { id: event.id, ...params, payload });
+  // #messages: what this event means for one agent is logged in that agent's thread.
+  await writeEventEntries(db, { id: event.id, ...params, payload });
   // #524: the event reaches subscribers only once its row is committed.
   void broadcastWhenCommitted({
     id: event.id,

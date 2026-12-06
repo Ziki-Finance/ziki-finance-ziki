@@ -19,6 +19,7 @@ const db = vi.hoisted(() => ({
   ideaVerdict: { groupBy: vi.fn(async () => []) },
   category: { findMany: vi.fn() },
   project: { findFirst: vi.fn() },
+  projectAgentRemoval: { findUnique: vi.fn(async () => null) },
   projectWorkflow: { findUnique: vi.fn() },
   agentAuditEvent: { count: vi.fn() },
   $queryRaw: vi.fn(),
@@ -254,7 +255,6 @@ describe("signed-out public idea intake (#3464)", () => {
       create: expect.objectContaining({
         email: expect.stringMatching(/@system\.ziki\.invalid$/),
         passwordHash: null,
-        emailNotifications: false,
       }),
     }));
     const created = db.idea.create.mock.calls[0][0].data;

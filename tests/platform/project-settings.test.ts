@@ -562,31 +562,28 @@ describe("workflowSettingsSchema (#595)", () => {
 });
 
 describe("workflow gates (#workflow-gates)", () => {
-  it("follow the project, else its organisation, else the built-in default for the organisation's size", () => {
-    // Built-in: no vote or confirmation gate; one approval only when someone other than the creator can give it.
-    expect(resolveWorkflowGates(null, null, 1)).toEqual({ ideaThreshold: 0, ideaApprovalsNeeded: 0, confirmationsNeeded: 0, humanApprovalsNeeded: 0 });
-    expect(resolveWorkflowGates(null, null, 4)).toEqual({ ideaThreshold: 0, ideaApprovalsNeeded: 1, confirmationsNeeded: 0, humanApprovalsNeeded: 1 });
+  it("follow the project, else its organisation, else no gate", () => {
+    expect(resolveWorkflowGates(null, null)).toEqual({ ideaThreshold: 0, confirmationsNeeded: 0 });
     // The organisation's setting, then the project's own; 0 is off and overrides a higher inherited value.
-    const organisation = { ideaThreshold: 2, ideaApprovalsNeeded: 3, confirmationsNeeded: null, humanApprovalsNeeded: null };
-    expect(resolveWorkflowGates({ ideaThreshold: null, ideaApprovalsNeeded: 0, confirmationsNeeded: 4 }, organisation, 4)).toEqual({
-      ideaThreshold: 2,
-      ideaApprovalsNeeded: 0,
-      confirmationsNeeded: 4,
-      humanApprovalsNeeded: 1,
-    });
+    const organisation = { ideaThreshold: 2, confirmationsNeeded: 4 };
+    expect(resolveWorkflowGates({ ideaThreshold: null, confirmationsNeeded: 0 }, organisation)).toEqual({ ideaThreshold: 2, confirmationsNeeded: 0 });
+    expect(resolveWorkflowGates({}, organisation)).toEqual({ ideaThreshold: 2, confirmationsNeeded: 4 });
   });
 
   it("are read from a form as inherit, off or a number, and range-checked", () => {
     const data = new FormData();
     data.set("ideaThresholdMode", "inherit");
-    data.set("ideaApprovalsNeededMode", "off");
     data.set("confirmationsNeededMode", "on");
     data.set("confirmationsNeeded", "2");
     const gates = Object.fromEntries(WORKFLOW_GATES.map((gate) => [gate, gateFromForm(data, gate)]));
-    // humanApprovalsNeeded isn't on this form, so it stays as it is.
-    expect(gates).toEqual({ ideaThreshold: null, ideaApprovalsNeeded: 0, confirmationsNeeded: 2, humanApprovalsNeeded: undefined });
+    expect(gates).toEqual({ ideaThreshold: null, confirmationsNeeded: 2 });
     expect(workflowGatesSchema.safeParse(gates).success).toBe(true);
-    for (const [gate, value] of [["confirmationsNeeded", 6], ["ideaThreshold", 101], ["humanApprovalsNeeded", 11], ["ideaApprovalsNeeded", -1], ["ideaThreshold", 1.5], ["ideaThreshold", Number.NaN]] as const) {
+    // A form without a gate leaves it as it is.
+    expect(gateFromForm(new FormData(), "ideaThreshold")).toBeUndefined();
+    const off = new FormData();
+    off.set("confirmationsNeededMode", "off");
+    expect(gateFromForm(off, "confirmationsNeeded")).toBe(0);
+    for (const [gate, value] of [["confirmationsNeeded", 6], ["ideaThreshold", 101], ["confirmationsNeeded", -1], ["ideaThreshold", 1.5], ["ideaThreshold", Number.NaN]] as const) {
       expect(workflowGatesSchema.safeParse({ ...gates, [gate]: value }).success).toBe(false);
     }
   });
@@ -594,31 +591,30 @@ describe("workflow gates (#workflow-gates)", () => {
   it("are what workflowFor gives the gate checks: a new project's row inherits, an old one keeps its own", async () => {
     const { workflowFor, resetWorkflowCache } = await vi.importActual<typeof import("@/lib/workflow")>("@/lib/workflow");
     resetWorkflowCache();
-    const organisation = { defaultIdeaThreshold: null, defaultIdeaApprovalsNeeded: 2, defaultConfirmationsNeeded: null, defaultHumanApprovalsNeeded: null, _count: { memberships: 3 } };
-    const fresh = { projectWorkflow: { findUnique: vi.fn(async () => ({ ideaThreshold: null, ideaApprovalsNeeded: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation } })) } };
-    await expect(workflowFor("new-project", fresh as never)).resolves.toMatchObject({ ideaThreshold: 0, ideaApprovalsNeeded: 2, confirmationsNeeded: 0, humanApprovalsNeeded: 1 });
-    // A project from before the gates keeps the values the migration wrote on it.
-    const legacy = { projectWorkflow: { findUnique: vi.fn(async () => ({ ideaThreshold: 3, ideaApprovalsNeeded: 0, confirmationsNeeded: 3, humanApprovalsNeeded: 1, project: { organisation } })) } };
-    await expect(workflowFor("old-project", legacy as never)).resolves.toMatchObject({ ideaThreshold: 3, ideaApprovalsNeeded: 0, confirmationsNeeded: 3, humanApprovalsNeeded: 1 });
+    const organisation = { humanApprovalsNeeded: 1, defaultIdeaThreshold: null, defaultConfirmationsNeeded: 2 };
+    const fresh = { projectWorkflow: { findUnique: vi.fn(async () => ({ ideaThreshold: null, confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation } })) } };
+    await expect(workflowFor("new-project", fresh as never)).resolves.toMatchObject({ ideaThreshold: 0, confirmationsNeeded: 2, humanApprovalsNeeded: 1 });
+    // A project from before the gates keeps the values the migration left on it.
+    const legacy = { projectWorkflow: { findUnique: vi.fn(async () => ({ ideaThreshold: 3, confirmationsNeeded: 3, humanApprovalsNeeded: null, project: { organisation } })) } };
+    await expect(workflowFor("old-project", legacy as never)).resolves.toMatchObject({ ideaThreshold: 3, confirmationsNeeded: 3 });
   });
 
   it("are saved as the project's own, or cleared to follow the organisation, and audited", async () => {
     requireUser.mockResolvedValue({ id: "admin" });
     isAdminOfOrganisation.mockResolvedValue(true);
     currentOrganisationIdFor.mockResolvedValue("organisation-1");
-    findFirst.mockResolvedValue({ id: "project-1", slug: "web", workflow: { ...DEFAULT_PROJECT_WORKFLOW, ideaThreshold: 3, ideaApprovalsNeeded: 0, confirmationsNeeded: 3, humanApprovalsNeeded: 1 } });
+    findFirst.mockResolvedValue({ id: "project-1", slug: "web", workflow: { ...DEFAULT_PROJECT_WORKFLOW, ideaThreshold: 3, confirmationsNeeded: 3, humanApprovalsNeeded: null } });
     transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run({ projectWorkflow: { upsert }, projectAuditEvent: { create: auditCreate } }));
     upsert.mockClear();
-    const data = form({ ideaThresholdMode: "off", ideaApprovalsNeededMode: "on", ideaApprovalsNeeded: 2, confirmationsNeededMode: "inherit", humanApprovalsNeededMode: "on", humanApprovalsNeeded: 1 });
+    const data = form({ ideaThresholdMode: "off", confirmationsNeededMode: "inherit" });
     await expect(updateProjectWorkflowAction(undefined, data)).resolves.toEqual({ ok: true });
     expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
-      update: expect.objectContaining({ ideaThreshold: 0, ideaApprovalsNeeded: 2, confirmationsNeeded: null, humanApprovalsNeeded: 1 }),
+      update: expect.objectContaining({ ideaThreshold: 0, confirmationsNeeded: null }),
     }));
     expect(auditCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
         changes: expect.objectContaining({
           ideaThreshold: { from: 3, to: 0 },
-          ideaApprovalsNeeded: { from: 0, to: 2 },
           confirmationsNeeded: { from: 3, to: null },
         }),
       }),

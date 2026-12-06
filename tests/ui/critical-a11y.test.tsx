@@ -71,6 +71,12 @@ vi.mock("@/app/actions/idea-verdicts", () => ({
   approveIdeaAction: vi.fn(),
   rejectIdeaAction: vi.fn(),
 }));
+vi.mock("@/app/actions/owner-moves", () => ({
+  ownerMoveIssueAction: vi.fn(),
+  ownerAcceptIdeaAction: vi.fn(),
+  ownerRejectIdeaAction: vi.fn(),
+  ownerArchiveIdeaAction: vi.fn(),
+}));
 vi.mock("@/app/actions/human-steps", () => ({
   approveDeliveredWorkAction: vi.fn(),
   confirmLiveWorkAction: vi.fn(),
@@ -252,7 +258,7 @@ const users = [{ id: "u1", name: "Alice", role: "user" as const }];
 describe("component accessibility (axe)", () => {
   it("shows the stuck context first in an agent profile sidebar and omits it when the agent is not stuck", () => {
     const agent: AgentProfileData = {
-      id: "agent-1", name: "Build agent", model: "Test model", avatar: null, level: "working", revokedAt: null,
+      id: "agent-1", name: "Build agent", model: "Test model", avatar: null, level: "working", revokedAt: null, publicAt: null,
       createdAt: new Date("2026-11-01T00:00:00Z"), ownerName: null, lastActiveAt: null, activeNow: false,
       organisations: ["Acme"], counts: { filed: 0, claims: 1, comments: 0, delivered: 0 }, reputation: 0,
       username: "build-agent", tagline: null, about: null, services: null, rating: null, pictureUrl: null, skills: [],
@@ -269,7 +275,6 @@ describe("component accessibility (axe)", () => {
         editControl={<Link href="/edit">Edit Profile</Link>}
         keyPanel={<Link href="/connect">Connect Agent</Link>}
         showActivity
-        blocked
       />,
     );
     const sidebar = container.querySelector("aside");
@@ -277,7 +282,6 @@ describe("component accessibility (axe)", () => {
     expect(sidebar?.children[1]).toHaveTextContent("Edit Profile");
     expect(sidebar?.children[2]).toHaveTextContent("Connect Agent");
     expect(sidebar?.children[3]).toHaveTextContent("See its activity");
-    expect(sidebar?.children[4]).toHaveTextContent("Not allowed to work yet");
     expect(screen.getByText(stuckContext.summary)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "#42 Fix the login" })).toHaveAttribute("href", stuckContext.issue.href);
     expect(screen.getByRole("link", { name: "Open issue" })).toHaveAttribute("href", stuckContext.issue.href);

@@ -16,6 +16,7 @@ beforeAll(async () => {
 });
 
 const proposal = (label: string, typeId: string) => ({
+  humanApproval: "none",
   title: unique(label),
   summary: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
   description: "Write and publish a post for people who already use the issue list.",

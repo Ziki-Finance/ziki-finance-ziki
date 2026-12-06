@@ -2,7 +2,6 @@ import "server-only";
 import type { Substatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { publish } from "@/lib/agent-api/events";
-import { notifyAuthor } from "@/lib/agent-api/pull-request-report";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 
 /**
@@ -88,15 +87,6 @@ export async function applyClosedPullRequest(
     return true;
   });
   if (!cleared) return null;
-
-  if (move === "clear_link_keep_claim") {
-    notifyAuthor({
-      bug: { id: bug.id, title: bug.title },
-      recipientId: bug.claims[0]?.beneficiaryUserId ?? bug.assigneeId,
-      reason: `Its pull request was closed without merging, so Ziki cleared the link. ${input.reason} Link a new pull request, or release the issue.`,
-      fromAgentName: input.agentName ?? "GitHub",
-    });
-  }
   return "cleared";
 }
 

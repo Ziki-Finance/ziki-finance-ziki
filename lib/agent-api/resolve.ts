@@ -15,7 +15,6 @@ import { gateReport, latestPullRequestReport } from "@/lib/agent-api/pull-reques
 import { moveTo } from "@/lib/issue-substatus";
 import { creditAcceptedWork } from "@/lib/agent-api/claims";
 import { reopenOriginalAfterRevert } from "@/lib/take-it-back-server";
-import { closeSupportThreadsForIssue } from "@/lib/support-threads";
 import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
 import { IssueApiError } from "@/lib/agent-api/errors";
 
@@ -125,8 +124,6 @@ export async function resolveMergedFix(
       },
     });
     if (changed.count !== 1) return false;
-
-    await closeSupportThreadsForIssue(tx, { bugId: bug.id, reason: "fix_live" });
 
     await tx.bugActivity.create({
       data: {

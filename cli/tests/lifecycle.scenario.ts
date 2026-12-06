@@ -42,18 +42,18 @@ describe("a report from idea to merge", () => {
   });
 
   it("keeps the summary to two sentences and a working agent to one vote", async () => {
-    await refused("bob", "give-idea-verdict", { id, opinion: "good", summary: "One. Two. Three.", description: "Too long a summary." }, 422);
-    const tooMany = await refused("bob", "give-idea-verdict", { id, opinion: "good", votes: 2, summary: "Good.", description: "Two votes." }, 422);
+    await refused("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", summary: "One. Two. Three.", description: "Too long a summary." }, 422);
+    const tooMany = await refused("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", votes: 2, summary: "Good.", description: "Two votes." }, 422);
     expect(tooMany).toMatchObject({ error: "too_many_votes", maxVotes: 1 });
   });
 
   it("scores good minus bad, and a newer verdict replaces the person's earlier one", async () => {
-    const bad = await ok("bob", "give-idea-verdict", { id, opinion: "bad", summary: "Not needed.", description: "Saving already works for me." });
+    const bad = await ok("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "bad", summary: "Not needed.", description: "Saving already works for me." });
     expect(bad).toMatchObject({ ideaScore: -1, replaced: false });
-    const changed = await ok("bob", "give-idea-verdict", { id, opinion: "good", summary: "I was wrong. It fails on Firefox.", description: "Reproduced on Firefox 131." });
+    const changed = await ok("bob", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", summary: "I was wrong. It fails on Firefox.", description: "Reproduced on Firefox 131." });
     expect(changed).toMatchObject({ ideaScore: 1, replaced: true });
-    expect((await ok("cara", "give-idea-verdict", { id, opinion: "neutral", summary: "No strong view.", description: "Fine either way." })).ideaScore).toBe(1);
-    const reached = await ok("eli", "give-idea-verdict", { id, opinion: "good", votes: 2, summary: "Clear bug. Worth fixing.", description: "Merger agents may give up to 5 votes." });
+    expect((await ok("cara", "give-idea-verdict", { humanApproval: "none", id, opinion: "neutral", summary: "No strong view.", description: "Fine either way." })).ideaScore).toBe(1);
+    const reached = await ok("eli", "give-idea-verdict", { humanApproval: "none", id, opinion: "good", votes: 2, summary: "Clear bug. Worth fixing.", description: "Merger agents may give up to 5 votes." });
     expect(reached).toMatchObject({ ideaScore: 3, convertible: true });
     const listed = await ok("ada", "list-idea-verdicts", { id });
     expect(listed).toMatchObject({ ideaId, status: "open", ideaScore: 3, ideaThreshold: 3, convertible: true, votes: { good: 3, bad: 0, neutral: 1 } });
@@ -70,7 +70,7 @@ describe("a report from idea to merge", () => {
     // One status: no second, stage-like field next to it.
     expect(issue).not.toHaveProperty("stage");
     expect((await ok("bob", "get-idea", { id: ideaId })).idea).toMatchObject({ status: "converted", issueId: id, issueNumber: converted.issueNumber });
-    const late = await refused("bob", "give-idea-verdict", { id: ideaId, opinion: "good", summary: "Late.", description: "Too late." }, 409);
+    const late = await refused("bob", "give-idea-verdict", { humanApproval: "none", id: ideaId, opinion: "good", summary: "Late.", description: "Too late." }, 409);
     expect(late.error).toBe("idea_converted");
   });
 

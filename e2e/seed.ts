@@ -55,7 +55,9 @@ async function main() {
     data: { id: "organisation_zedu", slug: "zedu", name: "Ziki" },
   });
   await prisma.project.create({
-    data: { id: "project_zedu", organisationId: organisation.id, slug: "zedu", name: "Ziki", workflow: { create: {} } },
+    // Ideas wait for votes here (#workflow-gates): with no vote gate, the default, a reported idea becomes an issue at once,
+    // and these specs report ideas, find them on the Ideas tab and convert them themselves.
+    data: { id: "project_zedu", organisationId: organisation.id, slug: "zedu", name: "Ziki", workflow: { create: { ideaThreshold: 3 } } },
   });
 
   for (const [name, description] of [
@@ -79,7 +81,6 @@ async function main() {
           role: roleFor[role],
           passwordHash,
           emailVerified: new Date(),
-          emailNotifications: false,
         },
       });
     }
@@ -90,7 +91,6 @@ async function main() {
         role: "user",
         passwordHash,
         emailVerified: new Date(),
-        emailNotifications: false,
       },
     });
   }
@@ -116,7 +116,6 @@ async function main() {
       role: "user",
       passwordHash,
       emailVerified: new Date(),
-      emailNotifications: false,
     },
   });
   const outside = await prisma.organisation.create({ data: { id: "organisation_e2e_outside", slug: OUTSIDE_ORG, name: "Outside Org" } });

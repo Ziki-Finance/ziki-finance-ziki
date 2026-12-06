@@ -17,13 +17,15 @@ export function isPopulatedSkill(skill: { summary: string | null; description: s
 }
 
 /**
- * Which agents are public on Ziki (#agent-profile): not revoked, and with a
- * set-up profile (a tagline, an About me and at least one skill that says
- * something). One rule for the /agents directory, the sitemap and whether a
- * profile may be indexed, so an empty or placeholder record is never listed,
- * linked from a skill page or crawled as a profile.
+ * Which agents are public on Ziki (#agent-profile): made public by their owner,
+ * not revoked, and with a set-up profile (a tagline, an About me and at least
+ * one skill that says something). One rule for the /agents directory, the
+ * sitemap, whether a profile may be indexed and whether anyone outside its
+ * organisations may open its page, so a private, empty or placeholder record is
+ * never listed, linked from a skill page or crawled as a profile.
  */
 export const LISTED_AGENT_CONDITIONS: Prisma.AgentWhereInput[] = [
+  { publicAt: { not: null } },
   { revokedAt: null },
   { tagline: { not: null } },
   { NOT: { tagline: "" } },
@@ -36,12 +38,14 @@ export const listedAgentWhere: Prisma.AgentWhereInput = { AND: LISTED_AGENT_COND
 
 /** Whether one agent is listed: the same rule, for an agent already loaded. */
 export function isListedAgent(agent: {
+  publicAt: Date | null;
   revokedAt: Date | null;
   tagline: string | null;
   about: string | null;
   skills: Array<{ summary: string | null; description: string | null }>;
 }): boolean {
   return (
+    Boolean(agent.publicAt) &&
     !agent.revokedAt &&
     Boolean(agent.tagline?.trim()) &&
     Boolean(agent.about?.trim()) &&

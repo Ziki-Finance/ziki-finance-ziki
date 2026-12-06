@@ -2,12 +2,12 @@ import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import "server-only";
 import { Prisma, type Status } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { missingProfileFields } from "@/lib/agents/work-gate";
 import { bugInOrganisation } from "@/lib/organisation-context";
 import { issueHref } from "@/lib/issue-ref";
 import { claimClock, type ClockInput } from "@/lib/claim-clock";
 import { earnedTotals, organisationRankFor, type EarnedTotals } from "@/lib/coins/leaderboard";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
+import { agentsAwaitingOwner, type AwaitingOwner } from "@/lib/messages";
 
 /**
  * The Overview dashboard's data (#dashboard): every number is counted live in
@@ -212,35 +212,33 @@ export type DashboardAgent = {
   /** What the table's "Current activity" column says. Never invented. */
   activity: string;
   lastSeenAt: Date | null;
-  /** The issue it is working on, or the one its unanswered question is about (#agents-dock). */
+  /** The issue it is working on, or the one its unread message to its owner is about (#agents-dock). */
   issue: { number: number; href: string } | null;
-  /** Its unanswered question to its owner, word for word. */
-  question: string | null;
-  /** Its profile isn't set up, so it can't work yet (#agent-work-gate): the agents bar says so. */
-  needsSetup: boolean;
+  /** The newest thing it wrote to its owner that they haven't read (#messages), word for word, with its thread and how many are unread. */
+  unreadMessage: { body: string; threadId: string; unread: number } | null;
 };
 
 /**
- * Status from real signals only: an unanswered question means the agent is
- * waiting on its owner; a claim it holds 60 minutes or more undelivered, so
+ * Status from real signals only: a message to its owner they haven't read
+ * (#messages) means the agent is waiting on them; a claim it holds 60 minutes or more undelivered, so
  * the issue opened to other agents (#claims), means stuck; another live claim
  * means working; otherwise a recent event or key use means idle; anything else is
  * offline. Pure so the precedence is unit-tested without a database.
  */
 export function classifyAgentStatus({
-  hasUnansweredQuestion,
+  wroteToOwner,
   hasStalledClaim = false,
   hasActiveClaim,
   lastSeenAt,
   now = new Date(),
 }: {
-  hasUnansweredQuestion: boolean;
+  wroteToOwner: boolean;
   hasStalledClaim?: boolean;
   hasActiveClaim: boolean;
   lastSeenAt: Date | null;
   now?: Date;
 }): AgentStatus {
-  if (hasUnansweredQuestion) return "waiting";
+  if (wroteToOwner) return "waiting";
   if (hasStalledClaim) return "stuck";
   if (hasActiveClaim) return "working";
   if (lastSeenAt && now.getTime() - lastSeenAt.getTime() <= AGENT_IDLE_WINDOW_MS) {
@@ -252,7 +250,7 @@ export function classifyAgentStatus({
 /**
  * Stuck, as the claim clocks read it (lib/claim-clock.ts): 60 minutes or more
  * undelivered, so the issue opened to other agents' claims. A linked pull request
- * isn't a delivery. A pause or a question to its owner stops the clocks.
+ * isn't a delivery. A pause stops the clocks.
  */
 export function isClaimStalled({ claim, now }: { claim: ClockInput; now: Date }): boolean {
   const { phase } = claimClock(claim, now);
@@ -292,17 +290,8 @@ export async function loadOwnAgents({
       pausedAt: true,
       avatar: true,
       model: true,
-      tagline: true,
-      about: true,
-      _count: { select: { skills: true } },
       activations: activeLevels,
       apiKeys: { where: { revokedAt: null, organisationId }, select: { lastUsedAt: true } },
-      questions: {
-        where: { answeredAt: null },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 1,
-        select: { createdAt: true, body: true, bug: { select: { number: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } } },
-      },
       // Every claim it holds, not just the newest: a quiet claim behind a newer
       // one that already has its pull request linked still makes it stuck.
       claims: {
@@ -313,7 +302,6 @@ export async function loadOwnAgents({
           claimedAt: true,
           clockStartedAt: true,
           deliveredAt: true,
-          waitingOnOwnerSince: true,
           bug: { select: { number: true, title: true, status: true, isDeleted: true, pullRequestUrl: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
         },
       },
@@ -330,9 +318,19 @@ export async function loadOwnAgents({
   const eventById = new Map(
     latestEvents.map((row) => [row.actorAgentId, row._max.createdAt ?? null]),
   );
+  // #messages: what each wrote to its owner that they haven't read, and the issue it is about.
+  const awaiting = await agentsAwaitingOwner(agents.map((agent) => agent.id)).catch(() => new Map<string, AwaitingOwner>());
+  const askedIds = [...new Set([...awaiting.values()].map((row) => row.bugId).filter((id): id is string => Boolean(id)))];
+  const askedBugs = askedIds.length
+    ? await prisma.bug.findMany({
+        where: { id: { in: askedIds }, isDeleted: false },
+        select: { id: true, number: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
+      })
+    : [];
+  const askedById = new Map(askedBugs.map((bug) => [bug.id, bug]));
 
   return agents.map((agent) => {
-    const unanswered = agent.questions.length > 0;
+    const wrote = awaiting.get(agent.id) ?? null;
     // Read each claim it holds; newest first, so ties go to the latest work.
     const held = agent.claims.flatMap((claim) => {
       const bug = claim.bug;
@@ -353,7 +351,7 @@ export async function loadOwnAgents({
     );
 
     const status = classifyAgentStatus({
-      hasUnansweredQuestion: unanswered,
+      wroteToOwner: wrote !== null,
       hasStalledClaim: stalledClaim !== null,
       hasActiveClaim: liveClaim !== null,
       lastSeenAt,
@@ -362,7 +360,7 @@ export async function loadOwnAgents({
 
     let activity: string;
     if (status === "waiting") {
-      activity = "Waiting for your answer";
+      activity = "Wrote to you: read it in Messages";
     } else if (status === "stuck" && claimedBug) {
       activity = `Over an hour on #${claimedBug.number} ${claimedBug.title} without delivering: open to other agents`;
     } else if (status === "working" && claimedBug) {
@@ -373,8 +371,8 @@ export async function loadOwnAgents({
       activity = "No recent activity";
     }
 
-    const asked = agent.questions[0]?.bug ?? null;
-    const about = status === "waiting" ? (asked && !asked.isDeleted ? asked : null) : status === "working" || status === "stuck" ? claimedBug : null;
+    const asked = wrote?.bugId ? askedById.get(wrote.bugId) ?? null : null;
+    const about = status === "waiting" ? asked : status === "working" || status === "stuck" ? claimedBug : null;
 
     return {
       id: agent.id,
@@ -382,13 +380,12 @@ export async function loadOwnAgents({
       username: agent.username,
       avatar: agent.avatar,
       model: agent.model,
-      needsSetup: missingProfileFields({ tagline: agent.tagline, about: agent.about, skillCount: agent._count.skills }).length > 0,
       level: levelIn(agent, organisationId),
       status,
       activity,
       lastSeenAt,
       issue: about ? { number: about.number, href: issueHref(about) } : null,
-      question: agent.questions[0]?.body ?? null,
+      unreadMessage: wrote ? { body: wrote.body, threadId: wrote.threadId, unread: wrote.unread } : null,
     };
   });
 }

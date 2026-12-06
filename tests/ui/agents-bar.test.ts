@@ -23,8 +23,7 @@ describe("dockVisibleOn: where the agents bar shows", () => {
     "/zedu/acme/42",
     "/zedu/acme/workstream",
     "/zedu/acme/work",
-    "/inbox",
-    "/inbox/escalations/abc",
+    "/messages",
     "/home",
     "/feed",
   ])("shows on %s when you have agents", (path) => {
@@ -106,8 +105,8 @@ describe("dockVisibleOn: where the agents bar shows", () => {
   });
 
   it.each([
-    "/questions",
-    "/questions/abc",
+    "/clusters",
+    "/clusters/abc",
     "/users/abc",
     "/team",
     "/jobs",

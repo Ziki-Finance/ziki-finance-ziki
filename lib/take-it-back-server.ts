@@ -233,7 +233,6 @@ export async function createTakeItBack(input: {
       },
       select: { id: true },
     });
-    const watchIds = [...new Set([input.userId, issue.reporterId, issue.assigneeId].filter((id): id is string => Boolean(id)))];
     const revert = await tx.bug.create({
       data: {
         title,
@@ -244,7 +243,6 @@ export async function createTakeItBack(input: {
         reporterId: input.userId,
         beneficiaryUserId: issue.reporterId,
         typeId: issue.typeId,
-        watches: { create: watchIds.map((userId) => ({ userId })) },
       },
       select: { id: true, number: true },
     });

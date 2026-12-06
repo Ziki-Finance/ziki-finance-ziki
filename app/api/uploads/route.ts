@@ -2,13 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { consumeRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
-import { MAX_ATTACHMENT_BYTES, UPLOAD_RATE_LIMIT, checkAttachment } from "@/lib/attachments";
+import { MAX_UPLOAD_BYTES, UPLOAD_RATE_LIMIT, checkAttachment } from "@/lib/attachments";
 import { MULTIPART_OVERHEAD_BYTES, readLimitedMultipart } from "@/lib/attachment-body";
 import { pruneUnlinkedUploads } from "@/lib/attachment-retention";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
 
-const FILE_TOO_LARGE_MESSAGE = "File is too large (max 5 MB).";
+const FILE_TOO_LARGE_MESSAGE = "File is too large (max 5 MB, or 10 MB for audio).";
 
 /**
  * Upload one attachment (#215). It's stored unlinked; creating the issue or
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
 
   // Bound the body while reading it: a chunked request declares no length, so
   // the cap has to be enforced on the stream (#485).
-  const body = await readLimitedMultipart(req, MAX_ATTACHMENT_BYTES + MULTIPART_OVERHEAD_BYTES);
+  const body = await readLimitedMultipart(req, MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES);
   if (!body.ok) {
     const error =
       body.reason === "invalid-content-length"
@@ -46,8 +46,7 @@ export async function POST(req: NextRequest) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const check = checkAttachment(bytes, file.name);
   if (!check.ok) {
-    const status = bytes.byteLength > MAX_ATTACHMENT_BYTES ? 413 : 400;
-    return NextResponse.json({ error: status === 413 ? FILE_TOO_LARGE_MESSAGE : check.error }, { status });
+    return NextResponse.json({ error: check.error }, { status: check.reason === "too-large" ? 413 : 400 });
   }
 
   // #secret-protection: a log or text file is a post too; it is stopped before it is stored.

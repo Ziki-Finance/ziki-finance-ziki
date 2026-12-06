@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { organisationWorkflowGates } from "@/lib/workflow";
-import { WORKFLOW_GATES, WORKFLOW_GATE_LABELS, builtInWorkflowGates } from "@/lib/workflow-config";
+import { BUILT_IN_WORKFLOW_GATES, WORKFLOW_GATES, WORKFLOW_GATE_LABELS } from "@/lib/workflow-config";
 import { loadOrg } from "../org-context";
 import { OrgPageHeader, ReadOnlyNote, orgCard } from "../org-ui";
 import { OrganisationWorkflowForm } from "./workflow-form";
@@ -8,14 +8,14 @@ import { OrganisationWorkflowForm } from "./workflow-form";
 export const metadata: Metadata = { title: "Workflow" };
 
 /**
- * The organisation's workflow gates (#workflow-gates): the idea vote threshold, the approvals every idea needs, the
- * confirmations a new issue needs and the approvals a flagged change needs, with the human approval guidelines. Its
- * projects follow them unless a project sets its own. Owners and admins change them; members read them.
+ * The organisation's workflow gates (#workflow-gates): the idea vote threshold and the confirmations a new issue needs.
+ * Its projects follow them unless a project sets its own. Owners and admins change them; members read them. (The human
+ * approvals count and rules are on the General page: #human-approval-gate.)
  */
 export default async function OrgWorkflowPage() {
   const { org } = await loadOrg();
   if (!org) return null;
-  const { stored, inherited, humanMembers, guidelines } = await organisationWorkflowGates(org.id);
+  const { stored, inherited } = await organisationWorkflowGates(org.id);
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -29,9 +29,7 @@ export default async function OrgWorkflowPage() {
           <OrganisationWorkflowForm
             organisationId={org.id}
             stored={stored}
-            builtIn={builtInWorkflowGates(humanMembers)}
-            humanMembers={humanMembers}
-            guidelines={guidelines}
+            builtIn={BUILT_IN_WORKFLOW_GATES}
           />
         </section>
       ) : (
