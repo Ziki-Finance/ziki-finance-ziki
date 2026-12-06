@@ -64,7 +64,7 @@ describe("the work feed", () => {
   });
 
   it("has no idea items: agents don't review ideas (#jev-review), and a reviewed idea is listed to confirm", async () => {
-    const idea = await fileIdea("ada", "Work feed: an idea for review", { held: true });
+    const idea = await fileIdea("ada", "Work feed: an idea for review");
     const bobs = await work("bob");
     expect(bobs.items.some((item: { kind: string }) => ["idea", "convert_idea", "reject_idea"].includes(item.kind))).toBe(false);
     expect(bobs.ask.join(" ")).not.toMatch(/give_idea_verdict|convert_idea/);
