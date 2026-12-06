@@ -1,3 +1,4 @@
+import { organisationWorkflowGates } from "@/lib/workflow";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Button } from "@/components/ui/button";
@@ -29,13 +30,14 @@ export default async function OrgProjectsPage({
   const params = await searchParams;
   const canManage = org.admin;
 
-  const [projects, platformRewards] = await Promise.all([
+  const [projects, platformRewards, organisationGates] = await Promise.all([
     prisma.project.findMany({
       where: { organisationId: org.id },
       select: { id: true, name: true, slug: true, archivedAt: true, githubInstallationId: true, _count: { select: { bugs: true } } },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
     getPlatformRewardConfig(prisma),
+    organisationWorkflowGates(org.id),
   ]);
   const active = projects.filter((project) => !project.archivedAt);
   const archived = projects.filter((project) => project.archivedAt);
@@ -57,7 +59,7 @@ export default async function OrgProjectsPage({
             </h2>
             <p className="m-0 mt-0.5 text-xs text-zk-muted">Open one to work in it.</p>
           </div>
-          <NewProjectButton orgSlug={org.slug} defaults={projectDefaultsFromPlatform(platformRewards)} />
+          <NewProjectButton orgSlug={org.slug} defaults={projectDefaultsFromPlatform(platformRewards)} inheritedGates={organisationGates.inherited} />
         </div>
 
         {active.length === 0 ? (

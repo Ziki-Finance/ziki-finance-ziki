@@ -10,6 +10,7 @@ import { parseIssueRef } from "@/lib/issue-ref";
 import { assigneeChangedSummary, createdSummary, statusChangedSummary } from "@/lib/activity-log";
 import { duplicateRef, IDEA_WITHDRAWN_REASON, withdrawnNotArchivableMessage, type ArchiveIdeaInput, type WithdrawIdeaInput } from "@/lib/idea-archive";
 import { moveTo } from "@/lib/issue-substatus";
+import { workflowFor } from "@/lib/workflow";
 import { trackRules } from "@/lib/marketing/track";
 import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
 
@@ -110,7 +111,10 @@ export async function convertVettedIdea(tx: Tx, agent: AgentContext, projectId: 
   assertOpenIdea(locked);
   const by = { userId: agent.ownerId, agentId: agent.agentId };
   const converted = await convertLocked(tx, scope, locked, by, { via: "already_vetted", decidedByUserId: by.userId, decidedByAgentId: agent.agentId, vettedNote });
-  const held = await holdVettedIssue(tx, agent, { id: converted.issueId, projectId, from: trackRules(locked.track).convertsTo }, new Date(converted.convertedAt));
+  // Where it started, for the activity line: Open when the project needs no confirmations (#workflow-gates).
+  const startedAt = trackRules(locked.track).convertsTo;
+  const from = startedAt === "requires_confirmation" && (await workflowFor(projectId, tx)).confirmationsNeeded === 0 ? "open" : startedAt;
+  const held = await holdVettedIssue(tx, agent, { id: converted.issueId, projectId, from }, new Date(converted.convertedAt));
   return { ...converted, ...held };
 }
 
@@ -189,6 +193,12 @@ export async function convertLocked(
   });
   const at = new Date();
   const rules = trackRules(locked.track);
+  // A vetted idea a person files starts Open (#vetted-start-now), and so does every idea in a project that needs no
+  // confirmations (#workflow-gates): there is nothing to wait for at Requires confirmation.
+  const { confirmationsNeeded } = await workflowFor(projectId, tx);
+  const startsOpen =
+    (decision?.via === "already_vetted" && by.agentId === null) ||
+    (rules.convertsTo === "requires_confirmation" && confirmationsNeeded === 0);
   const issue = await tx.bug.create({
     data: {
       organisationId: scope.organisationId,
@@ -204,7 +214,7 @@ export async function convertLocked(
       beneficiaryUserId: idea.beneficiaryUserId,
       createdByAgentId: idea.createdByAgentId,
       track: locked.track,
-      ...moveTo(decision?.via === "already_vetted" && by.agentId === null ? "open" : rules.convertsTo),
+      ...moveTo(startsOpen ? "open" : rules.convertsTo),
       // #vetted-start-now: counts as confirmed (lib/issue-stage.ts).
       ...(decision?.via === "already_vetted" ? { vettedAt: at } : {}),
       activities: {

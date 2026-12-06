@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { workflowValues } from "@/lib/workflow-config";
+import { organisationWorkflowGates } from "@/lib/workflow";
 import { checkOptions, loadProofRules } from "@/lib/proof";
 import { ProofRulesEditor } from "@/components/proof-rules-editor";
 import { organisationAccessFor } from "@/lib/organisation-access";
@@ -19,11 +20,16 @@ export const metadata = { title: "Workflow" };
 export default async function WorkflowSettingsPage({ params }: { params: Promise<{ org: string; project: string }> }) {
   const { org, project: slug } = await params;
   const { project, organisationId, user, owner, ref } = await settingsProject(org, slug);
-  const [rules, types, access] = await Promise.all([
+  const [rules, types, access, organisationGates] = await Promise.all([
     loadProofRules(prisma, organisationId),
     prisma.issueType.findMany({ where: { organisationId, ...PRODUCT_TRACK }, select: { id: true, name: true } }),
     organisationAccessFor(user.id, organisationId, user.role),
+    organisationWorkflowGates(organisationId),
   ]);
+  // #workflow-gates: the project's own confirmations (null follows the organisation's), and what the organisation gives it.
+  const gates = {
+    confirmationsNeeded: project.workflow?.confirmationsNeeded ?? null,
+  };
   const organisationName = access.organisationName ?? "the organisation";
   const options = checkOptions(rules);
   return (
@@ -38,6 +44,8 @@ export default async function WorkflowSettingsPage({ params }: { params: Promise
           workflow={workflowValues(project.workflow, project.organisation.humanApprovalsNeeded)}
           ownHumanApprovalsNeeded={project.workflow?.humanApprovalsNeeded ?? null}
           organisationHumanApprovalsNeeded={project.organisation.humanApprovalsNeeded}
+          gates={gates}
+          inheritedGates={organisationGates.inherited}
         />
       </section>
       <section className={SETTINGS_CARD} aria-labelledby="human-approval-heading">

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JevAnswer } from "@/lib/jev";
+import { resetWorkflowCache } from "@/lib/workflow";
 
 /**
  * #jev-review: what happens to a new idea after Jev judges it (lib/idea-review.ts), and how people review the ideas it
@@ -40,6 +41,7 @@ const db = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
   idea: { findUnique: vi.fn(), findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
   organisation: { findUnique: vi.fn() },
+  projectWorkflow: { findUnique: vi.fn() },
   ideaReview: { findUnique: vi.fn(), create: vi.fn(), findMany: vi.fn() },
   membership: { findUnique: vi.fn() },
   projectMembership: { findUnique: vi.fn() },
@@ -83,6 +85,8 @@ function freshIdea(overrides: Partial<IdeaRow> = {}): IdeaRow {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetWorkflowCache();
+  db.projectWorkflow.findUnique.mockResolvedValue(null);
   vi.stubEnv("OPEN_ROUTER_KEY", "test-key");
   state.idea = freshIdea();
   state.org = { reviewApprovalsNeeded: 1, escalatedReviewApprovalsNeeded: 2 };
@@ -143,6 +147,31 @@ describe("reviewNewIdea", () => {
       type: "issue.converted",
       payload: expect.objectContaining({ via: "jev_auto_approve", confidence: 0.96, issueNumber: 42 }),
     }));
+  });
+
+  it("starts the issue Open when the project needs no confirmations, and at Requires confirmation when it needs some (#workflow-gates)", async () => {
+    const workflowRow = (confirmationsNeeded: number | null, defaultConfirmationsNeeded: number | null) => ({
+      confirmationsNeeded, humanApprovalsNeeded: null, project: { organisation: { humanApprovalsNeeded: 1, defaultConfirmationsNeeded } },
+    });
+    // A new project's row follows its organisation, which sets none: nothing to confirm.
+    resetWorkflowCache();
+    db.projectWorkflow.findUnique.mockResolvedValue(workflowRow(null, null));
+    await reviewNewIdea("i1", actor, { ask: askWith(answer("auto_approve", 0.96)) });
+    expect(db.bug.create).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "open", substatus: "open" }) }));
+
+    // The organisation asks for confirmations, and the project follows it.
+    resetWorkflowCache();
+    state.idea.status = "open"; state.idea.reviewState = null; state.idea.issueId = null;
+    db.projectWorkflow.findUnique.mockResolvedValue(workflowRow(null, 2));
+    await reviewNewIdea("i1", actor, { ask: askWith(answer("auto_approve", 0.96)) });
+    expect(db.bug.create).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "requires_confirmation" }) }));
+
+    // The project turns it off itself, whatever the organisation asks.
+    resetWorkflowCache();
+    state.idea.status = "open"; state.idea.reviewState = null; state.idea.issueId = null;
+    db.projectWorkflow.findUnique.mockResolvedValue(workflowRow(0, 2));
+    await reviewNewIdea("i1", actor, { ask: askWith(answer("auto_approve", 0.96)) });
+    expect(db.bug.create).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "open" }) }));
   });
 
   it("holds an idea for review with the organisation's count", async () => {

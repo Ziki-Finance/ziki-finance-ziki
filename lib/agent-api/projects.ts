@@ -5,7 +5,7 @@ import { projectPath, projectRef } from "@/lib/project-paths";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { getPlatformRewardConfig } from "@/lib/rewards/platform";
 import { parseProjectRewardConfig, projectDefaultsFromPlatform, type ProjectRewardConfig } from "@/lib/rewards/config";
-import { workflowValues } from "@/lib/workflow-config";
+import { workflowFor } from "@/lib/workflow";
 import { effectiveHumanApprovalRules } from "@/lib/human-approval-defaults";
 import type { Prisma } from "@prisma/client";
 
@@ -97,6 +97,8 @@ export async function listAgentProjects(organisationId: string) {
     _count: { _all: true },
   });
   const openByProject = new Map(openCounts.map((row) => [row.projectId, row._count._all]));
+  // The dials each project works by, with the idea vote threshold and confirmations resolved (#workflow-gates).
+  const workflows = new Map(await Promise.all(projects.map(async (project) => [project.id, await workflowFor(project.id)] as const)));
   return projects.map(({ organisation, ...project }) => ({
     ...project,
     humanApprovalRules: humanApprovalRulesOf(project, organisation),
@@ -105,7 +107,7 @@ export async function listAgentProjects(organisationId: string) {
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,
     rewardRules: rewardRules(project.rewardConfig, base),
-    workflow: workflowValues(project.workflow, organisation.humanApprovalsNeeded),
+    workflow: workflows.get(project.id),
     openIssueCount: openByProject.get(project.id) ?? 0,
   }));
 }
@@ -133,7 +135,7 @@ export async function getAgentProject(organisationId: string, projectId: string)
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,
     rewardRules: rewardRules(rest.rewardConfig, projectDefaultsFromPlatform(platform)),
-    workflow: workflowValues(rest.workflow, organisation.humanApprovalsNeeded),
+    workflow: await workflowFor(project.id),
     openIssueCount,
   };
 }

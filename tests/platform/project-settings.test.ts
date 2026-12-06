@@ -53,6 +53,7 @@ vi.mock("@/lib/organisation-context", () => ({
   NO_ORGANISATION_MESSAGE: "You're not a member of a organisation yet.",
 }));
 vi.mock("@/lib/workflow", () => ({ invalidateWorkflow }));
+vi.mock("@/lib/projects/ready-ideas", () => ({ convertReadyIdeas: vi.fn(async () => 0) }));
 vi.mock("@/lib/github/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github/client")>()),
   installationIdForRepo,
@@ -91,7 +92,11 @@ import { asAddress, missingBasics, PROJECT_CHAT_TOOLS, type ProjectChatContext }
 import { IssueApiError } from "@/lib/agent-api/errors";
 import {
   DEFAULT_PROJECT_WORKFLOW,
+  WORKFLOW_GATES,
+  gateFromForm,
+  resolveWorkflowGates,
   revisionLimitSchema,
+  workflowGatesSchema,
   workflowSettingsSchema,
   workflowValues } from "@/lib/workflow-config";
 import { projectRef } from "@/lib/project-paths";
@@ -540,8 +545,6 @@ describe("workflowSettingsSchema (#595)", () => {
 
   it("refuses values outside the documented ranges", () => {
     for (const [field, value] of [
-      ["confirmationsNeeded", 0],
-      ["confirmationsNeeded", 6],
       ["verdictsNeeded", 0],
       ["verdictsNeeded", 6],
       ["abandonCheckMinutes", -1],
@@ -555,6 +558,65 @@ describe("workflowSettingsSchema (#595)", () => {
     }
   });
 
+});
+
+describe("workflow gates (#workflow-gates)", () => {
+  it("follow the project, else its organisation, else no gate", () => {
+    expect(resolveWorkflowGates(null, null)).toEqual({ confirmationsNeeded: 0 });
+    // The organisation's setting, then the project's own; 0 is off and overrides a higher inherited value.
+    expect(resolveWorkflowGates({ confirmationsNeeded: null }, { confirmationsNeeded: 4 })).toEqual({ confirmationsNeeded: 4 });
+    expect(resolveWorkflowGates({ confirmationsNeeded: 0 }, { confirmationsNeeded: 4 })).toEqual({ confirmationsNeeded: 0 });
+    expect(resolveWorkflowGates({}, { confirmationsNeeded: 4 })).toEqual({ confirmationsNeeded: 4 });
+  });
+
+  it("are read from a form as inherit, off or a number, and range-checked", () => {
+    const on = new FormData();
+    on.set("confirmationsNeededMode", "on");
+    on.set("confirmationsNeeded", "2");
+    expect(gateFromForm(on, "confirmationsNeeded")).toBe(2);
+    const inherit = new FormData();
+    inherit.set("confirmationsNeededMode", "inherit");
+    expect(gateFromForm(inherit, "confirmationsNeeded")).toBeNull();
+    const off = new FormData();
+    off.set("confirmationsNeededMode", "off");
+    expect(gateFromForm(off, "confirmationsNeeded")).toBe(0);
+    // A form without the gate leaves it as it is.
+    expect(gateFromForm(new FormData(), "confirmationsNeeded")).toBeUndefined();
+    expect(workflowGatesSchema.safeParse({ confirmationsNeeded: 2 }).success).toBe(true);
+    for (const value of [6, -1, 1.5, Number.NaN]) {
+      expect(workflowGatesSchema.safeParse({ confirmationsNeeded: value }).success).toBe(false);
+    }
+  });
+
+  it("are what workflowFor gives the gate checks: a new project's row inherits, an old one keeps its own", async () => {
+    const { workflowFor, resetWorkflowCache } = await vi.importActual<typeof import("@/lib/workflow")>("@/lib/workflow");
+    resetWorkflowCache();
+    const organisation = { humanApprovalsNeeded: 1, defaultConfirmationsNeeded: 2 };
+    const fresh = { projectWorkflow: { findUnique: vi.fn(async () => ({ confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation } })) } };
+    await expect(workflowFor("new-project", fresh as never)).resolves.toMatchObject({ confirmationsNeeded: 2, humanApprovalsNeeded: 1 });
+    // The organisation sets none: a new project needs no confirmations.
+    resetWorkflowCache();
+    const none = { projectWorkflow: { findUnique: vi.fn(async () => ({ confirmationsNeeded: null, humanApprovalsNeeded: null, project: { organisation: { humanApprovalsNeeded: 1, defaultConfirmationsNeeded: null } } })) } };
+    await expect(workflowFor("bare-project", none as never)).resolves.toMatchObject({ confirmationsNeeded: 0 });
+    // A project from before the gates keeps the value the migration left on it.
+    resetWorkflowCache();
+    const legacy = { projectWorkflow: { findUnique: vi.fn(async () => ({ confirmationsNeeded: 3, humanApprovalsNeeded: null, project: { organisation } })) } };
+    await expect(workflowFor("old-project", legacy as never)).resolves.toMatchObject({ confirmationsNeeded: 3 });
+  });
+
+  it("are saved as the project's own, or cleared to follow the organisation, and audited", async () => {
+    requireUser.mockResolvedValue({ id: "admin" });
+    isAdminOfOrganisation.mockResolvedValue(true);
+    currentOrganisationIdFor.mockResolvedValue("organisation-1");
+    findFirst.mockResolvedValue({ id: "project-1", slug: "web", workflow: { ...DEFAULT_PROJECT_WORKFLOW, confirmationsNeeded: 3, humanApprovalsNeeded: null } });
+    transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run({ projectWorkflow: { upsert }, projectAuditEvent: { create: auditCreate } }));
+    upsert.mockClear();
+    await expect(updateProjectWorkflowAction(undefined, form({ confirmationsNeededMode: "inherit" }))).resolves.toEqual({ ok: true });
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ update: expect.objectContaining({ confirmationsNeeded: null }) }));
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ changes: expect.objectContaining({ confirmationsNeeded: { from: 3, to: null } }) }),
+    });
+  });
 });
 
 describe("the marketing revision limit", () => {

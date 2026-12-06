@@ -1,3 +1,4 @@
+import { organisationWorkflowGates } from "@/lib/workflow";
 import { prisma } from "@/lib/prisma";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { projectFirstTarget, requireOrg } from "@/lib/project-route";
@@ -32,6 +33,7 @@ export default async function OrganisationHome({ params }: Props) {
   });
   // The Overview across every project (#project-filter).
   if (first) redirect(issuesPath(orgRef(organisation.slug), "your_work"));
+  const { inherited: inheritedGates } = await organisationWorkflowGates(organisation.id);
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-4 py-16 text-center">
@@ -40,7 +42,7 @@ export default async function OrganisationHome({ params }: Props) {
         A project is one product inside {organisation.name}, such as a web app. Create the first one to start.
       </p>
       <div className="flex justify-center">
-        <NewProjectButton orgSlug={organisation.slug} />
+        <NewProjectButton orgSlug={organisation.slug} inheritedGates={inheritedGates} />
       </div>
     </div>
   );

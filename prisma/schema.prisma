@@ -800,6 +800,9 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
+  /// #workflow-gates: how many confirmations a new issue needs in the organisation's projects that don't set their own
+  /// (ProjectWorkflow.confirmationsNeeded). Null is the built-in default: none, so new issues start Open. Zero is off.
+  defaultConfirmationsNeeded Int?
   /// LLM calls charged to this organisation's daily allowance (#llm-budget).
   llmUsages          LlmUsage[]
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
@@ -972,7 +975,8 @@ model ProjectRepository {
 /// falls back to the defaults in lib/workflow-config.ts.
 model ProjectWorkflow {
   projectId              String            @id
-  confirmationsNeeded    Int               @default(3)
+  /// Weighted confirms that confirm an issue (#workflow-gates). Null: the organisation's setting. Zero: issues start Open.
+  confirmationsNeeded    Int?
   verdictsNeeded         Int               @default(3)
   autoMerge              Boolean           @default(true)
   /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
