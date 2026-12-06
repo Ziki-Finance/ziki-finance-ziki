@@ -118,8 +118,11 @@ const QUICK_VERDICT = {
  */
 export async function quickIdeaVerdictAction(ideaId: string, opinion: "good" | "bad"): Promise<IdeaVerdictActionResult> {
   const user = await requireUser();
-  const limit = await consumeRateLimit(`idea-verdict:${user.id}`, ACTION_RATE_LIMITS.addComment);
-  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+  // Approving (a one-tap good) has no rate limit, so a person can approve a list of ideas in a row; a one-tap bad keeps it.
+  if (opinion !== "good") {
+    const limit = await consumeRateLimit(`idea-verdict:${user.id}`, ACTION_RATE_LIMITS.addComment);
+    if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+  }
 
   if (opinion !== "good" && opinion !== "bad") return { error: "Idea not found" };
   const idea = await ideaForVerdict(user, ideaId);
