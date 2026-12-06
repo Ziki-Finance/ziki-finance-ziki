@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
+import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { requireProject } from "@/lib/project-route";
 import { actingAgentOf } from "@/lib/acting-agent";
 import { workFeed, type WorkItem, type WorkKind } from "@/lib/agent-api/work";
@@ -92,7 +93,8 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
   }).filter((group) => group.label !== "Other" || group.total > 0);
 
   // Query issues expedited into the Priority Blocking Queue
-  const boostedBugs = await prisma.bug.findMany({
+  // #category-access: only the work this person may see.
+  const boostedBugs = await scopedPrisma(await categoryViewerFor(user, organisationId)).bug.findMany({
     where: {
       projectId: project.id,
       isDeleted: false,

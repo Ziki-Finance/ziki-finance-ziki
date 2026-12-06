@@ -4,7 +4,7 @@ import { parseIdeaTrack } from "@/lib/marketing/idea-track";
 import { NextResponse, type NextRequest } from "next/server";
 import { reportSummarySchema } from "@/lib/validations/report-summary";
 import { z } from "zod";
-import type { IdeaStatus, Prisma } from "@prisma/client";
+import type { IdeaStatus, Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { typeForCategory } from "@/lib/work-category";
 import type { AgentContext } from "@/lib/agents/require-agent";
@@ -38,7 +38,8 @@ import { HUMAN_APPROVAL_JUDGEMENTS, humanApprovalLabel } from "@/lib/human-appro
 import { requireHumanApprovalJudgement } from "@/lib/human-approval";
 import { structureIdea, type StructuringOutcome } from "@/lib/idea-structuring";
 import { budgetJson, linkLlmUsageToIdea, llmBudgetExhaustedMessage, llmBudgetFor, llmUpgradeUrl, microToUsd } from "@/lib/llm-budget";
-import { agentFindingViewer, createFinding, findingForIdea, placeholderTitle, type FindingViewer, PLACEHOLDER_DESCRIPTION, PLACEHOLDER_SUMMARY, SECURITY_SEVERITIES } from "@/lib/security-findings";
+import { createFinding, findingForIdea, SECURITY_SEVERITIES } from "@/lib/security-findings";
+import { agentCategoryViewer, canSeeType, canSeeWork, EVERY_CATEGORY, fallbackTypeId, securityTypeIdFor, type CategoryViewer } from "@/lib/category-access";
 
 /**
  * Ideas through the agent API (#idea-table). Every report is an idea: an
@@ -161,7 +162,8 @@ export function ideaJson(idea: IdeaRow, ideaThreshold: number, humanApprovalsNee
 }
 
 /** `?track=`, `?status=`, `?convertible=`, `?q=` and the shared cursor, newest first. */
-export async function listAgentIdeas(scope: Scope, params: URLSearchParams) {
+/** `db` is the asking agent's client (lib/category-access.ts): ideas in a type it may not see are left out. */
+export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
   const track = parseTrackFilter(params.get("track"));
   if (!track.ok) throw new IssueApiError(400, track.message, { error: "invalid_request", field: "track" });
   const rawStatus = params.get("status");
@@ -209,7 +211,7 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams) {
         found = batch.found;
         if (pageNumber === 1 && found === 0) throw new Error("Typesense returned no candidates; verifying with PostgreSQL.");
         ids.push(...batch.hits.map((hit) => hit.id));
-        const currentRows = await prisma.idea.findMany({
+        const currentRows = await db.idea.findMany({
           where: { ...where, ...(cursor ? ideaCursorWhere(cursor) : {}), id: { in: ids } },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect,
         });
@@ -218,14 +220,14 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams) {
         if (rows.length > limit || pageNumber * batchSize >= found || batch.hits.length === 0) break;
         pageNumber += 1;
       }
-      const sourceCount = await prisma.idea.count({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) } });
+      const sourceCount = await db.idea.count({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) } });
       if (rows.length < Math.min(limit + 1, sourceCount)) throw new Error("Typesense candidate page is incomplete; verifying with PostgreSQL.");
     } catch (error) {
       console.error("[agent-api/ideas] Typesense search failed; using PostgreSQL", error);
-      rows = await prisma.idea.findMany({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect });
+      rows = await db.idea.findMany({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect });
     }
   } else {
-    rows = await prisma.idea.findMany({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect });
+    rows = await db.idea.findMany({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect });
   }
   const page = toPage(rows, limit);
   // #724: each idea's weighted good, bad and neutral votes, as the Ideas list shows them.
@@ -251,7 +253,7 @@ export async function findIdea(scope: Scope, ref: string) {
   });
 }
 
-export async function readAgentIdea(scope: Scope, ref: string, viewer: FindingViewer | null = null) {
+export async function readAgentIdea(scope: Scope, ref: string, viewer: CategoryViewer = EVERY_CATEGORY) {
   const found = await findIdea(scope, ref);
   if (!found) throw new IssueApiError(404, "Idea not found.");
   const [idea, { ideaThreshold, humanApprovalsNeeded }] = await Promise.all([
@@ -259,6 +261,7 @@ export async function readAgentIdea(scope: Scope, ref: string, viewer: FindingVi
       where: { id: found.id },
       select: {
         ...ideaSelect,
+        reporterId: true,
         attachments: {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: { id: true, filename: true, contentType: true, size: true, createdAt: true },
@@ -267,6 +270,7 @@ export async function readAgentIdea(scope: Scope, ref: string, viewer: FindingVi
     }),
     workflowFor(scope.projectId),
   ]);
+  if (!canSeeWork(viewer, idea)) throw new IssueApiError(404, "Idea not found.");
   const votes = (await ideaVoteTotals(prisma, [idea.id])).get(idea.id) ?? NO_VOTES;
   const json = ideaJson(idea, ideaThreshold, humanApprovalsNeeded) as ReturnType<typeof ideaJson> & { attachments: typeof idea.attachments };
   // #722: each file with the URL an agent reads it from, with its key.
@@ -275,7 +279,7 @@ export async function readAgentIdea(scope: Scope, ref: string, viewer: FindingVi
     attachments: idea.attachments.map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })),
     votes,
     // #security-findings: null for an ordinary idea.
-    security: securityJson(await findingForIdea(idea.id), viewer),
+    security: securityJson(await findingForIdea(idea.id)),
   };
 }
 
@@ -291,9 +295,9 @@ async function normalizeOrganisationMentions(db: Prisma.TransactionClient, organ
 async function linkAgentIdeaAttachments(
   tx: Prisma.TransactionClient,
   agent: AgentContext,
-  input: { requested?: string[]; text: string } & ({ ideaId: string } | { securityFindingId: string }),
+  input: { requested?: string[]; text: string; ideaId: string },
 ): Promise<void> {
-  const target = "securityFindingId" in input ? { securityFindingId: input.securityFindingId } : { ideaId: input.ideaId };
+  const target = { ideaId: input.ideaId };
   const requested = [...new Set(input.requested ?? [])];
   if (requested.length > 0) {
     const linked = await linkAttachments(tx, { ids: requested, uploaderId: agent.ownerId, ...target });
@@ -395,8 +399,17 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   // #human-approval-gate: the filer judges the idea against the rules, as every verdict does.
   const judgement = await requireHumanApprovalJudgement(input, scope.projectId);
   const beneficiaryUserId = agent.ownerId;
-  // #idea-kind: a Fix or a Feature is filed under the organisation's type for it.
-  const typeId = input.typeId ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined);
+  const severity = input.security?.severity ?? null;
+  // #idea-kind: a Fix or a Feature is filed under the organisation's type for it. #category-access: a security finding
+  // is filed in the Security type, and product work with no type is General; the agent must be allowed the type.
+  const typeId = severity
+    ? await securityTypeIdFor(scope.organisationId)
+    : (input.typeId === "" ? undefined : input.typeId) ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined) ?? (track === "product" ? await fallbackTypeId(scope.organisationId) : undefined);
+  const viewer = await agentCategoryViewer(agent);
+  if (typeof typeId === "string" && !canSeeType(viewer, typeId)) {
+    const message = "This agent isn't allowed work of that type in this organisation.";
+    throw new IssueApiError(403, message, { error: "type_not_allowed", message, field: "typeId" });
+  }
   let converted: { issueId: string; issueNumber: number; claimId: string; claimStatus: "active"; claimedAt: string } | null = null;
   const requestHash = hashCreateRequest({
     projectId: scope.projectId,
@@ -405,7 +418,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     summary: input.summary,
     description: input.description,
     proofLinks: input.proofLinks,
-    typeId: typeId ?? null,
+    typeId: input.typeId ?? null,
     acknowledgeSimilar: input.acknowledgeSimilar ?? null,
     // Product requests hash as they always did, so their keys keep replaying.
     ...(track === "marketing" ? { track, rationale } : {}),
@@ -422,7 +435,6 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     // The LLM route makes a different idea from the same body, so a key can't replay across the two routes.
     ...(llmStructured ? { llmStructured: true } : {}),
   });
-  const severity = input.security?.severity ?? null;
   // #llm-budget: what the LLM made of it. A marketing task and a security finding are never sent (as on the web form).
   const llm: { outcome: StructuringOutcome | null } = { outcome: null };
   const skipLlm = !llmStructured ? null : track !== "product" ? "marketing_track" as const : severity ? "security_finding" as const : null;
@@ -434,9 +446,8 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     title: input.title,
     typeId,
     track,
-    // Every private finding shows the same placeholder title, so the title check would only match other findings.
     // #737: the body field, or ?acknowledgeSimilar=true in the query string.
-    acknowledgeSimilar: severity ? true : (input.acknowledgeSimilar ?? request.nextUrl.searchParams.get("acknowledgeSimilar") ?? undefined),
+    acknowledgeSimilar: input.acknowledgeSimilar ?? request.nextUrl.searchParams.get("acknowledgeSimilar") ?? undefined,
     // Only after every check (replay, type, similar titles) passes, so a refused or replayed request never pays.
     ...(llmStructured && !skipLlm
       ? { prepare: async () => { llm.outcome = await structureForAgent(agent, scope.organisationId, input); } }
@@ -450,19 +461,18 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
       const structured = llm.outcome?.status === "structured" ? llm.outcome : null;
       const title = structured?.idea.title ?? input.title;
       const description = await normalizeOrganisationMentions(tx, scope.organisationId, structured?.idea.description ?? input.description);
-      const assetId = await assetForWork(tx, scope.organisationId, input.assetId, track, policy.typeId, severity ? placeholderTitle(severity) : title);
+      const assetId = await assetForWork(tx, scope.organisationId, input.assetId, track, policy.typeId, title);
       const idea = await tx.idea.create({
         data: {
           ...scope,
           typeId: policy.typeId,
           assetId,
-          title: severity ? placeholderTitle(severity) : title,
-          summary: severity ? PLACEHOLDER_SUMMARY : input.summary,
-          description: severity ? PLACEHOLDER_DESCRIPTION : description,
+          title,
+          summary: input.summary,
+          description,
           track,
           rationale,
-          // Proof links can point at the exploit, so a private finding keeps them in its description.
-          proofLinks: severity ? [] : input.proofLinks,
+          proofLinks: input.proofLinks,
           reporterId: beneficiaryUserId,
           beneficiaryUserId,
           createdByAgentId: agent.agentId,
@@ -471,24 +481,11 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
         select: { id: true, number: true },
       });
       if (structured) await linkLlmUsageToIdea(tx, structured.usageId, idea.id);
-      const finding = severity
-        ? await createFinding(tx, {
-            ...scope,
-            ideaId: idea.id,
-            reporterId: beneficiaryUserId,
-            severity,
-            title: input.title,
-            summary: input.summary,
-            description: input.proofLinks.length
-              ? `${description}\n\n**Proof links**\n${input.proofLinks.map((link) => `- ${link}`).join("\n")}`
-              : description,
-          })
-        : null;
-      await linkAgentIdeaAttachments(tx, agent, {
-        requested: input.attachmentIds,
-        text: description,
-        ...(finding ? { securityFindingId: finding.id } : { ideaId: idea.id }),
-      });
+      // #security-findings: its severity; the text is the idea's own.
+      if (severity) {
+        await createFinding(tx, { ...scope, ideaId: idea.id, reporterId: beneficiaryUserId, severity, title, summary: input.summary, description });
+      }
+      await linkAgentIdeaAttachments(tx, agent, { requested: input.attachmentIds, text: description, ideaId: idea.id });
       await audit(agent, "idea.created", `idea:${idea.id}`, { beneficiaryUserId, number: idea.number }, { db: tx });
       await publish(tx, {
         organisationId: scope.organisationId,
@@ -508,7 +505,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   });
   if (result.status !== 200 && result.status !== 201) return NextResponse.json(result, { status: result.status });
   // A reused key can refer to another project; never return an out-of-scope idea.
-  const idea = await readAgentIdea(scope, result.ideaId, await agentFindingViewer(agent));
+  const idea = await readAgentIdea(scope, result.ideaId, viewer);
   return NextResponse.json({
     idea,
     replayed: result.replayed,

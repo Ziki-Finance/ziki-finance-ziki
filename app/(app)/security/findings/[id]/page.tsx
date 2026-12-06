@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { prisma } from "@/lib/prisma";
 import { canViewFinding } from "@/lib/security-findings";
+import { categoryViewerFor } from "@/lib/category-access";
 import { issuePath } from "@/lib/issue-ref";
 import { ideaPath, refOf } from "@/lib/project-paths";
 import { substatusLabel } from "@/lib/labels";
@@ -48,9 +49,7 @@ export default async function FindingPage({ params, searchParams }: {
       verifications: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, passed: true, notes: true, reopened: true, createdAt: true, reviewer: { select: { name: true } }, evidence: { select: { id: true, filename: true } } } },
     },
   });
-  if (!finding || !canViewFinding(finding, {
-    kind: "person", userId: user.id, organisationId: access.organisationId, organisationAdmin: access.admin,
-  })) notFound();
+  if (!finding || !(await canViewFinding(finding, await categoryViewerFor(user, access.organisationId)))) notFound();
 
   const query = new URLSearchParams({ view: "findings" });
   for (const key of ["severity", "stage", "q", "project", "assignee", "reporter"] as const) {

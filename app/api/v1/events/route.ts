@@ -1,6 +1,7 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest } from "@/lib/agent-api/issues";
+import { agentCategoryViewer, visibleEvents } from "@/lib/category-access";
 import { parseEventCursor, eventCursorError, parseEventFilters, pollEvents, encodeEventCursor, scopeEventFilters } from "@/lib/agent-api/events";
 
 export const runtime = "nodejs";
@@ -68,9 +69,11 @@ export async function GET(request: NextRequest) {
 
     const rows = await pollEvents(agent, cursorResult, waitSeconds, scoped.filters).catch(() => null);
     if (!rows) return NextResponse.json({ error: "Event feed unavailable." }, { status: 503 });
-    const events = rows.slice(0, 100);
+    const page = rows.slice(0, 100);
+    // #category-access: events about work this agent may not see are left out; the cursor still moves past them.
+    const events = await visibleEvents(await agentCategoryViewer(agent), page);
 
-    const last = events[events.length - 1];
+    const last = page[page.length - 1];
     const cursor = last
       ? encodeEventCursor({ txid: last.txid, id: last.id })
       : cursorResult ? encodeEventCursor(cursorResult) : null;

@@ -21,6 +21,7 @@ const groupBy = vi.hoisted(() => vi.fn(async (_args: { by: string[]; where?: Rec
   return [];
 }));
 const indexedSearch = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/lib/search-index", () => ({
   searchWorkItems: indexedSearch,
   bugSearchSort: () => "createdAt:desc,sourceId:desc",

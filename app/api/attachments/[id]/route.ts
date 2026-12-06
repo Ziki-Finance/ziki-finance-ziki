@@ -4,11 +4,13 @@ import { requireUser } from "@/lib/auth-helpers";
 import { attachmentResponse } from "@/lib/attachments";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { canViewFinding } from "@/lib/security-findings";
+import { canSeeWork, categoryViewerFor } from "@/lib/category-access";
 
 /**
  * Serve an attachment (#215) to signed-in users. Files on a deleted issue
  * are admin-only (like the issue); files not yet linked to anything are only
- * visible to the person who uploaded them.
+ * visible to the person who uploaded them. Files on work in a type the person may not see (#category-access) are a
+ * 404, like the work.
  */
 export async function GET(
   req: NextRequest,
@@ -25,26 +27,22 @@ export async function GET(
       contentType: true,
       size: true,
       data: true,
-      bug: { select: { isDeleted: true, organisationId: true, projectId: true, project: { select: { visibility: true } } } },
-      idea: { select: { isDeleted: true, organisationId: true, projectId: true, project: { select: { visibility: true } } } },
-      comment: { select: { bug: { select: { organisationId: true, isDeleted: true, projectId: true, project: { select: { visibility: true } } } } } },
-      securityFinding: { select: { organisationId: true, reporterId: true, disclosedAt: true } },
+      bug: { select: { isDeleted: true, organisationId: true, projectId: true, typeId: true, reporterId: true, project: { select: { visibility: true } } } },
+      idea: { select: { isDeleted: true, organisationId: true, projectId: true, typeId: true, reporterId: true, project: { select: { visibility: true } } } },
+      comment: { select: { bug: { select: { organisationId: true, isDeleted: true, projectId: true, typeId: true, reporterId: true, project: { select: { visibility: true } } } } } },
+      securityFinding: { select: { organisationId: true, reporterId: true } },
     },
   });
 
   const notFound = () => NextResponse.json({ error: "File not found" }, { status: 404 });
   if (!attachment) return notFound();
-  // #security-findings: evidence on a private finding, only for who may see the finding.
+  const bug = attachment.bug ?? attachment.idea ?? attachment.comment?.bug;
+  // #security-findings: evidence kept only on a finding (from before it moved onto its work), for who may see security work.
   const finding = attachment.securityFinding;
-  if (finding && !finding.disclosedAt) {
-    const access = await organisationAccessFor(user.id, finding.organisationId, user.role);
-    const member = access.membershipRole !== null;
-    if (!canViewFinding(finding, { kind: "person", userId: user.id, organisationId: member ? finding.organisationId : null, organisationAdmin: access.admin })) {
-      return notFound();
-    }
+  if (finding && !bug) {
+    if (!(await canViewFinding(finding, await categoryViewerFor(user, finding.organisationId)))) return notFound();
     return attachmentResponse(attachment, req.headers.get("range"));
   }
-  const bug = attachment.bug ?? attachment.idea ?? attachment.comment?.bug;
   if (!bug && attachment.uploaderId !== user.id) return notFound();
   if (bug) {
     const isOrgMember = Boolean(
@@ -65,6 +63,7 @@ export async function GET(
     if (!isOrgMember && !isProjectMember && !isPublicProject && user.role !== "super_admin") {
       return notFound();
     }
+    if (!canSeeWork(await categoryViewerFor(user, bug.organisationId), bug)) return notFound();
   }
   if (bug?.isDeleted) {
     const access = await organisationAccessFor(user.id, bug.organisationId, user.role);

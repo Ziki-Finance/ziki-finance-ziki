@@ -17,6 +17,7 @@ vi.mock("@/lib/auth-helpers", () => ({
 vi.mock("@/lib/organisation-access", () => ({
   currentOrganisationAccess: vi.fn(async () => ({ organisationId: "org-1", admin: false })),
 }));
+vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/components/security-finding-panel", () => ({
   SeverityChip: ({ severity }: { severity: string }) => <span>{severity}</span>,
@@ -27,18 +28,18 @@ vi.mock("@/components/local-time", () => ({ LocalTime: () => null }));
 import SecurityPage from "@/app/(app)/security/page";
 
 const findings = [
-  { id: "reported", stage: "Waiting for verdicts", title: null, canView: false },
-  { id: "open-1", stage: "Requires confirmation", title: null, canView: false },
-  { id: "open-2", stage: "Open", title: "Visible finding", canView: true },
-  { id: "progress", stage: "In progress", title: "Another visible finding", canView: true },
+  { id: "reported", stage: "Waiting for verdicts", title: "Reported finding" },
+  { id: "open-1", stage: "Requires confirmation", title: "Confirming finding" },
+  { id: "open-2", stage: "Open", title: "Visible finding" },
+  { id: "progress", stage: "In progress", title: "Another visible finding" },
 ];
 
 function makeFinding(id: string, stage: string, title: string | null): DashboardFinding {
+  // A finding on the page always has its work's title (#category-access): who may not see it doesn't get it at all.
   return {
     id,
     severity: "high",
-    title,
-    canView: title !== null,
+    title: title ?? `Finding ${id}`,
     ref: `#${id}`,
     href: `/sample/project/${id}`,
     project: "Sample project",
@@ -75,12 +76,11 @@ describe("security workflow-stage filters", () => {
     expect((markup.match(/>0<\/span>/g) ?? []).length).toBe(10);
   });
 
-  it("filters only the selected workflow group and leaves redacted details unchanged", () => {
+  it("filters only the selected workflow group and leaves each finding unchanged", () => {
     const filtered = filterSecurityFindingsByStage(findings, "open");
 
     expect(filtered.map((finding) => finding.id)).toEqual(["open-1", "open-2"]);
-    expect(filtered[0].title).toBeNull();
-    expect(filtered[0].canView).toBe(false);
+    expect(filtered[0].title).toBe("Confirming finding");
   });
 
   it("counts each main workflow stage from its detailed finding stage", () => {
@@ -89,6 +89,7 @@ describe("security workflow-stage filters", () => {
       makeFinding("waiting", "Waiting for verdicts", null),
       makeFinding("confirm", "Requires confirmation", null),
       makeFinding("open", "Open", null),
+
       makeFinding("progress", "In progress", null),
       makeFinding("review", "Requires review", null),
       makeFinding("accepted", "Accepted", null),
@@ -134,7 +135,7 @@ describe("security workflow-stage filters", () => {
     expect(markup).toContain('href="/security?view=findings&amp;stage=in-progress&amp;severity=critical"');
   });
 
-  it("filters the loaded open table without revealing redacted finding details", async () => {
+  it("filters the loaded open table by workflow stage", async () => {
     loadDashboard.mockResolvedValueOnce(
       dashboard([
         makeFinding("12", "Requires confirmation", null),

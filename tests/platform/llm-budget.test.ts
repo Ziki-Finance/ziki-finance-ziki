@@ -210,6 +210,7 @@ function client(held: Array<() => void> | null) {
 }
 
 const db = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/lib/prisma", () => ({
   get prisma() { return db.current; },
 }));
@@ -267,7 +268,6 @@ vi.mock("@/lib/idea-vote-totals", () => ({ ideaVoteTotals: vi.fn(async () => new
 vi.mock("@/lib/security-findings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/security-findings")>()),
   findingForIdea: vi.fn(async () => null),
-  agentFindingViewer: vi.fn(async () => null),
   createFinding: vi.fn(async () => ({ id: "finding-1" })),
 }));
 vi.mock("@/lib/site-url", () => ({ getSiteUrl: () => "https://ziki.test" }));

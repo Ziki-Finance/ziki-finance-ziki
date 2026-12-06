@@ -2,6 +2,7 @@ import { parseTrackFilter, trackFilter } from "@/lib/marketing/track";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { categoryViewerForUserId, scopedPrisma } from "@/lib/category-access";
 import { activeProjectIdFor } from "@/lib/project-context";
 import { consumeRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { escapeSearchQuery } from "@/lib/search";
@@ -43,6 +44,8 @@ export async function GET(req: NextRequest) {
   const organisationId = await currentOrganisationIdFor(resolved.userId);
   if (!organisationId) return NextResponse.json({ issues: [] });
   const projectId = await activeProjectIdFor(prisma, organisationId);
+  // #category-access: only issues this person may see are suggested.
+  const db = scopedPrisma(await categoryViewerForUserId(resolved.userId, organisationId));
 
   const contains = escapeSearchQuery(query);
   // "#42" and "42" should suggest issue 42 as well as any title containing it.
@@ -52,7 +55,7 @@ export async function GET(req: NextRequest) {
     const postgresCandidates = async () => {
       const matches: Prisma.BugWhereInput[] = [{ title: { contains, mode: "insensitive" } }];
       if (asNumber !== null) matches.push({ number: asNumber });
-      const fallback = await prisma.bug.findMany({
+      const fallback = await db.bug.findMany({
         where: { ...bugInOrganisation(organisationId), ...(projectId ? { projectId } : {}), ...trackFilter(parsedTrack.track), isDeleted: false, OR: matches },
         select: { id: true }, orderBy: { updatedAt: "desc" }, take: SUGGEST_LIMIT,
       });
@@ -72,7 +75,7 @@ export async function GET(req: NextRequest) {
       console.error("[issues/suggest] Typesense unavailable; using PostgreSQL search", error);
       candidateIds = await postgresCandidates();
     }
-    let rows = await prisma.bug.findMany({
+    let rows = await db.bug.findMany({
       where: {
         ...bugInOrganisation(organisationId),
         ...(projectId ? { projectId } : {}),
@@ -90,7 +93,7 @@ export async function GET(req: NextRequest) {
     const validRows = rows.filter((row) => row.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()) || row.number === asNumber);
     if (validRows.length !== rows.length || (!usedPostgresCandidates && rows.length < SUGGEST_LIMIT)) {
       const fallbackIds = await postgresCandidates();
-      rows = await prisma.bug.findMany({
+      rows = await db.bug.findMany({
         where: {
           ...bugInOrganisation(organisationId),
           ...(projectId ? { projectId } : {}),

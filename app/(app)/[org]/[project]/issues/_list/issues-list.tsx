@@ -117,6 +117,8 @@ import { LiveRefresh } from "@/components/live-refresh";
 import { ConfirmDots } from "@/components/confirm-dots";
 import { ExpandableRow, RowToggle } from "@/components/expandable-row";
 import { ideaVoteTotals, NO_VOTES } from "@/lib/idea-vote-totals";
+import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
+import { CategoryBadge } from "@/components/category-badge";
 import { bugSearchSort, ideaSearchSort, searchWorkItems, typesenseFilter } from "@/lib/search-index";
 import { judgementBars } from "@/lib/agent-api/tested-status";
 
@@ -352,10 +354,6 @@ const YOUR_WORK_STAGE = 0;
 const BUG_ICON_PATH =
   "m8 2 1.88 1.88M14.12 3.88 16 2M9 7.13v-1a3 3 0 1 1 6 0v1M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4";
 
-/** A sparkle, for feature and improvement types. */
-const FEATURE_ICON_PATH =
-  "m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16Z";
-
 type SearchParams = Promise<{
   q?: string | string[];
   status?: string | string[];
@@ -443,6 +441,8 @@ export async function IssuesList({
   const userId: string | undefined = user.id;
   const effectiveRole: AppRole | null | undefined = user.role;
   const membershipRole: OrganisationRole | null = (await organisationAccessFor(user.id, organisationId, user.role)).membershipRole;
+  // #category-access: the work in types this person may not see is left out of every list, count and search here.
+  const db = scopedPrisma(await categoryViewerFor(user, organisationId));
   // #425: only this project's issues, in its organisation.
   const projectId: string | null = project.id;
   const activeProject = project;
@@ -660,7 +660,7 @@ export async function IssuesList({
   const ideasShownWhere: Prisma.IdeaWhereInput = ideaKind ? { AND: [ideasToOkWhere, ideaKindWhere(ideaKind, categoryTypes)] } : ideasToOkWhere;
   const [justAdded, ideasToOkCount, ideasShownCount] = feedView && overviewTab === "features"
     ? await loadOrEmpty("ideas to approve", () => Promise.all([
-        prisma.idea.findMany({
+        db.idea.findMany({
           where: ideasShownWhere,
           // Held ideas (#human-approval-gate) first, so they plainly block; then newest first.
           orderBy: [HELD_FIRST, { createdAt: "desc" }, { id: "desc" }],
@@ -685,8 +685,8 @@ export async function IssuesList({
             held: heldKindOf(row, needed),
           }));
         }),
-        prisma.idea.count({ where: ideasToOkWhere }),
-        ideaKind ? prisma.idea.count({ where: ideasShownWhere }) : Promise.resolve(-1),
+        db.idea.count({ where: ideasToOkWhere }),
+        ideaKind ? db.idea.count({ where: ideasShownWhere }) : Promise.resolve(-1),
       ]).then(([rows, all, shown]) => [rows, all, shown < 0 ? all : shown] as [JustAddedIdea[], number, number]), [[], 0, 0] as [JustAddedIdea[], number, number])
     : [[] as JustAddedIdea[], 0, 0];
   // Design Changes (#human-approval-gate): every idea held for human approval, of any kind.
@@ -777,8 +777,8 @@ export async function IssuesList({
         // new or replaced delivery, a pull request report, a deployment report or any history entry (the card's "updated"
         // line), whichever came last, so whatever was just delivered or pushed tops the list. The others are newest first.
         const sectionRows = async (key: FeedSection, sectionWhere: Prisma.BugWhereInput, skip: number, take: number) => {
-          if (key !== "needs") return prisma.bug.findMany({ where: sectionWhere, orderBy, skip, take, select });
-          const candidates = await prisma.bug.findMany({ where: sectionWhere, select: { id: true } });
+          if (key !== "needs") return db.bug.findMany({ where: sectionWhere, orderBy, skip, take, select });
+          const candidates = await db.bug.findMany({ where: sectionWhere, select: { id: true } });
           if (candidates.length === 0) return [];
           const ranked = await prisma.$queryRaw<{ id: string }[]>`
             SELECT b."id" FROM "Bug" b
@@ -792,7 +792,7 @@ export async function IssuesList({
             ) DESC, b."id" DESC
             OFFSET ${skip} LIMIT ${take}`;
           const ids = ranked.map((row) => row.id);
-          const rows = ids.length ? await prisma.bug.findMany({ where: { id: { in: ids } }, select }) : [];
+          const rows = ids.length ? await db.bug.findMany({ where: { id: { in: ids } }, select }) : [];
           const byId = new Map(rows.map((row) => [row.id, row]));
           return ids.flatMap((id) => byId.get(id) ?? []);
         };
@@ -805,7 +805,7 @@ export async function IssuesList({
               const sectionWhere: Prisma.BugWhereInput = { AND: [where, feedSectionWhere(key)] };
               const [rows, count] = await Promise.all([
                 sectionRows(key, sectionWhere, 0, FEED_SECTION_SIZE),
-                prisma.bug.count({ where: sectionWhere }),
+                db.bug.count({ where: sectionWhere }),
               ]);
               counts.set(key, count);
               const items = rows.map((row) => toItem(row, key));
@@ -819,8 +819,8 @@ export async function IssuesList({
           // The steps bar (`?step=`): the section narrowed to one status, with every status's count.
           const sectionWhere: Prisma.BugWhereInput = overviewStep ? { AND: [wholeSection, { substatus: overviewStep }] } : wholeSection;
           const [bySubstatus, ...sectionCounts] = await Promise.all([
-            prisma.bug.groupBy({ by: ["substatus"], where: wholeSection, _count: { _all: true } }),
-            ...FEED_SECTIONS.map(({ key }) => prisma.bug.count({ where: { AND: [where, feedSectionWhere(key)] } })),
+            db.bug.groupBy({ by: ["substatus"], where: wholeSection, _count: { _all: true } }),
+            ...FEED_SECTIONS.map(({ key }) => db.bug.count({ where: { AND: [where, feedSectionWhere(key)] } })),
           ]);
           FEED_SECTIONS.forEach(({ key }, index) => counts.set(key, sectionCounts[index]));
           const steps = new Map<Substatus, number>(bySubstatus.map((row) => [row.substatus, row._count._all]));
@@ -853,9 +853,9 @@ export async function IssuesList({
         // The other tabs: newest first; the Status filter narrows to one status, and its counts are the tab's.
         const feedWhere: Prisma.BugWhereInput = overviewState ? { AND: [where, { status: overviewState }] } : where;
         const [rows, total, byStatus] = await Promise.all([
-          prisma.bug.findMany({ where: feedWhere, orderBy, skip: (page - 1) * FEED_PAGE_SIZE, take: FEED_PAGE_SIZE, select }),
-          prisma.bug.count({ where: feedWhere }),
-          prisma.bug.groupBy({ by: ["status"], where, _count: { _all: true } }),
+          db.bug.findMany({ where: feedWhere, orderBy, skip: (page - 1) * FEED_PAGE_SIZE, take: FEED_PAGE_SIZE, select }),
+          db.bug.count({ where: feedWhere }),
+          db.bug.groupBy({ by: ["status"], where, _count: { _all: true } }),
         ]);
         const counts = new Map(byStatus.map((group) => [group.status as string, group._count._all]));
         return { items: rows.map((row) => toItem(row, null)), groups: null, total, page, counts, steps: new Map<Substatus, number>() };
@@ -882,7 +882,7 @@ export async function IssuesList({
     }`;
   // How much has been delivered (#live-confirmed), shown on the Live tab: live work someone confirmed.
   const deliveredCount = withOverviewLook
-    ? await loadOrEmpty("delivered count", () => prisma.bug.count({
+    ? await loadOrEmpty("delivered count", () => db.bug.count({
         where: { AND: [{ ...(allProjects ? { organisationId } : { projectId: project.id }), isDeleted: false }, DELIVERED_TAB_WHERE] },
       }), 0)
     : 0;
@@ -898,7 +898,7 @@ export async function IssuesList({
   const newTicketsCount = withOverviewLook
     ? justAdded.length > 0
       ? ideasToOkCount
-      : await loadOrEmpty("new tickets count", () => prisma.idea.count({ where: ideasToOkWhere }), 0)
+      : await loadOrEmpty("new tickets count", () => db.idea.count({ where: ideasToOkWhere }), 0)
     : 0;
   // The Overview's tabs, as a segmented control: the Work Feed, then the work's other lists.
   const overviewTabs = withOverviewLook ? (
@@ -1003,7 +1003,7 @@ export async function IssuesList({
   let totalCount = 0;
   try {
     // PostgreSQL is authoritative for pagination totals while the index is asynchronous.
-    totalCount = await prisma.bug.count({ where });
+    totalCount = await db.bug.count({ where });
   } catch (error) {
     const reference = logLoadFailure("[bugs] list count failed", error);
     const missingColumn = isMissingOrganisationColumnError(error);
@@ -1050,7 +1050,7 @@ export async function IssuesList({
       const ids = [...stages.entries()].filter(([, stage]) => stage === stageView).map(([id]) => id);
       where.id = { in: ids };
       try {
-        totalCount = await prisma.bug.count({ where });
+        totalCount = await db.bug.count({ where });
       } catch (error) {
         console.error("[bugs] stage count failed", error);
         totalCount = 0;
@@ -1086,7 +1086,7 @@ export async function IssuesList({
   let hiddenDuplicates = 0;
   if (!showDuplicates) {
     try {
-      hiddenDuplicates = await prisma.bug.count({
+      hiddenDuplicates = await db.bug.count({
         where: { ...where, duplicateOfId: { not: null } },
       });
     } catch (error) {
@@ -1147,7 +1147,7 @@ export async function IssuesList({
         updatedAt: true,
         // A live fix shows its dev → staging → main chips in the status column.
         pullRequestUrl: true,
-        type: { select: { name: true } },
+        type: { select: { name: true, security: true } },
         reporter: { select: { name: true, role: true, image: true } },
         assignee: { select: { name: true, role: true, image: true } },
         // Who is working on it and since when, for the status column.
@@ -1179,7 +1179,7 @@ export async function IssuesList({
       const exactNumber = parseIssueNumberQuery(qParam);
       const descriptionsNeeded = listed.bugs.filter((bug) => !bug.title.toLocaleLowerCase().includes(literalQuery) && bug.number !== exactNumber).map((bug) => bug.id);
       const descriptions = descriptionsNeeded.length
-        ? await prisma.bug.findMany({ where: { ...issueRowWhere, id: { in: descriptionsNeeded } }, select: { id: true, description: true } })
+        ? await db.bug.findMany({ where: { ...issueRowWhere, id: { in: descriptionsNeeded } }, select: { id: true, description: true } })
         : [];
       const byId = new Map(descriptions.map((row) => [row.id, row.description]));
       const matched = listed.bugs.filter((bug) => bug.title.toLocaleLowerCase().includes(literalQuery)
@@ -1192,10 +1192,10 @@ export async function IssuesList({
   }
   if (indexedBugIds && "bugs" in listed && (forcePgFallback || listed.bugs.length < Math.min(pagination.take, Math.max(0, totalCount - pagination.skip)))) {
     // The index is eventually consistent. If validation drops a stale hit, use the established query for this request rather than render a short page.
-    listed = await prisma.bug.findMany({ where, select: {
+    listed = await db.bug.findMany({ where, select: {
       id: true, number: true, title: true, status: true, substatus: true, closeReason: true, voteCount: true,
       projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } }, isDeleted: true, isBoosted: true, priority: true, createdAt: true, updatedAt: true,
-      pullRequestUrl: true, type: { select: { name: true } }, reporter: { select: { name: true, role: true, image: true } },
+      pullRequestUrl: true, type: { select: { name: true, security: true } }, reporter: { select: { name: true, role: true, image: true } },
       assignee: { select: { name: true, role: true, image: true } },
       claims: {
         where: { status: { in: ["requested", "active"] }, releasedAt: null },
@@ -1255,14 +1255,14 @@ export async function IssuesList({
   // where /home lands right after creating an organisation. Members who join get the welcome tour instead.
   const showFirstQuestions =
     (isIdeasView || isYourWorkView) && !isDeletedView && Boolean(organisationId && userId) && isOrgAdmin &&
-    (await loadOrEmpty("first questions", () => prisma.idea.count({ where: { projectId: project.id } }), 1)) === 0;
+    (await loadOrEmpty("first questions", () => db.idea.count({ where: { projectId: project.id } }), 1)) === 0;
   // My Work shows only when you have work in this project: issues you hold, whatever their status.
   const myWorkCount =
     userId && !isDeletedView
       ? await loadOrEmpty(
           "my work",
           () =>
-            prisma.bug.count({
+            db.bug.count({
               where: { ...bugInOrganisation(organisationId), ...(scopeProjectId ? { projectId: scopeProjectId } : {}), ...trackWhere(trackFilter), isDeleted: false, ...myWorkWhere(userId) },
             }),
           0,
@@ -1274,7 +1274,7 @@ export async function IssuesList({
       ? await loadOrEmpty(
           "your work",
           () =>
-            prisma.bug.count({
+            db.bug.count({
               where: { ...bugInOrganisation(organisationId), ...(scopeProjectId ? { projectId: scopeProjectId } : {}), isDeleted: false, ...duplicatesWhere(showDuplicates), AND: [yourWorkWhere(userId)] },
             }),
           0,
@@ -1282,13 +1282,13 @@ export async function IssuesList({
       : 0;
   // The Ideas tab's counts show on every tab; drafts only while Ideas is open.
   const [ideasCount, rejectedIdeasCount, draftIds] = await Promise.all([
-    organisationId && !isDeletedView ? loadOrEmpty("ideas tab", () => prisma.idea.count({ where: ideaWhere }), 0) : 0,
-    organisationId && !isDeletedView ? loadOrEmpty("rejected ideas tab", () => prisma.idea.count({ where: rejectedIdeaWhere }), 0) : 0,
+    organisationId && !isDeletedView ? loadOrEmpty("ideas tab", () => db.idea.count({ where: ideaWhere }), 0) : 0,
+    organisationId && !isDeletedView ? loadOrEmpty("rejected ideas tab", () => db.idea.count({ where: rejectedIdeaWhere }), 0) : 0,
     organisationId && isIdeasView
       ? loadOrEmpty(
           "drafted ideas",
           async () =>
-            (await prisma.idea.findMany({ where: { ...ideaWhere, createdByAgentId: null }, select: { id: true, description: true, createdByAgentId: true } }))
+            (await db.idea.findMany({ where: { ...ideaWhere, createdByAgentId: null }, select: { id: true, description: true, createdByAgentId: true } }))
               .filter(isUnstructuredDraft)
               .map((idea) => idea.id),
           [] as string[],
@@ -1331,7 +1331,7 @@ export async function IssuesList({
         }
         // Open ideas held for human approval (#human-approval-gate) lead, whatever the sort, so they plainly block.
         const ideaOrderBy = ideasView === "rejected" ? getIdeaOrderBy(currentIdeaSort) : [HELD_FIRST, ...getIdeaOrderBy(currentIdeaSort)];
-        let rows = await prisma.idea.findMany({
+        let rows = await db.idea.findMany({
           where: ideaRowWhere,
           orderBy: ideaOrderBy,
           skip: indexedIdeaIds ? 0 : ideaPagination.skip,
@@ -1353,7 +1353,7 @@ export async function IssuesList({
             const literalQuery = boundSearchTerm(qParam).toLocaleLowerCase();
             const descriptionsNeeded = rows.filter((row) => !row.title.toLocaleLowerCase().includes(literalQuery)).map((row) => row.id);
             const descriptions = descriptionsNeeded.length
-              ? await prisma.idea.findMany({ where: { ...ideaRowWhere, id: { in: descriptionsNeeded } }, select: { id: true, description: true } })
+              ? await db.idea.findMany({ where: { ...ideaRowWhere, id: { in: descriptionsNeeded } }, select: { id: true, description: true } })
               : [];
             const byId = new Map(descriptions.map((row) => [row.id, row.description]));
             validatedRows = rows.filter((row) => row.title.toLocaleLowerCase().includes(literalQuery) || (byId.get(row.id)?.toLocaleLowerCase().includes(literalQuery) ?? false));
@@ -1363,7 +1363,7 @@ export async function IssuesList({
           }
         }
         if (indexedIdeaIds && (forcePgIdeaFallback || validatedRows.length < Math.min(ideaPagination.take, Math.max(0, ideaPagination.totalCount - ideaPagination.skip)))) {
-          rows = await prisma.idea.findMany({ where: originalIdeaWhere, orderBy: ideaOrderBy, skip: ideaPagination.skip, take: ideaPagination.take, select: {
+          rows = await db.idea.findMany({ where: originalIdeaWhere, orderBy: ideaOrderBy, skip: ideaPagination.skip, take: ideaPagination.take, select: {
             ...HELD_SELECT,
             id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true,
             status: true, archiveReason: true, archiveDuplicateOf: true, rejectedAt: true, archivedAt: true,
@@ -1437,7 +1437,7 @@ export async function IssuesList({
       .map((bug) => bug.id);
     if (needDescription.length > 0) {
       try {
-        const rows = await prisma.bug.findMany({
+        const rows = await db.bug.findMany({
           where: { id: { in: needDescription } },
           select: { id: true, description: true },
         });
@@ -1464,7 +1464,7 @@ export async function IssuesList({
   let isFirstRun = false;
   if (totalCount === 0 && !isDeletedView && newTicketsCount === 0) {
     try {
-      isFirstRun = (await prisma.bug.count({
+      isFirstRun = (await db.bug.count({
         where: {
           ...bugInOrganisation(organisationId),
           ...PRODUCT_TRACK,
@@ -1489,19 +1489,19 @@ export async function IssuesList({
   const readyCount = [...stages.values()].filter((stage) => stage === "ready").length;
 
   const [statusCounts, rejectedCount, duplicateCount, errorCount, possiblyDeliveredCount] = isDeletedView || !organisationId ? [[], 0, 0, 0, 0] : await Promise.all([
-    loadOrEmpty("status tabs", () => prisma.bug.groupBy({
+    loadOrEmpty("status tabs", () => db.bug.groupBy({
       by: ["status"], where: statusTabWhere, _count: { _all: true },
     }), []),
-    loadOrEmpty("rejected filter", () => prisma.bug.count({
+    loadOrEmpty("rejected filter", () => db.bug.count({
       where: { ...statusTabWhere, confirmations: REJECTED_WHERE },
     }), 0),
-    loadOrEmpty("duplicate filter", () => prisma.bug.count({
+    loadOrEmpty("duplicate filter", () => db.bug.count({
       where: { ...statusTabWhere, duplicateOfId: { not: null } },
     }), 0),
-    loadOrEmpty("merge error list", () => prisma.bug.count({
+    loadOrEmpty("merge error list", () => db.bug.count({
       where: { ...statusTabWhere, substatus: "error" },
     }), 0),
-    loadOrEmpty("possibly delivered list", () => prisma.bug.count({
+    loadOrEmpty("possibly delivered list", () => db.bug.count({
       where: { AND: [statusTabWhere, POSSIBLY_DELIVERED_WHERE] },
     }), 0),
   ]);
@@ -1914,9 +1914,8 @@ export async function IssuesList({
                 <ul>
                   {bugs.map((bug, index) => {
                     const stage = stages.get(bug.id);
-                    const typeName = bug.type?.name ?? "—";
-                    const isSecurity = /security/i.test(typeName);
-                    const isFeature = !isSecurity && /feature|improve|enhance|request|idea/i.test(typeName);
+                    // Security work (#category-access): its type is the Security type.
+                    const isSecurity = bug.type?.security === true;
                     // Who claimed it (#claims): the holding claim, else the first claim waiting in its window.
                     const liveClaims = bug.claims ?? [];
                     const claim = liveClaims.find((c) => c.status === "active") ?? liveClaims[0];
@@ -1999,13 +1998,8 @@ export async function IssuesList({
                               {allProjects && projectNames.get(bug.projectId) ? (
                                 <span className="rounded bg-zk-chip px-1.5 py-px text-[11px] font-medium text-zk-text2">{projectNames.get(bug.projectId)}</span>
                               ) : null}
-                              {/* The type, as a small icon: bug, feature or security. */}
-                              <span className="inline-flex items-center" title={typeName}>
-                                <span className="sr-only">{typeName}</span>
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d={isSecurity ? "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" : isFeature ? FEATURE_ICON_PATH : BUG_ICON_PATH} />
-                                </svg>
-                              </span>
+                              {/* The type is the work's category (#category-access), with a padlock on security work. */}
+                              <CategoryBadge name={bug.type?.name} security={bug.type?.security} />
                               <IssuePriorityBadge priority={bug.priority} />
                               {(bug._count?.comments ?? 0) > 0 ? (
                                 <span className="inline-flex items-center gap-1" title={`Conversation: ${bug._count?.comments}`}>
