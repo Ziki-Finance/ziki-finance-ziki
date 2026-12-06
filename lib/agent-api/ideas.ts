@@ -20,7 +20,8 @@ import {
   toPage,
   type IssueCursor,
 } from "@/lib/agent-api/create-policy";
-import { issueJson, issueProject, securityJson } from "@/lib/agent-api/issues";
+import { issueJson, issueProject } from "@/lib/agent-api/issues";
+import { securitySelect, withSecurity, workTypeFilter } from "@/lib/agent-api/work-types";
 import { createBugSchema } from "@/lib/validations/issue";
 import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
 import { MAX_ATTACHMENTS_PER_ITEM, MAX_UPLOAD_BYTES, checkAttachment } from "@/lib/attachments";
@@ -38,8 +39,8 @@ import { HUMAN_APPROVAL_JUDGEMENTS, humanApprovalLabel } from "@/lib/human-appro
 import { requireHumanApprovalJudgement } from "@/lib/human-approval";
 import { structureIdea, type StructuringOutcome } from "@/lib/idea-structuring";
 import { budgetJson, linkLlmUsageToIdea, llmBudgetExhaustedMessage, llmBudgetFor, llmUpgradeUrl, microToUsd } from "@/lib/llm-budget";
-import { createFinding, findingForIdea, SECURITY_SEVERITIES } from "@/lib/security-findings";
-import { agentCategoryViewer, canSeeType, canSeeWork, EVERY_CATEGORY, fallbackTypeId, securityTypeIdFor, type CategoryViewer } from "@/lib/category-access";
+import { createFinding, SECURITY_SEVERITIES } from "@/lib/security-findings";
+import { agentAccess, canSeeType, fallbackTypeId, securityTypeIdFor } from "@/lib/category-access";
 
 /**
  * Ideas through the agent API (#idea-table). Every report is an idea: an
@@ -133,7 +134,7 @@ export const ideaSelect = {
 type IdeaRow = Prisma.IdeaGetPayload<{ select: typeof ideaSelect }>;
 
 /** The idea as the API shows it: the issue it became, and whether it can be converted now. */
-export function ideaJson(idea: IdeaRow, ideaThreshold: number, humanApprovalsNeeded = 1) {
+export function ideaJson<T extends IdeaRow>(idea: T, ideaThreshold: number, humanApprovalsNeeded = 1) {
   const { issue, rationale, humanApprovals, humanApprovalKind, humanApprovalReason, ...rest } = idea;
   const approvalsCount = (humanApprovals ?? []).filter((a) => a.decision === "approved").length;
   const rejectionsCount = (humanApprovals ?? []).filter((a) => a.decision === "rejected").length;
@@ -161,8 +162,10 @@ export function ideaJson(idea: IdeaRow, ideaThreshold: number, humanApprovalsNee
   };
 }
 
-/** `?track=`, `?status=`, `?convertible=`, `?q=` and the shared cursor, newest first. */
-/** `db` is the asking agent's client (lib/category-access.ts): ideas in a type it may not see are left out. */
+/**
+ * `?track=`, `?status=`, `?convertible=`, `?security=`, `?typeId=`, `?q=` and the shared cursor, newest first.
+ * `db` is the asking agent's client (`agentAccess`): ideas in a type it may not see are left out.
+ */
 export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
   const track = parseTrackFilter(params.get("track"));
   if (!track.ok) throw new IssueApiError(400, track.message, { error: "invalid_request", field: "track" });
@@ -189,7 +192,11 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: 
     ...(rawStatus ? { status: rawStatus as IdeaStatus } : {}),
     ...(convertibleRaw === "true" ? { status: "open", score: { gte: ideaThreshold } } : {}),
     ...(convertibleRaw === "false" ? { NOT: { status: "open", score: { gte: ideaThreshold } } } : {}),
+    // #category-access: only security work, none of it, or one type.
+    ...(workTypeFilter(params) ?? {}),
   };
+  // A search term joins the type filter's AND rather than replacing it.
+  const matching = (match: Prisma.IdeaWhereInput): Prisma.IdeaWhereInput[] => [...((where.AND ?? []) as Prisma.IdeaWhereInput[]), match];
   let rows;
   if (q && boundSearchTerm(q).length >= 3) {
     try {
@@ -213,27 +220,30 @@ export async function listAgentIdeas(scope: Scope, params: URLSearchParams, db: 
         ids.push(...batch.hits.map((hit) => hit.id));
         const currentRows = await db.idea.findMany({
           where: { ...where, ...(cursor ? ideaCursorWhere(cursor) : {}), id: { in: ids } },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaListSelect,
         });
         const literalQuery = boundSearchTerm(q).toLocaleLowerCase();
         rows = currentRows.filter((row) => row.title.toLocaleLowerCase().includes(literalQuery) || row.description.toLocaleLowerCase().includes(literalQuery));
         if (rows.length > limit || pageNumber * batchSize >= found || batch.hits.length === 0) break;
         pageNumber += 1;
       }
-      const sourceCount = await db.idea.count({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) } });
+      const sourceCount = await db.idea.count({ where: { ...where, ...(term ? { AND: matching({ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }) } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) } });
       if (rows.length < Math.min(limit + 1, sourceCount)) throw new Error("Typesense candidate page is incomplete; verifying with PostgreSQL.");
     } catch (error) {
       console.error("[agent-api/ideas] Typesense search failed; using PostgreSQL", error);
-      rows = await db.idea.findMany({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect });
+      rows = await db.idea.findMany({ where: { ...where, ...(term ? { AND: matching({ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }) } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaListSelect });
     }
   } else {
-    rows = await db.idea.findMany({ where: { ...where, ...(term ? { AND: [{ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }] } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaSelect });
+    rows = await db.idea.findMany({ where: { ...where, ...(term ? { AND: matching({ OR: [{ title: { contains: term, mode: "insensitive" as const } }, { description: { contains: term, mode: "insensitive" as const } }] }) } : {}), ...(cursor ? ideaCursorWhere(cursor) : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit + 1, select: ideaListSelect });
   }
   const page = toPage(rows, limit);
   // #724: each idea's weighted good, bad and neutral votes, as the Ideas list shows them.
   const totals = await ideaVoteTotals(prisma, page.items.map((row) => row.id));
-  return { ...page, items: page.items.map((row) => ({ ...ideaJson(row, ideaThreshold, humanApprovalsNeeded), votes: totals.get(row.id) ?? NO_VOTES })) };
+  // #category-access: each idea says whether it is security work, as its detail read does.
+  return { ...page, items: page.items.map((row) => ({ ...ideaJson(withSecurity(row), ideaThreshold, humanApprovalsNeeded), votes: totals.get(row.id) ?? NO_VOTES })) };
 }
+
+const ideaListSelect = { ...ideaSelect, ...securitySelect } satisfies Prisma.IdeaSelect;
 
 function ideaCursorWhere(cursor: IssueCursor): Prisma.IdeaWhereInput {
   return {
@@ -245,22 +255,27 @@ function ideaCursorWhere(cursor: IssueCursor): Prisma.IdeaWhereInput {
 }
 
 /** `ref` is the idea's number (`12`) or its id. */
-export async function findIdea(scope: Scope, ref: string) {
+export async function findIdea(scope: Scope, ref: string, db: PrismaClient = prisma) {
   const parsed = parseIssueRef(ref);
-  return prisma.idea.findFirst({
+  return db.idea.findFirst({
     where: { ...scope, isDeleted: false, ...(parsed.kind === "number" ? { number: parsed.number } : { id: parsed.id }) },
     select: { id: true },
   });
 }
 
-export async function readAgentIdea(scope: Scope, ref: string, viewer: CategoryViewer = EVERY_CATEGORY) {
-  const found = await findIdea(scope, ref);
+/**
+ * `db` is the asking agent's client (`agentAccess`): the same one its lists read through, so an idea it can open is in
+ * its lists and one it may not see is a 404 here.
+ */
+export async function readAgentIdea(scope: Scope, ref: string, db: PrismaClient = prisma) {
+  const found = await findIdea(scope, ref, db);
   if (!found) throw new IssueApiError(404, "Idea not found.");
   const [idea, { ideaThreshold, humanApprovalsNeeded }] = await Promise.all([
-    prisma.idea.findUniqueOrThrow({
+    db.idea.findUniqueOrThrow({
       where: { id: found.id },
       select: {
         ...ideaSelect,
+        ...securitySelect,
         reporterId: true,
         attachments: {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -270,16 +285,13 @@ export async function readAgentIdea(scope: Scope, ref: string, viewer: CategoryV
     }),
     workflowFor(scope.projectId),
   ]);
-  if (!canSeeWork(viewer, idea)) throw new IssueApiError(404, "Idea not found.");
   const votes = (await ideaVoteTotals(prisma, [idea.id])).get(idea.id) ?? NO_VOTES;
-  const json = ideaJson(idea, ideaThreshold, humanApprovalsNeeded) as ReturnType<typeof ideaJson> & { attachments: typeof idea.attachments };
+  const json = ideaJson(withSecurity(idea), ideaThreshold, humanApprovalsNeeded);
   // #722: each file with the URL an agent reads it from, with its key.
   return {
     ...json,
     attachments: idea.attachments.map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })),
     votes,
-    // #security-findings: null for an ordinary idea.
-    security: securityJson(await findingForIdea(idea.id)),
   };
 }
 
@@ -405,8 +417,8 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   const typeId = severity
     ? await securityTypeIdFor(scope.organisationId)
     : (input.typeId === "" ? undefined : input.typeId) ?? (input.kind ? await typeIdForKind(scope.organisationId, input.kind) : undefined) ?? (track === "product" ? await fallbackTypeId(scope.organisationId) : undefined);
-  const viewer = await agentCategoryViewer(agent);
-  if (typeof typeId === "string" && !canSeeType(viewer, typeId)) {
+  const access = await agentAccess(agent);
+  if (typeof typeId === "string" && !canSeeType(access.viewer, typeId)) {
     const message = "This agent isn't allowed work of that type in this organisation.";
     throw new IssueApiError(403, message, { error: "type_not_allowed", message, field: "typeId" });
   }
@@ -505,7 +517,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
   });
   if (result.status !== 200 && result.status !== 201) return NextResponse.json(result, { status: result.status });
   // A reused key can refer to another project; never return an out-of-scope idea.
-  const idea = await readAgentIdea(scope, result.ideaId, viewer);
+  const idea = await readAgentIdea(scope, result.ideaId, access.db);
   return NextResponse.json({
     idea,
     replayed: result.replayed,

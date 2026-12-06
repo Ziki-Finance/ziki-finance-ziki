@@ -524,6 +524,17 @@ describe("listing issues by track", () => {
     expect(indexedSearch).toHaveBeenCalledWith(expect.objectContaining({ kind: "bug", track: "marketing" }));
   });
 
+  it("lists only security issues on request, each marked, keeping a pull request filter alongside (#category-access)", async () => {
+    db.bug.findMany.mockResolvedValueOnce([{ id: "sec", track: "product", voteCount: 0, createdAt: NOW, type: { name: "Security", security: true }, securityFinding: { severity: "critical" } }]);
+    const page = await listAgentIssues(scope, new URLSearchParams("security=true&pullRequestUrl=https://github.com/acme/app/pull/12"));
+    expect(db.bug.findMany.mock.calls[0][0].where.AND).toEqual([
+      expect.objectContaining({ OR: expect.any(Array) }),
+      { type: { is: { security: true } } },
+    ]);
+    expect(page.items[0]).toMatchObject({ id: "sec", typeName: "Security", security: { severity: "critical" } });
+    await expect(listAgentIssues(scope, new URLSearchParams("security=1"))).rejects.toMatchObject({ status: 400, body: { field: "security" } });
+  });
+
   it("rejects an invalid track with the ideas endpoint's 400 contract", async () => {
     await expect(listAgentIssues(scope, new URLSearchParams("track=sales"))).rejects.toMatchObject({
       status: 400,

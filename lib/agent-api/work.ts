@@ -45,7 +45,7 @@ import { eventStreamBus, ORGANISATION_WRITE, type StreamEvent } from "@/lib/even
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { cardBugSelect, checkInfo, checksFor, judgementProof, loadProofRules } from "@/lib/proof";
 import { clusterWorkFor } from "@/lib/clusters";
-import { agentCategoryViewer, scopedPrisma, visibleIdeaIds, visibleIssueIds } from "@/lib/category-access";
+import { agentAccess, visibleIdeaIds, visibleIssueIds } from "@/lib/category-access";
 
 /**
  * One list of everything an agent can do in a project (#work-feed).
@@ -1730,9 +1730,8 @@ export function waitingForOthers(level: AgentLevel, items: readonly WorkItem[]):
 /** The whole feed for one agent. */
 /** #category-access: the project part is shared by every agent, so each one's items leave out work it may not see. */
 async function visibleItems(agent: AgentContext, items: WorkItem[]): Promise<WorkItem[]> {
-  const viewer = await agentCategoryViewer(agent);
+  const { viewer, db } = await agentAccess(agent);
   if (viewer.all) return items;
-  const db = scopedPrisma(viewer);
   const [issues, ideas] = await Promise.all([
     visibleIssueIds(db, items.map((item) => item.issue?.id)),
     visibleIdeaIds(db, items.map((item) => item.idea?.id)),

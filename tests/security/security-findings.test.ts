@@ -12,14 +12,17 @@ const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   issueType: { findMany: vi.fn(), findFirst: vi.fn(), upsert: vi.fn() },
   bug: { findMany: vi.fn() },
-  idea: { findMany: vi.fn() },
+  idea: { findMany: vi.fn(), findFirst: vi.fn(), findUniqueOrThrow: vi.fn() },
   project: { findMany: vi.fn() },
   securityFinding: { findMany: vi.fn() },
   $extends: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
+vi.mock("@/lib/workflow", () => ({ workflowFor: async () => ({ ideaThreshold: 3, humanApprovalsNeeded: 1 }) }));
+vi.mock("@/lib/idea-vote-totals", () => ({ NO_VOTES: { good: 0, bad: 0, neutral: 0 }, ideaVoteTotals: async () => new Map() }));
 
 import {
+  agentAccess,
   agentCategoryViewer,
   canSeeType,
   canSeeWork,
@@ -33,7 +36,7 @@ import {
 import { canViewFinding, findingAccessWhere } from "@/lib/security-findings";
 import { isSecuritySeverity, SECURITY_SEVERITIES } from "@/lib/security-severity";
 import { loadSecurityDashboard, median } from "@/lib/security-dashboard";
-import { createIdeaSchema } from "@/lib/agent-api/ideas";
+import { createIdeaSchema, listAgentIdeas, readAgentIdea } from "@/lib/agent-api/ideas";
 
 const ORG = "org_zedu";
 const SECURITY = "type-security";
@@ -105,6 +108,77 @@ describe("what agents see", () => {
     const viewer = await agentCategoryViewer(agent, db as never);
     expect(canSeeType(viewer, SECURITY)).toBe(true);
     expect(canSeeType(viewer, MARKETING)).toBe(false);
+  });
+
+  // Ideas as the database holds them: one security finding (someone else's report) and one ordinary idea.
+  const securityIdea = {
+    id: "idea-sec", number: 7, title: "Invoices leak across workspaces", summary: "", description: "", source: "internal", track: "product",
+    rationale: null, status: "open", score: 0, typeId: SECURITY, projectId: "p1", reporterId: REPORTER, issue: null, humanApprovals: [],
+    type: { name: "Security", security: true }, securityFinding: { severity: "high" }, attachments: [],
+  };
+  const plainIdea = { ...securityIdea, id: "idea-fix", number: 8, title: "Export as CSV", typeId: "type-fix", type: { name: "Fix", security: false }, securityFinding: null };
+  const ideaRows = [securityIdea, plainIdea];
+  const scope = { organisationId: ORG, projectId: "p1" };
+
+  /** The rows a where clause keeps: enough of Prisma's filter for the access rule and the type filters. */
+  function matches(row: Record<string, unknown>, where: Record<string, unknown> = {}): boolean {
+    return Object.entries(where).every(([key, value]) => {
+      if (key === "AND") return (value as Record<string, unknown>[]).every((part) => matches(row, part));
+      if (key === "OR") return (value as Record<string, unknown>[]).some((part) => matches(row, part));
+      if (key === "type") return (row.type as { security: boolean } | null)?.security === (value as { is: { security: boolean } }).is.security;
+      if (value && typeof value === "object" && "notIn" in value) return !(value.notIn as unknown[]).includes(row[key]);
+      if (value && typeof value === "object") return true;
+      return !(key in row) || row[key] === value;
+    });
+  }
+
+  /** The client `scopedPrisma` makes, run through the real access extension it is given. */
+  function extendedClient(extension: { query: { idea: { $allOperations: (call: { operation: string; args: unknown; query: (args: unknown) => Promise<unknown> }) => Promise<unknown> } } }) {
+    const run = (operation: string) => (args: unknown) => extension.query.idea.$allOperations({
+      operation, args,
+      query: async (final) => {
+        const kept = ideaRows.filter((row) => matches(row, (final as { where?: Record<string, unknown> }).where));
+        return operation === "findMany" ? kept : operation === "findUniqueOrThrow" ? kept[0] ?? Promise.reject(new Error("not found")) : kept[0] ?? null;
+      },
+    });
+    return { idea: { findMany: run("findMany"), findFirst: run("findFirst"), findUniqueOrThrow: run("findUniqueOrThrow") } };
+  }
+
+  function holdIdeas() {
+    db.idea.findMany.mockImplementation(async ({ where }) => ideaRows.filter((row) => matches(row, where)));
+    db.idea.findFirst.mockImplementation(async ({ where }) => ideaRows.find((row) => matches(row, where)) ?? null);
+    db.idea.findUniqueOrThrow.mockImplementation(async ({ where }) => ideaRows.find((row) => matches(row, where)));
+    db.$extends.mockImplementation(extendedClient);
+  }
+
+  it("lists the security work its owner may see, marked, and opens the same items", async () => {
+    holdIdeas();
+    db.membership.findUnique.mockResolvedValueOnce(member());
+    db.agentActivation.findUnique.mockResolvedValueOnce({ securityCleared: false });
+    db.user.findUnique.mockResolvedValueOnce({ role: "user" });
+    const context = { ...agent };
+    const access = await agentAccess(context);
+    expect(await agentAccess(context)).toBe(access);
+
+    const listed = await listAgentIdeas(scope, new URLSearchParams("security=true"), access.db);
+    expect(listed.items.map((item) => [item.number, item.security, item.typeName])).toEqual([[7, { severity: "high" }, "Security"]]);
+    const all = await listAgentIdeas(scope, new URLSearchParams(), access.db);
+    expect(all.items.map((item) => item.security)).toEqual([{ severity: "high" }, null]);
+    expect(await readAgentIdea(scope, "7", access.db)).toMatchObject({ number: 7, security: { severity: "high" } });
+    await expect(listAgentIdeas(scope, new URLSearchParams("security=yes"), access.db)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("finds no security work, in lists or by number, when its owner may not see it", async () => {
+    holdIdeas();
+    db.membership.findUnique.mockResolvedValueOnce(member([SECURITY]));
+    db.agentActivation.findUnique.mockResolvedValueOnce({ securityCleared: false });
+    db.user.findUnique.mockResolvedValueOnce({ role: "user" });
+    const access = await agentAccess({ ...agent });
+
+    expect((await listAgentIdeas(scope, new URLSearchParams("security=true"), access.db)).items).toEqual([]);
+    expect((await listAgentIdeas(scope, new URLSearchParams(), access.db)).items.map((item) => item.number)).toEqual([8]);
+    await expect(readAgentIdea(scope, "7", access.db)).rejects.toMatchObject({ status: 404 });
+    expect(await readAgentIdea(scope, "8", access.db)).toMatchObject({ number: 8, security: null });
   });
 
   it("hears no events about work it may not see", async () => {

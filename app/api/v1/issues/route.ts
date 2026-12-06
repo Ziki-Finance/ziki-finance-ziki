@@ -1,13 +1,13 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { agentCategoryViewer, scopedPrisma } from "@/lib/category-access";
+import { agentAccess } from "@/lib/category-access";
 import { agentIssueRequest, issueProject, listAgentIssues } from "@/lib/agent-api/issues";
 
 /** GET ?projectId=&track=product|marketing&status=&assignee=&q=&cursor=&limit= */
 export async function GET(request: NextRequest) {
   return agentIssueRequest(request, "issues.list", "read", null, async (agent) => {
     const scope = await issueProject(agent, request.nextUrl.searchParams);
-    return NextResponse.json(await listAgentIssues(scope, request.nextUrl.searchParams, scopedPrisma(await agentCategoryViewer(agent))));
+    return NextResponse.json(await listAgentIssues(scope, request.nextUrl.searchParams, (await agentAccess(agent)).db));
   });
 }
 

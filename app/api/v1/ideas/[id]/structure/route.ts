@@ -1,3 +1,4 @@
+import { agentAccess } from "@/lib/category-access";
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issues";
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<P
   return agentIssueRequest(request, "ideas.structure", "working", ref, async (agent) => {
     const body = (await issueJson(request).catch(() => ({}))) as IdeaStructureInput & { title?: string; projectId?: string };
     const scope = await issueProject(agent, request.nextUrl.searchParams, body.projectId);
-    const found = await findIdea(scope, ref);
+    const found = await findIdea(scope, ref, (await agentAccess(agent)).db);
     if (!found) throw new IssueApiError(404, "Idea not found.");
     const idea = await prisma.idea.findUniqueOrThrow({
       where: { id: found.id },

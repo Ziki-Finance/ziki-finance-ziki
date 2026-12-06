@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { canViewFinding } from "@/lib/security-findings";
-import { agentCategoryViewer, canSeeWork } from "@/lib/category-access";
+import { agentAccess, canSeeWork } from "@/lib/category-access";
 
 /** Where an agent reads an attachment's bytes with its key (#722). */
 export function agentAttachmentUrl(id: string): string {
@@ -36,12 +36,12 @@ export async function readableAttachment(agent: Pick<AgentContext, "agentId" | "
   const parent = attachment.bug ?? attachment.idea ?? attachment.comment?.bug ?? null;
   if (attachment.securityFinding && !parent) {
     if (attachment.securityFinding.organisationId !== agent.organisationId) return null;
-    if (!(await canViewFinding(attachment.securityFinding, await agentCategoryViewer(agent)))) return null;
+    if (!(await canViewFinding(attachment.securityFinding, (await agentAccess(agent)).viewer))) return null;
     return { filename: attachment.filename, contentType: attachment.contentType, size: attachment.size, data: new Uint8Array(attachment.data) };
   }
   if (parent) {
     if (parent.organisationId !== agent.organisationId || parent.isDeleted || attachment.comment?.deletedAt) return null;
-    if (!canSeeWork(await agentCategoryViewer(agent), parent)) return null;
+    if (!canSeeWork((await agentAccess(agent)).viewer, parent)) return null;
   } else if (attachment.uploaderId !== agent.ownerId) {
     return null;
   }
