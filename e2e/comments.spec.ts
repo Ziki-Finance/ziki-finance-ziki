@@ -1,5 +1,5 @@
 import { e2eDb } from "./db";
-import { test, expect, fileIssue, reportIssue } from "./fixtures";
+import { test, expect, clickAndSave, fileIssue, reportIssue } from "./fixtures";
 import { emailFor } from "./users";
 
 test("a report is an idea, on its own page, that people review instead of voting on (#jev-review)", async ({ page, uniq }) => {
@@ -33,7 +33,8 @@ test("an issue at Requires confirmation takes confirmations from the comment box
   await composer.getByRole("textbox").fill(`${summary} Opened the page, clicked Save, and got a blank page every time.`);
   await composer.getByText("I confirm this issue").click();
   await expect(composer.getByRole("switch", { name: "I confirm this issue" })).toBeChecked();
-  await composer.getByRole("button", { name: "Confirm", exact: true }).click();
+  // Wait for the save itself (#1661): the reload below must not race the write.
+  await clickAndSave(page, composer.getByRole("button", { name: "Confirm", exact: true }));
   const confirmations = comments.getByTestId("confirmations-as-comments");
   await expect(confirmations.getByText(summary).first()).toBeVisible();
   await expect(confirmations.getByTestId("confirmation-verdict")).toHaveText("Confirmed");
@@ -42,7 +43,7 @@ test("an issue at Requires confirmation takes confirmations from the comment box
   await confirmations.getByRole("button", { name: "Reply" }).first().click();
   const replyForm = confirmations.getByRole("form", { name: "Reply to this confirmation" });
   await replyForm.getByRole("textbox").fill(reply);
-  await replyForm.getByRole("button", { name: "Reply" }).click();
+  await clickAndSave(page, replyForm.getByRole("button", { name: "Reply" }));
   await expect(confirmations.getByText(reply).first()).toBeVisible();
 
   // Both survive a reload: they were saved, not just drawn.
@@ -72,7 +73,7 @@ test("an Open issue says nobody holds it and takes comments and replies; in prog
   const comments = page.getByTestId("issue-comments");
   const body = `Same here on Firefox ${Date.now()}`;
   await comments.getByRole("form", { name: "Add a comment" }).getByRole("textbox").fill(body);
-  await comments.getByRole("button", { name: "Comment", exact: true }).click();
+  await clickAndSave(page, comments.getByRole("button", { name: "Comment", exact: true }));
   // The reply below quotes the comment, so match the comment itself: the first.
   await expect(comments.getByText(body).first()).toBeVisible();
 
@@ -80,7 +81,7 @@ test("an Open issue says nobody holds it and takes comments and replies; in prog
   await comments.getByRole("button", { name: "Reply" }).first().click();
   const replyForm = comments.getByRole("form", { name: "Reply to this comment" });
   await replyForm.getByRole("textbox").fill(reply);
-  await replyForm.getByRole("button", { name: "Reply" }).click();
+  await clickAndSave(page, replyForm.getByRole("button", { name: "Reply" }));
   await expect(comments.getByText(reply)).toBeVisible();
 
   // Both survive a reload: they were saved, not just drawn.
