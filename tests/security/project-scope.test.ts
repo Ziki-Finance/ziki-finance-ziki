@@ -446,3 +446,21 @@ describe("search engines see only public projects (#seo-pages)", () => {
     expect(publishedTasks.mock.calls[0][0]).toMatchObject({ skip: 10_000, take: 10_000 });
   });
 });
+
+describe("a project address typed with capitals (#1644)", () => {
+  it("leads to a public project's lower-case address, finds no private one, and costs nothing when already lower case", async () => {
+    const { lowerCaseProjectAddress } = await import("@/lib/project-address-case");
+    const findFirst = vi.fn(async (args: { where: { visibility: string; slug: { equals: string } } }) =>
+      // Only the public Web project of Ziki exists; the lookup must ask for public ones only.
+      args.where.visibility === "public" && args.where.slug.equals.toLowerCase() === "web" ? { slug: "web", organisation: { slug: "ziki" } } : null,
+    );
+    const db = { project: { findFirst } } as never;
+
+    expect(await lowerCaseProjectAddress(db, "ZIKI", "WEB")).toBe("/ziki/web");
+    expect(await lowerCaseProjectAddress(db, "Ziki", "Web")).toBe("/ziki/web");
+    expect(await lowerCaseProjectAddress(db, "Ziki", "Secret")).toBeNull();
+    const lookups = findFirst.mock.calls.length;
+    expect(await lowerCaseProjectAddress(db, "ziki", "web")).toBeNull();
+    expect(findFirst.mock.calls.length).toBe(lookups);
+  });
+});
