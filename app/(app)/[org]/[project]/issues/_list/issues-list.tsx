@@ -35,7 +35,7 @@ import { CREATOR_PARAM, FAVORITES_PARAM, IDEA_AUTHOR_PARAM, parseCreatorFilter, 
 import { CreatorFilter } from "@/components/creator-filter";
 import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackFilter, trackWhere, yourWorkWhere } from "@/lib/my-work-filter";
 import { IDEA_KINDS, IDEA_KIND_PARAM, WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, ideaKindOf, ideaKindWhere, parseIdeaKind, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
-import { AutotestButton } from "@/components/autotest-dialog";
+import { AutotestPanel } from "@/components/autotest-panel";
 import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
 import { HeldIdeas, type HeldIdeaRow } from "@/components/held-ideas";
 import { HELD_FIRST, HELD_SELECT, approvalsNeededFor, heldKindOf, listHeldIdeas } from "@/lib/held-ideas";
@@ -149,12 +149,13 @@ const YOUR_WORK_STATUS = "your_work";
 /**
  * Project Overview's list tab: Work Feed (the default), `features` (Human Review: everything waiting for a person, the
  * ideas Jev held for review and the ones held for human approval) or `delivered`. The old Design Changes tab
- * (`view=design`) is part of Human Review now and opens it.
+ * (`view=design`) is part of Human Review now and opens it. `autotest`: agents testing the app on their own.
  */
 const OVERVIEW_TAB_PARAM = "view";
 const OVERVIEW_TABS = [
   ["all", "Work Feed"],
   ["features", "Human Review"],
+  ["autotest", "Autotest"],
   ["delivered", "Live"],
 ] as const;
 /** The Filter's Assigned to me (#work-feed): any tab narrowed to the issues assigned to you (a claim held for you). */
@@ -296,6 +297,8 @@ const OVERVIEW_TAB_ICONS: Record<OverviewTab, string> = {
   features: "M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z",
   // A box: delivered.
   delivered: "M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8",
+  // A flask: agents testing the app.
+  autotest: "M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 15h9",
 };
 function TabIcon({ tab }: { tab: OverviewTab }) {
   return (
@@ -304,8 +307,8 @@ function TabIcon({ tab }: { tab: OverviewTab }) {
     </svg>
   );
 }
-/** What each Overview tab says while it is empty. */
-const OVERVIEW_EMPTY: Record<OverviewTab, { title: string; description: string }> = {
+/** What each Overview list tab says while it is empty (Autotest shows its settings instead). */
+const OVERVIEW_EMPTY: Record<Exclude<OverviewTab, "autotest">, { title: string; description: string }> = {
   all: { title: "No work yet", description: "Tell the agents what you want done in the box above: it shows up here as they take it on." },
   features: { title: "Nothing waiting for review", description: "New tickets, features and design changes that need a person's OK show up here, until they're approved and become issues." },
   delivered: { title: "Nothing approved yet", description: "Delivered work moves here from Done once it's approved, and Live work once someone confirms it looks fine." },
@@ -871,8 +874,8 @@ export async function IssuesList({
           if (overviewSection === "needs" && page === 1 && items[0]) items[0] = { ...items[0], justDelivered: true };
           return { items, groups: null, total, page, counts, steps };
         }
-        // Human Review lists ideas only (above), no issues.
-        if (overviewTab === "features") return emptyFeed;
+        // Human Review lists ideas only (above), no issues; Autotest lists nothing.
+        if (overviewTab === "features" || overviewTab === "autotest") return emptyFeed;
         // The other tabs: newest first; the Status filter narrows to one status, and its counts are the tab's.
         const feedWhere: Prisma.BugWhereInput = overviewState ? { AND: [where, { status: overviewState }] } : where;
         const [rows, total, byStatus] = await Promise.all([
@@ -919,7 +922,7 @@ export async function IssuesList({
   // The Overview's tabs, as a segmented control: the Work Feed, then the work's other lists.
   const overviewTabs = withOverviewLook ? (
     <nav aria-label="Overview lists" className="flex flex-wrap gap-0.5 rounded-2xl bg-zk-bg p-1 sm:rounded-full">
-      {OVERVIEW_TABS.flatMap(([tab, label]) => [
+      {OVERVIEW_TABS.map(([tab, label]) => (
         <Link key={tab} href={overviewHref(tab, null)} aria-current={isYourWorkView && overviewTab === tab ? "page" : undefined} className={tabClass(isYourWorkView && overviewTab === tab)}>
           <TabIcon tab={tab} />
           {label}
@@ -929,26 +932,8 @@ export async function IssuesList({
           {tab === "features" && newTicketsCount > 0 ? (
             <span className="ml-0.5 rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{newTicketsCount}</span>
           ) : null}
-        </Link>,
-        // A small + after Human Review plans a new feature (#add-feature).
-        ...(tab === "features"
-          ? [
-              ...(everyProject
-                ? []
-                : [
-                    <Link
-                      key="add-feature"
-                      href={projectPath(ref, "/features/new")}
-                      aria-label="Add a new feature"
-                      title="Add a new feature"
-                      className="-ml-1 inline-flex h-8 w-8 items-center justify-center self-center rounded-full text-zk-muted transition hover:bg-zk-surface hover:text-zk-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                    </Link>,
-                  ]),
-            ]
-          : []),
-      ])}
+        </Link>
+      ))}
     </nav>
   ) : null;
   // The Work Feed's top: its tabs on the left, the Status filter on the right.
@@ -1832,7 +1817,6 @@ export async function IssuesList({
                     ...IDEA_KINDS.map((kind) => ({ label: kind.plural, href: `${overviewHref("features", null)}&${IDEA_KIND_PARAM}=${kind.key}`, selected: ideaKind === kind.key })),
                   ] }]}
                 />
-                <AutotestButton />
               </>
             ) : undefined}
             groupActions={!allProjects && canContribute ? {
@@ -1841,14 +1825,17 @@ export async function IssuesList({
             } : undefined}
             title={OVERVIEW_TABS.find(([tab]) => tab === overviewTab)?.[1] ?? "Work Feed"}
             toolbar={overviewToolbar}
-            empty={
+            empty={overviewTab === "autotest" ? (
+              // Autotest has no list: its card holds the setting.
+              <AutotestPanel />
+            ) : (
               <WhimsicalEmptyState
                 title={OVERVIEW_EMPTY[overviewTab].title}
                 description={OVERVIEW_EMPTY[overviewTab].description}
                 showClear={false}
                 showCreate={false}
               />
-            }
+            )}
             footer={overviewTab === "features" ? (ideasShownCount > NEW_TICKETS_SHOWN ? (
               <PaginationControls
                 basePath={overviewHref("features", null).split("?")[0]}
