@@ -1,10 +1,11 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { ProjectOverviewView } from "@/components/project-overview";
 import { optionalUser } from "@/lib/auth-helpers";
 import { requireProject } from "@/lib/project-route";
 import { loadProjectOverview } from "@/lib/project-overview";
 import { issuesPath, orgRefOf, projectPath, projectRef } from "@/lib/project-paths";
 import { prisma } from "@/lib/prisma";
+import { lowerCaseProjectAddress } from "@/lib/project-address-case";
 import type { Metadata } from "next";
 import { NOINDEX, pageMetadata } from "@/lib/seo/site";
 import { projectDescription, projectJsonLd, projectTitle } from "@/lib/seo/projects";
@@ -39,6 +40,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
  */
 export default async function ProjectOverviewPage({ params }: Props) {
   const { org, project: slug } = await params;
+  // #1644: /ZIKI/WEB is the public project at /ziki/web; a private or unknown one stays a 404 below.
+  const lowerCase = await lowerCaseProjectAddress(prisma, org, slug);
+  if (lowerCase) permanentRedirect(lowerCase);
   const user = await optionalUser();
   const access = user ? await requireProject(org, slug) : null;
   const data = await loadProjectOverview(org, slug, user);
