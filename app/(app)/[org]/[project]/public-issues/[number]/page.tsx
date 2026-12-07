@@ -14,6 +14,7 @@ import {
 } from "@/lib/public-project-paths";
 import { pageMetadata } from "@/lib/seo/site";
 import { PublicFeedbackVote } from "@/components/public-feedback-vote";
+import { publicIssueDescription } from "@/lib/seo/issues";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: "Not found" };
   return pageMetadata({
     title: `#${data.issue.number} ${data.issue.title} — ${data.project.name}`,
-    description: data.issue.summary ?? `Public issue #${data.issue.number} in ${data.project.name}.`,
+    // #1641: the summary, filled out from the details when short, else a sentence from the title; never 25 characters.
+    description: publicIssueDescription(data.issue, data.project.name),
     path: publicIssueDetailPath(
       { orgSlug: data.project.organisation.slug, projectSlug: data.project.slug },
       data.issue.number,

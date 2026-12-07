@@ -104,7 +104,7 @@ const publicProject = { id: "public-project", name: "Ziki", organisationId: "org
 const publicHeaders = new Headers({ "x-forwarded-for": "203.0.113.7", "user-agent": "test-browser" });
 const publicInput = (overrides: Record<string, unknown> = {}) => ({
   title: "Public issue intake drops the report",
-  summary: "A signed-out report disappears after submission.",
+  summaryPlaintext: "A signed-out report disappears after submission.",
   description: "Submitting the public form does not create an idea for review.",
   stepsToReproduce: "Open the public project page and submit the report form.",
   expectedBehavior: "The report is saved as an idea.",
@@ -308,10 +308,10 @@ describe("signed-out public idea intake (#3464)", () => {
 
   it("sanitizes markup while allowing reports to describe URL schemes as text", () => {
     const sanitized = publicIdeaSchema.parse(publicInput({
-      summary: "<b>A public report is not stored after submission.</b>",
+      summaryPlaintext: "<b>A public report is not stored after submission.</b>",
       description: "<!-- template -->The report is not stored after submission.",
     }));
-    expect(sanitized.summary).toBe("A public report is not stored after submission.");
+    expect(sanitized.summaryPlaintext).toBe("A public report is not stored after submission.");
     expect(sanitized.description).not.toContain("template");
     expect(publicIdeaSchema.safeParse(publicInput({ description: "Open javascript:alert(1) after submitting; expected data: 5." })).success).toBe(true);
   });
@@ -813,7 +813,7 @@ describe("already vetted ideas", () => {
     expect(() => assertVettedFields({ alreadyVetted: true, vettedNote: "Approved by Mark, sheet row 42" })).not.toThrow();
     expect(() => assertVettedFields({ alreadyVetted: true })).toThrowError(/vettedNote/);
     expect(() => assertVettedFields({ vettedNote: "Approved by Mark" })).toThrowError(/alreadyVetted/);
-    const idea = { title: "Add a CSV export", summary: "People want a CSV of the activity.", description: "People want their data as a CSV." };
+    const idea = { title: "Add a CSV export", summaryPlaintext: "People want a CSV of the activity.", description: "People want their data as a CSV." };
     expect(createIdeaSchema.safeParse({ ...idea, alreadyVetted: "yes" }).success).toBe(false);
     expect(createIdeaSchema.safeParse({ ...idea, alreadyVetted: true, vettedNote: "ok" }).success).toBe(false);
   });
@@ -836,7 +836,7 @@ describe("a suggestion is a Fix or a Feature (#idea-kind)", () => {
   });
 
   it("accepts only fix or feature as an idea's kind", () => {
-    const idea = { title: "Search loses the filter", summary: "The search box forgets the chosen filter after a reload.", description: "It resets to all issues." };
+    const idea = { title: "Search loses the filter", summaryPlaintext: "The search box forgets the chosen filter after a reload.", description: "It resets to all issues." };
     expect(createIdeaSchema.safeParse({ ...idea, kind: "fix" }).success).toBe(true);
     expect(createIdeaSchema.safeParse({ ...idea, kind: "feature" }).success).toBe(true);
     expect(createIdeaSchema.safeParse({ ...idea, kind: "chore" }).success).toBe(false);

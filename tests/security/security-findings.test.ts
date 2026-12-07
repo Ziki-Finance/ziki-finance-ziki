@@ -241,7 +241,7 @@ describe("security findings", () => {
     expect(SECURITY_SEVERITIES).toEqual(["critical", "high", "medium", "low"]);
     expect(isSecuritySeverity("high")).toBe(true);
     expect(isSecuritySeverity("urgent")).toBe(false);
-    const base = { title: "Invoices leak across workspaces", description: "A long enough description of the problem.", summary: "Invoices leak across workspaces." };
+    const base = { title: "Invoices leak across workspaces", description: "A long enough description of the problem.", summaryPlaintext: "Invoices leak across workspaces." };
     expect(createIdeaSchema.parse({ ...base, security: { severity: "critical" } }).security).toEqual({ severity: "critical" });
     expect(() => createIdeaSchema.parse({ ...base, security: { severity: "low", public: true } })).toThrow();
   });
