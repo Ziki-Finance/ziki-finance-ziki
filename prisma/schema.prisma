@@ -223,7 +223,6 @@ model User {
   lineComments                LineComment[]
   /// LLM calls this person's actions made (#llm-budget).
   llmUsages                   LlmUsage[]
-  featurePlans                FeaturePlan[]
   savedIssueViews             SavedIssueView[]
   id                          String                        @id @default(cuid())
   securityVerifications       SecurityVerification[]
@@ -431,7 +430,6 @@ model IssueType {
 
 model Bug {
   coinEntries               CoinEntry[]
-  featurePlanItems          FeaturePlanItem[]
   previewBuilds             PreviewBuild[]
   pullRequestLinkRepairs    PullRequestLinkRepair[]
   /// The private details when this issue is a security finding (#security-findings).
@@ -936,7 +934,6 @@ model Organisation {
 model Project {
   /// Agents an organisation admin removed from this project (#agent-removal).
   agentRemovals ProjectAgentRemoval[]
-  featurePlans            FeaturePlan[]
   savedIssueViews         SavedIssueView[]
   agentNotes              AgentNote[]
   securityFindings        SecurityFinding[]
@@ -1816,7 +1813,6 @@ model Idea {
   /// The one plain sentence the reporter confirms: "Here's what we'll fix: …".
   intakeSummary           String?
   intakeQuestions         IntakeQuestion[]
-  featurePlanItems        FeaturePlanItem[]
   id                      String            @id @default(cuid())
   /// The private details when this idea is a security finding (#security-findings).
   securityFinding         SecurityFinding?
@@ -1978,43 +1974,6 @@ model PublicSubmission {
   createdAt DateTime @default(now())
 
   @@index([userId])
-}
-
-/// A member's feature request and reviewed breakdown. Drafts remain private to their creator.
-model FeaturePlan {
-  id          String            @id @default(cuid())
-  projectId   String
-  creatorId   String
-  title       String
-  request     String
-  draft       Json
-  version     Int               @default(1)
-  /// The plan becomes read-only and visible to project members on first publication.
-  publishedAt DateTime?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  creator     User              @relation(fields: [creatorId], references: [id], onDelete: Cascade)
-  items       FeaturePlanItem[]
-
-  @@index([projectId, createdAt])
-  @@index([creatorId])
-}
-
-/// A durable publication receipt: retries cannot create the same plan item twice.
-model FeaturePlanItem {
-  id       String      @id @default(cuid())
-  planId   String
-  position Int
-  ideaId   String?
-  bugId    String?
-  plan     FeaturePlan @relation(fields: [planId], references: [id], onDelete: Cascade)
-  idea     Idea?       @relation(fields: [ideaId], references: [id], onDelete: SetNull)
-  bug      Bug?        @relation(fields: [bugId], references: [id], onDelete: SetNull)
-
-  @@unique([planId, position])
-  @@index([ideaId])
-  @@index([bugId])
 }
 
 model IdeaVerdict {
