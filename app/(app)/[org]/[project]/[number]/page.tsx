@@ -4,7 +4,7 @@ import { issueBlockers } from "@/lib/issue-blockers-server";
 import { IssueBlockersPanel } from "@/components/issue-blockers-panel";
 import { requireProject } from "@/lib/project-route";
 import Link from "next/link";
-import { ideaPath, issuesPath, projectRef, refOf } from "@/lib/project-paths";
+import { ideaPath, issuesPath, projectRef, refOf, settingsPath } from "@/lib/project-paths";
 import { MarketingAreaMarker } from "@/components/marketing/marketing-area";
 import { MarketingTaskDetail } from "@/components/marketing/marketing-task-detail";
 import { entryReplySelect, toEntryReplies } from "@/lib/agent-api/entry-fields";
@@ -145,6 +145,7 @@ import { AgentResolvedNotice } from "@/components/agent-resolved-notice";
 import { SubmissionEvidence } from "@/components/submission-evidence";
 import { GitHubStatusPanel, type GitHubStatusPanelProps } from "@/components/github-status-panel";
 import { storedGitHubStatus } from "@/lib/github/sync";
+import { pullRequestRepoAccess } from "@/lib/github/repo-access";
 import { lastReadyPreviewUrl, latestPreviewBuild } from "@/lib/previews/builds";
 import { PreviewCard, type PreviewCardProps } from "@/components/preview-card";
 import { githubStatusPowers } from "@/lib/github/status-access";
@@ -921,9 +922,16 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         }),
       ),
     ]);
+    // A pull request Ziki hasn't read, or read as missing: say so when the repository is private and Ziki can't see it.
+    const repoAccess = !githubStatus || githubStatus.snapshot.state === "not_found"
+      ? await loadOptional("repository access", null, () => pullRequestRepoAccess(bug.projectId, pullRequestUrl))
+      : null;
     githubPanel = {
       bugId: bug.id,
       pullRequestUrl,
+      noAccess: repoAccess
+        ? { ...repoAccess, settingsHref: access.admin ? settingsPath(projectRef(org, projectSlug), "code") : null }
+        : null,
       issueStatus: bug.status,
       status: githubStatus
         ? { snapshot: githubStatus.snapshot, diagnosis: githubStatus.diagnosis, checkedAt: githubStatus.checkedAt.toISOString() }

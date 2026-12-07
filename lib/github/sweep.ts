@@ -118,6 +118,9 @@ async function readBatch(client: Awaited<ReturnType<typeof githubClientFor>>, re
   const data = await client.graphql<Record<string, Record<string, GraphPullRequest> | null>>(`query { ${parts.join(" ")} }`);
   const live = new Map<string, LivePullRequest>();
   for (const entry of aliases) {
+    // No repository means Ziki can't see it (private, or the installation doesn't include it): the pull request's
+    // state is unknown, not missing, so it is left for a full read to explain.
+    if (!data[`r${entry.repo}`]) continue;
     live.set(`${entry.ref.owner}/${entry.ref.repo}#${entry.ref.number}`.toLowerCase(), livePullRequest(data[`r${entry.repo}`]?.[entry.alias] ?? null));
   }
   return live;
