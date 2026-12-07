@@ -21,6 +21,7 @@ const activityCreateMany = vi.hoisted(() => vi.fn());
 const ideaFindFirst = vi.hoisted(() => vi.fn());
 const organisationAccessFor = vi.hoisted(() => vi.fn());
 const submitTestVerdict = vi.hoisted(() => vi.fn());
+const acceptFix = vi.hoisted(() => vi.fn());
 const webAgentFor = vi.hoisted(() => vi.fn());
 const checkPostForSecrets = vi.hoisted(() => vi.fn());
 const heldByMyAgent = vi.hoisted(() => vi.fn());
@@ -67,13 +68,14 @@ vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: auditEvent }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn(), issueChangePayload: vi.fn(() => ({})) }));
 vi.mock("@/lib/agent-api/test-verdict", () => ({ submitTestVerdict }));
+vi.mock("@/lib/agent-api/merge", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agent-api/merge")>()), acceptFix }));
 vi.mock("@/lib/web-agent", () => ({ webAgentFor, heldByMyAgent }));
 vi.mock("@/lib/agent-api/delivery", () => ({ deliverWork }));
 vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets }));
 
 import { ownerMove } from "@/lib/owner-moves";
 import { ownerAcceptIdeaAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
-import { confirmLiveWorkAction, deliverForMyAgentAction, giveTestVerdictAction } from "@/app/actions/human-steps";
+import { confirmLiveWorkAction, deliverForMyAgentAction, giveMergeReviewAction } from "@/app/actions/human-steps";
 import { agentConfirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { agentMoveIssueToProject } from "@/lib/agent-api/move-project";
 import { assignBugAction } from "@/app/actions/issues";
@@ -204,17 +206,17 @@ describe("acting through your agent (#owner-control)", () => {
     bugFindFirst.mockResolvedValue({ id: "bug-1", organisationId: "org-1", projectId: "project-1" });
     webAgentFor.mockResolvedValue({ agentId: "agent-1", name: "Builder", ownerId: "user-1", organisationId: "org-1", level: "working", burst: false, keyId: "web" });
     checkPostForSecrets.mockResolvedValue({ ok: true });
-    submitTestVerdict.mockResolvedValue({ status: 403, error: "fixer_cannot_verdict", message: "The agent that delivered can't judge its own work." });
-    const result = await giveTestVerdictAction("bug-1", { goodToMerge: true, summary: "Works.", description: "Tried it.", files: "app/page.tsx" });
-    expect(result).toEqual({ error: "The agent that delivered can't judge its own work." });
+    acceptFix.mockResolvedValue({ status: 403, error: "fixer_cannot_review", message: "The agent that delivered can't review its own work." });
+    const result = await giveMergeReviewAction("bug-1", { verdict: "accept", summary: "Works.", description: "Tried it." });
+    expect(result).toEqual({ error: "The agent that delivered can't review its own work." });
   });
 
-  it("needs an agent: a person without one can't judge", async () => {
+  it("needs an agent: a person without one can't review", async () => {
     bugFindFirst.mockResolvedValue({ id: "bug-1", organisationId: "org-1", projectId: "project-1" });
     webAgentFor.mockResolvedValue(null);
-    const result = await giveTestVerdictAction("bug-1", { goodToMerge: true, summary: "Works.", description: "Tried it.", files: "" });
+    const result = await giveMergeReviewAction("bug-1", { verdict: "accept", summary: "Works.", description: "Tried it." });
     expect("error" in result).toBe(true);
-    expect(submitTestVerdict).not.toHaveBeenCalled();
+    expect(acceptFix).not.toHaveBeenCalled();
   });
 
   it("delivers only while my agent holds the work, with the agent's own checks", async () => {

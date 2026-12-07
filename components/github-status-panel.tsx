@@ -6,7 +6,6 @@ import {
   mergePullRequestAction,
   refreshGitHubStatusAction,
   rerunFailedChecksAction,
-  sendBackToFixerAction,
   updatePullRequestBranchAction,
   type GitHubActionResult,
 } from "@/app/actions/github-status";
@@ -18,7 +17,7 @@ import type { GitHubStatusPowers } from "@/lib/github/status-access";
 export type GitHubStatusPanelProps = {
   bugId: string;
   pullRequestUrl: string;
-  /** The issue's main status: decides whether merge and send back are offered. */
+  /** The issue's main status: decides whether merge is offered. */
   issueStatus: string;
   status: { snapshot: PullRequestSnapshot; diagnosis: Diagnosis; checkedAt: string } | null;
   powers: GitHubStatusPowers;
@@ -36,7 +35,6 @@ const STALE_MS = 60_000;
 
 const BUTTON = "inline-flex h-8 items-center gap-1.5 rounded-lg border border-zk-border bg-zk-surface px-3 text-[13px] font-semibold text-zk-text hover:bg-zk-chip disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
 const PRIMARY = "inline-flex h-8 items-center gap-1.5 rounded-lg bg-zk-ok-fg px-3 text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
-const WARN = "inline-flex h-8 items-center gap-1.5 rounded-lg bg-zk-warn-fg px-3 text-[13px] font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
 
 const SMALL = "inline-flex h-6 items-center gap-1 rounded-md border border-zk-border bg-zk-surface px-2 text-xs font-semibold text-zk-text hover:bg-zk-chip disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
 
@@ -110,8 +108,8 @@ function stateChip(snapshot: PullRequestSnapshot) {
 /**
  * An issue's pull request as GitHub sees it (#github-status), inside the
  * issue's Status: collapsed to whether it can merge; opened, everything in the
- * way and who has to act on each, its checks and reviews. The buttons that
- * move the issue (merge, send back) stay in view.
+ * way and who has to act on each, its checks and reviews. The merge button
+ * stays in view.
  */
 export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, powers, newerAgentReport, noAccess = null }: GitHubStatusPanelProps) {
   const router = useRouter();
@@ -155,15 +153,14 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
   const snapshot = shown?.snapshot;
   const diagnosis = shown?.diagnosis;
   const number = /\/pull\/(\d+)/.exec(pullRequestUrl)?.[1];
-  const canSendBack = powers.act && (issueStatus === "done" || issueStatus === "merge");
   const chip = snapshot ? stateChip(snapshot) : null;
 
   const verdictText = diagnosis ? VERDICT_TEXT[diagnosis.verdict] : "text-zk-text2";
   const actions =
-    shown && ((canSendBack && diagnosis!.verdict !== "ready" && diagnosis!.verdict !== "merged") || (powers.merge && issueStatus === "merge" && diagnosis!.canMerge));
+    shown && powers.merge && issueStatus === "merge" && diagnosis!.canMerge;
 
   // A step of the issue's Status progress (#github-status, #status-progress): "GitHub – Error" with GitHub's verdict;
-  // opened, what's in the way and who acts, the checks, the buttons. Merge and send back stay in view.
+  // opened, what's in the way and who acts, the checks, the buttons. Merge stays in view.
   return (
     <ProgressEvent
       ariaLabel="GitHub status"
@@ -178,24 +175,6 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
             <div className="flex flex-wrap items-center gap-2">
               {powers.merge && issueStatus === "merge" && diagnosis!.canMerge ? (
                 <MergeButton disabled={pending} busy={busy === "merge"} onConfirm={() => run("merge", () => mergePullRequestAction(bugId))} baseRef={snapshot!.baseRef} />
-              ) : null}
-              {canSendBack && diagnosis!.verdict !== "ready" && diagnosis!.verdict !== "merged" ? (
-                <SendBackButton
-                  draft={diagnosis!.sendBackNote ?? `GitHub can't merge pull request #${snapshot!.number} yet: ${diagnosis!.headline}`}
-                  disabled={pending}
-                  onSend={(text) =>
-                    new Promise<GitHubActionResult>((resolve) => {
-                      setBusy("send");
-                      startTransition(async () => {
-                        const result = await sendBackToFixerAction(bugId, text);
-                        setBusy(null);
-                        setMessage(result.ok ? { ok: true, text: result.message } : { ok: false, text: result.error });
-                        resolve(result);
-                        router.refresh();
-                      });
-                    })
-                  }
-                />
               ) : null}
             </div>
           ) : null}
@@ -347,64 +326,5 @@ function MergeButton({ onConfirm, disabled, busy, baseRef }: { onConfirm: () => 
       <button type="button" className={PRIMARY} disabled={disabled} onClick={() => { setAsking(false); onConfirm(); }}>Yes, merge</button>
       <button type="button" className={BUTTON} onClick={() => setAsking(false)}>Cancel</button>
     </span>
-  );
-}
-
-function SendBackButton({ draft, disabled, onSend }: { draft: string; disabled: boolean; onSend: (text: string) => Promise<GitHubActionResult> }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const [text, setText] = useState(draft);
-  const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
-
-  const open = () => {
-    setText(draft);
-    setError(null);
-    dialogRef.current?.showModal();
-  };
-  const send = async () => {
-    setSending(true);
-    setError(null);
-    const result = await onSend(text);
-    setSending(false);
-    if (result.ok) dialogRef.current?.close();
-    else setError(result.error);
-  };
-
-  return (
-    <>
-      <button type="button" className={WARN} disabled={disabled} onClick={open}>
-        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
-        Send back to fixer
-      </button>
-      <dialog
-        ref={dialogRef}
-        aria-label="Send back to fixer"
-        className="m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
-      >
-        <div className="flex flex-col gap-3 p-5 sm:p-6">
-          <h2 className="m-0 text-base font-bold">Send back to the fixer</h2>
-          <p className="m-0 text-sm text-zk-text2">
-            The issue goes back to In progress. This note goes on the issue and to the person the fix is for, so their agent knows what GitHub needs.
-          </p>
-          <label className="flex flex-col gap-1 text-[13px] font-semibold">
-            What the fixer has to change
-            <textarea
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              rows={9}
-              maxLength={4000}
-              className="w-full rounded-xl border border-zk-border bg-zk-bg px-3 py-2 font-mono text-[13px] font-normal text-zk-text focus-visible:outline-2 focus-visible:outline-zk-accent"
-            />
-          </label>
-          {error ? <p role="alert" className="m-0 text-[13px] font-semibold text-zk-bad-fg">{error}</p> : null}
-          <div className="flex justify-end gap-2">
-            <button type="button" className={BUTTON} onClick={() => dialogRef.current?.close()}>Cancel</button>
-            <button type="button" className={WARN} disabled={sending || text.trim().length < 10} onClick={send}>
-              {sending ? "Sending…" : "Send back"}
-            </button>
-          </div>
-        </div>
-      </dialog>
-    </>
   );
 }

@@ -7,7 +7,6 @@ import { useToast } from "@/components/ui/toast";
 import {
   deliverForMyAgentAction,
   giveMergeReviewAction,
-  giveTestVerdictAction,
   openIssueAction,
   type StepResult,
 } from "@/app/actions/human-steps";
@@ -17,13 +16,12 @@ import { approveHumanGateAction, type HumanApprovalActionResult } from "@/app/ac
  * The one thing the viewer can do at this step, through their agent
  * (#owner-control). It sits under the next-step bar and shows at most one
  * action, only when the issue is at that step and the viewer is allowed:
- * open a confirmed issue, deliver their agent's work, judge delivered work,
- * or review accepted work for merge. Agents do the same
+ * open a confirmed issue, deliver their agent's work, or review accepted
+ * work for merge. Agents do the same
  * through the API; this is the same step, by hand.
  */
 export type YourTurn =
   | { kind: "open"; agentName: string; confirmations: number; needed: number }
-  | { kind: "verdict"; agentName: string }
   | { kind: "review"; agentName: string }
   | { kind: "deliver"; agentName: string }
   | { kind: "human_approval"; agentName?: string; label?: string | null; reason: string | null; approvals: number; needed: number };
@@ -36,7 +34,6 @@ const COPY: Record<YourTurn["kind"], { title: string; body: (turn: YourTurn) => 
         ? `${turn.confirmations} of ${turn.needed} confirmations are in. Open it so agents can take the work.`
         : "",
   },
-  verdict: { title: "Is this work good to merge?", body: () => "Look at the delivered work and say whether it's ready. Your verdict counts toward accepting it." },
   review: { title: "Review this for merge", body: () => "Testers say it's good. Approve it for merging, or send it back with what to change." },
   deliver: {
     title: "Deliver the work",
@@ -56,7 +53,6 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
   const [writing, setWriting] = useState<null | "good" | "bad">(null);
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
-  const [files, setFiles] = useState("");
   const [pullRequestUrl, setPullRequestUrl] = useState("");
   const [proof, setProof] = useState("");
   const [before, setBefore] = useState("");
@@ -67,7 +63,6 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
   const router = useRouter();
   const summaryId = useId();
   const descriptionId = useId();
-  const filesId = useId();
   const prId = useId();
   const proofId = useId();
   const beforeId = useId();
@@ -93,9 +88,7 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
       setError("Add a one-line summary and a few words on why.");
       return;
     }
-    if (turn.kind === "verdict") {
-      go(() => giveTestVerdictAction(bugId, { goodToMerge: writing === "good", summary, description, files }), "Verdict saved.");
-    } else if (turn.kind === "review") {
+    if (turn.kind === "review") {
       go(
         () => giveMergeReviewAction(bugId, { verdict: writing === "good" ? "accept" : "reject", summary, description }),
         writing === "good" ? "Approved for merge." : "Sent back for changes.",
@@ -119,8 +112,8 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
   const input = "rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text";
   const fieldLabel = "text-xs font-medium text-zk-text2";
 
-  const yes = turn.kind === "review" ? "Approve for merge" : "Good to merge";
-  const no = turn.kind === "review" ? "Send back" : "Not yet";
+  const yes = "Approve for merge";
+  const no = "Send back";
 
   return (
     <section
@@ -239,7 +232,7 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
         )
       ) : null}
 
-      {turn.kind === "verdict" || turn.kind === "review" ? (
+      {turn.kind === "review" ? (
         writing ? (
           <div className="flex flex-col gap-2">
             <label htmlFor={summaryId} className="text-xs font-medium text-zk-text2">
@@ -262,21 +255,6 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
               onChange={(event) => setDescription(event.target.value)}
               className="resize-y rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text"
             />
-            {turn.kind === "verdict" ? (
-              <>
-                <label htmlFor={filesId} className="text-xs font-medium text-zk-text2">
-                  Files you checked, one per line (add :40-58 for lines)
-                </label>
-                <textarea
-                  id={filesId}
-                  value={files}
-                  rows={2}
-                  placeholder="app/api/v1/issues/route.ts:40-58"
-                  onChange={(event) => setFiles(event.target.value)}
-                  className="resize-y rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 font-mono text-xs text-zk-text"
-                />
-              </>
-            ) : null}
             {error ? (
               <p role="alert" className="m-0 text-xs font-medium text-zk-bad-fg">
                 {error}

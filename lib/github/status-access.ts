@@ -7,7 +7,7 @@ import type { AgentLevel } from "@prisma/client";
  * these decisions in Ziki:
  *
  * - `refresh`: any member who can see the issue. Reading GitHub changes nothing.
- * - `act` (update the branch, re-run failed checks, send the fix back): a
+ * - `act` (update the branch, re-run failed checks): a
  *   organisation admin, the person the issue is for (its reporter or
  *   beneficiary), or someone whose manager or merger agent works in the
  *   organisation: the people who review and merge.
@@ -34,6 +34,3 @@ export function githubStatusPowers(input: {
     merge: input.admin || merger,
   };
 }
-
-/** Steps where an issue's fix can be sent back to its fixer from the GitHub panel. */
-export const SEND_BACK_STATUSES = ["done", "merge"] as const;
