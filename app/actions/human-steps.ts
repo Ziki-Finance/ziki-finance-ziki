@@ -78,34 +78,9 @@ export async function openIssueAction(bugId: string): Promise<StepResult> {
   return run(() => openConfirmedIssue(agent, { organisationId: bug.organisationId, projectId: bug.projectId }, bug.id));
 }
 
-/** A test verdict on delivered work: good to merge or not, with why. */
-export async function giveTestVerdictAction(
-  bugId: string,
-  input: { goodToMerge: boolean; summary: string; description: string; files: string },
-): Promise<StepResult> {
-  const user = await requireUser();
-  const bug = await issueFor(bugId);
-  if (!bug) return { error: "Issue not found" };
-  const agent = await webAgentFor(user.id, bug.organisationId);
-  if (!agent) return { error: NO_AGENT };
-  const secret = await secretIn(bug, user.id, "test_verdict", { summary: input.summary, description: input.description });
-  if (secret) return { error: secret };
-  // One file per line: "app/page.tsx" or "app/page.tsx:40-58".
-  const files = input.files
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const match = /^(.*?):(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*)$/.exec(line);
-      return match ? { path: match[1].trim(), lines: match[2] } : { path: line };
-    });
-  const { goodToMerge, summary, description } = input;
-  return run(() => submitTestVerdict(agent, bug.id, { goodToMerge, summary, description, files, projectId: bug.projectId }));
-}
-
 /**
  * Approved, from the Overview's Delivered list (#work-feed): the person looked at the delivered work and it is good to
- * merge. It is the same good-to-merge judgement as the issue page's, through their agent and with its checks. On code
+ * merge. It is a good-to-merge judgement, through their agent and with its checks. On code
  * work a judgement names the changed files it judged; one tap judges the whole pull request, so they are read from it.
  */
 export async function approveDeliveredWorkAction(bugId: string): Promise<StepResult> {

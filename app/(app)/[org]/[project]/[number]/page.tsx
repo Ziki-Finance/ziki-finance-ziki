@@ -75,8 +75,6 @@ import { mergeReviewEntries } from "@/lib/agent-api/merge";
 import { DeliveriesPanel, MergeReviewsPanel, TestVerdictsPanel, type DeliveryView, type MergeReviewView, type TestVerdictView } from "@/components/issue-review-entries";
 import { Badge } from "@/components/ui/badge";
 import { PriorityPicker } from "@/components/priority-picker";
-import { PullRequestLineComments } from "@/components/pull-request-line-comments";
-import { lineComments, type LineCommentView } from "@/lib/line-comments";
 import { IssueConfirmationsPanel, type ConfirmationBlock, type ConfirmationsData } from "@/components/issue-confirmations";
 import { CONFIRMATION_SUMMARY_MAX_CHARS, listConfirmations, takesConfirmations } from "@/lib/agent-api/confirmations";
 import { TakeItBackPanel } from "@/components/take-it-back";
@@ -806,13 +804,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       targetAssigneeId: isAssignee ? null : userId,
     });
   // Repaired old pull request links (#pr-link-repair), shown beside the links.
-  // #694: feedback on exact lines of the linked pull request.
-  const lineCommentViews = bug.pullRequestUrl && !bug.isDeleted
-    ? await loadOptional("line comments", [] as LineCommentView[], () => lineComments(prisma, bug.id))
-    : [];
-  const lineCommentsPanel = bug.pullRequestUrl && !bug.isDeleted ? (
-    <PullRequestLineComments issueId={bug.id} comments={lineCommentViews} canComment={canContribute} />
-  ) : null;
   const linkRepairs = await loadOptional("link repairs", [] as { originalUrl: string; canonicalUrl: string | null; inaccessible: boolean; agentName: string }[], () =>
     prisma.pullRequestLinkRepair.findMany({
       where: { bugId: bug.id },
@@ -1048,9 +1039,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     if (bug.substatus === "requires_confirmation" && needed > 0 && confirmations >= needed) {
       return { kind: "open", agentName: viewerAgent.name, confirmations, needed };
     }
-    // A working agent that delivered can't judge its own work; a manager or merger agent can (#manager-self-judge).
-    const managerAgent = viewerAgent.level === "manager" || viewerAgent.level === "merger";
-    if (bug.substatus === "requires_review" && (!isDeliverer || managerAgent)) return { kind: "verdict", agentName: viewerAgent.name };
     if (bug.substatus === "accepted" && !isDeliverer && (viewerAgent.level === "manager" || viewerAgent.level === "merger")) {
       return { kind: "review", agentName: viewerAgent.name };
     }
@@ -1498,7 +1486,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               screenshots={descriptionScreenshots}
             >
 </EditableIssueDescription>
-            {lineCommentsPanel}
           </div>
         }
         commentsCount={commentCount}
@@ -2063,8 +2050,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             screenshots={descriptionScreenshots}
           >
 </EditableIssueDescription>
-
-          {lineCommentsPanel}
 
           {fileAttachments.length > 0 ? (
             <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">

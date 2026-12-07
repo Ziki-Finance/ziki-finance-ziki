@@ -1,34 +1,27 @@
 "use server";
 
-import { recordSendBack } from "@/lib/send-backs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { consumeRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { addCommentAction } from "@/app/actions/issues";
-import { publish } from "@/lib/agent-api/events";
-import { statusChangedSummary } from "@/lib/activity-log";
-import { moveTo } from "@/lib/issue-substatus";
-import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { GitHubError, githubClientFor } from "@/lib/github/client";
 import { mergePullRequest, rerunFailedChecks, updateBranch } from "@/lib/github/pull-request-actions";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { installationIdForPullRequest, PROJECT_REPOSITORIES_SELECT } from "@/lib/github/project-repositories";
-import { githubStatusPowers, SEND_BACK_STATUSES, type GitHubStatusPowers } from "@/lib/github/status-access";
+import { githubStatusPowers, type GitHubStatusPowers } from "@/lib/github/status-access";
 import { syncPullRequestStatus } from "@/lib/github/sync";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 
 /**
  * The issue page's GitHub panel (#github-status): read the pull request on
  * GitHub again, fix what Ziki can fix there (update the branch, re-run failed
- * checks, merge), or send the fix back to its fixer with what GitHub says is
- * wrong. lib/github/status-access.ts says who may do each.
+ * checks, merge). lib/github/status-access.ts says who may do each.
  */
 
 export type GitHubActionResult = { ok: true; message: string } | { ok: false; error: string };
 
-const NOTE_MAX_CHARS = 4000;
 const GITHUB_ACTION_LIMIT = { max: 12, windowMs: 60_000 };
 
 async function load(bugId: unknown) {
@@ -43,17 +36,10 @@ async function load(bugId: unknown) {
       organisationId: true,
       projectId: true,
       status: true,
-      substatus: true,
       reporterId: true,
       beneficiaryUserId: true,
       pullRequestUrl: true,
       project: { select: { slug: true, repoUrl: true, githubInstallationId: true, ...PROJECT_REPOSITORIES_SELECT } },
-      claims: {
-        where: { status: { in: ["active", "released"] } },
-        orderBy: { claimedAt: "desc" },
-        take: 1,
-        select: { id: true, status: true, agentId: true, beneficiaryUserId: true, agent: { select: { name: true } } },
-      },
     },
   });
   if (!bug) return null;
@@ -184,67 +170,3 @@ export async function mergePullRequestAction(bugId: string): Promise<GitHubActio
   }
 }
 
-/**
- * Send the fix back to its fixer: the issue goes back to In progress, the
- * note (drafted from GitHub's blockers, edited by the person) goes on the
- * issue, and the person the fix is for is told. The agent holding the claim
- * sees the move and the comment in its events and work feed, like a manager's
- * reject.
- */
-export async function sendBackToFixerAction(bugId: string, rawNote: string): Promise<GitHubActionResult> {
-  const loaded = await guard(bugId, "act");
-  if (isResult(loaded)) return loaded;
-  const { bug, user } = loaded;
-  const text = typeof rawNote === "string" ? rawNote.trim().slice(0, NOTE_MAX_CHARS) : "";
-  if (text.length < 10) return { ok: false, error: "Say what the fixer has to change." };
-  if (!(SEND_BACK_STATUSES as readonly string[]).includes(bug.status)) {
-    return { ok: false, error: "Only a delivered fix (Done or Merge) can be sent back." };
-  }
-  if (!bug.pullRequestUrl) return { ok: false, error: "This issue has no linked pull request." };
-  const claim = bug.claims[0] ?? null;
-  const summary = text.split("\n").find((line) => line.trim())?.trim().slice(0, 200) ?? "GitHub can't merge it yet.";
-
-  const moved = await prisma.$transaction(async (tx) => {
-    const result = await tx.bug.updateMany({
-      where: { id: bug.id, status: { in: [...SEND_BACK_STATUSES] }, isDeleted: false },
-      data: moveTo("in_progress"),
-    });
-    if (!result.count) return false;
-    // #1621: why it came back and what clears it, in the person's words.
-    await recordSendBack(tx, { bugId: bug.id, reason: "merge_blocked", keepsClaim: true, detail: text });
-    // #claims: the work is back with its claim, with a new 6 hours.
-    await restartClaimClocks(tx, bug.id);
-    await tx.bugActivity.create({
-      data: {
-        bugId: bug.id,
-        actorId: user.id,
-        type: "status_changed",
-        summary: `${statusChangedSummary(bug.substatus, "in_progress")}: sent back to the fixer (${summary})`,
-        metadata: { field: "status", from: bug.substatus, to: "in_progress", via: "github_send_back", note: text, pullRequestUrl: bug.pullRequestUrl },
-      },
-    });
-    await publish(tx, {
-      organisationId: bug.organisationId,
-      type: "issue.updated",
-      payload: {
-        issueId: bug.id,
-        ...moveTo("in_progress"),
-        sentBack: true,
-        via: "github_status",
-        byUserId: user.id,
-        summary,
-        notes: text,
-        pullRequestUrl: bug.pullRequestUrl,
-        claimAgentId: claim?.agentId ?? null,
-      },
-      actorAgentId: null,
-      bugId: bug.id,
-    });
-    return true;
-  });
-  if (!moved) return { ok: false, error: "The issue moved on before this was sent. Reload and look again." };
-
-  await note(loaded, `**Sent back to the fixer from the GitHub status.**\n\n${text}`);
-  refresh();
-  return { ok: true, message: claim?.agent ? `Sent back to ${claim.agent.name}. It's In progress again.` : "Sent back. It's In progress again." };
-}
