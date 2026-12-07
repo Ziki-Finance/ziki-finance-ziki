@@ -142,7 +142,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   /** How many there are in all, counted into Needs your OK. */
   justAddedCount?: number;
   /**
-   * The Human Review tab's tools, at the right of its heading: the Fixes / Features filter and Autotest. Set
+   * The Human Review tab's tools, at the right of its heading: the Fixes / Features filter. Set
    * only on that tab, which then always shows its heading, even with nothing to list.
    */
   ideasTools?: React.ReactNode;
@@ -277,7 +277,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
   );
 
   // Waiting for review (#ideas-section): the suggestions (Fixes and Features) waiting for your OK, a page at a time, with the
-  // filter and Autotest at the right of the heading.
+  // filter at the right of the heading.
   const ideasSection = justAdded.length > 0 || ideasTools ? (
     <section aria-labelledby="work-feed-ideas">
       <WorkFeedSectionBar>
