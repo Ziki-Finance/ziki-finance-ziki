@@ -3,7 +3,7 @@ import type { IdeaReviewDecision, IdeaReviewState, Prisma, PrismaClient } from "
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { assertOpenIdea, convertLocked, lockedIdea, ownsIdea, rejectLocked, type LockedIdea } from "@/lib/agent-api/idea-decisions";
+import { assertOpenIdea, convertLocked, lockedIdea, rejectLocked, type LockedIdea } from "@/lib/agent-api/idea-decisions";
 import { securityTypeIds } from "@/lib/category-access";
 import { isOrganisationAdmin } from "@/lib/organisation-role";
 import { isSuperAdmin, type AppRole } from "@/lib/roles";
@@ -36,8 +36,9 @@ import {
  * - One reviewer's rejection rejects it.
  *
  * The count is copied onto the idea when it is filed, so a change in settings applies to ideas filed from then on.
- * Reviewers are people other than the idea's filer who may see its category (#category-access); owners and admins
- * always may. Each person counts once.
+ * Reviewers are people who may see its category (#category-access), the idea's filer included (#1643): a person may
+ * approve their own idea, or one their agent filed; owners and admins always may. Each person counts once. Agents never
+ * review: this is a person's step in the web app.
  *
  * Every Jev call is charged to the organisation's daily LLM allowance (#llm-budget), for the person or agent who filed
  * the idea. It fails closed: no key, no allowance left, an error, a timeout, a refusal or a low-confidence approval all
@@ -309,19 +310,17 @@ export type ReviewEligibility =
   | { allowed: false; status: 403 | 409; error: string; message: string };
 
 /**
- * Whether `user` may review this held idea: not its filer, and a member who may see its category (owners and admins
- * always may; a project member who isn't in the organisation sees everything but security work).
+ * Whether `user` may review this held idea: a member who may see its category (owners and admins always may; a project
+ * member who isn't in the organisation sees everything but security work). Its filer may too, and so may the owner of the
+ * agent that filed it (#1643).
  */
 export async function reviewEligibility(
   db: Db,
   user: Reviewer,
-  idea: Pick<LockedIdea, "organisationId" | "projectId" | "reporterId" | "beneficiaryUserId" | "createdByOwnerId" | "status" | "reviewState"> & { typeId: string | null },
+  idea: Pick<LockedIdea, "organisationId" | "projectId" | "status" | "reviewState"> & { typeId: string | null },
 ): Promise<ReviewEligibility> {
   if (idea.status !== "open" || !isHeldReviewState(idea.reviewState)) {
     return { allowed: false, status: 409, error: "not_in_review", message: "This idea isn't waiting for review." };
-  }
-  if (ownsIdea(idea, user.id)) {
-    return { allowed: false, status: 403, error: "own_idea", message: "You filed this idea, so someone else has to review it." };
   }
   if (isSuperAdmin(user.role as AppRole)) return { allowed: true };
   const membership = await db.membership.findUnique({

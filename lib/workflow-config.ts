@@ -76,7 +76,7 @@ export const WORKFLOW_LIMITS = {
   humanApprovalsNeeded: { min: 1, max: 10 },
 } as const;
 
-/** #jev-review: how many people other than the filer approve an idea held for review, or for escalated review. */
+/** #jev-review: how many people (the filer may be one, #1643) approve an idea held for review, or for escalated review. */
 export const REVIEW_APPROVAL_LIMITS = { min: 1, max: 10 } as const;
 
 const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {

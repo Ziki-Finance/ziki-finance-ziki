@@ -66,7 +66,7 @@ export function IdeaReviewPanel({
       {line ? <p className="m-0 text-[13px] text-zk-text2" data-testid="idea-review-jev">{line}</p> : null}
       {held ? (
         <p className="m-0 text-[13px] text-zk-text2">
-          It becomes an issue once {needed === 1 ? "one person" : `${needed ?? 1} people`} other than its filer {needed === 1 ? "approves" : "approve"} it. One rejection
+          It becomes an issue once {needed === 1 ? "one person" : `${needed ?? 1} people`} {needed === 1 ? "approves" : "approve"} it. One rejection
           rejects it.
         </p>
       ) : null}

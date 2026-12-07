@@ -157,7 +157,7 @@ export async function updateOrganisationHumanApprovalAction(formData: FormData):
 }
 
 /**
- * #jev-review: how many people other than the filer approve an idea Jev held for review, and for escalated review.
+ * #jev-review: how many people (the filer may be one, #1643) approve an idea Jev held for review, and for escalated review.
  * A held idea keeps the count it was held with; a new count applies to ideas held from now on. Owners and admins.
  */
 export async function updateOrganisationReviewAction(formData: FormData): Promise<void> {

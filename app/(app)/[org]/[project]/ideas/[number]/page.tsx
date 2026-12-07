@@ -172,16 +172,13 @@ export default async function IdeaPage({ params, searchParams }: {
   const commentCount = comments.shownThreads + comments.hiddenThreads;
   const intake = intakeView(idea);
   const own = idea.reporterId === user.id || idea.beneficiaryUserId === user.id || idea.createdByAgent?.ownerUserId === user.id;
-  // #jev-review: an idea held for review waits for people other than its filer to approve it.
+  // #jev-review: an idea held for review waits for people to approve it, its filer included (#1643).
   const held = idea.status === "open" && (idea.reviewState === "needs_review" || idea.reviewState === "needs_escalated_review");
   const chip = STATUS_CHIP[idea.status !== "open" ? idea.status : held ? "held" : "open"] ?? STATUS_CHIP.open;
   const eligibility = held
     ? await reviewEligibility(prisma, user, {
         organisationId,
         projectId: idea.projectId,
-        reporterId: idea.reporterId,
-        beneficiaryUserId: idea.beneficiaryUserId,
-        createdByOwnerId: idea.createdByAgent?.ownerUserId ?? null,
         status: idea.status,
         reviewState: idea.reviewState,
         typeId: idea.typeId,

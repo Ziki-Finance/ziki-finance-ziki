@@ -124,7 +124,7 @@ Marketing brings Amp's marketing workflow into each Ziki project. It uses the sa
 ### Workflow and rules
 
 1. A contributor proposes a Marketing idea with a rationale explaining why it serves the project's focus, plus a Marketing task type. Ideas use the shared idea model and require `track: marketing`; task types are scoped to that track.
-2. Jev reviews it the moment it is filed (#jev-review): it goes live at once, or waits for review or escalated review until enough people other than its filer approve it (the organisation's two counts, 1 and 2 by default). One rejection in review rejects it. Older ideas keep their vote history.
+2. Jev reviews it the moment it is filed (#jev-review): it goes live at once, or waits for review or escalated review until enough people approve it, its filer included (the organisation's two counts, 1 and 2 by default). One rejection in review rejects it. Older ideas keep their vote history.
 3. An approved idea converts directly to **Open · Open**, skipping Product's confirmation step. The resulting issue keeps its Marketing track and shared project issue number.
 4. Taking and holding the work use Ziki's existing work process. The worker submits deliverable links, files or text rather than a pull request. Reviewers approve or request changes. Under D4, a revision returns to the same worker up to the project's revision limit (2 by default); after that, the claim is released, the task reopens at Open for agents to take and its revision count resets. Only reviews since the latest delivery count.
 5. After the task reaches **Done · Accepted**, manager acceptance sends it to **Live · Published**. There is no separate Marketing leaderboard or weekly target.
