@@ -353,9 +353,10 @@ describe("reading a pull request Ziki can't see (#github-status)", () => {
   it("says Ziki has no access, not that the pull request is missing, when the repository itself is hidden", async () => {
     const { readPullRequest } = await import("@/lib/github/pull-request-snapshot");
     const read = readPullRequest(reader("app", {}), ref);
+    await expect(read).rejects.toMatchObject({ code: "no_access" });
     await expect(read).rejects.toBeInstanceOf(GitHubError);
-    await expect(read).rejects.toThrow(/can't see acme\/desktop.*GitHub App/);
-    await expect(readPullRequest(reader("none", {}), ref)).rejects.toThrow(/no GitHub connection/);
+    await expect(read).rejects.toThrow(/acme\/desktop is a private repository.*Connect GitHub App/);
+    await expect(readPullRequest(reader("none", {}), ref)).rejects.toThrow(/no GitHub App connected/);
   });
 
   it("calls a pull request missing only when the repository is visible and a second look still finds nothing", async () => {

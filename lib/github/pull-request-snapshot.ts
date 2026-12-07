@@ -1,5 +1,6 @@
 import "server-only";
-import { GitHubError, type GitHubClient } from "@/lib/github/client";
+import type { GitHubClient } from "@/lib/github/client";
+import { noAccessError } from "@/lib/github/repo-access-message";
 import type { PullRequestRef } from "@/lib/github/pull-request-url";
 import type { PullRequestSnapshot, SnapshotCheck, SnapshotReview } from "@/lib/github/snapshot-types";
 
@@ -145,20 +146,6 @@ async function pages<T>(client: GitHubClient, path: string, pick: (page: unknown
 }
 
 /**
- * Why Ziki can't see a repository, in words a person can act on. GitHub answers 404, not 403, for a private
- * repository the caller has no access to, so "not found" there means "no access" as often as "missing".
- */
-export function noAccessMessage(ref: PullRequestRef, auth: GitHubClient["auth"]): string {
-  const repo = `${ref.owner}/${ref.repo}`;
-  const why = auth === "app"
-    ? `the GitHub App connected to this project isn't installed on ${repo}, or doesn't include it`
-    : auth === "token"
-      ? `Ziki's GitHub token has no access to ${repo}`
-      : "this project has no GitHub connection, so Ziki can only read public repositories";
-  return `Ziki can't see ${repo} on GitHub, so it can't read pull request #${ref.number}: the repository is private (or doesn't exist) and ${why}. Connect the project's GitHub App to ${repo} in project settings.`;
-}
-
-/**
  * One read of the pull request on GitHub. A pull request GitHub doesn't know, in a repository Ziki can see, comes
  * back as `not_found`. When Ziki can't see the repository at all it throws a GitHubError saying so, because then
  * GitHub's 404 says nothing about the pull request.
@@ -168,7 +155,7 @@ export async function readPullRequest(client: GitHubClient, ref: PullRequestRef,
   let pull = await client.getOrNull<GhPull>(`${repo}/pulls/${ref.number}`);
   if (!pull) {
     // Can Ziki see the repository? If not, the pull request may well exist: say what's really wrong.
-    if (!(await client.getOrNull<unknown>(repo))) throw new GitHubError(404, noAccessMessage(ref, client.auth));
+    if (!(await client.getOrNull<unknown>(repo))) throw noAccessError(ref, client.auth);
     // A pull request opened moments ago: ask once more before calling it missing.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     pull = await client.getOrNull<GhPull>(`${repo}/pulls/${ref.number}`);
