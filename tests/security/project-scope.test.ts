@@ -446,3 +446,25 @@ describe("search engines see only public projects (#seo-pages)", () => {
     expect(publishedTasks.mock.calls[0][0]).toMatchObject({ skip: 10_000, take: 10_000 });
   });
 });
+
+describe("a public issue page's search description (#1641)", () => {
+  it("fills a missing or short summary from the details without Markdown, else builds a sentence from the title, never past 154 characters", async () => {
+    const { publicIssueDescription } = await import("@/lib/seo/issues");
+    const fromDetails = publicIssueDescription(
+      { number: 842, title: "Login fails", summary: null, description: "## Steps\n\n- Open **Settings** and click [Save](https://x.test).\n- The page shows `500` and the change is lost every time." },
+      "Web",
+    );
+    expect(fromDetails).toContain("Open Settings and click Save");
+    expect(fromDetails).not.toMatch(/[#*`[\]]/);
+    expect(fromDetails.length).toBeLessThanOrEqual(154);
+
+    const fromTitle = publicIssueDescription({ number: 842, title: "Login fails", summary: null, description: null }, "Web");
+    expect(fromTitle).not.toBe("Public issue #842 in Web.");
+    expect(fromTitle.startsWith("Login fails.")).toBe(true);
+    expect(fromTitle.length).toBeGreaterThan(70);
+    expect(fromTitle.length).toBeLessThanOrEqual(154);
+
+    const long = "A summary that says enough on its own about what goes wrong and where. ".repeat(4);
+    expect(publicIssueDescription({ number: 1, title: "T", summary: long, description: "details" }, "Web").length).toBeLessThanOrEqual(154);
+  });
+});
