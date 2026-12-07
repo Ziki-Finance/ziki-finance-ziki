@@ -154,8 +154,8 @@ const OVERVIEW_TAB_PARAM = "view";
 const OVERVIEW_TABS = [
   ["all", "Work Feed"],
   ["features", "Human Review"],
-  ["delivered", "Live"],
   ["autotest", "Autotest"],
+  ["delivered", "Live"],
 ] as const;
 /** The Filter's Assigned to me (#work-feed): any tab narrowed to the issues assigned to you (a claim held for you). */
 const OVERVIEW_MINE_PARAM = "assigned";

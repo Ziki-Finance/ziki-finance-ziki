@@ -5,7 +5,7 @@ import { useState } from "react";
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
 /**
- * The Autotest tab, beside Work Feed, Human Review and Live: one switch, "agents test the app on their own and file
+ * The Autotest tab, between Human Review and Live: one switch, "agents test the app on their own and file
  * what they find". The interface only for now: the switch isn't saved and nothing runs yet.
  */
 export function AutotestPanel() {
