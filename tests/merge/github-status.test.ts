@@ -8,6 +8,10 @@ vi.mock("@/lib/github/client", async (original) => ({ ...await original<typeof i
 import { diagnose } from "@/lib/github/merge-blockers";
 import { githubStatusPowers } from "@/lib/github/status-access";
 import { signatureMatches } from "@/lib/github/webhook-signature";
+import { closedPullRequestMove } from "@/lib/github/apply";
+import { closerComment, closeReasonText } from "@/lib/github/close-reason";
+import { livePullRequest, needsFullRead, pullRequestChanged, sweepWindow, SWEEP_EVERY_MS } from "@/lib/github/sweep";
+import { trimEventPayload } from "@/lib/github/events";
 import type { PullRequestSnapshot, SnapshotCheck } from "@/lib/github/snapshot-types";
 
 /** Ziki reads pull requests on GitHub itself (#github-status): what blocks a merge, who may act on it, and which webhooks count. */
@@ -243,7 +247,6 @@ describe("repository readiness before delivery", () => {
 
 describe("a pull request closed without merging (docs/plans/github-pull-request-sync.md)", () => {
   it("clears the link on work not yet delivered, keeps the holder's claim, and leaves delivered work to the send-back", async () => {
-    const { closedPullRequestMove } = await import("@/lib/github/apply");
     expect(closedPullRequestMove("requires_confirmation")).toBe("clear_link");
     expect(closedPullRequestMove("open")).toBe("clear_link");
     expect(closedPullRequestMove("in_progress")).toBe("clear_link_keep_claim");
@@ -253,7 +256,6 @@ describe("a pull request closed without merging (docs/plans/github-pull-request-
   });
 
   it("takes the closer's own comment near the close as the reason, and says so when there is none", async () => {
-    const { closerComment, closeReasonText } = await import("@/lib/github/close-reason");
     const closedAt = "2026-11-07T20:09:59Z";
     const comments = [
       { body: "Looks good", created_at: "2026-11-07T20:05:00Z", user: { login: "someone-else" } },
@@ -269,7 +271,6 @@ describe("a pull request closed without merging (docs/plans/github-pull-request-
 
 describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => {
   it("reads a pull request in full only when it changed since Ziki's last read", async () => {
-    const { pullRequestChanged } = await import("@/lib/github/sweep");
     const open = { state: "open" as const, headSha: "a1", mergeable: true, checks: "passing" as const };
     const stored = { state: "open", headSha: "a1", mergeable: true, checks: "passing" };
     expect(pullRequestChanged(null, open)).toBe(true);
@@ -285,7 +286,6 @@ describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => 
   });
 
   it("reads in full a pull request already closed while it is still linked to work not yet delivered", async () => {
-    const { needsFullRead } = await import("@/lib/github/sweep");
     const closed = { state: "closed" as const, headSha: "a1", mergeable: null, checks: "none" as const };
     const storedClosed = { state: "closed", headSha: "a1", mergeable: null, checks: "none" };
     // Closed before the rule shipped: nothing changes any more, yet the dead link must still be cleared.
@@ -297,7 +297,6 @@ describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => 
   });
 
   it("maps GitHub's answer to Ziki's states, and a missing pull request to not found", async () => {
-    const { livePullRequest } = await import("@/lib/github/sweep");
     const node = (state: "OPEN" | "CLOSED" | "MERGED", rollup: string | null, mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN" = "MERGEABLE") =>
       ({ state, headRefOid: "a1", mergeable, commits: { nodes: [{ commit: { statusCheckRollup: rollup ? { state: rollup } : null } }] } });
     expect(livePullRequest(node("OPEN", "SUCCESS"))).toEqual({ state: "open", headSha: "a1", mergeable: true, checks: "passing" });
@@ -309,7 +308,6 @@ describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => 
   });
 
   it("gives each installation one sweep per 8 hours, at its own offset", async () => {
-    const { sweepWindow, SWEEP_EVERY_MS } = await import("@/lib/github/sweep");
     const now = Date.parse("2026-11-29T12:00:00Z");
     expect(sweepWindow("187096295", now)).toBe(sweepWindow("187096295", now));
     expect(sweepWindow("187096295", now + SWEEP_EVERY_MS)).toBe(sweepWindow("187096295", now) + 1);
@@ -325,7 +323,6 @@ describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => 
   });
 
   it("keeps only what finds the issues from a webhook payload", async () => {
-    const { trimEventPayload } = await import("@/lib/github/events");
     const trimmed = trimEventPayload({
       action: "closed",
       repository: { name: "ziki", owner: { login: "emerjent", id: 9 }, private: true },

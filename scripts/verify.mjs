@@ -145,8 +145,44 @@ function describe(result, runDir) {
 function runPhases(groups, runDir, inputs) {
   return runSchedule(groups, (name) => {
     const { command, args: phaseArgs } = phaseCommand(name, runDir, inputs);
-    return runPhase({ name, command, args: phaseArgs, cwd: ROOT, env: RUN_ENV, logFile: path.join(runDir, `${name}.log`), timeoutMs: TIMEOUT_MS }).then((result) => describe(result, runDir));
+    return runPhase({ name, command, args: phaseArgs, cwd: ROOT, env: RUN_ENV, logFile: path.join(runDir, `${name}.log`), timeoutMs: TIMEOUT_MS })
+      .then((result) => describe(result, runDir))
+      .then((result) => (name === "unit" ? retryTimedOut(result, runDir) : result));
   });
+}
+
+const RETRY_KINDS = new Set(["timeout", "not_started"]);
+
+/**
+ * A file that only timed out, or whose worker never started it, is often the
+ * machine being busy rather than a broken test. Rerun just those files once,
+ * with fewer workers. The phase passes only if nothing else failed and the
+ * rerun passes; both runs stay in the result.
+ */
+async function retryTimedOut(result, runDir) {
+  const failures = result.failures ?? [];
+  const retry = failures.filter((failure) => RETRY_KINDS.has(failure.kind));
+  if (result.status === "passed" || !retry.length) return result;
+  const real = failures.filter((failure) => !RETRY_KINDS.has(failure.kind));
+  const retryDir = path.join(runDir, "unit-retry");
+  mkdirSync(retryDir, { recursive: true });
+  say(`unit: rerunning ${retry.length} file(s) that timed out or never started, once, with 2 workers.`);
+  const { command, args: phaseArgs } = phaseCommand("unit", retryDir, { testFiles: retry.map((failure) => failure.file) });
+  const rerun = describe(
+    await runPhase({ name: "unit", command, args: [...phaseArgs, "--maxWorkers=2"], cwd: ROOT, env: RUN_ENV, logFile: path.join(runDir, "unit-retry.log"), timeoutMs: TIMEOUT_MS }),
+    retryDir,
+  );
+  const stillFailing = rerun.failures ?? [];
+  const recovered = rerun.status === "passed" && !stillFailing.length;
+  const remaining = [...real, ...(recovered ? [] : stillFailing.length ? stillFailing : retry)];
+  return {
+    ...result,
+    status: !real.length && recovered ? "passed" : "failed",
+    detail: `${result.detail}; rerun of ${retry.length} timed-out file(s): ${rerun.detail ?? rerun.error ?? rerun.status} (log: ${rel(rerun.logFile)})`,
+    failures: remaining,
+    failingFiles: remaining.map((failure) => failure.file),
+    retry: { files: retry.map((failure) => failure.file), status: rerun.status, detail: rerun.detail, logFile: rerun.logFile },
+  };
 }
 
 function printResults(title, results, seconds) {
@@ -164,7 +200,7 @@ function printResults(title, results, seconds) {
     if (r.failures?.length) {
       say(`${r.name}: ${r.failures.length} failing files`);
       for (const failure of r.failures) {
-        console.log(`  ${failure.file}${failure.message ? `: ${failure.message}` : ""}`);
+        console.log(`  ${failure.file}${failure.kind ? ` [${failure.kind}]` : ""}${failure.message ? `: ${failure.message}` : ""}`);
         for (const test of failure.tests) console.log(`    × ${test}`);
       }
     } else if (r.failingFiles?.length) {

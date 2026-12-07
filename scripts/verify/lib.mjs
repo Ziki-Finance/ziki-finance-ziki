@@ -466,6 +466,23 @@ export function invalidatesTypecheck(changed) {
 /* Reading results                                                     */
 /* ------------------------------------------------------------------ */
 
+const TEST_TIMEOUT = /Test timed out in \d+ms/;
+const NOT_STARTED = /Timeout waiting for worker|worker (?:exited|terminated|failed to start|did not respond)|Failed to start (?:forks|threads) worker/i;
+
+/**
+ * Why a file failed: "timeout" when every failing test only ran out of time,
+ * "not_started" when its worker never ran it, "assertion" for a real test
+ * failure, "error" when the file itself would not load. Timeouts and unstarted
+ * files can come from a loaded machine, so the runner retries those once.
+ */
+export function failureKind(result, failedTests) {
+  if (failedTests.length) {
+    const timedOut = failedTests.every((test) => (test.failureMessages ?? []).some((message) => TEST_TIMEOUT.test(message)));
+    return timedOut ? "timeout" : "assertion";
+  }
+  return NOT_STARTED.test(result.message ?? "") ? "not_started" : "error";
+}
+
 /** Test counts and failures from Vitest's JSON report, or null if it was not written. */
 export function readVitestReport(file, root) {
   if (!existsSync(file)) return null;
@@ -482,6 +499,7 @@ export function readVitestReport(file, root) {
     if (result.status === "failed" || failed.length) {
       failures.push({
         file: rel(result.name),
+        kind: failureKind(result, failed),
         tests: failed.map((test) => test.fullName ?? test.title),
         // A file that fails to load reports its error here, with no test results.
         message: failed.length ? undefined : result.message?.split("\n")[0],
