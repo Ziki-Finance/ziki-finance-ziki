@@ -672,3 +672,25 @@ describe("AttachmentList (#attachment-preview)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });
+
+describe("Last updated on the issue page (#1640)", () => {
+  it("is the latest of the issue's own change, its history, its newest comment and its newest delivery", async () => {
+    const { issueLastUpdatedAt } = await import("@/lib/issue-last-updated");
+    const row = new Date("2026-12-01T10:00:00Z");
+    const db = (activity: Date | null, comment: Date | null, delivery: Date | null) =>
+      ({
+        bugActivity: { findFirst: vi.fn(async () => (activity ? { createdAt: activity } : null)) },
+        comment: { findFirst: vi.fn(async () => (comment ? { createdAt: comment, editedAt: null } : null)) },
+        delivery: { findFirst: vi.fn(async () => (delivery ? { updatedAt: delivery } : null)) },
+      }) as never;
+
+    // A comment after the last move counts as an update.
+    expect(await issueLastUpdatedAt(db(new Date("2026-12-02T10:00:00Z"), new Date("2026-12-03T10:00:00Z"), null), "b1", row)).toEqual(
+      new Date("2026-12-03T10:00:00Z"),
+    );
+    // So does a delivery.
+    expect(await issueLastUpdatedAt(db(null, null, new Date("2026-12-04T10:00:00Z")), "b1", row)).toEqual(new Date("2026-12-04T10:00:00Z"));
+    // With nothing newer, it is the issue's own last write.
+    expect(await issueLastUpdatedAt(db(null, null, null), "b1", row)).toEqual(row);
+  });
+});
