@@ -40,7 +40,8 @@ export type SimilarIssue = {
   number: number;
   title: string;
   status: Status;
-  voteCount: number;
+  /** Its priority, 1 to 5, or null while nobody has voted (#1573). */
+  priority: number | null;
   /** Set when the match is an open idea rather than an issue (#idea-table); its number is an idea number. */
   kind?: "issue" | "idea";
 };
@@ -54,9 +55,9 @@ export type ScoredIssue = SimilarIssue & { score: number };
 export function pickSimilar(rows: ScoredIssue[], limit = SIMILAR_LIMIT): SimilarIssue[] {
   return rows
     .filter((r) => Number(r.score) >= MIN_SCORE)
-    .sort((a, b) => Number(b.score) - Number(a.score) || b.voteCount - a.voteCount)
+    .sort((a, b) => Number(b.score) - Number(a.score) || (b.priority ?? 0) - (a.priority ?? 0))
     .slice(0, limit)
-    .map(({ id, number, title, status, voteCount, kind }) => ({ id, number, title, status, voteCount, ...(kind ? { kind } : {}) }));
+    .map(({ id, number, title, status, priority, kind }) => ({ id, number, title, status, priority, ...(kind ? { kind } : {}) }));
 }
 
 /** Words the fallback (no pg_trgm) search requires, all of them. */

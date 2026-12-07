@@ -1,4 +1,5 @@
 import { DEFAULT_MARKETING_TASK_TYPES } from "../lib/marketing/default-task-types";
+import { setPriorityVote, type PriorityLevel } from "../lib/priority";
 import { Prisma, PrismaClient, Status, Substatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
@@ -97,7 +98,7 @@ async function ensureSuperAdmin() {
 }
 
 async function seedDemoData() {
-  await prisma.vote.deleteMany();
+  await prisma.priorityVote.deleteMany();
   await prisma.comment.deleteMany();
   await prisma.bug.deleteMany();
   await prisma.user.deleteMany();
@@ -252,26 +253,22 @@ async function seedDemoData() {
     bugs.push(bug);
   }
 
-  // Seed votes so list sorting by popularity is visible out of the box.
-  const votePairs: Array<{ userId: string; bugId: string }> = [
-    { userId: alice.id, bugId: bugs[0].id },
-    { userId: bob.id, bugId: bugs[0].id },
-    { userId: cara.id, bugId: bugs[0].id },
-    { userId: alice.id, bugId: bugs[2].id },
-    { userId: bob.id, bugId: bugs[2].id },
-    { userId: cara.id, bugId: bugs[6].id },
-    { userId: alice.id, bugId: bugs[7].id },
+  // Seed priority votes (#1573) so sorting by priority is visible out of the box.
+  const votes: Array<{ userId: string; bugId: string; level: number }> = [
+    { userId: alice.id, bugId: bugs[0].id, level: 5 },
+    { userId: bob.id, bugId: bugs[0].id, level: 4 },
+    { userId: cara.id, bugId: bugs[0].id, level: 5 },
+    { userId: alice.id, bugId: bugs[2].id, level: 3 },
+    { userId: bob.id, bugId: bugs[2].id, level: 4 },
+    { userId: cara.id, bugId: bugs[6].id, level: 2 },
+    { userId: alice.id, bugId: bugs[7].id, level: 1 },
   ];
 
-  for (const vote of votePairs) {
-    await prisma.vote.create({ data: vote });
-    await prisma.bug.update({
-      where: { id: vote.bugId },
-      data: { voteCount: { increment: 1 } },
-    });
+  for (const vote of votes) {
+    await setPriorityVote(prisma, { bugId: vote.bugId }, { userId: vote.userId, agentId: null }, vote.level as PriorityLevel);
   }
 
-  console.log("Seeded 3 demo users, 8 bugs, and sample votes.");
+  console.log("Seeded 3 demo users, 8 bugs, and sample priority votes.");
   console.log("Demo login: alice@zendor.dev / 12345678 (admin)");
 }
 

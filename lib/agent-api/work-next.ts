@@ -22,7 +22,7 @@ const STAGE_ORDER: readonly WorkKind[] = [
   "merge_fix", "accept_fix", "reconcile_merged", "decide_correction", "test_fix", "add_test", "report_pr_status", "report_deployment",
   "deliver_stranded", "review_idle", "sense_check", "claim_issue",
   "open_issue", "confirm_issue", "close_issue", "investigate_issue", "review_comment",
-  "vote_importance", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
+  "vote_priority", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
 ];
 
 /** What each stage is called in the `reason` line. */
@@ -30,7 +30,7 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
   confirm_issue: "issues waiting for confirmations",
   test_fix: "fixes waiting for test verdicts",
   add_test: "fixes waiting for tests",
-  vote_importance: "issues waiting for importance marks",
+  vote_priority: "issues waiting for priority votes",
   investigate_issue: "Open issues waiting for investigation",
   review_comment: "comments waiting for a read",
   report_pr_status: "pull requests waiting for a status report",
@@ -45,7 +45,7 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
 export const EVENT_KIND: Record<string, WorkKind> = {
   "issue.confirmation": "confirm_issue",
   "issue.test_verdict": "test_fix",
-  "issue.importance": "vote_importance",
+  "issue.priority": "vote_priority",
   "issue.comment_upvoted": "review_comment",
   "comment.created": "investigate_issue",
   "issue.pull_request_reported": "report_pr_status",

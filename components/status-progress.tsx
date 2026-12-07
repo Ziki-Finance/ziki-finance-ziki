@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { decisionStageInfo, pipelineStages, type DecisionStage } from "@/lib/decision-stages";
+import type { JevJudgementView } from "@/lib/jev-judgement";
 
 /** Most steps the side rail's progress shows. */
 const MAX_NODES = 6;
@@ -16,6 +17,7 @@ export function StatusProgress({
   live,
   events,
   unconfirmed = false,
+  details = {},
 }: {
   currentStage: DecisionStage;
   setback?: boolean;
@@ -29,6 +31,8 @@ export function StatusProgress({
   events?: ReactNode;
   /** Past Requires confirmation without being confirmed (an owner opened or assigned it first): that step shows, in amber, Needs confirmation. */
   unconfirmed?: boolean;
+  /** More to read under a step, behind a toggle: Jev's judgement under Requires confirmation (#1636). */
+  details?: Partial<Record<DecisionStage, ReactNode>>;
 }) {
   const steps = pipelineStages(currentStage);
   const current = steps.indexOf(currentStage);
@@ -49,10 +53,10 @@ export function StatusProgress({
     const caption = stage === "live" && live
       ? live.caption
       : stage === "delivered" ? (counted ? `Requires review · ${counted}` : "Requires review") : counted;
-    return { key: stage as string, state, label: owed ? "Needs confirmation" : decisionStageInfo[stage].label, caption };
+    return { key: stage as string, state, label: owed ? "Needs confirmation" : decisionStageInfo[stage].label, caption, details: details[stage] ?? null };
   });
   if (folded.length > 0) {
-    nodes.unshift({ key: "folded", state: "done", label: `${decisionStageInfo[folded[0]].label} → ${decisionStageInfo[folded.at(-1)!].label}`, caption: "Done" });
+    nodes.unshift({ key: "folded", state: "done", label: `${decisionStageInfo[folded[0]].label} → ${decisionStageInfo[folded.at(-1)!].label}`, caption: "Done", details: folded.map((stage) => details[stage]).find(Boolean) ?? null });
   }
   nodes.reverse();
 
@@ -60,7 +64,7 @@ export function StatusProgress({
     <ol aria-label="Progress" className="m-0 mt-1 flex list-none flex-col p-0">
       {nodes.map((node, index) => (
         <Fragment key={node.key}>
-          <Node state={node.state} label={node.label} caption={node.caption} last={index === nodes.length - 1 && !(node.key === currentStage && events)} />
+          <Node state={node.state} label={node.label} caption={node.caption} details={node.details} last={index === nodes.length - 1 && !(node.key === currentStage && events)} />
           {node.key === currentStage ? events : null}
         </Fragment>
       ))}
@@ -71,7 +75,7 @@ export function StatusProgress({
 /** `owed`: a step passed over that still has to happen (an issue worked on before it was confirmed), in amber. */
 type NodeState = "done" | "now" | "warn" | "owed" | "todo";
 
-function Node({ state, label, caption, last }: { state: NodeState; label: string; caption: string | null; last: boolean }) {
+function Node({ state, label, caption, details, last }: { state: NodeState; label: string; caption: string | null; details?: ReactNode; last: boolean }) {
   // A done step is a solid green circle with a check; the others are hollow, on the panel's colour.
   const ring = state === "now" ? "border-zk-ok-fg bg-zk-surface" : state === "warn" || state === "owed" ? "border-zk-warn-fg bg-zk-surface" : state === "done" ? "border-zk-ok-fg bg-zk-ok-fg" : "border-zk-border bg-zk-surface";
   return (
@@ -93,7 +97,35 @@ function Node({ state, label, caption, last }: { state: NodeState; label: string
           {state === "now" ? <span className="font-semibold text-zk-ok-fg"> (now)</span> : state === "warn" ? <span className="font-semibold text-zk-warn-fg"> (sent back)</span> : null}
         </span>
         {caption ? <span className="block text-[12px] leading-4 text-zk-muted">{caption}</span> : null}
+        {details ? (
+          <details className="group mt-0.5">
+            <summary className="cursor-pointer list-none text-[12px] leading-4 text-zk-accent hover:underline [&::-webkit-details-marker]:hidden">
+              <span className="group-open:hidden">Show Jev&apos;s judgement</span>
+              <span className="hidden group-open:inline">Hide Jev&apos;s judgement</span>
+            </summary>
+            <div className="mt-1">{details}</div>
+          </details>
+        ) : null}
       </span>
     </li>
+  );
+}
+
+/** Jev's judgement in plain words (#1636), under the Requires confirmation step. */
+export function JevJudgementDetails({ view }: { view: JevJudgementView }) {
+  return (
+    <div data-testid="jev-judgement" className="text-[12px] leading-4 text-zk-muted">
+      <p className="m-0 text-zk-text">{view.headline}</p>
+      {view.probabilities.length > 1 ? (
+        <ul className="m-0 mt-1 list-none p-0">
+          {view.probabilities.map((entry) => (
+            <li key={entry.choice}>
+              {entry.choice}: {entry.percent}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {view.model ? <p className="m-0 mt-1">Model: {view.model}</p> : null}
+    </div>
   );
 }

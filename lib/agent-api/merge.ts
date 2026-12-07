@@ -13,6 +13,7 @@ import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/
 import { creditAcceptedWork, restartClaimClocks } from "@/lib/agent-api/claims";
 import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
 import { afterSendBack, judgementCounts, trackRules } from "@/lib/marketing/track";
+import { recordSendBack } from "@/lib/send-backs";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
@@ -140,6 +141,8 @@ export type AcceptFixResult =
       threshold?: number;
       /** Threshold-only: true when this reject's votes reached the threshold and sent the issue back. */
       rejected?: boolean;
+      /** #1621: when the reject sent the work back, why and what clears it. */
+      sendBack?: { reason: string; label: string; clears: string; detail: string | null };
     }
   | { status: 400; error: "invalid_request"; message: string; field?: string }
   | { status: 403; error: "insufficient_level" | "not_independent"; message: string }
@@ -901,6 +904,8 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
 
       const workflow = await workflowFor(current.projectId, tx);
       const sendBack = afterSendBack(current, workflow.revisionLimit, "manager_reject");
+      // #1621: why it came back and what clears it.
+      const sentBack = await recordSendBack(tx, { bugId: current.id, reason: "manager_rejected", keepsClaim: sendBack.keepsClaim, detail: review.summary });
       if (sendBack.keepsClaim) {
         await tx.bug.update({
           where: { id: current.id },
@@ -978,7 +983,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
         actorAgentId: agent.agentId,
         bugId: current.id,
       });
-      return { status: 200, accepted: false, review: saved.review, replaced: saved.replaced, rejected: true };
+      return { status: 200, accepted: false, review: saved.review, replaced: saved.replaced, rejected: true, sendBack: sentBack };
     }
 
     const saved = await saveMergeReview(tx, agent, bug, review, pullRequestUrl, bug.pullRequestHeadSha ?? null);
@@ -994,6 +999,8 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
       decision = thresholdDecision({ userId: agent.ownerId, agentId: agent.agentId }, votes, voting.threshold);
     }
 
+    // #1621: why it came back and what clears it.
+    const sentBack = await recordSendBack(tx, { bugId: bug.id, reason: "manager_rejected", keepsClaim: true, detail: review.summary, headSha: saved.review.headSha ?? null });
     // #claims: the work is back with its claim, with a new 6 hours.
     await restartClaimClocks(tx, bug.id);
     await tx.bug.update({
@@ -1046,7 +1053,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
       actorAgentId: agent.agentId,
       bugId: bug.id,
     });
-    return { status: 200, accepted: false, review: saved.review, replaced: saved.replaced, ...(decision ? { votes: decision.votes, threshold: decision.threshold, rejected: true } : {}) };
+    return { status: 200, accepted: false, review: saved.review, replaced: saved.replaced, sendBack: sentBack, ...(decision ? { votes: decision.votes, threshold: decision.threshold, rejected: true } : {}) };
   });
 }
 

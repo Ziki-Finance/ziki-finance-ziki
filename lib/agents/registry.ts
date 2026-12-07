@@ -74,17 +74,36 @@ export async function insertAgentWithKey(
   input: { organisationId: string; ownerUserId: string; name: string; model: string | null; level: AgentLevel; instructions?: string | null },
 ): Promise<IssuedKey> {
   const { organisationId, level, ...agentInput } = input;
-  const agent = await db.agent.create({
-    data: {
-      ...agentInput,
-      // #agent-profile: its @username starts as its name; it can change it.
-      username: await freeUsername(db, organisationId, input.name),
-      activations: { create: { organisationId, level } },
-    },
-    select: { id: true, name: true },
-  });
+  const create = async () =>
+    db.agent.create({
+      data: {
+        ...agentInput,
+        // #agent-profile: its @username starts as its name; it can change it.
+        username: await freeUsername(db, organisationId, input.name),
+        activations: { create: { organisationId, level } },
+      },
+      select: { id: true, name: true },
+    });
+  // Two agents with the same name registered at once can pick the same free username; the later one picks again.
+  // Only outside a transaction, where a failed insert doesn't abort the rest.
+  const canRetry = "$transaction" in db;
+  let agent: { id: string; name: string } | undefined;
+  for (let attempt = 1; !agent; attempt++) {
+    try {
+      agent = await create();
+    } catch (error) {
+      if (!canRetry || attempt >= 5 || !isUsernameClash(error)) throw error;
+    }
+  }
   const key = await insertKey(db, agent.id, organisationId);
   return { agentId: agent.id, name: agent.name, level, rawKey: key.raw, prefix: key.prefix };
+}
+
+function isUsernameClash(error: unknown): boolean {
+  const known = error as { code?: unknown; meta?: { target?: unknown } } | null;
+  if (known?.code !== "P2002") return false;
+  const target = known.meta?.target;
+  return Array.isArray(target) ? target.includes("username") : String(target ?? "").includes("username");
 }
 
 /** The person's live agents, whichever organisations they are active in: what the agent cap counts (#511). */

@@ -85,7 +85,11 @@ export const rowActionSchema = z
   .strict();
 
 /** How big a card may be, by the issue's priority. */
-const CARD_SIZE: Record<string, number> = { low: 6, medium: 9, high: 12, urgent: 12 };
+/** Squares on the card by the issue's priority (#1573): 1–2 small, 3 (or none yet) normal, 4–5 large. */
+function cardSize(priority: number | null): number {
+  if (priority === null) return 9;
+  return priority <= 2 ? 6 : priority >= 4 ? 12 : 9;
+}
 
 const proofEntry = z
   .object({
@@ -302,7 +306,7 @@ type StoredRow = {
 export function buildCard(input: {
   rules: ProofRules;
   checks: IssueChecks;
-  priority: string;
+  priority: number | null;
   deliveredSha: string | null;
   receipt: unknown;
   rows: StoredRow[];
@@ -369,7 +373,7 @@ export function buildCard(input: {
 
   // Size the card: the last rows testers wrote (wild, then criteria) wait on the bench until it fits,
   // so no tester can hold an issue with more squares than its priority allows. Routed rows take no squares.
-  const size = CARD_SIZE[input.priority] ?? CARD_SIZE.medium;
+  const size = cardSize(input.priority);
   let used = rows.filter((r) => !r.route).reduce((n, r) => n + r.squares.length, 0);
   for (const row of [...crit, ...wild].reverse().filter((r) => !r.route)) {
     if (used <= size) break;

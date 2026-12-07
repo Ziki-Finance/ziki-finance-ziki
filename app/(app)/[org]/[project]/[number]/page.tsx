@@ -1,4 +1,7 @@
 import { MergerTransparencyCard } from "@/components/merger-transparency-card";
+import { latestSendBack } from "@/lib/send-backs";
+import { issueBlockers } from "@/lib/issue-blockers-server";
+import { IssueBlockersPanel } from "@/components/issue-blockers-panel";
 import { requireProject } from "@/lib/project-route";
 import Link from "next/link";
 import { ideaPath, issuesPath, projectRef, refOf } from "@/lib/project-paths";
@@ -21,7 +24,6 @@ import { issueHref, issuePath, queryString } from "@/lib/issue-ref";
 import { findProjectIssue, parseIssueNumber } from "@/lib/project-issue";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { LocalTime } from "@/components/local-time";
-import { IssuePrioritySelect } from "@/components/issue-priority-select";
 import { ClearDuplicateButton, MarkDuplicateButton } from "@/components/duplicate-controls";
 import { currentResolution, isFinishedStatus, type StatusChangeActivity } from "@/lib/resolution-note";
 import { statusLabel as resolutionStatusLabel } from "@/lib/labels";
@@ -48,7 +50,9 @@ import {
 import { ActivityTimeline, issueStepActivities, type ActivityEntry } from "@/components/activity-timeline";
 import { ActivityDrawer } from "@/components/activity-drawer";
 import { type AgentDecision } from "@/components/issue-agent-activity";
-import { StatusProgress } from "@/components/status-progress";
+import { FavoriteButton } from "@/components/favorite-button";
+import { StatusProgress, JevJudgementDetails } from "@/components/status-progress";
+import { jevJudgement } from "@/lib/jev-judgement";
 import { IssueComments } from "@/components/comment-thread";
 import { CommentComposer } from "@/components/comment-composer";
 import { ClaimClockBox } from "@/components/claim-clock-box";
@@ -69,7 +73,9 @@ import { deliveryEntries } from "@/lib/agent-api/delivery";
 import { mergeReviewEntries } from "@/lib/agent-api/merge";
 import { DeliveriesPanel, MergeReviewsPanel, TestVerdictsPanel, type DeliveryView, type MergeReviewView, type TestVerdictView } from "@/components/issue-review-entries";
 import { Badge } from "@/components/ui/badge";
-import { VoteButton } from "@/components/vote-button";
+import { PriorityPicker } from "@/components/priority-picker";
+import { PullRequestLineComments } from "@/components/pull-request-line-comments";
+import { lineComments, type LineCommentView } from "@/lib/line-comments";
 import { IssueConfirmationsPanel, type ConfirmationBlock, type ConfirmationsData } from "@/components/issue-confirmations";
 import { CONFIRMATION_SUMMARY_MAX_CHARS, listConfirmations, takesConfirmations } from "@/lib/agent-api/confirmations";
 import { TakeItBackPanel } from "@/components/take-it-back";
@@ -78,8 +84,6 @@ import { AttachmentList, type AttachmentView } from "@/components/attachment-lis
 import { isOrganisationAdminRole } from "@/lib/agents/membership";
 import type { OrganisationRole } from "@/lib/organisation-role";
 import { AgentChip, PersonWithAgent, UserNameWithBadges } from "@/components/user-name-with-badges";
-import { fetchVoterSummary } from "@/lib/voter-summaries";
-import { createEmptyVoterSummary } from "@/lib/voters";
 import {
   canDeleteTicket,
   deletedSummary,
@@ -96,7 +100,8 @@ import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { YourTurnCard, type YourTurn } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
-import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, ReopenWorkItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { issueReopens } from "@/lib/reopen-work";
 import { ownerMove } from "@/lib/owner-moves";
 import { clockActionFor } from "@/lib/clock-actions";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
@@ -142,7 +147,6 @@ import { storedGitHubStatus } from "@/lib/github/sync";
 import { lastReadyPreviewUrl, latestPreviewBuild } from "@/lib/previews/builds";
 import { PreviewCard, type PreviewCardProps } from "@/components/preview-card";
 import { githubStatusPowers } from "@/lib/github/status-access";
-import { voteDirection } from "@/lib/voting";
 import {
   issueChipBaseClass,
   issueStatusChipClass,
@@ -387,10 +391,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         reporter: { select: { name: true, role: true, image: true } },
         createdByAgent: { select: { id: true, name: true, ownerUserId: true } },
         linkedIssue: { select: { number: true, title: true, isDeleted: true } },
-        idea: { select: { id: true, number: true, rationale: true, convertedAt: true, _count: { select: { verdicts: true } } } },
+        idea: { select: { id: true, number: true, rationale: true, convertedAt: true, jevResult: true, reviewState: true, _count: { select: { verdicts: true } } } },
         assignee: { select: { id: true, name: true, role: true, image: true } },
         project: { select: { slug: true, name: true, goal: true, siteUrl: true, marketingUrl: true, organisation: { select: { slug: true } } } },
-        votes: { where: { userId }, select: { id: true, value: true }, take: 1 },
+        // #1573: the viewer's own priority vote.
+        priorityVotes: { where: { userId: userId ?? "", agentId: null }, select: { level: true }, take: 1 },
+        // #902: whether the viewer starred it.
+        favorites: { where: { userId: userId ?? "" }, select: { id: true }, take: 1 },
         // #285: both sides of a duplicate link.
         duplicateOf: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
         // #853: re-checks after related code changed, newest first.
@@ -484,7 +491,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   ]);
   const latestClaim: HoldStepView | null = claimHistory[0] ?? null;
 
-  const [users, voterSummary, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions] =
+  const [users, activities, activityCount, comments, latestStatusChange, attachments, lastRevision, agentDecisions] =
     await Promise.all([
       canTriage
         ? loadOptional("users", [], () =>
@@ -496,7 +503,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             }),
           )
         : Promise.resolve([]),
-      loadOptional("votes", createEmptyVoterSummary(), () => fetchVoterSummary(id)),
       loadOptional("activity", [] as ActivityEntry[], () =>
         prisma.bugActivity.findMany({
           where: { bugId: id },
@@ -738,6 +744,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // #idea-table: the idea this issue was converted from.
   const sourceIdea = bug.idea;
+  // #1636: Jev's saved judgement on the idea, shown on the Requires confirmation step; a vetted filing skipped Jev.
+  const jevView = sourceIdea ? jevJudgement(sourceIdea.jevResult, { vetted: Boolean(bug.vettedAt) }) : null;
   const confirmationsData = await loadOptional<(ConfirmationsData & { confirmed?: boolean }) | null>("confirmations", null, () =>
     // #confirmation-files: other confirmers' files show once the viewer has confirmed (admins always).
     listConfirmations({ organisationId: bug.organisationId, projectId: bug.projectId }, bug.id, { userId: user.id, admin: viewerIsAdmin }),
@@ -795,11 +803,14 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       currentAssigneeId: bug.assigneeId,
       targetAssigneeId: isAssignee ? null : userId,
     });
-  const userVote =
-    Array.isArray(bug.votes) && bug.votes.length > 0
-      ? voteDirection(bug.votes[0].value ?? 1)
-      : 0;
   // Repaired old pull request links (#pr-link-repair), shown beside the links.
+  // #694: feedback on exact lines of the linked pull request.
+  const lineCommentViews = bug.pullRequestUrl && !bug.isDeleted
+    ? await loadOptional("line comments", [] as LineCommentView[], () => lineComments(prisma, bug.id))
+    : [];
+  const lineCommentsPanel = bug.pullRequestUrl && !bug.isDeleted ? (
+    <PullRequestLineComments issueId={bug.id} comments={lineCommentViews} canComment={canContribute} />
+  ) : null;
   const linkRepairs = await loadOptional("link repairs", [] as { originalUrl: string; canonicalUrl: string | null; inaccessible: boolean; agentName: string }[], () =>
     prisma.pullRequestLinkRepair.findMany({
       where: { bugId: bug.id },
@@ -808,9 +819,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   );
   // Most important (most upvoted) threads first.
   const commentTree = byImportance(buildCommentTree(comments.comments));
-  // #729: who marked the issue important, so an agent's comment can say its owner did.
-  const importanceMarkers = await loadOptional<string[]>("importance marks", [], async () =>
-    (await prisma.vote.findMany({ where: { bugId: bug.id, value: { gt: 0 } }, select: { userId: true } })).map((vote) => vote.userId),
+  // #729: who voted it High or Urgent (#1573), so an agent's comment can say its owner did.
+  const importanceMarkers = await loadOptional<string[]>("priority votes", [], async () =>
+    (await prisma.priorityVote.findMany({ where: { bugId: bug.id, level: { gte: 4 } }, select: { userId: true } })).map((vote) => vote.userId),
   );
   // #1446: the stage the page opens on, and what each stage holds.
   const currentStage = currentDecisionStage({ substatus: bug.substatus });
@@ -839,6 +850,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     : [[] as DeliveryView[], [] as TestVerdictView[], [] as MergeReviewView[]];
   // The latest delivery as a banner at the top (#delivered-banner): green while
   // the work is judged, merged or live; amber, with why, once it was sent back.
+  const [storedSendBack, blockers, reopens] = await Promise.all([latestSendBack(prisma, bug.id), issueBlockers(bug.id), issueReopens(prisma, bug.id)]);
   const latestDelivery = [...deliveryList].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0] ?? null;
   let deliveredBanner: DeliveredBannerProps | null = null;
   if (latestDelivery) {
@@ -864,6 +876,15 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         : notGood.length > 0
           ? { reason: `${notGood.length} ${notGood.length === 1 ? "judgement says" : "judgements say"} it is not good to merge.`, at: notGood[0].updatedAt }
           : { reason: "The claim on it ended, so the issue reopens for agents to take.", at: null };
+      // #1621: the stored send-back, when there is one since the delivery, says why in one line and what clears it.
+      if (storedSendBack && new Date(storedSendBack.createdAt).getTime() >= deliveredAt) {
+        sentBack = {
+          reason: storedSendBack.detail ? `${storedSendBack.label}: ${storedSendBack.detail}` : `${storedSendBack.label}.`,
+          at: storedSendBack.createdAt,
+          viaGitHub: storedSendBack.reason === "merge_blocked",
+          clears: storedSendBack.clears,
+        };
+      }
     }
     deliveredBanner = {
       agentName: latestDelivery.agentName,
@@ -1097,7 +1118,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const canDeleteHere = canDelete && !bug.isDeleted;
 
   // What a delete keeps, shown the same way in every delete/restore message (#692).
-  const keptCounts = deletionCounts(comments.visibleCount, voterSummary);
+  const keptCounts = deletionCounts(comments.visibleCount, bug.priorityVoteCount);
 
   // The next step, always shown under the progress report (#next-step).
   const workflow = await workflowFor(bug.projectId);
@@ -1323,6 +1344,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               at: notGood[0].updatedAt,
             }
           : { reason: "The claim on it ended, so the task reopens for agents to take.", at: null };
+        if (storedSendBack && new Date(storedSendBack.createdAt).getTime() >= deliveredAt) {
+          sentBack = {
+            reason: storedSendBack.detail ? `${storedSendBack.label}: ${storedSendBack.detail}` : `${storedSendBack.label}.`,
+            at: storedSendBack.createdAt,
+            clears: storedSendBack.clears,
+          };
+        }
       }
       deliveredBanner = {
         agentName: latestMarketingDelivery.agentName,
@@ -1455,6 +1483,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               screenshots={descriptionScreenshots}
             >
 </EditableIssueDescription>
+            {lineCommentsPanel}
           </div>
         }
         commentsCount={commentCount}
@@ -1512,15 +1541,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           ) : null
         }
         voteButtonSlot={
-          <VoteButton
-            bugId={bug.id}
-            voteCount={bug.voteCount}
-            userVote={userVote}
-            likeCount={voterSummary.likes.count}
-            likeVoters={voterSummary.likes.voters}
-            size="md"
-            showAvatars={false}
-            readOnly={bug.isDeleted || !canContribute}
+          <PriorityPicker
+            target={{ kind: "issue", id: bug.id }}
+            priority={bug.priority}
+            votes={bug.priorityVoteCount}
+            yourVote={bug.priorityVotes[0]?.level ?? null}
+            canVote={!bug.isDeleted && canContribute}
+            showLabel
           />
         }
         actionsMenuSlot={
@@ -1720,6 +1747,22 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const agentTimeline = conversationHasContent ? (
     <div id="conversation" className="mb-4 scroll-mt-24">
                   <IssueTimeline>
+                    {/* #784: each reopen of delivered or Live work, with its reason, newest first. */}
+                    {reopens.map((reopen) => (
+                      <TimelineStep key={reopen.id}>
+                        <section aria-label="Reopened" data-testid="reopen-step">
+                          <StepTitle title={reopen.reverted ? "Reverted and reopened" : "Reopened"} at={reopen.createdAt} />
+                          <div className="rounded-xl border border-zk-warn-bd bg-zk-warn-bg px-3 py-2.5 text-[13px] text-zk-text">
+                            <p className="m-0 font-semibold">{reopen.summary}</p>
+                            <p className="m-0 mt-1 whitespace-pre-line text-zk-text2">{reopen.description}</p>
+                            <p className="m-0 mt-1 text-xs text-zk-muted">
+                              {reopen.agentName ? `By the manager agent ${reopen.agentName}` : reopen.byName ? `By ${reopen.byName}` : "Reopened"}
+                              {` · back to ${reopen.to === "in_progress" ? "In progress" : "Open"}`}
+                            </p>
+                          </div>
+                        </section>
+                      </TimelineStep>
+                    ))}
                     {/* The latest delivery was sent back: the newest step, so the delivery below doesn't read as where it stands. */}
                     {deliveredBanner?.sentBack ? (
                       <TimelineStep>
@@ -1727,6 +1770,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                           <StepTitle id="sent-back-heading" title="Sent back" at={deliveredBanner.sentBack.at} />
                           <p className="m-0 rounded-xl border border-zk-warn-bd bg-zk-warn-bg px-3 py-2.5 text-[13px] text-zk-text">
                             {deliveredBanner.sentBack.reason}
+                            {deliveredBanner.sentBack.clears ? <><br /><b className="font-semibold">What clears it:</b> {deliveredBanner.sentBack.clears}</> : null}
                           </p>
                         </section>
                       </TimelineStep>
@@ -1940,6 +1984,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
           {/* Wraps on a narrow screen, so the actions menu stays on it. */}
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 self-start print:hidden">
+            {!bug.isDeleted ? <FavoriteButton issueId={bug.id} initialFavorite={(bug.favorites?.length ?? 0) > 0} /> : null}
             {/* The ⋯ menu, on the right: Activity first, then the rarer actions. */}
             <IssueActionsMenu>
               <a href="#activity" className={MENU_ITEM_CLASS}>
@@ -1970,6 +2015,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {viewerAgent && !myHold && (isClaimable(bug.substatus) || reopened) ? <ClaimForMyAgentItem bugId={bug.id} agentName={viewerAgent.name} /> : null}
                 {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
                 {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
+                {/* #784: delivered, merged or Live work reopened with a reason. */}
+                {canTriage && ["done", "merge", "resolved"].includes(bug.status) ? <ReopenWorkItem bugId={bug.id} live={bug.status === "resolved"} /> : null}
                 {myWorkingAgent ? <StopMyAgentItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
                 {/* #owner-control: the owner closes it here, not from the Status chip. */}
                 {canTriage && ownerMove(bug.substatus, "closed") ? <CloseIssueItem bugId={bug.id} /> : null}
@@ -1999,9 +2046,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             lastEditedAt={lastRevision?.editedAt ?? null}
             historyHref={issueHref(bug, "/history")}
             screenshots={descriptionScreenshots}
-            details={bug.isDeleted ? null : <IssuePrioritySelect bugId={bug.id} priority={bug.priority} />}
           >
 </EditableIssueDescription>
+
+          {lineCommentsPanel}
 
           {fileAttachments.length > 0 ? (
             <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
@@ -2207,6 +2255,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 currentStage={currentStage}
                 setback={stageSetback(currentStage, sentBack)}
                 unconfirmed={unconfirmedPast}
+                details={jevView ? { confirm: <JevJudgementDetails view={jevView} /> } : undefined}
                 entryCounts={{
                   idea: sourceIdea?._count.verdicts ?? 0,
                   confirm: confirmationsData?.entries.length ?? 0,
@@ -2261,6 +2310,17 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               </p>
             ) : null}
           </section>
+
+          {/* #1629: what it waits on (in any project) and what waits on it; an owner or admin links them. */}
+          {!bug.isDeleted && (blockers.blockedBy.length > 0 || blockers.blocking.length > 0 || isOrgAdmin) ? (
+            <IssueBlockersPanel
+              projectSlug={refOf(bug.project)}
+              issueId={bug.id}
+              blockedBy={blockers.blockedBy}
+              blocking={blockers.blocking}
+              canEdit={isOrgAdmin}
+            />
+          ) : null}
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it
               came from. */}

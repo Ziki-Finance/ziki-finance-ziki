@@ -71,14 +71,85 @@ jobs:
 
       # No build here: the e2e job builds the app, and the type check above covers types.
 
+  # #797: the app is built once here and shared with the CLI and end-to-end jobs, which both run the production
+  # server instead of building again (e2e) or compiling every route cold in `next dev` (CLI).
+  build:
+    name: Build
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","emerjent"]') }}
+    timeout-minutes: 15
+    env:
+      # Read at run time: the build needs no database (the Dockerfile builds without one).
+      DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
+      AUTH_SECRET: "ci-build-secret-dummy-must-be-long-enough-32-chars"
+      # next.config.ts bakes NEXTAUTH_URL into the build, so both jobs that run it serve on port 3000.
+      NEXTAUTH_URL: "http://localhost:3000"
+      AGENT_PLATFORM: "true"
+      NEXT_PUBLIC_AGENT_PLATFORM: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      # Some runners ran out of disk mid-build ("No space left on device", or a runner shutdown). Drop preinstalled
+      # toolchains this project never uses (.NET, Android, GHC, CodeQL) before anything else.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.14.0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Next.js keeps its build cache in .next/cache; restoring it reuses work from earlier builds.
+      - name: Restore Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            next-e2e-${{ runner.os }}-
+      - name: Build
+        # The ci job type-checks this commit; skip next build's duplicate check (next.config.ts).
+        env:
+          SKIP_BUILD_TYPECHECK: "1"
+          # The build ran out of memory on the runner ("JavaScript heap out of memory"), which skipped the deploy.
+          # Each Node process (the build and its webpack worker) gets this limit; 6 GB each outgrew the runner's RAM.
+          NODE_OPTIONS: "--max-old-space-size=4096"
+        run: pnpm build
+
+      # One archive keeps the standalone server's symlinked node_modules intact.
+      - name: Pack the build
+        run: tar -czf next-build.tgz .next/standalone .next/static
+
+      - name: Share the build with the CLI and end-to-end jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-build
+          path: next-build.tgz
+          retention-days: 1
+
   # The CLI scenarios (cli/tests) drive the real agent API through `pnpm ziki`.
   # This is where they are required: locally they run only for changes to the
-  # API they exercise (AGENTS.md, "CLI tests"). A disposable database, one dev
-  # server started and stopped by scripts/cli-tests.mjs (bounded readiness
-  # wait), and its logs kept when something fails. No build: the scenarios run
-  # against `next dev`, as they do locally, so this job adds no second build.
+  # API they exercise (AGENTS.md, "CLI tests"). A disposable database, the
+  # production build from the build job, started and stopped by
+  # scripts/cli-tests.mjs --production (bounded readiness wait), and its logs
+  # kept when something fails (#797: a cold `next dev` compiled every route).
   cli:
     name: CLI scenarios
+    needs: build
     runs-on: ${{ fromJSON(vars.CI_RUNNER || '["self-hosted","emerjent"]') }}
     timeout-minutes: 20
     services:
@@ -98,8 +169,10 @@ jobs:
     env:
       DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/bug_tracker_cli"
       AUTH_SECRET: "ci-cli-secret-dummy-must-be-long-enough-32-chars"
-      AUTH_URL: "http://localhost:3001/api/auth"
-      NEXTAUTH_URL: "http://localhost:3001"
+      # Port 3000, the port the shared build was made for (next.config.ts bakes NEXTAUTH_URL in).
+      ZIKI_CLI_URL: "http://localhost:3000"
+      AUTH_URL: "http://localhost:3000/api/auth"
+      NEXTAUTH_URL: "http://localhost:3000"
       AUTH_TRUST_HOST: "true"
       AGENT_PLATFORM: "true"
       NEXT_PUBLIC_AGENT_PLATFORM: "true"
@@ -134,9 +207,17 @@ jobs:
         timeout-minutes: 5
         run: pnpm exec prisma migrate deploy
 
+      - name: Download the build
+        uses: actions/download-artifact@v4
+        with:
+          name: next-build
+
+      - name: Unpack the build
+        run: tar -xzf next-build.tgz && rm next-build.tgz
+
       - name: Run the CLI scenarios (starts and stops the server)
         timeout-minutes: 15
-        run: node scripts/cli-tests.mjs --ready-timeout 90 --timeout-minutes 12
+        run: node scripts/cli-tests.mjs --production --ready-timeout 90 --timeout-minutes 12
 
       - name: Upload server and scenario logs
         if: failure()
@@ -150,6 +231,7 @@ jobs:
   # a production build and a freshly migrated, seeded database.
   e2e:
     name: End-to-end (Playwright)
+    needs: build
     # Pinned: ubuntu-latest is moving to 26.04, where `playwright install
     # chromium` fails ("does not support chromium on ubuntu26.04-x64").
     # Go back to ubuntu-latest once Playwright supports it.
@@ -230,23 +312,13 @@ jobs:
           pnpm exec prisma migrate deploy
           pnpm e2e:seed
 
-      # Next.js keeps its build cache in .next/cache; restoring it reuses work from earlier builds.
-      - name: Restore Next.js build cache
-        uses: actions/cache@v4
+      - name: Download the build
+        uses: actions/download-artifact@v4
         with:
-          path: .next/cache
-          key: next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: |
-            next-e2e-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-            next-e2e-${{ runner.os }}-
-      - name: Build
-        # The ci job type-checks this commit; skip next build's duplicate check (next.config.ts).
-        env:
-          SKIP_BUILD_TYPECHECK: "1"
-          # The build ran out of memory on the runner ("JavaScript heap out of memory"), which skipped the deploy.
-          # Each Node process (the build and its webpack worker) gets this limit; 6 GB each outgrew the runner's RAM.
-          NODE_OPTIONS: "--max-old-space-size=4096"
-        run: pnpm build
+          name: next-build
+
+      - name: Unpack the build
+        run: tar -xzf next-build.tgz && rm next-build.tgz
 
       - name: Run end-to-end tests
         run: pnpm e2e

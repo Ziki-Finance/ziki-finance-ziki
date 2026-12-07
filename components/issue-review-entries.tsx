@@ -46,7 +46,11 @@ export type ProofItem = {
 };
 
 export type TestVerdictView = ReviewEntryView & { goodToMerge: boolean; proof?: VerdictProof | null };
-export type DeliveryView = ReviewEntryView & { screenshots: string[]; testResults: string | null; receipt?: DeliveryReceipt | null; beneficiaryUserId?: string };
+/** #1625: proof for a change with nothing to see. */
+export type TextEvidenceView = { kind: "diff" | "test_log" | "ci_run"; url?: string; text?: string };
+export type DeliveryView = ReviewEntryView & { screenshots: string[]; testResults: string | null; receipt?: DeliveryReceipt | null; beneficiaryUserId?: string; visualChange?: boolean; evidence?: TextEvidenceView[] };
+
+const EVIDENCE_LABEL: Record<TextEvidenceView["kind"], string> = { diff: "Code diff", test_log: "Test log", ci_run: "CI run" };
 export type MergeReviewView = ReviewEntryView & { verdict: "accept" | "reject" };
 
 type Chip = { label: string; className: string };
@@ -174,14 +178,32 @@ function ProofList({ items }: { items: ProofItem[] }) {
   );
 }
 
-/** A delivery's evidence: its screenshot links and test results, behind a toggle. */
-function DeliveryEvidence({ screenshots, testResults }: { screenshots: string[]; testResults: string | null }) {
-  if (!screenshots.length && !testResults) return null;
+/** A delivery's evidence: its screenshot links, its text proof (#1625) and test results, behind a toggle. */
+function DeliveryEvidence({ screenshots, testResults, evidence = [], visualChange = true }: { screenshots: string[]; testResults: string | null; evidence?: TextEvidenceView[]; visualChange?: boolean }) {
+  if (!screenshots.length && !testResults && !evidence.length) return null;
   return (
     <details className="mt-1.5 text-[13px]">
       <summary className="cursor-pointer text-xs font-bold text-zk-accent">
-        Evidence: {[screenshots.length ? `${screenshots.length} screenshot${screenshots.length === 1 ? "" : "s"}` : null, testResults ? "test results" : null].filter(Boolean).join(" and ")}
+        Evidence: {[
+          screenshots.length ? `${screenshots.length} screenshot${screenshots.length === 1 ? "" : "s"}` : null,
+          ...evidence.map((item) => EVIDENCE_LABEL[item.kind].toLowerCase()),
+          testResults ? "test results" : null,
+        ].filter(Boolean).join(", ")}
+        {visualChange ? null : <span className="font-normal text-zk-muted"> · no visual change</span>}
       </summary>
+      {evidence.length ? (
+        <ul className="m-0 mt-1 list-none space-y-1 p-0">
+          {evidence.map((item, index) => (
+            <li key={`${item.kind}-${index}`}>
+              <span className="text-xs font-semibold text-zk-text">{EVIDENCE_LABEL[item.kind]}: </span>
+              {item.url ? (
+                <a href={item.url} target="_blank" rel="noreferrer" className="break-all text-zk-accent hover:underline">{item.url}</a>
+              ) : null}
+              {item.text ? <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-zk-chip p-2 text-xs text-zk-text2">{item.text}</pre> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {screenshots.length ? (
         <ul className="m-0 mt-1 list-none p-0">
           {screenshots.map((url) => (
@@ -285,7 +307,7 @@ export function DeliveriesPanel({
             <EntrySummary summary={delivery.summary} description={delivery.description} />
             {delivery.reason ? <p className="mt-1 text-xs text-zk-muted"><b>Reason:</b> {delivery.reason}</p> : null}
             {delivery.receipt ? <DeliveryReceiptCard receipt={delivery.receipt} /> : null}
-            <DeliveryEvidence screenshots={delivery.screenshots} testResults={delivery.testResults} />
+            <DeliveryEvidence screenshots={delivery.screenshots} testResults={delivery.testResults} evidence={delivery.evidence} visualChange={delivery.visualChange} />
             <EntryReplies replies={delivery.replies} />
             {canReply ? <EntryReplyForm bugId={bugId} target={{ deliveryId: delivery.id }} label="Reply to this delivery" icon /> : null}
           </div>

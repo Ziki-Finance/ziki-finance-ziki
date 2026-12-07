@@ -715,3 +715,21 @@ describe("the issues a pull request is linked to (#787)", () => {
     expect(() => pullRequestFilter("https://example.com/acme/app")).toThrow(/GitHub pull request/);
   });
 });
+
+describe("why delivered work came back (#1621)", () => {
+  it("records one send-back for each agent whose delivery it returns, saying what clears it", async () => {
+    const { recordSendBack } = await import("@/lib/send-backs");
+    const createMany = vi.fn(async () => ({ count: 2 }));
+    const fake = {
+      issueClaim: { findMany: vi.fn(async () => [{ agentId: "a1" }, { agentId: "a2" }, { agentId: "a1" }]) },
+      delivery: { findFirst: vi.fn() },
+      sendBack: { createMany },
+    };
+    const result = await recordSendBack(fake as never, { bugId: "b1", reason: "manager_rejected", keepsClaim: true, detail: "  Handle the error.  " });
+    expect(result).toMatchObject({ reason: "manager_rejected", detail: "Handle the error." });
+    expect(result.clears).toMatch(/new commit/);
+    const rows = (createMany.mock.calls[0] as unknown as [{ data: { agentId: string | null; bugId: string }[] }])[0].data;
+    expect(rows.map((row) => row.agentId)).toEqual(["a1", "a2"]);
+    expect(fake.delivery.findFirst).not.toHaveBeenCalled();
+  });
+});

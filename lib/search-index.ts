@@ -36,9 +36,17 @@ export function bugSearchDocument(row: Bug): WorkItemDocument {
     hasMilestone: false, hasAssignee: row.assigneeId !== null,
     hasAgentCreator: row.createdByAgentId !== null, hasDuplicateOf: row.duplicateOfId !== null,
     hasBoostedAt: row.boostedAt !== null, isDeleted: row.isDeleted,
-    isBoosted: row.isBoosted, boostedAt: epoch(row.boostedAt), voteCount: row.voteCount,
+    isBoosted: row.isBoosted, boostedAt: epoch(row.boostedAt), voteCount: prioritySortKey(row.priority, row.priorityVoteCount),
     score: 0, reward: 0, createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
   };
+}
+
+/**
+ * #1573: the live collection's `voteCount` field holds the priority sort key until the collection is rebuilt: the
+ * priority (0 with none) first, then how many votes it has.
+ */
+export function prioritySortKey(priority: number | null, votes: number): number {
+  return (priority ?? 0) * 100_000 + Math.min(Math.max(votes, 0), 99_999);
 }
 
 export function ideaSearchDocument(row: Idea): WorkItemDocument {
@@ -51,7 +59,7 @@ export function ideaSearchDocument(row: Idea): WorkItemDocument {
     hasType: row.typeId !== null, hasArea: false,
     hasMilestone: false, hasAssignee: false, hasAgentCreator: row.createdByAgentId !== null,
     hasDuplicateOf: false, hasBoostedAt: false, isDeleted: row.isDeleted, isBoosted: false,
-    voteCount: 0, score: row.score, reward: 0, createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
+    voteCount: prioritySortKey(row.priority, row.priorityVoteCount), score: row.score, reward: 0, createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
   };
 }
 
@@ -59,14 +67,14 @@ export function bugSearchSort(sort: string, boostFirst = true): string {
   const sorts: Record<string, string> = {
     newest: "createdAt:desc,sourceId:desc",
     recently_updated: "updatedAt:desc,sourceId:desc",
-    importance: "voteCount:desc,updatedAt:desc,createdAt:desc",
-    least_important: "voteCount:asc,updatedAt:desc,createdAt:desc",
+    priority: "voteCount:desc,updatedAt:desc,createdAt:desc",
+    lowest_priority: "voteCount:asc,updatedAt:desc,createdAt:desc",
     title: "title:asc,sourceId:asc",
     title_desc: "title:desc,sourceId:desc",
     status: "substatusOrder:asc,updatedAt:desc,sourceId:desc",
     status_desc: "substatusOrder:desc,updatedAt:desc,sourceId:desc",
   };
-  const selectedSort = sorts[sort] ?? sorts.importance;
+  const selectedSort = sorts[sort] ?? sorts.priority;
   // Typesense allows at most three sort fields. Preserve the app's boost
   // ordering and the selected primary sort, dropping only secondary tie-breaks.
   return boostFirst ? `isBoosted:desc,boostedAt:desc,${selectedSort.split(",")[0]}` : selectedSort;

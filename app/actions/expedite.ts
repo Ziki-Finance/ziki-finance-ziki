@@ -7,6 +7,7 @@ import { bugInOrganisation, currentOrganisationIdFor } from "@/lib/organisation-
 import { publishWebEvent } from "@/lib/agent-api/web-events";
 import type { SpeedActionType } from "@/components/speed-request-modal";
 import { DAILY_EXPEDITE_QUOTA } from "@/lib/expedite-constants";
+import { setPriorityVote } from "@/lib/priority";
 
 export type ExpediteResult =
   | {
@@ -88,14 +89,8 @@ export async function expediteBugAction(
   const now = new Date();
 
   await prisma.$transaction(async (tx) => {
-    // Elevate issue priority: boost it so it surfaces at the top of feeds & lists
-    await tx.bug.update({
-      where: { id: bugId },
-      data: {
-        isBoosted: true,
-        boostedAt: now,
-      },
-    });
+    // #1573: expediting is a priority 5 vote by this person (one priority, set by votes; no separate boost).
+    await setPriorityVote(tx, { bugId }, { userId: user.id, agentId: null }, 5);
 
     // Record activity log with urgency metadata
     await tx.bugActivity.create({

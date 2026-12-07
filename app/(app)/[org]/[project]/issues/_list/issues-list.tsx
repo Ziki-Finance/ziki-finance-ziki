@@ -1,7 +1,8 @@
 import { ACTIVITY_LABELS } from "@/lib/activity-log";
 import { IDEA_REVIEW_SELECT, ideaReviewFields, needsMyReviewWhere } from "@/lib/idea-review-rows";
 import { PRIMARY_ACTION } from "@/lib/ui-style";
-import { IssuePriorityBadge } from "@/components/issue-priority-badge";
+import { PriorityPicker } from "@/components/priority-picker";
+import { isWaitingOnReporter } from "@/lib/intake";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { IdeasWelcome } from "@/components/ideas-welcome";
 import { IdeaChat } from "@/components/idea-chat";
@@ -30,7 +31,8 @@ import { StatusFilterChips } from "@/components/status-filter-chips";
 import { ToolbarFilterMenu, type ToolbarFilterGroup, type ToolbarFilterOption } from "@/components/toolbar-filter-menu";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { IdeasMoreFilters } from "@/components/ideas-more-filters";
-import { IDEA_AUTHOR_PARAM, parseIdeaAuthorFilter } from "@/lib/idea-filters";
+import { CREATOR_PARAM, FAVORITES_PARAM, IDEA_AUTHOR_PARAM, parseCreatorFilter, parseIdeaAuthorFilter } from "@/lib/idea-filters";
+import { CreatorFilter } from "@/components/creator-filter";
 import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackFilter, trackWhere, yourWorkWhere } from "@/lib/my-work-filter";
 import { IDEA_KINDS, IDEA_KIND_PARAM, WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, ideaKindOf, ideaKindWhere, parseIdeaKind, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
 import { AutotestButton } from "@/components/autotest-dialog";
@@ -103,7 +105,6 @@ import { liveCheck, liveConfirmLabel, liveFactLabel, type LiveCheck } from "@/li
 import { latestPullRequestReports } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { IssueRowStatus } from "@/components/issue-row-status";
-import { ImportanceVoteBadge } from "@/components/vote-badge";
 import { mergePathOf } from "@/lib/merge-history";
 import { IssuesToolsToggle } from "@/components/issues-tools-toggle";
 import { LoadError } from "@/components/load-error";
@@ -467,6 +468,9 @@ export async function IssuesList({
   const deletedParam = toSingleQueryParam(params.deleted);
   const mineFilter = parseMineFilter(params.mine);
   const ideaAuthor = parseIdeaAuthorFilter(params[IDEA_AUTHOR_PARAM]);
+  const creatorId = parseCreatorFilter(params[CREATOR_PARAM]);
+  // #902: `?favorites=1`, only the issues the viewer starred.
+  const favoritesOnly = Boolean(userId) && toSingleQueryParam(params[FAVORITES_PARAM]) === "1";
   const trackFilter = parseTrackFilter(params[TRACK_PARAM]);
   // Search follows the same track as the list; "all" names none, so both come back.
   const trackSearch = trackFilter === "all" ? {} : { track: trackFilter };
@@ -505,6 +509,12 @@ export async function IssuesList({
     ...mineFilterWhere(mineFilter, userId),
     ...duplicatesWhere(showDuplicates),
   };
+  // #1613: the Creator filter, `?creator=<user id>`: what that person filed, an agent's filings counting as its
+  // reporter's. Works with every other filter; "only mine" and another creator together match nothing.
+  if (favoritesOnly && userId) where.favorites = { some: { userId } };
+  if (creatorId) {
+    where.reporterId = typeof where.reporterId === "string" && where.reporterId !== creatorId ? "__nobody__" : creatorId;
+  }
 
   // Tag filter (#102): issue types picked from the search box.
   // These lookups are filters only. Each one fails on its own.
@@ -521,6 +531,23 @@ export async function IssuesList({
       : Promise.resolve(null),
   ]);
   const shortcutsEnabled = userPrefs?.keyboardShortcuts ?? true;
+  // #1613: the people the Creator filter offers: the organisation's members, and whoever is picked now.
+  const creatorOptions = organisationId
+    ? await loadOrEmpty("creators", async () => {
+        const members = await prisma.membership.findMany({
+          where: { organisationId },
+          orderBy: { user: { name: "asc" } },
+          take: 500,
+          select: { user: { select: { id: true, name: true, email: true } } },
+        });
+        const people = members.map((member) => ({ id: member.user.id, name: member.user.name ?? member.user.email ?? "Someone" }));
+        if (creatorId && !people.some((person) => person.id === creatorId)) {
+          const picked = await prisma.user.findUnique({ where: { id: creatorId }, select: { id: true, name: true } });
+          if (picked) people.unshift({ id: picked.id, name: picked.name ?? "Someone" });
+        }
+        return people;
+      }, [] as { id: string; name: string }[])
+    : [];
   const selectedTags = parseTagFilter(params.tags, tagTypes);
   if (selectedTags.length > 0) {
     where.typeId = { in: tagTypeIds(selectedTags, tagTypes) };
@@ -606,7 +633,7 @@ export async function IssuesList({
   const complexBugSearchFilter = Boolean(
     mineFilter || (parseMyWorkFilter(params[MY_WORK_PARAM]) && userId)
       || statusParam === REJECTED_STATUS || statusParam === POSSIBLY_DELIVERED
-      || toSingleQueryParam(params.stage),
+      || toSingleQueryParam(params.stage) || favoritesOnly,
   );
   const bugSearchExtraFilters = ["status", "substatus", "typeId", "reporterId", "assigneeId", "duplicateOfId", "isBoosted", "isDeleted"]
     .map((field) => typesenseFilter(field, (where as Record<string, unknown>)[field]))
@@ -1121,7 +1148,7 @@ export async function IssuesList({
         substatus: true,
         // A closed issue says why it was closed (#close-reasons).
         closeReason: true,
-        voteCount: true,
+        priorityVoteCount: true,
         projectId: true,
         project: { select: { slug: true, organisation: { select: { slug: true } } } },
         isDeleted: true,
@@ -1178,7 +1205,7 @@ export async function IssuesList({
   if (indexedBugIds && "bugs" in listed && (forcePgFallback || listed.bugs.length < Math.min(pagination.take, Math.max(0, totalCount - pagination.skip)))) {
     // The index is eventually consistent. If validation drops a stale hit, use the established query for this request rather than render a short page.
     listed = await db.bug.findMany({ where, select: {
-      id: true, number: true, title: true, status: true, substatus: true, closeReason: true, voteCount: true,
+      id: true, number: true, title: true, status: true, substatus: true, closeReason: true, priorityVoteCount: true,
       projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } }, isDeleted: true, isBoosted: true, priority: true, createdAt: true, updatedAt: true,
       pullRequestUrl: true, type: { select: { name: true, security: true } }, reporter: { select: { name: true, role: true, image: true } },
       assignee: { select: { name: true, role: true, image: true } },
@@ -1199,6 +1226,12 @@ export async function IssuesList({
   }
   const bugs = listed.bugs;
   // #live-check: where each Live row on this page has its fix.
+  // #1573: this person's own priority votes on the listed issues, so the picker shows which level is theirs.
+  const canVoteOnPriority = canContribute;
+  const yourPriorityVotes = await loadOrEmpty("priority votes", async () => new Map(
+    (await prisma.priorityVote.findMany({ where: { userId: user.id, agentId: null, bugId: { in: bugs.map((bug) => bug.id) } }, select: { bugId: true, level: true } }))
+      .map((vote) => [vote.bugId!, vote.level] as const),
+  ), new Map<string, number>());
   const liveChecks = await loadOrEmpty("live checks", () => loadLiveChecks(bugs.filter((bug) => bug.status === "resolved")), new Map<string, LiveCheck>());
   // #live-confirm: what each agent found, for the Live rows on this page, shown when a row is opened.
   const liveConfirmations = await loadOrEmpty("live confirmations", () => loadProdConfirmations(bugs.filter((bug) => liveChecks.has(bug.id)).map((bug) => bug.id)), new Map<string, ProdConfirmation[]>());
@@ -1225,6 +1258,7 @@ export async function IssuesList({
     // The Ideas list's more-filters widget: who wrote it, and only mine.
     ...(ideaAuthor === "agents" ? { createdByAgentId: { not: null } } : ideaAuthor === "people" ? { createdByAgentId: null } : {}),
     ...(mineFilter === "created" && userId ? { reporterId: userId } : {}),
+    ...(creatorId ? { AND: [{ reporterId: creatorId }] } : {}),
     ...(workCategory ? { AND: [ideaCategoryWhere(workCategory, categoryTypes)] } : {}),
   };
   // Rejected ideas (#idea-rejected), with the same scope and search as new
@@ -1306,6 +1340,7 @@ export async function IssuesList({
               ...(ideasView === "rejected" ? ["status:[rejected,archived]"] : ["status:=open"]),
               ...(ideaAuthor === "agents" ? ["hasAgentCreator:=true"] : ideaAuthor === "people" ? ["hasAgentCreator:=false"] : []),
               ...(mineFilter === "created" && userId ? [`reporterId:=${userId}`] : []),
+              ...(creatorId ? [`reporterId:=\`${creatorId.replace(/`/g, "")}\``] : []),
             ];
             const indexed = await searchWorkItems({ query: boundSearchTerm(qParam), kind: "idea", organisationId, ...(scopeProjectId ? { projectId: scopeProjectId } : {}), track: "product", page: ideaPagination.page, perPage: ideaPagination.take, sortBy: ideaSearchSort(currentIdeaSort), extraFilters: filters });
             if (indexed.found === ideaPagination.totalCount) indexedIdeaIds = indexed.hits.map((hit) => hit.id);
@@ -1327,7 +1362,7 @@ export async function IssuesList({
           take: indexedIdeaIds ? indexedIdeaIds.length : ideaPagination.take,
           select: {
             ...HELD_SELECT,
-            id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true,
+            id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true, priority: true, priorityVoteCount: true, intakeState: true, intakeAskedAt: true,
             status: true, archiveReason: true, archiveDuplicateOf: true, rejectedAt: true, archivedAt: true,
             ...IDEA_REVIEW_SELECT,
             reporter: { select: { name: true } },
@@ -1353,13 +1388,16 @@ export async function IssuesList({
         if (indexedIdeaIds && (forcePgIdeaFallback || validatedRows.length < Math.min(ideaPagination.take, Math.max(0, ideaPagination.totalCount - ideaPagination.skip)))) {
           rows = await db.idea.findMany({ where: originalIdeaWhere, orderBy: ideaOrderBy, skip: ideaPagination.skip, take: ideaPagination.take, select: {
             ...HELD_SELECT,
-            id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true,
+            id: true, number: true, title: true, score: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true, priority: true, priorityVoteCount: true, intakeState: true, intakeAskedAt: true,
             status: true, archiveReason: true, archiveDuplicateOf: true, rejectedAt: true, archivedAt: true,
             ...IDEA_REVIEW_SELECT,
             reporter: { select: { name: true } }, _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
           } });
         } else rows = validatedRows;
         const approvalsNeeded = await approvalsNeededFor(rows.map((row) => row.projectId));
+        const myIdeaVotes = await loadOrEmpty("idea priority votes", async () => userId
+          ? new Map((await prisma.priorityVote.findMany({ where: { userId, agentId: null, ideaId: { in: rows.map((row) => row.id) } }, select: { ideaId: true, level: true } })).map((vote) => [vote.ideaId!, vote.level] as const))
+          : new Map<string, number>(), new Map<string, number>());
         return rows.map((row) => {
           const review = ideaReviewFields(row, userId ?? null);
           return {
@@ -1379,6 +1417,9 @@ export async function IssuesList({
             canReview: review.canReview,
             myReview: review.myReview,
             held: row.status === "open" && row.reviewState === null ? heldKindOf(row, approvalsNeeded) : null,
+            // #754: follow-up questions unanswered for 72 hours.
+            waitingOnYou: isWaitingOnReporter(row.intakeState, row.intakeAskedAt),
+            priority: { value: row.priority, votes: row.priorityVoteCount, yourVote: myIdeaVotes.get(row.id) ?? null, canVote: canContribute && row.status === "open" },
             // The latest thing that happened to it: an edit, a review, a rejection or archiving.
             lastUpdateAt: new Date(Math.max(
               ...[row.updatedAt, ...row.reviews.map((r) => r.createdAt), row.rejectedAt, row.archivedAt].filter((date): date is Date => Boolean(date)).map((date) => date.getTime()),
@@ -1505,6 +1546,14 @@ export async function IssuesList({
     else next.set(TRACK_PARAM, track);
     return listHref(next);
   };
+  // #902: only the issues you starred, on or off.
+  const favoritesHref = (() => {
+    const next = new URLSearchParams(currentQuery);
+    next.delete("page");
+    if (favoritesOnly) next.delete(FAVORITES_PARAM);
+    else next.set(FAVORITES_PARAM, "1");
+    return listHref(next);
+  })();
   const trackFilterOptions: ToolbarFilterOption[] = [
     { label: "Product", count: 0, href: trackHref("product"), selected: trackFilter === "product" },
     { label: "Marketing", count: 0, href: trackHref("marketing"), selected: trackFilter === "marketing" },
@@ -1558,6 +1607,7 @@ export async function IssuesList({
     ...(statusFilters.length ? [{ label: "Status", options: statusFilters }] : []),
     ...(allTabFilters.length ? [{ label: "Show", options: allTabFilters }] : []),
     ...(myWorkFilter.length ? [{ options: myWorkFilter }] : []),
+    ...(userId ? [{ options: [{ label: "Favourites", href: favoritesHref, selected: favoritesOnly }] }] : []),
     { label: "Track", options: trackFilterOptions },
   ];
   // What the Filter button names while closed: anything beyond the default "All".
@@ -1565,6 +1615,7 @@ export async function IssuesList({
     ...statusFilters.filter((option) => option.selected && option.label !== "All").map((option) => option.label),
     ...allTabFilters.filter((option) => option.selected && option.label !== "All").map((option) => option.label),
     ...(myWorkOn ? ["My Work"] : []),
+    ...(favoritesOnly ? ["Favourites"] : []),
     ...(trackFilter !== "product" ? [trackFilter === "all" ? "Track: All" : `Track: ${trackFilter.charAt(0).toUpperCase() + trackFilter.slice(1)}`] : []),
   ].join(" · ");
   const headerContent = (
@@ -1629,6 +1680,8 @@ export async function IssuesList({
               current={filterProject?.slug ?? null}
             />
           ) : null}
+          {/* #1613: who filed it, on the ideas and the issues lists alike. */}
+          {!isYourWorkView && !isDeletedView && creatorOptions.length > 0 ? <CreatorFilter people={creatorOptions} /> : null}
           {/* The issue tabs' filter, beside the search: a standard Filter button and menu. */}
           {!isIdeasView && !isYourWorkView && filterGroups.length > 0 ? <ToolbarFilterMenu groups={filterGroups} summary={filterSummary} /> : null}
           <IssuesToolsToggle
@@ -1876,7 +1929,7 @@ export async function IssuesList({
                     <>
                       <span className="hidden w-[200px] shrink-0 md:block">Status</span>
                       <span className="issues-vote-end">
-                        <SortHeader label="Importance" current={currentSort} first="importance" second="least_important" cookie={ISSUE_SORT_COOKIE} />
+                        <SortHeader label="Priority" current={currentSort} first="priority" second="lowest_priority" cookie={ISSUE_SORT_COOKIE} />
                       </span>
                       <span className="w-10" aria-hidden="true" />
                     </>
@@ -1902,8 +1955,11 @@ export async function IssuesList({
                           others: Math.max(0, liveClaims.length - 1),
                         }
                       : null;
-                    // Importance in a list is a number to read, not a button: it is marked on the issue's page.
-                    const importance = <ImportanceVoteBadge bugId={bug.id} count={bug.voteCount} votable={false} />;
+                    // #1573: the priority, and a click votes on it.
+                    const importance = (
+                      <PriorityPicker target={{ kind: "issue", id: bug.id }} priority={bug.priority} votes={bug.priorityVoteCount}
+                        yourVote={yourPriorityVotes.get(bug.id) ?? null} canVote={canVoteOnPriority && !bug.isDeleted} />
+                    );
                     // Your Work: which kind of your work this is, and the next step (lib/whats-next.ts).
                     const next = isMyWorkTab
                       ? whatsNext(bug.substatus, (bug.claims ?? []).filter((c) => c.beneficiaryUserId === userId))
@@ -1971,7 +2027,6 @@ export async function IssuesList({
                               ) : null}
                               {/* The type is the work's category (#category-access), with a padlock on security work. */}
                               <CategoryBadge name={bug.type?.name} security={bug.type?.security} />
-                              <IssuePriorityBadge priority={bug.priority} />
                               {(bug._count?.comments ?? 0) > 0 ? (
                                 <span className="inline-flex items-center gap-1" title={`Conversation: ${bug._count?.comments}`}>
                                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>

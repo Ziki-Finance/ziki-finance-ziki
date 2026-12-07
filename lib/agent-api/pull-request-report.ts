@@ -12,6 +12,7 @@ import { moveTo } from "@/lib/issue-substatus";
 import { REPORT_MOVES_FROM, releaseStepFor } from "@/lib/agent-api/release-step";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { sameCommit } from "@/lib/github/commit-sha";
+import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 
 /**
  * Pull request reports (#pr-reports).
@@ -291,6 +292,21 @@ export async function reportPullRequestStatus(
     });
     if (headMoved) {
       await tx.bug.updateMany({ where: { id: bug.id, pullRequestUrl }, data: { pullRequestHeadSha: body.headSha } });
+      // #1619: judgements count only on the commit they were given on, so a new push is reviewed afresh. Work being
+      // judged (Done) is counted again on the new commit: an Accepted one goes back to Requires review, and testers
+      // see it in their work feed as work to judge.
+      if (bug.status === "done" && bug.pullRequestHeadSha) {
+        await tx.bugActivity.create({
+          data: {
+            bugId: bug.id,
+            actorId: agent.ownerId,
+            type: "edited",
+            summary: `A new commit (${String(body.headSha).slice(0, 7)}) was pushed to the pull request: judgements on earlier commits no longer count, and it is reviewed afresh`,
+            metadata: { field: "pullRequestHeadSha", via: "head_moved", from: bug.pullRequestHeadSha, to: body.headSha ?? null },
+          },
+        });
+        await refreshJudgedStatus(tx, bug.id, agent.ownerId);
+      }
     }
     // The latest report decides where work past review stands (#release-step): Ready to merge, Error or Awaiting
     // release in Merge, and Live only while it says the merge is in the default branch.

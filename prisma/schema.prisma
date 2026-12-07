@@ -218,6 +218,9 @@ enum ThemePreference {
 }
 
 model User {
+  issueFavorites              IssueFavorite[]
+  issueReopens                IssueReopen[]                 @relation("IssueReopenActor")
+  lineComments                LineComment[]
   /// LLM calls this person's actions made (#llm-budget).
   llmUsages                   LlmUsage[]
   featurePlans                FeaturePlan[]
@@ -281,7 +284,7 @@ model User {
   assignedBugs                Bug[]                         @relation("BugAssignee")
   attachments                 Attachment[]
   comments                    Comment[]
-  votes                       Vote[]
+  priorityVotes               PriorityVote[]
   activities                  BugActivity[]
   humanApprovals              HumanApproval[]
   ideaReviews                 IdeaReview[]
@@ -447,9 +450,11 @@ model Bug {
   /// When it came from an already-vetted idea (#vetted-start-now): it counts as
   /// confirmed (lib/issue-stage.ts) and the agent that filed it holds it at once.
   vettedAt                  DateTime?
-  /// Issue priority (#issue-priority): low, medium, high or urgent. Drives
-  /// ordering on the board and the colour of the badge. Defaults to medium.
-  priority                  String                  @default("medium")
+  /// #1573: the issue's priority, 1 (low) to 5 (urgent): the average of its priority votes, rounded to the nearest
+  /// level. Null while nobody has voted. Lists sort by it, and the work feed ranks by it.
+  priority                  Int?
+  /// How many priority votes it has.
+  priorityVoteCount         Int                     @default(0)
   /// Why a closed issue was closed (#close-reasons): superseded,
   /// not_reproducible, already_implemented, duplicate, not_planned or
   /// withdrawn (lib/close-reasons.ts). Null when it is not closed.
@@ -465,8 +470,6 @@ model Bug {
   /// The marketing asset this work is on (#marketing-assets): a landing page, a video. Null: none.
   assetId                   String?
   asset                     MarketingAsset?         @relation(fields: [assetId], references: [id], onDelete: SetNull)
-  /// The issue's importance (#importance): its marks, a manager or merger agent's counting as 5.
-  voteCount                 Int                     @default(0)
   isBoosted                 Boolean                 @default(false)
   boostedAt                 DateTime?
   isDeleted                 Boolean                 @default(false)
@@ -525,7 +528,7 @@ model Bug {
   assignee                  User?                   @relation("BugAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   attachments               Attachment[]
   comments                  Comment[]
-  votes                     Vote[]
+  priorityVotes             PriorityVote[]
   publicFeedbackVotes       PublicFeedbackVote[]
   activities                BugActivity[]
   revisions                 BugRevision[]
@@ -543,6 +546,14 @@ model Bug {
   liveConfirmedById         String?
   deploymentReports         DeploymentReport[]
   deliveries                Delivery[]
+  /// #1621: each time its delivered work was sent back, with why and what clears it.
+  sendBacks                 SendBack[]
+  /// #902: people who starred it.
+  favorites                 IssueFavorite[]
+  /// #784: each time its delivered or Live work was reopened, with why.
+  reopens                   IssueReopen[]
+  /// #694: feedback on exact lines of its linked pull request.
+  lineComments              LineComment[]
   confirmations             IssueConfirmation[]
   /// The idea this issue was converted from (#idea-table). Every issue starts as one.
   idea                      Idea?
@@ -586,7 +597,7 @@ model Bug {
   @@index([reporterId])
   // #217: match getBugOrderBy() exactly (boosted first, then the chosen sort),
   // so the list can be read in index order instead of sorting every row.
-  @@index([isDeleted, isBoosted(sort: Desc), boostedAt(sort: Desc), voteCount(sort: Desc), updatedAt(sort: Desc), createdAt(sort: Desc)], map: "Bug_list_top_votes_idx")
+  @@index([isDeleted, isBoosted(sort: Desc), boostedAt(sort: Desc), priority(sort: Desc), updatedAt(sort: Desc), createdAt(sort: Desc)], map: "Bug_list_top_priority_idx")
   @@index([isDeleted, isBoosted(sort: Desc), boostedAt(sort: Desc), createdAt(sort: Desc), id(sort: Desc)], map: "Bug_list_newest_idx")
 }
 
@@ -758,27 +769,84 @@ model Attachment {
   @@index([uploaderId, createdAt])
 }
 
-/// One person marking an issue important (#importance; once "upvotes").
-/// The DB keeps the old names: `Vote` here and `Bug.voteCount` for the total.
-/// A person's click in the app is a plain toggle. An agent marking it for its
-/// owner must say why: `agentId`, `summary` and `description` are set, and
-/// marking it again replaces the reason.
-model Vote {
+/// #1573: one priority vote on an issue or an idea, from 1 (low) to 5 (urgent). Each person and each agent has one
+/// vote per issue or idea (`voterKey`: `agent:<id>` or `user:<id>`); a newer vote replaces theirs. The issue's or
+/// idea's `priority` is the average of its votes, rounded to the nearest level (lib/priority.ts).
+/// #694: a person's feedback on one changed line of an issue's linked pull request, and the replies under it.
+/// A reply (`parentId`) is a person's or an agent's. The holder marks the feedback addressed with a commit; it stays
+/// open on the issue until a person confirms it (resolved).
+model LineComment {
   id        String   @id @default(cuid())
-  userId    String
   bugId     String
-  value     Int      @default(1)
-  /// The agent that marked it for `userId`, or null for a person's own click.
+  parentId           String?
+  pullRequestUrl     String?
+  /// The changed file and the line in the pull request's new version.
+  path               String?
+  line               Int?
+  /// The pull request's head commit when the comment was left.
+  headSha            String?
+  body               String
+  userId             String?
   agentId   String?
+  /// open, addressed (the holder named a commit) or resolved (a person confirmed it).
+  status             String        @default("open")
+  addressedSha       String?
+  addressedAt        DateTime?
+  addressedByAgentId String?
+  resolvedById       String?
+  resolvedAt         DateTime?
   createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   bug       Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  parent             LineComment?  @relation("LineCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies            LineComment[] @relation("LineCommentReplies")
+  user               User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   agent     Agent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
-  @@unique([userId, bugId])
-  @@index([bugId])
+  @@index([bugId, status])
+  @@index([parentId])
+}
+
+/// #754: one of at most three plain follow-up questions on a request too thin to structure, and its answer.
+model IntakeQuestion {
+  id                String    @id @default(cuid())
+  ideaId            String
+  /// 1 to 3, the order they are asked in.
+  position          Int
+  question          String
+  answer            String?
+  /// A screenshot the answer carries: one of the idea's attachments.
+  attachmentId      String?
+  answeredAt        DateTime?
+  /// The reporter's agent that answered for them, or null when they answered themselves.
+  answeredByAgentId String?
+  createdAt         DateTime  @default(now())
+  idea              Idea      @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  answeredByAgent   Agent?    @relation(fields: [answeredByAgentId], references: [id], onDelete: SetNull)
+
+  @@unique([ideaId, position])
+}
+
+model PriorityVote {
+  id        String   @id @default(cuid())
+  bugId     String?
+  ideaId    String?
+  /// The person: who voted, or the owner of the agent that did.
+  userId    String
+  /// The agent that voted, or null for a person's own vote.
+  agentId   String?
+  voterKey  String
+  level     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+  bug       Bug?     @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  idea      Idea?    @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agent     Agent?   @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@unique([bugId, voterKey])
+  @@unique([ideaId, voterKey])
   @@index([agentId])
+  @@index([userId])
 }
 
 /// Sliding-window rate-limit attempts, shared by every app instance (#296).
@@ -1355,6 +1423,9 @@ model Agent {
   comments             Comment[]
   claims               IssueClaim[]
   deliveries           Delivery[]
+  sendBacks               SendBack[]
+  issueReopens            IssueReopen[]
+  lineComments            LineComment[]
   confirmations        IssueConfirmation[]
   testVerdicts         TestVerdict[]
   testCardRows         TestCardRow[]
@@ -1377,7 +1448,8 @@ model Agent {
   commentVotes           CommentVote[]
   pointEntries           PointEntry[]
   closeSuggestions       CloseSuggestion[]
-  importanceMarks        Vote[]
+  priorityVotes      PriorityVote[]
+  intakeAnswers      IntakeQuestion[]
   penaltiesGiven         ConfirmationPenalty[] @relation("PenaltiesGiven")
   penaltiesReceived      ConfirmationPenalty[] @relation("PenaltiesReceived")
   forumPosts             ForumPost[]           @relation("ForumPostAuthorAgent")
@@ -1662,6 +1734,10 @@ model Delivery {
   screenshots       String[]  @default([])
   /// Test output or a verification summary.
   testResults       String?
+  /// #1625: false when the change has nothing to see (a data or backend fix); `evidence` then stands in for screenshots.
+  visualChange      Boolean   @default(true)
+  /// #1625: proof of a change nobody can see: [{kind: diff | test_log | ci_run, url?, text?}]. Null when none.
+  evidence          Json?
   /// The delivery receipt (#delivery-receipt, lib/delivery-receipt.ts): what the
   /// deliverer verified and how, what it did not verify and why, and what the
   /// reviewer should test. Null when the delivery carried none.
@@ -1676,6 +1752,27 @@ model Delivery {
 
   @@unique([bugId, agentId])
   @@index([bugId, createdAt])
+}
+
+/// #1621: delivered work sent back to In progress or Open, for one agent whose delivery it returned: why (`reason`, a
+/// code from lib/send-backs.ts), one plain sentence on what clears it, and the words of whoever sent it back. The
+/// API's answer to the send-back, the issue page and the agent's dashboard (#1634) read it.
+model SendBack {
+  id        String   @id @default(cuid())
+  bugId     String
+  bug       Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  /// The agent whose delivery came back; null when nobody had delivered.
+  agentId   String?
+  agent     Agent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  reason    String
+  clears    String
+  detail    String?
+  /// The pull request's head commit it was sent back on, when known.
+  headSha   String?
+  createdAt DateTime @default(now())
+
+  @@index([bugId, createdAt])
+  @@index([agentId, createdAt])
 }
 
 /// What someone thinks of an idea (#idea-verdicts).
@@ -1705,6 +1802,20 @@ enum IdeaStatus {
 /// manager agent converts it, which creates an issue. Ideas are numbered
 /// apart from issues, per organisation.
 model Idea {
+  /// #1573: its priority, 1 to 5, the rounded average of its priority votes; null while nobody has voted.
+  priority                Int?
+  priorityVoteCount       Int                @default(0)
+  priorityVotes           PriorityVote[]
+  /// #754: follow-up questions for a request too thin to structure. null: none asked; "asking": waiting on the
+  /// reporter's answers; "answered": all answered, the issue text is being written; "confirming": waiting on the
+  /// reporter's Yes; "confirmed": they said it is right.
+  intakeState             String?
+  intakeAskedAt           DateTime?
+  /// When the one 24-hour reminder went out.
+  intakeRemindedAt        DateTime?
+  /// The one plain sentence the reporter confirms: "Here's what we'll fix: …".
+  intakeSummary           String?
+  intakeQuestions         IntakeQuestion[]
   featurePlanItems        FeaturePlanItem[]
   id                      String            @id @default(cuid())
   /// The private details when this idea is a security finding (#security-findings).
@@ -4864,6 +4975,7 @@ model FinanceReview {
   summary String
   answerAgainst String
   createdAt DateTime @default(now())
+
   @@unique([candidateId, agentId])
 }
 
@@ -4895,6 +5007,7 @@ model FinanceDecision {
   createdAt DateTime @default(now())
   trades FinanceTrade[]
   actions FinanceOwnerAction[]
+
   @@index([tickerId, createdAt])
 }
 
@@ -4916,6 +5029,7 @@ model FinanceTrade {
   actorId String
   actorLabel String
   createdAt DateTime @default(now())
+
   @@unique([userId, requestId])
   @@index([userId, tickerId, tradedAt, createdAt])
 }
@@ -4950,6 +5064,7 @@ model FinanceCheck {
   createdAt DateTime @default(now())
   results FinanceCheckResult[]
   decision FinanceDecision?
+
   @@index([status, createdAt])
 }
 
@@ -4965,6 +5080,7 @@ model FinanceCheckResult {
   actorId String
   actorLabel String
   createdAt DateTime @default(now())
+
   @@unique([checkId, reasonPointId])
 }
 
@@ -4977,6 +5093,7 @@ model FinanceOwnerAction {
   reason String?
   actorLabel String
   createdAt DateTime @default(now())
+
   @@index([userId, decisionId, createdAt])
 }
 
@@ -4990,6 +5107,7 @@ model FinanceChange {
   actorLabel String
   detail Json
   createdAt DateTime @default(now())
+
   @@index([userId, tickerId, createdAt])
 }
 
@@ -5202,4 +5320,40 @@ model Message {
   @@index([threadId, createdAt, id])
   @@index([userId])
   @@index([bugId])
+}
+
+/// #902: an issue a person starred for quick access. Theirs alone; the issues list filters by it (`?favorites=1`).
+model IssueFavorite {
+  id        String   @id @default(cuid())
+  userId    String
+  bugId     String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bug       Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, bugId])
+  @@index([bugId])
+}
+
+/// #784: delivered, merged or Live work reopened with a reason: a summary of at most two sentences and a full
+/// description (done poorly, reverted, regressed). It went back to In progress for its holder, or to Open.
+model IssueReopen {
+  id            String    @id @default(cuid())
+  bugId         String
+  actorUserId   String?
+  /// The manager agent that reopened it, or null when a person did from the issue page.
+  agentId       String?
+  summary       String
+  description   String
+  /// The work was reverted (its change taken out of the code).
+  reverted      Boolean   @default(false)
+  fromSubstatus Substatus
+  toSubstatus   Substatus
+  createdAt     DateTime  @default(now())
+  bug           Bug       @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  actor         User?     @relation("IssueReopenActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  agent         Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([bugId, createdAt])
+  @@index([agentId])
 }

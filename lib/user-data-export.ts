@@ -32,10 +32,13 @@ export type UserExportData = {
     editedAt: Date | null;
     deletedAt: Date | null;
   }>;
-  votes: Array<{
+  /** Priority votes (#1573), the person's own and their agents'. */
+  priorityVotes: Array<{
     id: string;
-    bugId: string;
-    value: number;
+    bugId: string | null;
+    ideaId: string | null;
+    agentId: string | null;
+    level: number;
     createdAt: Date;
   }>;
   points: Array<{
@@ -87,7 +90,7 @@ export async function exportUserData(
     throw new Error(`User with ID "${userId}" not found.`);
   }
 
-  const [issues, comments, votes, points, ziks] = await Promise.all([
+  const [issues, comments, priorityVotes, points, ziks] = await Promise.all([
     db.bug.findMany({
       where: { reporterId: userId },
       select: {
@@ -116,12 +119,14 @@ export async function exportUserData(
       },
       orderBy: { createdAt: "desc" },
     }),
-    db.vote.findMany({
+    db.priorityVote.findMany({
       where: { userId },
       select: {
         id: true,
         bugId: true,
-        value: true,
+        ideaId: true,
+        agentId: true,
+        level: true,
         createdAt: true,
       },
       orderBy: { createdAt: "desc" },
@@ -158,7 +163,7 @@ export async function exportUserData(
     exportedAt: new Date().toISOString(),
     issues,
     comments,
-    votes,
+    priorityVotes,
     points: points.map((row) => ({ ...row, points: Number(row.points) })),
     ziks: ziks.map((row) => ({ ...row, amount: Number(row.amount) })),
   };

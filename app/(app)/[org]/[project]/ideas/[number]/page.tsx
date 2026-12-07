@@ -35,6 +35,9 @@ import { buildCommentTree, byImportance } from "@/lib/comments";
 import { COMMENT_PARAM, loadCommentWindow, parseCommentTarget, parseThreadWindow, THREADS_PARAM } from "@/lib/comment-window";
 import { organisationMemberWhere } from "@/lib/organisation-mentions";
 import { canContributeToProject } from "@/lib/project-permissions";
+import { PriorityPicker } from "@/components/priority-picker";
+import { IntakeChat } from "@/components/intake-chat";
+import { intakeSelect, intakeView } from "@/lib/intake";
 
 export const metadata: Metadata = { title: "Idea" };
 
@@ -90,6 +93,12 @@ export default async function IdeaPage({ params, searchParams }: {
       id: true,
       number: true,
       title: true,
+      // #1573: its priority, and the viewer's own vote.
+      priority: true,
+      priorityVoteCount: true,
+      priorityVotes: { where: { userId: user.id, agentId: null }, select: { level: true }, take: 1 },
+      // #754: follow-up questions on a thin request.
+      ...intakeSelect,
       summary: true,
       description: true,
       rationale: true,
@@ -161,6 +170,7 @@ export default async function IdeaPage({ params, searchParams }: {
   for (const file of commentFiles) if (file.commentId) (attachmentsByComment[file.commentId] ??= []).push(file);
   const commentTree = byImportance(buildCommentTree(comments.comments));
   const commentCount = comments.shownThreads + comments.hiddenThreads;
+  const intake = intakeView(idea);
   const own = idea.reporterId === user.id || idea.beneficiaryUserId === user.id || idea.createdByAgent?.ownerUserId === user.id;
   // #jev-review: an idea held for review waits for people other than its filer to approve it.
   const held = idea.status === "open" && (idea.reviewState === "needs_review" || idea.reviewState === "needs_escalated_review");
@@ -252,6 +262,10 @@ export default async function IdeaPage({ params, searchParams }: {
             <span className="font-bold tabular-nums text-zk-muted">Idea #{idea.number}</span> {idea.title}
             {idea.type?.security ? <span className="ml-2 inline-block align-middle text-zk-muted"><PadlockIcon size={20} /></span> : null}
           </h1>
+          <span className="ml-auto shrink-0 pt-1">
+            <PriorityPicker target={{ kind: "idea", id: idea.id }} priority={idea.priority} votes={idea.priorityVoteCount}
+              yourVote={idea.priorityVotes[0]?.level ?? null} canVote={canComment && idea.status === "open"} showLabel />
+          </span>
         </div>
       </div>
 
@@ -266,6 +280,7 @@ export default async function IdeaPage({ params, searchParams }: {
           ) : null}
           {securityFinding ? <SecurityFindingPanel severity={securityFinding.severity} /> : null}
           <ReportSummary summary={idea.summary} />
+          {intake ? <IntakeChat ideaId={idea.id} intake={intake} isReporter={idea.reporterId === user.id || idea.beneficiaryUserId === user.id} /> : null}
           {marketingIdea && idea.rationale ? (
             <section className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
               <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Why it serves the focus</h2>

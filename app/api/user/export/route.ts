@@ -6,7 +6,7 @@ import { exportUserData } from "@/lib/user-data-export";
 
 /**
  * Download personal data archive (#571).
- * Returns JSON of issues, comments, votes, and points.
+ * Returns JSON of issues, comments, priority votes, and points.
  */
 export async function GET() {
   try {

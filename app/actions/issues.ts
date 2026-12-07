@@ -47,13 +47,7 @@ import {
   editPullRequestUrlSchema,
   updateBugSchema,
 } from "@/lib/validations/issue";
-import {
-  calculateVoteChange,
-  DOWNVOTES_REMOVED_MESSAGE,
-  isValidVoteDirection,
-  reconcileVoteCount,
-  tallyVoteGroups,
-} from "@/lib/voting";
+import { isPriorityLevel, recountPriority, setPriorityVote, type PriorityLevel } from "@/lib/priority";
 import {
   canDeleteTicket,
   canRestoreTicket,
@@ -552,7 +546,6 @@ export async function updateBugAction(
     assigneeId?: string | null;
     isBoosted?: boolean;
     boostedAt?: Date | null;
-    priority?: string;
   } = {};
 
   if (parsed.data.status && parsed.data.status !== existing.status) Object.assign(data, moveTo(entrySubstatus(existing.track, parsed.data.status)));
@@ -567,10 +560,6 @@ export async function updateBugAction(
     data.assigneeId =
       parsed.data.assigneeId === "" ? null : parsed.data.assigneeId;
   }
-  if (parsed.data.priority !== undefined) {
-    data.priority = parsed.data.priority;
-  }
-
   type PendingActivity = {
     type: ActivityType;
     summary: string;
@@ -654,14 +643,6 @@ export async function updateBugAction(
         from: existing.type?.name ?? null,
         to: toName,
       },
-    });
-  }
-
-  if (data.priority !== undefined && data.priority !== existing.priority) {
-    pending.push({
-      type: "commented",
-      summary: `Priority changed to ${data.priority}`,
-      metadata: { field: "priority", from: existing.priority, to: data.priority },
     });
   }
 
@@ -1600,113 +1581,45 @@ export async function requestRetestAction(
   return addCommentAction(bugId, comment);
 }
 
-export type ToggleVoteResult = ActionResult & {
-  voted?: boolean;
-  userVote?: number;
-  voteCount?: number;
-  likeCount?: number;
-  dislikeCount?: number;
-};
+export type PriorityVoteResult = ActionResult & { priority?: number | null; votes?: number; yourVote?: number | null };
 
 /**
- * Toggles the current user's importance mark on an issue (#importance; once an
- * upvote). Rejects any direction other than
- * 1 or -1, and -1 because downvotes are gone.
+ * A person's own priority vote (#1573) on an issue or an idea, from 1 (low) to 5 (urgent); null takes it away. A
+ * newer vote replaces theirs. The priority is the average of every vote, rounded to the nearest level.
  */
-export async function toggleVoteAction(
-  bugId: string,
-  direction: unknown = 1,
-): Promise<ToggleVoteResult> {
-  if (!isValidVoteDirection(direction)) {
-    return { error: "Invalid vote" };
-  }
-  // #1059: only upvotes now. A stale page can still send -1; refuse it.
-  if (direction === -1) {
-    return { error: DOWNVOTES_REMOVED_MESSAGE };
-  }
-
-  // Do not redirect here — VoteButton needs a clear error for stale JWTs
-  // after a DB reseed (old cuid no longer exists → Vote_userId_fkey).
+export async function votePriorityAction(
+  target: { kind: "issue" | "idea"; id: string },
+  level: number | null,
+): Promise<PriorityVoteResult> {
+  if (level !== null && !isPriorityLevel(level)) return { error: "Pick a priority from 1 to 5." };
   const resolved = await resolveSessionUserId();
-  if ("error" in resolved) {
-    return { error: SESSION_EXPIRED_MESSAGE };
-  }
+  if ("error" in resolved) return { error: SESSION_EXPIRED_MESSAGE };
   const { userId } = resolved;
+  const limit = await consumeRateLimit(`priority-vote:${userId}`, ACTION_RATE_LIMITS.toggleVote);
+  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
 
-  const limit = await consumeRateLimit(
-    `toggle-vote:${userId}`,
-    ACTION_RATE_LIMITS.toggleVote,
-  );
-  if (!limit.allowed) {
-    return { error: RATE_LIMIT_MESSAGE };
-  }
-
-  const bug = await prisma.bug.findUnique({
-    where: { id: bugId },
-    select: { id: true, isDeleted: true, organisationId: true, projectId: true },
-  });
-  if (!bug || bug.isDeleted) {
-    return { error: "Issue not found" };
-  }
+  const row = target.kind === "issue"
+    ? await prisma.bug.findUnique({ where: { id: target.id }, select: { id: true, isDeleted: true, organisationId: true, projectId: true } })
+    : await prisma.idea.findUnique({ where: { id: target.id }, select: { id: true, isDeleted: true, organisationId: true, projectId: true } });
+  if (!row || row.isDeleted) return { error: target.kind === "issue" ? "Issue not found" : "Idea not found" };
   const votingUser = await requireUser();
-  if (!(await canContributeToProject(votingUser, bug.projectId, bug.organisationId))) {
+  if (!(await canContributeToProject(votingUser, row.projectId, row.organisationId))) {
     return { error: "You must be a member of this project to vote." };
   }
 
   const result = await prisma.$transaction(async (tx) => {
-    // Acquire a row lock on the Bug to serialize concurrent vote updates
-    // and prevent race-condition drift in voteCount (#362).
-    await tx.$queryRaw`SELECT id FROM "Bug" WHERE id = ${bugId} FOR UPDATE`;
-
-    const existing = await tx.vote.findUnique({
-      where: { userId_bugId: { userId, bugId } },
-    });
-
-    const currentVote = existing?.value ?? 0;
-    const { nextVote } = calculateVoteChange(currentVote, direction);
-
-    if (nextVote === 0 && existing) {
-      await tx.vote.delete({ where: { id: existing.id } });
-    } else if (existing) {
-      // #importance: a person's own click; no agent made it.
-      await tx.vote.update({
-        where: { id: existing.id },
-        data: { value: nextVote, agentId: null },
-      });
-    } else {
-      await tx.vote.create({
-        data: { userId, bugId, value: nextVote },
-      });
+    if (target.kind === "issue") await tx.$queryRaw`SELECT id FROM "Bug" WHERE id = ${row.id} FOR UPDATE`;
+    else await tx.$queryRaw`SELECT id FROM "Idea" WHERE id = ${row.id} FOR UPDATE`;
+    const counted = await setPriorityVote(tx, target.kind === "issue" ? { bugId: row.id } : { ideaId: row.id }, { userId, agentId: null }, level as PriorityLevel | null);
+    if (counted.changed && target.kind === "issue") {
+      await publishWebEvent(tx, { bugId: row.id, type: "issue.updated", actorUserId: userId, payload: { priority: counted.priority, priorityVotes: counted.votes } });
     }
-
-    const voteCounts = await tx.vote.groupBy({
-      by: ["value"],
-      where: { bugId },
-      _count: { _all: true },
-    });
-
-    const { likeCount, dislikeCount } = tallyVoteGroups(voteCounts);
-    const voteCount = reconcileVoteCount(likeCount, dislikeCount);
-
-    await tx.bug.update({
-      where: { id: bugId },
-      data: { voteCount },
-    });
-
-    return {
-      voted: nextVote === 1,
-      userVote: nextVote,
-      voteCount,
-      likeCount,
-      dislikeCount,
-    };
+    return counted;
   });
 
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
-  revalidatePath("/bugs");
-  revalidatePath(`/bugs/${bugId}`);
-  return { ok: true, ...result };
+  return { ok: true, priority: result.priority, votes: result.votes, yourVote: result.yourVote };
 }
 
 /**
@@ -1818,27 +1731,15 @@ export async function restoreBugAction(bugId: string): Promise<ActionResult> {
         await tx.$queryRaw`SELECT id FROM "Bug" WHERE id = ${bugId} FOR UPDATE`;
       }
 
-      // Reconcile voteCount from existing votes upon restoration (#676)
-      let voteCount: number | undefined;
-      if (tx.vote && typeof tx.vote.groupBy === "function") {
-        const voteCounts = await tx.vote.groupBy({
-          by: ["value"],
-          where: { bugId },
-          _count: { _all: true },
-        });
-
-        const { likeCount, dislikeCount } = tallyVoteGroups(voteCounts);
-        voteCount = reconcileVoteCount(likeCount, dislikeCount);
-      }
-
       await tx.bug.update({
         where: { id: bugId },
         data: {
           isDeleted: false,
           deletedAt: null,
-          ...(voteCount !== undefined ? { voteCount } : {}),
         },
       });
+      // #1573: its priority read again from the votes it kept.
+      if (tx.priorityVote && typeof tx.priorityVote.findMany === "function") await recountPriority(tx, { bugId });
       await publishWebEvent(tx, { bugId, type: "issue.restored", actorUserId: user.id });
 
       await tx.bugActivity.create({
@@ -1937,72 +1838,6 @@ export async function toggleBoostBugAction(
  * Allows a user to assign an issue to themselves, or unassign if currently assigned.
  * Validates permission via canAssignTicket.
  */
-export async function setIssuePriorityAction(
-  bugId: string,
-  priority: string,
-): Promise<ActionResult & { priority?: string }> {
-  const user = await requireUser();
-  const access = await currentOrganisationAccess(user.id, user.role);
-
-  if (!bugId || typeof bugId !== "string" || bugId.trim().length === 0) {
-    return { error: "Invalid issue id" };
-  }
-  if (!["low", "medium", "high", "urgent"].includes(priority)) {
-    return { error: "Invalid priority" };
-  }
-
-  const organisationId = await currentOrganisationIdFor(user.id);
-  const existing = await prisma.bug.findUnique({
-    where: { id: bugId, ...bugInOrganisation(organisationId) },
-    select: { id: true, priority: true, isDeleted: true, assigneeId: true },
-  });
-  if (!existing || existing.isDeleted) {
-    return { error: "Issue not found" };
-  }
-
-  const isAssignee = existing.assigneeId === user.id;
-  if (!access.admin && !isAssignee) {
-    return { error: "Only the assignee or an admin can change priority" };
-  }
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.bug.update({
-        where: { id: bugId },
-        data: { priority },
-      });
-      await tx.bugActivity.create({
-        data: {
-          bugId,
-          actorId: user.id,
-          type: "commented",
-          summary: `Priority changed to ${priority}`,
-          metadata: {
-            field: "priority",
-            from: existing.priority,
-            to: priority,
-          } as Prisma.InputJsonValue,
-        },
-      });
-      await publishWebEvent(tx, {
-        bugId,
-        type: "issue.updated",
-        actorUserId: user.id,
-        payload: { priority },
-      });
-    });
-  } catch (error) {
-    console.error("Failed to set issue priority:", error);
-    return { error: "Failed to update priority" };
-  }
-
-  revalidatePath("/[org]/[project]", "layout");
-  revalidateIssue();
-  revalidatePath("/bugs");
-  revalidatePath(`/bugs/${bugId}`);
-  return { ok: true, priority };
-}
-
 export async function selfAssignBugAction(
   bugId: string,
   assign: boolean = true,

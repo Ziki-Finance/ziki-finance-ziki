@@ -1,7 +1,6 @@
 import type { MembershipRole } from "@prisma/client";
 import { isOrganisationAdmin } from "@/lib/organisation-role";
 import type { AppRole } from "@/lib/roles";
-import type { BugVoterSummary } from "@/lib/voters";
 import { DELETED_PARENT_ATTACHMENT_TTL_DAYS } from "@/lib/attachment-retention";
 
 export const TICKET_DELETION_ERRORS = {
@@ -21,13 +20,9 @@ export type TicketDeletionError = keyof typeof TICKET_DELETION_ERRORS;
 /** What a delete leaves in place. Deleting only hides an issue (#692). */
 export type TicketDeletionCounts = { comments: number; votes: number };
 
-/**
- * The counts every delete and restore message quotes. Votes are upvotes only:
- * downvotes were removed (#1059), and the dislike rows still in the database
- * no longer count anywhere, so the messages say what the vote button says.
- */
-export function deletionCounts(visibleComments: number, voters: BugVoterSummary): TicketDeletionCounts {
-  return { comments: visibleComments, votes: voters.likes.count };
+/** The counts every delete and restore message quotes: its comments and its priority votes (#1573). */
+export function deletionCounts(visibleComments: number, priorityVotes: number): TicketDeletionCounts {
+  return { comments: visibleComments, votes: priorityVotes };
 }
 
 const plural = (count: number, word: string) =>
@@ -38,8 +33,8 @@ const plural = (count: number, word: string) =>
  * counts it still says what is kept, just not how much.
  */
 export function retainedSummary(counts?: TicketDeletionCounts): string {
-  if (!counts) return "Its comments, importance marks and history are kept.";
-  return `Its ${plural(counts.comments, "comment")}, ${plural(counts.votes, "importance mark")} and history are kept.`;
+  if (!counts) return "Its comments, priority votes and history are kept.";
+  return `Its ${plural(counts.comments, "comment")}, ${plural(counts.votes, "priority vote")} and history are kept.`;
 }
 
 /**
@@ -68,8 +63,8 @@ export function deletedSummary(counts?: TicketDeletionCounts): string {
  */
 export function restoreSummary(counts?: TicketDeletionCounts): string {
   const kept = counts
-    ? `its ${plural(counts.comments, "comment")}, ${plural(counts.votes, "importance mark")} and history`
-    : "its comments, importance marks and history";
+    ? `its ${plural(counts.comments, "comment")}, ${plural(counts.votes, "priority vote")} and history`
+    : "its comments, priority votes and history";
   return `It will be visible to everyone who can see this organisation's issues again, with ${kept} as they were. Its attachments come back too if it was deleted less than ${DELETED_PARENT_ATTACHMENT_TTL_DAYS} days ago.`;
 }
 

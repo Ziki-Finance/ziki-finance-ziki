@@ -77,6 +77,7 @@ Left out on purpose: the cron routes (`claims/dispatch`, `webhooks/dispatch`) ta
 docker compose up -d      # the local Postgres
 pnpm test:cli             # every scenario
 pnpm test:cli lifecycle   # one file, by name (extra arguments go to Vitest)
+pnpm test:cli --production   # against the production build `pnpm build` made, as CI does
 ```
 
 The runner (`scripts/cli-tests.mjs`) handles the server:

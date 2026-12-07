@@ -13,10 +13,11 @@ import type { Keyring, KeyringAgent } from "./keyring";
  * cover every agent class and give the independent owners that confirming,
  * testing and accepting need.
  */
-export function sandbox(): { organisationSlug: string; projectSlug: string; name: string } {
-  // The CLI tests use their own sandboxes (ZIKI_CLI_SANDBOX=cli-test-<n>), rebuilt on
-  // every run, so they never retire the keys you use day to day.
-  const slug = process.env.ZIKI_CLI_SANDBOX?.trim() || "cli-sandbox";
+export function sandbox(sandboxName?: string): { organisationSlug: string; projectSlug: string; name: string } {
+  // The CLI tests use their own sandboxes (`--sandbox cli-test-<n>`, or ZIKI_CLI_SANDBOX), rebuilt on
+  // every run, so they never retire the keys you use day to day. Naming it here rather than only in the
+  // environment lets the tests build all of theirs at once (#796).
+  const slug = sandboxName?.trim() || process.env.ZIKI_CLI_SANDBOX?.trim() || "cli-sandbox";
   if (!/^cli-[a-z0-9-]+$/.test(slug)) throw new Error(`ZIKI_CLI_SANDBOX must start with "cli-"; got "${slug}".`);
   const name = slug === "cli-sandbox" ? "CLI Sandbox" : `CLI ${slug.slice(4)}`;
   return { organisationSlug: slug, projectSlug: slug, name };
@@ -64,9 +65,9 @@ export async function checkDatabase(): Promise<void> {
 }
 
 /** Creates (or, with `reset`, recreates) the sandbox and returns fresh keys for its agents. */
-export async function setupSandbox(options: { reset: boolean; serverUrl: string }): Promise<Keyring & { sandbox: string }> {
+export async function setupSandbox(options: { reset: boolean; serverUrl: string; sandbox?: string }): Promise<Keyring & { sandbox: string }> {
   await checkDatabase();
-  const SANDBOX = sandbox();
+  const SANDBOX = sandbox(options.sandbox);
 
   if (options.reset) {
     const existing = await prisma.organisation.findUnique({ where: { slug: SANDBOX.organisationSlug }, select: { id: true } });

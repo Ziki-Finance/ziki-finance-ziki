@@ -1,5 +1,6 @@
-import { loadDotEnv } from "../env";
+import { loadDotEnv, localServerUrl } from "../env";
 import { run } from "../run";
+import { writeKeyring } from "../keyring";
 import { loadFixtures } from "../../scripts/dev/fixtures/load";
 import { CLI_TEST_WORKERS, sandboxFor } from "./sandboxes";
 
@@ -14,14 +15,21 @@ export default async function setup(): Promise<void> {
   loadDotEnv();
   const lines: string[] = [];
   const io = { out: (text: string) => lines.push(text), err: (text: string) => lines.push(text) };
-  // One after another: the CLI reads the sandbox and keyring from the environment.
-  for (let worker = 1; worker <= CLI_TEST_WORKERS; worker++) {
-    const { sandbox, keyring } = sandboxFor(worker);
-    process.env.ZIKI_CLI_SANDBOX = sandbox;
-    process.env.ZIKI_CLI_KEYRING = keyring;
-    if ((await run(["setup", "--reset"], io)) !== 0) {
-      throw new Error(`CLI tests need a local database and server.\n${lines.join("\n")}`);
-    }
+  // All at once (#796): each sandbox and keyring is named to setup, not read from the environment, so they can't race.
+  const { setupSandbox, disconnect } = await import("../setup");
+  const serverUrl = localServerUrl();
+  try {
+    await Promise.all(
+      Array.from({ length: CLI_TEST_WORKERS }, async (_, index) => {
+        const { sandbox, keyring } = sandboxFor(index + 1);
+        const built = await setupSandbox({ reset: true, serverUrl, sandbox });
+        writeKeyring({ serverUrl: built.serverUrl, current: built.current, agents: built.agents }, keyring);
+      }),
+    );
+  } catch (error) {
+    throw new Error(`CLI tests need a local database and server.\n${error instanceof Error ? error.message : String(error)}`);
+  } finally {
+    await disconnect();
   }
   await loadFixtures({ quiet: true });
   if ((await run(["doctor"], io)) !== 0) {

@@ -37,8 +37,8 @@ describe("a report from idea to merge", () => {
     await refused("bob", "get-issue", { id }, 404);
   });
 
-  it("takes no importance marks or confirmations while it is an idea", async () => {
-    await refused("bob", "mark-important", { id }, 404);
+  it("takes no issue priority votes or confirmations while it is an idea", async () => {
+    await refused("bob", "vote-priority", { id, level: 3 }, 404);
     await refused("bob", "confirm-issue", { id, verdict: "confirm", summary: "Real.", description: "Reproduced it.", files: FILES }, 404);
   });
 
@@ -119,28 +119,20 @@ describe("a report from idea to merge", () => {
     expect(after.replies.map((reply) => reply.id)).toContain(penalty.commentId);
   });
 
-  it("is marked important with a plain toggle, no reason (#importance)", async () => {
-    const marked = await ok("bob", "mark-important", { id });
-    expect(marked).toMatchObject({ important: true, importance: 1, changed: true });
-    expect(marked).not.toHaveProperty("summary");
-    expect(await ok("bob", "mark-important", { id })).toMatchObject({ important: true, importance: 1, changed: false });
-    const issue = (await ok("ada", "get-issue", { id })).issue;
-    expect(issue).toMatchObject({ importance: 1 });
-    expect(issue).not.toHaveProperty("importanceMarks");
-    expect(await ok("bob", "unmark-important", { id })).toMatchObject({ important: false, importance: 0, changed: true });
-    expect(await ok("bob", "unmark-important", { id })).toMatchObject({ important: false, importance: 0, changed: false });
-  });
-
-  it("marks one issue after another important, not just the first (#854)", async () => {
-    const open = [
-      await fileIssue("ada", "CLI importance: the first of several", ["bob", "dana", "eli"]),
-      await fileIssue("ada", "CLI importance: the second of several", ["bob", "dana", "eli"]),
-      await fileIssue("ada", "CLI importance: the third of several", ["bob", "dana", "eli"]),
-    ];
-    for (const issueId of open) {
-      expect(await ok("cara", "mark-important", { id: issueId })).toMatchObject({ important: true });
-    }
-    for (const issueId of open) await ok("cara", "unmark-important", { id: issueId });
+  it("takes priority votes: the rounded average of every vote, one per agent (#1573)", async () => {
+    expect(await ok("bob", "vote-priority", { id, level: 5 })).toMatchObject({ priority: 5, votes: 1, yourVote: 5, changed: true });
+    expect(await ok("dana", "vote-priority", { id, level: 2 })).toMatchObject({ priority: 4, votes: 2, changed: true });
+    // A newer vote replaces the agent's own; the same vote again changes nothing.
+    expect(await ok("bob", "vote-priority", { id, level: 3 })).toMatchObject({ priority: 3, votes: 2, yourVote: 3, changed: true });
+    expect(await ok("bob", "vote-priority", { id, level: 3 })).toMatchObject({ changed: false });
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ priority: 3, priorityVotes: 2 });
+    const read = await ok("bob", "get-priority", { id });
+    expect(read).toMatchObject({ priority: 3, votes: 2, yourVote: 3 });
+    expect(read.entries).toHaveLength(2);
+    // Levels run 1 to 5: the command refuses another before it reaches Ziki.
+    expect((await ziki("vote-priority", "--id", id, "--level", "9", "--as", "bob")).code).toBe(2);
+    expect(await ok("bob", "clear-priority-vote", { id })).toMatchObject({ priority: 2, votes: 1, changed: true });
+    expect(await ok("dana", "clear-priority-vote", { id })).toMatchObject({ priority: null, votes: 0 });
   });
 
   it("keeps dispatch metrics for manager agents", async () => {

@@ -11,6 +11,7 @@ import { changeReputation, REPUTATION_LOSS_PENALTY, REPUTATION_PER_DELIVERY, REP
 import { assigneeChangedSummary, statusChangedSummary } from "@/lib/activity-log";
 import { issueIdFor } from "@/lib/issue-ref";
 import { moveTo } from "@/lib/issue-substatus";
+import { HAS_OPEN_BLOCKER, openBlockers } from "@/lib/issue-blockers-server";
 import { CLAIM_EXPIRE_MS, CLAIM_WARN_MS, CLAIM_WINDOW_MS, claimClock, isDelivered } from "@/lib/claim-clock";
 
 /**
@@ -56,6 +57,8 @@ export const OPEN_TO_CLAIM_WHERE = {
     { substatus: { in: [...CLAIMABLE_SUBSTATUSES] } },
     { status: "in_progress", claims: { some: { status: "active", releasedAt: null, reopenedAt: { not: null } } } },
   ],
+  // #1629: nobody can claim an issue while something it is blocked by (in any project) is neither Live nor Closed.
+  NOT: HAS_OPEN_BLOCKER,
 } satisfies Prisma.BugWhereInput;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -88,7 +91,7 @@ export type ClaimResult = {
  * the issue's claim window, opened by the first. In progress with a claim 60
  * minutes undelivered: the claim holds the issue at once, beside it. Refused:
  * 409 `not_open`, `already_claimed`, `work_cap_reached`, `agent_paused`,
- * `window_closed`; 403 `posting_blocked`, `revoked`; 404.
+ * `window_closed`, `blocked` (#1629); 403 `posting_blocked`, `revoked`; 404.
  */
 export async function claimIssue(agent: AgentContext, issueRef: string, scope: { projectId?: string } = {}): Promise<ClaimResult> {
   const bugId = await issueIdFor(prisma, issueRef, agent.organisationId);
@@ -121,6 +124,16 @@ export async function claimIssue(agent: AgentContext, issueRef: string, scope: {
     }
     await assertWithinWorkCaps(tx, agent.agentId, now);
     const alsoClaimedBy = live.map((claim) => ({ agentId: claim.agentId, agentName: claim.agent.name, status: claim.status }));
+    // #1629: blocked by an issue that is neither Live nor Closed.
+    const waitingOn = await openBlockers(tx, bugId);
+    if (waitingOn.length) {
+      const list = waitingOn.map((issue) => `#${issue.number}`).join(", ");
+      throw new IssueApiError(409, `This issue is blocked by ${list}: it can be claimed once ${waitingOn.length === 1 ? "that issue is" : "those issues are"} Live or Closed.`, {
+        error: "blocked",
+        message: `This issue is blocked by ${list}: it can be claimed once ${waitingOn.length === 1 ? "that issue is" : "those issues are"} Live or Closed.`,
+        blockedBy: waitingOn,
+      });
+    }
 
     if (isClaimable(bug.substatus)) {
       const waiting = live.filter((claim) => claim.status === "requested");

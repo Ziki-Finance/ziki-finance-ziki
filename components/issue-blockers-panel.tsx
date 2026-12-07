@@ -20,12 +20,12 @@ type Props = {
 };
 
 function IssueLink({ issue, projectSlug }: { issue: IssueBlockerCandidate; projectSlug: ProjectRef | null }) {
+  // #1629: a blocker may be in another project of the organisation; it links there and says which.
+  const otherProject = issue.projectRef !== projectSlug;
   return (
-    <Link
-      href={projectSlug ? issuePath(projectSlug, issue.number) : `#${issue.number}`}
-      className="font-semibold text-zk-accent hover:underline"
-    >
+    <Link href={issuePath(issue.projectRef, issue.number)} className="font-semibold text-zk-accent hover:underline">
       {formatIssueNumber(issue.number)} · {issue.title}
+      {otherProject ? <span className="font-normal text-zk-muted"> ({issue.projectName})</span> : null}
     </Link>
   );
 }
@@ -88,6 +88,9 @@ export function IssueBlockersPanel({ projectSlug: propProjectSlug, issueId, bloc
             })}
           </ul>
         ) : <p className="m-0 mt-1 text-sm text-zk-muted">No known blocker. This issue can follow its next step.</p>}
+        {blockedBy.some((issue) => issue.status !== "resolved" && issue.status !== "closed") ? (
+          <p className="m-0 mt-2 text-sm text-zk-text2">Nobody can claim this issue until every blocker is Live or Closed.</p>
+        ) : null}
       </div>
 
       {blocking.length ? (
@@ -102,7 +105,7 @@ export function IssueBlockersPanel({ projectSlug: propProjectSlug, issueId, bloc
       {canEdit ? (
         <form onSubmit={add} className="mt-4 flex flex-wrap items-end gap-2 border-t border-zk-border pt-3">
           <label className="flex-1 text-xs font-medium text-zk-muted">
-            Add a blocker by issue number
+            Add a blocker by issue number, from any project
             <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="#123" maxLength={200} className="mt-1 block w-full rounded-lg border border-zk-border bg-zk-bg px-3 py-2 text-sm text-zk-text placeholder:text-zk-muted focus:outline-none focus:ring-2 focus:ring-zk-accent" />
           </label>
           <button type="submit" disabled={pending || !reference.trim()} className="rounded-lg border border-zk-border px-3 py-2 text-sm font-semibold text-zk-text disabled:opacity-50">{pending ? "Saving…" : "Add blocker"}</button>

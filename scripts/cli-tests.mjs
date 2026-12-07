@@ -8,7 +8,9 @@
  *    process, #1597), else ZIKI_CLI_URL, else http://localhost:3001, as long
  *    as it started after the Prisma client and .env last changed. With
  *    --server-url, any healthy local server you name is used as is.
- * 2. Otherwise start `next dev` once, and wait for /api/health at most
+ * 2. Otherwise start `next dev` once (or, with --production, the production
+ *    build `pnpm build` already made, as CI does: a cold dev server compiles
+ *    every route the scenarios touch, #797), and wait for /api/health at most
  *    --ready-timeout seconds (300: a cold first compile can take minutes,
  *    #765). On timeout, print what the health check saw and the end of the
  *    server log, stop the server, exit 3.
@@ -39,6 +41,9 @@ const takeOption = (name, fallback) => {
 const explicitUrl = takeOption("server-url", undefined);
 const readyTimeout = Number(takeOption("ready-timeout", "300"));
 const testTimeoutMinutes = Number(takeOption("timeout-minutes", "20"));
+const productionIndex = argv.indexOf("--production");
+const production = productionIndex >= 0;
+if (production) argv.splice(productionIndex, 1);
 const vitestArgs = argv;
 
 // #1597: this checkout's running dev server, on whatever port it runs, before the default port.
@@ -107,9 +112,25 @@ async function main() {
     say(found.note);
   } else {
     const port = new URL(base).port || "3001";
-    const [command, prefix] = toolCommand(ROOT, "next");
-    server = startServer({ command, args: [...prefix, "dev", "--port", port], cwd: ROOT, env: process.env, logFile: path.join(LOGS, `${stamp}-server.log`) });
-    say(`started next dev on port ${port} (pid ${server.child.pid}); waiting up to ${readyTimeout}s for ${healthUrl}`);
+    if (production) {
+      // #797: the build `pnpm build` made (.next/standalone), served as in production.
+      if (!existsSync(path.join(ROOT, ".next", "standalone", "server.js"))) {
+        say("server unavailable: --production needs a build. Run `pnpm build` first.");
+        return SERVER_UNAVAILABLE;
+      }
+      server = startServer({
+        command: process.execPath,
+        args: [path.join(ROOT, "scripts", "start-standalone.mjs")],
+        cwd: ROOT,
+        env: { ...process.env, PORT: port },
+        logFile: path.join(LOGS, `${stamp}-server.log`),
+      });
+      say(`started the production build on port ${port} (pid ${server.child.pid}); waiting up to ${readyTimeout}s for ${healthUrl}`);
+    } else {
+      const [command, prefix] = toolCommand(ROOT, "next");
+      server = startServer({ command, args: [...prefix, "dev", "--port", port], cwd: ROOT, env: process.env, logFile: path.join(LOGS, `${stamp}-server.log`) });
+      say(`started next dev on port ${port} (pid ${server.child.pid}); waiting up to ${readyTimeout}s for ${healthUrl}`);
+    }
     const wait = await waitForReady({ url: healthUrl, timeoutMs: readyTimeout * 1000, child: server.child });
     timings.serverReady = wait.seconds;
     if (!wait.ready) {

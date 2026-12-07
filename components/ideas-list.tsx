@@ -8,6 +8,7 @@ import { IdeaRowStatus } from "@/components/issue-row-status";
 import { IdeaReviewBadge } from "@/components/idea-review-badge";
 import type { ReviewStateValue } from "@/lib/idea-review-labels";
 import { LocalTime } from "@/components/local-time";
+import { PriorityPicker } from "@/components/priority-picker";
 import { ideaPath, type ProjectRef } from "@/lib/project-paths";
 import { SortHeader } from "@/components/sort-header";
 import { DEFAULT_IDEA_SORT, IDEA_SORT_COOKIE } from "@/lib/list-sort";
@@ -39,11 +40,15 @@ export type IdeaListRow = {
   lastUpdateAt?: Date;
   /** #human-approval-gate: the kind an open idea is held for until enough people approve it; null when it isn't held. */
   held?: HumanApprovalKindValue | null;
+  /** #754: its follow-up questions have waited on the reporter for 72 hours. */
+  waitingOnYou?: boolean;
+  /** #1573: its priority, its vote count, the viewer's own vote, and whether they may vote. */
+  priority?: { value: number | null; votes: number; yourVote: number | null; canVote: boolean };
 };
 
 /**
  * The Ideas tab's New ideas, Drafted and Rejected ideas lists (#idea-table, #idea-rejected). Ideas are not issues: they
- * have their own pages (their numbers come from the issues' sequence), take no votes, and leave this list once they
+ * have their own pages (their numbers come from the issues' sequence), take priority votes like issues (#1573), and leave this list once they
  * become issues: at once when Jev approves them, or once enough people approve them in review (#jev-review).
  */
 export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort = DEFAULT_IDEA_SORT }: {
@@ -92,6 +97,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                     <span className="font-mono tabular-nums">Idea #{idea.number}</span>
                     {idea.projectName ? <span className="rounded bg-zk-chip px-1.5 py-px text-[11px] font-medium text-zk-text2">{idea.projectName}</span> : null}
                     {idea.reporterName ? <span>{idea.reporterName}</span> : null}
+                    {idea.waitingOnYou ? <span className="rounded-full bg-zk-warn-bg px-1.5 py-px text-[11px] font-bold text-zk-warn-fg">Waiting on you</span> : null}
                     <LocalTime date={idea.createdAt} />
                     <span className="inline-flex min-w-0 md:sr-only">
                       <IdeaRowStatus rejected={idea.rejected} archived={idea.archived} review={idea.review} />
@@ -101,6 +107,11 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                 <span className="hidden w-24 shrink-0 text-xs text-zk-muted md:block" data-testid="idea-last-update">
                   {idea.lastUpdateAt ? <LocalTime date={idea.lastUpdateAt} /> : null}
                 </span>
+                {idea.priority ? (
+                  <span className="shrink-0">
+                    <PriorityPicker target={{ kind: "idea", id: idea.id }} priority={idea.priority.value} votes={idea.priority.votes} yourVote={idea.priority.yourVote} canVote={idea.priority.canVote} />
+                  </span>
+                ) : null}
                 {/* Where it stands: review with its approvals, rejected or archived. */}
                 <span className="issues-status-cell hidden md:flex" style={{ width: 264, flexBasis: 264 }}>
                   <IdeaRowStatus rejected={idea.rejected} archived={idea.archived} review={idea.review} />

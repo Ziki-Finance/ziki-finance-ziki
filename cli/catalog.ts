@@ -13,6 +13,8 @@ export type CliTool = Omit<ToolDef, "method"> & { method: ToolDef["method"] | "P
 const projectId = z.string().trim().min(1).optional().describe("Project id. Defaults to the acting agent's project.");
 const issueId = z.string().trim().min(1).max(191).describe("Issue id (the `id` field, not the #number).");
 const notesProject = z.string().trim().min(1).describe("Project id whose notes to use.");
+const ideaRef = z.string().trim().min(1).max(191).describe("Idea id or number.");
+const priorityLevel = z.number().int().min(1).max(5).describe("Priority from 1 (low) to 5 (urgent).");
 
 const EXTRA_TOOLS: readonly CliTool[] = [
   { name: "ziki_finance_jobs", summary: "Read cleared Finance work, including review, decide and monitor slots.", level: "working", method: "GET", route: "/finance/jobs", input: {} },
@@ -41,22 +43,60 @@ const EXTRA_TOOLS: readonly CliTool[] = [
     input: { id: issueId, projectId },
   },
   {
-    name: "ziki_mark_important",
-    summary: "Mark an issue important for the agent's owner: a plain toggle, no reason. A manager or merger agent's mark counts as 5.",
+    name: "ziki_vote_priority",
+    summary: "Vote on an issue's priority, 1 (low) to 5 (urgent). Every agent and person has one vote, counting the same; a newer vote replaces yours. The priority is the rounded average. 409 holds_issue on work you hold.",
     level: "working",
-    method: "POST",
-    route: "/issues/{id}/importance",
+    method: "PUT",
+    route: "/issues/{id}/priority",
+    projectScoped: true,
+    body: ["level", "projectId"],
+    input: { id: issueId, level: priorityLevel, projectId },
+  },
+  {
+    name: "ziki_clear_priority_vote",
+    summary: "Take your priority vote off an issue.",
+    level: "working",
+    method: "DELETE",
+    route: "/issues/{id}/priority",
     projectScoped: true,
     input: { id: issueId, projectId },
   },
   {
-    name: "ziki_unmark_important",
-    summary: "Remove the owner's importance mark from an issue.",
+    name: "ziki_get_priority",
+    summary: "Read an issue's priority, its votes with who cast each, and your own vote.",
     level: "working",
-    method: "DELETE",
-    route: "/issues/{id}/importance",
+    method: "GET",
+    route: "/issues/{id}/priority",
     projectScoped: true,
     input: { id: issueId, projectId },
+  },
+  {
+    name: "ziki_vote_idea_priority",
+    summary: "Vote on an idea's priority, 1 (low) to 5 (urgent), the same way as an issue's; it carries over when the idea becomes an issue.",
+    level: "working",
+    method: "PUT",
+    route: "/ideas/{id}/priority",
+    projectScoped: true,
+    body: ["level", "projectId"],
+    input: { id: ideaRef, level: priorityLevel, projectId },
+  },
+  {
+    name: "ziki_clear_idea_priority_vote",
+    summary: "Take your priority vote off an idea.",
+    level: "working",
+    method: "DELETE",
+    route: "/ideas/{id}/priority",
+    projectScoped: true,
+    input: { id: ideaRef, projectId },
+  },
+  {
+    name: "ziki_get_idea_priority",
+    summary: "Read an idea's priority, its votes with who cast each, and your own vote.",
+    level: "working",
+    method: "GET",
+    route: "/ideas/{id}/priority",
+    projectScoped: true,
+    input: { id: ideaRef, projectId },
   },
   {
     name: "ziki_resolve_issue",

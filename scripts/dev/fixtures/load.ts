@@ -157,7 +157,7 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     // Replies after the comments they answer.
     await table("comment", fx.comments.filter((c) => !c.parentId));
     await table("comment", fx.comments.filter((c) => c.parentId));
-    await table("vote", fx.votes);
+    await table("priorityVote", fx.priorityVotes);
     await table("bugActivity", fx.activities);
     // Agent profiles: the organisation's shared skill tags, then each agent's skills.
     await table("skillTag", (fx.skillTags ?? []).map((t) => ({ ...t, organisationId: ORGANISATION_ID })));

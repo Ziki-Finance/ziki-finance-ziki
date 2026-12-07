@@ -13,7 +13,7 @@ import { MarketingSettings } from "@/components/marketing/settings/settings";
 import { EntryReplyForm } from "@/components/entry-reply-form";
 import { CreateBugForm } from "@/components/create-issue-form";
 import { UserSearch } from "@/components/user-search";
-import { VoteButton } from "@/components/vote-button";
+import { PriorityPicker } from "@/components/priority-picker";
 import { WebhookManagement } from "@/components/webhook-management";
 import { RejectedIdeas } from "@/components/marketing/rejected-ideas/rejected-ideas";
 import type { RejectedIdea } from "@/components/marketing/rejected-ideas/model";
@@ -346,8 +346,8 @@ describe("component accessibility (axe)", () => {
     await expectNoA11yViolations(empty.container);
   });
 
-  it("VoteButton has no violations", async () => {
-    const { container } = render(<VoteButton bugId="b1" voteCount={3} />);
+  it("PriorityPicker has no violations", async () => {
+    const { container } = render(<PriorityPicker target={{ kind: "issue", id: "b1" }} priority={4} votes={3} yourVote={null} canVote />);
     await expectNoA11yViolations(container);
   });
 

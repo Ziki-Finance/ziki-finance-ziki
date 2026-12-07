@@ -13,6 +13,7 @@ import { moveTo } from "@/lib/issue-substatus";
 import { workflowFor } from "@/lib/workflow";
 import { trackRules } from "@/lib/marketing/track";
 import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
+import { recountPriority } from "@/lib/priority";
 
 /**
  * What happens to an open idea (#idea-table, #jev-review): it becomes an issue, is rejected, archived or withdrawn.
@@ -236,6 +237,9 @@ export async function convertLocked(
   await carryIdeaCommentsToIssue(tx, locked.id, issue.id);
   // #security-findings: a private finding follows its idea onto the issue (the issue keeps the placeholder text).
   await tx.securityFinding.updateMany({ where: { ideaId: locked.id }, data: { bugId: issue.id } });
+  // #1573: its priority votes move to the issue, which then has the same priority.
+  await tx.priorityVote.updateMany({ where: { ideaId: locked.id }, data: { bugId: issue.id, ideaId: null } });
+  await recountPriority(tx, { bugId: issue.id });
   await tx.idea.update({
     where: { id: locked.id },
     data: {
@@ -498,3 +502,35 @@ export async function ownerArchiveIdea(scope: Scope, ideaId: string, input: Pick
     return { ideaId: locked.id, ideaNumber: locked.number };
   });
 }
+
+/**
+ * #1616: an agent turns an idea into an issue, as the Convert button does in the app. The same check as the button:
+ * the agent's owner is an owner or admin of the organisation (`ownerIsAdmin`, checked by the caller). Idempotent:
+ * an idea that is already an issue answers with that issue (`alreadyConverted: true`) instead of failing.
+ */
+export async function agentConvertIdea(agent: AgentContext, scope: Scope, ideaRef: string) {
+  const result = await prisma.$transaction(async (tx) => {
+    const locked = await lockedIdea(tx, scope, ideaRef);
+    if (locked.status === "converted") {
+      const idea = await tx.idea.findUniqueOrThrow({ where: { id: locked.id }, select: { convertedAt: true, issue: { select: { id: true, number: true } } } });
+      if (idea.issue) {
+        return {
+          ideaId: locked.id,
+          ideaNumber: locked.number,
+          issueId: idea.issue.id,
+          issueNumber: idea.issue.number,
+          convertedAt: idea.convertedAt?.toISOString() ?? null,
+          alreadyConverted: true,
+        };
+      }
+    }
+    assertOpenIdea(locked);
+    const converted = await convertLocked(tx, scope, locked, { userId: agent.ownerId, agentId: agent.agentId });
+    return { ...converted, alreadyConverted: false };
+  });
+  if (!result.alreadyConverted) {
+    await audit(agent, "idea.converted", `idea:${result.ideaId}`, { issueId: result.issueId, issueNumber: result.issueNumber, via: "agent_convert" });
+  }
+  return result;
+}
+

@@ -11,7 +11,7 @@ export type ClaimableIssue = {
   number: number;
   title: string;
   projectId: string;
-  voteCount: number;
+  priority: number | null;
   createdAt: Date;
   /** Open, or merged_broken: force-merged and judged faulty (#force-merge). */
   substatus: Substatus;
@@ -50,7 +50,7 @@ export async function findClaimableIssues(
         number: true,
         title: true,
         projectId: true,
-        voteCount: true,
+        priority: true,
         createdAt: true,
         substatus: true,
       },
@@ -76,7 +76,7 @@ export async function findClaimableIssues(
       number: true,
       title: true,
       projectId: true,
-      voteCount: true,
+      priority: true,
       createdAt: true,
       substatus: true,
     },

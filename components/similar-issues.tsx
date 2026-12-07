@@ -66,7 +66,7 @@ export function SimilarIssues({ title, id }: { title: string; id?: string }) {
                 </a>
                 <span className="text-xs text-zk-text2">
                   {statusLabels[issue.status]} ·{" "}
-                  {issue.kind === "idea" ? `score ${issue.voteCount}` : `importance ${issue.voteCount}`}
+                  {issue.priority ? `priority ${issue.priority} of 5` : "no priority yet"}
                 </span>
               </li>
             ))}

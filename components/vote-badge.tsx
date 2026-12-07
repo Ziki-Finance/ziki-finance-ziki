@@ -1,7 +1,6 @@
 "use client";
 
 import { useOptimistic, useState, useTransition } from "react";
-import { toggleVoteAction } from "@/app/actions/issues";
 import { voteNoteCommentAction } from "@/app/(app)/[org]/[project]/settings/notes/actions";
 
 type Direction = "up" | "down";
@@ -146,35 +145,6 @@ function VoteBadge({ up, down, voted, myVote, label, positive, votable, words, a
         {single ? null : part("down", counts.down, onlyUp ? hidden : onlyDown ? big : small, testId.down)}
       </span>
     </span>
-  );
-}
-
-/**
- * An issue's importance (#importance): one count with no down side.
- * Importance is a toggle, so where it is
- * votable a tap marks it important and a second tap takes the mark off.
- */
-export function ImportanceVoteBadge({ bugId, count, voted = false, votable }: {
-  bugId: string;
-  count: number;
-  voted?: boolean;
-  votable: boolean;
-}) {
-  return (
-    <VoteBadge
-      up={Math.max(0, count)}
-      down={null}
-      voted={voted}
-      label={({ up, voted: marked }) => `Importance ${up}${marked ? ", marked important by you" : ""}`}
-      positive={false}
-      votable={votable}
-      words={{ up: "mark important", down: "", upCount: "importance", downCount: "", noun: "issue" }}
-      act={async () => {
-        const result = await toggleVoteAction(bugId, 1);
-        return { error: result.error };
-      }}
-      testId={{ box: "importance-count", up: "importance-up", down: "importance-down" }}
-    />
   );
 }
 

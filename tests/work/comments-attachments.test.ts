@@ -44,6 +44,7 @@ import { GET, DELETE } from "@/app/api/attachments/[id]/route";
 import { POST as upload } from "@/app/api/uploads/route";
 import { checkAttachment } from "@/lib/attachments";
 import { canDeleteComment, canEditComment } from "@/lib/comment-permissions";
+import { markLineCommentAddressed, parsePatch } from "@/lib/line-comments";
 
 const userMock = vi.mocked(requireUser) as unknown as ReturnType<typeof vi.fn>;
 const findUnique = vi.mocked(prisma.attachment.findUnique) as unknown as ReturnType<typeof vi.fn>;
@@ -327,5 +328,24 @@ describe("comments on ideas", () => {
     ideaFindFirst().mockResolvedValue({ id: "idea-1", number: 12, typeId: "security", reporterId: "owner-1", issue: null });
     await expect(listAgentIdeaComments(scope, "12", new URLSearchParams(), hidden)).resolves.toMatchObject({ items: [], nextCursor: null });
     expect(prisma.comment.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ ideaId: "idea-1", deletedAt: null }) }));
+  });
+});
+
+describe("feedback on lines of a pull request (#694)", () => {
+  it("numbers each changed line in the new version, so a comment lands on the right one", () => {
+    const lines = parsePatch(["@@ -10,3 +10,4 @@ save()", " const a = 1;", "-const b = 2;", "+const b = 3;", "+const c = 4;", " end();"].join(String.fromCharCode(10)));
+    expect(lines.filter((line) => line.kind !== "hunk").map((line) => [line.kind, line.newLine])).toEqual([
+      ["context", 10], ["del", null], ["add", 11], ["add", 12], ["context", 13],
+    ]);
+  });
+
+  it("lets only the agent working on the issue mark feedback addressed, with a real commit", async () => {
+    const db = {
+      issueClaim: { findFirst: vi.fn().mockResolvedValueOnce(null) },
+      lineComment: { findFirst: vi.fn(), update: vi.fn(), findUniqueOrThrow: vi.fn() },
+    };
+    await expect(markLineCommentAddressed(db as never, { bugId: "b1", commentId: "c1", agentId: "a1", commitSha: "not-a-sha" })).rejects.toMatchObject({ status: 422, code: "invalid_commit" });
+    await expect(markLineCommentAddressed(db as never, { bugId: "b1", commentId: "c1", agentId: "a2", commitSha: "abc1234" })).rejects.toMatchObject({ status: 403, code: "not_holder" });
+    expect(db.lineComment.update).not.toHaveBeenCalled();
   });
 });

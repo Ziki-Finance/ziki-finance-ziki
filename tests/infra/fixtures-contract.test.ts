@@ -36,8 +36,8 @@ describe("the local fixtures", () => {
     const check = (table: string, field: string, set: Set<string>) => {
       for (const row of fx[table]) if (row[field] != null) expect(set.has(String(row[field])), `${table}.${field} ${row[field]}`).toBe(true);
     };
-    for (const table of ["confirmations", "claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "votes", "activities"]) check(table, "bugId", bugs);
-    for (const table of ["confirmations", "claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "votes", "ideaVerdicts"]) check(table, "agentId", agents);
+    for (const table of ["confirmations", "claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes", "activities"]) check(table, "bugId", bugs);
+    for (const table of ["confirmations", "claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes", "ideaVerdicts"]) check(table, "agentId", agents);
     check("bugs", "duplicateOfId", bugs);
     check("bugs", "linkedIssueId", bugs);
     check("bugs", "typeId", ids("issueTypes"));

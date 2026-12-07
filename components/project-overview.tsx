@@ -6,7 +6,7 @@ import { ProjectOverviewJoinButton } from "@/components/project-overview-join-bu
 import { ProjectJoinRequestButton } from "@/components/project-join-request-button";
 import { ProjectPendingJoinRequestsBanner } from "@/components/project-pending-join-requests";
 import { Badge } from "@/components/ui/badge";
-import { issuesPath, marketingPath, orgHomePath, projectRef, settingsPath } from "@/lib/project-paths";
+import { issuesPath, marketingPath, orgHomePath, projectPath, projectRef, settingsPath } from "@/lib/project-paths";
 import { publicIssuesPath, publicContributePath } from "@/lib/public-project-paths";
 import { safeHref } from "@/lib/rich-text";
 import type { ProjectOverviewData } from "@/lib/project-overview";
@@ -80,6 +80,8 @@ export function ProjectOverviewView({
   workHref: string | null;
 }) {
   const { project } = data;
+  // The people the Contributors panel shows: the maintainer and the members listed under them (#1020).
+  const listedPeople = (project.maintainer ? 1 : 0) + project.contributors.length;
   const ref = projectRef(project.organisation.slug, project.slug);
   const repositories = [
     ...(project.repoUrl ? [{ label: "GitHub", url: project.repoUrl, detail: null }] : []),
@@ -263,6 +265,12 @@ export function ProjectOverviewView({
               >
                 View Issues →
               </Link>
+              <Link
+                href={projectPath(ref, "/releases")}
+                className="inline-flex min-h-10 items-center rounded-xl border border-zk-border bg-zk-surface px-4 py-2 text-sm font-semibold text-zk-text hover:bg-zk-chip"
+              >
+                Releases →
+              </Link>
             </section>
           ) : null}
         </div>
@@ -308,9 +316,9 @@ export function ProjectOverviewView({
             {!project.maintainer && project.contributors.length === 0 ? (
               <p className="mt-3 text-sm text-zk-muted">No contributors are listed yet.</p>
             ) : null}
-            {project.contributorCount > project.contributors.length ? (
+            {project.contributorCount > listedPeople ? (
               <p className="mt-4 text-xs text-zk-muted">
-                And {project.contributorCount - project.contributors.length} more contributor{project.contributorCount - project.contributors.length === 1 ? "" : "s"}.
+                And {project.contributorCount - listedPeople} more contributor{project.contributorCount - listedPeople === 1 ? "" : "s"}.
               </p>
             ) : null}
           </section>
