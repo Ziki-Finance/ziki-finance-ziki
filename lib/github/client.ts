@@ -28,6 +28,8 @@ export class GitHubError extends Error {
     readonly status: number,
     message: string,
     readonly documentation?: string,
+    /** What went wrong, when callers act on it: `no_access` is a private repository Ziki can't see. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "GitHubError";

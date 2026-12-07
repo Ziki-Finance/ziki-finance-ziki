@@ -1,5 +1,6 @@
 import "server-only";
 import type { GitHubClient } from "@/lib/github/client";
+import { noAccessError } from "@/lib/github/repo-access-message";
 import type { PullRequestRef } from "@/lib/github/pull-request-url";
 import type { PullRequestSnapshot, SnapshotCheck, SnapshotReview } from "@/lib/github/snapshot-types";
 
@@ -144,12 +145,21 @@ async function pages<T>(client: GitHubClient, path: string, pick: (page: unknown
   return rows;
 }
 
-/** One read of the pull request on GitHub. A pull request GitHub doesn't know comes back as `not_found`. */
+/**
+ * One read of the pull request on GitHub. A pull request GitHub doesn't know, in a repository Ziki can see, comes
+ * back as `not_found`. When Ziki can't see the repository at all it throws a GitHubError saying so, because then
+ * GitHub's 404 says nothing about the pull request.
+ */
 export async function readPullRequest(client: GitHubClient, ref: PullRequestRef, now = new Date()): Promise<PullRequestSnapshot> {
   const repo = repoPath(ref);
   let pull = await client.getOrNull<GhPull>(`${repo}/pulls/${ref.number}`);
   if (!pull) {
-    return notFoundSnapshot(ref, now);
+    // Can Ziki see the repository? If not, the pull request may well exist: say what's really wrong.
+    if (!(await client.getOrNull<unknown>(repo))) throw noAccessError(ref, client.auth);
+    // A pull request opened moments ago: ask once more before calling it missing.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    pull = await client.getOrNull<GhPull>(`${repo}/pulls/${ref.number}`);
+    if (!pull) return notFoundSnapshot(ref, now);
   }
   // GitHub works out `mergeable` in the background after a push; ask once more.
   if (pull.state === "open" && pull.mergeable === null) {

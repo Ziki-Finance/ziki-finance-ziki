@@ -120,6 +120,7 @@ import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { CategoryBadge } from "@/components/category-badge";
 import { bugSearchSort, ideaSearchSort, searchWorkItems, typesenseFilter } from "@/lib/search-index";
 import { judgementBars } from "@/lib/agent-api/tested-status";
+import { shareFeedCapacity } from "@/lib/work-feed-share";
 
 /* Distinct browser-tab title; the root layout appends the site name. */
 export const metadata = { title: "Issues" };
@@ -186,8 +187,6 @@ const FEED_SECTION_STEPS: Record<FeedSection, readonly Substatus[]> = {
 const OVERVIEW_STEP_PARAM = "step";
 /** How many suggestions the Human Review tab shows on a page (pages under it). */
 const NEW_TICKETS_SHOWN = 30;
-/** How many cards each section shows before its Show all link. */
-const FEED_SECTION_SIZE = 6;
 /** A feed card's holding claim, with what its clocks need (#claims). */
 type FeedClaim = ClockInput & { claimedAt: Date | null; agent: { name: string; pausedAt: Date | null } | null; beneficiary: { name: string } | null };
 
@@ -825,12 +824,15 @@ export async function IssuesList({
         if (overviewTab === "all") {
           const counts = new Map<string, number>();
           if (!overviewSection) {
-            const groups: FeedGroup[] = await Promise.all(FEED_SECTIONS.map(async ({ key, title }) => {
-              const sectionWhere: Prisma.BugWhereInput = { AND: [where, feedSectionWhere(key)] };
-              const [rows, count] = await Promise.all([
-                sectionRows(key, sectionWhere, 0, FEED_SECTION_SIZE),
-                db.bug.count({ where: sectionWhere }),
-              ]);
+            // #1674: the page shows about FEED_CAPACITY cards in all, shared by what each section holds: a lone
+            // Todo fills the page, and every section shrinks as the others fill up. So count first, then read.
+            const sectionWheres = FEED_SECTIONS.map(({ key }): Prisma.BugWhereInput => ({ AND: [where, feedSectionWhere(key)] }));
+            const sectionCounts = await Promise.all(sectionWheres.map((sectionWhere) => db.bug.count({ where: sectionWhere })));
+            const shown = shareFeedCapacity(sectionCounts);
+            const groups: FeedGroup[] = await Promise.all(FEED_SECTIONS.map(async ({ key, title }, index) => {
+              const sectionWhere = sectionWheres[index];
+              const count = sectionCounts[index];
+              const rows = shown[index] > 0 ? await sectionRows(key, sectionWhere, 0, shown[index]) : [];
               counts.set(key, count);
               const items = rows.map((row) => toItem(row, key));
               // The newest delivery tops Needs your OK, celebrated (#just-delivered).

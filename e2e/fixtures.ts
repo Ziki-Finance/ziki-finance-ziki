@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { authFile, nameFor, widthOf, type Role, type Width } from "./users";
 import { e2eDb } from "./db";
 
@@ -119,4 +119,26 @@ export function escapeRe(text: string) {
 export async function expectNoHorizontalScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, "page scrolls sideways").toBeLessThanOrEqual(1);
+}
+
+/**
+ * Clicks a control that saves through a server action and waits for the server's answer (#1661, #1659), so the
+ * next step reads or reloads only after the write is done, never on a fixed timeout racing it.
+ */
+export async function clickAndSave(page: Page, control: Locator) {
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "POST" && Boolean(response.request().headers()["next-action"]),
+    { timeout: 30_000 },
+  );
+  await control.click();
+  const response = await saved;
+  expect(response.ok(), `the save answered ${response.status()}`).toBe(true);
+}
+
+/** Reloads until `check` passes (#1659): a list read from the search fallback can show a just-saved row a moment late. */
+export async function expectAfterReload(page: Page, check: () => Promise<void>, timeout = 20_000) {
+  await expect(async () => {
+    await page.reload();
+    await check();
+  }).toPass({ timeout, intervals: [500, 1_000, 2_000] });
 }

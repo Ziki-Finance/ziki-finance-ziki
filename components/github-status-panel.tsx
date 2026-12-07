@@ -24,6 +24,11 @@ export type GitHubStatusPanelProps = {
   powers: GitHubStatusPowers;
   /** An agent's report newer than Ziki's read, when there is one. */
   newerAgentReport: { agentName: string; note: string; at: string } | null;
+  /**
+   * The pull request's repository is private and Ziki can't see it, so GitHub's "not found" says nothing about the
+   * pull request. `settingsHref` is the project's Code settings, for someone who can connect the GitHub App there.
+   */
+  noAccess?: { repo: string; owner: string; connection: "app" | "token" | "none"; settingsHref: string | null } | null;
 };
 
 /** Read again on open when Ziki's last read is older than this. */
@@ -108,7 +113,7 @@ function stateChip(snapshot: PullRequestSnapshot) {
  * way and who has to act on each, its checks and reviews. The buttons that
  * move the issue (merge, send back) stay in view.
  */
-export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, powers, newerAgentReport }: GitHubStatusPanelProps) {
+export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, powers, newerAgentReport, noAccess = null }: GitHubStatusPanelProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
@@ -145,15 +150,17 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bugId]);
 
-  const snapshot = status?.snapshot;
-  const diagnosis = status?.diagnosis;
+  // A "not found" read from a repository Ziki can't see is no verdict on the pull request: show the access problem instead.
+  const shown = noAccess ? null : status;
+  const snapshot = shown?.snapshot;
+  const diagnosis = shown?.diagnosis;
   const number = /\/pull\/(\d+)/.exec(pullRequestUrl)?.[1];
   const canSendBack = powers.act && (issueStatus === "done" || issueStatus === "merge");
   const chip = snapshot ? stateChip(snapshot) : null;
 
   const verdictText = diagnosis ? VERDICT_TEXT[diagnosis.verdict] : "text-zk-text2";
   const actions =
-    status && ((canSendBack && diagnosis!.verdict !== "ready" && diagnosis!.verdict !== "merged") || (powers.merge && issueStatus === "merge" && diagnosis!.canMerge));
+    shown && ((canSendBack && diagnosis!.verdict !== "ready" && diagnosis!.verdict !== "merged") || (powers.merge && issueStatus === "merge" && diagnosis!.canMerge));
 
   // A step of the issue's Status progress (#github-status, #status-progress): "GitHub – Error" with GitHub's verdict;
   // opened, what's in the way and who acts, the checks, the buttons. Merge and send back stay in view.
@@ -161,10 +168,10 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
     <ProgressEvent
       ariaLabel="GitHub status"
       testId="github-status"
-      dataState={diagnosis?.verdict ?? "unknown"}
-      tone={diagnosis ? VERDICT_TONE[diagnosis.verdict] : "muted"}
-      label={<>GitHub – {diagnosis ? VERDICT_LABEL[diagnosis.verdict] : pending ? "Reading…" : "Not read yet"}</>}
-      caption={<>{number ? `PR #${number}` : "Pull request"}{chip ? ` · ${chip.label}` : ""}{snapshot && snapshot.checks.length > 0 ? ` · ${summaryCounts(snapshot.checks)}` : ""}</>}
+      dataState={noAccess ? "no_access" : diagnosis?.verdict ?? "unknown"}
+      tone={noAccess ? "warn" : diagnosis ? VERDICT_TONE[diagnosis.verdict] : "muted"}
+      label={<>GitHub – {noAccess ? "Private repository" : diagnosis ? VERDICT_LABEL[diagnosis.verdict] : pending ? "Reading…" : "Not read yet"}</>}
+      caption={<>{number ? `PR #${number}` : "Pull request"}{noAccess ? " · Ziki can't see it" : chip ? ` · ${chip.label}` : ""}{snapshot && snapshot.checks.length > 0 ? ` · ${summaryCounts(snapshot.checks)}` : ""}</>}
       footer={
         <>
           {actions ? (
@@ -192,7 +199,7 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
               ) : null}
             </div>
           ) : null}
-          {message ? (
+          {message && !(noAccess && !message.ok) ? (
             <p role={message.ok ? "status" : "alert"} className={`m-0 text-xs font-semibold ${message.ok ? "text-zk-ok-fg" : "text-zk-bad-fg"}`}>
               {message.text}
             </p>
@@ -200,12 +207,16 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
         </>
       }
     >
-          <p role="status" className={`m-0 text-xs font-semibold ${verdictText}`}>
-            {status ? diagnosis!.headline : pending ? "Reading the pull request on GitHub…" : "Ziki hasn't read this pull request on GitHub yet."}
-          </p>
+          {noAccess ? (
+            <NoAccessNote access={noAccess} />
+          ) : (
+            <p role="status" className={`m-0 text-xs font-semibold ${verdictText}`}>
+              {shown ? diagnosis!.headline : pending ? "Reading the pull request on GitHub…" : "Ziki hasn't read this pull request on GitHub yet."}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2 text-xs text-zk-muted">
             <a href={pullRequestUrl} target="_blank" rel="noreferrer" className="font-semibold text-zk-accent hover:underline">Open on GitHub ↗</a>
-            {status ? <span>· checked {ago(status.checkedAt, now)}</span> : null}
+            {shown ? <span>· checked {ago(shown.checkedAt, now)}</span> : null}
             {powers.refresh ? (
               <button type="button" className={SMALL} disabled={pending} onClick={() => run("refresh", () => refreshGitHubStatusAction(bugId))} aria-label="Check GitHub again">
                 <svg viewBox="0 0 24 24" className={`h-3 w-3 ${busy === "refresh" ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
@@ -220,7 +231,7 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
             </span>
           ) : null}
 
-          {status && diagnosis!.blockers.length > 0 ? (
+          {shown && diagnosis!.blockers.length > 0 ? (
             <ul aria-label="What's in the way" className="m-0 flex list-none flex-col gap-2 p-0">
               {diagnosis!.blockers.map((blocker) => (
                 <li key={blocker.id} data-kind={blocker.kind} className="flex gap-2">
@@ -284,6 +295,31 @@ export function GitHubStatusPanel({ bugId, pullRequestUrl, issueStatus, status, 
             </p>
           ) : null}
     </ProgressEvent>
+  );
+}
+
+/** Why Ziki can't read the pull request, and how to connect the GitHub App to its repository. */
+function NoAccessNote({ access }: { access: NonNullable<GitHubStatusPanelProps["noAccess"]> }) {
+  const [owner, repo] = access.repo.split("/");
+  const why =
+    access.connection === "app"
+      ? `The GitHub App connected to this project doesn't include ${access.repo}.`
+      : "This project has no GitHub App connected, so Ziki can only read public repositories.";
+  return (
+    <div role="status" data-testid="github-no-access" className="flex flex-col gap-1.5 rounded-lg bg-zk-warn-bg p-2.5 text-xs text-zk-warn-fg">
+      <p className="m-0 font-semibold">
+        {access.repo} is a private repository, and Ziki can&apos;t see it. The pull request may be fine: Ziki just can&apos;t check it.
+      </p>
+      <p className="m-0">{why} To connect it, an owner or admin of this organisation:</p>
+      <ol className="m-0 flex list-decimal flex-col gap-0.5 pl-4">
+        <li>Opens Project settings › Code and chooses Connect GitHub App{access.connection === "app" ? " (or Change installation)" : ""}.</li>
+        <li>On GitHub, installs Ziki&apos;s app on {owner}, with access to {repo} or to all repositories.</li>
+        <li>Comes back here and chooses Check.</li>
+      </ol>
+      {access.settingsHref ? (
+        <a href={access.settingsHref} className="self-start font-semibold text-zk-accent hover:underline">Open Code settings</a>
+      ) : null}
+    </div>
   );
 }
 
