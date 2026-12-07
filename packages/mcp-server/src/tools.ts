@@ -455,19 +455,19 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/ideas",
     projectScoped: true,
-    body: ["title", "summary", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "humanApproval", "humanApprovalReason", "security"],
+    body: ["title", "summaryPlaintext", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "humanApproval", "humanApprovalReason", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
     input: {
       idempotencyKey,
       projectId,
       title: z.string().trim().min(3).max(200).describe("Short title, 3-200 characters."),
-      summary: z
+      summaryPlaintext: z
         .string()
         .trim()
         .min(20)
         .max(300)
         .describe(
-          "Required. Up to 3 short lines of plain text (20-300 characters, no Markdown) a person can read at a glance: what is wrong or wanted, and where. Attach a screenshot with attachmentIds when you can.",
+          "Required. The summary, plain text only (hence the name): up to 3 short lines (20-300 characters, no Markdown) a person can read at a glance: what is wrong or wanted, and where. Attach a screenshot with attachmentIds when you can.",
         ),
       description: z
         .string()

@@ -10,7 +10,7 @@ import { fileIssue, ok, refused, toIssue, unique } from "./helpers";
  */
 const task = (label: string) => ({
   title: unique(label),
-  summary: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
+  summaryPlaintext: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
   description: "Write and publish a post for people who already use the issue list.",
   idempotencyKey: randomUUID(),
   acknowledgeSimilar: true,
