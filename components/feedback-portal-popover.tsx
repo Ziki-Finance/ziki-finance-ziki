@@ -67,10 +67,9 @@ export function FeedbackPortalPopover({
             ? `relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border bg-zk-surface transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue ${
                 open ? "border-electric-blue-strong text-electric-blue-strong" : "border-zk-border text-zk-text2 hover:bg-zk-chip hover:text-zk-text"
               }`
-            : `inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-zk-accent ${
-                open
-                  ? "border-electric-blue-strong bg-electric-blue-strong/10 text-electric-blue-strong"
-                  : "border-zk-border bg-zk-surface text-zk-text hover:bg-zk-chip"
+            : // #1075: a quiet ghost button, so it sits beside the project's other links without drawing the eye.
+              `inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-zk-accent ${
+                open ? "bg-zk-chip text-zk-text" : "text-zk-muted hover:bg-zk-chip hover:text-zk-text"
               }`
         }
       >
@@ -82,11 +81,11 @@ export function FeedbackPortalPopover({
           </svg>
         ) : (
           <>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            {/* A speech bubble: feedback. */}
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
             </svg>
-            Feedback portal
+            Feedback
           </>
         )}
       </button>
@@ -153,15 +152,6 @@ export function FeedbackPortalPopover({
             </Link>
           </div>
 
-          <div className="mt-3.5 border-t border-zk-divider pt-3">
-            <Link
-              href={portalPath}
-              onClick={() => setOpen(false)}
-              className="inline-block text-xs font-semibold text-electric-blue-strong hover:underline"
-            >
-              Organization feedback portal
-            </Link>
-          </div>
         </div>
       ) : null}
     </div>

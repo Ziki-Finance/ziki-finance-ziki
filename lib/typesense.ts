@@ -32,6 +32,7 @@ export type WorkItemDocument = {
   isDeleted: boolean;
   isBoosted: boolean;
   boostedAt?: number;
+  /** The priority sort key (`prioritySortKey`): the field keeps its old name until the collection is rebuilt. */
   voteCount: number;
   score: number;
   /** Always 0: issue rewards are gone, but the live collection requires the field until it is rebuilt. */

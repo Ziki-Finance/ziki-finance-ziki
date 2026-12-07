@@ -18,7 +18,7 @@ export type ReadyIssue = {
   number: number;
   title: string;
   projectId: string;
-  voteCount: number;
+  priority: number | null;
   assigneeId: string | null;
   createdAt: Date;
 };
@@ -56,7 +56,7 @@ export async function findReadyIssues(
         number: true,
         title: true,
         projectId: true,
-        voteCount: true,
+        priority: true,
         assigneeId: true,
         createdAt: true,
       },

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { moveIssueByHand } from "@/lib/issue-hand-move";
+import { reopenWork, reopenWorkSchema } from "@/lib/reopen-work";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 import { revalidateIssue } from "@/lib/revalidate-issue";
 import { IssueApiError } from "@/lib/agent-api/errors";
@@ -92,4 +93,26 @@ export async function ownerArchiveIdeaAction(ideaId: string, reason: string, evi
   const owned = await ownedIdea(ideaId);
   if ("error" in owned) return { error: owned.error as string };
   return ideaStep(() => ownerArchiveIdea(owned.scope, owned.ideaId, { reason: reason as IdeaArchiveReason, evidence: evidence.trim().slice(0, 10_000) }));
+}
+
+/**
+ * The owner or an admin reopens delivered, merged or Live work with a reason (#784), from the issue's ⋯ menu: the
+ * same core as a manager agent's `POST /api/v1/issues/{id}/reopen-work` (lib/reopen-work.ts).
+ */
+export async function ownerReopenWorkAction(
+  bugId: string,
+  input: { summary: string; description: string; reverted: boolean; rebid: boolean },
+): Promise<OwnerMoveResult> {
+  const user = await requireUser();
+  const existing = await prisma.bug.findUnique({ where: { id: bugId }, select: { organisationId: true, isDeleted: true } });
+  if (!existing || existing.isDeleted) return { error: "Issue not found" };
+  const access = await organisationAccessFor(user.id, existing.organisationId, user.role);
+  if (!access.admin) return { error: "Only an owner or admin of this organisation can reopen this work." };
+  const parsed = reopenWorkSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the summary and description." };
+  const result = await reopenWork({ userId: user.id, agent: null }, bugId, parsed.data);
+  if (!result.ok) return { error: result.message };
+  revalidatePath("/[org]/[project]", "layout");
+  revalidateIssue();
+  return { ok: true };
 }

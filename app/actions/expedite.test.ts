@@ -28,6 +28,13 @@ const mockPrisma = vi.hoisted(() => ({
     findUnique: vi.fn(),
     update: vi.fn(),
   },
+  priorityVote: {
+    findUnique: vi.fn(async () => null),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    findMany: vi.fn(async () => [{ level: 5 }]),
+  },
   $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
     cb(mockPrisma)
   ),
@@ -106,10 +113,14 @@ describe("expedite actions", () => {
         expect(result.quotaRemaining).toBe(1);
       }
 
+      // #1573: expediting is this person's priority 5 vote, and the issue's priority is recounted from the votes.
+      expect(mockPrisma.priorityVote.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ bugId: "bug-1042", userId: "user-1", level: 5 }) })
+      );
       expect(mockPrisma.bug.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "bug-1042" },
-          data: expect.objectContaining({ isBoosted: true }),
+          data: expect.objectContaining({ priority: 5, priorityVoteCount: 1 }),
         })
       );
 

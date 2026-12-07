@@ -104,7 +104,7 @@ vi.mock("@/lib/your-call", async (importOriginal) => ({ ...(await importOriginal
 import { IssuesList } from "@/app/(app)/[org]/[project]/issues/_list/issues-list";
 import { requireProject } from "@/lib/project-route";
 import { organisationAccessFor } from "@/lib/organisation-access";
-import { answerFrom, topShare, urgencyOf, yardsticksFor, type UrgencySignals } from "@/lib/your-call";
+import { answerFrom, urgencyOf, type UrgencySignals } from "@/lib/your-call";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { addCommentAction } from "@/app/actions/issues";
 import { answerYourCallAction } from "@/app/actions/your-call";
@@ -118,7 +118,7 @@ const BUG = {
   createdByAgentId: null,
   status: "open",
   substatus: "requires_confirmation",
-  voteCount: 2,
+  priority: 2, priorityVoteCount: 2,
   proofLinks: ["https://github.com/acme/web/pull/1", "https://github.com/acme/web/pull/2"],
   isDeleted: false,
   isBoosted: false,
@@ -129,7 +129,7 @@ const BUG = {
   reporter: { name: "Rita Reporter", role: "user", image: null },
   assignee: { name: "Bob Builder", role: "user", image: null },
   project: { slug: "acme", organisation: { slug: "zedu" } },
-  votes: [],
+  priorityVotes: [],
   _count: { comments: 3, attachments: 1 },
 };
 
@@ -460,39 +460,19 @@ describe("agents dock settings", () => {
 describe("Your call urgency", () => {
   const NOW = new Date("2026-11-03T12:00:00Z").getTime();
   const days = (n: number) => new Date(NOW + n * 24 * 60 * 60 * 1000);
-  /** A project's open issues as the database counts them: one row per importance value. */
-  const spread = (values: number[]) => [...new Set(values)].map((importance) => ({ importance, count: values.filter((v) => v === importance).length }));
-  const yardsticks = yardsticksFor(spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
-  const issue = (over: Partial<UrgencySignals>): UrgencySignals => ({ isBoosted: false, importance: 0, since: days(-1), ...over });
+  const issue = (over: Partial<UrgencySignals>): UrgencySignals => ({ isBoosted: false, priority: null, since: days(-1), ...over });
 
-  it("is Critical when boosted, due soon or overdue, or among the most important, and says why", () => {
-    expect(urgencyOf(issue({ isBoosted: true }), yardsticks, NOW)).toEqual({ urgency: "critical", reasons: ["Boosted"] });
-    expect(urgencyOf(issue({ importance: 10 }), yardsticks, NOW).urgency).toBe("critical");
+  it("is Critical when boosted or priority 5, and says why", () => {
+    expect(urgencyOf(issue({ isBoosted: true }), NOW)).toEqual({ urgency: "critical", reasons: ["Boosted"] });
+    expect(urgencyOf(issue({ priority: 5 }), NOW).urgency).toBe("critical");
   });
 
-  it("is High for high importance or a long split, Medium for any marks, and Low otherwise", () => {
-    expect(urgencyOf(issue({ importance: 8 }), yardsticks, NOW).urgency).toBe("high");
-    expect(urgencyOf(issue({ since: days(-9) }), yardsticks, NOW)).toEqual({ urgency: "high", reasons: ["Split for 9 days"] });
-    expect(urgencyOf(issue({ importance: 2 }), yardsticks, NOW).urgency).toBe("medium");
-    expect(urgencyOf(issue({}), yardsticks, NOW).urgency).toBe("low");
-  });
-
-  it("never makes nearly every issue Critical when most share one value (95 issues on 1 mark, 5 on 2)", () => {
-    const crowd = spread([...Array(95).fill(1), ...Array(5).fill(2)]);
-    expect(topShare(crowd, 0.1)).toBe(2);
-    expect(topShare(crowd, 0.3)).toBe(2);
-    const yard = yardsticksFor(crowd);
-    expect(urgencyOf(issue({ importance: 1 }), yard, NOW).urgency).toBe("medium");
-    expect(urgencyOf(issue({ importance: 2 }), yard, NOW).urgency).toBe("critical");
-    // Everyone on the same mark: nothing stands out, so nothing is Critical or High.
-    expect(topShare(spread(Array(100).fill(1)), 0.1)).toBe(0);
-    // Issues with nothing marked count towards the project's work but never qualify.
-    expect(topShare(spread([...Array(90).fill(0), ...Array(10).fill(1)]), 0.1)).toBe(1);
-    expect(topShare(spread([...Array(50).fill(0), ...Array(50).fill(1)]), 0.1)).toBe(0);
-  });
-
-  it("judges against the project's own work, so a project with nothing marked has no Critical issue", () => {
-    expect(urgencyOf(issue({ importance: 5 }), yardsticksFor([]), NOW).urgency).toBe("medium");
+  it("is High for priority 4 or a long split, Medium for priority 3, and Low otherwise", () => {
+    expect(urgencyOf(issue({ priority: 4 }), NOW).urgency).toBe("high");
+    expect(urgencyOf(issue({ since: days(-9) }), NOW)).toEqual({ urgency: "high", reasons: ["Split for 9 days"] });
+    expect(urgencyOf(issue({ priority: 3 }), NOW).urgency).toBe("medium");
+    expect(urgencyOf(issue({ priority: 1 }), NOW).urgency).toBe("low");
+    expect(urgencyOf(issue({}), NOW).urgency).toBe("low");
   });
 });
 
@@ -553,7 +533,7 @@ describe("Your call list", () => {
   const decision = (authorId: string, at: number) => ({ authorId, body: "**Decision from the owner:** Yes, the fix is ready. Please go ahead and merge it.", createdAt: T(at) });
   const issue = (over: Record<string, unknown> = {}) => ({
     id: "bug-9", number: 9, title: "Fix the header", summary: null, substatus: "requires_review", pullRequestUrl: PR, pullRequestHeadSha: "head2", updatedAt: T(0),
-    voteCount: 0, isBoosted: false, reporterId: "dave", beneficiaryUserId: "dave", project: { slug: "acme", organisation: { slug: "zedu" } },
+    priority: null, priorityVoteCount: 0, isBoosted: false, reporterId: "dave", beneficiaryUserId: "dave", project: { slug: "acme", organisation: { slug: "zedu" } },
     deliveries: [{ beneficiaryUserId: "carl", pullRequestUrl: PR }], comments: [],
     testVerdicts: [verdict({}), verdict({ goodToMerge: false, agentId: "a2", onBehalfOfUserId: "ben", agent: { name: "Ben's agent", ownerUserId: "ben" }, createdAt: T(5), updatedAt: T(5) })],
     confirmations: [], ...over,

@@ -69,6 +69,11 @@ const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
+// #1621: the send-back record has its own case; here the moves are what is checked.
+vi.mock("@/lib/send-backs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/send-backs")>()),
+  recordSendBack: vi.fn(async (_db: unknown, input: { reason: string }) => ({ reason: input.reason, label: "Sent back", clears: "", detail: null })),
+}));
 
 const tested = vi.hoisted(() => ({ refreshJudgedStatus: vi.fn() }));
 vi.mock("@/lib/agent-api/tested-status", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agent-api/tested-status")>()), refreshJudgedStatus: tested.refreshJudgedStatus }));
@@ -935,7 +940,7 @@ describe("deeper testing: what counts (#deeper-testing)", () => {
       agent: null,
       ...extra,
     });
-    const card = (verdicts: { id: string; proof: unknown }[], priority = "high") =>
+    const card = (verdicts: { id: string; proof: unknown }[], priority: number | null = 4) =>
       buildCard({
         rules,
         checks: { on: true, required: ["fixed"], guidance: [] },
@@ -955,7 +960,7 @@ describe("deeper testing: what counts (#deeper-testing)", () => {
     const onFull = buildCard({
       rules,
       checks: { on: true, required: ["fixed"], guidance: [] },
-      priority: "high",
+      priority: 4,
       deliveredSha: "abc1234",
       receipt: null,
       rows: [row("r1", { envs: ["Phone", "Desktop"] }), row("r2", { needsTwo: true }), row("r3", { route: "env" })],
@@ -966,12 +971,12 @@ describe("deeper testing: what counts (#deeper-testing)", () => {
     expect(judgementProof({ goodToMerge: true, headSha: "fedcba98", proof: proven }, ["fixed"], "abc1234").state).toBe("earlier_code");
 
     const wild = Array.from({ length: 8 }, (_, i) => row(`w${i}`, { source: "beyond" }));
-    const low = buildCard({ rules, checks: { on: true, required: [], guidance: [] }, priority: "low", deliveredSha: null, receipt: null, rows: wild, verdicts: [] });
+    const low = buildCard({ rules, checks: { on: true, required: [], guidance: [] }, priority: 1, deliveredSha: null, receipt: null, rows: wild, verdicts: [] });
     expect(low.rows.filter((r) => r.bench)).toHaveLength(2); // a low-priority card holds 6 squares
     expect(low.holes).toBe(6);
     // Criteria rows too: an author's 12 rows across 4 environments still hold no more than the card's size.
     const crit = Array.from({ length: 12 }, (_, i) => row(`c${i}`, { source: "criteria", envs: ["A", "B", "C", "D"] }));
-    expect(buildCard({ rules, checks: { on: true, required: [], guidance: [] }, priority: "urgent", deliveredSha: null, receipt: null, rows: crit, verdicts: [] }).holes).toBe(12);
+    expect(buildCard({ rules, checks: { on: true, required: [], guidance: [] }, priority: 5, deliveredSha: null, receipt: null, rows: crit, verdicts: [] }).holes).toBe(12);
   });
 });
 
@@ -997,7 +1002,7 @@ describe("deeper testing: proof is your own (#deeper-testing)", () => {
 });
 
 describe("deeper testing: nobody buries or dodges a card (#deeper-testing)", () => {
-  const delivered = bugRow({ track: "product", priority: "high", typeId: null, claims: [] });
+  const delivered = bugRow({ track: "product", priority: 4, typeId: null, claims: [] });
   const wildRow = { text: "Two tabs at once", source: "beyond", kind: "two_at_once" };
   const refusal = (promise: Promise<unknown>) => promise.then(() => null, (error: { status: number; body: { error: string } }) => ({ status: error.status, error: error.body.error }));
 

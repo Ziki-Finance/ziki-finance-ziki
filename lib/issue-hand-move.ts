@@ -1,3 +1,4 @@
+import { recordSendBack } from "@/lib/send-backs";
 import { Substatus } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -23,7 +24,9 @@ export const handMoveBodySchema = z
 /** Who moves the issue: a person (an owner or admin from the Status chip), or their manager agent. */
 export type HandMover = { userId: string; name: string | null; agent: { id: string; name: string } | null };
 
-export type HandMoveResult = { ok: true; from: Substatus; to: Substatus } | { ok: false; status: 404 | 409 | 400; error: string; message: string };
+export type HandMoveResult =
+  | { ok: true; from: Substatus; to: Substatus; sendBack?: { reason: string; label: string; clears: string; detail: string | null } }
+  | { ok: false; status: 404 | 409 | 400; error: string; message: string };
 
 /**
  * Moves an issue by hand (#owner-control, #manager-status): one of the moves `OWNER_MOVES` offers for where it is now.
@@ -65,12 +68,22 @@ export async function moveIssueByHand(
   const releaseReason = by.agent ? "manager_agent" : "owner";
   const who = by.agent ? `by the manager agent ${by.agent.name}` : "as the owner";
 
+  let sendBack: Awaited<ReturnType<typeof recordSendBack>> | null = null;
   const moved = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Bug" WHERE id = ${bugId} FOR UPDATE`;
     // Someone else may have moved it since the page loaded.
     const fresh = await tx.bug.findUniqueOrThrow({ where: { id: bugId }, select: { substatus: true } });
     if (fresh.substatus !== existing.substatus) return false;
 
+    // #1621: delivered (or shipped) work sent back says why and what clears it, before its claims are released.
+    if ((target === "in_progress" || target === "open") && ["done", "merge", "resolved"].includes(existing.status)) {
+      sendBack = await recordSendBack(tx, {
+        bugId,
+        reason: existing.status === "resolved" ? "reopened" : "sent_back_by_owner",
+        keepsClaim: target === "in_progress",
+        detail: trimmed || null,
+      });
+    }
     await tx.bug.update({ where: { id: bugId }, data });
     // #claims: delivered work sent back to In progress is back with its claim, with a new 6 hours.
     if (target === "in_progress" && existing.status !== "in_progress") await restartClaimClocks(tx, bugId);
@@ -118,5 +131,5 @@ export async function moveIssueByHand(
   });
   if (!moved) return fail(409, "moved_meanwhile", "Someone moved this issue while you were looking. Refresh the page to see where it is now.");
 
-  return { ok: true, from: existing.substatus, to };
+  return { ok: true, from: existing.substatus, to, ...(sendBack ? { sendBack } : {}) };
 }

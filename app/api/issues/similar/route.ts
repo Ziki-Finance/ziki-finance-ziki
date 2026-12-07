@@ -27,7 +27,7 @@ async function trigramMatches(query: string, organisationId: string | null): Pro
   // are both served by "Bug_title_trgm_idx". Deleted issues and finished
   // ones are left out: nobody is reporting a duplicate of those.
   return prisma.$queryRaw<ScoredIssue[]>`
-    SELECT "id", "number", "title", "status", "voteCount",
+    SELECT "id", "number", "title", "status", "priority",
            GREATEST(similarity("title", ${query}), word_similarity(${query}, "title")) AS "score"
     FROM "Bug"
     WHERE "isDeleted" = false
@@ -41,7 +41,7 @@ async function trigramMatches(query: string, organisationId: string | null): Pro
 
 // Keep this retrieval in PostgreSQL: Typesense token/infix matches cannot
 // guarantee the recall of pg_trgm's `%` and `<%` operators. The established
-// score, 0.35 threshold, and vote-count ranking must remain exact until a
+// score, 0.35 threshold, and priority ranking must remain exact until a
 // parity-tested candidate strategy is available.
 
 /** Without pg_trgm (the extension needs privileges some hosts lack). */
@@ -56,8 +56,8 @@ async function plainMatches(query: string, organisationId: string | null): Promi
       status: { in: [...SIMILAR_STATUSES] },
       AND: terms.map((t) => ({ title: { contains: t, mode: "insensitive" as const } })),
     },
-    select: { id: true, number: true, title: true, status: true, voteCount: true },
-    orderBy: [{ voteCount: "desc" }, { updatedAt: "desc" }],
+    select: { id: true, number: true, title: true, status: true, priority: true },
+    orderBy: [{ priority: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
     take: SIMILAR_LIMIT,
   });
 }

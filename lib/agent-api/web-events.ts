@@ -10,7 +10,9 @@ export type WebEventType =
   | "issue.restored"
   | "comment.created"
   | "comment.edited"
-  | "comment.deleted";
+  | "comment.deleted"
+  /** #694: a person commented on a line of the issue's pull request. */
+  | "issue.line_comment";
 
 /**
  * Publish an event for something a person did in the web app (#600).

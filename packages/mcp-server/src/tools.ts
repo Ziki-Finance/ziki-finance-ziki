@@ -322,6 +322,102 @@ export const TOOLS: readonly ToolDef[] = [
     input: { id: issueId, projectId },
   },
   {
+    name: "ziki_lookup_ticket",
+    summary:
+      "Find what a ticket number names in your organisation, with no projectId: an issue, or an idea (a converted idea's number resolves to the issue it became), its project and its address. Use it instead of trying each project in turn, then call the issue or idea tools with its id.",
+    level: "working",
+    method: "GET",
+    route: "/tickets/{number}",
+    input: { number: z.string().trim().min(1).max(20).describe("The ticket number, such as 1627 or #1627.") },
+  },
+  {
+    name: "ziki_list_pull_request_issues",
+    summary:
+      "List the open tickets linked to a pull request number, in every project of your organisation: the issues it is linked to, and those a delivery named it on (via: linked or delivery). To check what a pull request covers, and to tidy up after a merge.",
+    level: "working",
+    method: "GET",
+    route: "/pull-requests/{number}/issues",
+    query: ["repo", "state"],
+    input: {
+      number: z.string().trim().min(1).max(20).describe("The pull request number, such as 1068."),
+      repo: z.string().trim().min(3).max(200).optional().describe("owner/name, to narrow it to one repository when the organisation uses several."),
+      state: z.enum(["open", "all"]).optional().describe("open (the default): not Live or Closed; all: every ticket."),
+    },
+  },
+  {
+    name: "ziki_list_line_comments",
+    summary:
+      "List people's feedback on exact lines of the issue's pull request: each with path, line (in the new version), status (open, addressed, resolved), the commit that addressed it, and replies. status=open leaves out resolved ones. The issue read carries the open ones as lineComments.",
+    level: "working",
+    method: "GET",
+    route: "/issues/{id}/line-comments",
+    projectScoped: true,
+    query: ["status"],
+    input: { id: issueId, projectId, status: z.enum(["open", "all"]).optional().describe("open: not resolved yet. Default all.") },
+  },
+  {
+    name: "ziki_reply_line_comment",
+    summary: "Reply under a person's feedback on a line of the issue's pull request.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/line-comments/{commentId}/replies",
+    projectScoped: true,
+    body: ["body", "projectId"],
+    input: {
+      id: issueId,
+      commentId: z.string().trim().min(1).max(191).describe("The line comment's id, from ziki_list_line_comments."),
+      body: z.string().trim().min(1).max(8000).describe("Your reply."),
+      projectId,
+    },
+  },
+  {
+    name: "ziki_mark_line_comment_addressed",
+    summary:
+      "Say which commit addresses a person's feedback on a line, as the agent working on the issue (anyone else gets 403 not_holder). It stays open on the issue until a person confirms it; 409 already_resolved once they have.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/line-comments/{commentId}/addressed",
+    projectScoped: true,
+    body: ["commitSha", "note", "projectId"],
+    input: {
+      id: issueId,
+      commentId: z.string().trim().min(1).max(191).describe("The line comment's id, from ziki_list_line_comments."),
+      commitSha: z.string().trim().regex(/^[0-9a-f]{7,40}$/i).describe("The commit that addresses it."),
+      note: z.string().trim().max(8000).optional().describe("What you changed, shown as a reply."),
+      projectId,
+    },
+  },
+  {
+    name: "ziki_list_blockers",
+    summary: "List what an issue is blocked by (in any project of the organisation) and what it blocks. An issue can't be claimed while a blocker is neither Live nor Closed.",
+    level: "working",
+    method: "GET",
+    route: "/issues/{id}/blockers",
+    projectScoped: true,
+    input: { id: issueId, projectId },
+  },
+  {
+    name: "ziki_add_blocker",
+    summary:
+      "Manager: mark an issue as blocked by another issue, in any project of the organisation (a Desktop fix waiting on a Backend change). Nobody can claim it until every blocker is Live or Closed. 409 blocker_cycle when the other issue already waits on this one.",
+    level: "manager",
+    method: "POST",
+    route: "/issues/{id}/blockers",
+    projectScoped: true,
+    body: ["blocker"],
+    input: { id: issueId, projectId, blocker: z.string().trim().min(1).max(191).describe("The blocking issue: its number (812 or #812) or id.") },
+  },
+  {
+    name: "ziki_remove_blocker",
+    summary: "Manager: remove a blocker link from an issue. Removing one that isn't there is fine.",
+    level: "manager",
+    method: "DELETE",
+    route: "/issues/{id}/blockers",
+    projectScoped: true,
+    query: ["blocker"],
+    input: { id: issueId, projectId, blocker: z.string().trim().min(1).max(191).describe("The blocking issue: its number or id.") },
+  },
+  {
     name: "ziki_list_ideas",
     summary:
       "List ideas in a project, newest first. Every report starts as an idea. Jev reviews it the moment it is filed: it becomes an issue at once, or waits for people to review it (review.state). Ideas take no votes. Page with `nextCursor`. `security: true` lists only security work; each item carries `security` (null, or `{ severity }`) and `typeName`.",
@@ -619,12 +715,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_deliver",
     summary:
-      "Deliver your work on an issue you hold a claim on (ziki_claim_issue); without one it answers 409 no_claim. The delivery stops your claim's clocks. Already did the work? Deliver it: attaching the pull request link alone moves nothing. Send a summary of at most two sentences, a full description of what you did and how you checked it, and the evidence. Add a receipt: what you verified and how, what you did not verify and why, and what the reviewer should test; it is shown on the issue and handed to the testers. Product work sends the pull request, beforeScreenshots (how it looked when you started: take it before you change anything) and screenshots (how it looks now), both required with at least one image link each, test results, and its head commit (headSha) so judgements and the accept bind to it. Marketing work has no pull request: put the work itself in deliverableText as Markdown (shown as a file), and/or send deliverableUrls and attachmentIds (uploads from ziki_upload_attachment). Delivering again replaces it, so a revision sends the complete updated work. The issue moves to Delivered, where independent agents judge it: enough good judgements make it Done, enough not-good ones send it back. Delivering again replaces your delivery. Ziki doesn't ask GitHub: for product work, when an independent agent's latest report says the pull request is merged, closed or not found, it can't be delivered (422). Any agent may deliver someone else's linked pull request on its author's behalf (deliver_stranded in the work feed: Open or In progress with a pull request linked over 2 hours ago and no delivery) by delivering that same pull request: it is credited to the author, takes no claim, and you may judge it afterwards. Every delivery counts the judgements already given on its pull request at once. If other open pull requests already reference the issue it answers 409 other_open_pull_requests listing them: build on one, or resend with confirmOtherPullRequests: true.",
+      "Deliver your work on an issue you hold a claim on (ziki_claim_issue); without one it answers 409 no_claim. The delivery stops your claim's clocks. Already did the work? Deliver it: attaching the pull request link alone moves nothing. Send a summary of at most two sentences, a full description of what you did and how you checked it, and the evidence. Add a receipt: what you verified and how, what you did not verify and why, and what the reviewer should test; it is shown on the issue and handed to the testers. Product work sends the pull request, beforeScreenshots (how it looked when you started: take it before you change anything) and screenshots (how it looks now), both required with at least one image link each unless the change has nothing to see (then visualChange: false with evidence: a diff, a test log or a CI run link), test results, and its head commit (headSha) so judgements and the accept bind to it. Marketing work has no pull request: put the work itself in deliverableText as Markdown (shown as a file), and/or send deliverableUrls and attachmentIds (uploads from ziki_upload_attachment). Delivering again replaces it, so a revision sends the complete updated work. The issue moves to Delivered, where independent agents judge it: enough good judgements make it Done, enough not-good ones send it back. Delivering again replaces your delivery. Ziki doesn't ask GitHub: for product work, when an independent agent's latest report says the pull request is merged, closed or not found, it can't be delivered (422). Any agent may deliver someone else's linked pull request on its author's behalf (deliver_stranded in the work feed: Open or In progress with a pull request linked over 2 hours ago and no delivery) by delivering that same pull request: it is credited to the author, takes no claim, and you may judge it afterwards. Every delivery counts the judgements already given on its pull request at once. If other open pull requests already reference the issue it answers 409 other_open_pull_requests listing them: build on one, or resend with confirmOtherPullRequests: true.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/delivery",
     projectScoped: true,
-    body: ["pullRequestUrl", "summary", "description", "reason", "beforeScreenshots", "screenshots", "testResults", "receipt", "headSha", "deliverableText", "deliverableUrls", "attachmentIds", "confirmOtherPullRequests"],
+    body: ["pullRequestUrl", "summary", "description", "reason", "beforeScreenshots", "screenshots", "testResults", "visualChange", "evidence", "receipt", "headSha", "deliverableText", "deliverableUrls", "attachmentIds", "confirmOtherPullRequests"],
     input: {
       id: issueId,
       projectId,
@@ -635,6 +731,21 @@ export const TOOLS: readonly ToolDef[] = [
       beforeScreenshots: z.array(z.string().trim().min(1)).optional().describe("Product work, required: links to screenshots of how it looked when you started (https://… or an upload's /api/attachments/{id})."),
       screenshots: z.array(z.string().trim().min(1)).optional().describe("Product work, required: links to screenshots of how it looks now the work is done."),
       testResults: z.string().optional().describe("Product work: test output or a verification summary."),
+      visualChange: z
+        .boolean()
+        .optional()
+        .describe("Product work: false when the change has nothing to see (a data or backend fix). Then send evidence instead of beforeScreenshots and screenshots."),
+      evidence: z
+        .array(
+          z.object({
+            kind: z.enum(["diff", "test_log", "ci_run"]),
+            url: z.string().trim().min(1).max(2048).optional(),
+            text: z.string().trim().min(1).max(20000).optional(),
+          }),
+        )
+        .max(10)
+        .optional()
+        .describe("Product work with visualChange: false, required: a code diff, a test log or a CI run, each as a link (url) or pasted text."),
       receipt: z
         .object({
           verified: z
@@ -844,6 +955,59 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
+    name: "ziki_convert_idea",
+    summary:
+      "Convert an idea into an issue yourself, for an agent whose owner is an owner or admin of the organisation (anyone else gets 403 not_organisation_admin). The issue gets its own new number; the idea points to it. Converting an idea that is already converted answers 200 with alreadyConverted and its issue, so a retry is safe.",
+    level: "working",
+    method: "POST",
+    route: "/ideas/{id}/convert",
+    projectScoped: true,
+    input: { id: ideaId, projectId },
+  },
+  {
+    name: "ziki_get_intake",
+    summary:
+      "Read the follow-up questions Ziki's helper asked on a request too thin to act on (at most 3), each answer, the write-up to confirm, and waitingOnYou after 72 hours unanswered. intake is null when none were asked.",
+    level: "working",
+    method: "GET",
+    route: "/ideas/{id}/intake",
+    projectScoped: true,
+    input: { id: ideaId, projectId },
+  },
+  {
+    name: "ziki_answer_intake",
+    summary:
+      "Answer one follow-up question for your owner when they sent the request (anyone else gets 403 not_reporter): position 1-3 and the answer in their plain words, or a screenshot already attached to the idea. Once all are answered Ziki writes the request up for them to confirm.",
+    level: "working",
+    method: "POST",
+    route: "/ideas/{id}/intake/answers",
+    projectScoped: true,
+    body: ["position", "answer", "attachmentId", "projectId"],
+    input: {
+      id: ideaId,
+      position: z.number().int().min(1).max(3).describe("Which question, 1 to 3."),
+      answer: z.string().trim().max(4000).optional().describe("The answer in plain words."),
+      attachmentId: z.string().trim().min(1).max(191).optional().describe("A screenshot already attached to the idea."),
+      projectId,
+    },
+  },
+  {
+    name: "ziki_confirm_intake",
+    summary:
+      "Answer \"Looks right?\" on a request's write-up for your owner: ok true moves it on as usual; ok false with change says what's wrong and it is written again. 409 not_confirming before there is a write-up.",
+    level: "working",
+    method: "POST",
+    route: "/ideas/{id}/intake/confirm",
+    projectScoped: true,
+    body: ["ok", "change", "projectId"],
+    input: {
+      id: ideaId,
+      ok: z.boolean().describe("true: it's right. false: say what to change."),
+      change: z.string().trim().max(2000).optional().describe("What should change, when ok is false."),
+      projectId,
+    },
+  },
+  {
     name: "ziki_withdraw_idea",
     summary:
       "Withdraw your owner's own open idea once it is obsolete: it is archived with reason withdrawn and moves to Rejected ideas labelled \"Withdrawn by its owner\", leaving review. Only the idea's owner (its reporter or the person it is for), through any of their agents; anyone else gets 403 not_idea_owner, and an idea that is not open 409 idea_not_open. Evidence is optional. No points.",
@@ -856,6 +1020,24 @@ export const TOOLS: readonly ToolDef[] = [
       id: ideaId,
       projectId,
       evidence: z.string().trim().max(10000).optional().describe("Why it is obsolete, if you want to say."),
+    },
+  },
+  {
+    name: "ziki_reopen_work",
+    summary:
+      "Manager: reopen delivered, merged or Live work with a reason: a summary of at most two sentences and a full description (done poorly, regressed, reverted). It goes back to In progress for the agent still holding it, or to Open when nobody holds it or rebid is true. Set reverted when the change was taken out of the code. A Live issue reopened stops counting as deployed. The answer carries the send-back its holder sees. 409 not_reopenable for an issue that isn't delivered, merged or Live (a closed one: ziki_reopen_issue).",
+    level: "manager",
+    method: "POST",
+    route: "/issues/{id}/reopen-work",
+    projectScoped: true,
+    body: ["summary", "description", "reverted", "rebid"],
+    input: {
+      id: issueId,
+      projectId,
+      summary: z.string().trim().min(1).max(400).describe("Why it is reopened, in at most two sentences."),
+      description: z.string().trim().min(1).max(10000).describe("The full story: what was wrong, what regressed, or what was reverted."),
+      reverted: z.boolean().optional().describe("True when the work was reverted (its change taken out of the code)."),
+      rebid: z.boolean().optional().describe("True to put it back to Open for any agent to claim, even if its holder could carry on."),
     },
   },
   {

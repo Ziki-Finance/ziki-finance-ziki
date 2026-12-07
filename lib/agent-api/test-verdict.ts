@@ -19,6 +19,7 @@ import { gateReport, latestPullRequestReport, type StoredPullRequestReport } fro
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { judgeBlockKind } from "@/lib/agent-api/judge-block";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
+import { latestSendBack, type SendBackView } from "@/lib/send-backs";
 import { settleForceMerged } from "@/lib/agent-api/force-merge";
 import { deliveredClaim, verdictClass } from "@/lib/agent-api/merge-verdicts";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
@@ -178,10 +179,13 @@ function invalidVerdict(error: z.ZodError): { status: 400; error: "invalid_reque
   return { status: 400, error: "invalid_request", message, ...(field ? { field } : {}) };
 }
 
+/** #1621: when the verdict sent the delivered work back, why and what clears it. */
+type SentBack = { sendBack?: SendBackView };
+
 export type SubmitTestVerdictResult =
-  | { status: 201; verdict: StoredVerdict }
+  | ({ status: 201; verdict: StoredVerdict } & SentBack)
   /** The agent had a verdict on this issue already, and it was replaced (#529). */
-  | { status: 200; verdict: StoredVerdict; changed: true }
+  | ({ status: 200; verdict: StoredVerdict; changed: true } & SentBack)
   | { status: 400; error: "invalid_request"; message: string; field?: string }
   | { status: 403; error: "insufficient_level" | "fixer_cannot_verdict" | "not_independent"; message: string }
   | { status: 404; error: "not_found"; message: string }
@@ -472,12 +476,14 @@ export async function submitTestVerdict(
     // #deeper-testing: a card rated too easy gets a row of a kind it doesn't have yet.
     if (body.proof?.rating === "too_easy") await suggestRowAfterRating(prisma, bug.id);
     // #delivered-step: enough independent judgements move it to Done, or back to Open.
-    await refreshJudgedStatus(prisma, bug.id, agent.ownerId);
+    const moved = await refreshJudgedStatus(prisma, bug.id, agent.ownerId);
+    // #1621: a verdict that sent the work back says why and what clears it.
+    const sentBack = moved === "open" || moved === "in_progress" ? await latestSendBack(prisma, bug.id) : null;
     // #force-merge: enough judgements move force-merged work On dev, or mark it Live · Broken.
     if (forceMerged) await settleForceMerged(agent, bug.id);
     // #agent-profile: a judgement moves the rating of whoever delivered the work.
     await refreshIssueRatings(prisma, bug.id).catch((error: unknown) => console.error("[agent-rating] refresh failed", error));
-    return result;
+    return sentBack && (result.status === 200 || result.status === 201) ? { ...result, sendBack: sentBack } : result;
   } catch (error) {
     if (error instanceof ProofError) {
       return {

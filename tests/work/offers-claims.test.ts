@@ -12,6 +12,8 @@ const db = vi.hoisted(() => ({
   bugActivity: { create: vi.fn(), createMany: vi.fn() },
   agent: { findUnique: vi.fn() },
   agentPostingBlock: { findFirst: vi.fn() },
+  // #1629: nothing blocks these issues.
+  issueBlocker: { findMany: vi.fn(async () => []) },
 }));
 const publish = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: db }));

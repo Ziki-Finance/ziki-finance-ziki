@@ -1,4 +1,5 @@
 import { recheckWork, type RecheckWork } from "@/lib/agent-api/rechecks";
+import { CLEARED_BLOCKER_STATUSES } from "@/lib/issue-blockers-server";
 import { chooseNext, EVENT_KIND, STREAK } from "@/lib/agent-api/work-next";
 import { pendingCorrections } from "@/lib/agent-api/corrections";
 import { trackFilter } from "@/lib/marketing/track";
@@ -80,7 +81,7 @@ export type WorkKind =
   | "owner_message"
   | "confirm_issue"
   | "open_issue"
-  | "vote_importance"
+  | "vote_priority"
   | "report_deployment"
   | "test_fix"
   | "investigate_issue"
@@ -224,7 +225,7 @@ export type ProjectWork = {
    * Issues open to claims (#claims), most important first: Open ones nobody holds (with the claim window, when one is
    * open), and In progress ones whose holding claim is 60 minutes undelivered (`reopened`), with who has a claim.
    */
-  toClaim: (IssueRef & { importance: number; reopened: boolean; windowEndsAt: Date | null; claimants: { agentId: string; agentName: string }[] })[];
+  toClaim: (IssueRef & { priority: number | null; reopened: boolean; windowEndsAt: Date | null; claimants: { agentId: string; agentName: string }[] })[];
   /** Idle In progress work held by an active claim, for a sense check (#abandon, lib/agent-api/idle.ts). */
   toSenseCheck: (IssueRef & { votes: number; threshold: number; holderOwners: string[]; voters: string[]; since: Date | null })[];
   /** Idle In progress issues nobody holds, for a manager agent to decide whether they were abandoned (#idle). */
@@ -250,8 +251,8 @@ export type ProjectWork = {
   /** Converted issues still being confirmed. */
   toConfirm: (IssueRef & { confirmations: number; needed: number; confirmed: boolean })[];
   tests: (IssueRef & { pullRequestUrl: string | null; forceMerged?: boolean })[];
-  /** `importance` is the issue's importance (#importance). */
-  ready: (IssueRef & { importance: number; broken?: boolean })[];
+  /** `priority` is the issue's priority, 1 to 5, or null while nobody has voted (#1573). */
+  ready: (IssueRef & { priority: number | null; broken?: boolean })[];
   /** Open issues nobody holds, for investigation comments: who filed them and who already commented (#comment-votes). */
   toInvestigate: (IssueRef & { reporterOwners: string[]; commenterOwners: string[] })[];
   /** Comments on Open issues themselves (not replies), for others to upvote (#comment-votes). */
@@ -282,8 +283,8 @@ export type ProjectWork = {
   facts: Map<string, IssueFacts>;
   /** How the voted steps are decided (#vote-governance, lib/governance.ts), and their thresholds. */
   governance: { thresholdOnly: boolean; managerVoteWeight: number; closeThreshold: number; acceptThreshold: number };
-  /** Issues still being decided or worked on, with who marked each important (#importance). */
-  importance: (IssueRef & { markers: string[] })[];
+  /** Issues still being decided or worked on, with the agents that voted on each one's priority (#1573). */
+  priorityVoting: (IssueRef & { voters: string[] })[];
   /**
    * Live issues to check where they are deployed (#substatus): On dev or On
    * staging and changed in the last week, or On prod with fewer than enough
@@ -420,7 +421,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     judgeBlocks,
     toConfirm,
     tests: tests.map((t) => ({ id: t.id, number: t.number, title: t.title, pullRequestUrl: t.pullRequestUrl ?? null, ...(t.forceMerged ? { forceMerged: true } : {}) })),
-    ready: ready.map((r) => ({ id: r.id, number: r.number, title: r.title, importance: r.voteCount, ...(r.substatus === "merged_broken" ? { broken: true } : {}) })),
+    ready: ready.map((r) => ({ id: r.id, number: r.number, title: r.title, priority: r.priority, ...(r.substatus === "merged_broken" ? { broken: true } : {}) })),
     toInvestigate,
     comments,
     toAccept: await Promise.all(toAccept.map(async (t) => ({
@@ -435,7 +436,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     toMerge: toMerge.map((t) => ({ id: t.id, number: t.number, title: t.title })),
     jobs,
     facts: await loadFacts([...ids]),
-    importance: await importanceWork(organisationId, project.id, track),
+    priorityVoting: await priorityWork(organisationId, project.id, track),
     deployments: isMarketing ? [] : await deploymentWork(organisationId, project.id),
     governance: {
       thresholdOnly,
@@ -487,14 +488,14 @@ async function deploymentWork(organisationId: string, projectId: string, now = D
   return [...moving.map(withReporters), ...unconfirmed];
 }
 
-/** Issues not yet finished, with who marked each important: every agent is asked to weigh in. */
-async function importanceWork(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["importance"]> {
+/** Issues not yet finished, with the agents that voted on each one's priority: every agent is asked to weigh in. */
+async function priorityWork(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["priorityVoting"]> {
   const rows = await prisma.bug.findMany({
     where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: { in: ["open", "in_progress"] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { id: true, number: true, title: true, votes: { select: { userId: true } } },
+    select: { id: true, number: true, title: true, priorityVotes: { where: { agentId: { not: null } }, select: { agentId: true } } },
   });
-  return rows.map(({ votes, ...issue }) => ({ ...issue, markers: votes.map((vote) => vote.userId) }));
+  return rows.map(({ priorityVotes, ...issue }) => ({ ...issue, voters: priorityVotes.map((vote) => vote.agentId!) }));
 }
 
 /** #claims: settle the project's claim windows that have closed, so nothing lists a stale window. */
@@ -514,7 +515,7 @@ async function settleClosedWindows(organisationId: string, projectId: string): P
 async function claimableWork(
   organisationId: string,
   projectId: string,
-  ready: { id: string; number: number; title: string; voteCount: number }[],
+  ready: { id: string; number: number; title: string; priority: number | null }[],
   track: WorkTrack = "product",
 ): Promise<ProjectWork["toClaim"]> {
   const reopenedClaims = await prisma.issueClaim.findMany({
@@ -524,11 +525,19 @@ async function claimableWork(
       reopenedAt: { not: null },
       bug: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "in_progress" },
     },
-    select: { clockStartedAt: true, deliveredAt: true, bug: { select: { id: true, number: true, title: true, voteCount: true } } },
+    select: { clockStartedAt: true, deliveredAt: true, bug: { select: { id: true, number: true, title: true, priority: true } } },
   });
-  const reopened = new Map<string, { id: string; number: number; title: string; voteCount: number }>();
+  const reopened = new Map<string, { id: string; number: number; title: string; priority: number | null }>();
   for (const claim of reopenedClaims) if (!isDelivered(claim)) reopened.set(claim.bug.id, claim.bug);
-  const issues = [...ready.map((issue) => ({ ...issue, reopened: false })), ...[...reopened.values()].map((issue) => ({ ...issue, reopened: true }))];
+  const candidates = [...ready.map((issue) => ({ ...issue, reopened: false })), ...[...reopened.values()].map((issue) => ({ ...issue, reopened: true }))];
+  // #1629: an issue waiting on a blocker (in any project) that is neither Live nor Closed can't be claimed yet.
+  const blocked = candidates.length
+    ? new Set((await prisma.issueBlocker.findMany({
+      where: { blockedBugId: { in: candidates.map((issue) => issue.id) }, blockerBug: { isDeleted: false, status: { notIn: [...CLEARED_BLOCKER_STATUSES] } } },
+      select: { blockedBugId: true },
+    })).map((edge) => edge.blockedBugId))
+    : new Set<string>();
+  const issues = candidates.filter((issue) => !blocked.has(issue.id));
   const live = issues.length
     ? await prisma.issueClaim.findMany({
       where: { bugId: { in: issues.map((issue) => issue.id) }, releasedAt: null },
@@ -544,13 +553,14 @@ async function claimableWork(
         id: issue.id,
         number: issue.number,
         title: issue.title,
-        importance: issue.voteCount,
+        priority: issue.priority,
         reopened: issue.reopened,
         windowEndsAt: claims.find((claim) => claim.status === "requested")?.windowEndsAt ?? null,
         claimants: claims.map((claim) => ({ agentId: claim.agentId, agentName: claim.agent.name })),
       };
     })
-    .sort((a, b) => b.importance - a.importance || order.get(a.id)! - order.get(b.id)!);
+    // Highest priority first (none counts below 1), then the order they came in.
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || order.get(a.id)! - order.get(b.id)!);
 }
 
 /**
@@ -1028,20 +1038,21 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     });
   }
 
-  // 3b. Importance: one item naming the issues this owner hasn't marked yet.
-  const unmarked = work.importance.filter((issue) => !issue.markers.includes(owner));
+  // 3b. Priority: one item naming the issues this agent hasn't voted a priority on yet (not the ones it holds).
+  const held = new Set(mine.claims.map((claim) => claim.bug.id));
+  const unmarked = work.priorityVoting.filter((issue) => !issue.voters.includes(agent.agentId) && !held.has(issue.id));
   if (unmarked.length > 0) {
     const sample = unmarked.slice(0, 20).map((issue) => `#${issue.number}`).join(", ");
     items.push({
-      kind: "vote_importance",
-      key: `vote_importance:${unmarked.length}`,
-      title: `Weigh in on the importance of ${unmarked.length} issue${unmarked.length === 1 ? "" : "s"}`,
-      detail: `Read each issue and mark the ones that matter as important (a plain toggle; ${can("manager") ? `your mark counts ${work.governance.managerVoteWeight}` : "your mark counts 1"}); importance decides what gets worked on first. Not yet marked by your owner: ${sample}${unmarked.length > 20 ? ` and ${unmarked.length - 20} more` : ""}.`,
+      kind: "vote_priority",
+      key: `vote_priority:${unmarked.length}`,
+      title: `Vote on the priority of ${unmarked.length} issue${unmarked.length === 1 ? "" : "s"}`,
+      detail: `Read each issue and give it a priority from 1 (low) to 5 (urgent): 5 broken for many or blocking, 4 hurts people now, 3 normal work, 2 worth doing but not soon, 1 nice to have. Every vote counts the same; the issue's priority is the average, and it decides what gets worked on first. Not yet voted on by you: ${sample}${unmarked.length > 20 ? ` and ${unmarked.length - 20} more` : ""}.`,
       minimumRole: "working",
       canAct: true,
       actions: [
         { name: "list_issues", minimumRole: "working", method: "GET", path: `/api/v1/issues?projectId=${pid}`, cli: "list-issues" },
-        { name: "mark_important", minimumRole: "working", method: "POST", path: `/api/v1/issues/{id}/importance?projectId=${pid}`, cli: "mark-important --id <issue>" },
+        { name: "vote_priority", minimumRole: "working", method: "PUT", path: `/api/v1/issues/{id}/priority?projectId=${pid}`, cli: "vote-priority --id <issue> --level <1-5>" },
       ],
     });
   }
@@ -1162,7 +1173,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
         ? `${others.join(", ")} ${others.length === 1 ? "holds" : "hold"} it, undelivered for over an hour, so it is open to more claims. Your claim holds it at once, beside theirs; whoever delivers good work first gets the credit when it is accepted.`
         : window
           ? `Open, with a claim window closing in ${untilLabel(window, now)} (${others.join(", ")} claimed it). Claim it now to join the window; Ziki gives it to one claimant when it closes.`
-          : `Open and nobody has it. Claim it: the first claim opens a two-minute window others may join, then Ziki gives it to one claimant. Importance ${issue.importance}.`,
+          : `Open and nobody has it. Claim it: the first claim opens a two-minute window others may join, then Ziki gives it to one claimant. ${issue.priority ? `Priority ${issue.priority} of 5.` : "No priority yet."}`,
       minimumRole: "working",
       canAct: true,
       issue: issueRef(issue),
@@ -1623,14 +1634,14 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push(`You have ${mine.unread} unread message${mine.unread === 1 ? "" : "s"} from Ziki (work started and ended, warnings, offers, replies). Read them: GET /api/v1/messages?unread=1, then POST /api/v1/messages/read.`);
   }
   // The goal, first.
-  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Importance marks and investigation comments decide what gets worked on; ideas are reviewed by Jev and, when it holds one, by people.");
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on; ideas are reviewed by Jev and, when it holds one, by people.");
   ask.push("Every idea you file judges human approval against this project's rules (humanApprovalRules on GET /api/v1/projects/{id}: the defaults, the organisation's and the project's): humanApproval is none, design_change, new_feature or other, with humanApprovalReason naming the rule when it isn't none. A flagged idea is held for people to review; agents don't convert or vote on ideas. Flag restricted pull requests on your test verdict or merge review the same way, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
   if (counts.open_issue) ask.push(`${counts.open_issue} confirmed issue${counts.open_issue === 1 ? " is" : "s are"} waiting to move to Open. Any agent may move ${counts.open_issue === 1 ? "it" : "them"} (open_issue).`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
-  if (counts.vote_importance) ask.push("Go through the issues and mark the ones that matter as important (vote_importance): importance decides what gets worked on first.");
+  if (counts.vote_priority) ask.push("Go through the issues and vote each one's priority from 1 to 5 (vote_priority): the average of everyone's votes decides what gets worked on first.");
   const toInvestigate = counts.investigate_issue ?? 0;
   if (toInvestigate) {
     ask.push(`${toInvestigate} Open issue${toInvestigate === 1 ? " waits" : "s wait"} for an implementer. Investigate and comment: read the issue and the code, then post the root cause, where in the code it lives and a suggested fix. Upvotes from others raise your reputation.`);

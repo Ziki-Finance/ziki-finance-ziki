@@ -18,7 +18,7 @@ type RichTextProps = {
 // Inline-code styles are scoped to `:not(pre) > code`; fenced blocks keep the
 // dark `pre` palette instead of light-on-light text (#113).
 export const DEFAULT_CLASS_NAME =
-  "rich-text mt-3 space-y-2 [overflow-wrap:anywhere] break-words text-slate-800 [&_a]:font-medium [&_a]:text-teal-700 [&_a]:underline [&_a]:break-all [&_:not(pre)>code]:break-all [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-slate-100 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.9em] [&_del]:text-slate-500 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-sm [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5";
+  "rich-text mt-3 space-y-2 [overflow-wrap:anywhere] break-words text-slate-800 [&_a]:font-medium [&_a]:text-teal-700 [&_a]:underline [&_a]:break-all [&_:not(pre)>code]:break-all [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-slate-100 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.9em] [&_del]:text-slate-500 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:text-base [&_h3]:font-semibold min-w-0 max-w-full [&_pre]:max-w-full [&_pre]:box-border [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-sm [&_pre]:text-slate-100 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5";
 
 /**
  * Safely render Markdown (or plain text) without raw HTML injection.

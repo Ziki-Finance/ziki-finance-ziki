@@ -18,8 +18,9 @@ export type KeyringAgent = {
 
 export type Keyring = { serverUrl: string; current: string | null; agents: Record<string, KeyringAgent> };
 
-export function keyringPath(): string {
-  return process.env.ZIKI_CLI_KEYRING ?? path.join(REPO_ROOT, ".ziki-cli", "agents.json");
+/** `file` (setup's `--keyring`), then ZIKI_CLI_KEYRING, then `.ziki-cli/agents.json`. */
+export function keyringPath(file?: string): string {
+  return file ?? process.env.ZIKI_CLI_KEYRING ?? path.join(REPO_ROOT, ".ziki-cli", "agents.json");
 }
 
 export function readKeyring(): Keyring {
@@ -28,8 +29,8 @@ export function readKeyring(): Keyring {
   return JSON.parse(readFileSync(file, "utf8")) as Keyring;
 }
 
-export function writeKeyring(keyring: Keyring): void {
-  const file = keyringPath();
+export function writeKeyring(keyring: Keyring, to?: string): void {
+  const file = keyringPath(to);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(keyring, null, 2)}\n`, { mode: 0o600 });
 }

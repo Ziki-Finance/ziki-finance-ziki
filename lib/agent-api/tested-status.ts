@@ -7,6 +7,8 @@ import { moveTo } from "@/lib/issue-substatus";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { afterSendBack, judgementCounts } from "@/lib/marketing/track";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
+import { sameCommit } from "@/lib/github/commit-sha";
+import { recordSendBack } from "@/lib/send-backs";
 import { checksFor, countsWithProof, loadCard, loadProofRules, NO_CHECKS, type IssueChecks, type TestCard } from "@/lib/proof";
 
 /**
@@ -64,6 +66,16 @@ export const judgedBugSelect = {
 
 export type JudgedBug = Prisma.BugGetPayload<{ select: typeof judgedBugSelect }>;
 
+/**
+ * #1619: a judgement counts only for the commit it was given on. Once a new commit is pushed (the pull request's head
+ * moved), judgements on older commits, good or not good, no longer count: the new commit is reviewed afresh. When
+ * either commit is unknown (a judgement from before commits were recorded, or GitHub never said), it counts as before.
+ */
+export function onCurrentCommit(verdict: { headSha: string | null }, headSha: string | null): boolean {
+  if (!verdict.headSha || !headSha) return true;
+  return sameCommit(verdict.headSha, headSha);
+}
+
 /** The judgements on the delivered pull request, oldest first, as the count reads them. */
 export const judgementSelect = {
   goodToMerge: true,
@@ -92,7 +104,7 @@ export function countJudgements(
   // #791: only the agent that did the work is left out (the claim's, in countedMergeVerdicts). A delivery filed on
   // someone's behalf with no claim leaves nobody out: the credited person's agents and the filer may judge it.
   const claim = deliveredClaim(bug);
-  const counted = verdicts.filter((v) => countsWithProof(v, checks, bug.pullRequestHeadSha));
+  const counted = verdicts.filter((v) => onCurrentCommit(v, bug.pullRequestHeadSha) && countsWithProof(v, checks, bug.pullRequestHeadSha));
   const reviewed = bug as unknown as ReviewedBug;
   return {
     good: countedMergeVerdicts(counted.filter((v) => v.goodToMerge), claim, reviewed, bug.organisationId).weight,
@@ -193,9 +205,19 @@ export async function refreshJudgedStatus(
   if (next === bug.substatus) return null;
 
   if (next === "open") {
+    // #1621: say why it came back and what clears it, in the testers' words.
+    const findings = await db.testVerdict.findMany({
+      where: { bugId, goodToMerge: false, supersededAt: null, ...(bug.track === "marketing" ? {} : { pullRequestUrl: bug.pullRequestUrl }) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 3,
+      select: { summary: true, headSha: true },
+    });
+    const current = findings.filter((v) => onCurrentCommit(v, bug.pullRequestHeadSha));
+    const detail = current.map((v) => v.summary).join(" ") || null;
     if (bug.track === "marketing") {
       const workflow = await workflowFor(bug.projectId, db);
       const sendBack = afterSendBack(bug, workflow.revisionLimit, "judgement");
+      await recordSendBack(db, { bugId, reason: "judged_not_good", keepsClaim: sendBack.keepsClaim, detail });
       if (sendBack.keepsClaim) {
         await db.bug.update({
           where: { id: bugId },
@@ -254,6 +276,7 @@ export async function refreshJudgedStatus(
     }
 
     // Judged not good to merge: back to Open, for someone to take again.
+    await recordSendBack(db, { bugId, reason: "judged_not_good", keepsClaim: false, detail, headSha: bug.pullRequestHeadSha });
     const now = new Date();
     const held = bug.claims.filter((claim) => !claim.releasedAt && claim.status === "active");
     for (const claim of held) {

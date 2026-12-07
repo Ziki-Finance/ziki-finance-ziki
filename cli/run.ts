@@ -22,7 +22,8 @@ const HELP = `ziki: the Ziki agent API from your terminal, against a LOCAL serve
 
 Setup (once, with the local server running, e.g. \`pnpm dev\`):
   pnpm ziki doctor               Check the local server, database and keyring
-  pnpm ziki setup [--reset]      Create the local CLI sandbox and its agents' keys
+  pnpm ziki setup [--reset] [--sandbox cli-<name>] [--keyring <file>]
+                                 Create the local CLI sandbox and its agents' keys
   pnpm ziki agents               List the sandbox agents (ada, bob, cara = working; dana = manager; eli = merger)
   pnpm ziki use <agent>          Act as <agent> by default
 
@@ -152,8 +153,8 @@ export async function run(argv: readonly string[], io: CliIo = { out: console.lo
       case "setup": {
         const { setupSandbox, disconnect } = await import("./setup");
         try {
-          const { sandbox, ...keyring } = await setupSandbox({ reset: single(flags, "reset") === "true", serverUrl });
-          writeKeyring(keyring);
+          const { sandbox, ...keyring } = await setupSandbox({ reset: single(flags, "reset") === "true", serverUrl, sandbox: single(flags, "sandbox") });
+          writeKeyring(keyring, single(flags, "keyring"));
           printJson(io, {
             sandbox,
             current: keyring.current,

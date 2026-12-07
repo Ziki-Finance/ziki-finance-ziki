@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { cleanEnv } from "@/lib/env-clean";
 import { deployedCommit } from "@/lib/deployed-version";
 import { githubSyncDetails, githubSyncHealth } from "@/lib/github/sync-health";
-import { calculateVoteChange } from "@/lib/voting";
+import { setPriorityVote } from "@/lib/priority";
 import { createdSummary } from "@/lib/activity-log";
 import {
   isSuperAdmin,
@@ -93,8 +93,8 @@ export async function GET(request: NextRequest) {
         WHERE table_schema = 'public'
           AND (
             (table_name = 'User' AND column_name IN ('role', 'passwordHash', 'emailVerified')) OR
-            (table_name = 'Vote' AND column_name IN ('value', 'userId', 'bugId')) OR
-            (table_name = 'Bug' AND column_name IN ('proofLinks', 'voteCount', 'status')) OR
+            (table_name = 'PriorityVote' AND column_name IN ('level', 'userId', 'bugId')) OR
+            (table_name = 'Bug' AND column_name IN ('proofLinks', 'priority', 'status')) OR
             (table_name = 'BugActivity' AND column_name IN ('type', 'summary', 'metadata')) OR
             (table_name = 'Comment' AND column_name IN ('parentId', 'body'))
           )
@@ -145,35 +145,11 @@ export async function GET(request: NextRequest) {
           },
         });
 
-        const { nextVote: upVoteVal, countDelta: upDelta } =
-          calculateVoteChange(0, 1);
-        await tx.vote.create({
-          data: { userId: user.id, bugId: bug.id, value: upVoteVal },
-        });
-        const bugUpvoted = await tx.bug.update({
-          where: { id: bug.id },
-          data: { voteCount: { increment: upDelta } },
-        });
-
-        const { nextVote: downVoteVal, countDelta: downDelta } =
-          calculateVoteChange(1, -1);
-        await tx.vote.update({
-          where: { userId_bugId: { userId: user.id, bugId: bug.id } },
-          data: { value: downVoteVal },
-        });
-        const bugDownvoted = await tx.bug.update({
-          where: { id: bug.id },
-          data: { voteCount: { increment: downDelta } },
-        });
-
-        const { countDelta: unDelta } = calculateVoteChange(-1, -1);
-        await tx.vote.delete({
-          where: { userId_bugId: { userId: user.id, bugId: bug.id } },
-        });
-        const bugUnvoted = await tx.bug.update({
-          where: { id: bug.id },
-          data: { voteCount: { increment: unDelta } },
-        });
+        // #1573: a priority vote, changed, then taken away; the priority follows each time.
+        const voter = { userId: user.id, agentId: null };
+        const voted = await setPriorityVote(tx, { bugId: bug.id }, voter, 4);
+        const changed = await setPriorityVote(tx, { bugId: bug.id }, voter, 2);
+        const cleared = await setPriorityVote(tx, { bugId: bug.id }, voter, null);
 
         const rootComment = await tx.comment.create({
           data: {
@@ -195,9 +171,9 @@ export async function GET(request: NextRequest) {
           success: true,
           userCreated: user.role === "user",
           bugCreated: bug.proofLinks.length === 1,
-          upvoteSuccess: bugUpvoted.voteCount === 1,
-          downvoteSuccess: bugDownvoted.voteCount === -1,
-          unvoteSuccess: bugUnvoted.voteCount === 0,
+          priorityVoteSuccess: voted.priority === 4,
+          priorityChangeSuccess: changed.priority === 2,
+          priorityClearSuccess: cleared.priority === null,
           threadedCommentSuccess: replyComment.parentId === rootComment.id,
           rolledBack: true,
         });
@@ -218,11 +194,11 @@ export async function GET(request: NextRequest) {
     "User.role",
     "User.passwordHash",
     "User.emailVerified",
-    "Vote.value",
-    "Vote.userId",
-    "Vote.bugId",
+    "PriorityVote.level",
+    "PriorityVote.userId",
+    "PriorityVote.bugId",
     "Bug.proofLinks",
-    "Bug.voteCount",
+    "Bug.priority",
     "BugActivity.type",
     "BugActivity.summary",
     "Comment.parentId",

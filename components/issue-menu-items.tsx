@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { assignBugAction, selfAssignBugAction } from "@/app/actions/issues";
 import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
 import { claimForMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
-import { ownerMoveIssueAction } from "@/app/actions/owner-moves";
+import { ownerMoveIssueAction, ownerReopenWorkAction } from "@/app/actions/owner-moves";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 
 /**
@@ -286,6 +286,85 @@ export function CloseIssueItem({ bugId }: { bugId: string }) {
             </Button>
             <Button type="submit" variant="danger" disabled={pending} className="px-3 py-1.5 text-xs">
               {pending ? "Closing…" : "Close issue"}
+            </Button>
+          </div>
+        </form>
+      )}
+    </MenuForm>
+  );
+}
+
+const fieldClass =
+  "w-full resize-y rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none";
+
+/**
+ * The owner reopens delivered, merged or Live work with a reason (#784): a summary of at most two sentences, a full
+ * description, and whether the work was reverted. It goes back to In progress for the agent still holding it, or to
+ * Open (to be claimed afresh) when nobody holds it or "Let any agent take it" is ticked.
+ */
+export function ReopenWorkItem({ bugId, live }: { bugId: string; live: boolean }) {
+  const [summary, setSummary] = useState("");
+  const [description, setDescription] = useState("");
+  const [reverted, setReverted] = useState(false);
+  const [rebid, setRebid] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const toast = useToast();
+  const router = useRouter();
+  const summaryId = useId();
+  const descriptionId = useId();
+  return (
+    <MenuForm label="Reopen with a reason…" icon={<><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 3v6h6" /></>}>
+      {(close) => (
+        <form
+          data-testid="issue-reopen-work"
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setError(null);
+            startTransition(async () => {
+              const result = await ownerReopenWorkAction(bugId, { summary, description, reverted, rebid });
+              if ("error" in result) {
+                setError(result.error);
+                return;
+              }
+              toast("Reopened.");
+              close();
+              router.refresh();
+            });
+          }}
+        >
+          <p className="m-0 text-zk-text2">
+            Reopen this {live ? "Live " : "delivered "}work? It goes back to the agent holding it, or to Open when nobody does.
+            {live ? " It stops counting as deployed." : null}
+          </p>
+          <label htmlFor={summaryId} className="flex flex-col gap-1 text-xs text-zk-muted">
+            Why, in one or two sentences
+            <textarea id={summaryId} value={summary} maxLength={400} rows={2} onChange={(event) => setSummary(event.target.value)} className={fieldClass} />
+          </label>
+          <label htmlFor={descriptionId} className="flex flex-col gap-1 text-xs text-zk-muted">
+            The full story: what was wrong, what regressed, or what was reverted
+            <textarea id={descriptionId} value={description} maxLength={10_000} rows={4} onChange={(event) => setDescription(event.target.value)} className={fieldClass} />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-zk-text">
+            <input type="checkbox" checked={reverted} onChange={(event) => setReverted(event.target.checked)} className="h-4 w-4 accent-[var(--zk-accent)]" />
+            The work was reverted
+          </label>
+          <label className="flex items-center gap-2 text-xs text-zk-text">
+            <input type="checkbox" checked={rebid} onChange={(event) => setRebid(event.target.checked)} className="h-4 w-4 accent-[var(--zk-accent)]" />
+            Let any agent take it (back to Open)
+          </label>
+          {error ? (
+            <p role="alert" className="m-0 text-xs font-medium text-zk-bad-fg">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={pending} onClick={close} className="px-3 py-1.5 text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending || !summary.trim() || !description.trim()} className="px-3 py-1.5 text-xs">
+              {pending ? "Reopening…" : "Reopen"}
             </Button>
           </div>
         </form>

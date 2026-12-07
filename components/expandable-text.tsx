@@ -40,18 +40,19 @@ export function ExpandableText({
 
   if (!isTruncated) {
     return (
-      <div ref={contentRef} className={className}>
+      <div ref={contentRef} className={["min-w-0 max-w-full", className].filter(Boolean).join(" ")}>
         {children}
       </div>
     );
   }
 
+  // min-w-0: an expanded code block scrolls inside its own box instead of widening the column (#803).
   return (
-    <div className={className}>
+    <div className={["min-w-0 max-w-full", className].filter(Boolean).join(" ")}>
       <div
         ref={contentRef}
         id={detailsId}
-        className={expanded ? "" : "line-clamp-3"}
+        className={expanded ? "min-w-0 max-w-full" : "min-w-0 max-w-full line-clamp-3"}
         style={{ WebkitLineClamp: expanded ? "unset" : maxLines }}
       >
         {children}

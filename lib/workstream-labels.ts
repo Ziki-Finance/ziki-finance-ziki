@@ -20,7 +20,7 @@ export const KIND_LABEL: Partial<Record<WorkKind, string>> = {
   deliver_stranded: "Pull requests to deliver",
   reconcile_merged: "Merged fixes to resolve",
   repair_pull_request: "Pull request links to repair",
-  vote_importance: "Issues to mark important",
+  vote_priority: "Issues to vote a priority on",
   research_job: "Research jobs",
 };
 

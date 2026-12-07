@@ -113,7 +113,7 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
   return {
     organisationId: "t1",
     project: { id: "p1", slug: "ziki", name: "Ziki", orgSlug: "zedu" },
-    importance: [],
+    priorityVoting: [],
     deployments: [],
     toClaim: [],
     toSenseCheck: [],

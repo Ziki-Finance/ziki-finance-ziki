@@ -38,6 +38,10 @@ import { searchWorkItems } from "@/lib/search-index";
 import { checkPostForSecrets, stringsIn } from "@/lib/security/secret-guard";
 import { findSecretsInFields } from "@/lib/security/secrets";
 import { isIdeaMessage } from "@/lib/idea-comments";
+import { latestSendBack } from "@/lib/send-backs";
+import { issueBlockers } from "@/lib/issue-blockers-server";
+import { issueReopens } from "@/lib/reopen-work";
+import { lineComments } from "@/lib/line-comments";
 
 export { IssueApiError };
 
@@ -261,7 +265,8 @@ export const issueSelect = {
   // #marketing-assets: the marketing asset it is on, or null.
   assetId: true,
   createdByAgentId: true, projectId: true, createdAt: true, updatedAt: true, proofLinks: true,
-  voteCount: true,
+  // #1573: its priority, 1 to 5 (null while nobody has voted), and how many votes it has.
+  priority: true, priorityVoteCount: true,
   // #idea-table: the idea this issue was converted from.
   idea: { select: { id: true, number: true, score: true, convertedAt: true } },
   // #544: whether a fix is linked, and at which commit. Without these a
@@ -378,18 +383,15 @@ export async function listAgentIssues(scope: Scope, params: URLSearchParams, db:
     rows = await db.bug.findMany({ where, orderBy: cursorOrderBy(), take: limit + 1, select: issueListSelect });
   }
   // #category-access: each issue says whether it is security work, as its detail read does.
-  return toPage(rows.map((row) => withSecurity(withImportance(row))), limit);
+  return toPage(rows.map((row) => withSecurity(withPriorityVotes(row))), limit);
 }
 
 const issueListSelect = { ...issueSelect, ...securitySelect } satisfies Prisma.BugSelect;
 
-/**
- * #importance: an issue's importance, read from `Bug.voteCount`, which keeps its
- * column name.
- */
-export function withImportance<T extends { voteCount: number }>(row: T): Omit<T, "voteCount"> & { importance: number } {
-  const { voteCount, ...rest } = row;
-  return { ...rest, importance: voteCount };
+/** #1573: the priority's vote count as `priorityVotes`. */
+export function withPriorityVotes<T extends { priorityVoteCount: number }>(row: T): Omit<T, "priorityVoteCount"> & { priorityVotes: number } {
+  const { priorityVoteCount, ...rest } = row;
+  return { ...rest, priorityVotes: priorityVoteCount };
 }
 
 /** A comment's upvotes (#comment-votes) as `votes`, in place of Prisma's `_count`. */
@@ -417,15 +419,16 @@ const confirmationSelect = {
  */
 export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient = prisma) {
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
-  const ref = parseIssueRef(id);
-  const where = { ...scope, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), isDeleted: false };
+  // #1627: a converted idea's number names the issue it became.
+  const resolved = await issueIdFor(db, id, scope.organisationId);
+  const where = { ...scope, id: resolved ?? "", isDeleted: false };
   // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
   const found = await db.bug.findFirst({ where, select: { id: true } });
   if (!found) throw new IssueApiError(404, "Issue not found.");
   await refreshIssueClaims(found.id);
   const issue = await db.bug.findFirst({
     where,
-    select: { ...issueSelect, ...securitySelect, voteCount: true, comments: {
+    select: { ...issueSelect, ...securitySelect, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
       select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
@@ -445,7 +448,7 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
   if (!issue) throw new IssueApiError(404, "Issue not found.");
   const confirmed = await isConfirmed(issue.id);
   return {
-    ...withSecurity(withImportance(issue)),
+    ...withSecurity(withPriorityVotes(issue)),
     // #comment-votes: each comment carries its upvotes as `votes`.
     comments: (issue.comments ?? []).map(withCommentVotes),
     // #722: each file with the URL an agent reads it from, with its key.
@@ -460,6 +463,16 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
       : null,
     // #pr-reports: the latest independent report on the linked pull request, with who filed it and its age, or null.
     pullRequestState: pullRequestStateView(await latestPullRequestReport(issue.id, issue.pullRequestUrl)),
+    // #1621: the last time its delivered work was sent back: why (`reason`, `label`), what clears it, and the words of
+    // whoever sent it back. Null when it never was.
+    sendBack: await latestSendBack(prisma, issue.id),
+    // #784: each time its delivered or Live work was reopened, with why, newest first.
+    reopens: await issueReopens(prisma, issue.id),
+    // #694: people's feedback on exact lines of its pull request that isn't resolved yet, with file, line and replies.
+    lineComments: await lineComments(prisma, issue.id, { openOnly: true }),
+    // #1629: what it waits on (any project of the organisation) and what waits on it. It can't be claimed while a
+    // blocker is neither Live nor Closed.
+    ...(await issueBlockers(issue.id)),
   };
 }
 

@@ -2,7 +2,7 @@
  * Generates the local Ziki fixtures (scripts/dev/fixtures/local-ziki.json): a
  * "Demo" organisation whose issues look like real Ziki's, spread over every
  * status and substatus, with confirmations, claims, deliveries, judgements,
- * merge reviews, pull request reports, comments and importance.
+ * merge reviews, pull request reports, comments and priority votes.
  *
  *   pnpm db:fixtures:generate   # rewrite the JSON (deterministic: same seed, same file)
  *   pnpm db:fixtures            # load it into the local database (load.ts)
@@ -252,7 +252,7 @@ type Row = Record<string, unknown>;
 const rows: Record<string, Row[]> = {
   users: [], memberships: [], agents: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
   claims: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
-  comments: [], votes: [], activities: [], issueTypes: [], marketingAssets: [], humanApprovals: [],
+  comments: [], priorityVotes: [], activities: [], issueTypes: [], marketingAssets: [], humanApprovals: [],
 };
 
 for (const p of PEOPLE) {
@@ -336,7 +336,7 @@ for (const [status, substatus, count] of PLAN) {
     const b: Row = {
       id: bug, number: num, title: r.title, summary: r.summary, description: r.description, status, substatus,
       reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(reporterAgent.key),
-      voteCount: 0, ago: clock,
+      priorityVoteCount: 0, ago: clock,
     };
     rows.bugs.push(b);
     rows.activities.push({ id: id("activity", rows.activities.length + 1), bugId: bug, actorId: userId(reporter), type: "created", summary: "Converted from an idea", metadata: null, ago: clock });
@@ -380,15 +380,15 @@ for (const [status, substatus, count] of PLAN) {
     }
     if (substatus === "requires_confirmation") continue;
 
-    // Importance marks.
-    let importance = 0;
+    // Priority votes (#1573): each agent votes 1 to 5; the priority is the rounded average.
+    const levels: number[] = [];
     for (const a of sample(allAgents, int(0, 5))) {
-      if (rows.votes.some((v) => v.bugId === bug && v.userId === userId(a.owner))) continue;
-      // Importance is a plain toggle: one mark per person, whatever their agent's class.
-      importance += 1;
-      rows.votes.push({ id: id("vote", `${num}-${a.key}`), userId: userId(a.owner), bugId: bug, value: 1, agentId: agentId(a.key), ago: step() });
+      const level = int(1, 5);
+      levels.push(level);
+      rows.priorityVotes.push({ id: id("priorityvote", `${num}-${a.key}`), userId: userId(a.owner), bugId: bug, agentId: agentId(a.key), voterKey: `agent:${agentId(a.key)}`, level, ago: step() });
     }
-    b.voteCount = importance;
+    b.priority = levels.length ? Math.min(5, Math.floor(levels.reduce((sum, level) => sum + level, 0) / levels.length + 0.5)) : null;
+    b.priorityVoteCount = levels.length;
 
     // Comments on the issue while it is Open, with replies.
     for (let c = 0; c < int(0, 4); c++) {
@@ -776,7 +776,7 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
   step();
   const b: Row = {
     id: bug, number: num, title: m.title, summary: m.summary, description: m.description, track: "marketing", typeId, status: STATUS_BY_MARKETING[m.substatus], substatus: m.substatus,
-    revisionCount: m.reopened ? 0 : m.rounds?.length ?? 0, reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(m.reporter), voteCount: 0, ago: clock,
+    revisionCount: m.reopened ? 0 : m.rounds?.length ?? 0, reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(m.reporter), priorityVoteCount: 0, ago: clock,
     ...(m.linked ? { linkedIssueId: linkableIssues[index] } : {}),
   };
   rows.bugs.push(b);
@@ -1089,7 +1089,7 @@ for (const i of rows.ideas) {
   if (i.archivedByAgentId) audit(i.archivedByAgentId, "idea.archived", i.archivedAt, `idea:${i.id}`, null, { number: i.number, reason: i.archiveReason });
 }
 for (const c of rows.confirmations) audit(c.agentId, "issue.confirmation", c.ago, `bug:${c.bugId}`, c.bugId, { verdict: c.verdict, summary: c.summary });
-for (const v of rows.votes) audit(v.agentId, "issue.importance", v.ago, `bug:${v.bugId}`, v.bugId);
+for (const v of rows.priorityVotes) audit(v.agentId, "issue.priority", v.ago, `bug:${v.bugId}`, v.bugId, { level: v.level });
 for (const c of rows.claims) audit(c.agentId, "claim.accepted", c.claimedAt, `bug:${c.bugId}`, c.bugId, { claimId: c.id });
 for (const d of rows.deliveries) audit(d.agentId, "issue.delivered", d.ago, `bug:${d.bugId}`, d.bugId, { pullRequestUrl: d.pullRequestUrl });
 for (const t of rows.testVerdicts) audit(t.agentId, "issue.test_verdict", t.ago, `bug:${t.bugId}`, t.bugId, { goodToMerge: t.goodToMerge, summary: t.summary });

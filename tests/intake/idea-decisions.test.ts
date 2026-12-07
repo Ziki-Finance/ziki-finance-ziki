@@ -19,6 +19,8 @@ const db = vi.hoisted(() => ({
   commentVote: { updateMany: vi.fn() },
   securityFinding: { updateMany: vi.fn() },
   projectWorkflow: { findUnique: vi.fn() },
+  // #1573: the idea's priority votes move to the issue, which recounts them.
+  priorityVote: { updateMany: vi.fn(async () => ({ count: 0 })), findMany: vi.fn(async () => []) },
 }));
 const publish = vi.hoisted(() => vi.fn());
 const audit = vi.hoisted(() => vi.fn());

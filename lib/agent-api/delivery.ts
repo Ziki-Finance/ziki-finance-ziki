@@ -54,6 +54,21 @@ import { deliveryReceiptSchema, storedReceipt, type DeliveryReceipt } from "@/li
 /** A screenshot: a web link to the image (an upload's /api/attachments/{id} address, or any https link). */
 export const screenshotLink = z.string().trim().min(1).max(2048).regex(/^(https?:\/\/|\/api\/attachments\/)/i, "A screenshot is a link to the image: https://… or /api/attachments/{id}.");
 
+/**
+ * #1625: proof for a change nobody can see (a data fix, a backend change): a diff, a test log or a CI run, as a link
+ * (`url`) or pasted text (`text`), sent with `visualChange: false` in place of screenshots.
+ */
+export const TEXT_EVIDENCE_KINDS = ["diff", "test_log", "ci_run"] as const;
+export const textEvidenceSchema = z
+  .object({
+    kind: z.enum(TEXT_EVIDENCE_KINDS),
+    url: z.string().trim().url().max(2048).regex(/^https?:\/\//i, "An evidence link starts with https://.").optional(),
+    text: z.string().trim().min(1).max(20_000).optional(),
+  })
+  .strict()
+  .refine((item) => Boolean(item.url || item.text), { message: "Each evidence item needs a url or text." });
+export type TextEvidence = z.infer<typeof textEvidenceSchema>;
+
 /** The shape both tracks share; which fields it may carry is decided by the issue's track. */
 export const deliveryBodySchema = z
   .object({
@@ -69,6 +84,10 @@ export const deliveryBodySchema = z
     /** How it looks now the work is done: image links, at least one on product work. */
     screenshots: z.array(screenshotLink).max(20).optional(),
     testResults: z.union([z.string().trim().min(1).max(20_000), z.record(z.string(), z.unknown())]).optional(),
+    /** #1625: false for a change with nothing to see (a data or backend fix): `evidence` then stands in for screenshots. */
+    visualChange: z.boolean().optional(),
+    /** #1625: a diff, a test log or a CI run link proving a change nobody can see. Product work only. */
+    evidence: z.array(textEvidenceSchema).min(1).max(10).optional(),
     /** What was verified, what was not, and what the reviewer should test (#delivery-receipt). Both tracks. */
     receipt: deliveryReceiptSchema.optional(),
     /** The pull request's head commit: what judgements and the accept bind to. Product work only. */
@@ -84,7 +103,7 @@ export const deliveryBodySchema = z
   })
   .strict();
 
-const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests"] as const;
+const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests", "visualChange", "evidence"] as const;
 const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls", "attachmentIds"] as const;
 
 /** Where work can be delivered: being worked on, or delivered again before it merges. */
@@ -112,6 +131,10 @@ export type DeliveryEntry = {
   /** How it looks now the work is done. */
   screenshots: string[];
   testResults: string | null;
+  /** #1625: false when the change has nothing to see; `evidence` then stands in for screenshots. */
+  visualChange: boolean;
+  /** #1625: a diff, a test log or a CI run proving the change, or empty. */
+  evidence: TextEvidence[];
   /** The delivery receipt (#delivery-receipt), or null when the delivery carried none. */
   receipt: DeliveryReceipt | null;
   /** On the pull request linked now: the work being judged. */
@@ -122,6 +145,15 @@ export type DeliveryEntry = {
 };
 
 type Db = Prisma.TransactionClient | typeof prisma;
+
+/** #1625: stored evidence as the API shows it; anything unreadable is left out. */
+function storedEvidence(value: Prisma.JsonValue | null): TextEvidence[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const parsed = textEvidenceSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 
 /** Every delivery on one issue, newest first, each with its replies. */
 export async function deliveryEntries(bug: { id: string; pullRequestUrl: string | null }, db: Db = prisma): Promise<DeliveryEntry[]> {
@@ -142,6 +174,8 @@ export async function deliveryEntries(bug: { id: string; pullRequestUrl: string 
       beforeScreenshots: true,
       screenshots: true,
       testResults: true,
+      visualChange: true,
+      evidence: true,
       receipt: true,
       createdAt: true,
       updatedAt: true,
@@ -150,8 +184,9 @@ export async function deliveryEntries(bug: { id: string; pullRequestUrl: string 
       replies: entryReplySelect,
     },
   });
-  return rows.map(({ agent, beneficiary, replies, receipt, ...row }) => ({
+  return rows.map(({ agent, beneficiary, replies, receipt, evidence, ...row }) => ({
     ...row,
+    evidence: storedEvidence(evidence),
     receipt: storedReceipt(receipt),
     agentName: agent.name,
     by: beneficiary.name ?? "A member",
@@ -267,12 +302,19 @@ export async function deliverWork(
     if (!body.pullRequestUrl) {
       return { status: 400, error: "invalid_request", message: "Send the pull request you delivered.", field: "pullRequestUrl" };
     }
-    // #delivery-screenshots: every product delivery shows the issue before and after the work, as images.
-    if ((body.beforeScreenshots?.length ?? 0) === 0) {
-      return { status: 400, error: "invalid_request", message: "Attach at least one screenshot of how it looked when you started the work (beforeScreenshots).", field: "beforeScreenshots" };
-    }
-    if ((body.screenshots?.length ?? 0) === 0) {
-      return { status: 400, error: "invalid_request", message: "Attach at least one screenshot of how it looks now the work is done (screenshots).", field: "screenshots" };
+    if (body.visualChange === false) {
+      // #1625: a change with nothing to see proves itself with a diff, a test log or a CI run instead.
+      if (!body.evidence?.length) {
+        return { status: 400, error: "invalid_request", message: "A change with no visual difference needs evidence: a diff, a test log or a CI run link (evidence: [{ kind, url or text }]).", field: "evidence" };
+      }
+    } else {
+      // #delivery-screenshots: every visual product delivery shows the issue before and after the work, as images.
+      if ((body.beforeScreenshots?.length ?? 0) === 0) {
+        return { status: 400, error: "invalid_request", message: "Attach at least one screenshot of how it looked when you started the work (beforeScreenshots). For a change with nothing to see, send visualChange: false with evidence instead.", field: "beforeScreenshots" };
+      }
+      if ((body.screenshots?.length ?? 0) === 0) {
+        return { status: 400, error: "invalid_request", message: "Attach at least one screenshot of how it looks now the work is done (screenshots). For a change with nothing to see, send visualChange: false with evidence instead.", field: "screenshots" };
+      }
     }
     if (!parsePullRequestUrl(body.pullRequestUrl)) {
       return { status: 400, error: "invalid_request", message: "That is not a GitHub pull request URL.", field: "pullRequestUrl" };
@@ -400,6 +442,9 @@ export async function deliverWork(
       beforeScreenshots,
       screenshots,
       testResults,
+      // #1625: whether there is anything to see, and the text proof when there isn't.
+      visualChange: marketing ? true : body.visualChange !== false,
+      evidence: !marketing && body.evidence?.length ? (body.evidence as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
       // Delivering again replaces the delivery, its receipt included.
       receipt: body.receipt ?? Prisma.JsonNull,
     };

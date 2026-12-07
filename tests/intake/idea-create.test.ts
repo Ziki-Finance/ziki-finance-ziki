@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isTooThinToStructure } from "../../scripts/agents/structure-drafts";
+import { askIntakeQuestions, confirmIntake, isWaitingOnReporter, parseIntakeQuestions } from "@/lib/intake";
 
 /**
  * Creating an idea (#441, #idea-table): one create per idempotency key, a
@@ -97,7 +99,7 @@ const input = (overrides: Partial<CreatePolicyInput> = {}): CreatePolicyInput =>
   now: NOW,
   ...overrides,
 });
-const similarRow = { id: "b1", number: 12, title: "Login button does nothing in Safari", status: "open", voteCount: 3, score: 0.8 };
+const similarRow = { id: "b1", number: 12, title: "Login button does nothing in Safari", status: "open", priority: 3, priorityVoteCount: 3, score: 0.8 };
 const publicProject = { id: "public-project", name: "Ziki", organisationId: "organisation_zedu" };
 const publicHeaders = new Headers({ "x-forwarded-for": "203.0.113.7", "user-agent": "test-browser" });
 const publicInput = (overrides: Record<string, unknown> = {}) => ({
@@ -124,25 +126,25 @@ const listedIssues = [
   {
     id: "product-local", number: 10, title: "Product search marker", summary: "Product summary.", description: "Search phrase.",
     status: "open", substatus: "open", track: "product", organisationId: "t1", projectId: "p1", isDeleted: false,
-    voteCount: 1, category: null,
+    priority: 1, priorityVoteCount: 1, category: null,
     createdAt: new Date("2026-10-20T10:00:00Z"), updatedAt: new Date("2026-10-20T10:00:00Z"),
   },
   {
     id: "marketing-local", number: 11, title: "Marketing campaign", summary: "Marketing summary.", description: "Search phrase.",
     status: "resolved", substatus: "published", track: "marketing", organisationId: "t1", projectId: "p1", isDeleted: false,
-    voteCount: 2, category: null,
+    priority: 2, priorityVoteCount: 2, category: null,
     createdAt: new Date("2026-10-20T09:00:00Z"), updatedAt: new Date("2026-10-20T09:00:00Z"),
   },
   {
     id: "other-project", number: 12, title: "Product other project", summary: "Other project.", description: "Search phrase.",
     status: "open", substatus: "open", track: "product", organisationId: "t1", projectId: "p2", isDeleted: false,
-    voteCount: 3, category: null,
+    priority: 3, priorityVoteCount: 3, category: null,
     createdAt: new Date("2026-10-20T08:00:00Z"), updatedAt: new Date("2026-10-20T08:00:00Z"),
   },
   {
     id: "other-organisation", number: 13, title: "Marketing other organisation", summary: "Other organisation.", description: "Search phrase.",
     status: "open", substatus: "open", track: "marketing", organisationId: "t2", projectId: "p1", isDeleted: false,
-    voteCount: 4, category: null,
+    priority: 4, priorityVoteCount: 4, category: null,
     createdAt: new Date("2026-10-20T07:00:00Z"), updatedAt: new Date("2026-10-20T07:00:00Z"),
   },
 ] as const;
@@ -527,7 +529,7 @@ describe("listing issues by track", () => {
   });
 
   it("lists only security issues on request, each marked, keeping a pull request filter alongside (#category-access)", async () => {
-    db.bug.findMany.mockResolvedValueOnce([{ id: "sec", track: "product", voteCount: 0, createdAt: NOW, type: { name: "Security", security: true }, securityFinding: { severity: "critical" } }]);
+    db.bug.findMany.mockResolvedValueOnce([{ id: "sec", track: "product", priority: null, priorityVoteCount: 0, createdAt: NOW, type: { name: "Security", security: true }, securityFinding: { severity: "critical" } }]);
     const page = await listAgentIssues(scope, new URLSearchParams("security=true&pullRequestUrl=https://github.com/acme/app/pull/12"));
     expect(db.bug.findMany.mock.calls[0][0].where.AND).toEqual([
       expect.objectContaining({ OR: expect.any(Array) }),
@@ -854,5 +856,58 @@ describe("titles say what is wrong or wanted, not its area or kind (#clean-title
     expect(cleanTitle("Note: the export fails")).toBe("Note: the export fails");
     // Nothing left after the label: the title stays as it was.
     expect(cleanTitle("Fix:")).toBe("Fix:");
+  });
+});
+
+describe("follow-up questions on a thin request (#754)", () => {
+  const request = { title: "Broken", description: "my site is broken" };
+
+  it("asks only when the request is too thin to act on", () => {
+    expect(isTooThinToStructure("my site is broken")).toBe(true);
+    expect(isTooThinToStructure("On https://example.com/shop the Buy button does nothing when I press it twice.")).toBe(false);
+  });
+
+  it("asks at most three plain questions, never Ziki's terms or technical detail", () => {
+    const questions = parseIntakeQuestions(JSON.stringify([
+      "Which page is it on? Paste the link.",
+      "Can you link the pull request?",
+      "Which browser version do you use?",
+      "What did you expect to see, and what did you see instead?",
+      "Can you add a screenshot?",
+      "When did it start?",
+    ]), request);
+    expect(questions).toEqual(["Which page is it on? Paste the link.", "What did you expect to see, and what did you see instead?", "Can you add a screenshot?"]);
+    // No usable questions from the model: the plain defaults.
+    expect(parseIntakeQuestions("Sorry, I can't.", request)).toHaveLength(3);
+  });
+
+  it("asks once, and shows Waiting on you after 72 hours", async () => {
+    const created: unknown[] = [];
+    const db = {
+      idea: { updateMany: vi.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 }) },
+      intakeQuestion: { createMany: vi.fn(async ({ data }: { data: unknown[] }) => created.push(...data)) },
+    };
+    expect(await askIntakeQuestions(db as never, "idea-1", ["One question here?", "Two questions here?", "Three questions here?", "Four questions here?"])).toBe(true);
+    expect(created).toHaveLength(3);
+    expect(await askIntakeQuestions(db as never, "idea-1", ["Again, a question?"])).toBe(false);
+    const asked = new Date("2026-12-01T00:00:00Z");
+    expect(isWaitingOnReporter("asking", asked, new Date("2026-12-03T23:00:00Z"))).toBe(false);
+    expect(isWaitingOnReporter("asking", asked, new Date("2026-12-04T00:00:00Z"))).toBe(true);
+    expect(isWaitingOnReporter("confirming", asked, new Date("2026-12-09T00:00:00Z"))).toBe(false);
+  });
+
+  it("moves on only when the reporter confirms the write-up", async () => {
+    const row = { id: "idea-1", status: "open", reporterId: "ada", beneficiaryUserId: "ada", intakeState: "answered", intakeAskedAt: null, intakeRemindedAt: null, intakeSummary: null, intakeQuestions: [] };
+    const db = {
+      idea: {
+        findFirst: vi.fn(async () => row),
+        findUnique: vi.fn(async () => row),
+        update: vi.fn(async ({ data }: { data: { intakeState: string } }) => Object.assign(row, data)),
+      },
+    };
+    await expect(confirmIntake(db as never, "idea-1", { userId: "ada", agentId: null }, { ok: true })).rejects.toMatchObject({ status: 409, code: "not_confirming" });
+    row.intakeState = "confirming";
+    await expect(confirmIntake(db as never, "idea-1", { userId: "bob", agentId: null }, { ok: true })).rejects.toMatchObject({ status: 403, code: "not_reporter" });
+    expect(await confirmIntake(db as never, "idea-1", { userId: "ada", agentId: null }, { ok: true })).toMatchObject({ state: "confirmed" });
   });
 });

@@ -164,7 +164,7 @@ export async function findDuplicateCandidatesAction(
   return prisma.bug.findMany({
     where,
     select: { id: true, number: true, title: true, status: true },
-    orderBy: [{ voteCount: "desc" }, { number: "desc" }],
+    orderBy: [{ priority: { sort: "desc", nulls: "last" } }, { number: "desc" }],
     take: 6,
   });
 }

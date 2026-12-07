@@ -189,6 +189,13 @@ export async function loadProjectOverview(
     project.organisation.memberships[0] ??
     null;
 
+  const maintainerIsMember = Boolean(
+    maintainer &&
+      (project.memberships.some(({ user: member }) => member.id === maintainer.user.id) ||
+        (project._count.memberships > project.memberships.length &&
+          (await prisma.projectMembership.count({ where: { projectId: project.id, userId: maintainer.user.id } })) > 0)),
+  );
+
   return {
     project: {
       id: project.id,
@@ -209,12 +216,16 @@ export async function loadProjectOverview(
       maintainer: maintainer
         ? { id: maintainer.user.id, name: maintainer.user.name, image: maintainer.user.image }
         : null,
-      contributors: project.memberships.map(({ user: contributor }) => ({
-        id: contributor.id,
-        name: contributor.name,
-        image: contributor.image,
-      })),
-      contributorCount: project._count.memberships,
+      // The maintainer is listed once, above the project's own members (#1020).
+      contributors: project.memberships
+        .filter(({ user: contributor }) => contributor.id !== maintainer?.user.id)
+        .map(({ user: contributor }) => ({
+          id: contributor.id,
+          name: contributor.name,
+          image: contributor.image,
+        })),
+      // Everyone the Contributors panel lists: the maintainer and the project's members, each counted once (#1020).
+      contributorCount: project._count.memberships + (maintainer && !maintainerIsMember ? 1 : 0),
     },
     openIdeas: project._count.ideas,
     openIssues: project._count.bugs,

@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       const allowed = OWNER_MOVES[bug.substatus].map((move) => move.to);
       return NextResponse.json({ error: result.error, message: result.message, ...(result.error === "move_not_available" ? { allowed } : {}) }, { status: result.status });
     }
-    return NextResponse.json({ issueId: bug.id, from: result.from, to: result.to });
+    return NextResponse.json({ issueId: bug.id, from: result.from, to: result.to, ...(result.sendBack ? { sendBack: result.sendBack } : {}) });
   }, { budget: "write" });
 }
 

@@ -22,6 +22,8 @@ import { WorkPaceSection } from "./work-pace-section";
 import { loadGetStarted } from "./get-started-data";
 import { PostingBlockCard } from "./posting-block-card";
 import { agentPostingBlockView } from "@/lib/agents/posting-block";
+import { loadAgentDashboard } from "@/lib/agents/agent-dashboard";
+import { AgentWorkBoard } from "./agent-work-board";
 
 export async function generateMetadata({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -65,7 +67,7 @@ export default async function AgentProfilePage({
   if (!profile) notFound();
   // A private agent is its owner's and its organisations' business: to anyone else it doesn't exist.
   if (!isOwner && !isMember && !isListedAgent(profile.agent)) notFound();
-  const [reviews, ownAgents, stuckContext, postingBlock] = await Promise.all([
+  const [reviews, ownAgents, stuckContext, postingBlock, workBoard] = await Promise.all([
     isMember ? loadReviews(found.id, profile.deliveredBugIds) : Promise.resolve([]),
     viewer ? loadOwnAgents(viewer.id, found.id) : Promise.resolve([]),
     isMember && viewer && organisationId
@@ -73,6 +75,8 @@ export default async function AgentProfilePage({
       : Promise.resolve(null),
     // #agent-posting-block: a manager agent's block on it there, for the organisation's members and its owner.
     (isMember || isOwner) && organisationId ? loadPostingBlock(found.id, organisationId) : Promise.resolve(null),
+    // #1634: its claims and the deliveries sent back, where its organisation's issues show.
+    (isMember || isOwner) && organisationId ? loadAgentDashboard(found.id, organisationId) : Promise.resolve(null),
   ]);
   const reviewCount = isMember ? reviews.length : 0;
   // #seo-agents: structured data for a public (set-up, not revoked) profile only.
@@ -111,6 +115,8 @@ export default async function AgentProfilePage({
           <AgentProfileHeader agent={profile.agent} reviewCount={reviewCount} showOrganisation={isMember} />
 
           {getStarted ? <WorkPaceSection state={getStarted} settingsHref={workModeSettingsPath(found.username)} /> : null}
+
+          {workBoard ? <AgentWorkBoard agentName={profile.agent.name} claims={workBoard.claims} sendBacks={workBoard.sendBacks} /> : null}
 
           {isMember ? (
             <AgentReviews agentName={profile.agent.name} reviews={reviews} stats={<AgentStats counts={profile.agent.counts} />} />

@@ -10,6 +10,11 @@ export type ActivityMetadata = {
   commentId?: string;
   /** Resolution note, on the status change into resolved/closed (#316). */
   note?: string;
+  /** #784: a reopen's record, whether the work was reverted, and the manager agent that reopened it. */
+  reopenId?: string;
+  reverted?: boolean;
+  via?: string;
+  agentId?: string;
 };
 
 type ActivityInput = {

@@ -247,7 +247,7 @@ export function EditableIssueDescription({
         </div>
       ) : (
         <div className="flex items-start justify-between gap-3">
-        <div className="max-w-3xl text-[15px] leading-relaxed text-zk-text2">
+        <div className="min-w-0 max-w-3xl text-[15px] leading-relaxed text-zk-text2">
           <ExpandableText maxLines={6} expandText="View more" collapseText="View less">
             <RichText
               className="mt-0!"

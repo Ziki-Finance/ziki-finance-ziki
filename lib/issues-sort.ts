@@ -1,10 +1,11 @@
 import type { Prisma } from "@prisma/client";
+import { PRIORITY_ASC, PRIORITY_DESC } from "@/lib/priority";
 
 export const BUG_SORT_OPTIONS = [
   "newest",
   "recently_updated",
-  "importance",
-  "least_important",
+  "priority",
+  "lowest_priority",
   "title",
   "title_desc",
   "status",
@@ -12,14 +13,14 @@ export const BUG_SORT_OPTIONS = [
 ] as const;
 export type BugSortOption = (typeof BUG_SORT_OPTIONS)[number];
 
-/** #importance: upvotes are now Importance; the most important issues come first. */
-export const DEFAULT_BUG_SORT: BugSortOption = "importance";
+/** #1573: the highest priority comes first. */
+export const DEFAULT_BUG_SORT: BugSortOption = "priority";
 
 export const bugSortLabels: Record<BugSortOption, string> = {
   newest: "Newest",
   recently_updated: "Recently Updated",
-  importance: "Most important",
-  least_important: "Least important",
+  priority: "Highest priority",
+  lowest_priority: "Lowest priority",
   title: "Title (A–Z)",
   title_desc: "Title (Z–A)",
   status: "Status (earliest step first)",
@@ -29,17 +30,18 @@ export const bugSortLabels: Record<BugSortOption, string> = {
 export const bugSortDescriptions: Record<BugSortOption, string> = {
   newest: "newest",
   recently_updated: "recently updated",
-  importance: "most important",
-  least_important: "least important",
+  priority: "highest priority",
+  lowest_priority: "lowest priority",
   title: "title, A to Z",
   title_desc: "title, Z to A",
   status: "status, earliest step first",
   status_desc: "status, latest step first",
 };
 
-/** Sort key for bug lists: most important first, then most recently updated. */
-export type BugPopularitySortKey = {
-  voteCount: number;
+/** Sort key for bug lists: highest priority first (none last), then more votes, then most recently updated. */
+export type BugPrioritySortKey = {
+  priority: number | null;
+  priorityVoteCount: number;
   updatedAt: Date | string;
 };
 
@@ -68,11 +70,12 @@ export function parseBugSort(
   ) {
     return "recently_updated";
   }
-  if (normalized === "importance" || normalized === "most_important" || normalized === "important") {
-    return "importance";
+  // "importance" is what saved sorts held before priority votes (#1573).
+  if (normalized === "priority" || normalized === "highest_priority" || normalized === "importance" || normalized === "most_important") {
+    return "priority";
   }
-  if (normalized === "least_important" || normalized === "least_importance" || normalized === "importance_asc") {
-    return "least_important";
+  if (normalized === "lowest_priority" || normalized === "priority_asc" || normalized === "least_important") {
+    return "lowest_priority";
   }
   if (normalized === "title" || normalized === "title_desc" || normalized === "status" || normalized === "status_desc") {
     return normalized;
@@ -91,18 +94,10 @@ export function getBugOrderBy(
         return [{ createdAt: "desc" }, { id: "desc" }];
       case "recently_updated":
         return [{ updatedAt: "desc" }, { id: "desc" }];
-      case "importance":
-        return [
-          { voteCount: "desc" },
-          { updatedAt: "desc" },
-          { createdAt: "desc" },
-        ];
-      case "least_important":
-        return [
-          { voteCount: "asc" },
-          { updatedAt: "desc" },
-          { createdAt: "desc" },
-        ];
+      case "priority":
+        return [...PRIORITY_DESC, { updatedAt: "desc" }, { createdAt: "desc" }];
+      case "lowest_priority":
+        return [...PRIORITY_ASC, { updatedAt: "desc" }, { createdAt: "desc" }];
       case "title":
         return [{ title: "asc" }, { id: "asc" }];
       case "title_desc":
@@ -137,23 +132,12 @@ export function compareBoosted<
   return 0;
 }
 
-export function compareBugsByPopularity(
-  a: BugPopularitySortKey,
-  b: BugPopularitySortKey,
-): number {
-  if (b.voteCount !== a.voteCount) {
-    return b.voteCount - a.voteCount;
-  }
-  return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-}
-
-export function compareBugsByLowestVotes(
-  a: BugPopularitySortKey,
-  b: BugPopularitySortKey,
-): number {
-  if (a.voteCount !== b.voteCount) {
-    return a.voteCount - b.voteCount;
-  }
+/** Highest priority first (`direction` 1), or lowest first (-1; no priority comes first then). */
+export function compareBugsByPriority(a: BugPrioritySortKey, b: BugPrioritySortKey, direction: 1 | -1 = 1): number {
+  const ap = a.priority ?? 0;
+  const bp = b.priority ?? 0;
+  if (ap !== bp) return direction * (bp - ap);
+  if (a.priorityVoteCount !== b.priorityVoteCount) return direction * (b.priorityVoteCount - a.priorityVoteCount);
   return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
 }
 
@@ -182,7 +166,8 @@ export function compareBugsByRecentlyUpdated(
 
 export type BugSortableItem = {
   id?: string;
-  voteCount: number;
+  priority: number | null;
+  priorityVoteCount: number;
   isBoosted?: boolean;
   boostedAt?: Date | string | null;
   createdAt: Date | string;
@@ -201,12 +186,6 @@ function substatusRank(value?: string): number {
   return rank === -1 ? SUBSTATUS_RANK.length : rank;
 }
 
-export function sortBugsByPopularity<T extends BugPopularitySortKey>(
-  bugs: T[],
-): T[] {
-  return [...bugs].sort(compareBugsByPopularity);
-}
-
 export function sortBugs<T extends BugSortableItem>(
   bugs: T[],
   sort: BugSortOption,
@@ -219,15 +198,12 @@ export function sortBugs<T extends BugSortableItem>(
         return compareBugsByNewest(a, b);
       case "recently_updated":
         return compareBugsByRecentlyUpdated(a, b);
-      case "importance":
-        return compareBugsByPopularity(
-          { voteCount: a.voteCount, updatedAt: a.updatedAt ?? a.createdAt },
-          { voteCount: b.voteCount, updatedAt: b.updatedAt ?? b.createdAt },
-        );
-      case "least_important":
-        return compareBugsByLowestVotes(
-          { voteCount: a.voteCount, updatedAt: a.updatedAt ?? a.createdAt },
-          { voteCount: b.voteCount, updatedAt: b.updatedAt ?? b.createdAt },
+      case "priority":
+      case "lowest_priority":
+        return compareBugsByPriority(
+          { priority: a.priority, priorityVoteCount: a.priorityVoteCount, updatedAt: a.updatedAt ?? a.createdAt },
+          { priority: b.priority, priorityVoteCount: b.priorityVoteCount, updatedAt: b.updatedAt ?? b.createdAt },
+          sort === "priority" ? 1 : -1,
         );
       case "title":
       case "title_desc": {

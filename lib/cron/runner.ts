@@ -76,6 +76,9 @@ export type PlatformSweepsResult = {
     draftStructuring: {
       status: "ok" | "error";
       structured?: number;
+      asked?: number;
+      written?: number;
+      reminded?: number;
       flagged?: number;
       skipped?: number;
       failed?: number;
@@ -235,6 +238,9 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       result.sweeps.draftStructuring = {
         status: "ok",
         structured: res.structured,
+        asked: res.asked,
+        written: res.written,
+        reminded: res.reminded,
         flagged: res.flagged,
         skipped: res.skipped,
         failed: res.failed,

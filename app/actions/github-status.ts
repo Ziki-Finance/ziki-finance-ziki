@@ -1,5 +1,6 @@
 "use server";
 
+import { recordSendBack } from "@/lib/send-backs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
@@ -209,6 +210,8 @@ export async function sendBackToFixerAction(bugId: string, rawNote: string): Pro
       data: moveTo("in_progress"),
     });
     if (!result.count) return false;
+    // #1621: why it came back and what clears it, in the person's words.
+    await recordSendBack(tx, { bugId: bug.id, reason: "merge_blocked", keepsClaim: true, detail: text });
     // #claims: the work is back with its claim, with a new 6 hours.
     await restartClaimClocks(tx, bug.id);
     await tx.bugActivity.create({

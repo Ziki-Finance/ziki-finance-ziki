@@ -38,7 +38,7 @@ export const metadata = { title: "Workstream" };
  * (the issue's main statuses), so the page reads at a glance.
  */
 const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
-  { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_importance", "investigate_issue", "review_offer"] },
+  { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_priority", "investigate_issue", "review_offer"] },
   { label: "In progress", kinds: ["active_claim", "claim_window", "owner_message", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },
   { label: "Merge", kinds: ["merge_fix", "report_pr_status", "repair_pull_request", "reconcile_merged", "await_release"] },
@@ -106,7 +106,7 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
       id: true,
       number: true,
       title: true,
-      voteCount: true,
+      priorityVoteCount: true,
       boostedAt: true,
       createdAt: true,
       // Reporters' names only (#access-control).
@@ -125,7 +125,7 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
     },
     urgencyNote: "Prioritized into Work Stream Blocking Queue by human operator.",
     progress: {
-      current: b.voteCount,
+      current: b.priorityVoteCount,
       required: 3,
       unit: "votes",
     },

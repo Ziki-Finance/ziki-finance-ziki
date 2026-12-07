@@ -20,64 +20,33 @@ export const LONG_WAIT_DAYS = 7;
 /** What urgency reads about one issue. */
 export type UrgencySignals = {
   isBoosted: boolean;
-  /** Importance marks (`Bug.voteCount`). */
-  importance: number;
+  /** Its priority, 1 to 5, or null while nobody has voted (#1573). */
+  priority: number | null;
   /** When the agents split. */
   since: Date;
 };
 
 /**
- * The project's yardsticks: importance is judged against the project's other
- * open work, so a busy project doesn't turn everything Critical. Each is the
- * value an issue must reach (0 when nothing stands out).
- */
-export type ProjectYardsticks = { topImportance: number; highImportance: number };
-
-/** How many of the project's open issues sit on each importance value. */
-export type ImportanceCount = { importance: number; count: number };
-
-/**
- * The lowest value that puts an issue in the top `share` of the project's open
- * work, counted over all of it (issues with nothing marked are in the count but
- * never qualify). Ties never push more than the share in: when most issues sit
- * on the same value there is no cut-off (0) rather than a one that makes them all
- * top. 95 issues on 1 mark and 5 on 2: the top 10% is the five on 2, not all 100.
- */
-export function topShare(groups: ImportanceCount[], share: number): number {
-  const total = groups.reduce((sum, g) => sum + g.count, 0);
-  const allowed = Math.floor(total * share);
-  const values = groups.filter((g) => g.importance > 0).map((g) => g.importance).sort((x, y) => x - y);
-  return values.find((v) => groups.reduce((sum, g) => sum + (g.importance >= v ? g.count : 0), 0) <= allowed) ?? 0;
-}
-
-export function yardsticksFor(groups: ImportanceCount[]): ProjectYardsticks {
-  return { topImportance: topShare(groups, 0.1), highImportance: topShare(groups, 0.3) };
-}
-
-/**
- * How much the stuck issue holds the project back, and why:
- * - Critical: boosted, or among the project's most important open issues (top 10% by importance);
- * - High: high importance (top 30%) or split for over a week;
- * - Medium: any importance marks;
+ * How much the stuck issue holds the project back, and why, from its one priority (#1573):
+ * - Critical: boosted, or priority 5;
+ * - High: priority 4, or split for over a week;
+ * - Medium: priority 3;
  * - Low: everything else.
  */
-export function urgencyOf(s: UrgencySignals, y: ProjectYardsticks, now = Date.now()): { urgency: Urgency; reasons: string[] } {
+export function urgencyOf(s: UrgencySignals, now = Date.now()): { urgency: Urgency; reasons: string[] } {
   const critical: string[] = [];
   if (s.isBoosted) critical.push("Boosted");
-  if (s.importance > 0 && y.topImportance > 0 && s.importance >= y.topImportance) critical.push(`Among the most important (${s.importance} marks)`);
+  if (s.priority === 5) critical.push("Priority 5 of 5");
   if (critical.length) return { urgency: "critical", reasons: critical };
 
   const high: string[] = [];
-  if (s.importance > 0 && y.highImportance > 0 && s.importance >= y.highImportance) high.push(`High importance (${s.importance} marks)`);
+  if (s.priority === 4) high.push("Priority 4 of 5");
   const waited = Math.floor((now - s.since.getTime()) / DAY);
   if (waited > LONG_WAIT_DAYS) high.push(`Split for ${waited} days`);
   if (high.length) return { urgency: "high", reasons: high };
 
-  const medium: string[] = [];
-  if (s.importance > 0) medium.push(`${s.importance} importance ${s.importance === 1 ? "mark" : "marks"}`);
-  if (medium.length) return { urgency: "medium", reasons: medium };
-
-  return { urgency: "low", reasons: ["Nothing marks it as urgent yet"] };
+  if (s.priority === 3) return { urgency: "medium", reasons: ["Priority 3 of 5"] };
+  return { urgency: "low", reasons: [s.priority ? `Priority ${s.priority} of 5` : "Nothing marks it as urgent yet"] };
 }
 
 const OPEN_WORK = ["open", "in_progress", "done", "merge"] as const;
@@ -102,7 +71,7 @@ export function answerFrom(kind: "confirm" | "merge", body: string): YourCallAns
  * change a vote).
  */
 export async function loadYourCall(projectId: string, viewer: YourCallViewer): Promise<YourCallItem[]> {
-  const [issues, open] = await Promise.all([
+  const [issues] = await Promise.all([
     prisma.bug.findMany({
       where: {
         projectId, isDeleted: false, substatus: { in: ["requires_review", "requires_confirmation"] },
@@ -110,7 +79,7 @@ export async function loadYourCall(projectId: string, viewer: YourCallViewer): P
       },
       select: {
         id: true, number: true, title: true, summary: true, substatus: true, pullRequestUrl: true, pullRequestHeadSha: true, updatedAt: true,
-        voteCount: true, isBoosted: true, reporterId: true, beneficiaryUserId: true,
+        priority: true, isBoosted: true, reporterId: true, beneficiaryUserId: true,
         project: { select: { slug: true, organisation: { select: { slug: true } } } },
         // The people who delivered the fix: their own agents' judgements never count.
         deliveries: { select: { beneficiaryUserId: true, pullRequestUrl: true } },
@@ -130,14 +99,7 @@ export async function loadYourCall(projectId: string, viewer: YourCallViewer): P
         },
       },
     }),
-    // The yardsticks: how the project's open work is spread over importance, counted in the database (one row per value).
-    prisma.bug.groupBy({
-      by: ["voteCount"],
-      where: { projectId, isDeleted: false, status: { in: [...OPEN_WORK] } },
-      _count: { _all: true },
-    }),
   ]);
-  const yardsticks = yardsticksFor(open.map((o) => ({ importance: o.voteCount, count: o._count._all })));
 
   const items: YourCallItem[] = [];
   for (const issue of issues) {
@@ -167,10 +129,7 @@ export async function loadYourCall(projectId: string, viewer: YourCallViewer): P
     const split = ordered.find((v) => v.yes !== ordered[0]!.yes)!;
     // An answer counts when the viewer or the one who filed the issue gave it after the split.
     const mine = issue.comments.find((c) => c.createdAt > split.at && (c.authorId === viewer.userId || c.authorId === issue.reporterId || c.authorId === issue.beneficiaryUserId));
-    const { urgency, reasons } = urgencyOf(
-      { isBoosted: issue.isBoosted, importance: issue.voteCount, since: split.at },
-      yardsticks,
-    );
+    const { urgency, reasons } = urgencyOf({ isBoosted: issue.isBoosted, priority: issue.priority, since: split.at });
     items.push({
       id: issue.id,
       number: issue.number,

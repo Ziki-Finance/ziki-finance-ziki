@@ -46,6 +46,11 @@ const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
+// #1621: the send-back record has its own case; here the moves are what is checked.
+vi.mock("@/lib/send-backs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/send-backs")>()),
+  recordSendBack: vi.fn(async (_db: unknown, input: { reason: string }) => ({ reason: input.reason, label: "Sent back", clears: "", detail: null })),
+}));
 
 
 

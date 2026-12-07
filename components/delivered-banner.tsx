@@ -19,7 +19,14 @@ export type DeliveredBannerProps = {
    * banner then says so, so the page never reads "Open" and "Delivered"
    * without explaining both.
    */
-  sentBack?: { reason: string; at: Date | string | null; /** Sent back from the GitHub status, because GitHub couldn't merge it. */ viaGitHub?: boolean } | null;
+  sentBack?: {
+    reason: string;
+    at: Date | string | null;
+    /** Sent back from the GitHub status, because GitHub couldn't merge it. */
+    viaGitHub?: boolean;
+    /** #1621: one plain sentence on what clears it, from the stored send-back. */
+    clears?: string | null;
+  } | null;
 };
 
 /**
@@ -82,6 +89,11 @@ export function DeliveredBanner({
             <b>Sent back{sentBack.at ? <> <LocalTime date={sentBack.at} /></> : null}:</b> {sentBack.reason}
           </p>
         ) : null}
+        {sentBack?.clears ? (
+          <p className="m-0 mt-1 text-sm text-zk-text" data-testid="send-back-clears">
+            <b>What clears it:</b> {sentBack.clears}
+          </p>
+        ) : null}
       </div>
     </section>
   );
@@ -109,6 +121,7 @@ export function DeliveryEvents({ delivery, github }: { delivery: DeliveredBanner
       caption={sentBack.at ? <LocalTime date={sentBack.at} /> : "The claim ended"}
     >
       <p className="m-0 text-xs text-zk-text">{sentBack.reason}</p>
+      {sentBack.clears ? <p className="m-0 text-xs text-zk-text2"><b className="font-semibold text-zk-text">What clears it:</b> {sentBack.clears}</p> : null}
     </ProgressEvent>
   );
   return (

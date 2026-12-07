@@ -91,7 +91,7 @@ export async function findSimilarIssues(
   try {
     // Open ideas count too (#idea-table): a second report of the same idea is a duplicate as well.
     const rows = await db.$queryRaw<ScoredIssue[]>`
-      SELECT "id", "number", "title", "status"::text AS "status", "voteCount", 'issue' AS "kind",
+      SELECT "id", "number", "title", "status"::text AS "status", "priority", 'issue' AS "kind",
              GREATEST(similarity("title", ${query}), word_similarity(${query}, "title")) AS "score"
       FROM "Bug"
       WHERE "isDeleted" = false
@@ -102,7 +102,7 @@ export async function findSimilarIssues(
         AND ("title" % ${query} OR ${query} <% "title")
         AND NOT ("createdByAgentId" IS NOT NULL AND "createdByAgentId" = ${ownAgent} AND "createdAt" > ${ownSince})
       UNION ALL
-      SELECT "id", "number", "title", 'open' AS "status", "score" AS "voteCount", 'idea' AS "kind",
+      SELECT "id", "number", "title", 'open' AS "status", "priority", 'idea' AS "kind",
              GREATEST(similarity("title", ${query}), word_similarity(${query}, "title")) AS "score"
       FROM "Idea"
       WHERE "isDeleted" = false
@@ -126,20 +126,20 @@ export async function findSimilarIssues(
   const [issues, ideas] = await Promise.all([
     db.bug.findMany({
       where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: { in: [...SIMILAR_STATUSES] }, AND: titleMatch, ...notOwnRecent },
-      select: { id: true, number: true, title: true, status: true, voteCount: true },
-      orderBy: [{ voteCount: "desc" }, { updatedAt: "desc" }],
+      select: { id: true, number: true, title: true, status: true, priority: true },
+      orderBy: [{ priority: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
       take: SIMILAR_LIMIT,
     }),
     includeIdeas ? db.idea.findMany({
       where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: "open", AND: titleMatch, ...notOwnRecent },
-      select: { id: true, number: true, title: true, score: true },
-      orderBy: [{ score: "desc" }, { updatedAt: "desc" }],
+      select: { id: true, number: true, title: true, priority: true },
+      orderBy: [{ priority: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
       take: SIMILAR_LIMIT,
     }) : Promise.resolve([]),
   ]);
   return [
     ...issues.map((issue) => ({ ...issue, kind: "issue" as const })),
-    ...ideas.map(({ score, ...idea }) => ({ ...idea, status: "open" as const, voteCount: score, kind: "idea" as const })),
+    ...ideas.map((idea) => ({ ...idea, status: "open" as const, kind: "idea" as const })),
   ].slice(0, SIMILAR_LIMIT);
 }
 

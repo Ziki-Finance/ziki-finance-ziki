@@ -63,7 +63,7 @@ export function TestCardPanel({
 }: {
   card: TestCard;
   author: string | null;
-  priority: string;
+  priority: number | null;
   bugId: string;
   /** The project's owners and admins settle rows nobody can prove. */
   canDecide: boolean;
@@ -88,7 +88,7 @@ export function TestCardPanel({
         </span>
       </div>
       <p className="mt-1 text-[13px] text-zk-text2">
-        Everything testers must prove, on one card{author ? <>. Drawn up by <b className="text-zk-text">{author}</b></> : null}; sized for a {priority} issue: up to{" "}
+        Everything testers must prove, on one card{author ? <>. Drawn up by <b className="text-zk-text">{author}</b></> : null}; sized for {priority ? `a priority ${priority}` : "an unprioritised"} issue: up to{" "}
         <b className="text-zk-text">{card.size} squares</b>.
       </p>
 
@@ -154,7 +154,7 @@ export function TestCardPanel({
 
       {bench.length ? (
         <div className="mt-3 rounded-xl border border-dashed border-zk-border px-3 py-2.5 text-xs text-zk-text2">
-          <p className="m-0 font-semibold">On the bench · the card is full ({card.size} squares for a {priority} issue)</p>
+          <p className="m-0 font-semibold">On the bench · the card is full ({card.size} squares for {priority ? `a priority ${priority}` : "an unprioritised"} issue)</p>
           <ul className="m-0 mt-1 list-none p-0">
             {bench.map((row) => (
               <li key={row.key}>
