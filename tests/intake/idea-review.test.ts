@@ -292,17 +292,18 @@ describe("recordIdeaReview", () => {
     });
   });
 
-  it("doesn't let the filer approve their own idea", async () => {
+  it("lets the filer approve their own idea (#1643)", async () => {
     held("needs_review", 1);
-    await expect(recordIdeaReview({ user: { id: "ada" }, ideaId: "i1", decision: "approve" })).rejects.toMatchObject({
-      status: 403, body: { error: "own_idea" },
-    });
-    expect(db.ideaReview.create).not.toHaveBeenCalled();
+    state.memberships.set("ada", { role: "member", hiddenTypeIds: [] });
+    const result = await recordIdeaReview({ user: { id: "ada" }, ideaId: "i1", decision: "approve" });
+    expect(result).toMatchObject({ state: "live", approvals: 1, needed: 1 });
+    expect(db.ideaReview.create).toHaveBeenCalledTimes(1);
   });
 
-  it("doesn't let the owner of the agent that filed it approve it either", async () => {
+  it("lets the owner of the agent that filed it approve it too (#1643)", async () => {
     state.idea = freshIdea({ reporterId: "agent-user", beneficiaryUserId: "agent-user", createdByAgentId: "a1", createdByOwnerId: "bob", reviewState: "needs_review", reviewApprovalsNeeded: 1 });
-    await expect(recordIdeaReview({ user: { id: "bob" }, ideaId: "i1", decision: "approve" })).rejects.toMatchObject({ status: 403, body: { error: "own_idea" } });
+    const result = await recordIdeaReview({ user: { id: "bob" }, ideaId: "i1", decision: "approve" });
+    expect(result).toMatchObject({ state: "live", approvals: 1 });
   });
 
   it("rejects the idea on one rejection, keeping the note", async () => {

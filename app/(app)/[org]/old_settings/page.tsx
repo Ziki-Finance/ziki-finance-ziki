@@ -164,7 +164,7 @@ export default async function OrgSettingsPage({
           Idea review
         </h3>
         <p className="mt-1 text-sm text-zk-text2">
-          Jev judges every new idea the moment it is added: it becomes an issue at once, or is held for review or escalated review until enough people other than its filer approve it. One rejection rejects it. A held idea keeps the count it was held with.
+          Jev judges every new idea the moment it is added: it becomes an issue at once, or is held for review or escalated review until enough people approve it (its filer may be one). One rejection rejects it. A held idea keeps the count it was held with.
         </p>
         {org.admin ? (
           <form action={updateOrganisationReviewAction} className="mt-3 space-y-3">

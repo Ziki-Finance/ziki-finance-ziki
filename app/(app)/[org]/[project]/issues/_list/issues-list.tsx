@@ -692,8 +692,7 @@ export async function IssuesList({
             // #idea-screenshot: its first image (not a comment's), shown as the card's picture.
             attachments: { where: { commentId: null, contentType: { startsWith: "image/" } }, orderBy: { createdAt: "asc" }, take: 1, select: { id: true, filename: true, contentType: true, size: true } },
             // #jev-review: its review, and whether it is yours to review.
-            reviewState: true, reviewApprovalsNeeded: true, reporterId: true, beneficiaryUserId: true,
-            createdByAgent: { select: { ownerUserId: true } },
+            reviewState: true, reviewApprovalsNeeded: true,
             reviews: { select: { reviewerId: true, decision: true } },
           },
         }).then(async (rows) => {
