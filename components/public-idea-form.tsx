@@ -68,7 +68,7 @@ export function PublicIdeaForm({ orgSlug, projectSlug }: { orgSlug: string; proj
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           title: data.get("title"),
-          summary: data.get("summary"),
+          summaryPlaintext: data.get("summary"),
           description: data.get("description"),
           stepsToReproduce: data.get("stepsToReproduce"),
           expectedBehavior: data.get("expectedBehavior"),
@@ -159,7 +159,7 @@ export function PublicIdeaForm({ orgSlug, projectSlug }: { orgSlug: string; proj
             <label htmlFor="public-report-summary">Short summary</label>
             <Textarea id="public-report-summary" name="summary" minLength={20} maxLength={300} rows={3} required aria-describedby="public-report-summary-hint" placeholder="Explain what is wrong and where" />
             <span id="public-report-summary-hint" className="mt-1 block text-xs font-normal text-zk-muted">Plain text, up to three lines.</span>
-            {fieldError("summary") ? <span className="block text-xs text-zk-bad-fg">{fieldError("summary")}</span> : null}
+            {fieldError("summaryPlaintext") ? <span className="block text-xs text-zk-bad-fg">{fieldError("summaryPlaintext")}</span> : null}
           </div>
 
           <div className="create-description">

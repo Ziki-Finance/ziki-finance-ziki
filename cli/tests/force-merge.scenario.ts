@@ -14,7 +14,7 @@ async function forceMerged(label: string): Promise<{ id: string; pullRequestUrl:
   const created = await ok("ada", "create-idea", {
     humanApproval: "none",
     title: unique(label),
-    summary: "A local change opened as a pull request.\nRecorded on Ziki as it was opened.",
+    summaryPlaintext: "A local change opened as a pull request.\nRecorded on Ziki as it was opened.",
     description: "Worked on locally with my person; the pull request has no Ziki issue yet.",
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
