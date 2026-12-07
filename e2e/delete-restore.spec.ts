@@ -1,4 +1,4 @@
-import { test, expect, fileIssue, expectNoHorizontalScroll, PROJECT } from "./fixtures";
+import { test, expect, clickAndSave, expectAfterReload, fileIssue, expectNoHorizontalScroll, PROJECT } from "./fixtures";
 
 test.use({ as: "admin" });
 
@@ -11,7 +11,7 @@ test("deletes an issue, finds it among deleted ones, and restores it", async ({ 
   await page.getByRole("button", { name: "Delete issue" }).first().click();
   const confirm = page.getByRole("dialog");
   await expect(confirm).toContainText(title);
-  await confirm.getByRole("button", { name: "Delete issue" }).click();
+  await clickAndSave(page, confirm.getByRole("button", { name: "Delete issue" }));
   await expect(page.getByText(/This issue was deleted|deleted/i).first()).toBeVisible();
 
   await page.goto(`${PROJECT}/issues/all?q=${encodeURIComponent(title)}`);
@@ -25,11 +25,13 @@ test("deletes an issue, finds it among deleted ones, and restores it", async ({ 
   // The deleted list opens the issue at its own address.
   await expect(page).toHaveURL(url.split("?")[0]);
   await page.getByRole("button", { name: /^Restore/ }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Restore issue" }).click();
+  // Wait for the restore to be saved (#1659), not just for the button to go.
+  await clickAndSave(page, page.getByRole("dialog").getByRole("button", { name: "Restore issue" }));
   await expect(page.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
 
+  // The list can show a just-restored issue a moment late (search falls back to PostgreSQL here): reload until it does.
   await page.goto(`${PROJECT}/issues/all?q=${encodeURIComponent(title)}`);
-  await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+  await expectAfterReload(page, () => expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible({ timeout: 3_000 }));
 });
 
 test.describe("as a normal user", () => {
