@@ -1,12 +1,14 @@
 import { cache } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { permanentRedirect } from "next/navigation";
 import { auth } from "@/auth";
 import { requireUser } from "@/lib/auth-helpers";
 import { hasEarnedZiks } from "@/lib/coins/ledger";
 import { isLinkPreviewBot } from "@/lib/link-preview";
 import { isPublicAgentPath } from "@/lib/public-agent-paths";
 import { projectOverviewSegments } from "@/lib/project-slug";
+import { lowerCaseProjectAddress } from "@/lib/project-address-case";
 import { publicIntakeSegments, publicIssuesSegments, publicOrgFeedbackSegments } from "@/lib/public-project-paths";
 import { AppHeader } from "@/components/app-header";
 import { getUnreadCount } from "@/lib/lookups";
@@ -68,6 +70,13 @@ export default async function AppLayout({
   const publicIssues = !session?.user ? publicIssuesSegments(reqPath) : null;
   const orgFeedback = !session?.user ? publicOrgFeedbackSegments(reqPath) : null;
   const overviewSegments = !session?.user && !orgFeedback ? projectOverviewSegments(reqPath) ?? intakeSegments ?? publicIssues : null;
+  // #1644: a project address typed with capitals, /ZIKI/WEB, goes to the public project's own lower-case address
+  // instead of to the login below (the project page does the same for people signed in).
+  const bareProject = !session?.user ? projectOverviewSegments(reqPath) : null;
+  if (bareProject) {
+    const lowerCase = await lowerCaseProjectAddress(prisma, bareProject.orgSlug, bareProject.projectSlug);
+    if (lowerCase) permanentRedirect(lowerCase);
+  }
   const isFeedbackOrTrack = intakeSegments?.kind === "feedback" || intakeSegments?.kind === "track";
   const overviewProject = overviewSegments
     ? await prisma.project.findFirst({

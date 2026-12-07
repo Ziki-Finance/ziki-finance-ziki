@@ -92,9 +92,9 @@ describe("tools over MCP", () => {
     }
   });
 
-  it("files an idea, with its required summary, without sending fields the route rejects", async () => {
-    await call("ziki_create_idea", { title: "Bug title", summary: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
-    expect(JSON.parse(sent().init.body as string)).toEqual({ title: "Bug title", summary: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
+  it("files an idea, with its required plain-text summary (summaryPlaintext), without sending fields the route rejects", async () => {
+    await call("ziki_create_idea", { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
+    expect(JSON.parse(sent().init.body as string)).toEqual({ title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
     expect((sent().init.headers as Record<string, string>)["Idempotency-Key"]).toBeTruthy();
   });
 

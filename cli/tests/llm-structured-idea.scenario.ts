@@ -15,7 +15,7 @@ describe("filing an idea through the LLM endpoint", () => {
     const created = await ok("ada", "create-idea-llm-structured", {
       humanApproval: "none",
       title: unique("CLI llm: save does nothing"),
-      summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
+      summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
       description: headed,
       idempotencyKey: randomUUID(),
       acknowledgeSimilar: true,
@@ -29,7 +29,7 @@ describe("filing an idea through the LLM endpoint", () => {
     const flags = {
       humanApproval: "none",
       title: unique("CLI llm: key reuse"),
-      summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
+      summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
       description: headed,
       idempotencyKey: randomUUID(),
       acknowledgeSimilar: true,

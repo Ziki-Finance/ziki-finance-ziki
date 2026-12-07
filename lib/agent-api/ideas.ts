@@ -86,8 +86,8 @@ export const createIdeaSchema = createBugSchema
     /** Which rule applies; required when `humanApproval` isn't `none`. */
     humanApprovalReason: z.string().trim().min(3).max(500).optional(),
     attachmentIds: attachmentIdsSchema,
-    // Up to three plain lines a person can read at a glance (#report-summary).
-    summary: reportSummarySchema,
+    // Up to three plain lines a person can read at a glance (#report-summary). Named for its rule: plain text (#1669).
+    summaryPlaintext: reportSummarySchema,
     /**
      * #security-findings: file it as a private security finding. The idea and its issue show a
      * placeholder; the title, summary, description and files are readable only by the owner,
@@ -439,7 +439,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
     projectId: scope.projectId,
     beneficiaryUserId,
     title: input.title,
-    summary: input.summary,
+    summary: input.summaryPlaintext,
     description: input.description,
     proofLinks: input.proofLinks,
     typeId: input.typeId ?? null,
@@ -492,7 +492,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
           typeId: policy.typeId,
           assetId,
           title,
-          summary: input.summary,
+          summary: input.summaryPlaintext,
           description,
           track,
           rationale,
@@ -507,7 +507,7 @@ async function createIdeaFromBody(agent: AgentContext, request: NextRequest, bod
       if (structured) await linkLlmUsageToIdea(tx, structured.usageId, idea.id);
       // #security-findings: its severity; the text is the idea's own.
       if (severity) {
-        await createFinding(tx, { ...scope, ideaId: idea.id, reporterId: beneficiaryUserId, severity, title, summary: input.summary, description });
+        await createFinding(tx, { ...scope, ideaId: idea.id, reporterId: beneficiaryUserId, severity, title, summary: input.summaryPlaintext, description });
       }
       await linkAgentIdeaAttachments(tx, agent, { requested: input.attachmentIds, text: description, ideaId: idea.id });
       await audit(agent, "idea.created", `idea:${idea.id}`, { beneficiaryUserId, number: idea.number }, { db: tx });

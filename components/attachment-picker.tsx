@@ -123,6 +123,7 @@ export function AttachmentPicker({
       <div className="flex flex-wrap items-center gap-2">
         <label
           htmlFor={inputId}
+          title={ATTACHMENT_HELP}
           className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zk-border bg-zk-surface px-3 py-1.5 text-sm font-medium text-zk-text2 hover:bg-zk-chip has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-electric-blue-strong ${
             disabled || full ? "pointer-events-none opacity-50" : ""
           }`}
@@ -148,7 +149,8 @@ export function AttachmentPicker({
           />
         </label>
         <VoiceRecorder disabled={disabled || full} onRecorded={(file) => pick([file])} />
-        <span id={helpId} className="text-xs text-zk-muted">
+        {/* #1656: which files are allowed is read out with the picker and shown on hover, not printed under it. */}
+        <span id={helpId} className="sr-only">
           {ATTACHMENT_HELP}
         </span>
       </div>

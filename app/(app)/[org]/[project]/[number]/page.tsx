@@ -4,7 +4,7 @@ import { issueBlockers } from "@/lib/issue-blockers-server";
 import { IssueBlockersPanel } from "@/components/issue-blockers-panel";
 import { requireProject } from "@/lib/project-route";
 import Link from "next/link";
-import { ideaPath, issuesPath, projectRef, refOf } from "@/lib/project-paths";
+import { ideaPath, issuesPath, projectRef, refOf, settingsPath } from "@/lib/project-paths";
 import { MarketingAreaMarker } from "@/components/marketing/marketing-area";
 import { MarketingTaskDetail } from "@/components/marketing/marketing-task-detail";
 import { entryReplySelect, toEntryReplies } from "@/lib/agent-api/entry-fields";
@@ -24,6 +24,7 @@ import { issueHref, issuePath, queryString } from "@/lib/issue-ref";
 import { findProjectIssue, parseIssueNumber } from "@/lib/project-issue";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { LocalTime } from "@/components/local-time";
+import { issueLastUpdatedAt } from "@/lib/issue-last-updated";
 import { ClearDuplicateButton, MarkDuplicateButton } from "@/components/duplicate-controls";
 import { currentResolution, isFinishedStatus, type StatusChangeActivity } from "@/lib/resolution-note";
 import { statusLabel as resolutionStatusLabel } from "@/lib/labels";
@@ -144,6 +145,7 @@ import { AgentResolvedNotice } from "@/components/agent-resolved-notice";
 import { SubmissionEvidence } from "@/components/submission-evidence";
 import { GitHubStatusPanel, type GitHubStatusPanelProps } from "@/components/github-status-panel";
 import { storedGitHubStatus } from "@/lib/github/sync";
+import { pullRequestRepoAccess } from "@/lib/github/repo-access";
 import { lastReadyPreviewUrl, latestPreviewBuild } from "@/lib/previews/builds";
 import { PreviewCard, type PreviewCardProps } from "@/components/preview-card";
 import { githubStatusPowers } from "@/lib/github/status-access";
@@ -850,7 +852,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     : [[] as DeliveryView[], [] as TestVerdictView[], [] as MergeReviewView[]];
   // The latest delivery as a banner at the top (#delivered-banner): green while
   // the work is judged, merged or live; amber, with why, once it was sent back.
-  const [storedSendBack, blockers, reopens] = await Promise.all([latestSendBack(prisma, bug.id), issueBlockers(bug.id), issueReopens(prisma, bug.id)]);
+  const [storedSendBack, blockers, reopens, lastUpdatedAt] = await Promise.all([
+    latestSendBack(prisma, bug.id),
+    issueBlockers(bug.id),
+    issueReopens(prisma, bug.id),
+    // #1640: when it last changed, shown under who reported it.
+    issueLastUpdatedAt(prisma, bug.id, bug.updatedAt).catch(() => bug.updatedAt),
+  ]);
   const latestDelivery = [...deliveryList].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0] ?? null;
   let deliveredBanner: DeliveredBannerProps | null = null;
   if (latestDelivery) {
@@ -914,9 +922,16 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         }),
       ),
     ]);
+    // A pull request Ziki hasn't read, or read as missing: say so when the repository is private and Ziki can't see it.
+    const repoAccess = !githubStatus || githubStatus.snapshot.state === "not_found"
+      ? await loadOptional("repository access", null, () => pullRequestRepoAccess(bug.projectId, pullRequestUrl))
+      : null;
     githubPanel = {
       bugId: bug.id,
       pullRequestUrl,
+      noAccess: repoAccess
+        ? { ...repoAccess, settingsHref: access.admin ? settingsPath(projectRef(org, projectSlug), "code") : null }
+        : null,
       issueStatus: bug.status,
       status: githubStatus
         ? { snapshot: githubStatus.snapshot, diagnosis: githubStatus.diagnosis, checkedAt: githubStatus.checkedAt.toISOString() }
@@ -2174,6 +2189,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 userId={bug.reporterId}
                 at={bug.createdAt}
               />
+            </div>
+            {/* #1640: when it last changed (any move, edit, comment or delivery), how long ago, the exact time on hover. */}
+            <div className="flex min-w-0 items-center gap-3" data-testid="issue-last-updated">
+              <span className="w-16 shrink-0 text-xs text-zk-muted">Updated</span>
+              <LocalTime date={lastUpdatedAt} className="text-xs text-zk-text" />
             </div>
             <div className={`flex min-w-0 gap-3 ${holds.length > 1 ? "items-start" : "items-center"}`}>
               <span className={`w-16 shrink-0 text-xs text-zk-muted ${holds.length > 1 ? "pt-1" : ""}`}>Claimed by</span>

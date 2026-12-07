@@ -92,7 +92,7 @@ export function draftSummary(description: string): string {
 const basePublicIdeaSchema = z
   .object({
     title: publicTitleSchema,
-    summary: publicSummarySchema,
+    summaryPlaintext: publicSummarySchema,
     description: publicText("Description", 2400, 10),
     stepsToReproduce: publicText("Steps to reproduce", 1000).optional().default(""),
     expectedBehavior: publicText("Expected behaviour", 700).optional().default(""),
@@ -116,8 +116,8 @@ export const publicIdeaSchema = z.preprocess((raw) => {
   if ((!obj.title || (typeof obj.title === "string" && !obj.title.trim())) && desc.trim()) {
     obj.title = draftTitle(desc);
   }
-  if ((!obj.summary || (typeof obj.summary === "string" && !obj.summary.trim())) && desc.trim()) {
-    obj.summary = draftSummary(desc);
+  if ((!obj.summaryPlaintext || (typeof obj.summaryPlaintext === "string" && !obj.summaryPlaintext.trim())) && desc.trim()) {
+    obj.summaryPlaintext = draftSummary(desc);
   }
   return obj;
 }, basePublicIdeaSchema) as unknown as typeof basePublicIdeaSchema;
@@ -341,7 +341,7 @@ export async function createPublicIdea(
           reporterId: reporter.id,
           beneficiaryUserId: reporter.id,
           title: input.title,
-          summary: input.summary,
+          summary: input.summaryPlaintext,
           description,
           source: "public",
           publicTrackingTokenHash: tokenHash,

@@ -625,3 +625,17 @@ describe("keeping marketing work out of the product list", () => {
     for (const [args] of ideaCount.mock.calls) expect(JSON.stringify((args as { where: unknown }).where)).toContain('"track":"product"');
   });
 });
+
+describe("the Work Feed's 50 cards, shared between its sections (#1674)", () => {
+  it("lets Todo fill the page when it is alone, and shrinks it as the other sections fill up", async () => {
+    const { shareFeedCapacity } = await import("@/lib/work-feed-share");
+    // Only todo items: Todo shows up to all 50.
+    expect(shareFeedCapacity([0, 28, 0])).toEqual([0, 28, 0]);
+    expect(shareFeedCapacity([0, 100, 0])).toEqual([0, 50, 0]);
+    // A small section shows all it has, and Todo takes the rest of the room.
+    expect(shareFeedCapacity([3, 100, 5])).toEqual([3, 42, 5]);
+    // Every section full: about 50 in all, evenly.
+    expect(shareFeedCapacity([21, 100, 76])).toEqual([17, 17, 16]);
+    expect(shareFeedCapacity([21, 100, 76]).reduce((a, b) => a + b, 0)).toBe(50);
+  });
+});
