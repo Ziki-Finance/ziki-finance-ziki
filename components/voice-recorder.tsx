@@ -197,10 +197,12 @@ export function VoiceRecorder({
           type="button"
           disabled={disabled}
           onClick={() => void start()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zk-border bg-zk-surface px-3 py-1.5 text-sm font-medium text-zk-text2 hover:bg-zk-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong disabled:pointer-events-none disabled:opacity-50"
+          // #1656: the microphone alone, the same height as Attach files; its name is in the label and tooltip.
+          title="Record a voice note"
+          aria-label="Record a voice note"
+          className="inline-flex items-center justify-center rounded-lg border border-zk-border bg-zk-surface px-2.5 py-1.5 text-sm font-medium text-zk-text2 hover:bg-zk-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong disabled:pointer-events-none disabled:opacity-50"
         >
-          {icon}
-          Record voice note
+          <span className="flex h-5 items-center">{icon}</span>
         </button>
       )}
       {error ? (
