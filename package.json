@@ -1,6 +1,6 @@
 {
   "name": "issue-tracker",
-  "version": "0.1.405",
+  "version": "0.1.411",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3001",

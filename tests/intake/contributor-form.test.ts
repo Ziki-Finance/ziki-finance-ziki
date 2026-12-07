@@ -84,7 +84,7 @@ describe("contributor form intake (#989)", () => {
       });
 
       expect(parsed.title).toBe(title);
-      expect(parsed.summary).toBe(summary);
+      expect(parsed.summaryPlaintext).toBe(summary);
       expect(parsed.description).toBe(desc);
     });
 
@@ -95,13 +95,13 @@ describe("contributor form intake (#989)", () => {
 
       const parsed = publicIdeaSchema.parse({
         title: customTitle,
-        summary: customSummary,
+        summaryPlaintext: customSummary,
         description: desc,
         trackingToken: "b".repeat(32),
       });
 
       expect(parsed.title).toBe(customTitle);
-      expect(parsed.summary).toBe(customSummary);
+      expect(parsed.summaryPlaintext).toBe(customSummary);
     });
 
     it("preserves optional steps, expected behaviour, and actual behaviour", async () => {

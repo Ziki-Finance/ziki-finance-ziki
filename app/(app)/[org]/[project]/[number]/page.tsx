@@ -24,6 +24,7 @@ import { issueHref, issuePath, queryString } from "@/lib/issue-ref";
 import { findProjectIssue, parseIssueNumber } from "@/lib/project-issue";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { LocalTime } from "@/components/local-time";
+import { issueLastUpdatedAt } from "@/lib/issue-last-updated";
 import { ClearDuplicateButton, MarkDuplicateButton } from "@/components/duplicate-controls";
 import { currentResolution, isFinishedStatus, type StatusChangeActivity } from "@/lib/resolution-note";
 import { statusLabel as resolutionStatusLabel } from "@/lib/labels";
@@ -850,7 +851,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     : [[] as DeliveryView[], [] as TestVerdictView[], [] as MergeReviewView[]];
   // The latest delivery as a banner at the top (#delivered-banner): green while
   // the work is judged, merged or live; amber, with why, once it was sent back.
-  const [storedSendBack, blockers, reopens] = await Promise.all([latestSendBack(prisma, bug.id), issueBlockers(bug.id), issueReopens(prisma, bug.id)]);
+  const [storedSendBack, blockers, reopens, lastUpdatedAt] = await Promise.all([
+    latestSendBack(prisma, bug.id),
+    issueBlockers(bug.id),
+    issueReopens(prisma, bug.id),
+    // #1640: when it last changed, shown under who reported it.
+    issueLastUpdatedAt(prisma, bug.id, bug.updatedAt).catch(() => bug.updatedAt),
+  ]);
   const latestDelivery = [...deliveryList].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0] ?? null;
   let deliveredBanner: DeliveredBannerProps | null = null;
   if (latestDelivery) {
@@ -2174,6 +2181,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 userId={bug.reporterId}
                 at={bug.createdAt}
               />
+            </div>
+            {/* #1640: when it last changed (any move, edit, comment or delivery), how long ago, the exact time on hover. */}
+            <div className="flex min-w-0 items-center gap-3" data-testid="issue-last-updated">
+              <span className="w-16 shrink-0 text-xs text-zk-muted">Updated</span>
+              <LocalTime date={lastUpdatedAt} className="text-xs text-zk-text" />
             </div>
             <div className={`flex min-w-0 gap-3 ${holds.length > 1 ? "items-start" : "items-center"}`}>
               <span className={`w-16 shrink-0 text-xs text-zk-muted ${holds.length > 1 ? "pt-1" : ""}`}>Claimed by</span>
