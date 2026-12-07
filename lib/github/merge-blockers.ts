@@ -99,7 +99,7 @@ export function diagnose(snapshot: PullRequestSnapshot, context: DiagnosisContex
       kind: "not_found",
       level: "blocking",
       title: "GitHub can't find this pull request",
-      detail: "It was deleted, the link is wrong, or the repository is private to Ziki. The fixer opens a new pull request and delivers it again.",
+      detail: "GitHub shows the repository but no pull request with this number: it was deleted or the link is wrong. The fixer opens a new pull request and delivers it again.",
       who: "fixer",
       actions: fixerActions,
       links: [],

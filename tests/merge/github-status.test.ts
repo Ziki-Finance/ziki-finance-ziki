@@ -342,3 +342,33 @@ describe("the sweep (docs/plans/github-pull-request-sync.md, section 5)", () => 
     });
   });
 });
+
+describe("reading a pull request Ziki can't see (#github-status)", () => {
+  const ref = { owner: "acme", repo: "desktop", number: 1815 };
+  const reader = (auth: GitHubClient["auth"], answers: Record<string, unknown>): GitHubClient => {
+    const getOrNull = vi.fn(async (path: string) => answers[path] ?? null);
+    return { auth, canWrite: auth !== "none", get: getOrNull, getOrNull, send: vi.fn(), graphql: vi.fn() } as unknown as GitHubClient;
+  };
+
+  it("says Ziki has no access, not that the pull request is missing, when the repository itself is hidden", async () => {
+    const { readPullRequest } = await import("@/lib/github/pull-request-snapshot");
+    const read = readPullRequest(reader("app", {}), ref);
+    await expect(read).rejects.toBeInstanceOf(GitHubError);
+    await expect(read).rejects.toThrow(/can't see acme\/desktop.*GitHub App/);
+    await expect(readPullRequest(reader("none", {}), ref)).rejects.toThrow(/no GitHub connection/);
+  });
+
+  it("calls a pull request missing only when the repository is visible and a second look still finds nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const { readPullRequest } = await import("@/lib/github/pull-request-snapshot");
+      const client = reader("app", { "/repos/acme/desktop": { full_name: "acme/desktop" } });
+      const read = readPullRequest(client, ref);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect((await read).state).toBe("not_found");
+      expect(vi.mocked(client.getOrNull).mock.calls.filter(([path]) => path === "/repos/acme/desktop/pulls/1815")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
