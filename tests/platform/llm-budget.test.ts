@@ -326,7 +326,7 @@ const agentB = { agentId: "agent-b", name: "Bea's agent", ownerId: "bea", organi
 
 const ideaBody = (overrides: Record<string, unknown> = {}) => ({
   title: typed.title,
-  summary: "People want to download their activity as a CSV file.",
+  summaryPlaintext: "People want to download their activity as a CSV file.",
   description: typed.description,
   humanApproval: "none",
   acknowledgeSimilar: true,

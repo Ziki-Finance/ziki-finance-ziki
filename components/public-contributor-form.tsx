@@ -223,7 +223,7 @@ export function PublicContributorForm({
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           title: finalTitle,
-          summary: finalSummary,
+          summaryPlaintext: finalSummary,
           description: description.trim(),
           stepsToReproduce: stepsToReproduce.trim(),
           expectedBehavior: expectedBehavior.trim(),
