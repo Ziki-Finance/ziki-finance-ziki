@@ -13,7 +13,7 @@ async function openTask(label: string): Promise<string> {
   const proposal = await ok("ada", "create-idea", {
     humanApproval: "none",
     title: unique(label),
-    summary: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
+    summaryPlaintext: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
     description: "Write and publish a post for people who already use the issue list.",
     track: "marketing",
     rationale: "People keep asking what changed, and a post answers them all at once.",

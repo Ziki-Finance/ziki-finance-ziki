@@ -87,7 +87,7 @@ export async function fileIdea(agent: Agent, label: string, options: { held?: bo
     // #jev-review: an idea its filer flags as needing human approval is never made live by Jev, so it is held.
     ...(options.held ? { humanApproval: "new_feature", humanApprovalReason: "New features need an owner's approval." } : { humanApproval: "none" }),
     title: unique(label),
-    summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
+    summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
     description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
@@ -142,7 +142,7 @@ export async function holdIssue(
   const created = await ok(agent, "create-idea", {
     humanApproval: "none",
     title: unique(label),
-    summary: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
+    summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
     description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
