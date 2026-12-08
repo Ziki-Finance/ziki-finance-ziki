@@ -4,6 +4,12 @@ import { isReservedProjectSlug } from "@/lib/project-slug";
 /** The agents strip's height (#agents-dock); the page keeps this much free at its foot. */
 export const AGENTS_DOCK_HEIGHT = 76;
 
+/** How many other people's agents stand at the right of the bar (#dock-others). */
+export const OTHER_DOCK_AGENTS_MAX = 4;
+
+/** How many of your own agents stand in the bar at most. */
+export const OWN_DOCK_AGENTS_MAX = 2;
+
 /**
  * Whether the agents bar is drawn on this page (#agents-dock).
  *

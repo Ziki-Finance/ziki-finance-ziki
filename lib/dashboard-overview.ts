@@ -267,22 +267,28 @@ const latest = (...dates: (Date | null | undefined)[]): Date | null => {
 
 /**
  * The signed-in person's own non-revoked agents in this organisation, with the
- * table's four columns. Only reads: no agent row is created here.
+ * table's four columns. Only reads: no agent row is created here. With `others`, the agents of everyone else active
+ * in the organisation instead (#dock-others), at most `limit` of them, most recently made first.
  */
 export async function loadOwnAgents({
   userId,
   organisationId,
   now = new Date(),
+  others = false,
+  limit,
 }: {
   userId: string;
   organisationId: string | null;
   now?: Date;
+  others?: boolean;
+  limit?: number;
 }): Promise<DashboardAgent[]> {
   if (!organisationId) return [];
 
   const agents = await prisma.agent.findMany({
-    where: { ownerUserId: userId, ...activeIn(organisationId), revokedAt: null },
+    where: { ownerUserId: others ? { not: userId } : userId, ...activeIn(organisationId), revokedAt: null },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...(limit ? { take: limit } : {}),
     select: {
       id: true,
       name: true,

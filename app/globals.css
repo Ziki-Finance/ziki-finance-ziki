@@ -538,6 +538,15 @@ body {
   from { opacity: 0; transform: translateY(8px) scale(0.96); }
   to { opacity: 1; transform: none; }
 }
+/* A boast over an agent's name in the dock (#dock-others): pops in with a little overshoot, stays, floats up as it fades.
+   The element is centred with a -50% translate, which every frame keeps. */
+@keyframes zk-boast {
+  0% { opacity: 0; transform: translate(-50%, 4px) scale(0.6); }
+  6% { opacity: 1; transform: translate(-50%, -1px) scale(1.1); }
+  10% { transform: translate(-50%, 0) scale(1); }
+  90% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -6px) scale(1); }
+}
 @keyframes zk-agent-breathe {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.06); }

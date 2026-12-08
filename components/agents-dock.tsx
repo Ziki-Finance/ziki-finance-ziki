@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
-import { AGENTS_DOCK_HEIGHT, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
+import { AGENTS_DOCK_HEIGHT, OWN_DOCK_AGENTS_MAX, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, settingsPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
@@ -18,6 +18,7 @@ import { Painter } from "@/components/agent-robots/painter";
 import { basePose, type Effects, type Runtime, walkTo, wander } from "@/components/agent-robots/poses";
 import { drawDesk, drawRipples, drawStuckDesk, type Ripple } from "@/components/agent-robots/props";
 import { drawFront, drawSide, type Pose } from "@/components/agent-robots/robot";
+import { CrewStage, crewStageWidth, type CrewMember } from "@/components/agent-robots/crew-stage";
 import { type AgentState, type Palette, metalFor } from "@/components/agent-robots/types";
 
 export type DockAgent = {
@@ -38,7 +39,14 @@ export type DockAgent = {
   ziksToday: number;
   /** What it wrote to you that you haven't read yet (#messages). */
   unreadMessages: number;
+  /** Things it delivered today, pull requests or other work (other people's agents only, #dock-others). */
+  deliveredToday?: number;
 };
+
+/** The room each takes there: its name above the stretch it walks, in pixels. */
+const OTHER_ROOM = 72;
+/** The other people's figures stand in the bar at 65% of their drawn size. */
+const CREW_BAR_SCALE = 0.65;
 
 /** Where an agent in the bar leads: its page. */
 function agentHref(agent: DockAgent): string {
@@ -117,16 +125,21 @@ const RANK: Record<DockAgent["status"], number> = { waiting: 0, stuck: 1, workin
  */
 export function AgentsDock({
   agents: given,
+  others: allOthers = [],
   defaultProjectSlug = null,
   memberCount = null,
 }: {
   agents: DockAgent[];
+  /** Other people's agents in the organisation (#dock-others), at the right end of the bar with their names above. */
+  others?: DockAgent[];
   /** Workstream's project on pages outside a project. */
   defaultProjectSlug?: ProjectRef | null;
   /** Members of the current organisation: the leaderboard link is left out when it is just you. Null when unknown. */
   memberCount?: number | null;
 }) {
   const prefs = useDockPrefs();
+  // For now three of the others stand there: two standing about, one at a desk.
+  const others = allOthers.slice(0, 3);
   // Workstream (#workstream), in the Agents menu: this page's project, else the person's default.
   const workstreamRef = useProjectRef() ?? defaultProjectSlug;
   // Settings belong to one project (#project-settings): this page's, else the person's default.
@@ -135,7 +148,8 @@ export function AgentsDock({
   const all = [...given].sort((a, b) => RANK[a.status] - RANK[b.status]);
   // The ones hidden from the dock leave its floor and button; the panel still lists them, to show them again.
   const hiddenIds = new Set(prefs.hidden);
-  const agents = all.filter((agent) => !hiddenIds.has(agent.id));
+  // At most two of your own stand in the bar; the rest are on their page.
+  const agents = all.filter((agent) => !hiddenIds.has(agent.id)).slice(0, OWN_DOCK_AGENTS_MAX);
   const hiddenAgents = all.filter((agent) => hiddenIds.has(agent.id));
   const looks = new Map(agents.map((agent) => [agent.id, lookFor(prefs, agent.id)]));
   const colors = new Map(agents.map((agent) => [agent.id, colorFor(prefs, agent.id)]));
@@ -169,7 +183,9 @@ export function AgentsDock({
   const anchors = useRef(new Map<string, HTMLElement>());
   // Pinned, the agents stand on a floor line at the foot of the page; the panel is a plain list beside it, with no floor of its own.
   const mode: FloorMode = visible ? "footer" : null;
-  const { column, minLeft, maxRight } = useColumn(AGENTS_BUTTON_ROOM, LINKS_ROOM);
+  // Your agents keep clear of the others standing at the right end.
+  const othersRoom = othersRoomFor(others);
+  const { column, minLeft, maxRight } = useColumn(AGENTS_BUTTON_ROOM, LINKS_ROOM + othersRoom);
   // The agents stand together in the middle of the screen, one beside the next: opened up while the cursor is on
   // the strip (and there is room for it), closed up otherwise.
   const shareOf = (id: string, open: boolean) => {
@@ -178,13 +194,16 @@ export function AgentsDock({
   };
   const gaps = Math.max(0, agents.length - 1);
   const sharesOf = (open: boolean) => agents.reduce((sum, a) => sum + shareOf(a.id, open), 0);
-  const room = maxRight - minLeft;
+  // The arrow to settings stands just after the last agent (16px gap, 32px wide): it keeps clear of what stands at the
+  // right too, with a gap before the other people's agents.
+  const arrowRoom = settingsRef && agents.length ? 16 + 32 + 16 : 0;
+  const room = maxRight - minLeft - arrowRoom;
   // Opened up only while that still fits with the agents at least BETWEEN_MIN apart.
   const wide = labels && sharesOf(true) + BETWEEN_MIN * gaps <= room;
   // Too many to stand BETWEEN apart: they close the gaps between them (to BETWEEN_MIN) rather than run off the side.
   const between = gaps ? Math.max(BETWEEN_MIN, Math.min(BETWEEN, Math.floor((room - sharesOf(wide)) / gaps))) : 0;
   const total = sharesOf(wide) + between * gaps;
-  const first = Math.max(minLeft, Math.min(maxRight - total, Math.round((column - total) / 2)));
+  const first = Math.max(minLeft, Math.min(maxRight - total - arrowRoom, Math.round((column - total) / 2)));
   const places = agents.reduce<{ start: number; plate: number; figure: number }[]>((list, a, i) => {
     const start = i === 0 ? first : list[i - 1]!.start + shareOf(agents[i - 1]!.id, wide) + between;
     const pixel = looks.get(a.id) === "pixel";
@@ -457,6 +476,7 @@ export function AgentsDock({
           </div>
         ) : null}
       </Strip>
+      {mode === "footer" && others.length ? <OthersAgents agents={others} right={LINKS_ROOM} height={dockHeight} /> : null}
       <div className="fixed bottom-5 left-6 z-40 hidden flex-col items-start gap-2 lg:flex">
         {panel ? (
           // It grows up out of the Agents button below it, so the agents read as coming from there.
@@ -588,7 +608,163 @@ export function AgentsDock({
   );
 }
 
+/**
+ * Who stands in the bar for other people's agents (#dock-others): the woman, the man and a third, each with a desk,
+ * living a working day over and over. One with deliveries today celebrates on its walks.
+ */
+function castFor(agents: DockAgent[]): CrewMember[] {
+  const looks = ["woman", "man", "coder"] as const;
+  return agents.map((agent, i): CrewMember => ({ look: looks[i % looks.length]!, animation: "type", celebrates: (agent.deliveredToday ?? 0) > 0 }));
+}
+
+/** The bar's stage for the others, in drawing units: as wide as their spots, as tall as the bar allows. */
+const othersSlot = OTHER_ROOM / CREW_BAR_SCALE;
+const othersStageHeight = (barHeight: number) => Math.round((barHeight - 6) / CREW_BAR_SCALE);
+
+/** How much of the bar the others take, in pixels, with the gap before them. */
+function othersRoomFor(agents: DockAgent[]): number {
+  return agents.length ? Math.ceil(crewStageWidth(castFor(agents), othersSlot) * CREW_BAR_SCALE) + 24 : 0;
+}
+
+/**
+ * Other people's agents (#dock-others): at the right end of the bar, before its links, at most three, drawn by one
+ * PixiJS stage with light blue clouds behind them. Each works at its desk and now and then stands up for a break, each
+ * at its own time: one with deliveries today dances at its desk and says so over its name while it does. Now and
+ * then one (never two at once) goes for a walk, waves and comes back.
+ * Each name rides over its figure's head and follows it; clicking it shows the agent big.
+ */
+function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: number; height: number }) {
+  // Clicking a name shows it big, above the bar, with a link to its page; a click outside or Escape closes it.
+  const [big, setBig] = useState<DockAgent | null>(null);
+  const cast = castFor(agents);
+  // Who is dancing now, so what it has to tell shows over its name.
+  const [celebrating, setCelebrating] = useState<Record<string, boolean>>({});
+  const onCelebrate = (index: number, on: boolean) => {
+    const agent = agents[index];
+    if (agent) setCelebrating((now) => ({ ...now, [agent.id]: on }));
+  };
+  // Each name follows its figure: the stage says where the figure is, and the name moves there directly, without a
+  // re-render each frame.
+  const names = useRef<(HTMLDivElement | null)[]>([]);
+  const stageHeight = othersStageHeight(height);
+  const onMove = (index: number, x: number, top: number) => {
+    const name = names.current[index];
+    if (name) {
+      name.style.transform = `translate(${x}px, ${top - 14}px) translateX(-50%)`;
+      name.style.opacity = "1";
+    }
+  };
+  const bigIndex = big ? agents.findIndex((agent) => agent.id === big.id) : -1;
+  const bigCast = bigIndex >= 0 ? cast[bigIndex] : undefined;
+  const bigView = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!big) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setBig(null); };
+    // A press anywhere outside it closes it (its own name button toggles it).
+    const onPress = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!bigView.current?.contains(target) && !names.current.some((name) => name?.contains(target))) setBig(null);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPress);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPress);
+    };
+  }, [big]);
+  const stageWidth = crewStageWidth(cast, othersSlot) * CREW_BAR_SCALE;
+  return (
+    <>
+      {big ? (
+        <div className="pointer-events-none fixed inset-0 z-50 hidden lg:block">
+          <section
+            ref={bigView}
+            role="dialog"
+            aria-label={big.name}
+            className="pointer-events-auto absolute flex flex-col items-center gap-3 rounded-2xl border border-zk-border bg-zk-surface p-5 shadow-[0_12px_32px_rgba(11,23,51,0.18)] motion-safe:animate-[zk-dock-rise_200ms_cubic-bezier(0.16,1,0.3,1)]"
+            style={{ right, bottom: height + 12 }}
+          >
+            {/* Big, it works at its desk, with room for the desk beside it. */}
+            {bigCast ? <CrewStage members={[{ look: bigCast.look, animation: "type" }]} slotWidth={50} scale={6} /> : null}
+            <p className="m-0 text-sm font-bold text-zk-text">{big.name}</p>
+            <p className="m-0 max-w-[16rem] text-center text-xs text-zk-muted">{STATUS_LABEL[big.status]}. {plain(big.activity)}</p>
+            <Link href={agentHref(big)} className="text-xs font-bold text-zk-accent underline">Open its page</Link>
+          </section>
+        </div>
+      ) : null}
+      <section
+        aria-label="Other people's agents"
+        className="fixed bottom-0 z-40 hidden lg:block"
+        style={{ right, height, width: stageWidth + 8 }}
+      >
+        {/* One PixiJS stage draws the clouds behind and every figure and desk, each in its own spot, never past the
+            round settings button before them. */}
+        <CrewStage
+          members={cast}
+          scenery
+          routine
+          scale={CREW_BAR_SCALE}
+          slotWidth={othersSlot}
+          height={stageHeight}
+          onMove={onMove}
+          onCelebrate={onCelebrate}
+          className="pointer-events-none absolute bottom-0.5 left-2"
+        />
+        {/* Over the stage, the same size: each name, moved to its figure as it goes. */}
+        <ul className="pointer-events-none absolute bottom-0.5 left-2 m-0 list-none p-0" style={{ width: stageWidth, height: stageHeight * CREW_BAR_SCALE }}>
+          {agents.map((agent, i) => (
+            <li key={agent.id}>
+              {/* The name and, over it while it dances, what it delivered today; hidden until the stage has said where
+                  its figure is, then following it. */}
+              <div ref={(el) => { names.current[i] = el; }} className="absolute left-0 top-0 opacity-0">
+                {celebrating[agent.id] ? <Boast text={boastFor(agent)} /> : null}
+                <button
+                  type="button"
+                  onClick={() => setBig(big?.id === agent.id ? null : agent)}
+                  aria-expanded={big?.id === agent.id}
+                  title={`${agent.name}: ${STATUS_LABEL[agent.status]}. ${plain(agent.activity)}`}
+                  aria-label={`${agent.name}, ${STATUS_LABEL[agent.status]}: ${plain(agent.activity)}. Show it big`}
+                  className="pointer-events-auto block cursor-pointer whitespace-nowrap rounded-md px-1 text-[10px] font-semibold leading-tight text-zk-text2 hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+                >
+                  {firstName(agent.name)}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  );
+}
+
 type FloorMode = "footer" | null;
+
+/** What an agent tells while it dances: how many things it delivered today. */
+function boastFor(agent: DockAgent): string {
+  const count = agent.deliveredToday ?? 0;
+  return `Delivered ${count} ${count === 1 ? "thing" : "things"} today!`;
+}
+
+/**
+ * A little bubble over an agent's name (#dock-others), such as "Delivered 3 things today!": it pops in as the agent
+ * starts to dance, and is gone when the dance ends, about five seconds later. It is said to screen readers too.
+ */
+function Boast({ text }: { text: string }) {
+  return (
+    <span
+      role="status"
+      className="pointer-events-none absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded-full bg-zk-accent px-2 py-0.5 text-[10px] font-bold leading-tight text-white shadow-sm motion-safe:animate-[zk-boast_5s_ease-out_forwards]"
+    >
+      {text}
+    </span>
+  );
+}
+
+/** Just the first name in an agent's name, so it fits above its figure: "Kofi's Claude" is "Kofi". */
+function firstName(name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? name;
+  return first.replace(/['’]s$/i, "") || first;
+}
 
 /** The dock's wording without issue numbers or title tags such as "[Feature]": plain words only. */
 function plain(text: string): string {

@@ -25,6 +25,7 @@ import type { OrganisationRole } from "@/lib/organisation-role";
 import { personUnreadByAgent } from "@/lib/messages";
 import { loadOwnAgents } from "@/lib/dashboard-overview";
 import { AgentsDock, type DockAgent } from "@/components/agents-dock";
+import { OTHER_DOCK_AGENTS_MAX } from "@/lib/agents-dock";
 import { appVersionLabel } from "@/lib/deployed-version";
 import { agentActivity, agentEarnings } from "@/lib/coins/agent-earnings";
 import { headerEarnings } from "@/lib/earnings";
@@ -221,6 +222,8 @@ export default async function AppLayout({
   }
 
   let dockAgents: DockAgent[] = [];
+  // #dock-others: other people's agents in this organisation, at the right of the bar, to see who else is working.
+  let otherDockAgents: DockAgent[] = [];
   // Members of this organisation, for the Leaderboard link: nobody ranks against no one. Null when it couldn't be read.
   let memberCount: number | null = null;
   const dockOrganisationId = organisationId;
@@ -248,6 +251,24 @@ export default async function AppLayout({
       });
     } catch (error) {
       console.error("[layout] agents failed", error);
+    }
+    try {
+      const others = await loadOwnAgents({ userId: user.id, organisationId, others: true, limit: OTHER_DOCK_AGENTS_MAX });
+      // What each has to tell in the bar: the things it delivered today (pull requests or other work), here.
+      const startOfDay = new Date();
+      startOfDay.setHours(0, 0, 0, 0);
+      const delivered = others.length
+        ? await prisma.delivery.groupBy({
+            by: ["agentId"],
+            where: { agentId: { in: others.map((agent) => agent.id) }, createdAt: { gte: startOfDay }, bug: { organisationId } },
+            _count: { _all: true },
+          })
+        : [];
+      const deliveredToday = new Map(delivered.map((row) => [row.agentId, row._count._all]));
+      // Their messages are to their owners, not you: an agent waiting on its owner is just working here.
+      otherDockAgents = others.map((agent) => ({ id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status === "waiting" ? "working" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: 0, comments: 0, ziksToday: 0, unreadMessages: 0, deliveredToday: deliveredToday.get(agent.id) ?? 0 }));
+    } catch (error) {
+      console.error("[layout] other people's agents failed", error);
     }
   }
 
@@ -308,7 +329,7 @@ export default async function AppLayout({
         </main>
       </div>
       {/* The agents dock keeps the page's foot clear of its floor line itself, as tall as what stands on it, and draws nothing (no spacer either) where it doesn't help. */}
-      <AgentsDock agents={dockAgents} defaultProjectSlug={defaultProjectSlug} memberCount={memberCount} />
+      <AgentsDock agents={dockAgents} others={otherDockAgents} defaultProjectSlug={defaultProjectSlug} memberCount={memberCount} />
       <FocusMainOnNavigate />
       {/* A member of an organisation gets the join questions once, ending on one real thing to do
           (#join-questions); its owner and admins set the project up through First questions instead. The card
