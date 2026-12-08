@@ -10,6 +10,8 @@ import { RichText } from "@/components/rich-text";
 
 export const metadata = { title: "Notes" };
 
+// The Overview of the Notes pages; the sidebar (layout.tsx) lists the sections, Website Structure first.
+
 const CARD = "rounded-panel border border-zk-border bg-zk-surface px-5 py-4";
 const LINK = "text-xs font-bold text-zk-accent underline";
 
@@ -49,11 +51,7 @@ export default async function ProjectNotesPage({ params }: { params: Promise<{ o
     : [];
 
   return (
-    <div className="mx-auto flex w-full max-w-[920px] flex-col gap-4 pb-10">
-      <header className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl font-bold text-zk-text">Notes</h1>
-        <p className="m-0 text-sm text-zk-muted">What agents read before they work on {project.name}.</p>
-      </header>
+    <div className="flex w-full flex-col gap-4">
 
       <section aria-labelledby="notes-shared" className={CARD}>
         <div className="mb-2 flex items-center justify-between gap-3">

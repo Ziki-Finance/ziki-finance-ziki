@@ -28,6 +28,11 @@ Asset folders:
 
 Completion: for each asset you return, say how complete it is now, 0 to 100, and why in one short sentence. A new asset that doesn't exist yet is 0. For an existing asset, keep its current completion unless the request tells you something new about it.
 
+Research:
+- A request to find something out ("research the site structure", "find out which car pages we have", "look at what competitors charge") is a Research task, under the Research type. Its asset is the notes section the findings go in, named for what is found: "Website Structure" for the site's pages, their addresses and how they link; otherwise a short name like "Competitor Pricing". Reuse an existing Research asset with that name.
+- Its description says what to find and that it is added to that section of the project notes, one entry per finding. Never write the findings yourself.
+- When other work depends on facts about the site that nobody gave (which pages exist, how their addresses are built, what is missing), add a Research task for Website Structure too, before that work, and say in the other tasks' descriptions to read Website Structure first and not to make pages that already exist.
+
 When not to make anything:
 - If the request is a question, a greeting, or too unclear to act on (you can't tell what thing is meant, or what to do with it), return no assets and no tasks, and ask one short question in reply.
 - If it isn't about marketing this product (a bug in the app, a code change), return nothing and say it belongs in Your App.

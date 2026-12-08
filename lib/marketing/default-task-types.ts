@@ -4,7 +4,7 @@
  * organisation, so all its projects share them. New organisations get these when they
  * are created; migration 20270108000000_marketing_defaults gave them to existing
  * ones, 20270208000000_marketing_task_type_goals their goals, and 20270221000000_marketing_tab_types moved them to
- * this list (renaming, adding SEO, folding the rest into the tab their work belongs to); 20270427000000_short_marketing_type_names renamed Content Marketing and Social Media. Change those
+ * this list (renaming, adding SEO, folding the rest into the tab their work belongs to); 20270427000000_short_marketing_type_names renamed Content Marketing and Social Media; 20270502000000_note_sections added Research. Change those
  * migrations' lists only by adding a new migration.
  */
 export const DEFAULT_MARKETING_TASK_TYPES = [
@@ -14,4 +14,5 @@ export const DEFAULT_MARKETING_TASK_TYPES = [
   { name: "Outreach", description: "Reaching out to a person, community or publication.", goal: "Earn mentions, links and partnerships by reaching the people, communities and publications your audience follows." },
   { name: "SEO", description: "How the site is found in search.", goal: "Get found by the people searching for what you offer, by improving the site's rankings, structure and keywords." },
   { name: "Videos", description: "Videos and short clips, each made in the video studio.", goal: "Show the product in action and reach new audiences with short videos and clips that are easy to share." },
+  { name: "Research", description: "Finding information and adding it to the project notes.", goal: "Know the site, the market and the audience before changing anything, by finding the facts and keeping them in the project notes for every agent." },
 ] as const;

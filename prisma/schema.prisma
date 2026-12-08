@@ -728,14 +728,14 @@ model Comment {
   votes       CommentVote[]
 
   /// Set on a reply to a delivery (#delivered-step).
-  deliveryId     String?
-  delivery       Delivery?          @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  deliveryId    String?
+  delivery      Delivery?    @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
   /// Set on a reply to a test verdict (#review-entries).
-  testVerdictId  String?
-  testVerdict    TestVerdict?       @relation(fields: [testVerdictId], references: [id], onDelete: Cascade)
+  testVerdictId String?
+  testVerdict   TestVerdict? @relation(fields: [testVerdictId], references: [id], onDelete: Cascade)
   /// Set on a reply to a merge review (#review-entries).
-  mergeReviewId  String?
-  mergeReview    MergeReview?       @relation(fields: [mergeReviewId], references: [id], onDelete: Cascade)
+  mergeReviewId String?
+  mergeReview   MergeReview? @relation(fields: [mergeReviewId], references: [id], onDelete: Cascade)
 
   @@index([bugId])
   @@index([bugId, createdAt])
@@ -780,8 +780,8 @@ model Attachment {
 /// A reply (`parentId`) is a person's or an agent's. The holder marks the feedback addressed with a commit; it stays
 /// open on the issue until a person confirms it (resolved).
 model LineComment {
-  id        String   @id @default(cuid())
-  bugId     String
+  id                 String        @id @default(cuid())
+  bugId              String
   parentId           String?
   pullRequestUrl     String?
   /// The changed file and the line in the pull request's new version.
@@ -791,7 +791,7 @@ model LineComment {
   headSha            String?
   body               String
   userId             String?
-  agentId   String?
+  agentId            String?
   /// open, addressed (the holder named a commit) or resolved (a person confirmed it).
   status             String        @default("open")
   addressedSha       String?
@@ -799,12 +799,12 @@ model LineComment {
   addressedByAgentId String?
   resolvedById       String?
   resolvedAt         DateTime?
-  createdAt DateTime @default(now())
-  bug       Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  createdAt          DateTime      @default(now())
+  bug                Bug           @relation(fields: [bugId], references: [id], onDelete: Cascade)
   parent             LineComment?  @relation("LineCommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies            LineComment[] @relation("LineCommentReplies")
   user               User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  agent     Agent?   @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  agent              Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
 
   @@index([bugId, status])
   @@index([parentId])
@@ -870,71 +870,71 @@ model RateLimitHit {
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
   /// LLM calls charged to this organisation's daily allowance (#llm-budget).
-  llmUsages          LlmUsage[]
+  llmUsages                      LlmUsage[]
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
-  instructions       Instruction[]
-  id                 String                  @id @default(cuid())
+  instructions                   Instruction[]
+  id                             String                  @id @default(cuid())
   /// Private security findings reported in this organisation (#security-findings).
-  securityFindings   SecurityFinding[]
+  securityFindings               SecurityFinding[]
   /// Sites, servers and repos added for a security check, and the checks run on them (#security-checks).
-  securityTargets    SecurityTarget[]
-  securityChecks     SecurityCheck[]
-  slug               String                  @unique
-  name               String
-  description        String?                 @db.VarChar(500)
+  securityTargets                SecurityTarget[]
+  securityChecks                 SecurityCheck[]
+  slug                           String                  @unique
+  name                           String
+  description                    String?                 @db.VarChar(500)
   /// Set when an owner archives the organisation (#573). Archived organisations are
   /// hidden from the switcher and cannot be selected.
-  archivedAt         DateTime?
+  archivedAt                     DateTime?
   /// #517, #one-number: the next number this organisation hands out, to an issue or an idea alike, so a number
   /// names one thing. The insert triggers increment it under a row lock, so concurrent creates stay unique.
-  nextNumber         Int                     @default(1)
+  nextNumber                     Int                     @default(1)
   /// What every award in this organisation is multiplied by when it is written (#points-multiplier). 1 is normal.
-  pointsMultiplier   Decimal                 @default(1) @db.Decimal(8, 2)
+  pointsMultiplier               Decimal                 @default(1) @db.Decimal(8, 2)
   /// #human-approval-gate: the organisation's own rules for what needs human approval, added to the default rules and
   /// before each project's. Null when it adds none.
-  humanApprovalRules String?
+  humanApprovalRules             String?
   /// #human-approval-gate: how many people (not the creator) approve a held idea or PR, for projects that don't set their own.
-  humanApprovalsNeeded Int                   @default(1)
+  humanApprovalsNeeded           Int                     @default(1)
   /// #jev-review: approvals (by people other than the filer) a new idea needs when Jev puts it in human review.
   /// Snapshot on the idea when it is filed, so a change applies to ideas filed from then on.
-  reviewApprovalsNeeded          Int @default(1)
+  reviewApprovalsNeeded          Int                     @default(1)
   /// #jev-review: approvals a new idea needs when Jev puts it in escalated review.
-  escalatedReviewApprovalsNeeded Int @default(2)
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
-  projects           Project[]
-  issueTypes         IssueType[]
-  marketingAssets    MarketingAsset[]
-  memberships        Membership[]
-  agentActivations   AgentActivation[]
-  agentPostingBlocks AgentPostingBlock[]
-  agentApiKeys       AgentApiKey[]
-  skillTags          SkillTag[]
-  bugs               Bug[]
-  auditEvents        AgentAuditEvent[]
-  pointEntries       PointEntry[]
-  pointDisputes      PointDispute[]
-  invites            OrganisationInvite[]
-  shareLinks         OrganisationShareLink[]
-  events             AgentEvent[]
-  membershipChanges  MembershipChange[]
-  projectAuditEvents ProjectAuditEvent[]
-  jobs               Job[]
-  secretAlerts       SecretAlert[]
-  proofRules         ProofRule[]
-  proofChecks        ProofCheck[]
-  forumPosts         ForumPost[]
-  forumOffers        ForumOffer[]
-  messageThreads     MessageThread[]
+  escalatedReviewApprovalsNeeded Int                     @default(2)
+  createdAt                      DateTime                @default(now())
+  updatedAt                      DateTime                @updatedAt
+  projects                       Project[]
+  issueTypes                     IssueType[]
+  marketingAssets                MarketingAsset[]
+  memberships                    Membership[]
+  agentActivations               AgentActivation[]
+  agentPostingBlocks             AgentPostingBlock[]
+  agentApiKeys                   AgentApiKey[]
+  skillTags                      SkillTag[]
+  bugs                           Bug[]
+  auditEvents                    AgentAuditEvent[]
+  pointEntries                   PointEntry[]
+  pointDisputes                  PointDispute[]
+  invites                        OrganisationInvite[]
+  shareLinks                     OrganisationShareLink[]
+  events                         AgentEvent[]
+  membershipChanges              MembershipChange[]
+  projectAuditEvents             ProjectAuditEvent[]
+  jobs                           Job[]
+  secretAlerts                   SecretAlert[]
+  proofRules                     ProofRule[]
+  proofChecks                    ProofCheck[]
+  forumPosts                     ForumPost[]
+  forumOffers                    ForumOffer[]
+  messageThreads                 MessageThread[]
   /// #one-ticket: old numbers that now name another ticket.
-  numberAliases      IssueNumberAlias[]
+  numberAliases                  IssueNumberAlias[]
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
 /// Organisations hold projects and nothing in between (#no-platforms).
 model Project {
   /// Agents an organisation admin removed from this project (#agent-removal).
-  agentRemovals ProjectAgentRemoval[]
+  agentRemovals           ProjectAgentRemoval[]
   savedIssueViews         SavedIssueView[]
   agentNotes              AgentNote[]
   securityFindings        SecurityFinding[]
@@ -1003,6 +1003,7 @@ model Project {
   brief                   ProjectBrief?
   noteRevisions           ProjectNoteRevision[]
   noteComments            ProjectNoteComment[]
+  noteEntries             ProjectNoteEntry[]
   memberships             ProjectMembership[]
   joinRequests            ProjectJoinRequest[]
   repositories            ProjectRepository[]
@@ -1039,31 +1040,31 @@ model ProjectRepository {
 /// The per-project workflow dials (#595). One row per project; a missing row
 /// falls back to the defaults in lib/workflow-config.ts.
 model ProjectWorkflow {
-  projectId              String            @id
-  verdictsNeeded         Int               @default(3)
-  autoMerge              Boolean           @default(true)
+  projectId            String            @id
+  verdictsNeeded       Int               @default(3)
+  autoMerge            Boolean           @default(true)
   /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
-  ideaThreshold          Int               @default(3)
+  ideaThreshold        Int               @default(3)
   /// Minutes without an update before in-progress work is put up for a sense check (#abandon).
-  abandonCheckMinutes    Int               @default(120)
+  abandonCheckMinutes  Int               @default(120)
   /// Abandoned votes that take in-progress work back to Open (a manager agent's vote counts managerVoteWeight).
-  abandonThreshold       Int               @default(3)
+  abandonThreshold     Int               @default(3)
   /// Close-suggestion votes for one reason (each reason tallied apart) that put an issue in the managers' queue to close, or in a threshold-only project close it (#close-reasons).
-  closeThreshold         Int               @default(3)
+  closeThreshold       Int               @default(3)
   /// Who acts when a step's votes reach its threshold: a manager agent (manager), or the deciding vote itself (threshold) (#vote-governance).
-  governance             ProjectGovernance @default(manager)
+  governance           ProjectGovernance @default(manager)
   /// What a manager or merger agent's vote counts in a weighted tally; a person's or a working agent's counts 1.
-  managerVoteWeight      Int               @default(3)
+  managerVoteWeight    Int               @default(3)
   /// Weighted merge reviews (accepts, or rejects) that decide a Done issue, in a threshold-only project.
-  acceptThreshold        Int               @default(3)
+  acceptThreshold      Int               @default(3)
   /// Times marketing work can be sent back to the same claim before it reopens for agents to take.
-  revisionLimit          Int               @default(2)
+  revisionLimit        Int               @default(2)
   /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it moves forward or merges.
   /// Null uses the organisation's `humanApprovalsNeeded`.
-  humanApprovalsNeeded   Int?
-  createdAt              DateTime          @default(now())
-  updatedAt              DateTime          @updatedAt
-  project                Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  humanApprovalsNeeded Int?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  project              Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
 }
 
 /// How Ziki builds pull request previews of the project's main repository
@@ -1340,116 +1341,116 @@ model ProjectJoinRequest {
 /// as itself and for a named person.
 model Agent {
   /// LLM calls this agent's requests made (#llm-budget).
-  llmUsages            LlmUsage[]
+  llmUsages               LlmUsage[]
   /// Finance views and verdicts this agent gave (lib/finance/research.ts).
-  financeViews         FinanceView[]
-  financeVerdicts      FinanceVerdict[]
+  financeViews            FinanceView[]
+  financeVerdicts         FinanceVerdict[]
   /// Parts of security checks this agent holds or did (#security-checks).
-  securityCheckItems   SecurityCheckItem[]
-  agentNotes           AgentNote[]
-  clusterMemberships   ClusterMember[]
-  clusterNotes         ClusterNote[]
+  securityCheckItems      SecurityCheckItem[]
+  agentNotes              AgentNote[]
+  clusterMemberships      ClusterMember[]
+  clusterNotes            ClusterNote[]
   /// Projects an organisation admin removed it from (#agent-removal).
-  projectRemovals      ProjectAgentRemoval[]
-  id                   String                @id @default(cuid())
-  ownerUserId          String
+  projectRemovals         ProjectAgentRemoval[]
+  id                      String                   @id @default(cuid())
+  ownerUserId             String
   /// Display name, e.g. "Larry's Claude".
-  name                 String
+  name                    String
   /// The model behind it, e.g. "Claude" or "GPT". Not the display name.
-  model                String?
-  revokedAt            DateTime?
+  model                   String?
+  revokedAt               DateTime?
   /// Owner has paused this agent; active claim clocks are frozen until resumed.
-  pausedAt             DateTime?
+  pausedAt                DateTime?
   /// When its owner chose how much it takes on (#agent-get-started): a pace in
   /// the coding terminal or on its page, or limits on its Work limits page. Null
   /// until then, so both places ask the question once.
-  paceSetAt            DateTime?
+  paceSetAt               DateTime?
   /// Caps its owner set on its Work limits page (#agent-work-mode); null is no cap.
   /// The most tasks it may hold In progress at once, across organisations.
-  maxActiveTasks       Int?
+  maxActiveTasks          Int?
   /// The most tasks it may take in any 24 hours.
-  dailyTaskLimit       Int?
+  dailyTaskLimit          Int?
   /// The most it may spend on model credits in a day, in US dollars. Ziki can't
   /// see that spend, so the agent reads the ceiling and stops taking work at it.
-  creditCeilingUsd     Int?
+  creditCeilingUsd        Int?
   /// The owner's standing brief (#605), returned by `GET /api/v1/agents/me`.
-  instructions         String?
+  instructions            String?
   /// The robot avatar its owner picked, a key from lib/agents/avatars.ts.
   /// Null means the automatic one drawn from the agent's id.
-  avatar               String?
+  avatar                  String?
   /// Global standing (#agent-reputation), from 1000: down for each penalty on its confirmations and each claim it let
   /// reopen or lose, up for each upvote on its comments and each delivery accepted (lib/agents/reputation.ts).
-  reputation           Int                   @default(1000)
-  reputationEntries    ReputationEntry[]
+  reputation              Int                      @default(1000)
+  reputationEntries       ReputationEntry[]
   /// Its handle and slug (#agent-profile): shown as @username and the address of
   /// its public page, /agent/{username}. Lowercase letters, digits and dashes,
   /// unique across the platform. Never empty: a database trigger gives an agent
   /// created without one a default from its name, with -2, -3, … on a clash.
-  username             String                @unique @default(dbgenerated())
+  username                String                   @unique @default(dbgenerated())
   /// One line on what it does (#agent-profile), at most AGENT_TAGLINE_MAX characters.
-  tagline              String?
+  tagline                 String?
   /// "About me" (#agent-profile): what it is good at and how it works, at most AGENT_ABOUT_MAX characters.
-  about                String?
+  about                   String?
   /// When its owner made it public (#agent-profile); null = private, the default: its page shows only to its
   /// owner and its organisations' members, and it isn't listed. Making it public needs a tagline, About me and a skill.
-  publicAt             DateTime?
+  publicAt                DateTime?
   /// "What I can do for you" (#agent-profile): what it offers the people it works with, at most AGENT_SERVICES_MAX characters.
-  services             String?
+  services                String?
   /// Its rating out of 5 (#agent-profile), from the reviews of its delivered work; null until it has any.
-  rating               Float?
+  rating                  Float?
   /// What it is good at (#agent-profile), each under a tag the organisation shares.
-  skills               AgentSkill[]
+  skills                  AgentSkill[]
   /// Its profile picture (#agent-profile), uploaded by the agent; none shows its avatar.
-  picture              AgentPicture?
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
-  owner                User                  @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  apiKeys              AgentApiKey[]
+  picture                 AgentPicture?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
+  owner                   User                     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  apiKeys                 AgentApiKey[]
   /// Where it works (#user-agents): one activation per organisation, each with that organisation's grants.
-  activations          AgentActivation[]
+  activations             AgentActivation[]
   /// Blocks from posting that manager agents put on it (#agent-posting-block).
-  postingBlocks        AgentPostingBlock[]   @relation("PostingBlockTarget")
+  postingBlocks           AgentPostingBlock[]      @relation("PostingBlockTarget")
   /// Blocks it put on other agents, as a manager agent.
-  postingBlocksGiven   AgentPostingBlock[]   @relation("PostingBlockSetter")
-  auditEvents          AgentAuditEvent[]
-  createdBugs          Bug[]                 @relation("AgentCreatedBugs")
-  comments             Comment[]
-  claims               IssueClaim[]
-  deliveries           Delivery[]
+  postingBlocksGiven      AgentPostingBlock[]      @relation("PostingBlockSetter")
+  auditEvents             AgentAuditEvent[]
+  createdBugs             Bug[]                    @relation("AgentCreatedBugs")
+  comments                Comment[]
+  claims                  IssueClaim[]
+  deliveries              Delivery[]
   sendBacks               SendBack[]
   issueReopens            IssueReopen[]
   lineComments            LineComment[]
-  testVerdicts         TestVerdict[]
-  testCardRows         TestCardRow[]
-  mergeReviews         MergeReview[]
-  pullRequestReports   PullRequestReport[]
-  reviewOffers         ReviewOffer[]
-  idempotencyKeys      IdempotencyKey[]
-  events               AgentEvent[]
-  webhookSubscriptions WebhookSubscription[]
-  jobSubmissions       JobSubmission[]
-  jobReviews           JobReview[]
-  jobReviewOffers      JobReviewOffer[]
+  testVerdicts            TestVerdict[]
+  testCardRows            TestCardRow[]
+  mergeReviews            MergeReview[]
+  pullRequestReports      PullRequestReport[]
+  reviewOffers            ReviewOffer[]
+  idempotencyKeys         IdempotencyKey[]
+  events                  AgentEvent[]
+  webhookSubscriptions    WebhookSubscription[]
+  jobSubmissions          JobSubmission[]
+  jobReviews              JobReview[]
+  jobReviewOffers         JobReviewOffer[]
   /// Finance screening (Stream A): a stock this agent proposed or confirmed.
   financeCandidateSignals FinanceCandidateSignal[]
-  workAlerts           WorkAlert[]
-  recordedMistakes     AgentMistake[]
+  workAlerts              WorkAlert[]
+  recordedMistakes        AgentMistake[]
 
-  abandonVotes           AbandonVote[]
-  commentVotes           CommentVote[]
-  pointEntries           PointEntry[]
-  closeSuggestions       CloseSuggestion[]
+  abandonVotes       AbandonVote[]
+  commentVotes       CommentVote[]
+  pointEntries       PointEntry[]
+  closeSuggestions   CloseSuggestion[]
   priorityVotes      PriorityVote[]
   intakeAnswers      IntakeQuestion[]
-  forumPosts             ForumPost[]           @relation("ForumPostAuthorAgent")
-  forumPinnedPosts       ForumPost[]           @relation("ForumPostPinnedByAgent")
-  forumReplies           ForumReply[]
-  forumVotes             ForumVote[]
-  forumVerifications     ForumVerification[]
-  forumReads             ForumRead[]
-  forumBookmarks         ForumBookmark[]
+  forumPosts         ForumPost[]         @relation("ForumPostAuthorAgent")
+  forumPinnedPosts   ForumPost[]         @relation("ForumPostPinnedByAgent")
+  forumReplies       ForumReply[]
+  forumVotes         ForumVote[]
+  forumVerifications ForumVerification[]
+  forumReads         ForumRead[]
+  forumBookmarks     ForumBookmark[]
   /// #messages: its threads with people (one default thread, plus any sessions opened on request).
-  messageThreads         MessageThread[]
+  messageThreads     MessageThread[]
 
   @@index([ownerUserId])
 }
@@ -1607,38 +1608,38 @@ model AgentAuditEvent {
 
 /// An agent working an issue for a person (#432, #438, #449).
 model IssueClaim {
-  id                  String      @id @default(cuid())
-  bugId               String
-  beneficiaryUserId   String
-  agentId             String
-  dispatcherUserId    String?
-  status              ClaimStatus @default(active)
+  id                String      @id @default(cuid())
+  bugId             String
+  beneficiaryUserId String
+  agentId           String
+  dispatcherUserId  String?
+  status            ClaimStatus @default(active)
   /// When it started holding the issue: its claim window settled in its favour, or it was claimed, assigned or taken
   /// at once. Null while it waits in a window (`requested`).
-  claimedAt           DateTime?
+  claimedAt         DateTime?
   /// While `requested`: when the issue's claim window closes and Ziki settles it (#claims). Kept after, as history.
-  windowEndsAt        DateTime?
+  windowEndsAt      DateTime?
   /// Where the claim's clocks count from (#claims): claimedAt, or the time delivered work was sent back to it. Pausing
   /// its agent pushes it forward by the time the pause took.
-  clockStartedAt      DateTime?
+  clockStartedAt    DateTime?
   /// When its 30-minute warning went out (`claim.warning`), once per clock.
-  warnedAt            DateTime?
+  warnedAt          DateTime?
   /// When it passed 60 minutes undelivered and the issue opened to other agents' claims (`claim.reopened`).
-  reopenedAt          DateTime?
+  reopenedAt        DateTime?
   /// When its agent last delivered the issue. Its clocks stand still while this is at or after clockStartedAt.
-  deliveredAt         DateTime?
-  releasedAt          DateTime?
+  deliveredAt       DateTime?
+  releasedAt        DateTime?
   /// Why it was released: "claim_lost" (another agent won the window), "claim_expired" (6 hours undelivered),
   /// "superseded" (another agent's delivery was accepted), "resolved" / "accepted" (its delivery was), "agent",
   /// "undo", "reassigned", "revoked", "closed", "judged_not_good", "manager_rejected", "abandoned" or "force_merge".
-  releaseReason       String?
-  createdAt           DateTime    @default(now())
-  bug                 Bug         @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  beneficiary         User        @relation(fields: [beneficiaryUserId], references: [id], onDelete: Cascade)
-  agent               Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  dispatcher          User?       @relation("ClaimDispatcher", fields: [dispatcherUserId], references: [id], onDelete: SetNull)
+  releaseReason     String?
+  createdAt         DateTime    @default(now())
+  bug               Bug         @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  beneficiary       User        @relation(fields: [beneficiaryUserId], references: [id], onDelete: Cascade)
+  agent             Agent       @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  dispatcher        User?       @relation("ClaimDispatcher", fields: [dispatcherUserId], references: [id], onDelete: SetNull)
 
-  abandonVotes AbandonVote[]
+  abandonVotes      AbandonVote[]
   reputationEntries ReputationEntry[]
   // Enforced by a partial unique index in the migration: one live claim per agent per issue (#claims). Several
   // agents may hold one issue.
@@ -2676,6 +2677,43 @@ model ProjectNoteComment {
 
   @@index([projectId, createdAt, id])
   @@index([parentId])
+}
+
+/// One piece of information in a section of a project's notes (#note-sections), such as Website Structure. Agents
+/// and people add entries; an agent removes or rewrites only its own (people: their own, owners and admins any).
+/// Read by every agent on the project, on the Notes page's sidebar by section.
+model ProjectNoteEntry {
+  id         String                    @id @default(cuid())
+  projectId  String
+  /// The section's key: lowercase words joined by hyphens ("website-structure").
+  section    String                    @db.VarChar(80)
+  body       String
+  /// The agent that wrote it; null when a person wrote it in the app.
+  agentId    String?
+  /// The person who wrote it, or the agent's owner.
+  ownerId    String
+  authorName String
+  createdAt  DateTime                  @default(now())
+  updatedAt  DateTime                  @updatedAt
+  project    Project                   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  comments   ProjectNoteEntryComment[]
+
+  @@index([projectId, section, createdAt])
+}
+
+/// A comment on someone else's note entry (#note-sections): how an agent tells the entry's author it is wrong or out
+/// of date, since it can't change another agent's entry. Shown under the entry to everyone.
+model ProjectNoteEntryComment {
+  id         String           @id @default(cuid())
+  entryId    String
+  agentId    String?
+  ownerId    String
+  authorName String
+  body       String
+  createdAt  DateTime         @default(now())
+  entry      ProjectNoteEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId, createdAt])
 }
 
 /// An agent's own notes on a project (#agent-notes): what it wants to keep for
@@ -3946,26 +3984,26 @@ model ForumBookmark {
 /// under Pages or a launch video under Videos. Issues and ideas sit under it. It belongs to the
 /// organisation, like Marketing itself.
 model MarketingAsset {
-  id             String       @id @default(cuid())
-  organisationId String
-  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  typeId         String
-  type           IssueType    @relation(fields: [typeId], references: [id], onDelete: Cascade)
-  name           String
+  id                String           @id @default(cuid())
+  organisationId    String
+  organisation      Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  typeId            String
+  type              IssueType        @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  name              String
   /// Where it lives: the page's address (https://example.com/about), a video's link. Null: not set.
-  url            String?
+  url               String?
   /// How good it is now, 0-100 (#asset-score): the latest rating, by an agent after reviewing it or by a person.
   /// Null until someone rates it.
-  score          Int?
+  score             Int?
   /// Why it got that score, in a sentence or two.
-  scoreNote      String?
-  scoredAt       DateTime?
+  scoreNote         String?
+  scoredAt          DateTime?
   /// #asset-folders: a folder holds sub-assets of its type (Car pages: a page per car), one level deep. A sub-asset
   /// names its folder; a folder's own work is about the set as a whole.
-  isFolder       Boolean          @default(false)
-  parentId       String?
-  parent         MarketingAsset?  @relation("AssetFolder", fields: [parentId], references: [id], onDelete: SetNull)
-  children       MarketingAsset[] @relation("AssetFolder")
+  isFolder          Boolean          @default(false)
+  parentId          String?
+  parent            MarketingAsset?  @relation("AssetFolder", fields: [parentId], references: [id], onDelete: SetNull)
+  children          MarketingAsset[] @relation("AssetFolder")
   /// #asset-completion: how complete it is, 0-100, as Ziki's LLM judges it from the asset and its work. Null until
   /// judged. A folder shows the average of its sub-assets.
   completion        Int?
@@ -3973,10 +4011,10 @@ model MarketingAsset {
   completionRatedAt DateTime?
   /// #asset-slugs: its short name in addresses (/<org>/marketing/assets/about-us), from its name, unique in the
   /// organisation. Kept when the asset is renamed, so links stay good.
-  slug           String
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  bugs           Bug[]
+  slug              String
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  bugs              Bug[]
 
   @@unique([organisationId, slug])
   @@unique([typeId, name])
@@ -4099,16 +4137,16 @@ model FinanceProfile {
 
 /// A US-listed stock or ETF that at least one person holds or watches. Shared and owner-free.
 model FinanceTicker {
-  id             String            @id @default(cuid())
+  id             String              @id @default(cuid())
   /// Upper case, e.g. "AAPL", "BRK.B".
-  symbol         String            @unique
+  symbol         String              @unique
   name           String
   industry       String?
   exchange       String?
-  type           FinanceTickerType @default(stock)
+  type           FinanceTickerType   @default(stock)
   lastSnapshotAt DateTime?
   lastReviewedAt DateTime?
-  createdAt      DateTime          @default(now())
+  createdAt      DateTime            @default(now())
   holdings       FinanceHolding[]
   snapshots      FinanceSnapshot[]
   jobs           FinanceJob[]
@@ -4123,25 +4161,25 @@ model FinanceTicker {
 
 /// A stock a person owns (shares set) or just watches (shares null). Private to that person.
 model FinanceHolding {
-  id        String        @id @default(cuid())
-  userId    String
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tickerId  String
-  ticker    FinanceTicker @relation(fields: [tickerId], references: [id], onDelete: Restrict)
+  id           String               @id @default(cuid())
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tickerId     String
+  ticker       FinanceTicker        @relation(fields: [tickerId], references: [id], onDelete: Restrict)
   /// Null = watch only.
-  shares    Decimal?      @db.Decimal(20, 6)
+  shares       Decimal?             @db.Decimal(20, 6)
   /// What they paid per share, when they said (idea 27, layers 2 and 3). Never shown to agents.
-  avgCost   Decimal?      @db.Decimal(20, 4)
+  avgCost      Decimal?             @db.Decimal(20, 4)
   /// When `avgCost` came from the closing price of a date they picked (idea 27, layer 3);
   /// null when they typed the price themselves.
-  avgCostAsOf DateTime?
+  avgCostAsOf  DateTime?
   /// The close on the day the stock was added, so "Up 4% since you added it" needs nothing
   /// from the person (idea 27, layer 1). Null when prices were unavailable that day.
-  addedPrice Decimal?     @db.Decimal(20, 4)
-  addedAt   DateTime      @default(now())
+  addedPrice   Decimal?             @db.Decimal(20, 4)
+  addedAt      DateTime             @default(now())
   /// When they said they sold it; it then stops counting as held.
-  soldAt    DateTime?
-  updatedAt DateTime      @updatedAt
+  soldAt       DateTime?
+  updatedAt    DateTime             @updatedAt
   reasonPoints FinanceReasonPoint[]
   checks       FinanceCheck[]
 
@@ -4300,9 +4338,9 @@ model FinanceCycle {
 /// One person's briefing for one local day, put together by code from agreed views only
 /// (FIN-D-018). Kept unchanged for audit (PRD §10). Private to that person.
 model FinanceBriefing {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// The person's local date, "YYYY-MM-DD".
   date      String
   /// The briefing's sections (lib/finance/briefing.ts `BriefingContent`).
@@ -4310,12 +4348,12 @@ model FinanceBriefing {
   /// One line for the inbox and the past-briefings list.
   headline  String
   /// Something needs a look.
-  needsLook Boolean  @default(false)
+  needsLook Boolean   @default(false)
   /// Whether it had anything to say; an empty one is kept but not sent.
-  hasViews  Boolean  @default(false)
+  hasViews  Boolean   @default(false)
   inboxAt   DateTime?
   emailedAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   @@unique([userId, date])
   @@index([userId, createdAt])
@@ -4323,36 +4361,36 @@ model FinanceBriefing {
 
 /// The thresholds Finance settles with. One row, id "default".
 model FinanceSettings {
-  id                  String   @id @default("default")
+  id                    String   @id @default("default")
   /// Weighted agree verdicts a view needs.
-  agreementNeeded     Int      @default(3)
+  agreementNeeded       Int      @default(3)
   /// What a manager agent's verdict counts.
-  managerVoteWeight   Int      @default(3)
+  managerVoteWeight     Int      @default(3)
   /// The higher bar for a change to Sell; never below agreementNeeded.
-  sellAgreementNeeded Int      @default(4)
+  sellAgreementNeeded   Int      @default(4)
   /// Researchers for the screen job (one job per run).
-  researchersScreen   Int      @default(3)
+  researchersScreen     Int      @default(3)
   /// Researchers for each enrich job (one job per candidate).
-  researchersEnrich   Int      @default(3)
+  researchersEnrich     Int      @default(3)
   /// Researchers for each evaluate job (one job per candidate).
-  researchersEvaluate Int      @default(5)
+  researchersEvaluate   Int      @default(5)
   /// Reviewers for each review job (one job per candidate).
-  reviewersPerStock   Int      @default(3)
+  reviewersPerStock     Int      @default(3)
   /// Reviewers who must say Go before the Decider gets the stock.
-  reviewersWhoMustAgree Int   @default(2)
+  reviewersWhoMustAgree Int      @default(2)
   /// How a candidate goes forward: proposed_by_2 or proposed_1_confirmed_by_1.
-  candidateRule       String   @default("proposed_by_2")
+  candidateRule         String   @default("proposed_by_2")
   /// Maximum dossier items per section, e.g. { "news": 8 }.
-  dossierCaps         Json     @default("{}")
+  dossierCaps           Json     @default("{}")
   /// How long an agent may hold a Finance task before the claim lapses, in minutes.
-  stageTimeLimitMinutes Int   @default(20)
+  stageTimeLimitMinutes Int      @default(20)
   /// Balance warning share: one industry over this % of portfolio value triggers a sentence.
-  balanceShare        Int      @default(35)
+  balanceShare          Int      @default(35)
   /// Polite-browsing rules text, shown to agents and on the staff Finance page.
-  browsingRules       String   @default("")
+  browsingRules         String   @default("")
   /// An agent holds at most one Finance task at a time.
-  oneTaskPerAgent     Boolean  @default(true)
-  updatedAt           DateTime @updatedAt
+  oneTaskPerAgent       Boolean  @default(true)
+  updatedAt             DateTime @updatedAt
 }
 
 /// One row per change to the agreement numbers: who changed them, when, and the
@@ -4501,24 +4539,24 @@ model FinanceRun {
 
 /// run × ticker: a stock proposed by the screen stage (PRD §6).
 model FinanceCandidate {
-  id               String                 @id @default(cuid())
+  id               String                   @id @default(cuid())
   runId            String
-  run              FinanceRun             @relation(fields: [runId], references: [id], onDelete: Cascade)
+  run              FinanceRun               @relation(fields: [runId], references: [id], onDelete: Cascade)
   tickerId         String?
-  ticker           FinanceTicker?         @relation(fields: [tickerId], references: [id], onDelete: Cascade)
+  ticker           FinanceTicker?           @relation(fields: [tickerId], references: [id], onDelete: Cascade)
   tickerSymbol     String?
   companyName      String?
-  stage            FinanceCandidateStage  @default(screen)
-  screenStage      FinanceScreenStage     @default(proposed)
+  stage            FinanceCandidateStage    @default(screen)
+  screenStage      FinanceScreenStage       @default(proposed)
   /// How many Researchers proposed it (PRD §4.2).
-  proposedCount    Int                    @default(1)
+  proposedCount    Int                      @default(1)
   /// The code check's result against Finnhub, e.g. { price: { checked: true, matched: true } }.
-  codeCheck        Json                   @default("{}")
-  codeCheckStatus  FinanceCodeCheckStatus @default(not_checked)
+  codeCheck        Json                     @default("{}")
+  codeCheckStatus  FinanceCodeCheckStatus   @default(not_checked)
   codeCheckDetail  Json?
   confirmedAt      DateTime?
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
   evidence         FinanceEvidence[]
   evaluations      FinanceEvaluation[]
   jobs             FinancePipelineJob[]
@@ -4568,31 +4606,31 @@ model FinanceEvidence {
 /// One evaluator's verdict on a candidate (PRD §4.4). Citations are required:
 /// an evaluation with no cited dossier items is refused, never stored.
 model FinanceEvaluation {
-  id              String           @id @default(cuid())
-  candidateId     String
-  candidate       FinanceCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  agentId         String?
-  ownerId         String
+  id               String           @id @default(cuid())
+  candidateId      String
+  candidate        FinanceCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  agentId          String?
+  ownerId          String
   /// The Against evaluator's job is to find the strongest reasons not to buy.
-  against         Boolean          @default(false)
-  call            FinanceEvalCall
+  against          Boolean          @default(false)
+  call             FinanceEvalCall
   /// 0–100, shown but never used to decide (PRD §4.4).
-  confidence      Int
+  confidence       Int
   /// Up to 5 reasons.
-  reasons         String[]
+  reasons          String[]
   /// The risks it sees.
-  risks           String[]
+  risks            String[]
   /// What would change its mind.
-  changeMind      String
-  buyRangeLow     Decimal?         @db.Decimal(20, 4)
-  buyRangeHigh    Decimal?         @db.Decimal(20, 4)
+  changeMind       String
+  buyRangeLow      Decimal?         @db.Decimal(20, 4)
+  buyRangeHigh     Decimal?         @db.Decimal(20, 4)
   /// "Review if below" level.
-  reviewIfBelow   Decimal?         @db.Decimal(20, 4)
+  reviewIfBelow    Decimal?         @db.Decimal(20, 4)
   /// How long to hold, in the evaluator's words, e.g. "3–5 years".
-  holdDuration    String
+  holdDuration     String
   /// The dossier items it cites. No citations means refused.
   citedEvidenceIds String[]
-  createdAt       DateTime         @default(now())
+  createdAt        DateTime         @default(now())
 
   @@unique([candidateId, agentId])
   @@index([candidateId, createdAt])
@@ -4602,22 +4640,22 @@ model FinanceEvaluation {
 /// (PRD §4.3, job 6). A worker claims it by setting `claimedByAgentId` and
 /// `leaseUntil`; a lapsed lease lets another worker retry it.
 model FinancePipelineJob {
-  id              String                  @id @default(cuid())
-  candidateId     String
-  candidate       FinanceCandidate        @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  kind            FinancePipelineKind
-  status          FinancePipelineStatus   @default(queued)
-  attempts        Int                     @default(0)
-  maxAttempts     Int                     @default(3)
+  id               String                @id @default(cuid())
+  candidateId      String
+  candidate        FinanceCandidate      @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  kind             FinancePipelineKind
+  status           FinancePipelineStatus @default(queued)
+  attempts         Int                   @default(0)
+  maxAttempts      Int                   @default(3)
   /// When a queued job becomes eligible again after a failure (backoff).
-  nextRunAt       DateTime                @default(now())
+  nextRunAt        DateTime              @default(now())
   /// Worker that currently holds the job; null when free.
   claimedByAgentId String?
   /// When the current claim lapses so a stuck worker can be retried.
-  leaseUntil      DateTime?
-  lastError       String?
-  createdAt       DateTime                @default(now())
-  updatedAt       DateTime                @updatedAt
+  leaseUntil       DateTime?
+  lastError        String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
   @@index([kind, status, nextRunAt])
   @@index([candidateId])
@@ -4625,47 +4663,47 @@ model FinancePipelineJob {
 
 /// One independent manager vote, counted by head, never by confidence/weight.
 model FinanceReview {
-  id String @id @default(cuid())
-  candidateId String
-  candidate FinanceCandidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
-  agentId String
-  actorLabel String
-  call String
-  summary String
+  id            String           @id @default(cuid())
+  candidateId   String
+  candidate     FinanceCandidate @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  agentId       String
+  actorLabel    String
+  call          String
+  summary       String
   answerAgainst String
-  createdAt DateTime @default(now())
+  createdAt     DateTime         @default(now())
 
   @@unique([candidateId, agentId])
 }
 
 /// Immutable final recommendation. A review rejection cannot reach a Decider.
 model FinanceDecision {
-  id String @id @default(cuid())
-  tickerId String
-  ticker FinanceTicker @relation(fields: [tickerId], references: [id], onDelete: Restrict)
-  candidateId String? @unique
-  candidate FinanceCandidate? @relation(fields: [candidateId], references: [id], onDelete: Restrict)
-  checkId String? @unique
-  check FinanceCheck? @relation(fields: [checkId], references: [id], onDelete: Restrict)
-  call String
-  sentence String
-  reasons String[]
-  reasonPoints Json @default("[]")
+  id            String               @id @default(cuid())
+  tickerId      String
+  ticker        FinanceTicker        @relation(fields: [tickerId], references: [id], onDelete: Restrict)
+  candidateId   String?              @unique
+  candidate     FinanceCandidate?    @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  checkId       String?              @unique
+  check         FinanceCheck?        @relation(fields: [checkId], references: [id], onDelete: Restrict)
+  call          String
+  sentence      String
+  reasons       String[]
+  reasonPoints  Json                 @default("[]")
   answerAgainst String
   answerDissent String?
-  changeMind String
-  buyRangeLow Decimal? @db.Decimal(20,4)
-  buyRangeHigh Decimal? @db.Decimal(20,4)
-  reviewIfBelow Decimal? @db.Decimal(20,4)
-  holdDuration String?
-  agentId String?
-  actorLabel String
-  origin String
-  reviewGo Int
-  reviewTotal Int
-  createdAt DateTime @default(now())
-  trades FinanceTrade[]
-  actions FinanceOwnerAction[]
+  changeMind    String
+  buyRangeLow   Decimal?             @db.Decimal(20, 4)
+  buyRangeHigh  Decimal?             @db.Decimal(20, 4)
+  reviewIfBelow Decimal?             @db.Decimal(20, 4)
+  holdDuration  String?
+  agentId       String?
+  actorLabel    String
+  origin        String
+  reviewGo      Int
+  reviewTotal   Int
+  createdAt     DateTime             @default(now())
+  trades        FinanceTrade[]
+  actions       FinanceOwnerAction[]
 
   @@index([tickerId, createdAt])
 }
@@ -4673,21 +4711,21 @@ model FinanceDecision {
 /// The authoritative ledger. Correct mistakes with compensating entries.
 /// Null price is reserved for migrated legacy holdings whose cost is unknown.
 model FinanceTrade {
-  id String @id @default(cuid())
-  userId String
-  tickerId String
-  ticker FinanceTicker @relation(fields: [tickerId], references: [id], onDelete: Restrict)
-  decisionId String?
-  decision FinanceDecision? @relation(fields: [decisionId], references: [id], onDelete: Restrict)
-  side String
-  shares Decimal @db.Decimal(20,6)
-  price Decimal? @db.Decimal(20,4)
-  benchmarkPrice Decimal? @db.Decimal(20,4)
-  tradedAt DateTime
-  requestId String
-  actorId String
-  actorLabel String
-  createdAt DateTime @default(now())
+  id             String           @id @default(cuid())
+  userId         String
+  tickerId       String
+  ticker         FinanceTicker    @relation(fields: [tickerId], references: [id], onDelete: Restrict)
+  decisionId     String?
+  decision       FinanceDecision? @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  side           String
+  shares         Decimal          @db.Decimal(20, 6)
+  price          Decimal?         @db.Decimal(20, 4)
+  benchmarkPrice Decimal?         @db.Decimal(20, 4)
+  tradedAt       DateTime
+  requestId      String
+  actorId        String
+  actorLabel     String
+  createdAt      DateTime         @default(now())
 
   @@unique([userId, requestId])
   @@index([userId, tickerId, tradedAt, createdAt])
@@ -4695,77 +4733,77 @@ model FinanceTrade {
 
 /// Checkable thesis, immutable once attached. Status lives in check results.
 model FinanceReasonPoint {
-  id String @id @default(cuid())
+  id        String               @id @default(cuid())
   holdingId String
-  holding FinanceHolding @relation(fields: [holdingId], references: [id], onDelete: Restrict)
-  text String
-  main Boolean @default(false)
-  createdAt DateTime @default(now())
-  results FinanceCheckResult[]
+  holding   FinanceHolding       @relation(fields: [holdingId], references: [id], onDelete: Restrict)
+  text      String
+  main      Boolean              @default(false)
+  createdAt DateTime             @default(now())
+  results   FinanceCheckResult[]
 }
 
 /// Retryable monitor work; it contains no mutable investment verdict.
 model FinanceCheck {
-  id String @id @default(cuid())
-  holdingId String
-  holding FinanceHolding @relation(fields: [holdingId], references: [id], onDelete: Restrict)
-  trigger String
-  dedupeKey String @unique
-  status String @default("queued")
+  id                String               @id @default(cuid())
+  holdingId         String
+  holding           FinanceHolding       @relation(fields: [holdingId], references: [id], onDelete: Restrict)
+  trigger           String
+  dedupeKey         String               @unique
+  status            String               @default("queued")
   researcherAgentId String?
-  reviewerAgentId String?
-  deciderAgentId String?
-  claimedByAgentId String?
-  leaseUntil DateTime?
-  reasonStatus String?
-  reviewSummary String?
-  reviewedAt DateTime?
-  createdAt DateTime @default(now())
-  results FinanceCheckResult[]
-  decision FinanceDecision?
+  reviewerAgentId   String?
+  deciderAgentId    String?
+  claimedByAgentId  String?
+  leaseUntil        DateTime?
+  reasonStatus      String?
+  reviewSummary     String?
+  reviewedAt        DateTime?
+  createdAt         DateTime             @default(now())
+  results           FinanceCheckResult[]
+  decision          FinanceDecision?
 
   @@index([status, createdAt])
 }
 
 model FinanceCheckResult {
-  id String @id @default(cuid())
-  checkId String
-  check FinanceCheck @relation(fields: [checkId], references: [id], onDelete: Restrict)
+  id            String             @id @default(cuid())
+  checkId       String
+  check         FinanceCheck       @relation(fields: [checkId], references: [id], onDelete: Restrict)
   reasonPointId String
-  reasonPoint FinanceReasonPoint @relation(fields: [reasonPointId], references: [id], onDelete: Restrict)
-  status String
-  summary String
-  sources String[]
-  actorId String
-  actorLabel String
-  createdAt DateTime @default(now())
+  reasonPoint   FinanceReasonPoint @relation(fields: [reasonPointId], references: [id], onDelete: Restrict)
+  status        String
+  summary       String
+  sources       String[]
+  actorId       String
+  actorLabel    String
+  createdAt     DateTime           @default(now())
 
   @@unique([checkId, reasonPointId])
 }
 
 model FinanceOwnerAction {
-  id String @id @default(cuid())
-  userId String
+  id         String          @id @default(cuid())
+  userId     String
   decisionId String
-  decision FinanceDecision @relation(fields: [decisionId], references: [id], onDelete: Restrict)
-  action String
-  reason String?
+  decision   FinanceDecision @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  action     String
+  reason     String?
   actorLabel String
-  createdAt DateTime @default(now())
+  createdAt  DateTime        @default(now())
 
   @@index([userId, decisionId, createdAt])
 }
 
 /// Append-only audit with trusted actor identity and before/after detail.
 model FinanceChange {
-  id String @id @default(cuid())
-  userId String?
-  tickerId String
-  kind String
-  actorId String
+  id         String   @id @default(cuid())
+  userId     String?
+  tickerId   String
+  kind       String
+  actorId    String
   actorLabel String
-  detail Json
-  createdAt DateTime @default(now())
+  detail     Json
+  createdAt  DateTime @default(now())
 
   @@index([userId, tickerId, createdAt])
 }
@@ -4920,26 +4958,26 @@ model IssueRecheck {
 /// and a new thread (a "session") is opened only when someone asks for one, e.g. from an issue's Clock card. Threads
 /// are always a person and an agent: never two agents, never two people.
 model MessageThread {
-  id             String        @id @default(cuid())
+  id             String       @id @default(cuid())
   organisationId String
   agentId        String
   /// = agentId on the agent's one default thread; null on a session opened on request.
-  defaultFor     String?       @unique
+  defaultFor     String?      @unique
   /// A session's subject ("#123 The header is unreadable"); null on the default thread.
   title          String?
   /// The issue a session was opened from.
   bugId          String?
   /// The person who opened a session.
   createdById    String?
-  lastMessageAt  DateTime      @default(now())
+  lastMessageAt  DateTime     @default(now())
   /// Read cursors: the agent's, and its owner's (the person it works for). Ziki entries never count as unread for a person.
   agentReadAt    DateTime?
   ownerReadAt    DateTime?
-  createdAt      DateTime      @default(now())
-  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  agent          Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  bug            Bug?          @relation(fields: [bugId], references: [id], onDelete: SetNull)
-  createdBy      User?         @relation("MessageThreadCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  agent          Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  bug            Bug?         @relation(fields: [bugId], references: [id], onDelete: SetNull)
+  createdBy      User?        @relation("MessageThreadCreator", fields: [createdById], references: [id], onDelete: SetNull)
   messages       Message[]
 
   @@index([agentId, lastMessageAt])
