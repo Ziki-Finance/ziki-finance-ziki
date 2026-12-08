@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
-import { AGENTS_DOCK_HEIGHT, OWN_DOCK_AGENTS_MAX, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
+import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, settingsPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
@@ -138,8 +138,8 @@ export function AgentsDock({
   memberCount?: number | null;
 }) {
   const prefs = useDockPrefs();
-  // For now three of the others stand there: two standing about, one at a desk.
-  const others = allOthers.slice(0, 3);
+  // Three of the others stand there, in the order they come (active first, then by what they contributed).
+  const others = allOthers.slice(0, OTHER_DOCK_AGENTS_MAX);
   // Workstream (#workstream), in the Agents menu: this page's project, else the person's default.
   const workstreamRef = useProjectRef() ?? defaultProjectSlug;
   // Settings belong to one project (#project-settings): this page's, else the person's default.
@@ -361,9 +361,11 @@ export function AgentsDock({
   // Nothing at all, no strip and no spacer, where the bar doesn't help.
   if (!visible) return null;
 
-  // No agents yet (#agents-dock-empty): the bar is where you connect your first one.
+  // No agents yet (#agents-dock-empty): the bar is where you connect your first one. Other people's agents still
+  // stand at its right (#dock-others).
   if (all.length === 0) {
     return (
+      <>
       <Strip height={dockHeight}>
         <div className={`${PAGE_CONTAINER_CLASS} flex h-full items-center justify-center`}>
           <Link
@@ -382,6 +384,8 @@ export function AgentsDock({
           </Link>
         </div>
       </Strip>
+      {others.length ? <OthersAgents agents={others} right={LINKS_ROOM} height={dockHeight} /> : null}
+      </>
     );
   }
 

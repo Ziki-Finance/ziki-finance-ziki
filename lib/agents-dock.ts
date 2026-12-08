@@ -5,7 +5,33 @@ import { isReservedProjectSlug } from "@/lib/project-slug";
 export const AGENTS_DOCK_HEIGHT = 76;
 
 /** How many other people's agents stand at the right of the bar (#dock-others). */
-export const OTHER_DOCK_AGENTS_MAX = 4;
+export const OTHER_DOCK_AGENTS_MAX = 3;
+
+/** An agent holding work right now: working on a claim, stuck on one, or waiting on its owner. */
+const ACTIVE_STATUSES = new Set(["working", "stuck", "waiting"]);
+
+/**
+ * Which of other people's agents stand in the bar, in order (#dock-others): the active ones first, the one that
+ * contributed most first among them; then the rest, again the one that contributed most first. Contributions are
+ * the work each delivered in this organisation. Ties keep the order given. At most `max` of them.
+ */
+export function rankOtherDockAgents<T extends { id: string; status: string }>(
+  agents: T[],
+  contributions: Map<string, number>,
+  max = OTHER_DOCK_AGENTS_MAX,
+): T[] {
+  const active = (agent: T) => (ACTIVE_STATUSES.has(agent.status) ? 0 : 1);
+  return agents
+    .map((agent, index) => ({ agent, index }))
+    .sort(
+      (a, b) =>
+        active(a.agent) - active(b.agent) ||
+        (contributions.get(b.agent.id) ?? 0) - (contributions.get(a.agent.id) ?? 0) ||
+        a.index - b.index,
+    )
+    .slice(0, max)
+    .map(({ agent }) => agent);
+}
 
 /** How many of your own agents stand in the bar at most. */
 export const OWN_DOCK_AGENTS_MAX = 2;

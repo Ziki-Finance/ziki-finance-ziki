@@ -25,7 +25,7 @@ import type { OrganisationRole } from "@/lib/organisation-role";
 import { personUnreadByAgent } from "@/lib/messages";
 import { loadOwnAgents } from "@/lib/dashboard-overview";
 import { AgentsDock, type DockAgent } from "@/components/agents-dock";
-import { OTHER_DOCK_AGENTS_MAX } from "@/lib/agents-dock";
+import { rankOtherDockAgents } from "@/lib/agents-dock";
 import { appVersionLabel } from "@/lib/deployed-version";
 import { agentActivity, agentEarnings } from "@/lib/coins/agent-earnings";
 import { headerEarnings } from "@/lib/earnings";
@@ -253,7 +253,16 @@ export default async function AppLayout({
       console.error("[layout] agents failed", error);
     }
     try {
-      const others = await loadOwnAgents({ userId: user.id, organisationId, others: true, limit: OTHER_DOCK_AGENTS_MAX });
+      // Shown whether or not you have an agent yet: the active ones first, then by what each contributed here.
+      const candidates = await loadOwnAgents({ userId: user.id, organisationId, others: true });
+      const contributed = candidates.length
+        ? await prisma.delivery.groupBy({
+            by: ["agentId"],
+            where: { agentId: { in: candidates.map((agent) => agent.id) }, bug: { organisationId } },
+            _count: { _all: true },
+          })
+        : [];
+      const others = rankOtherDockAgents(candidates, new Map(contributed.map((row) => [row.agentId, row._count._all])));
       // What each has to tell in the bar: the things it delivered today (pull requests or other work), here.
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
