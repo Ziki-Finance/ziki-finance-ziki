@@ -82,7 +82,7 @@ export async function ownerRejectTicketAction(bugId: string, reason: string): Pr
 }
 
 /** Why an owner closes a Feedback ticket that isn't needed, with a line of evidence. */
-export const FEEDBACK_CLOSE_REASONS = ["already_implemented", "wrong_project", "invalid"] as const;
+const FEEDBACK_CLOSE_REASONS = ["already_implemented", "wrong_project", "invalid"] as const;
 
 /** The owner closes a Feedback ticket that isn't needed: already done, for another project, or nothing to act on. */
 export async function ownerCloseFeedbackAction(bugId: string, reason: string, evidence: string): Promise<OwnerMoveResult> {
