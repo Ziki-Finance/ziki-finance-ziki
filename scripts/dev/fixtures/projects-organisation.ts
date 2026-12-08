@@ -8,7 +8,6 @@
  * `fx-op-*`) and a rerun recreates it.
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
-import { deleteLegacyIdeas } from "./legacy-ideas";
 import { loadMarketing } from "./marketing";
 
 const MINUTE = 60_000;
@@ -69,7 +68,6 @@ export async function loadProjectsOrganisation(db: PrismaClient, ownerId: string
   if (existing) {
     // Tickets restrict deleting the organisation; everything else cascades.
     await db.bug.deleteMany({ where: { organisationId: ORGANISATION_ID } });
-    await deleteLegacyIdeas(db, ORGANISATION_ID);
     await db.organisation.delete({ where: { id: ORGANISATION_ID } });
   }
 

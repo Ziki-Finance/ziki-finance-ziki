@@ -13,7 +13,6 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { giveWelcomeBonus } from "../../../lib/coins/welcome-bonus";
-import { deleteLegacyIdeas } from "./legacy-ideas";
 
 export const FRESH_LOGIN_EMAIL = "fresh@fixtures.local";
 const USER_ID = "fx-user-fresh";
@@ -28,7 +27,6 @@ export async function loadFreshOrganisation(db: PrismaClient, passwordHash: stri
   // Tickets filed here locally restrict deleting it; everything else cascades.
   if (existing) {
     await db.bug.deleteMany({ where: { organisationId: ORGANISATION_ID } });
-    await deleteLegacyIdeas(db, ORGANISATION_ID);
     await db.organisation.delete({ where: { id: ORGANISATION_ID } });
   }
 

@@ -9,7 +9,6 @@
  * (demo@fixtures.local, from `pnpm db:fixtures`) is made its owner, so it shows in the organisation switcher.
  */
 import { PrismaClient, type Prisma, type Status, type Substatus } from "@prisma/client";
-import { deleteLegacyIdeas } from "./fixtures/legacy-ideas";
 
 const P = "scn-big";
 const ORGANISATION_ID = `${P}-organisation`;
@@ -50,7 +49,6 @@ async function main() {
     if (existing && existing.id !== ORGANISATION_ID) throw new Error('A "big" organisation exists that this scenario didn\'t make; not touching it.');
     if (existing) {
       await db.bug.deleteMany({ where: { organisationId: ORGANISATION_ID } });
-      await deleteLegacyIdeas(db, ORGANISATION_ID);
       await db.organisation.delete({ where: { id: ORGANISATION_ID } });
     }
 

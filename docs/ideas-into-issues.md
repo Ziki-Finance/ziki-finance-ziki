@@ -38,8 +38,12 @@ Release 1 (this change):
    `ConfirmationPenalty` and every `ideaId` column stay as they were, unused, as the backup.
 3. `20270430000200_one_ticket_docs`: ziki.md / ziki-api.md rows rewritten.
 
-Release 2 (later, after release 1 is checked in production): drop the legacy tables and columns, and the unused enum
-values (`requires_confirmation`, `IdeaStatus`, …).
+Release 2, `20270501000000_one_ticket_drop_ideas`, once release 1 was checked in production: one statement that first
+checks the copy again (every idea that never became an issue is a ticket with its id; no child row is still only on
+its idea). If a check fails it changes nothing and only warns. Otherwise it drops the tables above, every `ideaId`
+column, `Bug.demotedToIdeaId`, the confirmation reply columns (`Comment`/`Attachment.confirmationId`) and counts
+(`Organisation.defaultConfirmationsNeeded`, `ProjectWorkflow.confirmationsNeeded`), the idea and confirmation enums,
+and rebuilds `Substatus` without `requires_confirmation`. No ticket or comment is deleted.
 
 ### Mapping
 

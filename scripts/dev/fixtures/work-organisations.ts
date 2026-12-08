@@ -13,7 +13,6 @@
  * rerun recreates them.
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
-import { deleteLegacyIdeas } from "./legacy-ideas";
 import { loadMarketing } from "./marketing";
 
 /**
@@ -95,7 +94,6 @@ export async function loadWorkOrganisations(db: PrismaClient, ownerId: string, n
     if (existing) {
       // Tickets restrict deleting the organisation (one may have been filed here locally); everything else cascades.
       await db.bug.deleteMany({ where: { organisationId } });
-      await deleteLegacyIdeas(db, organisationId);
       await db.organisation.delete({ where: { id: organisationId } });
     }
     // #user-agents: the agent is the owner's and outlives the organisation; replace it too.

@@ -81,10 +81,6 @@ export async function setupSandbox(options: { reset: boolean; serverUrl: string;
       ]);
       // Tickets RESTRICT deleting their organisation; everything else cascades or is nulled.
       await prisma.bug.deleteMany({ where: { organisationId: existing.id } });
-      // #one-ticket: the old Idea table stays until its rows are known to be copied (release 2), outside the schema,
-      // and its rows RESTRICT deleting their organisation too.
-      const [{ legacy }] = await prisma.$queryRaw<{ legacy: string | null }[]>`SELECT to_regclass('public."Idea"')::text AS legacy`;
-      if (legacy) await prisma.$executeRaw`DELETE FROM "Idea" WHERE "organisationId" = ${existing.id}`;
       await prisma.organisation.delete({ where: { id: existing.id } });
     }
   }

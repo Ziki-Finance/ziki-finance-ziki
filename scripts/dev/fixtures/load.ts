@@ -33,7 +33,6 @@ import { FRESH_LOGIN_EMAIL, loadFreshOrganisation } from "./fresh";
 import { loadWorkOrganisations } from "./work-organisations";
 import { assetSlugBase } from "../../../lib/marketing/asset-slug";
 import { loadProjectsOrganisation } from "./projects-organisation";
-import { deleteLegacyIdeas } from "./legacy-ideas";
 
 type Row = Record<string, unknown>;
 type Fixtures = {
@@ -85,7 +84,6 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     if (existing && existing.id !== ORGANISATION_ID) throw new Error(`A "${fx.organisation.slug}" organisation exists that the fixtures didn't make; not touching it.`);
     if (existing) {
       await db.bug.deleteMany({ where: { organisationId: ORGANISATION_ID } });
-      await deleteLegacyIdeas(db, ORGANISATION_ID);
       await db.organisation.delete({ where: { id: ORGANISATION_ID } });
     }
     // #user-agents: agents are their owners', so deleting the organisation leaves them; replace the fixtures' own.

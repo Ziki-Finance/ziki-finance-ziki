@@ -221,6 +221,10 @@ END $$;
 `,
   "20270120000000_secret_alerts": `SELECT 1;
 `,
+  // #one-ticket release 2: one statement, whole or not at all (a lock timeout
+  // stops it before anything is dropped), and it skips what is already gone.
+  "20270501000000_one_ticket_drop_ideas": `SELECT 1;
+`,
 };
 
 /** True when `name` has a probe and the probe finds none of its objects, or defaults to true for safe transactional migrations. */
