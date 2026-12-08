@@ -232,6 +232,21 @@ describe("the migration history", () => {
     expect(sql).toContain('CREATE TRIGGER "Idea_search_index_change"');
   });
 
+  it("drops the idea tables (#one-ticket release 2) in one statement, and only once the copy checks out", () => {
+    const sql = sqlOf("20270501000000_one_ticket_drop_ideas");
+    // One DO block: it applies whole or not at all, and never queues behind the live app for long.
+    expect(sql.match(/^DO \$\$/gm)).toHaveLength(1);
+    expect(sql).toContain("set_config('lock_timeout'");
+    // An idea with no ticket, or a child row still only on its idea, keeps everything and only warns.
+    expect(sql).toContain("ideas have no ticket");
+    expect(sql).toContain("rows are still only on their idea");
+    expect(sql.indexOf("RAISE WARNING")).toBeLessThan(sql.indexOf("DROP TABLE"));
+    expect(sql).not.toMatch(/RAISE EXCEPTION/);
+    // Nothing that is still in the schema is touched, and no ticket or comment is deleted.
+    expect(sql).not.toMatch(/DELETE FROM "(Bug|Comment)"/);
+    expect(sql).not.toMatch(/DROP COLUMN IF EXISTS "(acceptsGuestIdeas|ideaThreshold)"/);
+  });
+
   it("is one migration.sql per folder, each named by the timestamp it applies in", () => {
     expect(folders.length).toBeGreaterThan(0);
     for (const folder of folders) {

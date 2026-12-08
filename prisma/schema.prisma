@@ -693,8 +693,8 @@ model BugRevision {
   @@index([bugId, editedAt])
 }
 
-/// A plain reply to one stage entry (#entry-replies-only): exactly one of
-/// confirmationId, testVerdictId or mergeReviewId is set on a new one.
+/// A plain reply to one stage entry (#entry-replies-only): testVerdictId or
+/// mergeReviewId is set on a new one.
 /// Comments with none are from before; they show read-only as earlier comments.
 model Comment {
   id          String        @id @default(cuid())
