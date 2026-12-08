@@ -23,9 +23,18 @@ export async function readMarketingAssets({ organisationId }: ProjectContext): P
   const rows = await prisma.marketingAsset.findMany({
     where: { organisationId, typeId: { in: types.map((type) => type.id) } },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, url: true, typeId: true, score: true, scoreNote: true, updatedAt: true, isFolder: true, parentId: true, completion: true, completionNote: true },
+    select: { id: true, name: true, url: true, typeId: true, score: true, scoreNote: true, updatedAt: true, createdAt: true, isFolder: true, parentId: true, completion: true, completionNote: true },
   });
-  return { types, assets: rows };
+  // How much work is still open on each, for its status.
+  const open = rows.length
+    ? await prisma.bug.groupBy({
+        by: ["assetId"],
+        where: { organisationId, assetId: { in: rows.map((row) => row.id) }, isDeleted: false, status: { in: [...OPEN_WORK] }, ...duplicatesWhere(false) },
+        _count: { _all: true },
+      })
+    : [];
+  const openOf = new Map(open.map((row) => [row.assetId, row._count._all]));
+  return { types, assets: rows.map((row) => ({ ...row, openWork: openOf.get(row.id) ?? 0 })) };
 }
 
 /** A folder's sub-asset (#asset-folders) as its page lists it: how complete it is and how much work is open on it. */
