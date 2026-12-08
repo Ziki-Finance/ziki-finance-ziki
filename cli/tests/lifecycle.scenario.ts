@@ -87,10 +87,10 @@ describe("a ticket from filing to merge", () => {
     expect(bare.code).toBe(1);
     expect(bare.json?.status).toBe(400);
     expect(bare.out + bare.err).toMatch(/summary/);
-    // #delivery-screenshots: no product delivery without an image of before the work and after it.
-    const withoutBefore = Object.fromEntries(Object.entries(delivery).filter(([key]) => key !== "beforeScreenshots"));
-    const noBefore = await refused(solver, "deliver", { id, ...withoutBefore }, 400);
-    expect(noBefore).toMatchObject({ error: "invalid_request", field: "beforeScreenshots" });
+    // #delivery-screenshots: no product delivery without an image of after the work (a before shot is optional, #1692).
+    const withoutAfter = Object.fromEntries(Object.entries(delivery).filter(([key]) => key !== "screenshots"));
+    const noAfter = await refused(solver, "deliver", { id, ...withoutAfter }, 400);
+    expect(noAfter).toMatchObject({ error: "invalid_request", field: "screenshots" });
     const delivered = await ok(solver, "deliver", { id, ...delivery });
     expect(delivered).toMatchObject({ replaced: false, delivery: { summary: delivery.summary, pullRequestUrl: delivery.pullRequestUrl, current: true } });
     // The delivery stopped the claim's clock; the solver still holds it.

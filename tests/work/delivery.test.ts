@@ -58,7 +58,7 @@ const agent = (level: AgentContext["level"], ownerId = "dana"): AgentContext => 
   keyId: "k1",
 });
 
-/** #delivery-screenshots: every product delivery shows the issue before the work and after it. */
+/** #delivery-screenshots: every product delivery shows the issue after the work, and before it when it can (#1692). */
 const BEFORE = "https://example.com/615-before.png";
 const AFTER = "/api/attachments/att_615_after";
 
@@ -542,7 +542,7 @@ describe("deliverWork: product work still needs a pull request and its evidence"
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("refuses a delivery with no pull request, and one without screenshots of before and after (#delivery-screenshots)", async () => {
+  it("refuses a delivery with no pull request or no screenshot of after; a before shot is optional (#delivery-screenshots, #1692)", async () => {
     const noPullRequest = await deliverWork(agent("working", "ada"), "bug1", {
       summary: "Did the work.",
       description: "It is done.",
@@ -550,21 +550,15 @@ describe("deliverWork: product work still needs a pull request and its evidence"
     });
     expect(noPullRequest).toMatchObject({ status: 400, error: "invalid_request", field: "pullRequestUrl" });
 
-    // Test results alone are not enough: the images are required.
-    const noBefore = await deliverWork(agent("working", "ada"), "bug1", {
-      pullRequestUrl: PR,
-      summary: "Did the work.",
-      description: "It is done.",
-      testResults: "42 passed",
-      screenshots: [AFTER],
-    });
-    expect(noBefore).toMatchObject({ status: 400, error: "invalid_request", field: "beforeScreenshots" });
+    // Test results alone are not enough: a screenshot of after is required.
     const noAfter = await deliverWork(agent("working", "ada"), "bug1", { ...body(), screenshots: [] });
     expect(noAfter).toMatchObject({ status: 400, error: "invalid_request", field: "screenshots" });
     // A screenshot is a link to the image, not a description of one.
     const notALink = await deliverWork(agent("working", "ada"), "bug1", { ...body(), beforeScreenshots: ["the page before"] });
     expect(notALink).toMatchObject({ status: 400, error: "invalid_request" });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
+    // Without a before shot, the after shot is enough.
+    expect(await deliverWork(agent("working", "ada"), "bug1", { ...body(), beforeScreenshots: undefined })).toMatchObject({ status: 201 });
   });
 });
 

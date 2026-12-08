@@ -194,12 +194,15 @@ describe("forceMerge (#force-merge)", () => {
     expect(db.tx.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ pullRequestUrl: PR }) }));
   });
 
-  it("shows the work as a delivery does: refuses it without screenshots or a reason, and keeps them as the agent's delivery (#1575)", async () => {
+  it("shows the work as a delivery does: refuses it without an after screenshot or a reason, and keeps them as the agent's delivery (#1575, #1692)", async () => {
     db.bug.findFirst.mockResolvedValue(held({ status: "done", substatus: "requires_review" }));
     db.$transaction.mockClear();
     expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).toMatchObject({ status: 422, body: { error: "screenshots_required" } });
-    expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", screenshots: shots.screenshots })).toMatchObject({ status: 422, body: { error: "screenshots_required" } });
+    // A before shot alone shows nothing of the work.
+    expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", beforeScreenshots: shots.beforeScreenshots })).toMatchObject({ status: 422, body: { error: "screenshots_required" } });
     expect(db.$transaction).not.toHaveBeenCalled();
+    // The after shot is enough: a before shot is optional.
+    expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", screenshots: shots.screenshots })).status).toBe(200);
 
     db.tx.delivery.upsert.mockClear();
     expect((await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", ...shots })).status).toBe(200);

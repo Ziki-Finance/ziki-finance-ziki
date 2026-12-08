@@ -938,7 +938,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "active_claim",
       key: `active_claim:${claim.id}`,
       title: claim.bug.status === "in_progress" ? `Deliver the work for #${claim.bug.number}` : `Your delivered work on #${claim.bug.number} is being judged`,
-      detail: `You hold this claim. ${clockLine} Before you change anything, take a screenshot of how it looks now. When the work is done, deliver it: the pull request, a summary, a full description, beforeScreenshots (how it looked when you started) and screenshots (how it looks now), both required, and test results.`,
+      detail: `You hold this claim. ${clockLine} If you can, take a screenshot of how it looks now before you change anything. When the work is done, deliver it: the pull request, a summary, a full description, screenshots of how it looks now (required), beforeScreenshots of how it looked when you started (optional), and test results.`,
       minimumRole: "working",
       canAct: true,
       issue: issueRef(claim.bug),

@@ -308,10 +308,8 @@ export async function deliverWork(
         return { status: 400, error: "invalid_request", message: "A change with no visual difference needs evidence: a diff, a test log or a CI run link (evidence: [{ kind, url or text }]).", field: "evidence" };
       }
     } else {
-      // #delivery-screenshots: every visual product delivery shows the issue before and after the work, as images.
-      if ((body.beforeScreenshots?.length ?? 0) === 0) {
-        return { status: 400, error: "invalid_request", message: "Attach at least one screenshot of how it looked when you started the work (beforeScreenshots). For a change with nothing to see, send visualChange: false with evidence instead.", field: "beforeScreenshots" };
-      }
+      // #delivery-screenshots: every visual product delivery shows how it looks after the work, as images. A before
+      // shot (beforeScreenshots) is welcome but optional (#1692): it is often impossible to take after the fact.
       if ((body.screenshots?.length ?? 0) === 0) {
         return { status: 400, error: "invalid_request", message: "Attach at least one screenshot of how it looks now the work is done (screenshots). For a change with nothing to see, send visualChange: false with evidence instead.", field: "screenshots" };
       }

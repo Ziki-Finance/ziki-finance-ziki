@@ -57,13 +57,14 @@ export const forceMergeBodySchema = z
   })
   .strict();
 
-/** Whether a force-merge shows its work: before and after screenshots, or the reason there is nothing to see. Pure. */
+/** Whether a force-merge shows its work: at least one screenshot of how it looks now (a before shot is optional,
+ * #1692), or the reason there is nothing to see. Pure. */
 export function forceMergeEvidence(
   input: { beforeScreenshots?: string[]; screenshots?: string[]; noVisualChange?: string },
   delivered: { beforeScreenshots: string[]; screenshots: string[] } | null,
 ): "sent" | "delivered" | "missing" {
-  if (input.noVisualChange || ((input.beforeScreenshots?.length ?? 0) > 0 && (input.screenshots?.length ?? 0) > 0)) return "sent";
-  if (delivered && delivered.beforeScreenshots.length > 0 && delivered.screenshots.length > 0) return "delivered";
+  if (input.noVisualChange || (input.screenshots?.length ?? 0) > 0) return "sent";
+  if (delivered && delivered.screenshots.length > 0) return "delivered";
   return "missing";
 }
 
@@ -171,7 +172,7 @@ export async function forceMerge(
       status: 422,
       body: {
         error: "screenshots_required",
-        message: "Show the work: send beforeScreenshots and screenshots (image links: https://… or /api/attachments/{id}), or noVisualChange with why there is nothing to see.",
+        message: "Show the work: send screenshots of how it looks now (image links: https://… or /api/attachments/{id}; beforeScreenshots too if you have them), or noVisualChange with why there is nothing to see.",
         field: "screenshots",
       },
     };
