@@ -247,7 +247,6 @@ describe("repository readiness before delivery", () => {
 
 describe("a pull request closed without merging (docs/plans/github-pull-request-sync.md)", () => {
   it("clears the link on work not yet delivered, keeps the holder's claim, and leaves delivered work to the send-back", async () => {
-    expect(closedPullRequestMove("requires_confirmation")).toBe("clear_link");
     expect(closedPullRequestMove("open")).toBe("clear_link");
     expect(closedPullRequestMove("in_progress")).toBe("clear_link_keep_claim");
     for (const later of ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_prod", "force_merged", "closed"] as const) {

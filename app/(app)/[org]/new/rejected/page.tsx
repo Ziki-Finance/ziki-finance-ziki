@@ -2,7 +2,7 @@ import { requireOrgList } from "@/lib/project-route";
 import { IssuesList } from "../../[project]/issues/_list/issues-list";
 import { queryOf } from "../../[project]/issues/_list/route-page";
 
-export const metadata = { title: "Rejected ideas" };
+export const metadata = { title: "Rejected" };
 
 type Props = {
   params: Promise<{ org: string }>;

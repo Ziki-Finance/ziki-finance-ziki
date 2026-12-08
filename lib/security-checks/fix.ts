@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma, PrismaClient, SecuritySeverity } from "@prisma/client";
 import { z } from "zod";
-import { convertClientVettedIdea } from "@/lib/agent-api/idea-decisions";
+import { fileVettedTicket } from "@/lib/ticket-review";
 import { issuePath } from "@/lib/issue-ref";
 import { prisma } from "@/lib/prisma";
 import { refOf } from "@/lib/project-paths";
@@ -155,28 +155,26 @@ export async function sendCheckFindings(
 async function createResultIssue(tx: Prisma.TransactionClient, client: Client, projectId: string, checkId: string, result: Result) {
   const scope = { organisationId: client.organisationId, projectId };
   // #category-access: filed in the Security type, so only who may see security work sees it, with its real text. The
-  // title and description are copied in PostgreSQL from the check's result, below, before the idea becomes an issue.
+  // title and description are copied in PostgreSQL from the check's result, below. Selected by the client, so it is
+  // vetted: Open at once.
   const title = `Security finding (${SEVERITY_LABEL[result.severity]})`;
-  const idea = await tx.idea.create({
-    data: {
-      ...scope,
-      typeId: await securityTypeIdFor(client.organisationId, tx),
-      reporterId: client.userId,
-      beneficiaryUserId: client.userId,
-      title,
-      description: "",
-    },
-    select: { id: true },
+  const issue = await fileVettedTicket(tx, {
+    ...scope,
+    userId: client.userId,
+    note: "Selected by the client from a posted security report.",
+    typeId: await securityTypeIdFor(client.organisationId, tx),
+    title,
+    description: "",
   });
   const finding = await createFinding(tx, {
     ...scope,
-    ideaId: idea.id,
+    bugId: issue.issueId,
     reporterId: client.userId,
     severity: result.severity,
     title,
     description: "",
   });
-  // Copy the result's text inside PostgreSQL: onto the finding, then onto its idea.
+  // Copy the result's text inside PostgreSQL: onto the finding, then onto its ticket.
   const copied = await tx.$executeRaw`
     UPDATE "SecurityFinding" AS f
     SET "title" = r."title",
@@ -187,11 +185,10 @@ async function createResultIssue(tx: Prisma.TransactionClient, client: Client, p
   `;
   if (copied !== 1) throw new Error("Security finding could not be linked.");
   await tx.$executeRaw`
-    UPDATE "Idea" AS i SET "title" = f."title", "description" = f."description"
+    UPDATE "Bug" AS b SET "title" = f."title", "description" = f."description"
     FROM "SecurityFinding" AS f
-    WHERE i."id" = ${idea.id} AND f."id" = ${finding.id}
+    WHERE b."id" = ${issue.issueId} AND f."id" = ${finding.id}
   `;
-  const issue = await convertClientVettedIdea(tx, scope, idea.id, client.userId);
   await tx.securityCheckResult.update({ where: { id: result.id }, data: { findingId: finding.id } });
   return issue.issueNumber;
 }

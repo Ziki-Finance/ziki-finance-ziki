@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { canContributeToProject, canManageProject } from "@/lib/project-permissions";
-import { ideasPath, marketingPath, orgPath, projectPath, projectRef } from "@/lib/project-paths";
+import { feedbackPath, marketingPath, orgPath, projectPath, projectRef } from "@/lib/project-paths";
 import { projectHomePath } from "@/lib/marketing/project-home";
 import { giveWelcomeBonus } from "@/lib/coins/welcome-bonus";
 import { DECLINED_REQUEST_COOLDOWN_MS } from "@/lib/join-requests";
@@ -68,7 +68,7 @@ export async function acceptJoinRequestAction(formData: FormData): Promise<void>
 
   const pRef = projectRef(joinRequest.project.organisation.slug, joinRequest.project.slug);
   revalidatePath(projectPath(pRef));
-  revalidatePath(ideasPath(pRef));
+  revalidatePath(feedbackPath(pRef));
   revalidatePath(orgPath(pRef, "team"));
   revalidatePath("/[org]/old_settings", "layout");
   revalidatePath("/discover");
@@ -120,7 +120,7 @@ export async function rejectJoinRequestAction(formData: FormData): Promise<void>
 
   const pRef = projectRef(joinRequest.project.organisation.slug, joinRequest.project.slug);
   revalidatePath(projectPath(pRef));
-  revalidatePath(ideasPath(pRef));
+  revalidatePath(feedbackPath(pRef));
   revalidatePath(orgPath(pRef, "team"));
   revalidatePath("/[org]/old_settings", "layout");
   revalidatePath("/discover");

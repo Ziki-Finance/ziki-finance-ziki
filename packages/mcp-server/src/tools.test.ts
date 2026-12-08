@@ -98,13 +98,13 @@ describe("buildRequest", () => {
 
   it("sends the idempotency key as a header, deriving a stable one unless given (#633)", () => {
     const input = { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce", humanApproval: "none" as const };
-    const a = buildRequest(tool("ziki_create_idea"), input, { projectId: "p" });
-    const b = buildRequest(tool("ziki_create_idea"), input, { projectId: "p" });
+    const a = buildRequest(tool("ziki_create_issue"), input, { projectId: "p" });
+    const b = buildRequest(tool("ziki_create_issue"), input, { projectId: "p" });
     expect(a.headers?.["Idempotency-Key"]).toBeTruthy();
     // A retry of the same call must reuse the key, or the API cannot deduplicate it.
     expect(a.headers?.["Idempotency-Key"]).toBe(b.headers?.["Idempotency-Key"]);
     expect(a.body).not.toHaveProperty("idempotencyKey");
-    const fixed = buildRequest(tool("ziki_create_idea"), { ...input, idempotencyKey: "k" }, { projectId: "p" });
+    const fixed = buildRequest(tool("ziki_create_issue"), { ...input, idempotencyKey: "k" }, { projectId: "p" });
     expect(fixed.headers).toEqual({ "Idempotency-Key": "k" });
   });
 
@@ -112,9 +112,9 @@ describe("buildRequest", () => {
     // The derived key deduplicates retries, so a deliberate repeat — filing the
     // same report twice on purpose — has to opt out by supplying its own key.
     const input = { title: "Same title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Same description", humanApproval: "none" as const };
-    const derived = buildRequest(tool("ziki_create_idea"), input, { projectId: "p" });
-    const first = buildRequest(tool("ziki_create_idea"), { ...input, idempotencyKey: "deliberate-1" }, { projectId: "p" });
-    const second = buildRequest(tool("ziki_create_idea"), { ...input, idempotencyKey: "deliberate-2" }, { projectId: "p" });
+    const derived = buildRequest(tool("ziki_create_issue"), input, { projectId: "p" });
+    const first = buildRequest(tool("ziki_create_issue"), { ...input, idempotencyKey: "deliberate-1" }, { projectId: "p" });
+    const second = buildRequest(tool("ziki_create_issue"), { ...input, idempotencyKey: "deliberate-2" }, { projectId: "p" });
     expect(first.headers?.["Idempotency-Key"]).toBe("deliberate-1");
     expect(second.headers?.["Idempotency-Key"]).toBe("deliberate-2");
     expect(first.headers?.["Idempotency-Key"]).not.toBe(second.headers?.["Idempotency-Key"]);
@@ -124,7 +124,7 @@ describe("buildRequest", () => {
 
   it("derives a different idempotency key for a different call (#633)", () => {
     const key = (input: Record<string, unknown>, projectId: string | null = "p") =>
-      buildRequest(tool("ziki_create_idea"), input, { projectId }).headers?.["Idempotency-Key"];
+      buildRequest(tool("ziki_create_issue"), input, { projectId }).headers?.["Idempotency-Key"];
     const base = { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce", humanApproval: "none" as const };
     expect(key(base)).not.toBe(key({ ...base, title: "Another title" }));
     expect(key(base)).not.toBe(key({ ...base, description: "Different steps" }));

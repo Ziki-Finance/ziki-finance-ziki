@@ -4,7 +4,7 @@ import { projectRef } from "@/lib/project-paths";
 import { requireOrgMarketing, requireProject } from "@/lib/project-route";
 import { readRejectedIdeas } from "./data";
 
-export const metadata = { title: "Rejected ideas" };
+export const metadata = { title: "Rejected" };
 
 type Props = {
   params: Promise<{ org: string }>;

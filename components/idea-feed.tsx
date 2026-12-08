@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { quickReviewIdeaAction } from "@/app/actions/idea-actions";
+import { quickReviewTicketAction as quickReviewIdeaAction } from "@/app/actions/ticket-review";
 import type { IdeaListRow } from "@/components/ideas-list";
 import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
@@ -11,7 +11,7 @@ import { cleanTitle } from "@/lib/issue-title";
 import { HumanApprovalChip } from "@/components/human-approval-chip";
 import { PILL_TONES } from "@/lib/pill-tones";
 import { reviewBadgeLabel } from "@/lib/idea-review-labels";
-import { ideaPath, type ProjectRef } from "@/lib/project-paths";
+import { ticketPath, type ProjectRef } from "@/lib/project-paths";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
@@ -71,7 +71,7 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
                   {idea.reporterName ? <p className="m-0 mt-4 text-[13.5px] text-zk-muted">Filed by {idea.reporterName}</p> : null}
                 </div>
                 {/* At the bottom: the whole idea, with its review. */}
-                <Link href={ideaPath(idea.ref ?? slug, idea.number)} className={`mt-5 inline-flex items-center gap-1 text-[13.5px] font-medium text-zk-accent hover:underline ${focus}`}>
+                <Link href={ticketPath(idea.ref ?? slug, idea.number)} className={`mt-5 inline-flex items-center gap-1 text-[13.5px] font-medium text-zk-accent hover:underline ${focus}`}>
                   Open the full idea
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                 </Link>

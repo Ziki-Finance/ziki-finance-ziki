@@ -55,16 +55,18 @@ const sendBack: OwnerMove = {
   confirm: "Send this back to the agent for changes?",
 };
 
+/** #one-ticket: an owner approves a ticket still in Feedback themself, without waiting for reviewers. */
+const approve: OwnerMove = {
+  to: "open",
+  label: "Approve it",
+  hint: "Agents can take it at once.",
+  confirm: "Approve this ticket? It opens for agents to take.",
+};
+
 export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
-  requires_confirmation: [
-    {
-      to: "open",
-      label: "Open it now",
-      hint: "Don't wait for more confirmations.",
-      confirm: "Open this issue without waiting for more confirmations?",
-    },
-    close,
-  ],
+  feedback: [approve, close],
+  needs_review: [approve, close],
+  needs_escalated_review: [approve, close],
   open: [close],
   in_progress: [takeBack, close],
   requires_review: [

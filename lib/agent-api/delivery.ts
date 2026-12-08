@@ -417,7 +417,7 @@ export async function deliverWork(
   const attachmentIds = marketing ? [...new Set(body.attachmentIds ?? [])] : [];
   if (attachmentIds.length > 0) {
     const owned = await prisma.attachment.count({
-      where: { id: { in: attachmentIds }, uploaderId: agent.ownerId, bugId: null, ideaId: null, commentId: null, confirmationId: null },
+      where: { id: { in: attachmentIds }, uploaderId: agent.ownerId, bugId: null, commentId: null },
     });
     if (owned !== attachmentIds.length) {
       const message = "One or more attachmentIds weren't found, belong to someone else, or are already attached.";

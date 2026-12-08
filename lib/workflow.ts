@@ -3,12 +3,9 @@ import { databaseErrorReason } from "@/lib/db-error";
 import { prisma } from "@/lib/prisma";
 import {
   DEFAULT_PROJECT_WORKFLOW,
-  resolveWorkflowGates,
   workflowValues,
   type ProjectWorkflowValues,
   type StoredWorkflow,
-  type StoredWorkflowGates,
-  type WorkflowGateValues,
 } from "@/lib/workflow-config";
 
 type Db = typeof prisma | Prisma.TransactionClient;
@@ -24,8 +21,7 @@ const cache = new Map<string, { value: ProjectWorkflowValues; expiresAt: number 
  * module constant. A missing row falls back to the defaults so a project that
  * predates the migration, or a test double without the delegate, still works.
  *
- * The issue confirmations (#workflow-gates) are the project's own, else its
- * organisation's, else none (0 is off). The human approvals count follows the same order, ending at 1.
+ * The human approvals count is the project's own, else its organisation's, else 1.
  *
  * The cache is keyed by project id, so one project's settings can never be
  * returned for another. Updates call `invalidateWorkflow()`; other instances
@@ -49,7 +45,6 @@ export async function workflowFor(
     row = (await delegate.findUnique({
       where: { projectId },
       select: {
-        confirmationsNeeded: true,
         verdictsNeeded: true,
         autoMerge: true,
         abandonCheckMinutes: true,
@@ -62,7 +57,7 @@ export async function workflowFor(
         humanApprovalsNeeded: true,
         // #human-approval-gate: a project without its own count uses its organisation's.
         project: {
-          select: { organisation: { select: { humanApprovalsNeeded: true, defaultConfirmationsNeeded: true } } },
+          select: { organisation: { select: { humanApprovalsNeeded: true } } },
         },
       },
     })) as WorkflowRow | null;
@@ -83,8 +78,7 @@ export async function workflowFor(
   // #human-approval-gate: the project's count, else its organisation's, else 1.
   const { project, ...dials } = row;
   const organisation = project?.organisation;
-  const gates = resolveWorkflowGates(dials, organisation && { confirmationsNeeded: organisation.defaultConfirmationsNeeded });
-  const value = workflowValues({ ...dials, ...gates }, organisation?.humanApprovalsNeeded);
+  const value = workflowValues(dials, organisation?.humanApprovalsNeeded);
   // A transaction client sees data that may roll back; only the shared client
   // populates the process-wide cache.
   if (db === prisma) {
@@ -99,27 +93,9 @@ export async function workflowFor(
 
 type WorkflowRow = StoredWorkflow & {
   project?: {
-    organisation?: { humanApprovalsNeeded?: number | null; defaultConfirmationsNeeded?: number | null } | null;
+    organisation?: { humanApprovalsNeeded?: number | null } | null;
   } | null;
 };
-
-/**
- * An organisation's own gates (#workflow-gates; null where it uses the built-in default) and what its projects
- * inherit from them, for the settings pages.
- */
-export async function organisationWorkflowGates(
-  organisationId: string,
-  db: Db = prisma,
-): Promise<{ stored: Required<StoredWorkflowGates>; inherited: WorkflowGateValues }> {
-  const organisation = await db.organisation.findUnique({
-    where: { id: organisationId },
-    select: { defaultConfirmationsNeeded: true },
-  });
-  const stored = {
-    confirmationsNeeded: organisation?.defaultConfirmationsNeeded ?? null,
-  };
-  return { stored, inherited: resolveWorkflowGates(null, stored) };
-}
 
 /** The organisation's approvals count for a project with no workflow row; null when it can't be read. */
 async function organisationApprovalsNeeded(projectId: string, db: Db): Promise<number | null> {

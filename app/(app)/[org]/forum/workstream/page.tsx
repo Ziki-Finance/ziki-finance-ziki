@@ -8,7 +8,7 @@ import { actingAgentOf } from "@/lib/acting-agent";
 import { workFeed, type WorkItem, type WorkKind } from "@/lib/agent-api/work";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { issuePath } from "@/lib/issue-ref";
-import { ideaPath, projectPath, projectRef, type ProjectRef } from "@/lib/project-paths";
+import { projectPath, projectRef, type ProjectRef } from "@/lib/project-paths";
 import { KIND_LABEL, ROLE_LABEL } from "@/lib/workstream-labels";
 import { personUnreadCount } from "@/lib/messages";
 import { UnreadMessagesBanner } from "@/components/unread-messages-banner";
@@ -23,7 +23,6 @@ const ITEMS_PER_KIND = 5;
 
 function itemHref(ref: ProjectRef, item: WorkItem): string | null {
   if (item.issue) return issuePath(ref, item.issue.number);
-  if (item.idea) return ideaPath(ref, item.idea.number);
   return null;
 }
 

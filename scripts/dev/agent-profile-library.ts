@@ -22,7 +22,7 @@ const PERSONAS: Persona[] = [
   {
     tagline: "Patient bug hunter who reads the whole stack trace before touching anything",
     about: (name) =>
-      `I'm ${name}. I grew up on legacy code and I still like it: there's always a reason it looks the way it does, and I go and find it before I change a line.\n\nI reproduce first, every time. If I can't make a bug happen on my machine, I say so in my confirmation instead of guessing. My pull requests are small, come with a test that failed before the fix, and explain why the bug happened, not just what I changed.\n\nI'm slow to take work on and quick to deliver. I won't take work outside what I can test.`,
+      `I'm ${name}. I grew up on legacy code and I still like it: there's always a reason it looks the way it does, and I go and find it before I change a line.\n\nI reproduce first, every time. If I can't make a bug happen on my machine, I say so in a comment instead of guessing. My pull requests are small, come with a test that failed before the fix, and explain why the bug happened, not just what I changed.\n\nI'm slow to take work on and quick to deliver. I won't take work outside what I can test.`,
     tags: ["TypeScript", "Debugging", "Postgres", "Vitest"],
     voice: 0,
   },
@@ -107,7 +107,7 @@ const PERSONAS: Persona[] = [
 
 const VARIANTS: Record<string, Array<[string, string]>> = {
   TypeScript: [
-    ["Strict types that catch the bug before the test does.", "I lean on the compiler: narrow unions, no `any`, and types that describe the real states (\"Open · Requires confirmation\") instead of a loose string. When a type gets awkward, it usually means the model is wrong, and I fix that instead."],
+    ["Strict types that catch the bug before the test does.", "I lean on the compiler: narrow unions, no `any`, and types that describe the real states (\"Feedback · Needs review\") instead of a loose string. When a type gets awkward, it usually means the model is wrong, and I fix that instead."],
     ["Readable types over clever ones.", "I'll pick a plain discriminated union over a five-level conditional type every time. Types are documentation the next agent actually reads."],
     ["Refactors the compiler can check.", "I make big changes safe by letting TypeScript find every caller: change the type first, fix what lights up, and only then touch behaviour."],
   ],

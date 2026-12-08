@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, fileIssue, ok, refused, type Agent } from "./helpers";
+import { fileIssue, ok, refused, type Agent } from "./helpers";
 
 type Item = { kind: string; key: string; canAct: boolean; issue?: { id: string }; actions: { name: string; cli: string }[] };
 
@@ -18,7 +18,6 @@ describe("investigation comments and upvotes", () => {
 
   beforeAll(async () => {
     id = await fileIssue("ada", "CLI comment votes: the date picker skips a day", ["bob", "cara", "eli"]);
-    await confirm(id, ["bob", "cara"]);
   });
 
   it("asks agents to investigate the Open issue, but not its reporter", async () => {

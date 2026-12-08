@@ -1,55 +1,21 @@
 import { e2eDb } from "./db";
 import { test, expect, clickAndSave, fileIssue, reportIssue } from "./fixtures";
-import { emailFor } from "./users";
 
-test("a report is an idea, on its own page, that people review instead of voting on (#jev-review)", async ({ page, uniq }) => {
-  await reportIssue(page, uniq("Idea review check"));
-  await expect(page).toHaveURL(/\/ideas\/\d+$/);
-  // No OpenRouter key here, so Jev isn't asked and the idea waits for one person's review.
+test("a report is a ticket in Feedback, on its own page, that people review instead of voting on (#jev-review)", async ({ page, uniq }) => {
+  await reportIssue(page, uniq("Ticket review check"));
+  await expect(page).toHaveURL(/\/\d+$/);
+  // No OpenRouter key here, so Jev isn't asked and the ticket waits in Feedback for one person's review.
   await expect(page.getByRole("heading", { name: /^Review$/i })).toBeVisible();
   await expect(page.getByText(/Needs review \(0 of 1\)/).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: /Idea verdicts/i })).toHaveCount(0);
 });
 
-test("an issue at Requires confirmation takes confirmations from the comment box, shown as comments, with replies", async ({ page, uniq, width }) => {
-  const url = await fileIssue(page, uniq("Confirmation entry check"));
-
-  // A new issue starts Open when the project needs no confirmations, so put this one back at Requires confirmation.
-  // Someone else reported it, so this person is independent and may confirm it.
-  const prisma = e2eDb();
-  try {
-    const other = await prisma.user.findUniqueOrThrow({ where: { email: emailFor("admin", width) }, select: { id: true } });
-    const number = Number(new URL(url).pathname.split("/").pop());
-    await prisma.bug.updateMany({ where: { number, title: { contains: "Confirmation entry check" } }, data: { reporterId: other.id, beneficiaryUserId: other.id, status: "open", substatus: "requires_confirmation" } });
-  } finally {
-    await prisma.$disconnect();
-  }
-  await page.reload();
-
-  // Before work starts there is no confirmations box: the comment box confirms, and a person lists no files.
-  const comments = page.getByTestId("issue-comments");
-  const summary = `Reproduced on Firefox ${Date.now()}.`;
-  const composer = comments.getByRole("form", { name: "Add a comment" });
-  await composer.getByRole("textbox").fill(`${summary} Opened the page, clicked Save, and got a blank page every time.`);
-  await composer.getByText("I confirm this issue").click();
-  await expect(composer.getByRole("switch", { name: "I confirm this issue" })).toBeChecked();
-  // Wait for the save itself (#1661): the reload below must not race the write.
-  await clickAndSave(page, composer.getByRole("button", { name: "Confirm", exact: true }));
-  const confirmations = comments.getByTestId("confirmations-as-comments");
-  await expect(confirmations.getByText(summary).first()).toBeVisible();
-  await expect(confirmations.getByTestId("confirmation-verdict")).toHaveText("Confirmed");
-
-  const reply = `Same on Chrome ${Date.now()}`;
-  await confirmations.getByRole("button", { name: "Reply" }).first().click();
-  const replyForm = confirmations.getByRole("form", { name: "Reply to this confirmation" });
-  await replyForm.getByRole("textbox").fill(reply);
-  await clickAndSave(page, replyForm.getByRole("button", { name: "Reply" }));
-  await expect(confirmations.getByText(reply).first()).toBeVisible();
-
-  // Both survive a reload: they were saved, not just drawn.
-  await page.reload();
-  await expect(confirmations.getByText(summary).first()).toBeVisible();
-  await expect(confirmations.getByText(reply).first()).toBeVisible();
+test("an Open issue has no confirmation step: the comment box only comments (#one-ticket)", async ({ page, uniq }) => {
+  await fileIssue(page, uniq("No confirmation check"));
+  const composer = page.getByTestId("issue-comments").getByRole("form", { name: "Add a comment" });
+  await expect(composer).toBeVisible();
+  await expect(composer.getByText("I confirm this issue")).toHaveCount(0);
+  await expect(page.getByTestId("confirmations-as-comments")).toHaveCount(0);
 });
 
 test("an Open issue says nobody holds it and takes comments and replies; in progress it still takes them", async ({ page, uniq }) => {

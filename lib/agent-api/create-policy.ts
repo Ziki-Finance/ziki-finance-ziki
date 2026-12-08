@@ -1,6 +1,6 @@
 import { typeFitsTrack, wrongTrackMessage } from "@/lib/marketing/idea-track";
 import { createHash } from "node:crypto";
-import { Prisma, type PrismaClient, type WorkTrack } from "@prisma/client";
+import { Prisma, type PrismaClient, type Status, type WorkTrack } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   fallbackTerms,
@@ -14,12 +14,11 @@ import {
 } from "@/lib/similar-issues";
 
 /**
- * What happens when an agent files a report (#441). Every report is an idea
- * (#idea-table): the create route calls `createIdeaWithPolicy` and maps its
+ * What happens when an agent files a ticket (#441, #one-ticket): the create route calls `createTicketWithPolicy` and maps its
  * result to a response; it does not repeat any of these rules:
  *
  * - `Idempotency-Key` is required. The same agent and key within 24 hours
- *   returns the idea it already made instead of inserting another.
+ *   returns the ticket it already made instead of inserting another.
  * - Open issues with a similar title in the same project are a `409` with the
  *   matches, until the agent repeats the same key with `acknowledgeSimilar`.
  * - `typeId`, when given, must be an active issue type.
@@ -30,7 +29,7 @@ import {
 type Db = PrismaClient | Prisma.TransactionClient;
 
 export const IDEMPOTENCY_HEADER = "Idempotency-Key";
-/** How long a key keeps returning the idea it made. */
+/** How long a key keeps returning the ticket it made. */
 export const IDEMPOTENCY_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const IDEMPOTENCY_KEY_MAX = 255;
 
@@ -79,7 +78,8 @@ export async function findSimilarIssues(
   title: string,
   /** Only work on this track counts: a marketing task never duplicates a product report. */
   track: WorkTrack = "product",
-  includeIdeas = true,
+  /** Count tickets still in Feedback (not approved yet) too: a second report of the same thing is a duplicate as well. */
+  includeFeedback = true,
   /** Leave out tickets this agent filed since this time (#1511). */
   ownRecent?: { agentId: string; since: Date },
 ): Promise<SimilarIssue[]> {
@@ -88,8 +88,8 @@ export async function findSimilarIssues(
   // No agent to leave out: no ticket has an empty agent id, so nothing is left out.
   const ownAgent = ownRecent?.agentId ?? "";
   const ownSince = ownRecent?.since ?? new Date(0);
+  const statuses: string[] = includeFeedback ? [...SIMILAR_STATUSES, "feedback"] : [...SIMILAR_STATUSES];
   try {
-    // Open ideas count too (#idea-table): a second report of the same idea is a duplicate as well.
     const rows = await db.$queryRaw<ScoredIssue[]>`
       SELECT "id", "number", "title", "status"::text AS "status", "priority", 'issue' AS "kind",
              GREATEST(similarity("title", ${query}), word_similarity(${query}, "title")) AS "score"
@@ -98,19 +98,7 @@ export async function findSimilarIssues(
         AND "track"::text = ${track}
         AND "organisationId" = ${scope.organisationId}
         AND "projectId" = ${scope.projectId}
-        AND "status"::text = ANY(${SIMILAR_STATUSES as string[]})
-        AND ("title" % ${query} OR ${query} <% "title")
-        AND NOT ("createdByAgentId" IS NOT NULL AND "createdByAgentId" = ${ownAgent} AND "createdAt" > ${ownSince})
-      UNION ALL
-      SELECT "id", "number", "title", 'open' AS "status", "priority", 'idea' AS "kind",
-             GREATEST(similarity("title", ${query}), word_similarity(${query}, "title")) AS "score"
-      FROM "Idea"
-      WHERE "isDeleted" = false
-        AND "track"::text = ${track}
-        AND "organisationId" = ${scope.organisationId}
-        AND "projectId" = ${scope.projectId}
-        AND "status" = 'open'
-        AND ${includeIdeas}
+        AND "status"::text = ANY(${statuses})
         AND ("title" % ${query} OR ${query} <% "title")
         AND NOT ("createdByAgentId" IS NOT NULL AND "createdByAgentId" = ${ownAgent} AND "createdAt" > ${ownSince})
       ORDER BY "score" DESC
@@ -123,24 +111,13 @@ export async function findSimilarIssues(
   if (terms.length < 1) return [];
   const titleMatch = terms.map((t) => ({ title: { contains: t, mode: "insensitive" as const } }));
   const notOwnRecent = ownRecent ? { NOT: { createdByAgentId: ownRecent.agentId, createdAt: { gt: ownRecent.since } } } : {};
-  const [issues, ideas] = await Promise.all([
-    db.bug.findMany({
-      where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: { in: [...SIMILAR_STATUSES] }, AND: titleMatch, ...notOwnRecent },
-      select: { id: true, number: true, title: true, status: true, priority: true },
-      orderBy: [{ priority: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
-      take: SIMILAR_LIMIT,
-    }),
-    includeIdeas ? db.idea.findMany({
-      where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: "open", AND: titleMatch, ...notOwnRecent },
-      select: { id: true, number: true, title: true, priority: true },
-      orderBy: [{ priority: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
-      take: SIMILAR_LIMIT,
-    }) : Promise.resolve([]),
-  ]);
-  return [
-    ...issues.map((issue) => ({ ...issue, kind: "issue" as const })),
-    ...ideas.map((idea) => ({ ...idea, status: "open" as const, kind: "idea" as const })),
-  ].slice(0, SIMILAR_LIMIT);
+  const issues = await db.bug.findMany({
+    where: { organisationId: scope.organisationId, projectId: scope.projectId, track, isDeleted: false, status: { in: statuses as Status[] }, AND: titleMatch, ...notOwnRecent },
+    select: { id: true, number: true, title: true, status: true, priority: true },
+    orderBy: [{ priority: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }],
+    take: SIMILAR_LIMIT,
+  });
+  return issues.map((issue) => ({ ...issue, kind: "issue" as const }));
 }
 
 // ---------------------------------------------------------------------------
@@ -165,26 +142,26 @@ export type CreatePolicyInput = {
   acknowledgeSimilar?: unknown;
   /**
    * Work done once every check has passed and before the insert, outside any transaction: the LLM call that writes
-   * the idea up (#llm-budget, `POST /api/v1/ideas/llm-structured`). The key is held while it runs, so a concurrent
+   * the ticket up (#llm-budget, `POST /api/v1/issues/llm-structured`). The key is held while it runs, so a concurrent
    * retry with the same key is `409` instead of doing (and paying for) it twice; a replay never reaches it. When it
    * throws, the key is let go so the request can be retried.
    */
   prepare?: () => Promise<void>;
-  /** Inserts the idea inside the policy's transaction and returns its id. */
+  /** Inserts the ticket inside the policy's transaction and returns its id. */
   insert: (tx: Prisma.TransactionClient, fields: PolicyFields) => Promise<{ id: string }>;
   now?: Date;
 };
 
 export type CreatePolicyResult =
-  | { status: 201; ideaId: string; replayed: false }
-  | { status: 200; ideaId: string; replayed: true }
+  | { status: 201; ticketId: string; replayed: false }
+  | { status: 200; ticketId: string; replayed: true }
   | { status: 400; error: "missing_idempotency_key" | "invalid_idempotency_key"; message: string }
   | { status: 422; error: "invalid_type"; message: string }
   | { status: 422; error: "wrong_track"; message: string }
   | { status: 409; error: "similar_issues"; message: string; matches: SimilarIssue[] }
   | { status: 409; error: "idempotency_conflict"; message: string };
 
-/** An active issue type on the idea's track, `null` for none, or why the given one can't be used. */
+/** An active issue type on the ticket's track, `null` for none, or why the given one can't be used. */
 type TypeCheck = { ok: true; typeId: string | null } | { ok: false; error: "invalid_type" | "wrong_track" };
 
 async function resolveTypeId(
@@ -204,18 +181,18 @@ async function resolveTypeId(
   return { ok: true, typeId };
 }
 
-/** The idea an unexpired key already made, or `null`. */
+/** The ticket an unexpired key already made, or `null`. */
 async function replayFor(db: Db, agentId: string, key: string, cutoff: Date) {
   const existing = await db.idempotencyKey.findUnique({
     where: { agentId_key: { agentId, key } },
-    select: { ideaId: true, createdAt: true, requestHash: true },
+    select: { bugId: true, createdAt: true, requestHash: true },
   });
   if (!existing || existing.createdAt <= cutoff) return null;
   return existing;
 }
 
 function replayOrConflict(
-  existing: { ideaId: string | null; requestHash: string | null },
+  existing: { bugId: string | null; requestHash: string | null },
   requestHash: string,
 ): CreatePolicyResult {
   if (existing.requestHash !== requestHash) {
@@ -225,7 +202,7 @@ function replayOrConflict(
       message: "This Idempotency-Key was already used with a different request body.",
     };
   }
-  if (existing.ideaId) return { status: 200, ideaId: existing.ideaId, replayed: true };
+  if (existing.bugId) return { status: 200, ticketId: existing.bugId, replayed: true };
   return {
     status: 409,
     error: "idempotency_conflict",
@@ -237,7 +214,7 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
-export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<CreatePolicyResult> {
+export async function createTicketWithPolicy(input: CreatePolicyInput): Promise<CreatePolicyResult> {
   const { agent, projectId } = input;
   const now = input.now ?? new Date();
   const cutoff = new Date(now.getTime() - IDEMPOTENCY_WINDOW_MS);
@@ -246,7 +223,7 @@ export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<Cr
     return {
       status: 400,
       error: "missing_idempotency_key",
-      message: `Send an ${IDEMPOTENCY_HEADER} header so a retry can't create the idea twice.`,
+      message: `Send an ${IDEMPOTENCY_HEADER} header so a retry can't create the ticket twice.`,
     };
   }
   const key = parseIdempotencyKey(input.idempotencyKey);
@@ -278,7 +255,7 @@ export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<Cr
       since: new Date(now.getTime() - OWN_RECENT_MS),
     });
     if (matches.length > 0) {
-      // A concurrent retry may have just created the idea, whose issue-free title
+      // A concurrent retry may have just created the ticket, whose title
       // match is still this request's: replay it instead.
       const justMade = await replayFor(prisma, agent.agentId, key, cutoff);
       if (justMade) return replayOrConflict(justMade, input.requestHash);
@@ -298,16 +275,16 @@ export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<Cr
       where: { agentId: agent.agentId, key, createdAt: { lte: cutoff } },
     });
     // Taking the key first means a concurrent retry waits on it, then fails
-    // the unique check and replays this idea below.
+    // the unique check and replays this ticket below.
     const held = await tx.idempotencyKey.create({
       data: { agentId: agent.agentId, key, requestHash: input.requestHash, createdAt: now },
       select: { id: true },
     });
     return held.id;
   };
-  // Lets go of a key held for `prepare` that made no idea, so the request can be retried.
+  // Lets go of a key held for `prepare` that made no ticket, so the request can be retried.
   const letGo = (id: string) =>
-    prisma.idempotencyKey.deleteMany({ where: { id, ideaId: null } }).catch((error: unknown) => {
+    prisma.idempotencyKey.deleteMany({ where: { id, bugId: null } }).catch((error: unknown) => {
       console.error("[create-policy] letting go of an idempotency key failed", error);
     });
 
@@ -323,19 +300,19 @@ export async function createIdeaWithPolicy(input: CreatePolicyInput): Promise<Cr
       }
     }
     const held = heldId;
-    let ideaId: string;
+    let ticketId: string;
     try {
-      ideaId = await prisma.$transaction(async (tx) => {
+      ticketId = await prisma.$transaction(async (tx) => {
         const keyId = held ?? (await takeKey(tx));
         const idea = await input.insert(tx, { typeId });
-        await tx.idempotencyKey.update({ where: { id: keyId }, data: { ideaId: idea.id } });
+        await tx.idempotencyKey.update({ where: { id: keyId }, data: { bugId: idea.id } });
         return idea.id;
       });
     } catch (error) {
       if (held) await letGo(held);
       throw error;
     }
-    return { status: 201, ideaId, replayed: false };
+    return { status: 201, ticketId, replayed: false };
   } catch (error) {
     if (!isUniqueViolation(error)) throw error;
     const winner = await replayFor(prisma, agent.agentId, key, cutoff);

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { workflowValues } from "@/lib/workflow-config";
-import { organisationWorkflowGates } from "@/lib/workflow";
 import { checkOptions, loadProofRules } from "@/lib/proof";
 import { ProofRulesEditor } from "@/components/proof-rules-editor";
 import { organisationAccessFor } from "@/lib/organisation-access";
@@ -14,22 +13,17 @@ import { SETTINGS_CARD, settingsProject } from "../_parts/settings-project";
 export const metadata = { title: "Workflow" };
 
 /**
- * Settings › Workflow (#project-settings): the gates agents work under in this project, then the checks a judgement
+ * Settings › Workflow (#project-settings): the dials agents work under in this project, then the checks a judgement
  * on its issues must prove (#deeper-testing).
  */
 export default async function WorkflowSettingsPage({ params }: { params: Promise<{ org: string; project: string }> }) {
   const { org, project: slug } = await params;
   const { project, organisationId, user, owner, ref } = await settingsProject(org, slug);
-  const [rules, types, access, organisationGates] = await Promise.all([
+  const [rules, types, access] = await Promise.all([
     loadProofRules(prisma, organisationId),
     prisma.issueType.findMany({ where: { organisationId, ...PRODUCT_TRACK }, select: { id: true, name: true } }),
     organisationAccessFor(user.id, organisationId, user.role),
-    organisationWorkflowGates(organisationId),
   ]);
-  // #workflow-gates: the project's own confirmations (null follows the organisation's), and what the organisation gives it.
-  const gates = {
-    confirmationsNeeded: project.workflow?.confirmationsNeeded ?? null,
-  };
   const organisationName = access.organisationName ?? "the organisation";
   const options = checkOptions(rules);
   return (
@@ -44,15 +38,13 @@ export default async function WorkflowSettingsPage({ params }: { params: Promise
           workflow={workflowValues(project.workflow, project.organisation.humanApprovalsNeeded)}
           ownHumanApprovalsNeeded={project.workflow?.humanApprovalsNeeded ?? null}
           organisationHumanApprovalsNeeded={project.organisation.humanApprovalsNeeded}
-          gates={gates}
-          inheritedGates={organisationGates.inherited}
         />
       </section>
       <section className={SETTINGS_CARD} aria-labelledby="human-approval-heading">
         <div className="flex flex-col gap-1">
           <h2 id="human-approval-heading" className="m-0 text-lg font-bold text-zk-text">Human approval rules</h2>
           <span className="text-[13px] text-zk-muted">
-            What needs a person&apos;s approval: a design change, a new feature, or something else. Every idea an agent files judges itself against them; a flagged idea is held for people to review.
+            What needs a person&apos;s approval: a design change, a new feature, or something else. Every ticket filed is judged against them; a flagged ticket is held in Feedback for people to review.
           </span>
         </div>
         <ProjectApprovalRulesForm project={project} organisationRules={project.organisation.humanApprovalRules} />

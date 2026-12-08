@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { confirm, feedItem, fileIssue, ok, refused } from "./helpers";
+import { feedItem, fileIssue, ok, refused } from "./helpers";
 
 /**
  * Close reasons (#close-reasons). Suggestions carry a reason and evidence;
@@ -16,7 +16,6 @@ describe("suggestions reach the threshold for their own reason only, and not rep
 
   beforeAll(async () => {
     id = await fileIssue("ada", "CLI close reasons: the export button flickers", ["bob", "cara", "eli"]);
-    await confirm(id, ["bob", "cara"]);
   });
 
   it("tallies each reason apart", async () => {

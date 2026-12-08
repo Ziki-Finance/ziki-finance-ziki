@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ user: vi.fn(), findMany: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth-helpers", () => ({ optionalUser: mocks.user }));
-vi.mock("@/lib/prisma", () => ({ prisma: { idea: { findMany: mocks.findMany } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { bug: { findMany: mocks.findMany } } }));
 import { feedbackSubmitterName, listPublicFeedbackIdeas } from "@/lib/public-feedback-ideas";
 
-describe("customer feedback idea visibility", () => {
+describe("public feedback visibility (#one-ticket)", () => {
   it("shows the associated account name for older submissions", () => {
     expect(feedbackSubmitterName({ reporter: { name: "Web public reporter" }, publicSubmission: { user: { name: "Kenneth" } } })).toBe("Kenneth");
   });

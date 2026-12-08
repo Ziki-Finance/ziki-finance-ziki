@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { reviewNewIdea } from "@/lib/idea-review";
+import { reviewNewTicket } from "@/lib/ticket-review";
+import { moveTo } from "@/lib/issue-substatus";
 import type { LlmActor } from "@/lib/llm-budget";
 import { z } from "zod";
 import { publish } from "@/lib/agent-api/events";
@@ -139,14 +140,14 @@ export type PublicIdeaResult =
   | { status: 413; error: "too_large"; message: string }
   | { status: 429; error: "rate_limited"; message: string; retryAfterSeconds: number };
 
-type PublicIntakeDb = Pick<PrismaClient, "project" | "idea" | "bug" | "user" | "attachment" | "agentEvent" | "webhookSubscription" | "$queryRaw" | "$transaction">;
+type PublicIntakeDb = Pick<PrismaClient, "project" | "bug" | "user" | "attachment" | "agentEvent" | "webhookSubscription" | "$queryRaw" | "$transaction">;
 
 type PublicIdeaDependencies = {
   submittedById?: string;
   db?: PublicIntakeDb;
   consume?: (items: RateLimitItem[]) => Promise<{ allowed: boolean; retryAfterMs: number }>;
   emit?: typeof publish;
-  /** #jev-review: judges the new idea once it is saved (lib/idea-review.ts). */
+  /** #jev-review: judges the new ticket once it is saved (lib/ticket-review.ts). */
   review?: (ideaId: string, actor: LlmActor) => Promise<unknown>;
 };
 
@@ -158,11 +159,11 @@ function publicIdeaDescription(input: Pick<PublicIdeaInput, "description" | "ste
   return sections.join("\n\n");
 }
 
+/** What a guest may see of the matches: approved tickets only. One still in Feedback is private until it is approved. */
 function publicMatches(matches: Awaited<ReturnType<typeof findSimilarIssues>>): PublicIdeaMatch[] {
-  return matches.filter((match) => match.kind !== "idea").map((match) => {
-    const kind = match.kind === "idea" ? "idea" : "issue";
+  return matches.filter((match) => String(match.status) !== "feedback").map((match) => {
     return {
-      kind,
+      kind: "issue" as const,
       number: match.number,
       title: match.title,
       status: String(match.status),
@@ -285,7 +286,7 @@ export async function createPublicIdea(
 
   const tokenHash = publicTrackingTokenHash(input.trackingToken);
   const trackingPath = publicTrackingPath(ref, input.trackingToken);
-  const existing = await db.idea.findUnique({
+  const existing = await db.bug.findUnique({
     where: { publicTrackingTokenHash: tokenHash },
     select: { id: true, number: true, projectId: true },
   });
@@ -334,7 +335,7 @@ export async function createPublicIdea(
         },
         select: { id: true },
       });
-      const created = await tx.idea.create({
+      const created = await tx.bug.create({
         data: {
           organisationId: project.organisationId,
           projectId: project.id,
@@ -346,17 +347,20 @@ export async function createPublicIdea(
           source: "public",
           publicTrackingTokenHash: tokenHash,
           track: "product",
+          // #one-ticket: public feedback waits in Feedback until Jev or people approve it.
+          ...moveTo("feedback"),
+          activities: { create: { actorId: reporter.id, type: "created", summary: `Sent from the public feedback form: ${input.title}`, metadata: { source: "public" } } },
         },
         select: { id: true, number: true },
       });
       if (dependencies.submittedById) {
-        await tx.publicSubmission.create({ data: { ideaId: created.id, userId: dependencies.submittedById } });
+        await tx.publicSubmission.create({ data: { bugId: created.id, userId: dependencies.submittedById } });
       }
       if (checkedScreenshot) {
         await tx.attachment.create({
           data: {
             uploaderId: reporter.id,
-            ideaId: created.id,
+            bugId: created.id,
             filename: checkedScreenshot.filename,
             contentType: checkedScreenshot.contentType,
             size: checkedScreenshot.bytes.byteLength,
@@ -367,10 +371,12 @@ export async function createPublicIdea(
       await emit(tx, {
         organisationId: project.organisationId,
         projectId: project.id,
-        type: "idea.created",
+        type: "issue.created",
+        bugId: created.id,
         payload: {
-          ideaId: created.id,
-          ideaNumber: created.number,
+          issueId: created.id,
+          issueNumber: created.number,
+          substatus: "feedback",
           projectId: project.id,
           reporterId: reporter.id,
           beneficiaryUserId: reporter.id,
@@ -380,11 +386,11 @@ export async function createPublicIdea(
       return created;
     });
     // #jev-review: Jev judges it now (spam and abuse are held for escalated review). Never fails the filing.
-    await (dependencies.review ?? reviewNewIdea)(idea.id, { organisationId: project.organisationId, userId: dependencies.submittedById ?? null });
+    await (dependencies.review ?? reviewNewTicket)(idea.id, { organisationId: project.organisationId, userId: dependencies.submittedById ?? null });
     return { status: 201, ideaId: idea.id, ideaNumber: idea.number, trackingPath, replayed: false };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      const replay = await db.idea.findUnique({
+      const replay = await db.bug.findUnique({
         where: { publicTrackingTokenHash: tokenHash },
         select: { id: true, number: true, projectId: true },
       });

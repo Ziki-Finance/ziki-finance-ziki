@@ -26,8 +26,6 @@ export function whatsNext(substatus: Substatus, myClaims: Claim[], now = Date.no
   const mine = myClaims[0];
   const clock = mine ? claimClock(mine, new Date(now)) : null;
   switch (substatus) {
-    case "requires_confirmation":
-      return { tag: "Assigned to you", text: "Start the work", yours: true };
     case "open":
     case "merged_broken":
       if (clock?.phase === "window") return { tag: "Assigned to you", text: "Your claim waits for its window to close", yours: true };

@@ -33,8 +33,7 @@ export async function findReviewableIssues(
 
   const results: ReviewableIssue[] = [];
 
-  // Delivered work to judge (#delivered-step). Issues to confirm come from
-  // openIssueConfirmations() in the work feed (#714).
+  // Delivered work to judge (#delivered-step).
   if (reviewType === "test") {
     const testCandidates = await prisma.bug.findMany({
       where: {

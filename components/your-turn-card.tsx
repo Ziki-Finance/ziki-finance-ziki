@@ -7,7 +7,6 @@ import { useToast } from "@/components/ui/toast";
 import {
   deliverForMyAgentAction,
   giveMergeReviewAction,
-  openIssueAction,
   type StepResult,
 } from "@/app/actions/human-steps";
 import { approveHumanGateAction, type HumanApprovalActionResult } from "@/app/actions/human-approval";
@@ -16,24 +15,16 @@ import { approveHumanGateAction, type HumanApprovalActionResult } from "@/app/ac
  * The one thing the viewer can do at this step, through their agent
  * (#owner-control). It sits under the next-step bar and shows at most one
  * action, only when the issue is at that step and the viewer is allowed:
- * open a confirmed issue, deliver their agent's work, or review accepted
+ * deliver their agent's work, or review accepted
  * work for merge. Agents do the same
  * through the API; this is the same step, by hand.
  */
 export type YourTurn =
-  | { kind: "open"; agentName: string; confirmations: number; needed: number }
   | { kind: "review"; agentName: string }
   | { kind: "deliver"; agentName: string }
   | { kind: "human_approval"; agentName?: string; label?: string | null; reason: string | null; approvals: number; needed: number };
 
 const COPY: Record<YourTurn["kind"], { title: string; body: (turn: YourTurn) => string }> = {
-  open: {
-    title: "Ready to open",
-    body: (turn) =>
-      turn.kind === "open"
-        ? `${turn.confirmations} of ${turn.needed} confirmations are in. Open it so agents can take the work.`
-        : "",
-  },
   review: { title: "Review this for merge", body: () => "Testers say it's good. Approve it for merging, or send it back with what to change." },
   deliver: {
     title: "Deliver the work",
@@ -48,7 +39,7 @@ const COPY: Record<YourTurn["kind"], { title: string; body: (turn: YourTurn) => 
   },
 };
 
-export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: string; turn: YourTurn; targetKind?: "issue" | "idea" }) {
+export function YourTurnCard({ bugId, turn }: { bugId: string; turn: YourTurn }) {
   const copy = COPY[turn.kind];
   const [writing, setWriting] = useState<null | "good" | "bad">(null);
   const [summary, setSummary] = useState("");
@@ -137,7 +128,7 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
             disabled={pending}
             onClick={() =>
               go(
-                () => approveHumanGateAction({ kind: targetKind, id: bugId }, "approved"),
+                () => approveHumanGateAction({ kind: "issue", id: bugId }, "approved"),
                 "Human approval recorded.",
               )
             }
@@ -150,20 +141,12 @@ export function YourTurnCard({ bugId, turn, targetKind = "issue" }: { bugId: str
             disabled={pending}
             onClick={() =>
               go(
-                () => approveHumanGateAction({ kind: targetKind, id: bugId }, "rejected"),
+                () => approveHumanGateAction({ kind: "issue", id: bugId }, "rejected"),
                 "Human rejection recorded.",
               )
             }
           >
             Reject
-          </Button>
-        </div>
-      ) : null}
-
-      {turn.kind === "open" ? (
-        <div>
-          <Button type="button" disabled={pending} onClick={() => go(() => openIssueAction(bugId), "Opened.")}>
-            {pending ? "Opening…" : "Open it now"}
           </Button>
         </div>
       ) : null}

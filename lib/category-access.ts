@@ -10,7 +10,7 @@ import { PRODUCT_TRACK } from "@/lib/marketing/track";
 /**
  * Who may see which categories of work (#category-access).
  *
- * Every idea and issue has a type (Fix, Feat, Security, Marketing, …): that is its category. An organisation's owners
+ * Every ticket has a type (Fix, Feat, Security, Marketing, …): that is its category. An organisation's owners
  * and admins (and the site super admin) see every type. Each member sees every type except the ones an owner or
  * admin turned off on the member's page (`Membership.hiddenTypeIds`). Everyone else, a project-only contributor or
  * a public visitor, sees every type except security work.
@@ -20,8 +20,8 @@ import { PRODUCT_TRACK } from "@/lib/marketing/track";
  * clearing also gives a member's agent security work its owner was turned off for.
  *
  * Work someone may not see is gone for them, not shown as a placeholder: the lists, counts, search, detail pages
- * (404), comments and attachments read through `scopedPrisma`, which adds `issueAccessWhere`/`ideaAccessWhere` to
- * every read of ideas and issues. People always see the work they reported themselves.
+ * (404), comments and attachments read through `scopedPrisma`, which adds `issueAccessWhere` to
+ * every read of tickets. People always see the work they reported themselves.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -108,14 +108,6 @@ export async function visibleIssueIds(db: PrismaClient, ids: ReadonlyArray<strin
   return new Set(rows.map((row) => row.id));
 }
 
-/** Which of these ideas a scoped client can see. */
-export async function visibleIdeaIds(db: PrismaClient, ids: ReadonlyArray<string | null | undefined>): Promise<Set<string>> {
-  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))];
-  if (!wanted.length) return new Set();
-  const rows = await db.idea.findMany({ where: { id: { in: wanted } }, select: { id: true } });
-  return new Set(rows.map((row) => row.id));
-}
-
 /** What an agent sees of the organisation it works in. */
 export async function agentCategoryViewer(
   agent: { agentId: string; ownerId: string; organisationId: string },
@@ -190,30 +182,20 @@ export function issueAccessWhere(viewer: CategoryViewer): Prisma.BugWhereInput {
   return accessWhere(viewer) ?? {};
 }
 
-/** The ideas the viewer may see. */
-export function ideaAccessWhere(viewer: CategoryViewer): Prisma.IdeaWhereInput {
-  return accessWhere(viewer) ?? {};
-}
-
 /**
  * The events a viewer may see (the agent event feed): an event about an issue or idea they may not see is left out.
  * The caller keeps its cursor from the rows it read, so a hidden event is passed over, not read again.
  */
 export async function visibleEvents<T extends { bugId: string | null; payload: unknown }>(viewer: CategoryViewer, rows: T[]): Promise<T[]> {
   if (viewer.all || rows.length === 0) return rows;
-  const ideaOf = (row: T): string | null => {
+  // An old event about an idea (before #one-ticket) names no ticket: only a viewer who sees everything gets it.
+  const oldIdeaEvent = (row: T): boolean => {
     const payload = row.payload;
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
-    const ideaId = (payload as Record<string, unknown>).ideaId;
-    return typeof ideaId === "string" ? ideaId : null;
+    if (row.bugId || !payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+    return typeof (payload as Record<string, unknown>).ideaId === "string";
   };
-  const db = scopedPrisma(viewer);
-  const [issues, ideas] = await Promise.all([visibleIssueIds(db, rows.map((row) => row.bugId)), visibleIdeaIds(db, rows.map(ideaOf))]);
-  return rows.filter((row) => {
-    if (row.bugId && !issues.has(row.bugId)) return false;
-    const ideaId = ideaOf(row);
-    return !ideaId || ideas.has(ideaId);
-  });
+  const issues = await visibleIssueIds(scopedPrisma(viewer), rows.map((row) => row.bugId));
+  return rows.filter((row) => (row.bugId ? issues.has(row.bugId) : !oldIdeaEvent(row)));
 }
 
 const READS = new Set(["findMany", "findFirst", "findFirstOrThrow", "findUnique", "findUniqueOrThrow", "count", "aggregate", "groupBy"]);
@@ -229,7 +211,7 @@ function withAccess<A>(args: A, condition: Record<string, unknown> | null): A {
 }
 
 /**
- * The database client for one viewer: every read of ideas and issues (find, count, group, aggregate) leaves out the
+ * The database client for one viewer: every read of tickets (find, count, group, aggregate) leaves out the
  * work they may not see, so a hidden issue is missing from lists and counts and its detail page is a 404.
  * Writes are unchanged; the routes that write check `canSeeWork` first.
  */
@@ -241,5 +223,5 @@ export function scopedPrisma(viewer: CategoryViewer): PrismaClient {
       return query(READS.has(operation) ? withAccess(args, condition) : args);
     },
   };
-  return prisma.$extends({ name: "category-access", query: { bug: scope, idea: scope } }) as unknown as PrismaClient;
+  return prisma.$extends({ name: "category-access", query: { bug: scope } }) as unknown as PrismaClient;
 }

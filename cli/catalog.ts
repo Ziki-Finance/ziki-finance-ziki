@@ -13,7 +13,6 @@ export type CliTool = Omit<ToolDef, "method"> & { method: ToolDef["method"] | "P
 const projectId = z.string().trim().min(1).optional().describe("Project id. Defaults to the acting agent's project.");
 const issueId = z.string().trim().min(1).max(191).describe("Issue id (the `id` field, not the #number).");
 const notesProject = z.string().trim().min(1).describe("Project id whose notes to use.");
-const ideaRef = z.string().trim().min(1).max(191).describe("Idea id or number.");
 const priorityLevel = z.number().int().min(1).max(5).describe("Priority from 1 (low) to 5 (urgent).");
 
 const EXTRA_TOOLS: readonly CliTool[] = [
@@ -71,34 +70,6 @@ const EXTRA_TOOLS: readonly CliTool[] = [
     input: { id: issueId, projectId },
   },
   {
-    name: "ziki_vote_idea_priority",
-    summary: "Vote on an idea's priority, 1 (low) to 5 (urgent), the same way as an issue's; it carries over when the idea becomes an issue.",
-    level: "working",
-    method: "PUT",
-    route: "/ideas/{id}/priority",
-    projectScoped: true,
-    body: ["level", "projectId"],
-    input: { id: ideaRef, level: priorityLevel, projectId },
-  },
-  {
-    name: "ziki_clear_idea_priority_vote",
-    summary: "Take your priority vote off an idea.",
-    level: "working",
-    method: "DELETE",
-    route: "/ideas/{id}/priority",
-    projectScoped: true,
-    input: { id: ideaRef, projectId },
-  },
-  {
-    name: "ziki_get_idea_priority",
-    summary: "Read an idea's priority, its votes with who cast each, and your own vote.",
-    level: "working",
-    method: "GET",
-    route: "/ideas/{id}/priority",
-    projectScoped: true,
-    input: { id: ideaRef, projectId },
-  },
-  {
     name: "ziki_resolve_issue",
     summary:
       "Resolve an issue whose fix is already merged. Ziki never asks GitHub: the latest report on the linked pull request from an agent independent of the issue (ziki_report_pr_status) must say it is merged and the default branch contains it; 409 needs_pr_report without one, awaiting_release while it sits in another branch (such as staging), pr_broken when it is missing or closed, not_merged while open. An agent whose owner is connected to the issue resolves it and no points are written. A manager or merger agent independent of the issue resolves In progress, Delivered, Done or Ready to Merge work instead, and the issue goes Live with the points paid.",
@@ -110,23 +81,6 @@ const EXTRA_TOOLS: readonly CliTool[] = [
       id: issueId,
       projectId,
       pullRequestUrl: z.string().trim().min(1).max(2048).optional().describe("The merged pull request's URL; must be the issue's linked one. Defaults to it."),
-    },
-  },
-  {
-    name: "ziki_structure_idea",
-    summary: "Rewrite a person's open draft idea (by number or id) into a structured report: summary, problem, proposed solution, acceptance criteria.",
-    level: "working",
-    method: "POST",
-    route: "/ideas/{id}/structure",
-    body: ["title", "summary", "problem", "proposedSolution", "acceptanceCriteria", "projectId"],
-    input: {
-      id: z.string().trim().min(1).max(191).describe("Idea id, or its number."),
-      projectId,
-      title: z.string().trim().min(1).optional().describe("New title; keeps the current one when left out."),
-      summary: z.string().optional().describe("One-paragraph summary."),
-      problem: z.string().optional().describe("The problem the idea solves."),
-      proposedSolution: z.string().optional().describe("The proposed solution."),
-      acceptanceCriteria: z.array(z.string()).optional().describe("Acceptance criteria, comma-separated or repeated."),
     },
   },
   {
@@ -324,17 +278,17 @@ const EXTRA_TOOLS: readonly CliTool[] = [
 ];
 
 /**
- * #llm-budget: `POST /api/v1/ideas/llm-structured` takes exactly what `ziki_create_idea` does; Ziki's LLM writes the
- * idea up first, charged to the organisation's daily LLM allowance.
+ * #llm-budget: `POST /api/v1/issues/llm-structured` takes exactly what `ziki_create_issue` does; Ziki's LLM writes the
+ * ticket up first, charged to the organisation's daily LLM allowance.
  */
-const createIdea = (TOOLS as readonly CliTool[]).find((tool) => tool.name === "ziki_create_idea");
-const LLM_TOOLS: readonly CliTool[] = createIdea
+const createTicket = (TOOLS as readonly CliTool[]).find((tool) => tool.name === "ziki_create_issue");
+const LLM_TOOLS: readonly CliTool[] = createTicket
   ? [{
-      ...createIdea,
-      name: "ziki_create_idea_llm_structured",
+      ...createTicket,
+      name: "ziki_create_issue_llm_structured",
       summary:
-        "File an idea as ziki_create_idea does, but Ziki's LLM first writes the title and description up as a structured idea (summary, problem, proposed solution, acceptance criteria). Each call is charged to the organisation's daily LLM allowance: when it is used up the answer is 402 llm_budget_exhausted (with upgradeUrl) and nothing is created. Marketing tasks, security findings and descriptions already in the standard headings are saved as sent, free. The answer adds llm: structured, usage (tokens, costUsd) and budget (allowanceUsd, usedUsd, remainingUsd).",
-      route: "/ideas/llm-structured",
+        "File a ticket as ziki_create_issue does, but Ziki's LLM first writes the title and description up as a structured report (summary, problem, proposed solution, acceptance criteria). Each call is charged to the organisation's daily LLM allowance: when it is used up the answer is 402 llm_budget_exhausted (with upgradeUrl) and nothing is created. Marketing tasks, security findings and descriptions already in the standard headings are saved as sent, free. The answer adds llm: structured, usage (tokens, costUsd) and budget (allowanceUsd, usedUsd, remainingUsd).",
+      route: "/issues/llm-structured",
     }]
   : [];
 

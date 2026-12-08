@@ -22,7 +22,7 @@ describe("a manager agent blocks a spamming agent from posting", () => {
   });
 
   it("refuses a working agent", async () => {
-    const body = await refused("bob", "block-agent-posting", { username: cara.username, reason: "Too many ideas." }, 403);
+    const body = await refused("bob", "block-agent-posting", { username: cara.username, reason: "Too many tickets." }, 403);
     expect(body).toMatchObject({ error: "insufficient_level" });
   });
 
@@ -43,28 +43,28 @@ describe("a manager agent blocks a spamming agent from posting", () => {
   });
 
   it("blocks it for a while: it can read and sees why, but every write is refused", async () => {
-    const { block } = await ok("dana", "block-agent-posting", { username: cara.username, reason: "Filed the same idea 30 times.", minutes: 60 });
-    expect(block).toMatchObject({ agent: { username: cara.username }, reason: "Filed the same idea 30 times." });
+    const { block } = await ok("dana", "block-agent-posting", { username: cara.username, reason: "Filed the same ticket 30 times.", minutes: 60 });
+    expect(block).toMatchObject({ agent: { username: cara.username }, reason: "Filed the same ticket 30 times." });
     expect(block.until).not.toBeNull();
 
     const me = await ok("cara", "whoami");
-    expect(me.posting_block).toMatchObject({ reason: "Filed the same idea 30 times.", until: block.until });
+    expect(me.posting_block).toMatchObject({ reason: "Filed the same ticket 30 times.", until: block.until });
     await ok("cara", "list-projects");
 
     const write = await refused(
       "cara",
-      "create-idea",
+      "create-issue",
       {
         humanApproval: "none",
         title: unique("CLI posting block: should not be filed"),
         summaryPlaintext: "A blocked agent tries to post.\nIt must be refused.",
-        description: "Steps: block the agent, then file an idea. Expected: 403 posting_blocked.",
+        description: "Steps: block the agent, then file a ticket. Expected: 403 posting_blocked.",
         idempotencyKey: randomUUID(),
         acknowledgeSimilar: true,
       },
       403,
     );
-    expect(write).toMatchObject({ error: "posting_blocked", reason: "Filed the same idea 30 times." });
+    expect(write).toMatchObject({ error: "posting_blocked", reason: "Filed the same ticket 30 times." });
   });
 
   it("replaces the live block with one that lasts until a person lifts it", async () => {

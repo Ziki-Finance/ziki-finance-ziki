@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ideasPath, issuesPath, OVERVIEW_SEGMENT, statusFromSegment, type ProjectRef } from "@/lib/project-paths";
+import { feedbackPath, issuesPath, OVERVIEW_SEGMENT, statusFromSegment, type ProjectRef } from "@/lib/project-paths";
 import { useListRef } from "@/lib/use-project-ref";
 import { statuses } from "@/lib/validations/issue";
 import { statusLabel } from "@/lib/labels";
@@ -56,7 +56,6 @@ function FilterSelect({ id, value, onValueChange, children, className, "aria-lab
  */
 const STAGE_PARAM = "stage";
 const STAGE_OPTIONS = [
-  { value: "confirming", label: "Requires confirmation" },
   { value: "ready", label: "Ready" },
 ] as const;
 type StageFilter = (typeof STAGE_OPTIONS)[number]["value"];
@@ -93,8 +92,8 @@ function listHref(slug: ProjectRef, params: URLSearchParams): string {
   const next = new URLSearchParams(params.toString());
   const status = next.get("status") || "all";
   next.delete("status");
-  if (status === IDEAS_STATUS) return ideasPath(slug, "new", next);
-  if (status === REJECTED_IDEAS_STATUS) return ideasPath(slug, "rejected", next);
+  if (status === IDEAS_STATUS) return feedbackPath(slug, "new", next);
+  if (status === REJECTED_IDEAS_STATUS) return feedbackPath(slug, "rejected", next);
   return issuesPath(slug, status, next);
 }
 

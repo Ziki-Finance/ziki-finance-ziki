@@ -18,7 +18,7 @@ const project = (userStatus: DiscoverableProject["userStatus"]): DiscoverablePro
   acceptsGuestIdeas: true,
   contributorGuidelines: null,
   organisation: { id: "o-1", name: "Ziki", slug: "ziki" },
-  _count: { bugs: 3, ideas: 1 },
+  _count: { bugs: 3 },
   userStatus,
 });
 

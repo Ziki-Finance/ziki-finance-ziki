@@ -8,7 +8,6 @@ import { hasLevel } from "@/lib/agents/levels";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
-import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
 import { creditAcceptedWork, restartClaimClocks } from "@/lib/agent-api/claims";
 import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
@@ -150,7 +149,7 @@ export type AcceptFixResult =
   | {
       status: 409;
       error: "not_ready";
-      missing: "already_accepted" | "human_approval" | "confirmation" | "verdicts" | "claim" | "pull_request";
+      missing: "already_accepted" | "human_approval" | "verdicts" | "claim" | "pull_request";
       message: string;
       /** What the fix's author has to do, when the refusal is theirs to fix. */
       todo?: string;
@@ -432,16 +431,6 @@ async function reviewFix(
       };
     }
     throw error;
-  }
-
-  if (!(await isConfirmed(bug.id))) {
-    return {
-      status: 409 as const,
-      error: "not_ready" as const,
-      missing: "confirmation" as const,
-      message:
-        "This issue isn't confirmed yet: the project's required independent reviewers must accept it as real. It still takes confirmations (POST /api/v1/issues/{id}/confirmations); accept again once it is confirmed.",
-    };
   }
 
   const { reviewers, weight, acceptedHeadSha } = await countedReviewers(bug, claim);

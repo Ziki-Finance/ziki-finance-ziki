@@ -10,8 +10,7 @@ import { reopenWork, reopenWorkSchema } from "@/lib/reopen-work";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 import { revalidateIssue } from "@/lib/revalidate-issue";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { ownerArchiveIdea, ownerConvertIdea, ownerRejectIdea } from "@/lib/agent-api/idea-decisions";
-import { IDEA_ARCHIVE_REASONS, IDEA_WITHDRAWN_REASON, type IdeaArchiveReason } from "@/lib/idea-archive";
+import { ownerApproveTicket, ownerRejectTicket } from "@/lib/ticket-review";
 
 export type OwnerMoveResult = { ok: true } | { error: string };
 
@@ -34,65 +33,69 @@ export async function ownerMoveIssueAction(bugId: string, to: Substatus, note: s
   return { ok: true };
 }
 
-/** An open idea the signed-in owner may decide, with its scope; or why not. */
-async function ownedIdea(ideaId: string) {
+/** A Feedback ticket the signed-in owner (or an admin) may decide, with its scope; or why not. */
+async function ownedTicket(bugId: string) {
   const user = await requireUser();
-  const idea = await prisma.idea.findFirst({
-    where: { id: ideaId, isDeleted: false },
-    select: { id: true, organisationId: true, projectId: true },
+  const ticket = await prisma.bug.findFirst({
+    where: { id: bugId, isDeleted: false },
+    select: { id: true, number: true, status: true, organisationId: true, projectId: true },
   });
-  if (!idea) return { error: "Idea not found" } as const;
-  const access = await organisationAccessFor(user.id, idea.organisationId, user.role);
-  if (!access.admin) return { error: "Only an owner or admin of this organisation can decide an idea by hand." } as const;
-  return { user, scope: { organisationId: idea.organisationId, projectId: idea.projectId }, ideaId: idea.id } as const;
+  if (!ticket) return { error: "Ticket not found" } as const;
+  const access = await organisationAccessFor(user.id, ticket.organisationId, user.role);
+  if (!access.admin) return { error: "Only an owner or admin of this organisation can decide a ticket by hand." } as const;
+  return { user, ticket, scope: { organisationId: ticket.organisationId, projectId: ticket.projectId } } as const;
 }
 
-async function ideaStep(step: () => Promise<unknown>): Promise<OwnerMoveResult> {
+async function ticketStep(step: () => Promise<unknown>): Promise<OwnerMoveResult> {
   try {
     await step();
   } catch (error) {
     if (error instanceof IssueApiError) return { error: error.message };
-    console.error("[owner-idea] failed", error);
+    console.error("[owner-ticket] failed", error);
     return { error: "That didn't work. Please try again." };
   }
   revalidatePath("/[org]/[project]", "layout");
+  revalidateIssue();
   return { ok: true };
 }
 
 /**
- * The owner turns an idea into an issue now, whatever its review (#owner-control). Answers with the issue's number. An
- * idea Jev already made live (#jev-review) answers with the issue it became.
+ * The owner approves a Feedback ticket now, whatever its review (#owner-control, #one-ticket): Open, for agents to take.
+ * Answers with its number. One approved already answers with its number too.
  */
-export async function ownerAcceptIdeaAction(ideaId: string): Promise<OwnerMoveResult & { issueNumber?: number }> {
-  const owned = await ownedIdea(ideaId);
+export async function ownerApproveTicketAction(bugId: string): Promise<OwnerMoveResult & { issueNumber?: number }> {
+  const owned = await ownedTicket(bugId);
   if ("error" in owned) return { error: owned.error as string };
-  const live = await prisma.idea.findUnique({ where: { id: owned.ideaId }, select: { status: true, issue: { select: { number: true } } } });
-  if (live?.status === "converted" && live.issue) return { ok: true, issueNumber: live.issue.number };
-  let issueId: string | null = null;
-  const result = await ideaStep(async () => {
-    issueId = (await ownerConvertIdea(owned.scope, owned.user.id, owned.ideaId)).issueId;
-  });
-  if ("error" in result || !issueId) return result;
-  const issue = await prisma.bug.findUnique({ where: { id: issueId }, select: { number: true } });
-  return { ok: true, issueNumber: issue?.number };
+  if (owned.ticket.status !== "feedback") return { ok: true, issueNumber: owned.ticket.number };
+  const result = await ticketStep(() => ownerApproveTicket(owned.scope, owned.user.id, owned.ticket.id));
+  if ("error" in result) return result;
+  return { ok: true, issueNumber: owned.ticket.number };
 }
 
-/** The owner turns an idea down, with the reason the reporter will read. */
-export async function ownerRejectIdeaAction(ideaId: string, reason: string): Promise<OwnerMoveResult> {
+/** The owner turns a Feedback ticket down, with the reason the reporter will read: Closed · rejected. */
+export async function ownerRejectTicketAction(bugId: string, reason: string): Promise<OwnerMoveResult> {
   if (!reason.trim()) return { error: "Say why, so whoever suggested it understands." };
   if (reason.trim().length > OWNER_NOTE_MAX) return { error: `Keep the reason under ${OWNER_NOTE_MAX} characters.` };
-  const owned = await ownedIdea(ideaId);
+  const owned = await ownedTicket(bugId);
   if ("error" in owned) return { error: owned.error as string };
-  return ideaStep(() => ownerRejectIdea(owned.scope, owned.user.id, owned.ideaId, reason));
+  return ticketStep(() => ownerRejectTicket(owned.scope, owned.user.id, owned.ticket.id, reason));
 }
 
-/** The owner files an idea away: already done, a duplicate, or for another project. */
-export async function ownerArchiveIdeaAction(ideaId: string, reason: string, evidence: string): Promise<OwnerMoveResult> {
-  if (!(IDEA_ARCHIVE_REASONS as readonly string[]).includes(reason) || reason === IDEA_WITHDRAWN_REASON) return { error: "Pick why you're archiving it." };
-  if (!evidence.trim()) return { error: "Add a line of evidence: the pull request, the duplicate, or the right project." };
-  const owned = await ownedIdea(ideaId);
+/** Why an owner closes a Feedback ticket that isn't needed, with a line of evidence. */
+export const FEEDBACK_CLOSE_REASONS = ["already_implemented", "wrong_project", "invalid"] as const;
+
+/** The owner closes a Feedback ticket that isn't needed: already done, for another project, or nothing to act on. */
+export async function ownerCloseFeedbackAction(bugId: string, reason: string, evidence: string): Promise<OwnerMoveResult> {
+  if (!(FEEDBACK_CLOSE_REASONS as readonly string[]).includes(reason)) return { error: "Pick why you're closing it." };
+  if (!evidence.trim()) return { error: "Add a line of evidence: the pull request, or the right project." };
+  const owned = await ownedTicket(bugId);
   if ("error" in owned) return { error: owned.error as string };
-  return ideaStep(() => ownerArchiveIdea(owned.scope, owned.ideaId, { reason: reason as IdeaArchiveReason, evidence: evidence.trim().slice(0, 10_000) }));
+  const user = owned.user;
+  const result = await moveIssueByHand({ userId: user.id, name: user.name ?? null, agent: null }, owned.ticket.id, "closed", evidence.trim().slice(0, OWNER_NOTE_MAX), reason as (typeof FEEDBACK_CLOSE_REASONS)[number]);
+  if (!result.ok) return { error: result.message };
+  revalidatePath("/[org]/[project]", "layout");
+  revalidateIssue();
+  return { ok: true };
 }
 
 /**

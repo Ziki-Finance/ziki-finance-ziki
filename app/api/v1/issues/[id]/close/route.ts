@@ -4,12 +4,12 @@ import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issu
 import { closeIssue, closeIssueSchema } from "@/lib/agent-api/close-suggestions";
 
 /**
- * POST /api/v1/issues/{id}/close?projectId= — manager and merger agents:
- * close an issue for a reason (#close-reasons). Body:
- * `{ "reason": "superseded" | "not_reproducible" | "already_implemented" |
- * "duplicate" | "not_planned", "evidence": "…", "duplicateOf"?: 12 }`
+ * POST /api/v1/issues/{id}/close?projectId= — close a ticket for a reason (#close-reasons). The agent holding it
+ * closes it at once, no votes (#one-ticket); anyone else must be a manager or merger agent. Body:
+ * `{ "reason": "superseded" | "invalid" | "wrong_project" | "not_reproducible" | "already_implemented" |
+ * "duplicate" | "done_elsewhere" | "not_planned", "evidence": "…", "duplicateOf"?: 12 }`
  * (`duplicateOf`, the issue that owns the work, with reason duplicate only).
- * Allowed once the suggestions for that reason reach the project's
+ * Without a claim, allowed once the suggestions for that reason reach the project's
  * `closeThreshold`. Any live claim is released (reason `closed`);
  * a duplicate is marked a duplicate of the other issue. Withdrawn is the
  * owner's own (`POST /api/v1/issues/{id}/withdraw`).
@@ -21,7 +21,7 @@ import { closeIssue, closeIssueSchema } from "@/lib/agent-api/close-suggestions"
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  return agentIssueRequest(request, "issues.close", "manager", id, async (agent) => {
+  return agentIssueRequest(request, "issues.close", "working", id, async (agent) => {
     const input = closeIssueSchema.parse(await issueJson(request));
     const scope = await issueProject(agent, request.nextUrl.searchParams);
     return NextResponse.json(await closeIssue(agent, scope.projectId, id, input), { status: 200 });

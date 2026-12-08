@@ -58,7 +58,7 @@ export type TrackRules = {
 };
 
 const PRODUCT_RULES: TrackRules = {
-  convertsTo: "requires_confirmation",
+  convertsTo: "open",
   opensAtThreshold: false,
   needsPullRequest: true,
   acceptMovesTo: "ready_to_merge",
@@ -127,9 +127,9 @@ export function judgementCounts(
   return judgement.updatedAt >= delivery.updatedAt;
 }
 
-/** Where a reopened issue goes. Marketing issues have no confirmation step to return to. */
-export function reopenSubstatus(track: WorkTrack, confirmed: boolean): Substatus {
-  return track === "marketing" || confirmed ? "open" : "requires_confirmation";
+/** Where a reopened ticket goes: Open, claimable at once (#one-ticket: no confirmation step). */
+export function reopenSubstatus(): Substatus {
+  return "open";
 }
 
 /** The substatus an issue gets when a person moves it to a main status. Marketing work goes Live as Published. */

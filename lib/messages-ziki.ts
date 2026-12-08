@@ -145,24 +145,19 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
         select: {
           agentId: true,
           body: true,
-          // #idea-comments: a comment on an idea that isn't an issue yet is named by the idea.
-          idea: { select: { number: true } },
           author: { select: { name: true } },
           agent: { select: { name: true } },
           parent: { select: { agentId: true } },
           // #entry-replies-only: a reply answers the agent whose entry it is under.
-          confirmation: { select: { agentId: true } },
           testVerdict: { select: { agentId: true } },
           mergeReview: { select: { agentId: true } },
         },
       });
       if (!comment) return [];
-      const issue = !event.bugId && comment.idea
-        ? { short: `idea #${comment.idea.number}`, long: `idea #${comment.idea.number}` }
-        : await issueLabel(db, event.bugId);
+      const issue = await issueLabel(db, event.bugId);
       const who = comment.agent?.name ?? comment.author?.name ?? "Someone";
       const parentAgentId =
-        comment.parent?.agentId ?? comment.confirmation?.agentId ?? comment.testVerdict?.agentId ?? comment.mergeReview?.agentId ?? null;
+        comment.parent?.agentId ?? comment.testVerdict?.agentId ?? comment.mergeReview?.agentId ?? null;
       const reply: Delivery[] = parentAgentId && parentAgentId !== comment.agentId
         ? [{ agentId: parentAgentId, event: "reply", body: `${who} replied to you on ${issue.short}.`, commentId }]
         : [];
@@ -170,13 +165,12 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
         .map((agentId) => ({ agentId, event: "mention", body: `${who} mentioned you on ${issue.short}.`, commentId }));
       return [...reply, ...mentions];
     }
-    case "idea.created": {
-      const ideaId = text(payload.ideaId);
-      if (!ideaId) return [];
-      const idea = await db.idea.findUnique({ where: { id: ideaId }, select: { description: true, number: true } });
-      if (!idea) return [];
-      return (await mentionedAgents(db, event.organisationId, idea.description, event.actorAgentId ?? null))
-        .map((agentId) => ({ agentId, event: "mention", body: `You were mentioned in idea #${idea.number}.` }));
+    case "issue.created": {
+      if (!event.bugId) return [];
+      const ticket = await db.bug.findUnique({ where: { id: event.bugId }, select: { description: true, number: true } });
+      if (!ticket) return [];
+      return (await mentionedAgents(db, event.organisationId, ticket.description, event.actorAgentId ?? null))
+        .map((agentId) => ({ agentId, event: "mention", body: `You were mentioned in #${ticket.number}.` }));
     }
     default: {
       if (CLUSTER_EVENTS[event.type]) {

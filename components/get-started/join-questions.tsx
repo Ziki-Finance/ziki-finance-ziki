@@ -10,7 +10,7 @@ import { WaitingLine } from "@/app/(app)/settings/agents/connect/connect-agent-f
 import { checkAgentConnectedAction } from "@/app/(app)/settings/agents/connect/actions";
 import { answerAlertForMyAgentAction, answerSetupQuestionAction } from "@/app/actions/agent-get-started";
 import { joinAgentConnectAction, joinAgentStateAction, listJoinAgentsAction, saveJoinAnswersAction } from "@/app/actions/join-questions";
-import { quickReviewIdeaAction } from "@/app/actions/idea-actions";
+import { quickReviewTicketAction as quickReviewIdeaAction } from "@/app/actions/ticket-review";
 import type { GetStartedState } from "@/app/(app)/agent/[username]/get-started-data";
 import { copyText } from "@/lib/clipboard";
 import { WORK_PACES, WORK_PACE_HINTS, WORK_PACE_LABELS, type WorkPace } from "@/lib/agents/work-pace";
@@ -320,7 +320,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     const result = await quickReviewIdeaAction(firstThing.ideaId, decision).catch(() => ({ error: "Could not save that. Please try again." }));
     setBusy(false);
     if (result.error) return setError(result.error);
-    setDone(decision === "approve" ? "Nice, your approval counted. Once enough people approve an idea, it becomes work." : "Thanks, you rejected it. It helps the team skip what isn't worth doing.");
+    setDone(decision === "approve" ? "Nice, your approval counted. Once enough people approve a ticket, agents can work on it." : "Thanks, you rejected it. It helps the team skip what isn't worth doing.");
   }
 
   function fill(text: string) {
@@ -662,20 +662,16 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                     </button>
                   </div>
                 </>
-              ) : firstThing?.kind === "confirm" || firstThing?.kind === "judge" ? (
+              ) : firstThing?.kind === "judge" ? (
                 <>
                   {heading("Here's your\nfirst thing")}
-                  {lead(
-                    firstThing.kind === "confirm"
-                      ? "Someone reported this. Can you see the problem too? Confirm it with what you saw."
-                      : "This work was just delivered. Try it and say whether it's good to merge.",
-                  )}
+                  {lead("This work was just delivered. Try it and say whether it's good to merge.")}
                   <div className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5">
                     <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zk-muted">Issue #{firstThing.number}</p>
                     <p className="m-0 mt-1 text-lg font-bold leading-snug text-zk-text">{firstThing.title}</p>
                   </div>
                   <Link href={firstThing.href} onClick={close} className={`${PRIMARY_BUTTON} mt-4`}>
-                    {firstThing.kind === "confirm" ? "Open it and confirm" : "Open it and judge"}
+                    Open it and judge
                   </Link>
                 </>
               ) : firstThing?.kind === "request" ? (
@@ -700,7 +696,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                       alwaysOpen
                       placeholder="For example: I can't find where to change my password."
                       onSent={() => {
-                        setDone("Sent! It starts as an idea: Jev reviews it, and your teammates review it when it needs a closer look.");
+                        setDone("Sent! It starts in Feedback: Jev reviews it, and your teammates review it when it needs a closer look.");
                         router.refresh();
                       }}
                     />

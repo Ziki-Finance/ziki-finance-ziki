@@ -3,7 +3,7 @@ import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { IdeaReviewBadge } from "@/components/idea-review-badge";
 import { LocalTime } from "@/components/local-time";
-import { reviewIdeaAction } from "@/app/actions/idea-actions";
+import { reviewTicketAction } from "@/app/actions/ticket-review";
 import { jevLine, type ReviewStateValue } from "@/lib/idea-review-labels";
 
 export type IdeaReviewRow = {
@@ -16,12 +16,12 @@ export type IdeaReviewRow = {
 };
 
 /**
- * An idea's Review panel (#jev-review): where review left it (live, held, rejected), what Jev said, who reviewed it
- * and, for someone who may still review it, Approve and Reject. Enough approvals make it an issue; one rejection
- * rejects it. `cannotReview` says why the viewer can't, when they can't (their own idea, a category they can't see).
+ * A Feedback ticket's Review panel (#jev-review, #one-ticket): where review left it, what Jev said, who reviewed it
+ * and, for someone who may still review it, Approve and Reject. Enough approvals open it for agents; one rejection
+ * closes it. `cannotReview` says why the viewer can't, when they can't (a category they can't see).
  */
 export function IdeaReviewPanel({
-  ideaId,
+  bugId,
   state,
   needed,
   approvals,
@@ -32,7 +32,7 @@ export function IdeaReviewPanel({
   error,
   actions,
 }: {
-  ideaId: string;
+  bugId: string;
   state: ReviewStateValue | null;
   needed: number | null;
   approvals: number;
@@ -44,7 +44,7 @@ export function IdeaReviewPanel({
   /** The owner's ⋯ menu (#owner-control), beside the heading. */
   actions?: ReactNode;
 }) {
-  const held = state === "needs_review" || state === "needs_escalated_review";
+  const held = state === "feedback" || state === "needs_review" || state === "needs_escalated_review";
   const line = jevLine(jev);
   return (
     <section
@@ -58,16 +58,16 @@ export function IdeaReviewPanel({
         </h2>
         <div className="flex items-center gap-2">
           {held ? <IdeaReviewBadge state={state} approvals={approvals} needed={needed} /> : null}
-          {state === "live" ? <span className="rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-xs font-bold text-zk-ok-fg">Live</span> : null}
-          {state === "rejected" ? <span className="rounded-full bg-zk-bad-bg px-2.5 py-0.5 text-xs font-bold text-zk-bad-fg">Rejected in review</span> : null}
+          {!held && state !== "closed" ? <span className="rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-xs font-bold text-zk-ok-fg">Approved</span> : null}
+          {state === "closed" ? <span className="rounded-full bg-zk-bad-bg px-2.5 py-0.5 text-xs font-bold text-zk-bad-fg">Closed</span> : null}
           {actions}
         </div>
       </div>
       {line ? <p className="m-0 text-[13px] text-zk-text2" data-testid="idea-review-jev">{line}</p> : null}
       {held ? (
         <p className="m-0 text-[13px] text-zk-text2">
-          It becomes an issue once {needed === 1 ? "one person" : `${needed ?? 1} people`} {needed === 1 ? "approves" : "approve"} it. One rejection
-          rejects it.
+          It opens for agents once {needed === 1 || needed === null ? "one person" : `${needed} people`} {needed === 1 || needed === null ? "approves" : "approve"} it. One rejection
+          closes it.
         </p>
       ) : null}
       {reviews.length > 0 ? (
@@ -95,8 +95,8 @@ export function IdeaReviewPanel({
         </p>
       ) : null}
       {held && canReview ? (
-        <form action={reviewIdeaAction} className="flex flex-col gap-2" data-testid="idea-review-form">
-          <input type="hidden" name="ideaId" value={ideaId} />
+        <form action={reviewTicketAction} className="flex flex-col gap-2" data-testid="idea-review-form">
+          <input type="hidden" name="bugId" value={bugId} />
           <label className="flex flex-col gap-1 text-xs font-medium text-zk-text2">
             Note (optional; shown with a rejection)
             <textarea

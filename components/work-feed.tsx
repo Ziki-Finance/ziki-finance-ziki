@@ -8,7 +8,7 @@ import type React from "react";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { approveDeliveredWorkAction, confirmLiveWorkAction } from "@/app/actions/human-steps";
-import { quickReviewIdeaAction } from "@/app/actions/idea-actions";
+import { quickReviewTicketAction as quickReviewIdeaAction } from "@/app/actions/ticket-review";
 import { IdeaReviewBadge } from "@/components/idea-review-badge";
 import type { ReviewStateValue } from "@/lib/idea-review-labels";
 import { CelebrationStyles, DancingAgent, Fireworks, Hearts } from "@/components/celebrate";

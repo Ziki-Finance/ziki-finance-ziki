@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-/** Editing an issue (#713): only the reporter and organisation admins may edit, an edit keeps the old version and voids the confirmations given before it. */
+/** Editing an issue (#713): only the reporter and organisation admins may edit, and an edit keeps the old version. There is no confirmation step to void (#one-ticket). */
 const publishWebEvent = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@/lib/agent-api/web-events", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agent-api/web-events")>()),
@@ -41,11 +41,6 @@ vi.mock("@/lib/session-user", () => ({
   SESSION_EXPIRED_MESSAGE: "Session expired, sign in again",
 }));
 
-const isConfirmedMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/agent-api/confirmations", () => ({
-  isConfirmed: isConfirmedMock,
-}));
-
 const publishAgentEventMock = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@/lib/agent-api/events", () => ({ publish: publishAgentEventMock }));
 
@@ -79,7 +74,6 @@ const db = vi.hoisted(() => {
     bugActivity: { create: vi.fn() },
     bugRevision: { create: vi.fn() },
     testVerdict: { updateMany: vi.fn(async () => ({ count: 0 })) },
-    issueConfirmation: { deleteMany: vi.fn() },
     agentAuditEvent: { update: vi.fn() },
     $queryRaw: vi.fn(async () => [{
       title: "Original Title",
@@ -141,28 +135,20 @@ beforeEach(() => {
   db.prisma.bug.findUnique.mockResolvedValue(existingBug());
 });
 
-describe("editBugContentAction confirmation invalidation (#713)", () => {
-  it("voids confirmations with a revision and keeps the written entries", async () => {
-    isConfirmedMock.mockResolvedValue(true);
-
+describe("editBugContentAction revisions (#713)", () => {
+  it("keeps the old version as a revision", async () => {
     const formData = makeFormData("Updated Title", "Updated Description with new reproduction steps");
     const result = await editBugContentAction("bug-1", formData);
 
     expect(result).toEqual({ ok: true });
 
     expect(db.tx.bugRevision.create).toHaveBeenCalled();
-
-    // The entries and their replies stay; the revision makes them stop counting (#issue-confirmations).
-    expect(db.tx.issueConfirmation.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("sends an Open issue back to Requires confirmation, since its reviews are void (#requires-confirmation)", async () => {
-    isConfirmedMock.mockResolvedValue(true);
+  it("keeps an Open issue Open: there is no confirmation step to send it back to (#one-ticket)", async () => {
     db.prisma.bug.findUnique.mockResolvedValue(existingBug({ status: "open", substatus: "open" }));
     await editBugContentAction("bug-1", makeFormData("Updated Title", "Updated Description with new reproduction steps"));
-    expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: "open", substatus: "requires_confirmation" }),
-    }));
+    for (const [call] of db.tx.bug.update.mock.calls) expect(call.data).not.toHaveProperty("substatus");
 
     vi.clearAllMocks();
     db.prisma.bug.findUnique.mockResolvedValue(existingBug({ status: "in_progress", substatus: "in_progress" }));
@@ -232,18 +218,17 @@ describe("agent structure edit history (#589)", () => {
       status: "open",
       substatus: "open",
     }]);
-    isConfirmedMock.mockResolvedValue(true);
-    readAgentIssueMock.mockResolvedValue({ id: "bug-1", title: "Updated Title", confirmed: false });
+    readAgentIssueMock.mockResolvedValue({ id: "bug-1", title: "Updated Title" });
   });
 
-  it("records a revision and returns an Open issue for confirmation after restructuring", async () => {
+  it("records a revision and keeps an Open issue Open after restructuring", async () => {
     const result = await structureIssue(agent, "project-zedu", "bug-1", {
       title: "Updated Title",
       description: "Updated Description",
       checkDuplicates: false,
     });
 
-    expect(result.issue.confirmed).toBe(false);
+    expect(result.issue).toMatchObject({ id: "bug-1", title: "Updated Title" });
     expect(db.tx.bugRevision.create).toHaveBeenCalledWith({
       data: {
         bugId: "bug-1",
@@ -256,12 +241,10 @@ describe("agent structure edit history (#589)", () => {
       data: expect.objectContaining({
         title: "Updated Title",
         description: "Updated Description",
-        status: "open",
-        substatus: "requires_confirmation",
       }),
     }));
+    expect(db.tx.bug.update.mock.calls[0][0].data).not.toHaveProperty("substatus");
     expect(readAgentIssueMock.mock.invocationCallOrder[0]).toBeGreaterThan(db.tx.bugRevision.create.mock.invocationCallOrder[0]);
-    expect(db.tx.issueConfirmation.deleteMany).not.toHaveBeenCalled();
   });
 
   it("does not create a content revision for a metadata-only structure update", async () => {
@@ -273,7 +256,6 @@ describe("agent structure edit history (#589)", () => {
     });
 
     expect(db.tx.bugRevision.create).not.toHaveBeenCalled();
-    expect(isConfirmedMock).not.toHaveBeenCalled();
     expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ typeId: "type-2" }),
     }));

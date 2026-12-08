@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The issue page's stage panels: confirmations and their banner, and judgements and merge reviews with their replies. */
+/** The issue page's stage panels: judgements and merge reviews with their replies. */
 const mocks = vi.hoisted(() => ({ addComment: vi.fn(), editPullRequestUrl: vi.fn(), switchWorkspace: vi.fn(), takeItBack: vi.fn() }));
 vi.mock("@/app/(app)/organisations/issue-switch-action", () => ({ switchIssueWorkspaceAction: mocks.switchWorkspace }));
 vi.mock("@/app/actions/take-it-back", () => ({ takeItBackAction: mocks.takeItBack }));
@@ -19,13 +19,10 @@ vi.mock("@/app/actions/issues", () => ({
   addCommentAction: mocks.addComment,
   editPullRequestUrlAction: mocks.editPullRequestUrl,
 }));
-vi.mock("@/app/actions/idea-comments", () => ({ addIdeaCommentAction: vi.fn() }));
-vi.mock("@/app/actions/confirmations", () => ({ giveConfirmationAction: vi.fn() }));
 const decisionActions = vi.hoisted(() => ({ respond: vi.fn(async () => ({ ok: true as const })), agree: vi.fn(async () => ({ ok: true as const })) }));
 vi.mock("@/app/actions/your-decision", () => ({ respondToCloseAction: decisionActions.respond, agreeWithCloseAction: decisionActions.agree }));
 
 import { MergeReviewsPanel, TestVerdictsPanel, type MergeReviewView, type TestVerdictView } from "@/components/issue-review-entries";
-import { IssueConfirmationsPanel, type ConfirmationEntryView, type ConfirmationsData } from "@/components/issue-confirmations";
 import { TakeItBackPanel } from "@/components/take-it-back";
 import { takeItBackReasonError, takeItBackState, type TakeItBackView } from "@/lib/take-it-back";
 import { IssueOrganisationSwitch } from "@/components/issue-organisation-hint";
@@ -142,60 +139,6 @@ describe("MergeReviewsPanel (#review-entries)", () => {
     await user.click(screen.getAllByRole("button", { name: "Reply" }).at(-1)!);
     await waitFor(() => expect(mocks.addComment).toHaveBeenCalledTimes(1));
     expect((mocks.addComment.mock.calls[0][1] as FormData).get("mergeReviewId")).toBe("mr1");
-  });
-});
-
-const entry = (id: string, by: string, at: string): ConfirmationEntryView => ({
-  id,
-  verdict: "confirm",
-  summary: `${by} reproduced it.`,
-  description: `${by}'s steps and what happened.`,
-  duplicateOf: null,
-  onBehalfOfUserId: `user-${id}`,
-  by,
-  agentName: null,
-  counted: true,
-  undone: false,
-  updatedAt: new Date(at),
-  replies: [],
-});
-
-const data: ConfirmationsData = {
-  confirmations: 2,
-  confirmationsNeeded: 2,
-  entries: [entry("c1", "Ada", "2026-10-28T10:00:00Z"), entry("c2", "Bob", "2026-10-28T11:00:00Z")],
-};
-
-
-describe("IssueConfirmationsPanel past Requires confirmation", () => {
-  it("is one compact card, collapsed, with who confirmed it, and expands to the entries", async () => {
-    const user = userEvent.setup({ delay: null });
-    render(<IssueConfirmationsPanel bugId="bug1" data={data} viewerId="viewer" block={null} summaryMaxChars={200} history confirmed />);
-    const card = screen.getByTestId("confirmations-collapsed");
-    const fold = card.querySelector("details")!;
-    expect(fold).not.toHaveAttribute("open");
-    expect(card).toHaveTextContent(/Ada.*Bob/);
-    // No big banner while it is collapsed.
-    expect(screen.queryByTestId("confirmation-banner")).toBeNull();
-    await user.click(screen.getByText(/Confirmed by/));
-    expect(fold).toHaveAttribute("open");
-    expect(screen.getByText("Ada reproduced it.")).toBeVisible();
-  });
-
-  it("shows the full cards, and no Not confirmed banner, while the issue requires confirmation", () => {
-    render(<IssueConfirmationsPanel bugId="bug1" data={data} viewerId="viewer" block={null} summaryMaxChars={200} confirmed={false} />);
-    expect(screen.queryByTestId("confirmations-collapsed")).toBeNull();
-    expect(screen.getByText("Ada reproduced it.")).toBeInTheDocument();
-    // The next-step bar says what is still needed; the panel has no banner of its own.
-    expect(screen.queryByTestId("confirmation-banner")).toBeNull();
-    expect(screen.queryByText(/Not confirmed yet/)).toBeNull();
-  });
-
-  it("shows the green Confirmed banner, naming who confirmed it, once confirmed", () => {
-    render(<IssueConfirmationsPanel bugId="bug1" data={data} viewerId="viewer" block={null} summaryMaxChars={200} confirmed />);
-    const banner = screen.getByTestId("confirmation-banner");
-    expect(banner).toHaveAttribute("data-confirmed", "true");
-    expect(banner).toHaveTextContent(/Ada.*Bob/);
   });
 });
 

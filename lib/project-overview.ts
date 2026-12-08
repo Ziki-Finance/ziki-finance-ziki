@@ -51,7 +51,8 @@ export type ProjectOverviewData = {
     contributors: ProjectOverviewPerson[];
     contributorCount: number;
   };
-  openIdeas: number;
+  /** Tickets waiting in Feedback for review (#one-ticket). */
+  inFeedback: number;
   openIssues: number;
   deliveredFixes: number;
   isMember: boolean;
@@ -103,7 +104,6 @@ const overviewSelect = {
   _count: {
     select: {
       bugs: { where: OPEN_ISSUES_WHERE },
-      ideas: { where: { isDeleted: false, status: "open" } },
       memberships: true,
     },
   },
@@ -155,7 +155,7 @@ export async function loadProjectOverview(
   });
   if (!project) return null;
 
-  const [canManage, deliveredFixes, request] = await Promise.all([
+  const [canManage, deliveredFixes, request, inFeedback] = await Promise.all([
     user ? canManageProject(user, project.organisationId) : Promise.resolve(false),
     prisma.bug.count({
       where: {
@@ -170,6 +170,7 @@ export async function loadProjectOverview(
           select: { status: true },
         })
       : Promise.resolve(null),
+    prisma.bug.count({ where: { projectId: project.id, isDeleted: false, status: "feedback" } }),
   ]);
   const pendingJoinRequests =
     canManage && typeof prisma.projectJoinRequest.findMany === "function"
@@ -227,7 +228,7 @@ export async function loadProjectOverview(
       // Everyone the Contributors panel lists: the maintainer and the project's members, each counted once (#1020).
       contributorCount: project._count.memberships + (maintainer && !maintainerIsMember ? 1 : 0),
     },
-    openIdeas: project._count.ideas,
+    inFeedback,
     openIssues: project._count.bugs,
     deliveredFixes,
     isMember,

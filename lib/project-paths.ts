@@ -18,7 +18,7 @@ export function projectRef(orgSlug: string, projectSlug: string): ProjectRef {
 /**
  * Every project of an organisation, for the lists that show them all (#project-filter): with no project
  * picked, the lists live at `/<org>/issues/<status>`, `/<org>/ideas`, and picking one
- * moves them to `/<org>/<project>/…`. The list helpers (`issuesPath`, `ideasPath`) take it like
+ * moves them to `/<org>/<project>/…`. The list helpers (`issuesPath`, `feedbackPath`) take it like
  * a project's ref; nothing else does.
  */
 export function orgRef(orgSlug: string): ProjectRef {
@@ -152,14 +152,16 @@ export function settingsPath(slug: ProjectRef, tab = "", query?: URLSearchParams
   return withQuery(projectPath(slug, tab ? `/settings/${tab}` : "/settings"), query);
 }
 
-/** The ideas lists, the New tab: `/new` for new ideas, `/new/drafts` or `/new/rejected`. An idea's own page stays `/ideas/<number>`. */
-export function ideasPath(slug: ProjectRef, view: "new" | "drafts" | "rejected" = "new", query?: URLSearchParams | string): string {
+/**
+ * The Feedback lists, the New tab (#one-ticket): `/new` for tickets not approved yet, `/new/drafts` or `/new/rejected`.
+ */
+export function feedbackPath(slug: ProjectRef, view: "new" | "drafts" | "rejected" = "new", query?: URLSearchParams | string): string {
   return withQuery(projectPath(slug, view === "new" ? "/new" : `/new/${view}`), query);
 }
 
-/** An idea's page: `/<org>/<project>/ideas/<number>`. Ideas and issues share one number sequence (#one-number), so a number is an idea or an issue, never both. */
-export function ideaPath(slug: ProjectRef, number: number): string {
-  return projectPath(slug, `/ideas/${number}`);
+/** A ticket's page: `/<org>/<project>/<number>`. An old `/ideas/<number>` address leads here. */
+export function ticketPath(slug: ProjectRef, number: number): string {
+  return projectPath(slug, `/${number}`);
 }
 
 /**
@@ -181,12 +183,17 @@ export function marketingPath(slug: ProjectRef, section = ""): string {
   return projectPath(orgRefOf(slug), section ? `/marketing/${section}` : "/marketing");
 }
 
+/** `/<org>/marketing/assets/<slug>`: one marketing asset's page (#asset-slugs). */
+export function marketingAssetPath(slug: ProjectRef, assetSlug: string): string {
+  return marketingPath(slug, `assets/${encodeURIComponent(assetSlug)}`);
+}
+
 /** `/<org>/security`: Security's work list (#security-track), the organisation's, whichever project's ref is given. */
 export function securityPath(slug: ProjectRef): string {
   return projectPath(orgRefOf(slug), "/security");
 }
 
-/** Filing a new report (it starts as an idea). */
+/** Filing a new ticket. */
 export function newIssuePath(slug: ProjectRef, query?: URLSearchParams | string): string {
   return withQuery(projectPath(slug, "/issues/new"), query);
 }

@@ -4,8 +4,6 @@ import { useActionState, useRef, useState } from "react";
 import { createProjectAction, type ProjectActionResult } from "@/app/(app)/projects/actions";
 import { PROJECT_NAME_MAX } from "@/app/(app)/projects/validation";
 import { ProjectRewardRulesSection } from "@/components/project-reward-rules-section";
-import { WorkflowGateFields } from "@/components/workflow-gate-fields";
-import type { WorkflowGateValues } from "@/lib/workflow-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,7 +14,7 @@ import type { ProjectRewardConfig } from "@/lib/rewards/config";
  * public or private choice. On the organisation's Projects pages (`/<org>` and its
  * settings' Projects). Creating it opens the new project.
  */
-export function NewProjectButton({ orgSlug, defaults = null, inheritedGates = null }: { orgSlug?: string; defaults?: ProjectRewardConfig | null; inheritedGates?: WorkflowGateValues | null }) {
+export function NewProjectButton({ orgSlug, defaults = null }: { orgSlug?: string; defaults?: ProjectRewardConfig | null }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -52,14 +50,14 @@ export function NewProjectButton({ orgSlug, defaults = null, inheritedGates = nu
           </button>
           <h2 id="new-project-title" className="m-0 mb-4 text-base font-bold text-zk-text">New project</h2>
           {/* Mounted only while open, so each opening starts with an empty form. */}
-          {open ? <NewProjectForm orgSlug={orgSlug} defaults={defaults} inheritedGates={inheritedGates} onCancel={close} /> : null}
+          {open ? <NewProjectForm orgSlug={orgSlug} defaults={defaults} onCancel={close} /> : null}
         </div>
       </dialog>
     </>
   );
 }
 
-function NewProjectForm({ orgSlug, defaults, inheritedGates, onCancel }: { orgSlug?: string; defaults: ProjectRewardConfig | null; inheritedGates: WorkflowGateValues | null; onCancel: () => void }) {
+function NewProjectForm({ orgSlug, defaults, onCancel }: { orgSlug?: string; defaults: ProjectRewardConfig | null; onCancel: () => void }) {
   const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [isOpenForContributors, setIsOpenForContributors] = useState(false);
   const [result, action, pending] = useActionState<ProjectActionResult | undefined, FormData>(createProjectAction, undefined);
@@ -175,19 +173,6 @@ function NewProjectForm({ orgSlug, defaults, inheritedGates, onCancel }: { orgSl
           </div>
         ) : null}
       </fieldset>
-
-      {/* #workflow-gates: the project follows the organisation's gates unless they are changed here or in its settings. */}
-      {inheritedGates ? (
-        <details className="rounded-xl border border-zk-border bg-zk-card p-3.5">
-          <summary className="cursor-pointer text-xs font-semibold text-zk-text">Workflow gates</summary>
-          <p className="mt-2 text-xs text-zk-muted">
-            What a new issue waits for. It follows the organisation&apos;s setting unless you change it.
-          </p>
-          <div className="mt-3">
-            <WorkflowGateFields idPrefix="new-project" stored={{}} inherited={inheritedGates} inheritLabel="Organisation setting" />
-          </div>
-        </details>
-      ) : null}
 
       <ProjectRewardRulesSection disabled={pending} defaults={defaults} />
 

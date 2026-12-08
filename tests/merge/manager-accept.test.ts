@@ -2,7 +2,7 @@ import { entrySubstatus, trackRules } from "@/lib/marketing/track";
 import type { AgentLevel } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The manager's merge review (#434, #493, #526, #owner-agents): only a manager or merger agent accepts or rejects, never the claim holder; an accept needs confirmation, enough judgements on the linked pull request and a report that it can merge at the tested head. */
+/** The manager's merge review (#434, #493, #526, #owner-agents): only a manager or merger agent accepts or rejects, never the claim holder; an accept needs enough judgements on the linked pull request and a report that it can merge at the tested head. */
 type VerdictRow = {
   id: string;
   bugId: string;
@@ -17,7 +17,6 @@ type VerdictRow = {
 
 const state = vi.hoisted(() => ({
   verdicts: [] as VerdictRow[],
-  confirmations: [] as { id: string; bugId: string; verdict: "confirm"; duplicateOfId: null; updatedAt: Date; agentId: string; onBehalfOfUserId: string; agent: { ownerUserId: string } }[],
 }));
 
 const db = vi.hoisted(() => ({
@@ -30,7 +29,6 @@ const db = vi.hoisted(() => ({
   proofCheck: { findMany: async () => [] },
   mergeReview: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   pullRequestReport: { findFirst: vi.fn() },
-  issueConfirmation: { findMany: vi.fn() },
   agentAuditEvent: { create: vi.fn(), findMany: vi.fn() },
   agentEvent: { create: vi.fn() },
   webhookSubscription: { findMany: vi.fn() },
@@ -126,16 +124,6 @@ function merger(id: string, ownerId: string, level: AgentLevel = "manager") {
   return { agentId: id, name: id, ownerId, organisationId: "organisation_zedu", level, burst: false, keyId: `key-${id}` };
 }
 
-/** The two independent confirmation entries that confirm an issue (#issue-confirmations). */
-function confirmWith(ownerA: string, ownerB: string) {
-  const entry = (owner: string) => ({
-    id: `c-${owner}`, bugId: "bug1", verdict: "confirm" as const, duplicateOfId: null, updatedAt: new Date("2026-10-20T10:00:00Z"),
-    agentId: `a-${owner}`, onBehalfOfUserId: owner, agent: { ownerUserId: owner },
-  });
-  // Three confirms of weight 1 reach the default threshold of 3 (#confirmation-weights).
-  state.confirmations = [entry(ownerA), entry(ownerB), entry(`${ownerB}-third`)];
-}
-
 function verdict(
   agentId: string,
   ownerId: string,
@@ -160,7 +148,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetWorkflowCache();
   state.verdicts = [];
-  state.confirmations = [];
   db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(db));
   db.$queryRaw.mockResolvedValue([{ id: "bug1" }]);
   db.bug.findFirst.mockResolvedValue(bugRow());
@@ -193,7 +180,6 @@ beforeEach(() => {
     ),
   );
   db.bug.findMany.mockImplementation(async () => [{ ...bugRow(), projectId: "p1", reporterId: "ada" }]);
-  db.issueConfirmation.findMany.mockImplementation(async () => state.confirmations);
   db.projectWorkflow.findUnique.mockResolvedValue(null);
 });
 
@@ -226,7 +212,6 @@ describe("acceptFix: who may accept (#493, #owner-agents)", () => {
     ["the filer's", { createdByAgent: { ownerUserId: "ada" }, beneficiaryUserId: "zoe" }],
     ["the claim holder's owner's", { claims: [{ status: "active", releasedAt: null, agentId: "w1", beneficiaryUserId: "zoe", agent: { ownerUserId: "ada" } }] }],
   ])("lets %s own manager agent accept the work: nothing is gated to other people", async (_label, over) => {
-    confirmWith("rob", "sam");
     verdict("r1", "rob");
     verdict("r2", "sam");
     verdict("r3", "tia");
@@ -235,7 +220,6 @@ describe("acceptFix: who may accept (#493, #owner-agents)", () => {
   });
 
   it("refuses the agent holding the claim: it can't accept its own work", async () => {
-    confirmWith("rob", "sam");
     verdict("r1", "rob");
     verdict("r2", "sam");
     verdict("r3", "tia");
@@ -250,13 +234,7 @@ describe("acceptFix: who may accept (#493, #owner-agents)", () => {
 
 describe("acceptFix: the gate (#434)", () => {
 
-  it("names the missing condition: not confirmed", async () => {
-    expect(await acceptFix(merger("m1", "mo", "manager"), "bug1")).toMatchObject({ status: 409, missing: "confirmation" });
-    expect(db.bug.update).not.toHaveBeenCalled();
-  });
-
   it("names the missing condition: good judgements weighing less than needed", async () => {
-    confirmWith("rob", "sam");
     verdict("r1", "rob");
     expect(await acceptFix(merger("m1", "mo", "manager"), "bug1")).toMatchObject({ status: 409, missing: "verdicts" });
   });
@@ -266,7 +244,6 @@ describe("acceptFix: the gate (#434)", () => {
 describe("acceptFix: a successful accept (#434)", () => {
 
   it("a manager accepts the fix and marks it ready to merge without resolving it", async () => {
-    confirmWith("rob", "sam");
     verdict("r1", "rob");
     verdict("r2", "sam");
     verdict("r3", "tia");
@@ -355,7 +332,6 @@ describe("acceptFix: a successful accept (#434)", () => {
 
 describe("acceptFix counts verdicts on the linked pull request only (#526)", () => {
   it("ignores good-to-merge verdicts on an earlier pull request, or none", async () => {
-    confirmWith("rob", "sam");
     verdict("r-rob", "rob", "rob", "https://github.com/Zedu-Endor/issue-tracker/pull/41");
     verdict("r-sam", "sam", "sam", null);
     const result = await acceptFix(merger("m1", "mo"), "bug1");
@@ -366,7 +342,6 @@ describe("acceptFix counts verdicts on the linked pull request only (#526)", () 
 
 describe("acceptFix: the latest pull request report must say it can merge (#pr-reports)", () => {
   function readyToAccept() {
-    confirmWith("rob", "sam");
     verdict("r1", "rob");
     verdict("r2", "sam");
     verdict("r3", "tia");
@@ -459,9 +434,8 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       where: { id: "bug1" },
       data: { status: "resolved", substatus: "published" },
     });
-    // No pull request, confirmation or PR report gate is consulted.
+    // No pull request or PR report gate is consulted.
     expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
-    expect(db.issueConfirmation.findMany).not.toHaveBeenCalled();
   });
 
   it("credits the agent whose delivery was accepted once, and releases the other claims as superseded (#claims)", async () => {

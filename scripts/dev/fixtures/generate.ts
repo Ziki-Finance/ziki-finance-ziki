@@ -1,7 +1,8 @@
 /**
  * Generates the local Ziki fixtures (scripts/dev/fixtures/local-ziki.json): a
  * "Demo" organisation whose issues look like real Ziki's, spread over every
- * status and substatus, with confirmations, claims, deliveries, judgements,
+ * status and substatus (Feedback, held for review, Open, through to Live and
+ * Closed), with claims, deliveries, judgements,
  * merge reviews, pull request reports, comments and priority votes.
  *
  *   pnpm db:fixtures:generate   # rewrite the JSON (deterministic: same seed, same file)
@@ -103,7 +104,7 @@ type Topic = { subject: string; where: string; file: string };
 const TOPICS: Topic[] = [
   { subject: "GET /api/v1/issues", where: "the issues list route", file: "app/api/v1/issues/route.ts" },
   { subject: "GET /api/v1/feed", where: "the project feed", file: "app/api/v1/feed/route.ts" },
-  { subject: "POST /api/v1/ideas", where: "idea creation", file: "lib/agent-api/ideas.ts" },
+  { subject: "POST /api/v1/issues", where: "filing a ticket", file: "lib/agent-api/file-ticket.ts" },
   { subject: "the work feed", where: "GET /{org}/{project}/work", file: "lib/agent-api/work.ts" },
   { subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
   { subject: "messages", where: "GET /api/v1/messages", file: "lib/messages.ts" },
@@ -112,7 +113,7 @@ const TOPICS: Topic[] = [
   { subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
   { subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
   { subject: "the delivered banner", where: "Done · Requires review", file: "components/delivered-banner.tsx" },
-  { subject: "the confirmations panel", where: "Requires confirmation", file: "components/issue-confirmations.tsx" },
+  { subject: "the review panel", where: "Feedback", file: "components/ticket-review-panel.tsx" },
   { subject: "the holder box", where: "the issue sidebar", file: "components/holder-box.tsx" },
   { subject: "the notes page", where: "project notes", file: "app/(app)/notes/page.tsx" },
   { subject: "the header", where: "the title bar", file: "components/app-header.tsx" },
@@ -975,9 +976,8 @@ MARKETING_ASSETS.forEach((asset, index) => {
 });
 
 // ---------------------------------------------------------------------------
-// Ideas held for human approval (#human-approval-gate): two or more of each kind, flagged by the agents' verdicts with
-// the rule that applies. Some have no approvals, some 1 of the organisation's 2, and one was rejected by a person and
-// is still held. Nobody here is the Demo owner's decision yet, so signing in as Demo shows Approve and Reject on the
+// Tickets held for review (#jev-review): two or more of each kind, flagged with the rule that applies. Some have no
+// approvals, some 1 of the organisation's 2, and those a person rejected end up closed as rejected. Nobody here is the Demo owner's decision yet, so signing in as Demo shows Approve and Reject on the
 // Overview's Design Changes tab; one is the Demo owner's own (others approve it). No random draws, so the rows above
 // stay as they are.
 // ---------------------------------------------------------------------------
@@ -1070,9 +1070,51 @@ for (const [index, held] of HELD_IDEAS.entries()) {
   }
 }
 
-// Ideas and issues share one number sequence (#one-number): the loader inserts every issue, then every idea, and the
-// trigger numbers them in that order, so the ideas come after the issues.
-for (const i of rows.ideas) i.number = issueNumber + Number(i.number);
+// One ticket (#one-ticket): there are no ideas and no confirmation step. Everything above was drawn as it was, so the
+// random draws stay the same; this turns it into tickets the way the one-ticket migration does. A converted idea is
+// just the ticket it became; an open one is a ticket in Feedback; a rejected or archived one is a closed ticket. The
+// loader inserts tickets in number order and the trigger numbers them from 1, so the former ideas follow the issues.
+const ARCHIVE_TO_CLOSE: Record<string, string> = { already_implemented: "already_implemented", duplicate: "duplicate", wrong_project: "wrong_project", withdrawn: "withdrawn" };
+let ticketNumber = issueNumber;
+let publicFeedback = 0;
+for (const i of rows.ideas.filter((x) => x.status !== "converted")) {
+  const b: Row = {
+    id: i.id, number: ++ticketNumber, title: i.title, summary: i.summary, description: i.description,
+    ...(i.rationale ? { rationale: i.rationale } : {}), ...(i.track ? { track: i.track } : {}), ...(i.typeId ? { typeId: i.typeId } : {}), ...(i.assetId ? { assetId: i.assetId } : {}),
+    reporterId: i.reporterId, beneficiaryUserId: i.beneficiaryUserId, createdByAgentId: i.createdByAgentId, priorityVoteCount: 0, ago: i.ago,
+    ...(i.humanApprovalKind ? { humanApprovalKind: i.humanApprovalKind, humanApprovalReason: i.humanApprovalReason } : {}),
+  };
+  // Every fourth product one waiting un-held came in through the public feedback form: Feedback · Feedback.
+  const fromPublic = i.status === "open" && !i.humanApprovalKind && i.track !== "marketing" && ++publicFeedback % 4 === 1;
+  if (fromPublic) Object.assign(b, { status: "feedback", substatus: "feedback", source: "public" });
+  else if (i.status === "open") Object.assign(b, { status: "feedback", substatus: i.humanApprovalKind ? "needs_escalated_review" : "needs_review" });
+  else if (i.status === "rejected") Object.assign(b, { status: "closed", substatus: "closed", closeReason: "rejected", closedAt: i.rejectedAt });
+  else Object.assign(b, { status: "closed", substatus: "closed", closeReason: ARCHIVE_TO_CLOSE[String(i.archiveReason)] ?? "invalid", closeEvidence: i.archiveEvidence, closedAt: i.archivedAt });
+  rows.bugs.push(b);
+  rows.activities.push({ id: id("activity", rows.activities.length + 1), bugId: i.id, actorId: i.reporterId, type: "created", summary: "Filed: in Feedback · Needs review", metadata: null, ago: i.ago });
+}
+// No confirmation gate: the issues that were waiting for confirmations are Open, claimable at once.
+for (const b of rows.bugs) if (b.substatus === "requires_confirmation") Object.assign(b, { status: "open", substatus: "open" });
+for (const a of rows.activities) {
+  if (a.summary === "Converted from an idea") a.summary = "Filed: in Feedback · Needs review";
+  else if (a.summary === "Converted from an idea: moved to Open · Open") a.summary = "Approved: moved to Open · Open";
+}
+rows.activities = rows.activities.filter((a) => !String(a.summary).startsWith("Confirmed:"));
+// People's decisions on a held ticket are its reviews (#jev-review). One rejection closes it, so the ticket a person
+// rejected is closed as rejected; the others wait in Feedback for the rest of their approvals.
+rows.issueReviews = rows.humanApprovals.map((h) => ({
+  id: String(h.id).replace("humanapproval", "issuereview"), bugId: h.ideaId, reviewerId: h.userId,
+  decision: h.decision === "approved" ? "approve" : "reject", note: h.note, ago: h.ago,
+}));
+rows.humanApprovals = [];
+for (const r of rows.issueReviews.filter((x) => x.decision === "reject")) {
+  const b = rows.bugs.find((x) => x.id === r.bugId)!;
+  Object.assign(b, { status: "closed", substatus: "closed", closeReason: "rejected", closeEvidence: r.note, closedAt: r.ago });
+}
+const formerIdeas = rows.ideas;
+delete rows.ideas;
+delete rows.ideaVerdicts;
+delete rows.confirmations;
 
 // The agents' audit log: one row per action above, so each agent's page has
 // Activity. Derived from the rows already made, with no more random draws, so
@@ -1082,13 +1124,12 @@ function audit(agent: unknown, action: string, ago: unknown, target: string, bug
   if (typeof agent !== "string" || typeof ago !== "number") return;
   rows.auditEvents.push({ id: id("audit", rows.auditEvents.length + 1), agentId: agent, action, target, bugId: typeof bugId === "string" ? bugId : null, payload, ago });
 }
-for (const i of rows.ideas) {
-  audit(i.createdByAgentId, "idea.created", i.ago, `idea:${i.id}`, null, { number: i.number });
-  if (i.issueId) audit(i.convertedByAgentId, "idea.converted", i.convertedAt, `idea:${i.id}`, i.issueId, { number: i.number });
-  if (i.rejectedByAgentId) audit(i.rejectedByAgentId, "idea.rejected", i.rejectedAt, `idea:${i.id}`, null, { number: i.number });
-  if (i.archivedByAgentId) audit(i.archivedByAgentId, "idea.archived", i.archivedAt, `idea:${i.id}`, null, { number: i.number, reason: i.archiveReason });
+for (const i of formerIdeas) {
+  if (i.status === "converted") continue;
+  audit(i.createdByAgentId, "issue.created", i.ago, `bug:${i.id}`, i.id, null);
+  if (i.rejectedByAgentId) audit(i.rejectedByAgentId, "issue.closed", i.rejectedAt, `bug:${i.id}`, i.id, { reason: "rejected" });
+  if (i.archivedByAgentId) audit(i.archivedByAgentId, "issue.closed", i.archivedAt, `bug:${i.id}`, i.id, { reason: ARCHIVE_TO_CLOSE[String(i.archiveReason)] ?? "invalid" });
 }
-for (const c of rows.confirmations) audit(c.agentId, "issue.confirmation", c.ago, `bug:${c.bugId}`, c.bugId, { verdict: c.verdict, summary: c.summary });
 for (const v of rows.priorityVotes) audit(v.agentId, "issue.priority", v.ago, `bug:${v.bugId}`, v.bugId, { level: v.level });
 for (const c of rows.claims) audit(c.agentId, "claim.accepted", c.claimedAt, `bug:${c.bugId}`, c.bugId, { claimId: c.id });
 for (const d of rows.deliveries) audit(d.agentId, "issue.delivered", d.ago, `bug:${d.bugId}`, d.bugId, { pullRequestUrl: d.pullRequestUrl });
@@ -1189,4 +1230,4 @@ const out = {
 };
 const file = path.join(__dirname, "local-ziki.json");
 writeFileSync(file, JSON.stringify(out, null, 1) + "\n");
-console.log(`wrote ${path.relative(process.cwd(), file)}: ${rows.bugs.length} issues, ${rows.ideas.length} ideas, ${rows.claims.length} claims, ${rows.confirmations.length} confirmations, ${rows.testVerdicts.length} judgements, ${rows.comments.length} comments`);
+console.log(`wrote ${path.relative(process.cwd(), file)}: ${rows.bugs.length} tickets, ${rows.claims.length} claims, ${rows.testVerdicts.length} judgements, ${rows.comments.length} comments`);

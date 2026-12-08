@@ -25,14 +25,14 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return json({ message: "Invalid reports." }, 400);
   let claimed = 0;
   for (const report of parsed.data.reports) {
-    const idea = await prisma.idea.findFirst({
+    const idea = await prisma.bug.findFirst({
       where: {
         publicTrackingTokenHash: publicTrackingTokenHash(report.token), source: "public", isDeleted: false,
         project: { slug: report.projectSlug, organisation: { slug: report.orgSlug } },
       }, select: { id: true },
     });
     if (!idea) continue;
-    const result = await prisma.publicSubmission.createMany({ data: [{ ideaId: idea.id, userId: user.id }], skipDuplicates: true });
+    const result = await prisma.publicSubmission.createMany({ data: [{ bugId: idea.id, userId: user.id }], skipDuplicates: true });
     claimed += result.count;
   }
   return json({ claimed });

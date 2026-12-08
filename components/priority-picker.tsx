@@ -7,7 +7,7 @@ import { PriorityIcon } from "@/components/priority-icon";
 import { PRIORITY_LABELS, PRIORITY_LEVELS, PRIORITY_MEANINGS, priorityTooltip, type PriorityLevel } from "@/lib/priority";
 
 type Props = {
-  target: { kind: "issue" | "idea"; id: string };
+  target: { kind: "issue"; id: string };
   priority: number | null;
   votes: number;
   /** This person's vote, or null. */

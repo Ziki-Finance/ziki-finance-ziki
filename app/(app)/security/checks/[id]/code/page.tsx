@@ -66,7 +66,7 @@ export default async function CodeScanPage({ params, searchParams }: { params: P
         <section aria-labelledby="code-scan-heading" className="overflow-hidden rounded-panel border border-zk-border bg-zk-surface">
           <div className="space-y-5 bg-linear-to-b from-zk-tint/60 to-transparent p-4 sm:p-6">
             <p className="m-0 text-xs">
-              <Badge className={substatusClass.requires_confirmation}>Not started</Badge>
+              <Badge className={substatusClass.needs_review}>Not started</Badge>
             </p>
             <div className="min-w-0">
               <h1 id="code-scan-heading" className="m-0 wrap-break-word text-2xl font-extrabold tracking-[-0.02em] text-zk-text sm:text-[28px]">
@@ -104,7 +104,7 @@ export default async function CodeScanPage({ params, searchParams }: { params: P
       <section aria-labelledby="check-headline" className="overflow-hidden rounded-panel border border-zk-border bg-zk-surface">
         <div className="space-y-5 bg-linear-to-b from-zk-tint/60 to-transparent p-4 sm:p-6">
           <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zk-text2">
-            <Badge className={code.status === "cancelled" ? statusClass.closed : !fullCheck ? substatusClass.requires_confirmation : working ? statusClass.in_progress : statusClass.resolved}>
+            <Badge className={code.status === "cancelled" ? statusClass.closed : !fullCheck ? substatusClass.needs_review : working ? statusClass.in_progress : statusClass.resolved}>
               {fullCheck ? CHECK_STATUS_LABEL[code.status] : "First look done"}
             </Badge>
             <span>

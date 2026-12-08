@@ -4,18 +4,14 @@ import { closeInTransaction, lockedRow, type Actor } from "@/lib/agent-api/close
 import { isDone } from "@/lib/issue-state";
 
 /**
- * Pipeline cleanup (#pipeline-cleanup): open issues that have left the
- * pipeline are closed once they have sat that way for two days.
+ * Pipeline cleanup (#pipeline-cleanup): an Open issue marked a duplicate of
+ * another (`Bug.duplicateOfId`) is closed as a duplicate once it has sat that
+ * way for two days.
  *
- * | rule      | the issue                                                        | closed as  |
- * | --------- | ---------------------------------------------------------------- | ---------- |
- * | duplicate | is marked a duplicate of another issue (`Bug.duplicateOfId`)     | duplicate  |
- * | rejected  | has more live reject confirmations than confirm ones             | rejected   |
- *
- * Only issues still in Open (Requires confirmation or Open) are touched: work
- * someone has started, delivered or shipped is left alone, and so is anything
- * already closed (already implemented included). The two days count from when
- * it was marked a duplicate, or from the latest confirmation entry.
+ * Only issues still Open are touched: work someone has started, delivered or
+ * shipped is left alone, and so is anything already closed. The two days count
+ * from when it was marked a duplicate. There are no confirmations to reject an
+ * issue any more (#one-ticket): an agent closes one that isn't needed itself.
  *
  * `PIPELINE_CLEANUP` turns it on: `off` (default) does nothing, `dry_run`
  * reports what it would close, `on` closes. `scripts/pipeline-cleanup.ts`
@@ -27,7 +23,7 @@ export const PIPELINE_CLEANUP_BATCH = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type PipelineCleanupMode = "off" | "dry_run" | "on";
-export type PipelineCleanupReason = "duplicate" | "rejected";
+export type PipelineCleanupReason = "duplicate";
 
 export function pipelineCleanupMode(value: string | undefined = process.env.PIPELINE_CLEANUP): PipelineCleanupMode {
   const mode = value?.trim().toLowerCase();
@@ -43,8 +39,6 @@ export type CleanupInput = {
   duplicateOfId: string | null;
   /** When it was marked a duplicate; null when unknown. */
   duplicateMarkedAt: Date | null;
-  /** The live (not undone) confirmation entries. */
-  confirmations: { verdict: string; updatedAt: Date }[];
   /** Fallback for a duplicate with no recorded marking. */
   updatedAt: Date;
 };
@@ -53,8 +47,6 @@ export type CleanupDecision = {
   reason: PipelineCleanupReason;
   /** When the issue left the pipeline. */
   since: Date;
-  rejects: number;
-  confirms: number;
 };
 
 /**
@@ -62,37 +54,22 @@ export type CleanupDecision = {
  * rules are tested without a database.
  */
 export function cleanupDecision(input: CleanupInput, cutoff: Date): CleanupDecision | null {
-  if (input.status !== "open") return null;
-  const rejects = input.confirmations.filter((c) => c.verdict === "reject").length;
-  const confirms = input.confirmations.filter((c) => c.verdict === "confirm").length;
-
-  if (input.duplicateOfId) {
-    const since = input.duplicateMarkedAt ?? input.updatedAt;
-    return since <= cutoff ? { reason: "duplicate", since, rejects, confirms } : null;
-  }
-  if (rejects > confirms) {
-    const since = new Date(Math.max(...input.confirmations.map((c) => c.updatedAt.getTime())));
-    return since <= cutoff ? { reason: "rejected", since, rejects, confirms } : null;
-  }
-  return null;
+  if (input.status !== "open" || !input.duplicateOfId) return null;
+  const since = input.duplicateMarkedAt ?? input.updatedAt;
+  return since <= cutoff ? { reason: "duplicate", since } : null;
 }
 
 /** What the evidence on the closed issue says. */
 export function cleanupEvidence(decision: CleanupDecision, graceDays = PIPELINE_GRACE_DAYS): string {
   const days = `${graceDays} day${graceDays === 1 ? "" : "s"}`;
-  return decision.reason === "duplicate"
-    ? `Closed automatically: marked as a duplicate and still open after ${days}.`
-    : `Closed automatically: rejected by confirmations (${decision.rejects} reject, ${decision.confirms} confirm) and still open after ${days}.`;
+  return `Closed automatically: marked as a duplicate and still open after ${days}.`;
 }
 
 /** Open issues that may have left the pipeline: the shortlist, rechecked by cleanupDecision. */
 export const pipelineCandidateWhere = {
   isDeleted: false,
   status: "open",
-  OR: [
-    { duplicateOfId: { not: null } },
-    { confirmations: { some: { verdict: "reject", undoneAt: null } } },
-  ],
+  duplicateOfId: { not: null },
 } satisfies Prisma.BugWhereInput;
 
 const candidateSelect = {
@@ -106,7 +83,6 @@ const candidateSelect = {
   updatedAt: true,
   duplicateOf: { select: { number: true } },
   project: { select: { slug: true, name: true } },
-  confirmations: { where: { undoneAt: null }, select: { verdict: true, updatedAt: true } },
 } satisfies Prisma.BugSelect;
 
 type CandidateRow = Prisma.BugGetPayload<{ select: typeof candidateSelect }>;
@@ -129,7 +105,6 @@ function toInput(row: CandidateRow, marked: Map<string, Date>): CleanupInput {
     status: row.status,
     duplicateOfId: row.duplicateOfId,
     duplicateMarkedAt: marked.get(row.id) ?? null,
-    confirmations: row.confirmations,
     updatedAt: row.updatedAt,
   };
 }
@@ -220,7 +195,7 @@ export type PipelineSweepResult = {
  */
 export async function sweepPipelineCleanup(options: { mode?: PipelineCleanupMode; now?: Date } = {}): Promise<PipelineSweepResult> {
   const mode = options.mode ?? pipelineCleanupMode();
-  const result: PipelineSweepResult = { mode, found: 0, closed: 0, skipped: 0, byReason: { duplicate: 0, rejected: 0 } };
+  const result: PipelineSweepResult = { mode, found: 0, closed: 0, skipped: 0, byReason: { duplicate: 0 } };
   if (mode === "off") return result;
 
   const now = options.now ?? new Date();

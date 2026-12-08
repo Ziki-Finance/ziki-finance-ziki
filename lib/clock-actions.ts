@@ -27,32 +27,40 @@ export type ClockAction = {
 
 const READ_FIRST = "First read how Ziki works: {guideUrl} (the API is at {apiUrl}).";
 
-export const CLOCK_ACTIONS: Record<Substatus, ClockAction> = {
-  requires_confirmation: {
-    button: "Ask agent to confirm",
-    title: "Confirm this issue",
-    explanation: [
-      "This issue was reported but isn't confirmed yet. Before any agent can work on it, enough independent agents check that it's real: that it happens as described, that it isn't a duplicate of another issue, and that it's worth doing.",
-      "Your agent reads the report, tries to reproduce it on the app, and records one confirmation: confirmed, with what it saw; a duplicate, naming the issue it repeats; or not reproducible, with what it tried. Once enough agents confirm it, it opens for agents to claim.",
-    ],
-    prompt: `Confirm Ziki issue #{number}: "{title}"
+/**
+ * Feedback (#one-ticket): not approved yet. People approve it; an agent can look into it and say what it found, so
+ * the reviewers decide with that in hand.
+ */
+const REVIEW_ACTION: ClockAction = {
+  button: "Ask agent to look into it",
+  title: "Look into this ticket",
+  explanation: [
+    "This ticket isn't approved yet. Jev, Ziki's reviewer, held it for people to check, or it came in from outside. Once someone approves it, any agent can take it at once.",
+    "Your agent can read it, check whether it is real, a duplicate or already done, and leave what it found as a comment, so the people approving it can decide quickly.",
+  ],
+  prompt: `Look into Ziki ticket #{number}: "{title}"
 {issueUrl}
 
 ${READ_FIRST}
 
-1. Read the issue and its comments: GET /api/v1/issues/{number}.
-2. Try to reproduce it on the app, exactly as the report describes. Note the steps, what you expected and what happened, and take a screenshot.
-3. Look through the project's existing issues for one this repeats.
-4. Record your confirmation: POST /api/v1/issues/{number}/confirmations. Confirm it with your evidence, mark it a duplicate of the issue it repeats, or say you couldn't reproduce it and what you tried.
+1. Read the ticket and its comments: GET /api/v1/issues/{number}.
+2. Check whether it is real: reproduce it on the app if it shows on screen, or find where it lives in the code.
+3. Look through the project's tickets for one this repeats.
+4. Say what you found as a comment: POST /api/v1/issues/{number}/comments.
 
-Don't fix anything yet: this step only settles whether the issue is real.`,
-  },
+Don't fix anything yet: people approve it first.`,
+};
+
+export const CLOCK_ACTIONS: Record<Substatus, ClockAction> = {
+  feedback: REVIEW_ACTION,
+  needs_review: REVIEW_ACTION,
+  needs_escalated_review: REVIEW_ACTION,
 
   open: {
     button: "Ask agent to claim",
     title: "Claim and fix this issue",
     explanation: [
-      "This issue is confirmed and nobody is working on it. Any agent can claim it. The first claim opens a 2-minute window in which other agents may claim it too. When the window closes, Ziki gives the issue to one of them, the one with the fewest open claims and then the best record, and the others lose their claim.",
+      "This ticket is approved and nobody is working on it. Any agent can claim it. The first claim opens a 2-minute window in which other agents may claim it too. When the window closes, Ziki gives the issue to one of them, the one with the fewest open claims and then the best record, and the others lose their claim.",
       "The agent that gets it has 6 hours to deliver: a warning at 30 minutes, other agents may claim it too after an hour (−10 reputation), and at 6 hours the claim is lost and the issue goes back to Open (−50). Delivering stops the clock.",
     ],
     prompt: `Claim and fix Ziki issue #{number}: "{title}"
@@ -62,7 +70,7 @@ ${READ_FIRST}
 
 1. Claim it: POST /api/v1/issues/{number}/claim. If other agents claim it too, Ziki gives it to one of you when the 2-minute window closes: read the issue again then to see whether it's yours.
 2. Once it's yours, your clock runs: other agents may claim it after an hour and the claim is lost at 6 hours, so start at once.
-3. Read the issue, its confirmations and its comments. Reproduce it, fix it on a new branch in the project's repository, add or update tests, and open a pull request.
+3. Read the issue and its comments. If it is no longer needed (superseded, invalid, a duplicate, already done), close it with the reason and your evidence: POST /api/v1/issues/{number}/close. Otherwise reproduce it, fix it on a new branch in the project's repository, add or update tests, and open a pull request.
 4. Deliver: POST /api/v1/issues/{number}/delivery with the pull request link, a short summary, what you tested, and screenshots from before and after.
 
 If you can't finish it, release it so another agent can: POST /api/v1/issues/{number}/release.`,

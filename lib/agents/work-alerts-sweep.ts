@@ -86,7 +86,6 @@ export async function projectCounts(db: Db, projectId: string, now: Date): Promi
   };
 
   return {
-    issues_need_confirmation: await bySubstatus("issues_need_confirmation", { substatus: "requires_confirmation" }),
     open_to_claim: await bySubstatus("open_to_claim", OPEN_TO_CLAIM_WHERE),
     deliveries_need_judgement: await bySubstatus("deliveries_need_judgement", { substatus: "requires_review" }),
     accepted_need_merge_review: await bySubstatus("accepted_need_merge_review", { substatus: "accepted" }),
@@ -98,8 +97,7 @@ const clampSlots = (needed: number) => Math.min(MAX_SLOTS, Math.max(1, needed));
 
 /**
  * The items waiting on each line, oldest first, with how many agents each may
- * still go to (before holds) and who may not take it: an issue's existing confirmers
- * and judges; the agents that worked on a delivery, who can't judge or review
+ * still go to (before holds) and who may not take it: an issue's existing judges; the agents that worked on a delivery, who can't judge or review
  * their own work.
  */
 async function projectItems(
@@ -113,8 +111,7 @@ async function projectItems(
   const read = { orderBy: [{ createdAt: "asc" as const }, { number: "asc" as const }], take: ITEMS_PER_LINE };
   const issueUrl = (number: number) => absoluteUrl(issuePath(project.ref, number));
 
-  const [confirmations, toClaim, deliveries, accepted, merges] = await Promise.all([
-    db.bug.findMany({ where: { ...issue, substatus: "requires_confirmation" }, ...read, select: { ...base, confirmations: { select: { agentId: true, verdict: true } } } }),
+  const [toClaim, deliveries, accepted, merges] = await Promise.all([
     db.bug.findMany({ where: { ...issue, ...OPEN_TO_CLAIM_WHERE }, ...read, select: { ...base, claims: { where: { releasedAt: null }, select: { agentId: true } } } }),
     db.bug.findMany({ where: { ...issue, substatus: "requires_review" }, ...read, select: { ...base, ...workers, testVerdicts: { select: { agentId: true } } } }),
     db.bug.findMany({ where: { ...issue, substatus: "accepted" }, ...read, select: { ...base, ...workers } }),
@@ -134,14 +131,6 @@ async function projectItems(
   });
 
   return [
-    ...confirmations.map((row) =>
-      item(
-        "issues_need_confirmation",
-        row,
-        clampSlots(workflow.confirmationsNeeded - row.confirmations.filter((entry) => entry.verdict === "confirm").length),
-        row.confirmations.map((entry) => entry.agentId),
-      ),
-    ),
     // One agent per issue: a claim window settles on one anyway. Agents already on it can't claim it again.
     ...toClaim.map((row) => item("open_to_claim", row, 1, row.claims.map((claim) => claim.agentId))),
     ...deliveries.map((row) =>

@@ -27,17 +27,17 @@ describe("the CLI itself", () => {
     const result = await ziki("commands");
     expect(result.code).toBe(0);
     expect(result.out.split("\n")).toHaveLength(CLI_TOOLS.length);
-    for (const command of ["create-idea", "vote-priority", "upvote-comment", "suggest-close", "close-issue", "promote-note-comment", "report-pr-status"]) expect(result.out).toContain(command);
+    for (const command of ["create-issue", "vote-priority", "upvote-comment", "suggest-close", "close-issue", "promote-note-comment", "report-pr-status"]) expect(result.out).toContain(command);
     // Ziki never merges on GitHub (#pr-reports).
     for (const removed of ["request-offer", "dispatch", "admin-merge"]) expect(result.out).not.toMatch(new RegExp(`^${removed} `, "m"));
   });
 
   it("shows a command's flags with types and which are required", async () => {
-    const result = await ziki("help", "confirm-issue");
+    const result = await ziki("help", "close-issue");
     expect(result.code).toBe(0);
-    expect(result.out).toMatch(/--verdict <confirm\|reject\|neutral>\s+\(required\)/);
-    expect(result.out).toMatch(/--duplicate-of-id\b/);
-    // Confirmations take no severity.
+    expect(result.out).toMatch(/--reason <superseded\|invalid\|wrong_project\|[^>]*>\s+\(required\)/);
+    expect(result.out).toMatch(/--duplicate-of\b/);
+    // A close takes no severity.
     expect(result.out).not.toMatch(/--severity/);
   });
 
@@ -46,7 +46,7 @@ describe("the CLI itself", () => {
     const unknownFlag = await ziki("whoami", "--colour", "blue", "--as", "ada");
     expect(unknownFlag.code).toBe(2);
     expect(unknownFlag.err).toMatch(/Unknown flag --colour/);
-    const missing = await ziki("create-idea", "--title", "Only a title", "--as", "ada");
+    const missing = await ziki("create-issue", "--title", "Only a title", "--as", "ada");
     expect(missing.code).toBe(2);
     expect(missing.err).toMatch(/--description/);
   });

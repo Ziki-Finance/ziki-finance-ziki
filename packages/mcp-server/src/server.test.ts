@@ -69,8 +69,6 @@ describe("tools over MCP", () => {
       ["ziki_upvote_comment", { id: "c9" }, "POST", "/api/v1/comments/c9/votes"],
       ["ziki_claim_issue", { id: "i1" }, "POST", "/api/v1/issues/i1/claim"],
       ["ziki_deliver", { id: "i1", pullRequestUrl: "https://github.com/o/r/pull/9", summary: "Fixed it.", description: "How.", testResults: "1 passed" }, "POST", "/api/v1/issues/i1/delivery"],
-      ["ziki_confirm_issue", { id: "i1", verdict: "confirm", summary: "Reproduced it.", description: "Steps and result.", files: [{ path: "lib/x.ts", lines: "4" }] }, "POST", "/api/v1/issues/i1/confirmations"],
-      ["ziki_list_confirmations", { id: "i1" }, "GET", "/api/v1/issues/i1/confirmations"],
       ["ziki_submit_test_result", { id: "i1", goodToMerge: true, summary: "Good to merge.", description: "Tested on the branch.", files: [{ path: "lib/x.ts", lines: "4" }] }, "POST", "/api/v1/issues/i1/test-results"],
       ["ziki_list_test_verdicts", { id: "i1" }, "GET", "/api/v1/issues/i1/test-results"],
       ["ziki_merge_fix", { id: "i1", verdict: "reject", summary: "Reject.", description: "Add a regression test." }, "POST", "/api/v1/issues/i1/merge"],
@@ -92,8 +90,8 @@ describe("tools over MCP", () => {
     }
   });
 
-  it("files an idea, with its required plain-text summary (summaryPlaintext), without sending fields the route rejects", async () => {
-    await call("ziki_create_idea", { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
+  it("files a ticket, with its required plain-text summary (summaryPlaintext), without sending fields the route rejects", async () => {
+    await call("ziki_create_issue", { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
     expect(JSON.parse(sent().init.body as string)).toEqual({ title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
     expect((sent().init.headers as Record<string, string>)["Idempotency-Key"]).toBeTruthy();
   });

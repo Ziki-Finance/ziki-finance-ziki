@@ -25,7 +25,7 @@ export function parseIdeaTrack(input: { track?: unknown; rationale?: unknown }):
   }
   if (track === "product") {
     if (given(input.rationale)) {
-      return { ok: false, field: "rationale", message: "rationale is only for marketing ideas." };
+      return { ok: false, field: "rationale", message: "rationale is only for marketing tickets." };
     }
     return { ok: true, value: { track: "product", rationale: null } };
   }
@@ -50,6 +50,6 @@ export function typeFitsTrack(typeTrack: WorkTrack | null | undefined, track: Wo
 /** The `422 wrong_track` message for a type on the other track. */
 export function wrongTrackMessage(track: WorkTrack): string {
   return track === "marketing"
-    ? "typeId is a product issue type. A marketing idea takes one of the project's marketing task types."
-    : "typeId is a marketing task type. It can't be used on a product idea.";
+    ? "typeId is a product issue type. A marketing ticket takes one of the project's marketing task types."
+    : "typeId is a marketing task type. It can't be used on a product ticket.";
 }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   project: { findFirst: vi.fn() },
-  idea: { create: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
+  bug: { create: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
   attachment: { create: vi.fn() },
   user: { upsert: vi.fn() },
   publicSubmission: { create: vi.fn() },
@@ -49,12 +49,12 @@ describe("contributor form intake (#989)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     db.project.findFirst.mockResolvedValue(publicProject);
-    db.idea.findUnique.mockResolvedValue(null);
+    db.bug.findUnique.mockResolvedValue(null);
     rateLimit.consume.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
     db.user.upsert.mockResolvedValue({ id: "anon_user" });
     db.$queryRaw.mockResolvedValue([]);
     db.$transaction.mockImplementation(async (callback: (tx: typeof db) => Promise<unknown>) => callback(db));
-    db.idea.create.mockResolvedValue({ id: "idea_abc", number: 42 });
+    db.bug.create.mockResolvedValue({ id: "idea_abc", number: 42 });
     db.attachment.create.mockResolvedValue({ id: "att_xyz" });
   });
 
@@ -66,8 +66,8 @@ describe("contributor form intake (#989)", () => {
       }, publicHeaders, { db: db as never, consume: rateLimit.consume, emit, submittedById: "account_123" });
       expect(result.status).toBe(201);
       expect(db.user.upsert).not.toHaveBeenCalled();
-      expect(db.idea.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ reporterId: "account_123", beneficiaryUserId: "account_123" }) }));
-      expect(db.publicSubmission.create).toHaveBeenCalledWith({ data: { ideaId: "idea_abc", userId: "account_123" } });
+      expect(db.bug.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ reporterId: "account_123", beneficiaryUserId: "account_123" }) }));
+      expect(db.publicSubmission.create).toHaveBeenCalledWith({ data: { bugId: "idea_abc", userId: "account_123" } });
     });
     it("drafts title and summary from description when only description is provided", () => {
       const desc = "The Save button does not respond when clicking on mobile.";
@@ -120,7 +120,7 @@ describe("contributor form intake (#989)", () => {
       });
 
       expect(result.status).toBe(201);
-      expect(db.idea.create).toHaveBeenCalledWith(
+      expect(db.bug.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             description: expect.stringContaining("Steps to reproduce"),
@@ -150,7 +150,7 @@ describe("contributor form intake (#989)", () => {
       expect(result.status).toBe(201);
       expect(db.attachment.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          ideaId: "idea_abc",
+          bugId: "idea_abc",
           filename: "screenshot.png",
           contentType: "image/png",
         }),
@@ -231,13 +231,13 @@ describe("contributor form intake (#989)", () => {
       expect(result).toMatchObject({
         error: "not_found",
       });
-      expect(db.idea.create).not.toHaveBeenCalled();
+      expect(db.bug.create).not.toHaveBeenCalled();
     });
   });
 
   describe("privacy protections", () => {
-    it("never exposes private idea matches in guest suggestions or submission conflicts", async () => {
-      db.$queryRaw.mockResolvedValue([{ id: "private", kind: "idea", number: 9, title: "Secret customer report", status: "open", score: 0.9 }]);
+    it("never exposes a ticket still in Feedback in guest suggestions or submission conflicts", async () => {
+      db.$queryRaw.mockResolvedValue([{ id: "private", kind: "issue", number: 9, title: "Secret customer report", status: "feedback", score: 0.9 }]);
       const result = await findPublicIdeaMatches(ref, "Secret customer report", publicHeaders, { db: db as never, consume: rateLimit.consume });
       expect(result).toEqual({ status: 200, matches: [] });
     });
@@ -288,7 +288,7 @@ describe("contributor form intake (#989)", () => {
         emit,
       });
 
-      expect(db.idea.create).toHaveBeenCalledWith(
+      expect(db.bug.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             publicTrackingTokenHash: expect.not.stringContaining(rawToken),

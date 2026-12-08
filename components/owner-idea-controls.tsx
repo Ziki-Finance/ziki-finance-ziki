@@ -2,16 +2,15 @@
 
 import { useId, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ownerArchiveIdeaAction, ownerRejectIdeaAction } from "@/app/actions/owner-moves";
+import { ownerCloseFeedbackAction, ownerRejectTicketAction } from "@/app/actions/owner-moves";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 
 const ARCHIVE_CHOICES = [
   { value: "already_implemented", label: "It's already done" },
-  { value: "duplicate", label: "Someone suggested it already" },
   { value: "wrong_project", label: "It belongs in another project" },
-  { value: "no_content", label: "There's nothing in it to act on" },
+  { value: "invalid", label: "There's nothing in it to act on" },
 ] as const;
 
 /**
@@ -50,9 +49,9 @@ export function OwnerIdeaControls({
     setError(null);
     startTransition(async () => {
       const result =
-        mode === "reject" ? await ownerRejectIdeaAction(ideaId, reason) : await ownerArchiveIdeaAction(ideaId, archiveReason, reason);
+        mode === "reject" ? await ownerRejectTicketAction(ideaId, reason) : await ownerCloseFeedbackAction(ideaId, archiveReason, reason);
       if ("error" in result) return setError(result.error);
-      toast(mode === "reject" ? "Idea turned down." : "Idea archived.");
+      toast(mode === "reject" ? "Ticket turned down." : "Ticket closed.");
       reset();
       router.refresh();
     });
@@ -62,7 +61,7 @@ export function OwnerIdeaControls({
     return (
       <div className="flex flex-col gap-2.5 text-sm" data-testid="owner-idea-confirm">
         <p className="m-0 font-semibold text-zk-text">
-          {mode === "reject" ? `Turn down idea #${ideaNumber}?` : `Archive idea #${ideaNumber}?`}
+          {mode === "reject" ? `Turn down #${ideaNumber}?` : `Close #${ideaNumber} as not needed?`}
         </p>
         {mode === "archive" ? (
           <label htmlFor={archiveId} className="flex flex-col gap-1 text-xs text-zk-text2">
@@ -84,7 +83,7 @@ export function OwnerIdeaControls({
         ) : null}
         {mode ? (
           <label htmlFor={reasonId} className="flex flex-col gap-1 text-xs text-zk-text2">
-            {mode === "reject" ? "Why not? Whoever suggested it will see this." : "Show where: the pull request, the other idea, or the right project."}
+            {mode === "reject" ? "Why not? Whoever suggested it will see this." : "Show where: the pull request, or the right project."}
             <textarea
               id={reasonId}
               value={reason}
@@ -105,7 +104,7 @@ export function OwnerIdeaControls({
             Back
           </Button>
           <Button type="button" variant="danger" disabled={pending} onClick={submit}>
-            {pending ? "Saving…" : mode === "reject" ? "Turn down" : "Archive"}
+            {pending ? "Saving…" : mode === "reject" ? "Turn down" : "Close it"}
           </Button>
         </div>
       </div>
@@ -120,7 +119,7 @@ export function OwnerIdeaControls({
             Turn down…
           </Button>
           <Button type="button" variant="danger-secondary" onClick={() => setMode("archive")}>
-            Archive idea…
+            Close as not needed…
           </Button>
           {more}
         </IssueActionsMenu>

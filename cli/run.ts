@@ -34,8 +34,8 @@ Calling the API:
   pnpm ziki request <METHOD> <path> [--body <json>] [--as <agent>]   Any /api/v1 route
 
 Examples:
-  pnpm ziki create-idea --title "Save fails" --description "Steps: ..." --as ada
-  pnpm ziki confirm-issue --id <issueId> --verdict confirm --summary "Reproduced it." --description "Steps ..." --as bob
+  pnpm ziki create-issue --title "Save fails" --description "Steps: ..." --as ada
+  pnpm ziki claim-issue --id <issueId> --as bob
   pnpm ziki work --as dana
 
 Global flags: --as <agent>, --server <local server> (default http://localhost:3001, or ZIKI_CLI_URL).

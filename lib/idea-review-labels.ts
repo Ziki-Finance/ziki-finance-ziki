@@ -1,14 +1,16 @@
 /**
- * #jev-review: how a held or reviewed idea is labelled, client-safe (lists, the idea page, the public tracking page).
- * The review is the one gate a new idea has: its badge is the only label it needs, not another status.
+ * #jev-review: how a Feedback ticket's review is labelled, client-safe (lists, the ticket page, the public tracking
+ * page). The value is the ticket's substatus (`feedback`, `needs_review`, `needs_escalated_review`), or anything else
+ * once it left Feedback, which has no badge.
  */
 
-export type ReviewStateValue = "live" | "needs_review" | "needs_escalated_review" | "rejected";
+export type ReviewStateValue = string;
 
 /** "Needs review (0 of 1)" or "Needs escalated review (1 of 2)"; null when it isn't held. */
 export function reviewBadgeLabel(state: ReviewStateValue | null | undefined, approvals: number, needed: number | null | undefined): string | null {
   if (state === "needs_review") return `Needs review (${approvals} of ${needed ?? 1})`;
   if (state === "needs_escalated_review") return `Needs escalated review (${approvals} of ${needed ?? 2})`;
+  if (state === "feedback") return "Not reviewed yet";
   return null;
 }
 
@@ -34,7 +36,7 @@ const CHOICES: Record<string, string> = {
   escalated_review: "it needs an escalated review",
 };
 
-/** One line on why the idea is where it is: Jev's choice and confidence, or why Jev didn't decide it. */
+/** One line on why the ticket is where it is: Jev's choice and confidence, or why Jev didn't decide it. */
 export function jevLine(jev: { choice?: string | null; confidence?: number | null; reason?: string | null } | null | undefined): string | null {
   if (!jev) return null;
   if (jev.reason && REASONS[jev.reason] && !(jev.reason === "low_confidence" || jev.reason === "flagged_by_filer")) {

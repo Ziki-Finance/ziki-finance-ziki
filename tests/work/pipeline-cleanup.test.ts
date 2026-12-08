@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Pipeline cleanup (#pipeline-cleanup): open issues rejected or marked duplicate two days ago are closed. */
+/** Pipeline cleanup (#pipeline-cleanup): Open issues marked a duplicate two days ago are closed. */
 const db = vi.hoisted(() => ({
   bug: { findMany: vi.fn(), findUnique: vi.fn() },
   bugActivity: { findMany: vi.fn() },
@@ -31,7 +31,6 @@ const input = (over: Partial<CleanupInput> = {}): CleanupInput => ({
   status: "open",
   duplicateOfId: null,
   duplicateMarkedAt: null,
-  confirmations: [],
   updatedAt: daysAgo(10),
   ...over,
 });
@@ -50,25 +49,6 @@ describe("cleanupDecision", () => {
     expect(cleanupDecision(input({ duplicateOfId: "b1", updatedAt: daysAgo(5) }), cutoff)).toMatchObject({ reason: "duplicate" });
   });
 
-  it("closes an issue whose rejects outnumber its confirms, two days after the last entry", () => {
-    const confirmations = [
-      { verdict: "reject", updatedAt: daysAgo(4) },
-      { verdict: "reject", updatedAt: daysAgo(3) },
-      { verdict: "confirm", updatedAt: daysAgo(5) },
-    ];
-    expect(cleanupDecision(input({ confirmations }), cutoff)).toMatchObject({ reason: "rejected", rejects: 2, confirms: 1 });
-  });
-
-  it("waits while the latest confirmation entry is newer than two days", () => {
-    const confirmations = [{ verdict: "reject", updatedAt: daysAgo(3) }, { verdict: "neutral", updatedAt: daysAgo(1) }];
-    expect(cleanupDecision(input({ confirmations }), cutoff)).toBeNull();
-  });
-
-  it("keeps an issue that confirms outweigh or tie", () => {
-    const tie = [{ verdict: "reject", updatedAt: daysAgo(5) }, { verdict: "confirm", updatedAt: daysAgo(5) }];
-    expect(cleanupDecision(input({ confirmations: tie }), cutoff)).toBeNull();
-  });
-
   it("leaves anything past Open alone: in progress, delivered, live or closed", () => {
     for (const status of ["in_progress", "done", "merge", "resolved", "closed"]) {
       expect(cleanupDecision(input({ status, duplicateOfId: "b1", duplicateMarkedAt: daysAgo(9) }), cutoff)).toBeNull();
@@ -83,8 +63,7 @@ describe("close reason and evidence", () => {
   });
 
   it("says why it was closed", () => {
-    expect(cleanupEvidence({ reason: "rejected", since: now, rejects: 3, confirms: 1 })).toContain("3 reject, 1 confirm");
-    expect(cleanupEvidence({ reason: "duplicate", since: now, rejects: 0, confirms: 0 })).toContain("duplicate");
+    expect(cleanupEvidence({ reason: "duplicate", since: now })).toContain("duplicate");
   });
 });
 
@@ -101,13 +80,13 @@ describe("sweepPipelineCleanup", () => {
   const row = (over: Record<string, unknown> = {}) => ({
     id: "b9", number: 9, title: "Old ticket", status: "open", organisationId: "o1", projectId: "p1",
     duplicateOfId: null, updatedAt: daysAgo(10), duplicateOf: null, project: { slug: "desktop", name: "Desktop" },
-    confirmations: [{ verdict: "reject", updatedAt: daysAgo(4) }],
     ...over,
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
-    db.bug.findMany.mockResolvedValue([row(), row({ id: "b10", number: 10, duplicateOfId: "b1", duplicateOf: { number: 1 }, confirmations: [] })]);
+    // b9 is a plain Open issue (the query never returns one; the rule still leaves it alone), b10 a duplicate.
+    db.bug.findMany.mockResolvedValue([row(), row({ id: "b10", number: 10, duplicateOfId: "b1", duplicateOf: { number: 1 } })]);
     db.bugActivity.findMany.mockResolvedValue([{ bugId: "b10", createdAt: daysAgo(3) }]);
     db.membership.findFirst.mockResolvedValue({ userId: "owner-1" });
     db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
@@ -122,33 +101,36 @@ describe("sweepPipelineCleanup", () => {
 
   it("only counts in a dry run", async () => {
     const res = await sweepPipelineCleanup({ mode: "dry_run", now });
-    expect(res).toMatchObject({ found: 2, closed: 0, byReason: { rejected: 1, duplicate: 1 } });
+    expect(res).toMatchObject({ found: 1, closed: 0, byReason: { duplicate: 1 } });
     expect(mocks.closeInTransaction).not.toHaveBeenCalled();
   });
 
   it("closes each issue with its reason, rechecked under the lock", async () => {
     db.bug.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
-      where.id === "b9" ? row() : row({ id: "b10", number: 10, duplicateOfId: "b1", confirmations: [] }));
+      where.id === "b9" ? row() : row({ id: "b10", number: 10, duplicateOfId: "b1" }));
     const res = await sweepPipelineCleanup({ mode: "on", now });
-    expect(res).toMatchObject({ found: 2, closed: 2, skipped: 0 });
+    expect(res).toMatchObject({ found: 1, closed: 1, skipped: 0 });
     const reasons = mocks.closeInTransaction.mock.calls.map((call) => call[5].reason);
-    expect(reasons.sort()).toEqual(["duplicate", "rejected"]);
+    expect(reasons).toEqual(["duplicate"]);
     const dup = mocks.closeInTransaction.mock.calls.find((call) => call[5].reason === "duplicate");
     expect(dup?.[5].duplicateOfId).toBe("b1");
     expect(dup?.[1]).toMatchObject({ userId: "owner-1", agentId: null });
   });
 
   it("skips an issue that changed before it was locked", async () => {
-    db.bug.findUnique.mockResolvedValue(row({ confirmations: [{ verdict: "confirm", updatedAt: daysAgo(4) }] }));
+    // Someone started on it between the sweep's read and its lock: the row it reads under the lock has moved on.
+    db.bug.findUnique.mockResolvedValue(row({ id: "b10", number: 10, duplicateOfId: "b1", status: "in_progress" }));
     mocks.lockedRow.mockResolvedValueOnce({ status: "in_progress", substatus: "in_progress", isBoosted: false });
     const res = await sweepPipelineCleanup({ mode: "on", now });
     expect(res.closed).toBe(0);
-    expect(res.skipped).toBe(2);
+    expect(res.skipped).toBe(1);
   });
 
   it("skips, without failing the batch, when a close is refused", async () => {
-    db.bug.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
-      where.id === "b9" ? row() : row({ id: "b10", number: 10, duplicateOfId: "b1", confirmations: [] }));
+    const duplicates = [row({ id: "b9", duplicateOfId: "b1" }), row({ id: "b10", number: 10, duplicateOfId: "b1" })];
+    db.bug.findMany.mockResolvedValue(duplicates);
+    db.bugActivity.findMany.mockResolvedValue([]);
+    db.bug.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => duplicates.find((d) => d.id === where.id));
     mocks.closeInTransaction.mockRejectedValueOnce(new Error("refused"));
     const res = await sweepPipelineCleanup({ mode: "on", now });
     expect(res).toMatchObject({ closed: 1, skipped: 1 });

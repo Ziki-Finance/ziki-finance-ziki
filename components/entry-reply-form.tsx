@@ -4,32 +4,27 @@ import { PRIMARY_ACTION } from "@/lib/ui-style";
 
 import { useId, useState, useTransition } from "react";
 import { addCommentAction } from "@/app/actions/issues";
-import { addIdeaCommentAction } from "@/app/actions/idea-comments";
 import { COMMENT_MAX_CHARS } from "@/lib/validations/issue";
 
 /**
- * What a reply is under: a stage entry (a confirmation, a delivery, a test
- * verdict or a merge review), or a comment on the issue itself.
+ * What a reply is under: a stage entry (a delivery, a test verdict or a
+ * merge review), or a comment on the issue itself.
  */
 export type ReplyTarget =
-  | { confirmationId: string }
   | { deliveryId: string }
   | { testVerdictId: string }
   | { mergeReviewId: string }
   | { parentId: string };
 
 /**
- * A plain reply to one stage entry: a confirmation (#issue-confirmations),
- * a delivery (#delivered-step), a test verdict or a merge review (#review-entries), or
+ * A plain reply to one stage entry: a delivery (#delivered-step), a test verdict or a merge review (#review-entries), or
  * to a comment on the issue itself. Replies carry no type or verdict.
  *
  * `icon` shows the closed form as a reply icon in the entry's top-right
  * corner (the entry must be `relative`) instead of a "Reply" link.
- * With `ideaId` instead of `bugId` it replies to a comment on an idea (#idea-comments).
  */
-export function EntryReplyForm({ bugId, ideaId, target, label, icon = false, variant = "link" }: {
-  bugId?: string;
-  ideaId?: string;
+export function EntryReplyForm({ bugId, target, label, icon = false, variant = "link" }: {
+  bugId: string;
   target: ReplyTarget;
   label: string;
   icon?: boolean;
@@ -94,7 +89,7 @@ export function EntryReplyForm({ bugId, ideaId, target, label, icon = false, var
     data.set("body", body);
     for (const [key, value] of Object.entries(target)) data.set(key, value);
     startTransition(async () => {
-      const result = ideaId ? await addIdeaCommentAction(ideaId, data) : await addCommentAction(bugId!, data);
+      const result = await addCommentAction(bugId, data);
       if (result.error) {
         setError(result.error);
         return;

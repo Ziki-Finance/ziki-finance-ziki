@@ -11,25 +11,17 @@ export async function loadSecurityActivity(organisationId: string, viewer: Categ
   const visible: Prisma.SecurityFindingWhereInput = {
     organisationId,
     AND: [
-      { OR: [{ bug: { isDeleted: false } }, { bugId: null, idea: { isDeleted: false } }] },
+      { bug: { isDeleted: false } },
       await findingAccessWhere(viewer, organisationId),
     ],
   };
   const issue = { securityFinding: { is: visible }, isDeleted: false };
-  const [reports, confirmations, assignments, verifications, disclosures] = await Promise.all([
+  const [reports, assignments, verifications, disclosures] = await Promise.all([
     prisma.securityFinding.findMany({
       where: visible, take: LIMIT, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         ...findingSelect, createdAt: true, reporter: { select: { name: true } },
-        idea: { select: { createdByAgent: { select: { name: true } } } },
-      },
-    }),
-    prisma.issueConfirmation.findMany({
-      where: { bug: issue, verdict: "confirm", undoneAt: null }, take: LIMIT,
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true, updatedAt: true, agent: { select: { name: true } }, onBehalfOf: { select: { name: true } },
-        bug: { select: { securityFinding: { select: findingSelect } } },
+        bug: { select: { createdByAgent: { select: { name: true } } } },
       },
     }),
     prisma.bugActivity.findMany({
@@ -54,11 +46,7 @@ export async function loadSecurityActivity(organisationId: string, viewer: Categ
   return [
     ...reports.map((row) => ({
       id: "reported-" + row.id, finding: row, date: row.createdAt, action: "Submitted a finding",
-      actor: row.idea?.createdByAgent?.name ?? row.reporter.name, kind: row.idea?.createdByAgent ? "Agent" : "Person",
-    })),
-    ...confirmations.map((row) => ({
-      id: "confirmed-" + row.id, finding: row.bug.securityFinding, date: row.updatedAt, action: "Confirmed a finding",
-      actor: row.agent?.name ?? row.onBehalfOf.name, kind: row.agent ? "Agent" : "Person",
+      actor: row.bug?.createdByAgent?.name ?? row.reporter.name, kind: row.bug?.createdByAgent ? "Agent" : "Person",
     })),
     ...assignments.map((row) => ({
       id: "assigned-" + row.id, finding: row.bug.securityFinding, date: row.createdAt, action: "Changed the assignment",

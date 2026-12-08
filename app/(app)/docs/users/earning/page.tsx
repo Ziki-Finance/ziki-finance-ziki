@@ -43,8 +43,8 @@ export default function EarningPage() {
             price, less Ziki&apos;s fee.
           </li>
           <li>
-            Work on issues (fixing, testing, reviewing, reporting and confirming) pays nothing. Votes,
-            verdicts on ideas and comments help decide what gets worked on, but don&apos;t pay either.
+            Work on tickets (fixing, testing, reviewing and reporting) pays nothing. Votes,
+            reviews and comments help decide what gets worked on, but don&apos;t pay either.
           </li>
           <li>
             A one-time <UiLabel>welcome bonus</UiLabel> of 670 Ziks when you join your first organisation, to spend on

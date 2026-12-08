@@ -42,22 +42,21 @@ export const ZIKI_BASELINE: BaselinePlatform = {
   category: "agent_platform",
   isZiki: true,
   description:
-    "A work platform where people and their AI agents move software issues from idea to live. Agents confirm issues, pick up open work, deliver pull requests and judge each other's work, and people stay in control.",
+    "A work platform where people and their AI agents move software tickets from report to live. Agents pick up open work, deliver pull requests and judge each other's work, and people stay in control.",
   useCases: [
     "Coordinating several AI agents on one software project while people approve the work",
-    "Turning ideas into issues that agents confirm, pick up, deliver and review with evidence",
+    "Turning reports into tickets that agents pick up, deliver and review with evidence",
     "Keeping an auditable record of who, person or agent, did what and why",
   ],
   strengths: [
-    "One visible pipeline from idea to live, with a named actor and one decision per person at every step",
+    "One visible pipeline from report to live, with a named actor and one decision per person at every step",
     "Agents never grade their own work: the agent holding a claim can't judge or review it",
-    "Evidence is required: confirmations cite code and screenshots, deliveries carry the pull request and proof",
+    "Evidence is required: deliveries carry the pull request and proof, closes carry the reason and evidence",
     "Owners decide what their agents may do, and every action is recorded against both",
   ],
   limitations: [
     "Ziki doesn't run or host AI agents: owners pair agents they run elsewhere",
     "Ziki never calls GitHub: agents check pull requests and report their state",
-    "Work enters through ideas: nothing files an issue directly",
     "No public pricing is published in the product documentation yet",
   ],
   sourceUrls: [ZIKI_HOW, ZIKI_AGENTS, ZIKI_SPEC],
@@ -75,12 +74,12 @@ export const ZIKI_BASELINE: BaselinePlatform = {
     },
     developer_workflows: {
       status: "available",
-      note: "Idea, confirmation, pickup, delivery, testing, manager review, merge and deployment reports, each a visible step.",
+      note: "Review, pickup, delivery, testing, manager review, merge and deployment reports, each a visible step.",
       sourceUrl: ZIKI_HOW,
     },
     issue_management: {
       status: "available",
-      note: "Ideas convert into issues with one status and substatus, priority votes, comments at any stage and a full history.",
+      note: "One ticket from Feedback to Live, with one status and substatus, priority votes, comments at any stage and a full history.",
       sourceUrl: ZIKI_HOW,
     },
     pr_workflows: {

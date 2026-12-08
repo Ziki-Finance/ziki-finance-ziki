@@ -1,10 +1,10 @@
 /**
  * Loads the local Ziki fixtures (local-ziki.json, made by generate.ts) into
- * the local database: a "Demo" organisation with 220 issues over every status and
- * substatus, 250 ideas, and their confirmations, claims, deliveries,
- * judgements, merge reviews, pull request reports, comments,
- * importance marks and history. Marketing ideas and issues come on top, in every
- * marketing state, with their task types.
+ * the local database: a "Demo" organisation with tickets over every status and
+ * substatus (Feedback, held for review, Open, through to Live and Closed), and
+ * their claims, deliveries, judgements, merge reviews, pull request reports,
+ * comments, importance marks and history. Marketing tickets come on top, in
+ * every marketing state, with their task types.
  *
  *   pnpm db:fixtures   (scripts/dev/fixtures/run.ts)
  *
@@ -31,8 +31,9 @@ import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 import { FRESH_LOGIN_EMAIL, loadFreshOrganisation } from "./fresh";
 import { loadWorkOrganisations } from "./work-organisations";
-import { LEGACY_WORKFLOW_GATES } from "../../../lib/workflow-config";
+import { assetSlugBase } from "../../../lib/marketing/asset-slug";
 import { loadProjectsOrganisation } from "./projects-organisation";
+import { deleteLegacyIdeas } from "./legacy-ideas";
 
 type Row = Record<string, unknown>;
 type Fixtures = {
@@ -45,7 +46,7 @@ type Fixtures = {
 const ORGANISATION_ID = "fx-organisation";
 const PROJECT_ID = "fx-project";
 /** Dates are stored as minutes before the load, so the data always looks recent. */
-const DATE_FIELDS = ["convertedAt", "rejectedAt", "archivedAt", "closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt", "lastMessageAt", "agentReadAt", "ownerReadAt"];
+const DATE_FIELDS = ["closedAt", "claimedAt", "windowEndsAt", "clockStartedAt", "warnedAt", "reopenedAt", "deliveredAt", "releasedAt", "updatedAt", "lastMessageAt", "agentReadAt", "ownerReadAt"];
 
 export function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -73,18 +74,18 @@ function dated(row: Row, now: number, extra: Row = {}): Row {
   return out;
 }
 
-export async function loadFixtures(options: { db?: PrismaClient; addExistingUsers?: boolean; quiet?: boolean } = {}): Promise<{ issues: number; ideas: number }> {
+export async function loadFixtures(options: { db?: PrismaClient; addExistingUsers?: boolean; quiet?: boolean } = {}): Promise<{ issues: number }> {
   assertLocalDatabase(process.env.DATABASE_URL);
   const db = options.db ?? new PrismaClient();
   const fx = readFixtures();
   const now = Date.now();
   try {
-    // Replace only this organisation. Issues and ideas restrict deleting it; everything else cascades.
+    // Replace only this organisation. Its tickets restrict deleting it; everything else cascades.
     const existing = await db.organisation.findUnique({ where: { slug: fx.organisation.slug }, select: { id: true } });
     if (existing && existing.id !== ORGANISATION_ID) throw new Error(`A "${fx.organisation.slug}" organisation exists that the fixtures didn't make; not touching it.`);
     if (existing) {
       await db.bug.deleteMany({ where: { organisationId: ORGANISATION_ID } });
-      await db.idea.deleteMany({ where: { organisationId: ORGANISATION_ID } });
+      await deleteLegacyIdeas(db, ORGANISATION_ID);
       await db.organisation.delete({ where: { id: ORGANISATION_ID } });
     }
     // #user-agents: agents are their owners', so deleting the organisation leaves them; replace the fixtures' own.
@@ -110,13 +111,13 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     const withUsers = (row: Row): Row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, u(v)]));
 
     await db.organisation.create({
-      // A trigger numbers issues and ideas from these counters, in insert order,
+      // A trigger numbers tickets from these counters, in insert order,
       // so they start at 1 and the rows go in in number order.
       data: { id: ORGANISATION_ID, slug: fx.organisation.slug, name: fx.organisation.name, description: "Local fixtures: issues in every state, from scripts/dev/fixtures.", nextNumber: 1,
         // The human approval gate (#human-approval-gate): the organisation's own rules and how many people approve.
         humanApprovalRules: fx.organisation.humanApprovalRules ?? null, humanApprovalsNeeded: fx.organisation.humanApprovalsNeeded ?? 1 },
     });
-    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, humanApprovalRules: fx.project.humanApprovalRules ?? null, workflow: { create: { ...LEGACY_WORKFLOW_GATES } }, brief: { create: fx.brief } } });
+    await db.project.create({ data: { id: PROJECT_ID, organisationId: ORGANISATION_ID, slug: fx.project.slug, name: fx.project.name, repoUrl: fx.project.repoUrl, humanApprovalRules: fx.project.humanApprovalRules ?? null, workflow: { create: {} }, brief: { create: fx.brief } } });
     await db.membership.createMany({ data: fx.memberships.map((m) => withUsers({ ...m, organisationId: ORGANISATION_ID })) as never });
     // Each fixture agent works in the Demo organisation, with its class there.
     // #agent-profile: those with a profile are public, to fill the directory; the rest are private.
@@ -130,25 +131,32 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     });
 
     await db.issueType.createMany({ data: fx.issueTypes.map((t) => ({ ...t, organisationId: ORGANISATION_ID })) as never });
-    // Marketing's assets (#marketing-assets), before the issues and ideas that sit on them.
-    await db.marketingAsset.createMany({ data: (fx.marketingAssets ?? []).map((a) => ({ ...a, organisationId: ORGANISATION_ID })) as never });
+    // Marketing's assets (#marketing-assets), before the tickets that sit on them.
+    // Each with its slug (#asset-slugs), made from its name as the app makes it.
+    const slugs = new Set<string>();
+    const slugOf = (name: string) => {
+      const base = assetSlugBase(name);
+      let slug = base;
+      for (let n = 2; slugs.has(slug); n += 1) slug = `${base}-${n}`;
+      slugs.add(slug);
+      return slug;
+    };
+    await db.marketingAsset.createMany({ data: (fx.marketingAssets ?? []).map((a) => ({ ...a, organisationId: ORGANISATION_ID, slug: slugOf(String(a.name)) })) as never });
 
     const scoped = { organisationId: ORGANISATION_ID, projectId: PROJECT_ID };
-    // Issues first (ideas point at them), without links to other issues until every issue exists.
+    // Tickets, without links to other tickets until every ticket exists.
     const bugs = [...fx.bugs].sort((a, b) => Number(a.number) - Number(b.number)).map((b) => withUsers(dated(b, now, scoped)));
     await db.bug.createMany({ data: bugs.map((b) => ({ ...b, duplicateOfId: null, linkedIssueId: null })) as never });
     for (const b of bugs.filter((x) => x.duplicateOfId)) await db.bug.update({ where: { id: String(b.id) }, data: { duplicateOfId: String(b.duplicateOfId) } });
     for (const b of bugs.filter((x) => x.linkedIssueId)) await db.bug.update({ where: { id: String(b.id) }, data: { linkedIssueId: String(b.linkedIssueId) } });
-    await db.idea.createMany({ data: [...fx.ideas].sort((a, b) => Number(a.number) - Number(b.number)).map((i) => withUsers(dated(i, now, scoped))) as never });
 
     const table = async (name: string, rows: Row[]) => {
       if (!rows.length) return;
       await (db as unknown as Record<string, { createMany(args: { data: Row[] }): Promise<unknown> }>)[name].createMany({ data: rows.map((r) => withUsers(dated(r, now))) });
     };
-    await table("ideaVerdict", fx.ideaVerdicts);
-    // People's decisions on the ideas held for human approval (#human-approval-gate).
+    // People's decisions on the tickets held for review (#jev-review).
+    await table("issueReview", fx.issueReviews ?? []);
     await table("humanApproval", fx.humanApprovals ?? []);
-    await table("issueConfirmation", fx.confirmations);
     await table("issueClaim", fx.claims);
     await table("delivery", fx.deliveries);
     await table("testVerdict", fx.testVerdicts);
@@ -180,9 +188,9 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
       await db.membership.createMany({ data: others.map((o) => ({ organisationId: ORGANISATION_ID, userId: o.id, role: "member" as const })), skipDuplicates: true });
     }
     if (!options.quiet) {
-      console.log(`[fixtures] loaded the Demo organisation: ${fx.bugs.length} issues, ${fx.ideas.length} ideas. Sign in as ${fx.login.email} / ${fx.login.password}. Fresh Start (empty, just signed up): ${FRESH_LOGIN_EMAIL}, same password.`);
+      console.log(`[fixtures] loaded the Demo organisation: ${fx.bugs.length} tickets. Sign in as ${fx.login.email} / ${fx.login.password}. Fresh Start (empty, just signed up): ${FRESH_LOGIN_EMAIL}, same password.`);
     }
-    return { issues: fx.bugs.length, ideas: fx.ideas.length };
+    return { issues: fx.bugs.length };
   } finally {
     if (!options.db) await db.$disconnect();
   }

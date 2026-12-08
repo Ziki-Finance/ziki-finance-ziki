@@ -4,7 +4,6 @@ import { useId, useState, useTransition } from "react";
 import Link from "next/link";
 import { editPullRequestUrlAction } from "@/app/actions/issues";
 import { formatProofLinkLabel } from "@/lib/proof-links";
-import { ideaPath, type ProjectRef } from "@/lib/project-paths";
 
 export type IssueLinksProps = {
   links: string[];
@@ -17,8 +16,6 @@ export type IssueLinksProps = {
    * (work that isn't live) leaves the row out.
    */
   liveUrl?: string | null;
-  /** The idea the issue was converted from. */
-  idea?: { number: number; slug: ProjectRef } | null;
   /** Repaired old links (#pr-link-repair): the verified canonical PR or commit, or that the old repository can't be read. */
   repairs?: { originalUrl: string; canonicalUrl: string | null; inaccessible: boolean; agentName: string }[];
   /** The issue id, passed when the viewer can edit the submitted pull request link (#edit-pr-link). */
@@ -49,7 +46,6 @@ export function IssueLinks({
   linkedPullRequestUrl,
   liveUrl,
   pullRequests = true,
-  idea = null,
   repairs = [],
   bugId,
   canEditPullRequest = false,
@@ -218,16 +214,6 @@ export function IssueLinks({
               ) : (
                 <span className="text-xs leading-5 text-zk-muted">Not added yet</span>
               )}
-            </dd>
-          </div>
-        ) : null}
-        {idea ? (
-          <div className="flex min-w-0 items-baseline gap-3">
-            <dt className="w-16 shrink-0 whitespace-nowrap text-xs leading-5 text-zk-muted">Idea</dt>
-            <dd className="m-0 min-w-0">
-              <Link href={ideaPath(idea.slug, idea.number)} data-testid="source-idea-link" className="text-xs font-medium leading-5 text-zk-accent hover:underline">
-                Idea #{idea.number}
-              </Link>
             </dd>
           </div>
         ) : null}

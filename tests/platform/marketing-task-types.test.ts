@@ -13,7 +13,6 @@ const typeUpdate = vi.hoisted(() => vi.fn());
 const typeDelete = vi.hoisted(() => vi.fn());
 const bugCount = vi.hoisted(() => vi.fn());
 const bugFindMany = vi.hoisted(() => vi.fn());
-const ideaCount = vi.hoisted(() => vi.fn());
 const activityCreateMany = vi.hoisted(() => vi.fn());
 const projectFindFirst = vi.hoisted(() => vi.fn());
 const updateTag = vi.hoisted(() => vi.fn());
@@ -30,7 +29,6 @@ vi.mock("@/lib/prisma", () => {
       project: { findFirst: projectFindFirst },
       issueType: { findFirst: typeFindFirst, findMany: typeFindMany, create: typeCreate, update: typeUpdate, delete: typeDelete },
       bug: { count: bugCount },
-      idea: { count: ideaCount },
       $transaction: vi.fn(async (run: (client: typeof tx) => unknown) => run(tx)),
     },
   };
@@ -72,7 +70,6 @@ beforeEach(() => {
   typeUpdate.mockImplementation(async ({ data }) => ({ ...blog, ...data }));
   bugFindMany.mockResolvedValue([]);
   bugCount.mockResolvedValue(0);
-  ideaCount.mockResolvedValue(0);
 });
 
 describe("listing", () => {
@@ -194,12 +191,12 @@ describe("deleting", () => {
     expect(typeDelete).toHaveBeenCalledWith({ where: { id: "type-1" } });
   });
 
-  it("refuses a type a proposal still uses, and says to deactivate it", async () => {
+  it("refuses a type a ticket still uses, a Feedback one included, and says to deactivate it", async () => {
     typeFindFirst.mockResolvedValueOnce(blog);
-    ideaCount.mockResolvedValueOnce(1);
+    bugCount.mockResolvedValueOnce(1);
     const error = await rejection(deleteMarketingTaskType("organisation-1", "type-1"));
     expect(error.status).toBe(409);
-    expect(error.body).toMatchObject({ error: "type_in_use", issues: 0, ideas: 1 });
+    expect(error.body).toMatchObject({ error: "type_in_use", issues: 1 });
     expect(error.message).toContain("Deactivate it instead");
     expect(typeDelete).not.toHaveBeenCalled();
   });

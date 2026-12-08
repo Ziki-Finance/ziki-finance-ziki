@@ -519,15 +519,15 @@ export async function deleteOrganisation(
 
   const counts = await db.organisation.findUnique({
     where: { id: organisation.id },
-    select: { _count: { select: { bugs: true, ideas: true, agentActivations: { where: { deactivatedAt: null } }, memberships: true } } },
+    select: { _count: { select: { bugs: true, agentActivations: { where: { deactivatedAt: null } }, memberships: true } } },
   });
   if (!counts) return { ok: false, error: "That organisation no longer exists." };
 
-  const { bugs, ideas, agentActivations: agents, memberships } = counts._count;
-  if (bugs > 0 || ideas > 0 || agents > 0 || memberships > 1) {
+  const { bugs, agentActivations: agents, memberships } = counts._count;
+  if (bugs > 0 || agents > 0 || memberships > 1) {
     return {
       ok: false,
-      error: "This organisation still has issues, ideas, agents or other members. Archive it instead.",
+      error: "This organisation still has tickets, agents or other members. Archive it instead.",
     };
   }
 

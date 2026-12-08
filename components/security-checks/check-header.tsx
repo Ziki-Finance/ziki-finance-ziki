@@ -11,8 +11,8 @@ import { ScanSteps } from "@/components/security-checks/scan-steps";
 
 /** Ziki's issue status colours, by meaning: waiting on someone like Requires confirmation, working like In progress, finished like Live. */
 const STATUS_CLASS: Record<CheckReport["status"], string> = {
-  awaiting_ownership: substatusClass.requires_confirmation,
-  queued: substatusClass.requires_confirmation,
+  awaiting_ownership: substatusClass.needs_review,
+  queued: substatusClass.needs_review,
   splitting: statusClass.in_progress,
   checking: statusClass.in_progress,
   done: statusClass.resolved,

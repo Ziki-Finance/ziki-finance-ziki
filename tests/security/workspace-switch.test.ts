@@ -17,7 +17,7 @@ vi.mock("@/lib/organisations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/organisations")>()),
   setActiveOrganisationCookie: vi.fn(),
 }));
-// Tidying an idea with Claude is a network call: as with no API key, it leaves the text as typed.
+// Tidying a report with Claude is a network call: as with no API key, it leaves the text as typed.
 vi.mock("@/lib/idea-structuring", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/idea-structuring")>()),
   structureIdea: vi.fn().mockResolvedValue(null),
@@ -36,7 +36,6 @@ vi.mock("@/lib/organisation-access", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     bug: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-    idea: { create: vi.fn() },
     // #project-urls: the form names its project; only one in the reporter's organisation is used.
     project: {
       findFirst: vi.fn(async ({ where }: { where: { id: string; organisationId: string } }) =>
@@ -62,7 +61,6 @@ import { switchIssueWorkspaceAction } from "@/app/(app)/organisations/issue-swit
 
 const db = prisma as unknown as {
   bug: { findUnique: ReturnType<typeof vi.fn>; findFirst: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
-  idea: { create: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
   $executeRaw: ReturnType<typeof vi.fn>;
 };

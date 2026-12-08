@@ -783,8 +783,9 @@ export async function createForumMessage(
             }
           }
         } else if (derivedSourceType === "idea" || derivedSourceType === "marketing_idea") {
-          if (prisma.idea?.findFirst) {
-            const linkedIdea = await prisma.idea.findFirst({
+          // #one-ticket: an idea is a ticket now, in Feedback.
+          if (prisma.bug?.findFirst) {
+            const linkedIdea = await prisma.bug.findFirst({
               where: {
                 ...(resolvedOrgId ? { organisationId: resolvedOrgId } : {}),
                 track: derivedSourceType === "marketing_idea" ? "marketing" : "product",

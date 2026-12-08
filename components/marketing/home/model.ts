@@ -6,6 +6,8 @@ export type HomeTaskItem = { id: string; title: string; href: string; label: str
 /** One asset in the Marketing assets menu (#marketing-assets): a landing page, a video. */
 export type MarketingAssetRow = {
   id: string;
+  /** #asset-slugs: its short name in its page's address. */
+  slug: string;
   name: string;
   /** Where it lives, when it has an address. */
   url: string | null;

@@ -178,7 +178,7 @@ export type BugSortableItem = {
 
 /** The Substatus enum's order (prisma/schema.prisma), which is the workflow order. */
 const SUBSTATUS_RANK = [
-  "requires_confirmation", "open", "in_progress", "requires_review", "accepted",
+  "feedback", "needs_review", "needs_escalated_review", "open", "in_progress", "requires_review", "accepted",
   "ready_to_merge", "error", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed",
 ];
 function substatusRank(value?: string): number {

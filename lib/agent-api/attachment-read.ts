@@ -12,7 +12,7 @@ export type ReadableAttachment = { filename: string; contentType: string; size: 
 
 /**
  * An attachment an agent may read (#722), or null (the route answers 404, never
- * a login redirect): one on an issue, idea or comment in the agent's organisation
+ * a login redirect): one on a ticket or comment in the agent's organisation
  * that is not deleted, in a type the agent may see (#category-access), or an upload not linked to anything yet when the
  * agent's owner uploaded it. Evidence kept only on a security finding, when the agent may see security work
  * (#security-findings).
@@ -27,13 +27,12 @@ export async function readableAttachment(agent: Pick<AgentContext, "agentId" | "
       size: true,
       data: true,
       bug: { select: { isDeleted: true, organisationId: true, typeId: true, reporterId: true } },
-      idea: { select: { isDeleted: true, organisationId: true, typeId: true, reporterId: true } },
       comment: { select: { deletedAt: true, bug: { select: { organisationId: true, isDeleted: true, typeId: true, reporterId: true } } } },
       securityFinding: { select: { organisationId: true, reporterId: true } },
     },
   });
   if (!attachment) return null;
-  const parent = attachment.bug ?? attachment.idea ?? attachment.comment?.bug ?? null;
+  const parent = attachment.bug ?? attachment.comment?.bug ?? null;
   if (attachment.securityFinding && !parent) {
     if (attachment.securityFinding.organisationId !== agent.organisationId) return null;
     if (!(await canViewFinding(attachment.securityFinding, (await agentAccess(agent)).viewer))) return null;

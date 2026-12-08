@@ -2,7 +2,6 @@ import { trackFilter } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
-import { confirmedIssueIds } from "@/lib/issue-stage";
 import { countedMergeVerdicts, deliveredClaim } from "@/lib/agent-api/merge-verdicts";
 import { reviewerConflict } from "@/lib/agents/independence";
 import { workflowFor } from "@/lib/workflow";
@@ -126,20 +125,9 @@ export async function findReadyToMergeIssues(
     return ready;
   }
 
-  // Confirmation from one bulk read, not one isConfirmed() per row (#714).
-  const confirmed = await confirmedIssueIds(prisma, {
-    ...trackFilter(track),
-    organisationId: agent.organisationId,
-    projectId,
-    ...queueWhere(status),
-    pullRequestUrl: { not: null },
-  });
-  if (confirmed.size === 0) return [];
-
   // Fixes in review are few, so read them all (the work feed has no cap).
   const candidates = await prisma.bug.findMany({
     where: {
-      id: { in: [...confirmed] },
       organisationId: agent.organisationId,
       projectId,
       ...trackFilter(track),

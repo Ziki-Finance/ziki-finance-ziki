@@ -2,7 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { audit } from "@/lib/agents/audit";
 import { issueHref } from "@/lib/issue-ref";
-import { ideaPath, refOf } from "@/lib/project-paths";
 import {
   findSecretsInFields,
   secretBlockedMessage,
@@ -33,12 +32,11 @@ export type SecretPost = {
   organisationId: string | null;
   projectId?: string | null;
   actor: SecretActor;
-  /** "idea", "issue", "comment", "upload", or the agent route's action ("comments.create"). */
+  /** "issue", "comment", "upload", or the agent route's action ("comments.create"). */
   source: string;
   /** The page of the post it was headed for, when there is one already. */
   url?: string | null;
   bugId?: string | null;
-  ideaId?: string | null;
   commentId?: string | null;
   fields: Record<string, string | null | undefined> | ReadonlyArray<{ field: string; text: string }>;
   /** What the post is called in the message: "this comment". */
@@ -80,16 +78,12 @@ export async function checkPostForSecrets(post: SecretPost): Promise<SecretCheck
   };
 }
 
-/** The page of the issue or idea a post belongs to, so the alert can link to it. */
-export async function postUrl(where: { bugId?: string | null; ideaId?: string | null }): Promise<string | null> {
+/** The page of the ticket a post belongs to, so the alert can link to it. */
+export async function postUrl(where: { bugId?: string | null }): Promise<string | null> {
   const project = { select: { slug: true, organisation: { select: { slug: true } } } } as const;
   if (where.bugId) {
     const bug = await prisma.bug.findUnique({ where: { id: where.bugId }, select: { number: true, project } });
     return bug ? issueHref(bug) : null;
-  }
-  if (where.ideaId) {
-    const idea = await prisma.idea.findUnique({ where: { id: where.ideaId }, select: { number: true, project } });
-    return idea ? ideaPath(refOf(idea.project), idea.number) : null;
   }
   return null;
 }
@@ -145,7 +139,6 @@ async function recordBlocked(post: SecretPost, found: readonly FieldSecretMatch[
         source: post.source,
         url: post.url ?? null,
         bugId: post.bugId ?? null,
-        ideaId: post.ideaId ?? null,
         commentId: post.commentId ?? null,
         field: match.field,
         line: match.line,

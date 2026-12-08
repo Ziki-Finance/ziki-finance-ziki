@@ -57,18 +57,18 @@ describe("marketing task types", () => {
     const renamed = await ok("ada", "update-marketing-task-type", { id: project, typeId, name: unique("CLI renamed type") });
     expect(renamed.taskType.id).toBe(typeId);
 
-    await ok("ada", "create-idea", proposal("CLI marketing: with an active type", typeId));
+    await ok("ada", "create-issue", proposal("CLI marketing: with an active type", typeId));
     const retired = await ok("ada", "update-marketing-task-type", { id: project, typeId, isActive: false });
     expect(retired.taskType.isActive).toBe(false);
     const listed = await ok("bob", "list-marketing-task-types", { id: project });
     expect((listed.taskTypes as { id: string }[]).map((type) => type.id)).not.toContain(typeId);
 
-    const refusedIdea = await refused("ada", "create-idea", proposal("CLI marketing: with a retired type", typeId), 422);
-    expect(refusedIdea).toMatchObject({ error: "invalid_type" });
+    const refusedTicket = await refused("ada", "create-issue", proposal("CLI marketing: with a retired type", typeId), 422);
+    expect(refusedTicket).toMatchObject({ error: "invalid_type" });
 
     // The proposal filed while it was active still uses it, so it can't be deleted.
     const inUse = await refused("ada", "delete-marketing-task-type", { id: project, typeId }, 409);
-    expect(inUse).toMatchObject({ error: "type_in_use", ideas: 1 });
+    expect(inUse).toMatchObject({ error: "type_in_use", issues: 1 });
   });
 
   it("deletes a type nothing uses", async () => {

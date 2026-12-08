@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { FILES, fileIssue, ok, refused } from "./helpers";
+import { claimIssue, fileIssue, ok, refused } from "./helpers";
 
 /**
- * Demoting an issue back to its idea (#801): a manager agent sends an issue converted too soon back, while nothing
- * depends on it yet; the idea reopens held for human review (#jev-review) and records why.
+ * Demoting a ticket (#801): a manager agent sends a ticket approved too soon back to Feedback · Needs review, while
+ * nobody has worked on it yet, and records why. People then review it again (#jev-review).
  */
-const why = { summary: "Converted before anyone weighed in.", description: "It should stay an idea until people have reviewed it." };
+const why = { summary: "Approved before anyone weighed in.", description: "It should wait in Feedback until people have reviewed it." };
 
-describe("an issue converted too soon goes back to its idea", () => {
+describe("a ticket approved too soon goes back to Feedback", () => {
   let id: string;
 
   beforeAll(async () => {
@@ -18,20 +18,20 @@ describe("an issue converted too soon goes back to its idea", () => {
     await refused("bob", "demote-issue", { id, ...why }, 403);
   });
 
-  it("reopens the idea and removes the issue", async () => {
+  it("puts it back in Feedback · Needs review", async () => {
     const demoted = await ok("dana", "demote-issue", { id, ...why });
-    expect(demoted).toMatchObject({ issueId: id, ideaStatus: "open" });
-    const idea = await ok("ada", "get-idea", { id: String(demoted.ideaNumber) });
-    expect(idea.idea).toMatchObject({ status: "open", demoteSummary: why.summary, review: { state: "needs_review", approvals: 0 } });
+    expect(demoted).toMatchObject({ issueId: id, status: "feedback", substatus: "needs_review" });
+    const { issue } = await ok("ada", "get-issue", { id });
+    expect(issue).toMatchObject({ status: "feedback", substatus: "needs_review" });
   });
 });
 
-describe("an issue something depends on stays an issue", () => {
+describe("a ticket someone has claimed stays Open", () => {
   let id: string;
 
   beforeAll(async () => {
-    id = await fileIssue("ada", "CLI demote: a confirmed bug", ["bob", "cara", "eli"]);
-    await ok("bob", "confirm-issue", { id, verdict: "confirm", summary: "Reproduced it.", description: "Followed the steps; it fails as reported.", files: FILES });
+    id = await fileIssue("ada", "CLI demote: a claimed bug", ["bob", "cara", "eli"]);
+    await claimIssue("bob", id);
   });
 
   it("refuses with what blocks it", async () => {

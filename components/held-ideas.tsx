@@ -43,7 +43,7 @@ function HeldIdeaItem({ idea }: { idea: HeldIdeaRow }) {
   const decide = (decision: "approved" | "rejected") => {
     setError(null);
     startTransition(async () => {
-      const result = await approveHumanGateAction({ kind: "idea", id: idea.id }, decision);
+      const result = await approveHumanGateAction({ kind: "issue", id: idea.id }, decision);
       if ("error" in result) {
         setError(result.error);
         return;

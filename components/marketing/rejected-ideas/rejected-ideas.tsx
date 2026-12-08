@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { LocalTime } from "@/components/local-time";
 import { PaginationControls } from "@/components/pagination-controls";
-import { ideaPath, marketingPath, type ProjectRef } from "@/lib/project-paths";
+import { ticketPath, marketingPath, type ProjectRef } from "@/lib/project-paths";
 import type { RejectedIdea, RejectedIdeasResult } from "./model";
 
 const chip = "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold";
@@ -20,7 +20,7 @@ function IdeaCard({ slug, item }: { slug: ProjectRef; item: RejectedIdea }) {
 
         <div className="flex flex-col gap-1.5">
           <h2 className="m-0 text-base font-bold leading-snug text-zk-text">
-            <Link href={ideaPath(slug, item.number)} className={`${link} text-zk-text hover:text-zk-accent`}>
+            <Link href={ticketPath(slug, item.number)} className={`${link} text-zk-text hover:text-zk-accent`}>
               {item.title}
             </Link>
           </h2>
@@ -97,7 +97,7 @@ export function RejectedIdeas({ slug, initial }: { slug: ProjectRef; initial: Re
             to={initial.to}
             queryParams={{}}
             basePath={href}
-            itemLabel="idea"
+            itemLabel="ticket"
           />
         </>
       )}

@@ -5,6 +5,7 @@ import { askZikiLlm, ZIKI_LLM_MODEL, type ZikiLlmMessage } from "@/lib/ziki-llm"
 import { costMicroUsd, llmBudgetFor, type LlmActor, type LlmBudget } from "@/lib/llm-budget";
 import { MARKETING_TRACK } from "@/lib/marketing/track";
 import { fileMarketingTicket } from "@/lib/marketing/tickets";
+import { uniqueAssetSlug } from "@/lib/marketing/asset-slug";
 
 /**
  * #marketing-request-split: what a person types in the Marketing box, split by Ziki's LLM into assets (the pages,
@@ -51,6 +52,8 @@ export type SplitAnswer = z.infer<typeof SplitSchema>;
 
 export type KnownAsset = {
   id: string;
+  /** #asset-slugs: for the link to its page. */
+  slug: string;
   name: string;
   typeId: string;
   isFolder: boolean;
@@ -257,13 +260,13 @@ export async function loadSplitContext(input: {
       where: { organisationId: input.organisationId },
       orderBy: { updatedAt: "desc" },
       take: MAX_KNOWN_ASSETS,
-      select: { id: true, name: true, typeId: true, isFolder: true, parentId: true, completion: true },
+      select: { id: true, slug: true, name: true, typeId: true, isFolder: true, parentId: true, completion: true },
     }),
     // The focused asset and its sub-assets are always shown, however many assets there are.
     input.focus
       ? prisma.marketingAsset.findMany({
           where: { organisationId: input.organisationId, OR: [{ id: input.focus.id }, { parentId: input.focus.id }] },
-          select: { id: true, name: true, typeId: true, isFolder: true, parentId: true, completion: true },
+          select: { id: true, slug: true, name: true, typeId: true, isFolder: true, parentId: true, completion: true },
         })
       : Promise.resolve([]),
   ]);
@@ -296,14 +299,80 @@ export async function splitMarketingRequest(turns: ZikiLlmMessage[], context: Sp
   return { status: "unavailable" };
 }
 
-export type MadeAsset = { id: string; name: string; typeName: string; isFolder: boolean; folderName: string | null; created: boolean };
+export type MadeAsset = { id: string; slug: string; name: string; typeName: string; isFolder: boolean; folderName: string | null; created: boolean };
 export type MadeTicket = { number: number; title: string; assetId: string; assetName: string };
 export type MadeWork = { assets: MadeAsset[]; tickets: MadeTicket[] };
 
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
 /**
- * Create what a plan says, in one transaction: the new assets (folders first, so their sub-assets can name them),
- * then a ticket per task, on its asset. An asset that appeared since the plan was made, with the same name and type,
- * is reused.
+ * The plan's new assets (folders first, so their sub-assets can name them), each keyed as in the plan. An asset that
+ * appeared since the plan was made, with the same name and type, is reused.
+ */
+async function makePlannedAssets(tx: Tx, assets: PlannedAsset[], context: SplitContext, knownName: Map<string, string>) {
+  const typeName = new Map(context.types.map((type) => [type.id, type.name]));
+  const now = new Date();
+  const idOf = new Map<string, string>();
+  const made: MadeAsset[] = [];
+  const ordered = [...assets].sort((a, b) => Number(b.isFolder) - Number(a.isFolder));
+  for (const asset of ordered) {
+    if (asset.existingId) {
+      idOf.set(asset.key, asset.existingId);
+      continue;
+    }
+    const parentId = asset.parent ? ("key" in asset.parent ? idOf.get(asset.parent.key) ?? null : asset.parent.existingId) : null;
+    const found = await tx.marketingAsset.findUnique({ where: { typeId_name: { typeId: asset.typeId, name: asset.name } }, select: { id: true, slug: true } });
+    const row = found ?? await tx.marketingAsset.create({
+      data: {
+        organisationId: context.organisationId,
+        typeId: asset.typeId,
+        name: asset.name,
+        slug: await uniqueAssetSlug(tx, context.organisationId, asset.name),
+        url: asset.url,
+        isFolder: asset.isFolder,
+        parentId,
+        completion: asset.completion,
+        completionNote: asset.completionNote || null,
+        completionRatedAt: now,
+      },
+      select: { id: true, slug: true },
+    });
+    idOf.set(asset.key, row.id);
+    knownName.set(row.id, asset.name);
+    made.push({
+      id: row.id,
+      slug: row.slug,
+      name: asset.name,
+      typeName: typeName.get(asset.typeId) ?? "",
+      isFolder: asset.isFolder,
+      folderName: parentId ? knownName.get(parentId) ?? null : null,
+      created: !found,
+    });
+  }
+  return { idOf, made };
+}
+
+/** Existing assets of the plan that got work, named in the answer too. */
+function existingWithWork(plan: SplitPlan, context: SplitContext, knownName: Map<string, string>, assetIds: string[]): MadeAsset[] {
+  const typeName = new Map(context.types.map((type) => [type.id, type.name]));
+  return plan.assets
+    .filter((asset) => asset.existingId && assetIds.includes(asset.existingId))
+    .map((asset) => {
+      const known = context.assets.find((row) => row.id === asset.existingId);
+      return {
+        id: asset.existingId!,
+        slug: known?.slug ?? asset.existingId!,
+        name: asset.name,
+        typeName: typeName.get(asset.typeId) ?? "",
+        isFolder: asset.isFolder,
+        folderName: known?.parentId ? knownName.get(known.parentId) ?? null : null,
+        created: false,
+      };
+    });
+}
+
+/**
+ * Create what a plan says, in one transaction: the new assets, then a ticket per task, on its asset.
  */
 export async function applySplitPlan(
   plan: SplitPlan,
@@ -312,46 +381,9 @@ export async function applySplitPlan(
   /** Files sent with the request: they go on its first ticket. */
   attachmentIds: string[] = [],
 ): Promise<MadeWork> {
-  const typeName = new Map(context.types.map((type) => [type.id, type.name]));
   const knownName = new Map(context.assets.map((asset) => [asset.id, asset.name]));
-  const now = new Date();
   return prisma.$transaction(async (tx) => {
-    const idOf = new Map<string, string>();
-    const made: MadeAsset[] = [];
-    const ordered = [...plan.assets].sort((a, b) => Number(b.isFolder) - Number(a.isFolder));
-    for (const asset of ordered) {
-      if (asset.existingId) {
-        idOf.set(asset.key, asset.existingId);
-        continue;
-      }
-      const parentId = asset.parent ? ("key" in asset.parent ? idOf.get(asset.parent.key) ?? null : asset.parent.existingId) : null;
-      const found = await tx.marketingAsset.findUnique({ where: { typeId_name: { typeId: asset.typeId, name: asset.name } }, select: { id: true } });
-      const row = found ?? await tx.marketingAsset.create({
-        data: {
-          organisationId: context.organisationId,
-          typeId: asset.typeId,
-          name: asset.name,
-          url: asset.url,
-          isFolder: asset.isFolder,
-          parentId,
-          completion: asset.completion,
-          completionNote: asset.completionNote || null,
-          completionRatedAt: now,
-        },
-        select: { id: true },
-      });
-      idOf.set(asset.key, row.id);
-      knownName.set(row.id, asset.name);
-      made.push({
-        id: row.id,
-        name: asset.name,
-        typeName: typeName.get(asset.typeId) ?? "",
-        isFolder: asset.isFolder,
-        folderName: parentId ? knownName.get(parentId) ?? null : null,
-        created: !found,
-      });
-    }
-
+    const { idOf, made } = await makePlannedAssets(tx, plan.assets, context, knownName);
     const tickets: MadeTicket[] = [];
     const planned = new Map(plan.assets.map((asset) => [asset.key, asset]));
     for (const task of plan.tasks) {
@@ -371,21 +403,49 @@ export async function applySplitPlan(
       });
       tickets.push({ number: ticket.issueNumber, title: task.title, assetId, assetName: asset.name });
     }
-    // Existing assets that got work are named in the answer too.
-    for (const asset of plan.assets) {
-      if (asset.existingId && tickets.some((ticket) => ticket.assetId === asset.existingId)) {
-        const known = context.assets.find((row) => row.id === asset.existingId);
-        made.push({
-          id: asset.existingId,
-          name: asset.name,
-          typeName: typeName.get(asset.typeId) ?? "",
-          isFolder: asset.isFolder,
-          folderName: known?.parentId ? knownName.get(known.parentId) ?? null : null,
-          created: false,
-        });
-      }
-    }
+    made.push(...existingWithWork(plan, context, knownName, tickets.map((ticket) => ticket.assetId)));
     return { assets: made, tickets };
+  }, { timeout: 30_000 });
+}
+
+/**
+ * #asset-as-task: an asset that is really a task ("Add testimonials" filed as an asset). The plan, from the split of
+ * its name and work, says which asset the task belongs on. When the wrong asset has no work yet, the plan's tasks are
+ * filed as usual; when it has, that work (its tickets) moves to the plan's first task's asset instead, so
+ * nothing is filed twice. Then the wrong asset is removed. One transaction. Null when the plan has no task to go by.
+ */
+export async function applyAssetAsTask(
+  plan: SplitPlan,
+  context: SplitContext,
+  user: { id: string; name: string | null },
+  wrong: { id: string; name: string; typeId: string; hasWork: boolean },
+): Promise<(MadeWork & { targetId: string }) | null> {
+  const first = plan.tasks[0];
+  const target = first ? plan.assets.find((asset) => asset.key === first.assetKey) : undefined;
+  // Back on the wrong asset (by id, or by its name and type, which would find it again): nothing to do.
+  if (!first || !target || target.existingId === wrong.id || nameKey(target.typeId, target.name) === nameKey(wrong.typeId, wrong.name)) return null;
+  if (plan.assets.some((asset) => !asset.existingId && nameKey(asset.typeId, asset.name) === nameKey(wrong.typeId, wrong.name))) return null;
+  if (!wrong.hasWork) {
+    const made = await applySplitPlan(plan, context, user);
+    const targetId = made.tickets[0]?.assetId;
+    if (!targetId) return null;
+    await prisma.marketingAsset.deleteMany({ where: { id: wrong.id, organisationId: context.organisationId } });
+    return { ...made, targetId };
+  }
+  const knownName = new Map(context.assets.map((asset) => [asset.id, asset.name]));
+  // Only the target and, when it is new, its new folder are made: the work comes from the wrong asset.
+  const keep = new Set([target.key]);
+  if (target.parent && "key" in target.parent) keep.add(target.parent.key);
+  return prisma.$transaction(async (tx) => {
+    const { idOf, made } = await makePlannedAssets(tx, plan.assets.filter((asset) => keep.has(asset.key)), context, knownName);
+    const targetId = idOf.get(target.key)!;
+    const where = { assetId: wrong.id, organisationId: context.organisationId };
+    const moved = await tx.bug.findMany({ where, select: { number: true, title: true } });
+    await tx.bug.updateMany({ where, data: { assetId: targetId, typeId: target.typeId } });
+    await tx.marketingAsset.deleteMany({ where: { id: wrong.id, organisationId: context.organisationId } });
+    const tickets = moved.map((bug) => ({ number: bug.number, title: bug.title, assetId: targetId, assetName: target.name }));
+    made.push(...existingWithWork(plan, context, knownName, [targetId]));
+    return { assets: made, tickets, targetId };
   }, { timeout: 30_000 });
 }
 

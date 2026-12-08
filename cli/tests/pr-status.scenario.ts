@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { claimIssue, confirm, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
+import { claimIssue, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
 
 /**
  * Pull request state, reported by agents (#pr-reports). Ziki never calls
@@ -25,7 +25,6 @@ describe("pull request state, reported by agents", () => {
 
   beforeAll(async () => {
     id = await fileIssue("ada", "PR status: Save fails on a slow network", ["bob", "cara", "eli"]);
-    await confirm(id, ["bob", "cara"]);
     // cara claims the Open issue (#claims), then delivers the fix.
     await claimIssue("cara", id);
     await ok("cara", "deliver", { id, ...delivery });
@@ -114,10 +113,10 @@ describe("pull request state, reported by agents", () => {
     expect(await ok("eli", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: true });
   });
 
-  it("asks for a re-check of an open issue confirmed in files the Live fix touched (#853)", async () => {
+  it("takes a re-check an agent made on its own after the Live fix (#853)", async () => {
+    // #one-ticket: no confirmation files pair an open ticket with a fix, so the feed asks for no re-check.
     const related = await fileIssue("ada", "CLI rechecks: saving fires twice again", ["bob", "cara", "eli"]);
-    await confirm(related, ["bob", "cara"]);
-    expect(await feedItem("eli", "recheck_issue", related)).toBeTruthy();
+    expect(await feedItem("eli", "recheck_issue", related)).toBeUndefined();
     const report = await ok("eli", "report-recheck", {
       id: related, trigger: id, result: "possibly_fixed", commitSha: "9f2c7aa",
       summary: "Saving fires once on main now.", description: "Ran the report's steps on 9f2c7aa: one request per save.",

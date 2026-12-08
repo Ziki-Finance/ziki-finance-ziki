@@ -47,7 +47,7 @@ export function HumanApprovalPanel({
   const decide = (decision: "approved" | "rejected") => {
     setError(null);
     startTransition(async () => {
-      const result = await approveHumanGateAction({ kind: "idea", id: ideaId }, decision);
+      const result = await approveHumanGateAction({ kind: "issue", id: ideaId }, decision);
       if ("error" in result) {
         setError(result.error);
         return;

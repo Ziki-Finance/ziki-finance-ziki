@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * The report's short summary: up to three plain lines a person can read at a
  * glance, so nobody has to open the long description to know what it is about.
- * Agents must send one when they file a report (POST /api/v1/ideas); it rides
+ * Agents must send one when they file a report (POST /api/v1/issues); it rides
  * along when the idea becomes an issue.
  */
 export const REPORT_SUMMARY_MAX_LINES = 3;

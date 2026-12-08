@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createBugAction } from "@/app/actions/issues";
-import { ownerAcceptIdeaAction } from "@/app/actions/owner-moves";
+import { ownerApproveTicketAction } from "@/app/actions/owner-moves";
 
 const focus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2";
 
 /**
  * The small + beside Todo (#quick-todo): a tiny box to jot down something to do. It is filed like anything typed into
  * the project, so Ziki's LLM writes it up (a title and the standard headings, lib/idea-structuring.ts); for an owner or
- * admin it is then accepted at once and lands in Todo, otherwise it waits under Human Review for approval.
+ * admin it is then approved at once and lands in Todo, otherwise it waits in Feedback for review.
  */
 export function QuickTodo({ projectId, canAccept }: { projectId: string; canAccept: boolean }) {
   const router = useRouter();
@@ -55,12 +55,12 @@ export function QuickTodo({ projectId, canAccept }: { projectId: string; canAcce
     start(async () => {
       try {
         const filed = await createBugAction(data);
-        if (filed?.error || !filed?.ideaId) {
+        if (filed?.error || !filed?.bugId) {
           setError(filed?.error ?? "Could not add it. Try again.");
           return;
         }
         if (canAccept) {
-          const accepted = await ownerAcceptIdeaAction(filed.ideaId);
+          const accepted = await ownerApproveTicketAction(filed.bugId);
           if ("error" in accepted) {
             setError(`Added as a new ticket, but it couldn't go straight to Todo: ${accepted.error}`);
             router.refresh();

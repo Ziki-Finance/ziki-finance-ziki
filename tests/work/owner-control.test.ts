@@ -18,7 +18,6 @@ const auditEvent = vi.hoisted(() => vi.fn());
 const claimFindMany = vi.hoisted(() => vi.fn());
 const claimUpdateMany = vi.hoisted(() => vi.fn());
 const activityCreateMany = vi.hoisted(() => vi.fn());
-const ideaFindFirst = vi.hoisted(() => vi.fn());
 const organisationAccessFor = vi.hoisted(() => vi.fn());
 const submitTestVerdict = vi.hoisted(() => vi.fn());
 const acceptFix = vi.hoisted(() => vi.fn());
@@ -45,7 +44,6 @@ const tx = {
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     bug: { findUnique: bugFindUnique, findFirst: bugFindFirst, findMany: bugFindMany, count: bugCount, update: bugUpdate, updateMany: bugUpdateMany },
-    idea: { findFirst: ideaFindFirst },
     membership: { findFirst: membershipFindFirst },
     project: { findFirst: projectFindFirst },
     user: { findFirst: userFindFirst },
@@ -74,7 +72,7 @@ vi.mock("@/lib/agent-api/delivery", () => ({ deliverWork }));
 vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets }));
 
 import { ownerMove } from "@/lib/owner-moves";
-import { ownerAcceptIdeaAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
+import { ownerApproveTicketAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
 import { confirmLiveWorkAction, deliverForMyAgentAction, giveMergeReviewAction } from "@/app/actions/human-steps";
 import { agentConfirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { agentMoveIssueToProject } from "@/lib/agent-api/move-project";
@@ -152,11 +150,12 @@ describe("owner moves (#owner-control)", () => {
     expect(bugUpdate).not.toHaveBeenCalled();
   });
 
-  it("only an owner or admin accepts an idea by hand", async () => {
-    ideaFindFirst.mockResolvedValue({ id: "idea-1", organisationId: "org-1", projectId: "project-1" });
+  it("only an owner or admin approves a Feedback ticket by hand", async () => {
+    bugFindFirst.mockResolvedValue({ id: "bug-1", number: 7, status: "feedback", organisationId: "org-1", projectId: "project-1" });
     organisationAccessFor.mockResolvedValue({ admin: false });
-    const result = await ownerAcceptIdeaAction("idea-1");
+    const result = await ownerApproveTicketAction("bug-1");
     expect("error" in result).toBe(true);
+    expect(bugUpdate).not.toHaveBeenCalled();
   });
 });
 

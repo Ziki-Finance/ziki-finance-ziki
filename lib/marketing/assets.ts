@@ -2,6 +2,7 @@ import { z } from "zod";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { MARKETING_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
+import { uniqueAssetSlug } from "@/lib/marketing/asset-slug";
 
 /**
  * Marketing assets (#marketing-assets): the things a marketing type's work is about, such as the About Us page under
@@ -11,6 +12,8 @@ import { prisma } from "@/lib/prisma";
 
 export type MarketingAssetJson = {
   id: string; name: string; url: string | null; typeId: string; typeName: string;
+  /** #asset-slugs: its short name in the asset page's address. */
+  slug: string;
   /** How good it is now, 0-100 (#asset-score), why, and when it was rated; null until rated. */
   score: number | null; scoreNote: string | null; scoredAt: Date | null;
   /** #asset-folders: a folder of sub-assets, and the folder this one is in. */
@@ -21,7 +24,7 @@ export type MarketingAssetJson = {
 };
 
 const assetSelect = {
-  id: true, name: true, url: true, typeId: true, score: true, scoreNote: true, scoredAt: true, createdAt: true, updatedAt: true, type: { select: { name: true } },
+  id: true, name: true, url: true, typeId: true, slug: true, score: true, scoreNote: true, scoredAt: true, createdAt: true, updatedAt: true, type: { select: { name: true } },
   isFolder: true, parentId: true, completion: true, completionNote: true,
 } as const;
 
@@ -92,7 +95,7 @@ export async function createMarketingAsset(organisationId: string, body: unknown
     const message = `This type already has an asset called ${name}.`;
     throw new IssueApiError(409, message, { error: "duplicate_name", message, field: "name" });
   }
-  return assetJson(await prisma.marketingAsset.create({ data: { organisationId, typeId, name, url: url ?? null }, select: assetSelect }));
+  return assetJson(await prisma.marketingAsset.create({ data: { organisationId, typeId, name, url: url ?? null, slug: await uniqueAssetSlug(prisma, organisationId, name) }, select: assetSelect }));
 }
 
 /**
@@ -140,17 +143,14 @@ export async function assetForWork(
     if (track !== "marketing" || !typeId) return null;
     // Named as the migration named earlier work's assets: the title, trimmed, cut at 80 characters.
     const name = title.trim().slice(0, 80);
-    const asset = await db.marketingAsset.upsert({
-      where: { typeId_name: { typeId, name } },
-      create: { organisationId, typeId, name },
-      update: {},
-      select: { id: true },
-    });
+    const found = await db.marketingAsset.findUnique({ where: { typeId_name: { typeId, name } }, select: { id: true } });
+    if (found) return found.id;
+    const asset = await db.marketingAsset.create({ data: { organisationId, typeId, name, slug: await uniqueAssetSlug(db, organisationId, name) }, select: { id: true } });
     return asset.id;
   }
   const asset = await db.marketingAsset.findFirst({ where: { id: assetId, organisationId }, select: { typeId: true } });
   if (track !== "marketing" || !asset || asset.typeId !== typeId) {
-    const message = "assetId must be one of this organisation's marketing assets, under the idea's typeId (list them with GET /api/v1/projects/{id}/marketing/assets).";
+    const message = "assetId must be one of this organisation's marketing assets, under the ticket's typeId (list them with GET /api/v1/projects/{id}/marketing/assets).";
     throw new IssueApiError(422, message, { error: "invalid_asset", message, field: "assetId" });
   }
   return assetId;

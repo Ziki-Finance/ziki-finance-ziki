@@ -74,16 +74,15 @@ const commentInclude = {
 /** A conversation thread's root: not a reply, and not under a stage entry. */
 const THREAD_ROOT = {
   parentId: null,
-  confirmationId: null,
   deliveryId: null,
   testVerdictId: null,
   mergeReviewId: null,
 } as const;
 
-/** What the comments are on: an issue (`bugId`) or an idea (#idea-comments). */
-type CommentOwner = { bugId: string } | { ideaId: string };
+/** What the comments are on: a ticket (`bugId`). */
+type CommentOwner = { bugId: string };
 
-/** The root comment of `commentId`'s thread on this issue or idea, or null. */
+/** The root comment of `commentId`'s thread on this ticket, or null. */
 async function rootOf(db: Db, on: CommentOwner, commentId: string) {
   let current = await db.comment.findFirst({
     where: { id: commentId, ...on },
@@ -100,12 +99,12 @@ async function rootOf(db: Db, on: CommentOwner, commentId: string) {
 
 export async function loadCommentWindow(
   db: Db,
-  /** The issue's id, or `{ ideaId }` for an idea's comments (#idea-comments). */
-  owner: string | { ideaId: string },
+  /** The ticket's id. */
+  owner: string,
   options: { threads: number; target?: string | null },
 ): Promise<CommentWindow> {
-  const on: CommentOwner = typeof owner === "string" ? { bugId: owner } : { ideaId: owner.ideaId };
-  // Replies to a confirmation entry (#issue-confirmations), a test verdict
+  const on: CommentOwner = { bugId: owner };
+  // Replies to a delivery, a test verdict
   // or a merge review (#review-entries) show
   // under their entry, not in the conversation's threads.
   const [totalThreads, visibleCount] = await Promise.all([

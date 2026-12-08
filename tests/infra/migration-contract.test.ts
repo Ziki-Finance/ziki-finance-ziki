@@ -27,7 +27,6 @@ const prismaMocks = vi.hoisted(() => {
       $executeRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => searchMocks.transitions(strings.join("?"), values)),
       $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => { searchMocks.rawQueries(strings.join("?"), values); return searchMocks.queryRows; }),
       bug: { findUnique: vi.fn(async () => null) },
-      idea: { findUnique: vi.fn(async () => null) },
     },
   };
 });

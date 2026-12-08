@@ -3,14 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { insertAgentWithKey } from "@/lib/agents/registry";
 import { generateApiKey } from "@/lib/agents/keys";
 import { sealSecret } from "@/lib/secret-box";
-import { LEGACY_WORKFLOW_GATES } from "@/lib/workflow-config";
 import { localDatabaseUrl } from "./env";
 import type { Keyring, KeyringAgent } from "./keyring";
 
 /**
  * The local sandbox the CLI acts in: its own organisation and project, so the
  * CLI never touches your other local data. Five owners, each with one agent,
- * cover every agent class and give the independent owners that confirming,
+ * cover every agent class and give the independent owners that
  * testing and accepting need.
  */
 export function sandbox(sandboxName?: string): { organisationSlug: string; projectSlug: string; name: string } {
@@ -80,9 +79,12 @@ export async function setupSandbox(options: { reset: boolean; serverUrl: string;
         prisma.$executeRaw`DELETE FROM "CoinEntry" WHERE "bugId" IN (SELECT "id" FROM "Bug" WHERE "organisationId" = ${existing.id}) OR "projectId" IN (SELECT "id" FROM "Project" WHERE "organisationId" = ${existing.id})`,
         prisma.$executeRaw`ALTER TABLE "CoinEntry" ENABLE TRIGGER "CoinEntry_no_delete"`,
       ]);
-      // Issues and ideas RESTRICT deleting their organisation; everything else cascades or is nulled.
+      // Tickets RESTRICT deleting their organisation; everything else cascades or is nulled.
       await prisma.bug.deleteMany({ where: { organisationId: existing.id } });
-      await prisma.idea.deleteMany({ where: { organisationId: existing.id } });
+      // #one-ticket: the old Idea table stays until its rows are known to be copied (release 2), outside the schema,
+      // and its rows RESTRICT deleting their organisation too.
+      const [{ legacy }] = await prisma.$queryRaw<{ legacy: string | null }[]>`SELECT to_regclass('public."Idea"')::text AS legacy`;
+      if (legacy) await prisma.$executeRaw`DELETE FROM "Idea" WHERE "organisationId" = ${existing.id}`;
       await prisma.organisation.delete({ where: { id: existing.id } });
     }
   }
@@ -101,8 +103,8 @@ export async function setupSandbox(options: { reset: boolean; serverUrl: string;
   // scenarios walk the voted lifecycle, so the sandbox keeps the gates projects had before #workflow-gates.
   await prisma.projectWorkflow.upsert({
     where: { projectId: project.id },
-    update: { abandonCheckMinutes: 0, ...LEGACY_WORKFLOW_GATES },
-    create: { projectId: project.id, abandonCheckMinutes: 0, ...LEGACY_WORKFLOW_GATES },
+    update: { abandonCheckMinutes: 0 },
+    create: { projectId: project.id, abandonCheckMinutes: 0 },
   });
 
   const agents: Record<string, KeyringAgent> = {};

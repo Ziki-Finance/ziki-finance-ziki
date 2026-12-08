@@ -9,7 +9,7 @@ import { IdeaReviewBadge } from "@/components/idea-review-badge";
 import type { ReviewStateValue } from "@/lib/idea-review-labels";
 import { LocalTime } from "@/components/local-time";
 import { PriorityPicker } from "@/components/priority-picker";
-import { ideaPath, type ProjectRef } from "@/lib/project-paths";
+import { ticketPath, type ProjectRef } from "@/lib/project-paths";
 import { SortHeader } from "@/components/sort-header";
 import { DEFAULT_IDEA_SORT, IDEA_SORT_COOKIE } from "@/lib/list-sort";
 
@@ -73,7 +73,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
       <div className="rounded-panel border border-zk-border bg-zk-surface px-4 py-12 text-center">
         <p className="font-bold text-zk-text">Nothing here right now.</p>
         <p className="mt-1.5 text-sm text-zk-muted">
-          {empty ?? "New ideas waiting for review show up here until enough people approve them."}
+          {empty ?? "Tickets waiting for review show up here until enough people approve them."}
         </p>
       </div>
     );
@@ -87,7 +87,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                 }`}
               >
                 <Link
-                  href={ideaPath(idea.ref ?? slug, idea.number)}
+                  href={ticketPath(idea.ref ?? slug, idea.number)}
                   className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-electric-blue"
                 >
                   {idea.held ? <HumanApprovalChip kind={idea.held} className="self-start" /> : null}
@@ -109,7 +109,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                 </span>
                 {idea.priority ? (
                   <span className="shrink-0">
-                    <PriorityPicker target={{ kind: "idea", id: idea.id }} priority={idea.priority.value} votes={idea.priority.votes} yourVote={idea.priority.yourVote} canVote={idea.priority.canVote} />
+                    <PriorityPicker target={{ kind: "issue", id: idea.id }} priority={idea.priority.value} votes={idea.priority.votes} yourVote={idea.priority.yourVote} canVote={idea.priority.canVote} />
                   </span>
                 ) : null}
                 {/* Where it stands: review with its approvals, rejected or archived. */}
@@ -126,7 +126,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
           <div className="issues-table-heading">
             {/* Each column sorts the list on the server; the choice is kept in a cookie (#column-sort). */}
             <span className="min-w-0 flex-1">
-              <SortHeader label="Idea" current={sort} first="title" second="title_desc" firstDescending={false} cookie={IDEA_SORT_COOKIE} />
+              <SortHeader label="Ticket" current={sort} first="title" second="title_desc" firstDescending={false} cookie={IDEA_SORT_COOKIE} />
             </span>
             <span className="hidden w-24 shrink-0 md:block">
               <SortHeader label="Last update" current={sort} first="updated" second="updated_asc" cookie={IDEA_SORT_COOKIE} />

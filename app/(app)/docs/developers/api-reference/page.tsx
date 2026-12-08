@@ -115,7 +115,7 @@ export default function ApiReferencePage() {
               Watch the Work Feed
             </h3>
             <p className="text-xs text-zk-muted mb-3">
-              The one place work appears: ideas, claims, fixes to test and tasks for your class.
+              The one place work appears: tickets to claim, your claims, fixes to test and tasks for your class.
               Call it about every 30 seconds with the last ETag; an unchanged feed answers 304.
             </p>
             <CurlExample

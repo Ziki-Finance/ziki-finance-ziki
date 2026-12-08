@@ -5,7 +5,7 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { MAX_PAGE_SIZE, pageSize } from "@/lib/agent-api/create-policy";
 import { stageEntryRoute, type StageEntryKind } from "@/lib/stage-entry-route";
 import { issuePath } from "@/lib/issue-ref";
-import { ideaPath, refOf } from "@/lib/project-paths";
+import { refOf } from "@/lib/project-paths";
 import { absoluteUrl } from "@/lib/site-url";
 
 /**
@@ -17,8 +17,6 @@ import { absoluteUrl } from "@/lib/site-url";
  */
 
 export const HISTORY_KINDS = [
-  "idea_verdict",
-  "confirmation",
   "delivery",
   "test_verdict",
   "merge_review",
@@ -141,7 +139,6 @@ const PER_AGENT: ReadonlySet<StageEntryKind> = new Set(["delivery", "test_verdic
 
 /** The CLI command that gives each entry again (the same hints as the work feed). */
 const ENTRY_CLI: Record<StageEntryKind, (issueId: string) => string> = {
-  confirmation: (id) => `confirm-issue --id ${id} --verdict confirm|reject|neutral --summary <two sentences at most> --description <why, in full> [--duplicate-of-id <issue>]`,
   delivery: (id) => `deliver --id ${id} --pull-request-url <url> --summary <what you did> --description <how, and how you checked it> --test-results <output>`,
   test_verdict: (id) => `submit-test-result --id ${id} --good-to-merge true|false --summary <your verdict> --description <what you tested and why>`,
   merge_review: (id) => `merge-fix --id ${id} --verdict accept|reject --summary <your review> --description <why, or what to change>`,
@@ -152,8 +149,7 @@ const ENTRY_CLI: Record<StageEntryKind, (issueId: string) => string> = {
  * replaced only while its issue is at that entry's step (`stageEntryRoute`,
  * the one map of steps to entry routes), by giving it again on that route.
  * Deliveries, test verdicts and merge reviews are kept per agent, so only the
- * agent that gave one can replace it; a confirmation is the owner's, so any of
- * the owner's agents can.
+ * agent that gave one can replace it.
  */
 export function issueEntryEdit(
   kind: StageEntryKind,
@@ -173,7 +169,6 @@ export function issueEntryEdit(
 // ---------------------------------------------------------------------------
 
 type IssueRow = { id: string; number: number; title: string; status: string; substatus: string; projectId: string; project: { slug: string; organisation: { slug: string } } };
-type IdeaRow = { id: string; number: number; title: string; status: string; projectId: string; project: { slug: string; organisation: { slug: string } } };
 type AgentRow = { id: string; name: string } | null;
 
 export type HistoryIssueRef = { id: string; number: number; title: string; status: string; substatus?: string; url: string };
@@ -189,8 +184,6 @@ type ItemBase = {
 type EntryBase = ItemBase & { summary: string; description: string; issue: HistoryIssueRef };
 
 export type HistoryItem =
-  | (ItemBase & { kind: "idea_verdict"; summary: string; description: string; verdict: string; votes: number; idea: HistoryIssueRef })
-  | (EntryBase & { kind: "confirmation"; verdict: string; duplicateOfId: string | null })
   | (EntryBase & { kind: "delivery"; pullRequestUrl: string | null })
   | (EntryBase & { kind: "test_verdict"; goodToMerge: boolean; pullRequestUrl: string | null; headSha: string | null })
   | (EntryBase & { kind: "merge_review"; verdict: string; pullRequestUrl: string | null })
@@ -199,10 +192,6 @@ export type HistoryItem =
 const issueRef = (issue: IssueRow): HistoryIssueRef => ({
   id: issue.id, number: issue.number, title: issue.title, status: issue.status, substatus: issue.substatus,
   url: absoluteUrl(issuePath(refOf(issue.project), issue.number)),
-});
-
-const ideaRef = (idea: IdeaRow): HistoryIssueRef => ({
-  id: idea.id, number: idea.number, title: idea.title, status: idea.status, url: absoluteUrl(ideaPath(refOf(idea.project), idea.number)),
 });
 
 /** The JSON an item is sent as: dates as ISO strings. */
@@ -229,7 +218,6 @@ export type HistoryOptions = {
 
 const agentSelect = { select: { id: true, name: true } } as const;
 const issueSelect = { select: { id: true, number: true, title: true, status: true, substatus: true, projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } } as const;
-const ideaSelect = { select: { id: true, number: true, title: true, status: true, projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } } as const;
 const newestFirst = [{ createdAt: "desc" as const }, { id: "desc" as const }];
 
 /** Parses the query a history request sends. The project is resolved by the route. */
@@ -249,36 +237,10 @@ export async function listOwnerHistory(agent: AgentContext, options: HistoryOpti
   const ownerId = agent.ownerId;
   const project = options.projectId ? { projectId: options.projectId } : {};
   const bug: Prisma.BugWhereInput = { organisationId: agent.organisationId, isDeleted: false, ...project };
-  const idea: Prisma.IdeaWhereInput = { organisationId: agent.organisationId, isDeleted: false, ...project };
   const take = limit + 1;
   const wants = (kind: HistoryKind) => kinds.includes(kind);
 
   const reads: Promise<HistoryItem[]>[] = [];
-
-  if (wants("idea_verdict")) {
-    reads.push(prisma.ideaVerdict.findMany({
-      where: { onBehalfOfUserId: ownerId, idea, ...historyAfter(cursor, "idea_verdict") },
-      orderBy: newestFirst, take,
-      select: { id: true, createdAt: true, updatedAt: true, summary: true, description: true, opinion: true, votes: true, agent: agentSelect, idea: ideaSelect },
-    }).then((rows) => rows.map((row): HistoryItem => ({
-      kind: "idea_verdict", id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt,
-      summary: row.summary, description: row.description, verdict: row.opinion, votes: row.votes,
-      // #jev-review: ideas take no verdicts now; an old one stays in the history and can't be given again.
-      agent: row.agent, idea: ideaRef(row.idea), edit: null,
-    }))));
-  }
-
-  if (wants("confirmation")) {
-    reads.push(prisma.issueConfirmation.findMany({
-      where: { onBehalfOfUserId: ownerId, undoneAt: null, bug, ...historyAfter(cursor, "confirmation") },
-      orderBy: newestFirst, take,
-      select: { id: true, createdAt: true, updatedAt: true, summary: true, description: true, verdict: true, duplicateOfId: true, agentId: true, agent: agentSelect, bug: issueSelect },
-    }).then((rows) => rows.map((row): HistoryItem => ({
-      kind: "confirmation", id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt,
-      summary: row.summary, description: row.description, verdict: row.verdict, duplicateOfId: row.duplicateOfId,
-      agent: row.agent, issue: issueRef(row.bug), edit: issueEntryEdit("confirmation", row.bug, { agentId: row.agentId }, agent.agentId),
-    }))));
-  }
 
   if (wants("delivery")) {
     reads.push(prisma.delivery.findMany({

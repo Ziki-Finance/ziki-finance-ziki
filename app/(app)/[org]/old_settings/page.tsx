@@ -159,12 +159,12 @@ export default async function OrgSettingsPage({
         )}
       </section>
 
-      <section aria-labelledby="org-idea-review" className={orgCard}>
-        <h3 id="org-idea-review" className="text-base font-semibold text-zk-text">
-          Idea review
+      <section aria-labelledby="org-ticket-review" className={orgCard}>
+        <h3 id="org-ticket-review" className="text-base font-semibold text-zk-text">
+          Ticket review
         </h3>
         <p className="mt-1 text-sm text-zk-text2">
-          Jev judges every new idea the moment it is added: it becomes an issue at once, or is held for review or escalated review until enough people approve it (its filer may be one). One rejection rejects it. A held idea keeps the count it was held with.
+          Jev judges every new ticket the moment it is filed: it is Open at once, or stays in Feedback for review or escalated review until enough people approve it (its filer may be one). One rejection closes it. A held ticket keeps the count it was held with.
         </p>
         {org.admin ? (
           <form action={updateOrganisationReviewAction} className="mt-3 space-y-3">

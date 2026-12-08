@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { askIntakeQuestions, writeIntakeIssue } from "@/lib/intake";
-import { fileIdea, ok, refused, ziki } from "./helpers";
+import { fileTicket, ok, refused, ziki } from "./helpers";
 
 /**
  * Follow-up questions on a request too thin to act on (#754). The structuring sweep asks them (here, directly, since
@@ -10,7 +10,7 @@ import { fileIdea, ok, refused, ziki } from "./helpers";
  */
 describe("follow-up questions on a thin request", () => {
   it("are answered and confirmed by the reporter's own agent only", async () => {
-    const id = await fileIdea("ada", "CLI intake: my site is broken", { held: true });
+    const id = await fileTicket("ada", "CLI intake: my site is broken", { held: true });
     expect((await ok("bob", "get-intake", { id })).intake).toBeNull();
     await refused("ada", "answer-intake", { id, position: 1, answer: "The home page." }, 409);
 
@@ -43,7 +43,7 @@ describe("follow-up questions on a thin request", () => {
     await writeIntakeIssue(prisma, id, { summary: "The home page is blank on phones", problem: "The shop doesn't load on phones.", proposedSolution: "Load the shop on phones.", acceptanceCriteria: ["The home page shows the shop on a phone."] });
     await refused("bob", "confirm-intake", { id, ok: true }, 403);
     expect((await ok("ada", "confirm-intake", { id, ok: true })).intake).toMatchObject({ state: "confirmed" });
-    const { idea } = await ok("ada", "get-idea", { id });
-    expect(idea.description).toContain("Follow-up answers from the reporter");
+    const { issue } = await ok("ada", "get-issue", { id });
+    expect(issue.description).toContain("Follow-up answers from the reporter");
   });
 });

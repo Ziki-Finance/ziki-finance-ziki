@@ -9,6 +9,8 @@ import { publish } from "@/lib/agent-api/events";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { HAND_CLOSE_REASONS, type HandCloseReason } from "@/lib/close-reasons";
+import { approveLocked, lockedTicket } from "@/lib/ticket-review";
+import { IssueApiError } from "@/lib/agent-api/errors";
 
 /** The body of `POST /api/v1/issues/{id}/status` (#manager-status). */
 export const handMoveBodySchema = z
@@ -45,7 +47,7 @@ export async function moveIssueByHand(
   const fail = (status: 404 | 409 | 400, error: string, message: string): HandMoveResult => ({ ok: false, status, error, message });
   const existing = await prisma.bug.findUnique({
     where: { id: bugId },
-    select: { id: true, title: true, status: true, substatus: true, isDeleted: true, organisationId: true, reporterId: true },
+    select: { id: true, title: true, status: true, substatus: true, isDeleted: true, organisationId: true, projectId: true, reporterId: true },
   });
   if (!existing || existing.isDeleted) return fail(404, "not_found", "Issue not found");
 
@@ -57,6 +59,20 @@ export async function moveIssueByHand(
   if (trimmed.length > OWNER_NOTE_MAX) return fail(400, "note_too_long", `Keep the note under ${OWNER_NOTE_MAX} characters.`);
 
   const target = STATUS_OF[to];
+  // #one-ticket: approving a Feedback ticket is the one approval path (its event, the human approval gate).
+  if (existing.status === "feedback" && target === "open") {
+    try {
+      await prisma.$transaction(async (tx) => {
+        const scope = { organisationId: existing.organisationId, projectId: existing.projectId };
+        const locked = await lockedTicket(tx, scope, bugId);
+        await approveLocked(tx, scope, locked, { userId: by.userId, agentId: by.agent?.id ?? null }, by.agent ? { via: "agent_approve" } : { via: "owner" });
+      });
+    } catch (error) {
+      if (error instanceof IssueApiError) return fail(error.status === 404 ? 404 : 409, "not_approved", error.message);
+      throw error;
+    }
+    return { ok: true, from: existing.substatus, to };
+  }
   const leavesWork = target === "open" || target === "closed";
   const data = {
     ...moveTo(to),

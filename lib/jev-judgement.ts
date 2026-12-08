@@ -1,4 +1,4 @@
-import type { JevRecord } from "@/lib/idea-review";
+import type { JevRecord } from "@/lib/ticket-review";
 
 /**
  * Jev's saved judgement in plain words (#1636), for the Requires confirmation step of the issue page's Status: what

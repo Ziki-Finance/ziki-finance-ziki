@@ -112,7 +112,6 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
       _count: {
         select: {
           bugs: { where: OPEN_ISSUES_WHERE },
-          ideas: { where: { isDeleted: false, status: "open" } },
         },
       },
     },

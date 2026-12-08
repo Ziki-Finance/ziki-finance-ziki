@@ -2,7 +2,7 @@ import type { PrismaClient, Status } from "@prisma/client";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { issuePath } from "@/lib/issue-ref";
-import { ideaPath, refOf } from "@/lib/project-paths";
+import { refOf } from "@/lib/project-paths";
 import { absoluteUrl } from "@/lib/site-url";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 
@@ -18,49 +18,31 @@ const projectSelect = { id: true, slug: true, name: true, organisation: { select
 const OPEN_STATUSES: readonly Status[] = ["open", "in_progress", "done", "merge"];
 
 /**
- * #1627: what a ticket number names in the organisation: an issue, or an idea (and the issue it became, once
- * converted), with its project, so an agent no longer has to try each project in turn.
+ * #1627: what a ticket number names in the organisation, with its project, so an agent no longer has to try each
+ * project in turn. An old idea's number names the ticket it became (#one-ticket).
  */
 export async function lookupTicket(db: PrismaClient, organisationId: string, raw: string) {
   const ref = parseIssueRef(raw);
   if (ref.kind !== "number") throw new IssueApiError(400, "Give a ticket number, such as 1627 or #1627.", { error: "invalid_request", field: "number" });
   const issueSelect = { id: true, number: true, title: true, status: true, substatus: true, project: { select: projectSelect } } as const;
-  const issue = await db.bug.findFirst({ where: { organisationId, number: ref.number, isDeleted: false }, select: issueSelect });
-  if (issue) {
-    return {
-      kind: "issue" as const,
-      number: issue.number,
-      id: issue.id,
-      title: issue.title,
-      status: issue.status,
-      substatus: issue.substatus,
-      projectId: issue.project.id,
-      projectSlug: issue.project.slug,
-      url: absoluteUrl(issuePath(refOf(issue.project), issue.number)),
-      issue: { id: issue.id, number: issue.number },
-    };
-  }
-  const idea = await db.idea.findFirst({
-    where: { organisationId, number: ref.number, isDeleted: false },
-    select: { id: true, number: true, title: true, status: true, project: { select: projectSelect }, issue: { select: issueSelect } },
+  // #one-ticket: an old idea number leads to the ticket it became, through its alias.
+  const alias = await db.issueNumberAlias.findFirst({ where: { organisationId, number: ref.number }, select: { bugId: true } });
+  const issue = await db.bug.findFirst({
+    where: { organisationId, isDeleted: false, ...(alias ? { id: alias.bugId } : { number: ref.number }) },
+    select: issueSelect,
   });
-  if (!idea) throw new IssueApiError(404, "No issue or idea in this organisation has that number.", { error: "not_found", message: "No issue or idea in this organisation has that number." });
-  // A converted idea resolves to its ticket.
-  const converted = idea.issue;
+  if (!issue) throw new IssueApiError(404, "No ticket in this organisation has that number.", { error: "not_found", message: "No ticket in this organisation has that number." });
   return {
-    kind: converted ? ("issue" as const) : ("idea" as const),
-    number: converted ? converted.number : idea.number,
-    id: converted ? converted.id : idea.id,
-    title: converted ? converted.title : idea.title,
-    status: converted ? converted.status : idea.status,
-    substatus: converted ? converted.substatus : null,
-    projectId: (converted ?? idea).project.id,
-    projectSlug: (converted ?? idea).project.slug,
-    url: converted
-      ? absoluteUrl(issuePath(refOf(converted.project), converted.number))
-      : absoluteUrl(ideaPath(refOf(idea.project), idea.number)),
-    issue: converted ? { id: converted.id, number: converted.number } : null,
-    idea: { id: idea.id, number: idea.number, status: idea.status },
+    kind: "issue" as const,
+    number: issue.number,
+    id: issue.id,
+    title: issue.title,
+    status: issue.status,
+    substatus: issue.substatus,
+    projectId: issue.project.id,
+    projectSlug: issue.project.slug,
+    url: absoluteUrl(issuePath(refOf(issue.project), issue.number)),
+    issue: { id: issue.id, number: issue.number },
   };
 }
 

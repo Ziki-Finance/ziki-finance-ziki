@@ -5,18 +5,22 @@
  * | reason              | when |
  * | ------------------- | ---- |
  * | superseded          | another change made it obsolete |
+ * | invalid             | not a real problem or request: no content, spam, a misunderstanding (#one-ticket) |
+ * | wrong_project       | filed in the wrong project (#one-ticket) |
  * | not_reproducible    | repeated current checks can't reproduce it; it can be reopened with fresh evidence |
  * | already_implemented | the requested behaviour already exists when assessed |
  * | duplicate           | another issue owns the same work (sets `Bug.duplicateOfId`) |
  * | done_elsewhere      | another pull request or issue already did the work, at any stage (sets `Bug.doneByIssueId` / `doneByPullRequestUrl`, #786) |
  * | not_planned         | a valid request consciously declined, with the reason recorded |
  * | withdrawn           | the reporter or the person it is for cancels it (no votes) |
- * | rejected            | confirmations rejected it and it sat open for two days (#pipeline-cleanup, no votes) |
+ * | rejected            | a reviewer turned it down while it was Feedback (#jev-review, no votes) |
  *
  * Kept free of database imports so pages and components can use it.
  */
 export const CLOSE_REASONS = [
   "superseded",
+  "invalid",
+  "wrong_project",
   "not_reproducible",
   "already_implemented",
   "duplicate",
@@ -27,9 +31,14 @@ export const CLOSE_REASONS = [
 ] as const;
 export type CloseReason = (typeof CLOSE_REASONS)[number];
 
-/** The reasons agents suggest and managers close with. Withdrawn is the owner's own, without votes. */
+/**
+ * The reasons agents suggest and managers close with; the agent holding a ticket closes with them at once, without votes
+ * (#one-ticket). Withdrawn is the owner's own, without votes.
+ */
 export const VOTED_CLOSE_REASONS = [
   "superseded",
+  "invalid",
+  "wrong_project",
   "not_reproducible",
   "already_implemented",
   "duplicate",
@@ -44,6 +53,8 @@ export type VotedCloseReason = (typeof VOTED_CLOSE_REASONS)[number];
  */
 export const HAND_CLOSE_REASONS = [
   "superseded",
+  "invalid",
+  "wrong_project",
   "not_reproducible",
   "already_implemented",
   "not_planned",
@@ -55,6 +66,8 @@ export const REOPENABLE_CLOSE_REASONS = ["not_reproducible"] as const satisfies 
 
 const LABELS: Record<CloseReason, string> = {
   superseded: "superseded",
+  invalid: "invalid",
+  wrong_project: "wrong project",
   not_reproducible: "not reproducible",
   already_implemented: "already implemented",
   duplicate: "duplicate",
@@ -67,13 +80,15 @@ const LABELS: Record<CloseReason, string> = {
 /** What each reason means, for tool descriptions and the work feed. */
 export const CLOSE_REASON_MEANING: Record<CloseReason, string> = {
   superseded: "another change made it obsolete",
+  invalid: "not a real problem or request (no content, spam, a misunderstanding)",
+  wrong_project: "it belongs to another project",
   not_reproducible: "repeated current checks can't reproduce it",
   already_implemented: "the requested behaviour already exists",
   duplicate: "another issue owns the same work",
   done_elsewhere: "another pull request or issue already did the work",
   not_planned: "a valid request, consciously declined",
   withdrawn: "the reporter or the person it is for cancelled it",
-  rejected: "the confirmations rejected it and it left the pipeline",
+  rejected: "a reviewer turned it down before it was approved",
 };
 
 export function isCloseReason(value: unknown): value is CloseReason {

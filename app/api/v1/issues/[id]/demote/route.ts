@@ -4,11 +4,11 @@ import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issu
 import { demoteIssue, demoteIssueSchema } from "@/lib/agent-api/demote-issue";
 
 /**
- * POST /api/v1/issues/{id}/demote — a manager agent sends an issue converted too soon back to its idea (#801), with
- * a `summary` (at most two sentences) and a `description` of why. Only at Open · Requires confirmation with no
- * confirmations, claim or pull request.
+ * POST /api/v1/issues/{id}/demote — a manager agent sends a ticket approved too soon back to Feedback · Needs review
+ * (#801), with a `summary` (at most two sentences) and a `description` of why. Only at Open with no claim or pull
+ * request.
  *
- * 200 `{ issueId, issueNumber, ideaId, ideaNumber, ideaStatus: "open", demotedAt }`.
+ * 200 `{ issueId, issueNumber, status: "feedback", substatus: "needs_review", demotedAt }`.
  * 409 `not_demotable` with `blockers` naming what depends on the issue.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {

@@ -7,10 +7,6 @@ const findMany = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: { project: { findFirst }, skillSubmission: { findMany } } }));
 const publishedTasks = vi.hoisted(() => vi.fn());
 const taskCounts = vi.hoisted(() => vi.fn());
-const proposalCount = vi.hoisted(() => vi.fn());
-const proposals = vi.hoisted(() => vi.fn());
-const proposalVotes = vi.hoisted(() => vi.fn());
-const myVerdicts = vi.hoisted(() => vi.fn());
 const proposalAgents = vi.hoisted(() => vi.fn());
 
 const membershipFindUnique = vi.hoisted(() => vi.fn());
@@ -25,7 +21,6 @@ const bugFindFirst = vi.hoisted(() => vi.fn());
 const membershipUpsert = vi.hoisted(() => vi.fn());
 const txMembershipFindFirst = vi.hoisted(() => vi.fn());
 const giveWelcomeBonus = vi.hoisted(() => vi.fn());
-const ideaFindFirst = vi.hoisted(() => vi.fn());
 const membershipFindMany = vi.hoisted(() => vi.fn());
 const bugFindUnique = vi.hoisted(() => vi.fn());
 const findProjectIssue = vi.hoisted(() => vi.fn());
@@ -40,8 +35,6 @@ vi.mock("@/lib/prisma", () => ({
     project: { findFirst, findUnique: projectFindUnique, findMany: projectFindMany },
     projectAgentRemoval: { findUnique: removalFindUnique },
     bug: { findUnique: bugFindUnique, findMany: publishedTasks, groupBy: taskCounts, count: bugCount, findFirst: bugFindFirst },
-    idea: { count: proposalCount, findMany: proposals, findFirst: ideaFindFirst },
-    ideaVerdict: { groupBy: proposalVotes, findMany: myVerdicts },
     agent: { findMany: proposalAgents },
     membership: { findUnique: membershipFindUnique, findMany: membershipFindMany },
     projectMembership: { findUnique: projectMembershipFindUnique, upsert: projectMembershipUpsert },
@@ -142,7 +135,7 @@ describe("issueProject organisation scope (#user-agents)", () => {
   });
 });
 
-describe("Rejected marketing ideas project isolation", () => {
+describe("Rejected marketing tickets project isolation", () => {
   const context = {
     organisationId: "organisation_zedu",
     project: { id: "project_web" },
@@ -151,30 +144,29 @@ describe("Rejected marketing ideas project isolation", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    proposalCount.mockReset();
-    proposalCount.mockResolvedValue(1);
-    proposals.mockReset();
-    proposals.mockResolvedValue([]);
+    bugCount.mockReset();
+    bugCount.mockResolvedValue(1);
+    publishedTasks.mockReset();
+    publishedTasks.mockResolvedValue([]);
     proposalAgents.mockReset();
     proposalAgents.mockResolvedValue([]);
   });
 
-  it("refuses access before reading marketing ideas", async () => {
+  it("refuses access before reading marketing tickets", async () => {
     // Marketing belongs to the organisation (#org-marketing): its pages act through its main project.
     section.requireOrgMarketing.mockResolvedValue({ org: "acme", project: "private" });
     section.requireProject.mockRejectedValue(new Error("NOT_FOUND"));
     await expect(
       RejectedIdeasPage({ params: Promise.resolve({ org: "acme" }), searchParams: Promise.resolve({}) }),
     ).rejects.toThrow("NOT_FOUND");
-    expect(proposals).not.toHaveBeenCalled();
+    expect(publishedTasks).not.toHaveBeenCalled();
   });
 
-  it("reads rejected and archived marketing ideas only inside the authorized organisation and project", async () => {
+  it("reads closed (not needed) marketing tickets only inside the authorized organisation and project", async () => {
     await readRejectedIdeas(context);
-    expect(proposals).toHaveBeenCalledWith(expect.objectContaining({
+    expect(publishedTasks).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        organisationId: "organisation_zedu", projectId: "project_web", track: "marketing",
-        status: { in: ["rejected", "archived"] },
+        organisationId: "organisation_zedu", projectId: "project_web", track: "marketing", status: "closed",
       }),
     }));
   });
@@ -277,20 +269,18 @@ describe("joinOpenProjectAction (#earnings)", () => {
     expect(projectJoinRequestUpsert).not.toHaveBeenCalled();
   });
 
-  it("opens the project's Ideas when it has no marketing tasks waiting", async () => {
+  it("opens the project's Feedback when it has no marketing tasks waiting", async () => {
     findFirst.mockResolvedValue(open);
     bugCount.mockResolvedValue(0);
     // Product work in it: an ordinary project.
-    bugFindFirst.mockImplementation(async ({ where }: { where: { track: string } }) => (where.track === "product" ? { id: "b" } : null));
-    ideaFindFirst.mockResolvedValue(null);
+    bugFindFirst.mockImplementation(async ({ where }: { where: { track: unknown } }) => (where.track === "product" || JSON.stringify(where.track).includes("product") ? { id: "b" } : null));
     expect(await joinOpenProjectAction("p-1")).toEqual({ ok: true, href: "/ziki/ziki-marketing/new" });
   });
 
-  it("opens an all-marketing project's Marketing tab while its tasks are all still ideas (#marketing-home)", async () => {
+  it("opens an all-marketing project's Marketing tab while its tasks all wait in Feedback (#marketing-home)", async () => {
     findFirst.mockResolvedValue(open);
     bugCount.mockResolvedValue(0);
-    bugFindFirst.mockResolvedValue(null);
-    ideaFindFirst.mockImplementation(async ({ where }: { where: { track: string } }) => (where.track === "marketing" ? { id: "i" } : null));
+    bugFindFirst.mockImplementation(async ({ where }: { where: { track: unknown } }) => (where.track === "marketing" ? { id: "i" } : null));
     expect(await joinOpenProjectAction("p-1")).toEqual({ ok: true, href: "/ziki/marketing" });
   });
 

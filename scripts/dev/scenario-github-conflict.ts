@@ -9,7 +9,7 @@
  *
  * Additive only: it never resets or reseeds. It writes into the Demo
  * organisation from `pnpm db:fixtures` (load that first) with fixed ids
- * (`scn-gc-*`); a rerun deletes and recreates just this scenario's idea and
+ * (`scn-gc-*`); a rerun deletes and recreates just this scenario's
  * issue. It refuses to run against anything but a local database.
  *
  * Sign in as demo@fixtures.local. Locally Ziki can't read the pull request on
@@ -76,7 +76,6 @@ async function main() {
     const at = (ago: number) => new Date(now - ago);
 
     // Start over: the issue cascades to its claim, delivery, reports and activity.
-    await db.idea.deleteMany({ where: { id: `${P}-idea` } });
     await db.bug.deleteMany({ where: { id: `${P}-issue` } });
 
     const createdAt = at(12 * DAY);
@@ -98,24 +97,6 @@ async function main() {
         createdAt,
       },
       select: { id: true, number: true },
-    });
-
-    await db.idea.create({
-      data: {
-        id: `${P}-idea`,
-        title: TITLE,
-        summary: SUMMARY,
-        description: DESCRIPTION,
-        status: "converted",
-        organisationId: organisation.id,
-        projectId: project.id,
-        reporterId: FIXER_USER,
-        beneficiaryUserId: FIXER_USER,
-        createdByAgentId: FIXER_AGENT,
-        convertedAt: createdAt,
-        issueId: issue.id,
-        createdAt: at(12 * DAY + HOUR),
-      },
     });
 
     // Assigned to the fixer: its claim is still active.
@@ -157,7 +138,7 @@ async function main() {
     const headline = "merge conflicts with main.";
     const note = `GitHub can't merge pull request #${PR_NUMBER} yet: ${headline}\nThe branch and main changed the same lines. Merge main into ${HEAD_REF}, resolve the conflicting files and push.`;
     const activities = [
-      { ago: 12 * DAY, type: "created", summary: "Converted from an idea", metadata: null },
+      { ago: 12 * DAY, type: "created", summary: "Filed", metadata: null },
       { ago: 10 * DAY, type: "status_changed", summary: "Open → In progress", metadata: { field: "status", from: "open", to: "in_progress" } },
       { ago: 7 * DAY, type: "status_changed", summary: "In progress → Requires review", metadata: { field: "status", from: "in_progress", to: "requires_review" } },
       { ago: 7 * DAY - 3 * HOUR, type: "status_changed", summary: "Requires review → Done", metadata: { field: "status", from: "requires_review", to: "done" } },

@@ -201,7 +201,7 @@ async function earlierOpenRows(
       id: true,
       title: true,
       item: { select: { title: true, kind: true } },
-      finding: { select: { bug: { select: { status: true, isDeleted: true } }, idea: { select: { status: true, isDeleted: true } } } },
+      finding: { select: { bug: { select: { status: true, isDeleted: true } } } },
     },
   });
 }

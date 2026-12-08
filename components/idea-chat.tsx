@@ -17,7 +17,7 @@ import { TOOL_BUTTON } from "@/lib/ui-style";
 function titleFrom(text: string): string {
   const line = text.split("\n").map((l) => l.replace(/^[#>*\-\s]+/, "").trim()).find(Boolean) ?? "";
   const title = line.length > 120 ? `${line.slice(0, 117).trimEnd()}…` : line;
-  return title.length >= 3 ? title : "New idea";
+  return title.length >= 3 ? title : "New ticket";
 }
 
 /**
@@ -128,10 +128,10 @@ export function IdeaChat({
     }
     // #llm-budget: filed as typed because the organisation's LLM allowance is used up.
     if (result?.notice) setError(result.notice);
-    if (chatSlug && result?.ideaNumber) {
+    if (chatSlug && result?.ticketNumber) {
       files.clear();
       router.refresh();
-      window.dispatchEvent(new CustomEvent(IDEA_ADDED_EVENT, { detail: { number: result.ideaNumber } }));
+      window.dispatchEvent(new CustomEvent(IDEA_ADDED_EVENT, { detail: { number: result.ticketNumber } }));
     }
   }
 
@@ -192,7 +192,7 @@ export function IdeaChat({
         }
       } catch (thrown) {
         unstable_rethrow(thrown);
-        setError("Could not send the idea. Try again.");
+        setError("Could not send the ticket. Try again.");
       }
     });
   }
@@ -207,11 +207,11 @@ export function IdeaChat({
           requestAnimationFrame(() => boxRef.current?.focus());
         }}
         aria-expanded={open}
-        title="Add Idea"
+        title="Add ticket"
         className={`issues-new ${TOOL_BUTTON} justify-center ${className}`}
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        Add Idea
+        Add ticket
       </button>
     </>
   );
@@ -286,7 +286,7 @@ export function IdeaChat({
           ref={panelRef}
           role="group"
           data-idea-chat-open=""
-          aria-label="Add an idea"
+          aria-label="Add a ticket"
           // In the header bar, to the right of the Add Idea button, above the table: it takes
           // the rest of the bar (its own row when there's no room) and the bar grows to hold it.
           className={`min-w-0 flex-1 basis-72 ${className}`}
@@ -312,7 +312,7 @@ export function IdeaChat({
               value={text}
               disabled={pending}
               maxLength={5000}
-              placeholder={placeholder ?? "Describe your idea: what's wrong or missing, and what should happen…"}
+              placeholder={placeholder ?? "Describe it: what's wrong or missing, and what should happen…"}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -333,7 +333,7 @@ export function IdeaChat({
                 type="button"
                 onClick={send}
                 disabled={pending || files.uploading || !text.trim()}
-                aria-label={chatSlug ? "Send" : "Send idea"}
+                aria-label={chatSlug ? "Send" : "Send ticket"}
                 title="Send"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30"
               >

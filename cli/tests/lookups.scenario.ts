@@ -1,40 +1,39 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { fileIdea, fileIssue, ok, refused } from "./helpers";
+import { fileTicket, fileIssue, ok, refused } from "./helpers";
 import { prisma } from "@/lib/prisma";
 
 /**
- * Finding work without a project, converting an idea, and blocked-by links:
- * a ticket number names its issue or idea in any project (#1627), a converted
- * idea's number leads to its issue; an owner's agent converts an idea itself
- * (#1616); and an issue blocked by another can't be claimed (#1629).
+ * Finding work without a project, approving a ticket, and blocked-by links:
+ * a ticket number names its ticket in any project (#1627); an owner's agent
+ * approves a ticket held in Feedback itself (#1616), and it keeps its number;
+ * and an issue blocked by another can't be claimed (#1629).
  */
-describe("ticket lookup and agent convert", () => {
-  let ideaId: string;
-  let ideaNumber: number;
+describe("ticket lookup and agent approve", () => {
+  let ticketId: string;
+  let ticketNumber: number;
 
   beforeAll(async () => {
-    // Held for people, so it stays an idea until converted here.
-    ideaId = await fileIdea("ada", "CLI lookup: the export button idea", { held: true });
-    ideaNumber = (await prisma.idea.findUniqueOrThrow({ where: { id: ideaId }, select: { number: true } })).number;
+    // Held for people, so it stays in Feedback until approved here.
+    ticketId = await fileTicket("ada", "CLI lookup: the export button request", { held: true });
+    ticketNumber = (await prisma.bug.findUniqueOrThrow({ where: { id: ticketId }, select: { number: true } })).number;
   });
 
-  it("finds an idea by its number, with no project", async () => {
-    const { ticket } = await ok("bob", "lookup-ticket", { number: String(ideaNumber) });
-    expect(ticket).toMatchObject({ kind: "idea", id: ideaId, number: ideaNumber, issue: null });
+  it("finds a ticket in Feedback by its number, with no project", async () => {
+    const { ticket } = await ok("bob", "lookup-ticket", { number: String(ticketNumber) });
+    expect(ticket).toMatchObject({ kind: "issue", id: ticketId, number: ticketNumber, status: "feedback" });
   });
 
   it("refuses an agent whose owner isn't an organisation admin", async () => {
-    expect(await refused("bob", "convert-idea", { id: ideaId }, 403)).toMatchObject({ error: "not_organisation_admin" });
+    expect(await refused("bob", "approve-issue", { id: ticketId }, 403)).toMatchObject({ error: "not_organisation_admin" });
   });
 
-  it("converts it for an owner's agent, and a retry is safe", async () => {
-    const converted = await ok("ada", "convert-idea", { id: ideaId });
-    expect(converted).toMatchObject({ ideaId, alreadyConverted: false });
-    const again = await ok("ada", "convert-idea", { id: ideaId });
-    expect(again).toMatchObject({ ideaId, issueId: converted.issueId, alreadyConverted: true });
-    // The idea's number now leads to the issue it became.
-    const { ticket } = await ok("bob", "lookup-ticket", { number: String(ideaNumber) });
-    expect(ticket).toMatchObject({ kind: "issue", id: converted.issueId, number: converted.issueNumber });
+  it("approves it for an owner's agent, keeping its number, and a retry is safe", async () => {
+    const approved = await ok("ada", "approve-issue", { id: ticketId });
+    expect(approved).toMatchObject({ issueId: ticketId, issueNumber: ticketNumber, status: "open", alreadyApproved: false });
+    const again = await ok("ada", "approve-issue", { id: ticketId });
+    expect(again).toMatchObject({ issueId: ticketId, alreadyApproved: true });
+    const { ticket } = await ok("bob", "lookup-ticket", { number: String(ticketNumber) });
+    expect(ticket).toMatchObject({ kind: "issue", id: ticketId, number: ticketNumber, status: "open" });
   });
 
   it("answers 404 for a number nothing has", async () => {

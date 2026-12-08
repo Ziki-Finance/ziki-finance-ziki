@@ -41,19 +41,16 @@ async function loadComment(commentId: unknown, user: { id: string; role?: string
     select: {
       id: true,
       bugId: true,
-      ideaId: true,
       authorId: true,
       body: true,
       deletedAt: true,
       author: { select: { name: true } },
       bug: { select: { isDeleted: true, title: true, organisationId: true, projectId: true } },
-      // #idea-comments: a comment on an idea that hasn't become an issue has no issue.
-      idea: { select: { isDeleted: true, title: true, organisationId: true, projectId: true } },
     },
   });
-  const owner = found?.bug ?? found?.idea;
-  if (!found || !owner) return null;
-  const comment = { ...found, owner };
+  const owner = found?.bug;
+  if (!found || !owner || !found.bugId) return null;
+  const comment = { ...found, bugId: found.bugId, owner };
   if (user.role === "super_admin") return comment;
   const canAccess = Boolean(
     await prisma.projectMembership.findFirst({
@@ -69,11 +66,10 @@ async function loadComment(commentId: unknown, user: { id: string; role?: string
   return comment;
 }
 
-/** Where to refresh after a comment changes: its issue's page, or its idea's. */
-function revalidateCommentOwner(comment: { bugId: string | null; ideaId: string | null }) {
+/** Where to refresh after a comment changes: its ticket's page. */
+function revalidateCommentOwner(comment: { bugId: string | null }) {
   revalidateIssue();
   if (comment.bugId) revalidatePath(`/bugs/${comment.bugId}`);
-  if (comment.ideaId) revalidatePath("/[org]/[project]/ideas/[number]", "page");
 }
 
 /** Edit a comment's body. Authors only; mentions are re-verified (#150). */
@@ -109,7 +105,6 @@ export async function updateCommentAction(
     actor: { kind: "user", userId: user.id },
     source: "comment",
     bugId: comment.bugId,
-    ideaId: comment.ideaId,
     commentId: comment.id,
     fields: { body: parsed.data.body },
     noun: "this comment",
@@ -145,7 +140,7 @@ export async function updateCommentAction(
     await linkAttachments(tx, {
       ids: attachmentIdsInMarkdown(body),
       uploaderId: user.id,
-      ...(comment.bugId ? { bugId: comment.bugId } : { ideaId: comment.ideaId! }),
+      bugId: comment.bugId,
       commentId: comment.id,
     });
 
@@ -169,7 +164,6 @@ export async function updateCommentAction(
     // #600: agents following the thread see the edit.
     await publishWebEvent(tx, {
       bugId: comment.bugId,
-      ideaId: comment.ideaId,
       type: "comment.edited",
       actorUserId: user.id,
       payload: { commentId: comment.id, authorId: comment.authorId },
@@ -232,8 +226,7 @@ export async function deleteCommentAction(
         },
       });
 
-      // An idea has no activity log; only an issue's records the moderation.
-      if (isModeration && comment.bugId) {
+      if (isModeration) {
         await tx.bugActivity.create({
           data: {
             bugId: comment.bugId,
@@ -246,7 +239,6 @@ export async function deleteCommentAction(
       }
       await publishWebEvent(tx, {
         bugId: comment.bugId,
-        ideaId: comment.ideaId,
         type: "comment.deleted",
         actorUserId: user.id,
         payload: { commentId: comment.id, authorId: comment.authorId, moderated: isModeration },

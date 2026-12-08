@@ -18,7 +18,6 @@ export const GOVERNANCE_LABELS: Record<ProjectGovernanceValue, string> = {
  * The defaults reproduce the behaviour that used to live in module constants.
  */
 export type ProjectWorkflowValues = {
-  confirmationsNeeded: number;
   verdictsNeeded: number;
   autoMerge: boolean;
   abandonCheckMinutes: number;
@@ -32,8 +31,6 @@ export type ProjectWorkflowValues = {
 };
 
 export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.freeze({
-  // Two independent accepts of `real` confirm an issue.
-  confirmationsNeeded: 3,
   // Good-to-merge judgements weighing 3 accept a fix: three working agents, or
   // a manager or merger agent (2) and a working agent (1). Nobody decides alone.
   verdictsNeeded: 3,
@@ -59,13 +56,11 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
 });
 
 /**
- * Explicit issue ranges are fixed: confirmations/verdicts 1–5. The remaining settings had no documented limits, so these are
+ * Explicit issue ranges are fixed: verdicts 1–5. The remaining settings had no documented limits, so these are
  * practical guardrails, not product rules. Positive values are enforced in the
  * database too; the upper bounds keep a typo from disabling a workflow.
  */
 export const WORKFLOW_LIMITS = {
-  // 0 turns the gate off (#workflow-gates).
-  confirmationsNeeded: { min: 0, max: 5 },
   verdictsNeeded: { min: 1, max: 5 },
   abandonCheckMinutes: { min: 0, max: 10080 },
   abandonThreshold: { min: 1, max: 100 },
@@ -112,79 +107,9 @@ export const organisationApprovalsSchema = boundedInt("humanApprovalsNeeded", "H
 export const revisionLimitSchema = boundedInt("revisionLimit", "Revision limit");
 
 /** A stored row: the project's own human approvals count may be null, meaning its organisation's. */
-export type StoredWorkflow = Omit<Partial<ProjectWorkflowValues>, "humanApprovalsNeeded" | "confirmationsNeeded"> & {
+export type StoredWorkflow = Omit<Partial<ProjectWorkflowValues>, "humanApprovalsNeeded"> & {
   humanApprovalsNeeded?: number | null;
-  /** Null follows the organisation's (#workflow-gates). */
-  confirmationsNeeded?: number | null;
 };
-
-/**
- * Workflow gates (#workflow-gates): what a new issue waits for. An organisation sets them for its projects and a
- * project may set its own. Zero turns a gate off. Today there is one, the confirmations an issue needs; the human
- * approvals count is separate (#human-approval-gate), as is idea review (#jev-review).
- */
-export const WORKFLOW_GATES = ["confirmationsNeeded"] as const;
-export type WorkflowGate = (typeof WORKFLOW_GATES)[number];
-export type WorkflowGateValues = Pick<ProjectWorkflowValues, WorkflowGate>;
-/** A project's or an organisation's stored gates: null inherits (a project the organisation's, the organisation the built-in default). */
-export type StoredWorkflowGates = { [gate in WorkflowGate]?: number | null };
-
-export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
-  confirmationsNeeded: "Issue confirmations",
-};
-
-/** The gates of projects made before #workflow-gates, which they keep: the migration left them on each project. */
-export const LEGACY_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ confirmationsNeeded: 3 });
-
-/** The built-in default, when neither the project nor its organisation sets a gate: no confirmation gate. */
-export const BUILT_IN_WORKFLOW_GATES: Readonly<WorkflowGateValues> = Object.freeze({ confirmationsNeeded: 0 });
-
-/** The gates a project works by: its own, else its organisation's, else the built-in default. */
-export function resolveWorkflowGates(
-  project: StoredWorkflowGates | null | undefined,
-  organisation: StoredWorkflowGates | null | undefined,
-): WorkflowGateValues {
-  return {
-    confirmationsNeeded: project?.confirmationsNeeded ?? organisation?.confirmationsNeeded ?? BUILT_IN_WORKFLOW_GATES.confirmationsNeeded,
-  };
-}
-
-/** One gate from a form: a number (0 is off), null to inherit, or left out to keep. */
-const gateValue = (gate: WorkflowGate) => {
-  const { min, max } = WORKFLOW_LIMITS[gate];
-  const label = WORKFLOW_GATE_LABELS[gate];
-  return z
-    .number({ error: `${label} must be a number.` })
-    .int(`${label} must be a whole number.`)
-    .min(min, `${label} must be at least ${min}.`)
-    .max(max, `${label} must be at most ${max}.`)
-    .nullable()
-    .optional();
-};
-
-/** A project's or an organisation's gates as saved. */
-export const workflowGatesSchema = z.object({
-  confirmationsNeeded: gateValue("confirmationsNeeded"),
-});
-export type WorkflowGatesInput = z.infer<typeof workflowGatesSchema>;
-
-/**
- * Reads one gate from a form (components/workflow-gate-fields.tsx): mode "inherit" is null, "off" is 0, "on" takes the
- * number field. With no mode a number alone is that number, and a form with neither leaves the gate as it is
- * (undefined). A number that isn't one comes back as NaN for the schema to refuse.
- */
-export function gateFromForm(formData: FormData, gate: WorkflowGate): number | null | undefined {
-  const mode = formData.get(`${gate}Mode`);
-  const raw = formData.get(gate);
-  const number = () => {
-    const text = String(raw ?? "").trim();
-    return text === "" ? Number.NaN : Number(text);
-  };
-  if (mode === null) return raw === null ? undefined : number();
-  if (mode === "off") return 0;
-  if (mode === "on") return number();
-  return null;
-}
 
 /**
  * A stored row, with defaults for a missing row or a test double. `organisationHumanApprovalsNeeded` is the
@@ -195,7 +120,6 @@ export function workflowValues(
   organisationHumanApprovalsNeeded?: number | null,
 ): ProjectWorkflowValues {
   return {
-    confirmationsNeeded: row?.confirmationsNeeded ?? DEFAULT_PROJECT_WORKFLOW.confirmationsNeeded,
     verdictsNeeded: row?.verdictsNeeded ?? DEFAULT_PROJECT_WORKFLOW.verdictsNeeded,
     autoMerge: row?.autoMerge ?? DEFAULT_PROJECT_WORKFLOW.autoMerge,
     abandonCheckMinutes: row?.abandonCheckMinutes ?? DEFAULT_PROJECT_WORKFLOW.abandonCheckMinutes,

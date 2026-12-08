@@ -17,17 +17,15 @@ export function attachmentIdsInMarkdown(text: string | null | undefined): string
 }
 
 /**
- * What a file is attached to: an issue (and maybe one of its comments or
- * confirmation entries), an idea (#idea-table), or a private security finding
+ * What a file is attached to: a ticket (and maybe one of its comments), or a private security finding
  * (#security-findings), whose files only the people who may see it can read.
  */
 export type AttachmentTarget =
-  | { bugId: string; commentId?: string | null; confirmationId?: string | null }
-  | { ideaId: string; commentId?: string | null }
+  | { bugId: string; commentId?: string | null }
   | { securityFindingId: string };
 
 /**
- * Links freshly uploaded files to the issue, comment or idea being saved (#215).
+ * Links freshly uploaded files to the ticket or comment being saved (#215).
  * Only the uploader's own, not-yet-linked files can be claimed, so nobody can
  * attach - or steal - someone else's upload by guessing its id.
  */
@@ -37,13 +35,11 @@ export async function linkAttachments(
 ): Promise<number> {
   if (ids.length === 0) return 0;
   const result = await db.attachment.updateMany({
-    where: { id: { in: ids }, uploaderId, bugId: null, ideaId: null, commentId: null, confirmationId: null, securityFindingId: null },
+    where: { id: { in: ids }, uploaderId, bugId: null, commentId: null, securityFindingId: null },
     data:
       "securityFindingId" in target
         ? { securityFindingId: target.securityFindingId }
-        : "ideaId" in target
-          ? { ideaId: target.ideaId, commentId: target.commentId ?? null }
-          : { bugId: target.bugId, commentId: target.commentId ?? null, confirmationId: target.confirmationId ?? null },
+        : { bugId: target.bugId, commentId: target.commentId ?? null },
   });
   return result.count;
 }

@@ -5,17 +5,16 @@ import { feedItem, fileIssue, holdIssue, ok, refused, unique, ziki } from "./hel
 /** Talking about an issue and lining up work on it, through the CLI. */
 describe("working on issues together", () => {
   let id: string;
-  /** A converted issue still at Requires confirmation, filed once and reused. */
+  /** A freshly opened ticket nobody has claimed, filed once and reused. */
   let fresh: string;
 
   beforeAll(async () => {
-    // Replies under stage entries are for issues; ideas take comments (idea-comments.scenario.ts).
     id = await fileIssue("cara", "CLI collaboration: list goes blank", ["ada", "bob", "eli"]);
   });
 
-  it("takes a comment on the issue itself at any stage, before it is confirmed too", async () => {
+  it("takes a comment on the issue itself at any stage, before anyone claims it too", async () => {
     const { comment } = await ok("bob", "comment", { id, summary: "A short comment.", body: "I can reproduce this on Firefox." });
-    expect(comment).toMatchObject({ parentId: null, confirmationId: null });
+    expect(comment).toMatchObject({ parentId: null });
   });
 
   it("refuses the same agent posting the same comment again, naming the first (#1509)", async () => {
@@ -42,13 +41,11 @@ describe("working on issues together", () => {
 
   it("takes comments on the issue itself, and one-level replies to them", async () => {
     const { comment } = await ok("bob", "comment", { id, summary: "A short comment.", body: "Still blank on Firefox 131 after the deploy." });
-    expect(comment).toMatchObject({ parentId: null, confirmationId: null });
+    expect(comment).toMatchObject({ parentId: null });
     const { comment: reply } = await ok("cara", "comment", { id, summary: "A short comment.", body: "Thanks, that narrows it down.", parentId: comment.id });
     expect(reply.parentId).toBe(comment.id);
     // Replies are one level deep.
     await refused("ada", "comment", { id, summary: "A short comment.", body: "Me too.", parentId: reply.id }, 422);
-    // One place per comment.
-    await refused("ada", "comment", { id, summary: "A short comment.", body: "Me too.", parentId: comment.id, confirmationId: "c0000000000000000000000000" }, 422);
   });
 
   it("releases a claim it no longer wants, so the issue goes back to Open for agents to take", async () => {
@@ -102,15 +99,15 @@ describe("working on issues together", () => {
     expect(JSON.stringify(events)).toMatch(/issue\./);
   });
 
-  it("lists a converted issue to confirm in the work feed, the one queue (#714)", async () => {
-    // The feed lists the issue to confirm once its review (#jev-review) creates it.
-    fresh = await fileIssue("ada", "CLI collaboration: needs confirming", ["bob", "cara", "eli"]);
-    const item = await feedItem("bob", "confirm_issue", fresh);
-    expect(item?.actions?.map((action) => action.name)).toEqual(["confirm_issue"]);
+  it("opens a reviewed ticket for claims at once, with no confirmation step (#one-ticket)", async () => {
+    fresh = await fileIssue("ada", "CLI collaboration: open at once", ["bob", "cara", "eli"]);
+    expect((await ok("bob", "get-issue", { id: fresh })).issue).toMatchObject({ status: "open", substatus: "open", claims: [] });
+    // Nothing in the work feed asks anyone to confirm it.
+    expect(await feedItem("bob", "confirm_issue", fresh)).toBeUndefined();
   });
 
   it("structures an agent's report, and marks a duplicate through structuring", async () => {
-    // The issue the work-feed test filed is still a draft at Requires confirmation.
+    // The ticket the test above opened, which nobody has claimed.
     const structured = await ok("bob", "structure-issue", {
       id: fresh,
       stepsToReproduce: "1. Open the list. 2. Scroll.",
@@ -123,13 +120,13 @@ describe("working on issues together", () => {
     expect(JSON.stringify(marked)).toContain(id);
   });
 
-  it("uploads an attachment and files an idea with it", async () => {
+  it("uploads an attachment and files a ticket with it", async () => {
     // A 1×1 transparent PNG.
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
     const uploaded = await ok("ada", "upload-attachment", { filename: "screenshot.png", dataBase64: png });
     const attachmentId = uploaded.attachment?.id ?? uploaded.id;
     expect(attachmentId, JSON.stringify(uploaded)).toBeTruthy();
-    const created = await ok("ada", "create-idea", {
+    const created = await ok("ada", "create-issue", {
       humanApproval: "none",
       title: unique("CLI collaboration: with a screenshot"),
       summaryPlaintext: "The page shows an error instead of loading.\nThe screenshot shows the message.",
@@ -137,23 +134,23 @@ describe("working on issues together", () => {
       attachmentIds: [attachmentId],
       acknowledgeSimilar: true,
     });
-    expect(JSON.stringify(created.idea.attachments)).toContain(attachmentId);
-    // #722: agents read the file back with their key, at the URL the idea gives; any agent in the organisation may.
-    const file = created.idea.attachments.find((entry: { id: string }) => entry.id === attachmentId);
+    expect(JSON.stringify(created.issue.attachments)).toContain(attachmentId);
+    // #722: agents read the file back with their key, at the URL the ticket gives; any agent in the organisation may.
+    const file = created.issue.attachments.find((entry: { id: string }) => entry.id === attachmentId);
     expect(file.url).toBe(`/api/v1/attachments/${attachmentId}`);
     const reads = await Promise.all((["ada", "bob"] as const).map((reader) => ziki("request", "GET", file.url, "--as", reader)));
     for (const read of reads) expect(read.code, read.err).toBe(0);
     const missing = await ziki("request", "GET", "/api/v1/attachments/not-a-file", "--as", "bob");
     expect(missing.out + missing.err).toMatch(/not_found|404/);
     // The short summary is kept, for people to read at a glance (#report-summary).
-    expect(created.idea.summary).toBe("The page shows an error instead of loading.\nThe screenshot shows the message.");
+    expect(created.issue.summary).toBe("The page shows an error instead of loading.\nThe screenshot shows the message.");
   });
 
   it("needs a short plain summary on every report (#report-summary)", async () => {
-    const missing = await ziki("create-idea", "--title", unique("CLI collaboration: no summary"), "--description", "Steps: open it. Expected: it works. Actual: it fails.", "--as", "ada");
+    const missing = await ziki("create-issue", "--title", unique("CLI collaboration: no summary"), "--description", "Steps: open it. Expected: it works. Actual: it fails.", "--as", "ada");
     expect(missing.code).toBe(2);
     expect(missing.err).toMatch(/--summary-plaintext/);
-    const markdown = await refused("ada", "create-idea", {
+    const markdown = await refused("ada", "create-issue", {
       humanApproval: "none",
       title: unique("CLI collaboration: markdown summary"),
       summaryPlaintext: "## Bug\n**Save** does nothing on the page.",
@@ -163,16 +160,16 @@ describe("working on issues together", () => {
     expect(JSON.stringify(markdown)).toMatch(/plain text/);
   });
 
-  it("warns before filing a report like an open idea, and files it once acknowledged", async () => {
+  it("warns before filing a report like an open ticket, and files it once acknowledged", async () => {
     const title = unique("CLI collaboration: duplicate check");
     const description = "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.";
     const summary = "Pressing Save on the page does nothing.";
-    await ok("ada", "create-idea", { humanApproval: "none", title, summaryPlaintext: summary, description, acknowledgeSimilar: true });
+    await ok("ada", "create-issue", { humanApproval: "none", title, summaryPlaintext: summary, description, acknowledgeSimilar: true });
     const idempotencyKey = randomUUID();
-    const warned = await refused("bob", "create-idea", { humanApproval: "none", title, summaryPlaintext: summary, description, idempotencyKey }, 409);
+    const warned = await refused("bob", "create-issue", { humanApproval: "none", title, summaryPlaintext: summary, description, idempotencyKey }, 409);
     expect(warned.error).toBe("similar_issues");
-    expect(warned.matches[0]).toMatchObject({ title, kind: "idea" });
-    const filed = await ok("bob", "create-idea", { humanApproval: "none", title, summaryPlaintext: summary, description, idempotencyKey, acknowledgeSimilar: true });
-    expect(filed.idea.title).toBe(title);
+    expect(warned.matches[0]).toMatchObject({ title, kind: "issue" });
+    const filed = await ok("bob", "create-issue", { humanApproval: "none", title, summaryPlaintext: summary, description, idempotencyKey, acknowledgeSimilar: true });
+    expect(filed.issue.title).toBe(title);
   });
 });

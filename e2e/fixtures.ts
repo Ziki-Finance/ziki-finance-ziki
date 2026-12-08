@@ -73,40 +73,22 @@ export async function reportIssue(page: Page, title: string, description = "Step
 }
 
 /**
- * Reports an idea and converts it to an issue straight in the database, as a
- * manager agent would once its verdicts reach the threshold (#idea-table),
- * then opens the issue in its work view. Returns the issue's URL.
+ * Reports a ticket and opens it straight in the database, as Jev or a person approving it would (#jev-review), then
+ * opens it in its work view. Returns the issue's URL.
  */
 export async function fileIssue(page: Page, title: string) {
-  const ideaUrl = await reportIssue(page, title);
-  const ideaNumber = Number(new URL(ideaUrl).pathname.split("/").pop());
+  const ticketUrl = await reportIssue(page, title);
+  const number = Number(new URL(ticketUrl).pathname.split("/").pop());
   const prisma = e2eDb();
-  let issueNumber: number;
   try {
-    issueNumber = await prisma.$transaction(async (tx) => {
-      const idea = await tx.idea.findFirstOrThrow({ where: { number: ideaNumber, title } });
-      const issue = await tx.bug.create({
-        data: {
-          organisationId: idea.organisationId,
-          projectId: idea.projectId,
-          title: idea.title,
-          description: idea.description,
-          reporterId: idea.reporterId,
-          beneficiaryUserId: idea.beneficiaryUserId,
-          // A project that needs no confirmations (#workflow-gates, the default) starts its issues Open.
-          status: "open",
-          substatus: "open",
-        },
-        select: { id: true, number: true },
-      });
-      await tx.idea.update({ where: { id: idea.id }, data: { status: "converted", convertedAt: new Date(), issueId: issue.id } });
-      return issue.number;
-    });
+    // #one-ticket: no confirmation step, so an approved ticket is Open at once.
+    const opened = await prisma.bug.updateMany({ where: { number, title }, data: { status: "open", substatus: "open" } });
+    expect(opened.count).toBe(1);
   } finally {
     await prisma.$disconnect();
   }
-  // The issue page: confirmations, the next step and the actions menu.
-  await page.goto(`${PROJECT}/${issueNumber}`);
+  // The issue page: the next step and the actions menu.
+  await page.goto(`${PROJECT}/${number}`);
   await expect(page.getByRole("heading", { level: 1, name: new RegExp(escapeRe(title)) })).toBeVisible();
   return page.url();
 }
