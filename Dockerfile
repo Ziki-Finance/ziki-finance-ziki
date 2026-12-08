@@ -51,6 +51,8 @@ COPY --from=builder --chown=node:node /app/public ./public
 # part of the traced standalone output. It lives in /opt/prisma-cli (see deps).
 COPY --from=builder --chown=node:node /app/prisma ./prisma
 COPY --from=builder --chown=node:node /app/scripts ./scripts
+# The prompts Ziki's own LLM calls read at run time (lib/prompts.ts, #prompts).
+COPY --from=builder --chown=node:node /app/prompts ./prompts
 COPY --from=deps --chown=node:node /opt/prisma-cli /opt/prisma-cli
 RUN mkdir -p ./node_modules/.bin \
     && ln -s /opt/prisma-cli/node_modules/.bin/prisma ./node_modules/.bin/prisma

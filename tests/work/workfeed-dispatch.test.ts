@@ -260,7 +260,8 @@ describe("keeping marketing work out of the work feed", () => {
 
     const lists = queries.filter((q) => (q.model === "bug" || q.model === "idea") && q.method === "findMany" && q.args?.where?.projectId === "p1");
     expect(lists.length).toBeGreaterThan(5);
-    for (const query of lists) expect(query.args?.where?.track, JSON.stringify(query.args?.where)).toBe("product");
+    // Product work is the product's own and its security work (#security-track).
+    for (const query of lists) expect(query.args?.where?.track, JSON.stringify(query.args?.where)).toEqual({ in: ["product", "security"] });
   });
 
   it("reads marketing work when track is marketing", async () => {
@@ -389,7 +390,8 @@ describe("track parameter parsing and event/webhook payloads", () => {
     expect(parseTrackFilter("")).toEqual({ ok: true, track: "product" });
     expect(parseTrackFilter("product")).toEqual({ ok: true, track: "product" });
     expect(parseTrackFilter("marketing")).toEqual({ ok: true, track: "marketing" });
-    expect(parseTrackFilter("other")).toEqual({ ok: false, message: "track must be product or marketing." });
+    expect(parseTrackFilter("security")).toEqual({ ok: true, track: "security" });
+    expect(parseTrackFilter("other")).toEqual({ ok: false, message: "track must be product, marketing or security." });
   });
 
   it("parses track in event filters", () => {

@@ -405,7 +405,7 @@ export type EventFilters = {
   typePrefixes?: string[];
   projectId?: string;
   bugId?: string;
-  track?: "product" | "marketing";
+  track?: "product" | "marketing" | "security";
 };
 
 export type EventFilterError = { error: string; validTypes?: readonly string[] };
@@ -453,8 +453,8 @@ export function parseEventFilters(params: URLSearchParams): EventFilters | Event
 
   const trackRaw = params.get("track");
   if (trackRaw !== null && trackRaw !== "") {
-    if (trackRaw !== "product" && trackRaw !== "marketing") {
-      return { error: "track must be product or marketing." };
+    if (trackRaw !== "product" && trackRaw !== "marketing" && trackRaw !== "security") {
+      return { error: "track must be product, marketing or security." };
     }
     filters.track = trackRaw;
   }

@@ -286,11 +286,11 @@ describe("CreateBugForm quick report in a modal (#report-modal)", () => {
 describe("marketing task types and the report form", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("offers only product types", async () => {
+  it("offers only product types (security work uses them too)", async () => {
     issueTypes.findMany.mockResolvedValue([{ id: "fix", name: "Fix", isActive: true }]);
     const { getIssueTypes } = await import("@/lib/lookups");
     await getIssueTypes("t1");
-    expect(issueTypes.findMany.mock.calls[0][0].where).toEqual({ organisationId: "t1", track: "product" });
+    expect(issueTypes.findMany.mock.calls[0][0].where).toEqual({ organisationId: "t1", track: { in: ["product", "security"] } });
   }, 15000);
 
   it("still sets up the product types in an organisation that only has marketing types", async () => {

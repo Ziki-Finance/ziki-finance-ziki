@@ -58,6 +58,8 @@ vi.mock("@/lib/workflow", async (importOriginal) => ({
 }));
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
+  // The Marketing box's ticket filing reaches the cached type lookups (lib/lookups.ts).
+  unstable_cache: <T,>(read: T) => read,
 }));
 
 const section = vi.hoisted(() => ({

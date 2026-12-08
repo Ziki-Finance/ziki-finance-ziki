@@ -181,6 +181,11 @@ export function marketingPath(slug: ProjectRef, section = ""): string {
   return projectPath(orgRefOf(slug), section ? `/marketing/${section}` : "/marketing");
 }
 
+/** `/<org>/security`: Security's work list (#security-track), the organisation's, whichever project's ref is given. */
+export function securityPath(slug: ProjectRef): string {
+  return projectPath(orgRefOf(slug), "/security");
+}
+
 /** Filing a new report (it starts as an idea). */
 export function newIssuePath(slug: ProjectRef, query?: URLSearchParams | string): string {
   return withQuery(projectPath(slug, "/issues/new"), query);

@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
-import { MarketingChat } from "@/components/marketing/home/marketing-chat";
-import { MarketingHome } from "@/components/marketing/home/marketing-home";
-import type { MarketingHomeData } from "@/components/marketing/home/model";
 import { LoadError } from "@/components/load-error";
+import type { MarketingAssets } from "@/components/marketing/home/model";
 import { logLoadFailure } from "@/lib/load-error";
+import { financeHref } from "@/lib/finance-paths";
+import { marketingQuotaLow } from "@/lib/marketing/request-split";
 import { prisma } from "@/lib/prisma";
-import { projectRef } from "@/lib/project-paths";
 import { requireOrgMarketing, requireProject } from "@/lib/project-route";
-import { toSingleQueryParam } from "@/lib/search";
+import { IssuesList } from "../[project]/issues/_list/issues-list";
 import { queryOf } from "../[project]/issues/_list/route-page";
-import { readMarketingHome, readMarketingTask, type MarketingTaskPanel } from "./data";
+import { readMarketingAssets } from "./data";
 
 export const metadata: Metadata = { title: "Marketing" };
 
@@ -19,32 +18,38 @@ type Props = {
 };
 
 /**
- * `/<org>/marketing`: where Marketing opens (#marketing-agent-home, #org-marketing). Marketing belongs to the
- * organisation, not a project: the marketing task types across the top (`?type=` picks one), the picked type's
- * work from every project, and the marketing agent above it. The agent
- * works on the organisation's main project's site, and tasks filed from it go there.
+ * `/<org>/marketing`: where Marketing opens (#marketing-tasks, #org-marketing). Marketing belongs to the
+ * organisation, not a project, and looks like Your App's Overview: the app's card, the marketing agent's chat box,
+ * then the task list (the Overview's own list, on the marketing track), with the assets in a menu beside its tabs.
+ * The agent works on the organisation's main project's site, and tasks filed from it go there.
  */
 export default async function OrgMarketingPage({ params, searchParams }: Props) {
   const { org } = await params;
   const query = await searchParams;
   const resolved = await requireOrgMarketing(org, queryOf(query));
   const context = await requireProject(resolved.org, resolved.project);
-  const typeId = toSingleQueryParam(query.type) ?? null;
-  const project = await prisma.project.findUnique({ where: { id: context.project.id }, select: { siteUrl: true, marketingUrl: true } });
-  const taskId = toSingleQueryParam(query.task) ?? null;
-  let data: MarketingHomeData;
-  let task: MarketingTaskPanel | null = null;
+  let project: { siteUrl: string | null; marketingUrl: string | null } | null;
+  let assets: MarketingAssets;
+  let quota: { low: boolean; plan: "free" | "paid" };
   try {
-    [data, task] = await Promise.all([readMarketingHome(context, typeId), taskId ? readMarketingTask(context, taskId) : Promise.resolve(null)]);
+    [project, assets, quota] = await Promise.all([
+      prisma.project.findUnique({ where: { id: context.project.id }, select: { siteUrl: true, marketingUrl: true } }),
+      readMarketingAssets(context),
+      // #llm-budget: whether today's LLM allowance still covers a request, to point to the plans before anyone types.
+      marketingQuotaLow(context.organisationId),
+    ]);
   } catch (error) {
     return <LoadError title="Marketing could not be loaded" reference={logLoadFailure("[marketing home] query failed", error)} />;
   }
-  const slug = projectRef(resolved.org, resolved.project);
-  // The chat, then the work, in one column like the main list.
   return (
-    <div className="mx-auto w-full max-w-[920px]">
-      <MarketingChat slug={slug} projectId={context.project.id} siteUrl={project?.marketingUrl ?? project?.siteUrl ?? null} />
-      <MarketingHome slug={slug} data={data} task={task} />
-    </div>
+    <IssuesList
+      org={resolved.org}
+      slug={resolved.project}
+      everyProject
+      status="your_work"
+      returnTo={`/${org}/marketing${queryOf(query)}`}
+      searchParams={Promise.resolve(query)}
+      marketing={{ siteUrl: project?.marketingUrl ?? project?.siteUrl ?? null, assets, quota: { ...quota, upgradeHref: financeHref("plan") } }}
+    />
   );
 }

@@ -544,7 +544,8 @@ function awaitingManagerConfirmation(scope: Scope, userId: string): Prisma.BugWh
   return {
     ...scope,
     isDeleted: false,
-    track: "product",
+    // Security work has the same confirmation step (#security-track).
+    track: { in: ["product", "security"] },
     substatus: "requires_confirmation",
     confirmations: { none: { onBehalfOfUserId: userId, weightClass: "manager", undoneAt: null } },
   };

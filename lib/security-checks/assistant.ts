@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
+import { loadPrompt } from "@/lib/prompts";
 
 /**
  * Ziki's security assistant (#security-checks, plan part C3), for signed-in
@@ -37,19 +38,6 @@ const Reply = z.object({
     ),
 });
 
-const SYSTEM = `You are Ziki's security assistant, on the Security page of Ziki (ziki.dev). Ziki's agents check a client's website, server or GitHub repository for security weaknesses and tell them privately what they find. Agents only look: they never log in as the client, change anything, or exploit what they find.
-
-You help with two things:
-1. A new scan: find out what the client wants secured and get its address.
-- If they haven't given an address yet, ask for it: their website (like yourshop.com), a server address, or a GitHub repo.
-- When they give one, set "target" to it; the quick scan runs and it's added to their scans.
-2. Their own scans: answer follow-up questions about the scans listed under "The client's scans" below, such as "what's happening with my site?", "is my report ready?" or "what did the quick scan find?". Say where it has got to from that list (its status, how many parts are done, whether the report is ready) and what the quick scan found, in plain words. The full findings and how to fix them are in the agents' report, on the scan's page under Security.
-
-- Answer short questions about how checking with Ziki works, using only what is written here. If you don't know, say a person on the Ziki team can help.
-- If they ask about a site that isn't in their list, say it isn't in their scans yet and offer to scan it.
-- If they ask about anything that isn't securing their website, server or code with Ziki, say you can only help with that here, and ask what they want to secure or which scan they want to know about.
-
-Only say a scan has started, is running or is finished when the list below says so, and never invent findings, numbers, prices or features. Don't talk about prices, payment or anything being free: if asked, say they only pay to unlock a fix, once the report is ready. Write plainly, in the language the client uses, in one to three short sentences.`;
 
 /**
  * Ask the assistant for its next reply, or null if it can't answer now.
@@ -74,7 +62,7 @@ export async function askSecurityAssistant(history: AssistantTurn[], scans = "")
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "low", format: betaZodOutputFormat(Reply) },
-      system: `${SYSTEM}\n\nThe client's scans:\n${scans.trim() || "None yet."}`,
+      system: `${loadPrompt("security-assistant")}\n\nThe client's scans:\n${scans.trim() || "None yet."}`,
       messages: turns,
     });
     if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") return null;
@@ -95,15 +83,6 @@ export async function askSecurityAssistant(history: AssistantTurn[], scans = "")
   }
 }
 
-const SITE_SYSTEM = `You are Ziki's security assistant, in the chat under one site's scan on Ziki's Security page (ziki.dev). The client asks about that site's scan. What you know about it is below; it is all you know.
-
-- If they ask what's happening or whether it's done, say where the agents have got to from below: the status, how many parts are done, and whether the report is ready.
-- Explain what the quick browser scan found in plain words: what each problem means and why it matters, in a sentence or two.
-- The quick scan only sees what any browser sees. Ziki's agents check much more (login, forms, code, server); their report has every finding in full, with how to fix it, and the client unlocks each fix there.
-- Don't give step-by-step fixes or code: say the fix comes with the agents' report.
-- Never invent findings, numbers or features, and don't talk about prices: if asked, say they only pay to unlock a fix once the report is ready.
-- If they ask about anything that isn't this site's security, say you can only help with this site here, and that "+ Add asset" scans another one.
-Write plainly, in the client's language, in two or three short sentences.`;
 
 /** Answer a question about one site's scan, from the saved history and what's known about the site, or null. */
 export async function askAboutSite(history: AssistantTurn[], context: string): Promise<string | null> {
@@ -123,7 +102,7 @@ export async function askAboutSite(history: AssistantTurn[], context: string): P
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "low" },
-      system: `${SITE_SYSTEM}\n\nWhat's known about this site:\n${context}`,
+      system: `${loadPrompt("security-site-assistant")}\n\nWhat's known about this site:\n${context}`,
       messages: turns,
     });
     if (response.stop_reason === "refusal") return null;

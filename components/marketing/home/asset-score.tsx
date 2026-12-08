@@ -50,7 +50,7 @@ export function AssetScore({ slug, assetId, score, note, scoredAt }: { slug: Pro
   }
   return (
     <div className="flex items-center gap-3">
-      <span className="shrink-0 text-[12.5px] font-semibold text-zk-text2">How good it is</span>
+      <span className="w-[92px] shrink-0 text-[12.5px] font-semibold text-zk-text2">How good it is</span>
       <ScoreBar score={score} note={note} className="max-w-[220px] flex-1" />
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-zk-muted">
         {score === null ? "Not rated yet" : <>{note ? `${note} · ` : ""}<LocalTime date={scoredAt ?? new Date()} /></>}

@@ -20,6 +20,7 @@ import { sweepFallback } from "@/lib/security-checks/fallback";
 import { sweepTesting } from "@/lib/agent-api/testing-sweep";
 import { sweepWorkAlerts, type WorkAlertSweepResult } from "@/lib/agents/work-alerts-sweep";
 import { sweepFinance } from "@/lib/finance/sweep";
+import { sweepAssetCompletion } from "@/lib/marketing/asset-completion";
 
 export const FAILURE_ALERT_THRESHOLD = 3;
 const consecutiveFailures = new Map<string, number>();
@@ -84,6 +85,7 @@ export type PlatformSweepsResult = {
       failed?: number;
       error?: string;
     };
+    assetCompletion: { status: "ok" | "error"; rated?: number; skipped?: number; error?: string };
     githubStatus: { status: "ok" | "error"; sweepsQueued?: number; ran?: number; failed?: number; pruned?: number; error?: string };
     previews: { status: "ok" | "error"; checked?: number; failed?: number; error?: string };
     withdrawals: { status: "ok" | "error"; checked?: number; sent?: number; waiting?: number; returned?: number; error?: string };
@@ -131,6 +133,7 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         testing: { status: "ok" },
         pipelineCleanup: { status: "ok" },
         draftStructuring: { status: "ok" },
+        assetCompletion: { status: "ok" },
         githubStatus: { status: "ok" },
         previews: { status: "ok" },
         withdrawals: { status: "ok" },
@@ -251,6 +254,16 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         status: "error",
         error: err instanceof Error ? err.message : String(err),
       };
+    }
+
+    // 2d. Asset completion (#asset-completion): judge again the marketing assets whose work moved.
+    try {
+      const res = await sweepAssetCompletion();
+      recordSweepSuccess("assetCompletion");
+      result.sweeps.assetCompletion = { status: "ok", ...res };
+    } catch (err) {
+      recordSweepFailure("assetCompletion", err);
+      result.sweeps.assetCompletion = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
     // 3. Background jobs (lib/jobs/queue.ts): queue each GitHub installation's sweep once per 8-hour window, run the

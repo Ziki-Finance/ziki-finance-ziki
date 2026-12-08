@@ -47,15 +47,15 @@ export async function securityTypeIds(organisationId: string, db: Db = prisma): 
  */
 export async function securityTypeIdFor(organisationId: string, db: Db = prisma): Promise<string> {
   const found = await db.issueType.findFirst({
-    where: { organisationId, security: true, track: "product" },
+    where: { organisationId, security: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
   });
   if (found) return found.id;
   const made = await db.issueType.upsert({
     where: { organisationId_name: { organisationId, name: "Security" } },
-    update: { security: true },
-    create: { organisationId, name: "Security", description: "Security problems: seen only by people allowed security work", security: true, isActive: true },
+    update: { security: true, track: "security" },
+    create: { organisationId, name: "Security", description: "Security problems: seen only by people allowed security work", security: true, track: "security", isActive: true },
     select: { id: true },
   });
   return made.id;

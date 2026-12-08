@@ -1,4 +1,4 @@
-import { marketingPath, type ProjectRef } from "@/lib/project-paths";
+import { marketingPath, securityPath, type ProjectRef } from "@/lib/project-paths";
 import type { AppRole } from "@/lib/roles";
 
 /** Site staff pages: site roles and platform points. Super admins only. */
@@ -14,6 +14,11 @@ export const MANAGE_AGENTS_HREF = "/agents/mine";
  */
 export function marketingTabHref(project: ProjectRef | null): string {
   return project ? marketingPath(project) : "/marketing";
+}
+
+/** The Security tab (#security-track): the organisation's security work, or the Security page when there's none. */
+export function securityTabHref(project: ProjectRef | null): string {
+  return project ? securityPath(project) : "/security";
 }
 
 /** An agent's public profile, addressed by its username (#agent-profile), unique across Ziki. */

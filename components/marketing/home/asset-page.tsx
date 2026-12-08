@@ -2,12 +2,14 @@ import Link from "next/link";
 import { RowAge } from "@/components/issue-row-meta";
 import { PILL_TONES } from "@/lib/pill-tones";
 import { marketingPath, type ProjectRef } from "@/lib/project-paths";
-import type { MarketingAssetPage } from "@/app/(app)/[org]/marketing/data";
+import type { MarketingAssetPage, MarketingSubAsset } from "@/app/(app)/[org]/marketing/data";
 import { VideoStudio } from "@/components/marketing/video/video-studio";
 import { AssetChat } from "./asset-chat";
+import { ScoreMeter } from "./assets-menu";
+import type { MarketingQuota } from "./marketing-chat";
 import { AssetScore } from "./asset-score";
 import { AssetUrl } from "./asset-url";
-import { CELL, GROUP_TONE, HEAD, PILL } from "./marketing-home";
+import { GROUP_TONE, PILL } from "./grid";
 import { PANEL, SECTION_TITLE } from "@/lib/ui-style";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
@@ -16,12 +18,14 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const VIDEO_TYPE = /video/i;
 
 /**
- * One marketing asset's page (#marketing-assets): where it sits (Marketing › Pages › About Us), its address,
- * a chat box to add work on it, and every piece of work on it as a grid, newest first, each opening its issue or
- * idea. A video's page also holds the video studio.
+ * One marketing asset's page (#marketing-assets): where it sits (Marketing › Pages › Car Pages › Honda Civic Page),
+ * its address, how complete it is (#asset-completion) and how good, the box that asks Ziki for work on it
+ * (#marketing-request-split), a folder's sub-assets (#asset-folders), and every piece of work on it as a grid, newest
+ * first, each opening its ticket. A video's page also holds the video studio.
  */
-export function AssetPage({ slug, data, project }: { slug: ProjectRef; data: MarketingAssetPage; project: { id: string; name: string } }) {
-  const { asset, items } = data;
+export function AssetPage({ slug, data, project, quota }: { slug: ProjectRef; data: MarketingAssetPage; project: { id: string; name: string }; quota: MarketingQuota }) {
+  const { asset, children, items } = data;
+  const assetHref = (id: string) => marketingPath(slug, `assets/${encodeURIComponent(id)}`);
   const typeHref = `${marketingPath(slug)}?type=${encodeURIComponent(asset.typeId)}`;
   return (
     <section aria-labelledby="asset-title" className={`mx-auto w-full max-w-[920px] ${PANEL}`}>
@@ -29,13 +33,29 @@ export function AssetPage({ slug, data, project }: { slug: ProjectRef; data: Mar
         <Link href={marketingPath(slug)} className={`hover:text-zk-text hover:underline ${focus}`}>Marketing</Link>
         <span aria-hidden="true">›</span>
         <Link href={typeHref} className={`hover:text-zk-text hover:underline ${focus}`}>{asset.typeName}</Link>
+        {asset.parent ? (
+          <>
+            <span aria-hidden="true">›</span>
+            <Link href={assetHref(asset.parent.id)} className={`hover:text-zk-text hover:underline ${focus}`}>{asset.parent.name}</Link>
+          </>
+        ) : null}
       </nav>
       {/* The name on the left; its address, with an edit pencil, on the right. */}
       <header className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 id="asset-title" className={`min-w-0 ${SECTION_TITLE}`}>{asset.name}</h1>
         <AssetUrl slug={slug} assetId={asset.id} url={asset.url} />
       </header>
-      <div className="mt-3">
+      {/* How complete it is, as Ziki's LLM judged it (a folder: its sub-assets' average), then how good it is. */}
+      <div className="mt-3 flex items-center gap-3">
+        <span className="w-[92px] shrink-0 text-[12.5px] font-semibold text-zk-text2">Progress</span>
+        <span className="flex max-w-[220px] flex-1">
+          <ScoreMeter score={asset.completion} title={asset.completion === null ? "Not judged yet" : `${asset.completion}% complete`} />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[12.5px] text-zk-muted">
+          {asset.completionNote ?? (asset.completion === null ? "Not judged yet" : "")}
+        </span>
+      </div>
+      <div className="mt-2">
         <AssetScore slug={slug} assetId={asset.id} score={asset.score} note={asset.scoreNote} scoredAt={asset.scoredAt} />
       </div>
       {VIDEO_TYPE.test(asset.typeName) ? (
@@ -43,60 +63,101 @@ export function AssetPage({ slug, data, project }: { slug: ProjectRef; data: Mar
           <VideoStudio projectName={project.name} />
         </div>
       ) : null}
-      {/* Add work the way Your App takes ideas: say it, and it is filed on this asset. */}
+      {/* Ask Ziki for work: it writes the tasks and files each as a ticket on this asset (or, on a folder, adds to it). */}
       <div className="mt-4">
-        <AssetChat projectId={project.id} typeId={asset.typeId} assetId={asset.id} assetName={asset.name} />
+        <AssetChat slug={slug} assetId={asset.id} assetName={asset.name} isFolder={asset.isFolder} quota={quota} />
       </div>
-      <div className="mt-4 rounded-xl bg-zk-bg p-4">
-        <h2 className={`mb-3 flex items-center gap-2 px-1 ${SECTION_TITLE}`}>
-          Work on {asset.name}
-          <span className="text-[12px] font-normal tabular-nums text-zk-muted">{items.length}</span>
-        </h2>
-        <div className="overflow-x-auto rounded-lg border border-zk-border bg-zk-surface">
-          <table className="w-full min-w-[600px] table-fixed border-collapse text-[13.5px]">
-            <colgroup>
-              <col className="w-[72px]" />
-              <col />
-              <col className="w-[130px]" />
-              <col className="w-[96px]" />
-              <col className="w-[128px]" />
-            </colgroup>
-            <thead className="bg-zk-chip">
-              <tr>
-                <th scope="col" className={HEAD}><span className="sr-only">Number</span></th>
-                <th scope="col" className={HEAD}>Title</th>
-                <th scope="col" className={HEAD}>Author</th>
-                <th scope="col" className={HEAD}>Updated</th>
-                <th scope="col" className={HEAD}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-3 py-10 text-center text-zk-muted">No work on {asset.name} yet. Say what to do in the box above.</td>
-                </tr>
-              ) : items.map((item) => (
-                <tr key={item.id} className="transition hover:bg-zk-bg">
-                  <td className={`${CELL} truncate text-[12px] tabular-nums text-zk-muted`}>{item.ref}</td>
-                  <td className={CELL}>
-                    <Link href={item.href} className={`block truncate font-medium text-zk-text hover:underline ${focus}`}>{item.title}</Link>
-                    <span className="mt-0.5 block truncate text-[12px] text-zk-muted">{item.label}</span>
-                  </td>
-                  <td className={CELL}>
-                    {item.agentName ? (
-                      <span className="inline-block max-w-full truncate rounded bg-zk-chip px-2 py-0.5 text-[13px] text-zk-text">{item.agentName}</span>
-                    ) : <span className="text-zk-muted">—</span>}
-                  </td>
-                  <td className={`${CELL} text-[12.5px] text-zk-text2`}><RowAge date={item.updatedAt} sort="updated" /></td>
-                  <td className={`${CELL} bg-zk-surface`}>
-                    <span className={PILL} style={{ backgroundColor: PILL_TONES[GROUP_TONE[item.groupKey] ?? "grey"].color }}>{item.groupHeading}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* The work first, as a to-do list; a folder's sub-assets under it. */}
+      <TaskChecklist items={items} assetName={asset.name} />
+      {asset.isFolder ? <SubAssets items={children} hrefOf={assetHref} folderName={asset.name} /> : null}
     </section>
+  );
+}
+
+/** A folder's sub-assets (#asset-folders): each with how complete it is and how much work is open on it, opening its page. */
+function SubAssets({ items, hrefOf, folderName }: { items: MarketingSubAsset[]; hrefOf: (id: string) => string; folderName: string }) {
+  return (
+    <div className="mt-4 rounded-xl bg-zk-bg p-4">
+      <h2 className={`mb-3 flex items-center gap-2 px-1 ${SECTION_TITLE}`}>
+        In {folderName}
+        <span className="text-[12px] font-normal tabular-nums text-zk-muted">{items.length}</span>
+      </h2>
+      {items.length === 0 ? (
+        <p className="m-0 rounded-lg border border-zk-border bg-zk-surface px-3 py-8 text-center text-[13px] text-zk-muted">Nothing in {folderName} yet. Say what to add in the box above.</p>
+      ) : (
+        <ul className="m-0 divide-y divide-zk-divider overflow-hidden rounded-lg border border-zk-border bg-zk-surface p-0">
+          {items.map((item) => (
+            <li key={item.id} className="list-none">
+              <Link href={hrefOf(item.id)} className={`grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_96px] items-center gap-4 px-3 py-2 text-[13px] transition hover:bg-zk-bg ${focus}`}>
+                <span className="min-w-0 truncate font-medium text-zk-text">{item.name}</span>
+                <span className="flex min-w-0">
+                  <ScoreMeter score={item.completion} title={item.completion === null ? "Not judged yet" : `${item.completion}% complete${item.completionNote ? `: ${item.completionNote}` : ""}`} />
+                </span>
+                <span className="text-right text-[12px] tabular-nums text-zk-muted">
+                  {item.openWork ? `${item.openWork} open` : "Nothing open"}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Finished work: live or closed. Waiting for review is still to do. */
+const FINISHED = new Set(["resolved", "closed"]);
+
+/**
+ * The work on an asset as a to-do list: each ticket a line with a tick once it is finished (live or closed), its
+ * number, title, who has it, when it last moved and its status. What is still to do comes first, newest first; then
+ * what is finished. Each line opens its ticket.
+ */
+function TaskChecklist({ items, assetName }: { items: MarketingAssetPage["items"]; assetName: string }) {
+  const ordered = [...items.filter((item) => !FINISHED.has(item.groupKey)), ...items.filter((item) => FINISHED.has(item.groupKey))];
+  const finished = items.length - items.filter((item) => !FINISHED.has(item.groupKey)).length;
+  return (
+    <div className="mt-4 rounded-xl bg-zk-bg p-4">
+      <h2 className={`mb-3 flex items-center gap-2 px-1 ${SECTION_TITLE}`}>
+        To do on {assetName}
+        <span className="text-[12px] font-normal tabular-nums text-zk-muted">{items.length ? `${finished} of ${items.length} done` : ""}</span>
+      </h2>
+      {ordered.length === 0 ? (
+        <p className="m-0 rounded-lg border border-zk-border bg-zk-surface px-3 py-8 text-center text-[13px] text-zk-muted">
+          Nothing to do on {assetName} yet. Say what to do in the box above.
+        </p>
+      ) : (
+        <ul className="m-0 divide-y divide-zk-divider overflow-hidden rounded-lg border border-zk-border bg-zk-surface p-0">
+          {ordered.map((item) => {
+            const done = FINISHED.has(item.groupKey);
+            return (
+              <li key={item.id} className="list-none">
+                <Link href={item.href} className={`flex items-center gap-3 px-3 py-2.5 text-[13.5px] transition hover:bg-zk-bg ${focus}`}>
+                  <span
+                    role="img"
+                    aria-label={done ? "Done" : "To do"}
+                    className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border ${done ? "border-zk-ok-fg bg-zk-ok-fg text-white" : "border-zk-text2/40 bg-zk-surface"}`}
+                  >
+                    {done ? <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg> : null}
+                  </span>
+                  <span className="w-12 shrink-0 text-[12px] tabular-nums text-zk-muted">{item.ref}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate font-medium ${done ? "text-zk-muted line-through" : "text-zk-text"}`}>{item.title}</span>
+                    {item.label ? (
+                      <span className="mt-0.5 block truncate text-[12px] text-zk-muted">{item.label}</span>
+                    ) : null}
+                  </span>
+                  {item.agentName ? <span className="hidden max-w-[160px] shrink-0 truncate rounded bg-zk-chip px-2 py-0.5 text-[12.5px] text-zk-text sm:inline-block">{item.agentName}</span> : null}
+                  <span className="hidden w-[84px] shrink-0 text-right text-[12px] text-zk-text2 sm:block"><RowAge date={item.updatedAt} sort="updated" /></span>
+                  <span className="w-[104px] shrink-0 text-right">
+                    <span className={PILL} style={{ backgroundColor: PILL_TONES[GROUP_TONE[item.groupKey] ?? "grey"].color }}>{item.groupHeading}</span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

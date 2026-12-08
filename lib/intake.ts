@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { formatStructuredDescription } from "@/lib/ideas";
 import type { Extraction } from "../scripts/agents/structure-drafts";
+import { renderPrompt } from "@/lib/prompts";
 
 /**
  * Follow-up questions for a request too thin to structure (#754). Instead of leaving "my site is broken" as it is,
@@ -47,19 +48,9 @@ export function defaultIntakeQuestions(request: { title: string; description: st
   return questions.slice(0, INTAKE_MAX_QUESTIONS);
 }
 
+/** The prompt (prompts/intake-questions.md) for a request too vague to act on. */
 export function buildIntakeQuestionsPrompt(request: { title: string; description: string }): string {
-  return `Someone who is not technical sent this short request to the team that builds their product. It is too vague to act on. Write at most 3 short, friendly questions that would get the details that are actually missing, as a JSON array of strings only (no prose, no markdown fences).
-
-Rules:
-- Plain everyday words. Ask about what they saw, where (a link), what they expected, or for a screenshot.
-- Never ask for technical detail: no browser versions, no numbered steps, no logs.
-- Never use the words issue, verdict, merge, pull request or PR.
-- Don't ask what the request already says.
-
-Title: ${request.title}
-
-Request:
-${request.description}`;
+  return renderPrompt("intake-questions", { title: request.title, description: request.description });
 }
 
 /** The model's questions, kept to plain ones, at most three; the defaults when it gave none worth asking. */

@@ -3,7 +3,7 @@ import { IDEA_REVIEW_SELECT, ideaReviewFields, needsMyReviewWhere } from "@/lib/
 import { PRIMARY_ACTION } from "@/lib/ui-style";
 import { PriorityPicker } from "@/components/priority-picker";
 import { isWaitingOnReporter } from "@/lib/intake";
-import { PRODUCT_TRACK } from "@/lib/marketing/track";
+import { APP_TRACK, PRODUCT_TRACK } from "@/lib/marketing/track";
 import { IdeasWelcome } from "@/components/ideas-welcome";
 import { IdeaChat } from "@/components/idea-chat";
 import { ProjectFilter } from "@/components/project-filter";
@@ -39,13 +39,13 @@ import { AutotestPanel } from "@/components/autotest-panel";
 import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
 import { HeldIdeas, type HeldIdeaRow } from "@/components/held-ideas";
 import { HELD_FIRST, HELD_SELECT, approvalsNeededFor, heldKindOf, listHeldIdeas } from "@/lib/held-ideas";
-import { TILE_TONES, toneForName } from "@/lib/pill-tones";
 import { WORK_TAG_TONE, whatsNext } from "@/lib/whats-next";
 import { CLAIM_REOPEN_MS, claimClock, clockElapsed, type ClockInput } from "@/lib/claim-clock";
 import { IDEA_SORT_COOKIE, ISSUE_SORT_COOKIE, getIdeaOrderBy, parseIdeaSort } from "@/lib/list-sort";
 import { SortHeader } from "@/components/sort-header";
 import { PROJECT_LINKS_SLOT_ID, ProjectIconLinks, ProjectLinks } from "@/components/project-links";
 import { AppInfoLinks } from "@/components/app-info-links";
+import { AppTopCard } from "@/components/app-top-card";
 import { ShareMenu } from "@/components/share-menu";
 import { ProjectPendingJoinRequestsBanner, type PendingJoinRequestItem } from "@/components/project-pending-join-requests";
 import { FirstQuestions } from "@/components/get-started/first-questions";
@@ -97,7 +97,14 @@ import { parseTagFilter, serializeTags, tagTypeIds } from "@/lib/tag-filter";
 import { bugInOrganisation, isMissingOrganisationColumnError } from "@/lib/organisation-context";
 import { requireProject } from "@/lib/project-route";
 import { redirect } from "next/navigation";
-import { ideaPath, ideasPath, issuesPath, orgPath, orgRefOf, projectPath, refOf, settingsPath, type ProjectRef } from "@/lib/project-paths";
+import { ideaPath, ideasPath, issuesPath, marketingPath, securityPath, orgPath, orgRefOf, projectPath, refOf, settingsPath, type ProjectRef } from "@/lib/project-paths";
+import { AssetsButton, AssetsGrid } from "@/components/marketing/home/assets-menu";
+import { MarketingChat, type MarketingQuota } from "@/components/marketing/home/marketing-chat";
+import { MarketingSiteLink } from "@/components/marketing/home/marketing-site-link";
+import type { MarketingAssets } from "@/components/marketing/home/model";
+import { ScanChat } from "@/components/security-checks/scan-list";
+import { ScansMenu } from "@/components/security-checks/scans-menu";
+import type { WorkspaceCheckRow } from "@/lib/security-checks/entry";
 import { RichText } from "@/components/rich-text";
 import { isOrganisationAdmin } from "@/lib/organisation-role";
 import { cookies } from "next/headers";
@@ -416,6 +423,8 @@ export async function IssuesList({
   ideas,
   returnTo,
   searchParams,
+  marketing,
+  security,
 }: {
   org: string;
   slug: string;
@@ -431,7 +440,19 @@ export async function IssuesList({
   /** This page's address, to come back to after switching organisation. */
   returnTo: string;
   searchParams: SearchParams;
+  /**
+   * The Marketing page (#marketing-tasks): the Overview on the marketing track, at `/<org>/marketing`, with the website
+   * being marketed in the top card, the marketing agent's chat box, and the assets menu beside the tabs.
+   */
+  marketing?: { siteUrl: string | null; assets: MarketingAssets; quota: MarketingQuota };
+  /**
+   * The Security page (#security-track): the Overview on the security track, at `/<org>/security`, with the scan chat
+   * box and your scans in a menu beside the tabs.
+   */
+  security?: { checks: WorkspaceCheckRow[] };
 }) {
+  // Marketing and Security are the Overview of their own track; neither has the product's setup or Autotest.
+  const area = marketing ? "marketing" : security ? "security" : null;
   const { user, organisationId, project, isOrgMember, canContribute, isOrgAdmin } = await requireProject(org, slug);
   const ref = project.ref;
   // The lists' own links stay organisation-wide on `/<org>/…`; everything else is the project's.
@@ -454,6 +475,11 @@ export async function IssuesList({
     const ideasParam = next.get(IDEAS_PARAM);
     next.delete("status");
     next.delete(IDEAS_PARAM);
+    // Marketing's Overview stays on the Marketing page (#marketing-tasks).
+    if (area && listStatus === YOUR_WORK_STATUS) {
+      const qs = next.toString();
+      return `${area === "marketing" ? marketingPath(target) : securityPath(target)}${qs ? `?${qs}` : ""}`;
+    }
     if (!listStatus || listStatus === IDEAS_STATUS) return ideasPath(target, ideasParam === "drafts" ? "drafts" : "new", next);
     if (listStatus === REJECTED_IDEAS_STATUS) return ideasPath(target, "rejected", next);
     return issuesPath(target, listStatus, next);
@@ -473,7 +499,8 @@ export async function IssuesList({
   const creatorId = parseCreatorFilter(params[CREATOR_PARAM]);
   // #902: `?favorites=1`, only the issues the viewer starred.
   const favoritesOnly = Boolean(userId) && toSingleQueryParam(params[FAVORITES_PARAM]) === "1";
-  const trackFilter = parseTrackFilter(params[TRACK_PARAM]);
+  // Marketing's list is always the marketing track (#marketing-tasks).
+  const trackFilter = area ?? parseTrackFilter(params[TRACK_PARAM]);
   // Search follows the same track as the list; "all" names none, so both come back.
   const trackSearch = trackFilter === "all" ? {} : { track: trackFilter };
   const isDeletedView = canDelete && deletedParam === "true";
@@ -674,7 +701,7 @@ export async function IssuesList({
   // External feedback is reviewed in its portal. Its converted issue enters the normal feed.
   const ideasToOkWhere: Prisma.IdeaWhereInput = {
     source: { not: "public" },
-    ...(allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id }), isDeleted: false, status: "open", track: "product",
+    ...(allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id }), isDeleted: false, status: "open", track: area ?? "product",
   };
   // The tab shows a page at a time (`?page=`), narrowed to Fixes or Features by its filter (`?kind=`).
   const ideaKind = parseIdeaKind(params[IDEA_KIND_PARAM]);
@@ -724,7 +751,9 @@ export async function IssuesList({
         myDecision: idea.myDecision,
       })), [] as HeldIdeaRow[])
     : [];
-  const feed = feedView
+  // Marketing's assets (`?assets=1`, #marketing-assets): the inbox shows every asset in place of the tasks, so none load.
+  const assetsView = Boolean(marketing) && toSingleQueryParam(params.assets) === "1";
+  const feed = feedView && !assetsView
     ? await loadOrEmpty("work feed", async () => {
         const select = {
           id: true, number: true, title: true, updatedAt: true, projectId: true, status: true,
@@ -922,8 +951,9 @@ export async function IssuesList({
   // The Overview's tabs, as a segmented control: the Work Feed, then the work's other lists.
   const overviewTabs = withOverviewLook ? (
     <nav aria-label="Overview lists" className="flex flex-wrap gap-0.5 rounded-2xl bg-zk-bg p-1 sm:rounded-full">
-      {OVERVIEW_TABS.map(([tab, label]) => (
-        <Link key={tab} href={overviewHref(tab, null)} aria-current={isYourWorkView && overviewTab === tab ? "page" : undefined} className={tabClass(isYourWorkView && overviewTab === tab)}>
+      {/* Autotest tests the product's code: Marketing has no such tab. */}
+      {OVERVIEW_TABS.filter(([tab]) => !(area && tab === "autotest")).map(([tab, label]) => (
+        <Link key={tab} href={overviewHref(tab, null)} aria-current={isYourWorkView && !assetsView && overviewTab === tab ? "page" : undefined} className={tabClass(isYourWorkView && !assetsView && overviewTab === tab)}>
           <TabIcon tab={tab} />
           {label}
           {tab === "delivered" && deliveredCount > 0 ? (
@@ -972,6 +1002,16 @@ export async function IssuesList({
   const overviewToolbar = isYourWorkView ? (
     <>
       {sectionCrumbs ?? overviewTabs}
+      {/* Marketing's assets (#marketing-assets): an inbox icon at the row's right that opens every asset. */}
+      {marketing ? (
+        <AssetsButton
+          on={assetsView}
+          count={marketing.assets.assets.length}
+          href={assetsView ? overviewHref("all", null, false) : `${overviewHref("all", null, false)}${overviewHref("all", null, false).includes("?") ? "&" : "?"}assets=1`}
+        />
+      ) : null}
+      {/* Security's scans (#security-track): a shield icon in the same place. */}
+      {security ? <ScansMenu checks={security.checks} /> : null}
       {/* The statuses get a row of their own under the breadcrumbs and Projects, centred across the card. */}
       {sectionCrumbs ? (
         <div className="order-last mt-2 basis-full">
@@ -1229,7 +1269,8 @@ export async function IssuesList({
     // Keep unconverted public feedback out of main idea lists, counts and categories.
     source: { not: "public" },
     organisationId: organisationId ?? "",
-    ...PRODUCT_TRACK,
+    // The app's own ideas: security ideas are listed on Security (#security-track).
+    ...APP_TRACK,
     ...(scopeProjectId ? { projectId: scopeProjectId } : {}),
     isDeleted: false,
     status: "open",
@@ -1261,7 +1302,8 @@ export async function IssuesList({
   // First questions (#first-questions): setting up a project is the organisation owner's or an admin's, so only
   // they get it, on a project that has no ideas yet (any status, rejected included). It opens on Overview too,
   // where /home lands right after creating an organisation. Members who join get the welcome tour instead.
-  const showFirstQuestions =
+  // Not on Marketing: the first questions set up the product.
+  const showFirstQuestions = !area &&
     (isIdeasView || isYourWorkView) && !isDeletedView && Boolean(organisationId && userId) && isOrgAdmin &&
     (await loadOrEmpty("first questions", () => db.idea.count({ where: { projectId: project.id } }), 1)) === 0;
   // My Work shows only when you have work in this project: issues you hold, whatever their status.
@@ -1456,7 +1498,8 @@ export async function IssuesList({
   // across a busy organisation is "no issues match", not "no issues yet".
   // A project whose only work is new tickets waiting for your OK isn't empty: Human Review lists them.
   let isFirstRun = false;
-  if (totalCount === 0 && !isDeletedView && newTicketsCount === 0) {
+  // Marketing's empty list says so in the Work Feed; the product's welcome isn't for it.
+  if (!area && totalCount === 0 && !isDeletedView && newTicketsCount === 0) {
     try {
       isFirstRun = (await db.bug.count({
         where: {
@@ -1525,7 +1568,7 @@ export async function IssuesList({
     return listHref(next);
   })();
   // Track filter: Product (the default, which leaves the address alone) / Marketing / All
-  const trackHref = (track: "product" | "marketing" | "all") => {
+  const trackHref = (track: "product" | "marketing" | "security" | "all") => {
     const next = new URLSearchParams(currentQuery);
     next.delete("page");
     if (track === "product") next.delete(TRACK_PARAM);
@@ -1543,6 +1586,7 @@ export async function IssuesList({
   const trackFilterOptions: ToolbarFilterOption[] = [
     { label: "Product", count: 0, href: trackHref("product"), selected: trackFilter === "product" },
     { label: "Marketing", count: 0, href: trackHref("marketing"), selected: trackFilter === "marketing" },
+    { label: "Security", count: 0, href: trackHref("security"), selected: trackFilter === "security" },
     { label: "All", count: 0, href: trackHref("all"), selected: trackFilter === "all" },
   ];
   // The toolbar's Filter menu: on the All tab, All / Rejected / Duplicates (pick one); then My Work (on or off); then Track filter.
@@ -1805,7 +1849,8 @@ export async function IssuesList({
             // A held idea is listed once, in the held list above the rest.
             justAdded={heldIdeas.length > 0 ? justAdded.filter((idea) => !heldIdeas.some((held) => held.id === idea.id)) : justAdded}
             justAddedCount={ideasShownCount}
-            lead={heldIdeas.length > 0 ? <HeldIdeas ideas={heldIdeas} /> : undefined}
+            // Marketing's assets (#marketing-assets): every asset, as grids, in place of the tasks.
+            lead={assetsView && marketing ? <AssetsGrid slug={ref} data={marketing.assets} /> : heldIdeas.length > 0 ? <HeldIdeas ideas={heldIdeas} /> : undefined}
             ideasTools={overviewTab === "features" ? (
               <>
                 {/* Fixes or Features: what kind of suggestion to list. */}
@@ -1819,11 +1864,12 @@ export async function IssuesList({
                 />
               </>
             ) : undefined}
-            groupActions={!allProjects && canContribute ? {
+            // Not on Marketing: a quick to-do is product work.
+            groupActions={!area && !allProjects && canContribute ? {
               // #quick-todo: jot down something to do; Ziki writes it up, and an owner's goes straight to Todo.
               waiting: <QuickTodo projectId={project.id} canAccept={isOrgAdmin} />,
             } : undefined}
-            title={OVERVIEW_TABS.find(([tab]) => tab === overviewTab)?.[1] ?? "Work Feed"}
+            title={assetsView ? "Assets" : OVERVIEW_TABS.find(([tab]) => tab === overviewTab)?.[1] ?? "Work Feed"}
             toolbar={overviewToolbar}
             empty={overviewTab === "autotest" ? (
               // Autotest has no list: its card holds the setting.
@@ -2124,18 +2170,22 @@ export async function IssuesList({
     {withOverviewLook ? (
       // The Overview has no stage bar: its tabs filter the list. At the top, a gray card about the app itself (the
       // organisation, not one project): its name and where it runs, with the icons (share, settings) at the right.
-      <section aria-label="Your app" className="mx-auto mb-4 flex w-full max-w-[920px] flex-wrap items-center justify-between gap-3 rounded-xl border border-zk-border bg-zk-text/[0.045] px-5 py-4">
-        <div className="flex min-w-0 items-center gap-3.5">
-          <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-[16px] font-semibold shadow-none" style={TILE_TONES[toneForName(appName)]}>
-            {appName.charAt(0).toUpperCase()}
-          </span>
-          {isOrgMember ? (
-            <ProjectSwitcher name={appName} options={projectSwitchOptions} manageHref={isOrgAdmin ? orgPath(ref, "projects") : undefined} />
-          ) : (
-            <p className="m-0 truncate text-[15px] font-semibold text-zk-text">{appName}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
+      <AppTopCard
+        appName={appName}
+        title={isOrgMember ? (
+          // Marketing is the whole organisation's (#org-marketing): no project to switch to there.
+          <ProjectSwitcher name={appName} options={area ? [] : projectSwitchOptions} manageHref={isOrgAdmin ? orgPath(ref, "projects") : undefined} />
+        ) : (
+          <p className="m-0 truncate text-[15px] font-semibold text-zk-text">{appName}</p>
+        )}
+        actions={security ? (
+          canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null
+        ) : marketing ? <>
+          {/* The website being marketed, with a pencil to edit it in place. */}
+          <div className="mr-1"><MarketingSiteLink slug={ref} siteUrl={marketing.siteUrl} /></div>
+          {canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null}
+          <ProjectIconLinks settingsHref={marketingPath(ref, "settings")} settingsLabel="Marketing settings" />
+        </> : <>
           {/* Where it runs, with a pencil to edit it in place. The code's repository is in each project's settings. */}
           <div className="mr-1">
             <AppInfoLinks
@@ -2154,8 +2204,8 @@ export async function IssuesList({
           <ProjectIconLinks
             settingsHref={isOrgAdmin ? settingsPath(project.ref) : undefined}
           />
-        </div>
-      </section>
+        </>}
+      />
     ) : (
     <div className={`relative mx-auto mb-4 flex min-h-8 w-full items-start justify-center max-sm:mb-3 max-sm:flex-col-reverse max-sm:items-stretch max-sm:gap-1 lg:px-[12.75rem] max-w-[920px]`}>
       {!isDeletedView ? (
@@ -2203,13 +2253,21 @@ export async function IssuesList({
       <section aria-label="Tell the agents" className="mx-auto mb-4 w-full max-w-[920px]">
         {/* The project chat (#project-chat): Ziki answers here, sets the product's basics as they're given, and
             files the work people describe as ideas. */}
-        <IdeaChat
-          projectId={project.id}
-          alwaysOpen
-          chatSlug={ref}
-          me={{ name: user.name ?? null, image: user.image ?? null }}
-          placeholder="Tell the agents what you want done: a bug to fix, a change to make, a feature to add…"
-        />
+        {security ? (
+          // Security's scan box (#security-checks): paste a website, server or repo, and agents check it.
+          <ScanChat me={{ name: user.name ?? null, image: user.image ?? null }} />
+        ) : marketing ? (
+          // The Marketing box (#marketing-request-split): it asks for the website first, then turns requests into assets and tickets.
+          <MarketingChat slug={ref} siteUrl={marketing.siteUrl} quota={marketing.quota} />
+        ) : (
+          <IdeaChat
+            projectId={project.id}
+            alwaysOpen
+            chatSlug={ref}
+            me={{ name: user.name ?? null, image: user.image ?? null }}
+            placeholder="Tell the agents what you want done: a bug to fix, a change to make, a feature to add…"
+          />
+        )}
       </section>
     ) : null}
     {/* Every list is the same narrow, centred panel (#simple-lists). */}

@@ -1,106 +1,130 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useRef, useState, useTransition } from "react";
 import { unstable_rethrow, useRouter } from "next/navigation";
-import { createBugAction } from "@/app/actions/issues";
+import { sendMarketingRequestAction } from "@/app/(app)/[org]/marketing/actions";
 import { useChatAttachments } from "@/components/chat-attachments";
+import { MARKETING_REQUEST_MAX, type MarketingMadeAsset, type MarketingMadeTicket, type MarketingTurn } from "@/lib/marketing/request-split-shared";
+import type { ProjectRef } from "@/lib/project-paths";
+import { MadeWork, QuotaBanner, type MarketingQuota } from "./marketing-chat";
 
-/** The first line, as the work's title: up to 120 characters, without Markdown marks. */
-function titleFrom(text: string): string {
-  const line = text.split("\n").map((l) => l.replace(/^[#>*\-\s]+/, "").trim()).find(Boolean) ?? "";
-  return line.length > 120 ? `${line.slice(0, 117).trimEnd()}…` : line;
-}
+const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
+
+type Answer = { text: string; assets: MarketingMadeAsset[]; tickets: MarketingMadeTicket[]; quotaHref?: string };
 
 /**
- * Add work on an asset (#marketing-assets) the way Your App takes ideas: a chat box. What is typed is filed as a
- * marketing idea on this asset, under its type, with the first line as its title and the text as why it is worth
- * doing; + attaches files, Record screen and Capture area attach what's on screen. The list refreshes with it.
+ * The box on an asset's page (#marketing-request-split): what is typed goes through the same split as the Marketing
+ * box, kept to this asset. Ziki's LLM writes the task (or tasks) and files each as a ticket on it; on a folder it can
+ * also add sub-assets ("add the Porsche 911"), each with its task. Ziki's answer shows under the box, the list
+ * refreshes, and a question it asks can be answered in the box. Charged to the organisation's daily allowance: when it
+ * is used up, a banner above the box points to the plans.
  */
-export function AssetChat({ projectId, typeId, assetId, assetName }: { projectId: string; typeId: string; assetId: string; assetName: string }) {
+export function AssetChat({ slug, assetId, assetName, isFolder, quota }: { slug: ProjectRef; assetId: string; assetName: string; isFolder: boolean; quota: MarketingQuota }) {
   const router = useRouter();
   const [text, setText] = useState("");
+  const [turns, setTurns] = useState<MarketingTurn[]>([]);
+  const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [quotaRanOut, setQuotaRanOut] = useState(false);
   const [pending, startTransition] = useTransition();
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const boxId = useId();
   const files = useChatAttachments({ disabled: pending });
+  const outOfQuota = quota.low || quotaRanOut;
 
   function send() {
     const body = text.trim();
-    if (body.length < 10) {
-      setError("Say a little more: at least 10 characters.");
-      return;
-    }
-    if (files.uploading || pending) return;
+    if (!body || files.uploading || pending || outOfQuota) return;
     setError(null);
-    const data = new FormData();
-    data.set("track", "marketing");
-    data.set("projectId", projectId);
-    data.set("typeId", typeId);
-    data.set("assetId", assetId);
-    data.set("title", titleFrom(body));
-    data.set("description", body);
-    data.set("rationale", body);
-    data.set("proofLinks", "");
-    data.set("stay", "true");
-    if (files.ids.length) data.set("attachmentIds", files.ids.join(","));
+    // The conversation so far, so an answer to Ziki's question is read with the question.
+    const history: MarketingTurn[] = [...turns, { role: "user", text: body }];
+    const sentFiles = files.ids;
     startTransition(async () => {
       try {
-        const result = await createBugAction(data);
-        if (result?.href) {
+        const result = await sendMarketingRequestAction(slug, history, sentFiles, assetId);
+        if (result.ok) {
           setText("");
           files.clear();
-          router.refresh();
+          const made = result.tickets.length > 0;
+          // Work was made: the next message starts afresh. A question: keep the thread for the answer.
+          setTurns(made ? [] : [...history, { role: "assistant", text: result.reply }]);
+          setAnswer({ text: result.reply || "Done.", assets: result.assets.filter((asset) => asset.created), tickets: result.tickets });
+          if (made) router.refresh();
+        } else if (result.quota) {
+          setQuotaRanOut(true);
+          setAnswer({ text: result.error, assets: [], tickets: [], quotaHref: result.quota.upgradeHref });
         } else {
-          setError(result?.error ?? Object.values(result?.fieldErrors ?? {})[0] ?? "Could not add the work. Try again.");
+          setError(result.error);
         }
       } catch (thrown) {
         unstable_rethrow(thrown);
-        setError("Could not add the work. Try again.");
+        setError("Could not send that. Try again.");
       }
     });
   }
 
+  const placeholder = outOfQuota
+    ? "Today's AI allowance is used up. Requests work again tomorrow."
+    : isFolder
+      ? `Say what to do in ${assetName}: a page to add, work on the whole set…`
+      : `Say what to do on ${assetName}: a change to make, something to add…`;
+
   return (
-    <div className="rounded-panel border border-zk-border bg-zk-surface px-4 pb-2.5 pt-3 shadow-none focus-within:border-electric-blue-strong/50">
-      <label htmlFor={boxId} className="sr-only">Add work on {assetName}</label>
-      <textarea
-        id={boxId}
-        ref={boxRef}
-        rows={1}
-        value={text}
-        disabled={pending}
-        maxLength={5000}
-        placeholder={`Tell the agents what to do on ${assetName}: a change to make, something to add…`}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            send();
-          }
-        }}
-        className="block max-h-[220px] min-h-[28px] w-full resize-none border-0 bg-transparent p-1 text-[15px] leading-6 text-zk-text placeholder:text-zk-muted focus:outline-none [field-sizing:content]"
-      />
-      {files.chips}
-      {error ?? files.error ? <p role="alert" className="m-0 mt-1 px-1 text-xs text-zk-bad-fg">{error ?? files.error}</p> : null}
-      <div className="mt-2 flex items-center justify-between gap-2">
-        {files.controls}
-        <button
-          type="button"
-          onClick={send}
-          disabled={pending || files.uploading || !text.trim()}
-          aria-label="Add the work"
-          title="Send"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30"
-        >
-          {pending ? (
-            <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-          ) : (
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-          )}
-        </button>
+    <div>
+      {outOfQuota && !answer?.quotaHref ? <QuotaBanner upgradeHref={quota.upgradeHref} plan={quota.plan} /> : null}
+      <div className="rounded-panel border border-zk-border bg-zk-surface px-4 pb-2.5 pt-3 shadow-none focus-within:border-electric-blue-strong/50">
+        <label htmlFor={boxId} className="sr-only">Ask for work on {assetName}</label>
+        <textarea
+          id={boxId}
+          ref={boxRef}
+          rows={1}
+          value={text}
+          disabled={pending || outOfQuota}
+          maxLength={MARKETING_REQUEST_MAX}
+          placeholder={placeholder}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              send();
+            }
+          }}
+          className="block max-h-[220px] min-h-[28px] w-full resize-none border-0 bg-transparent p-1 text-[15px] leading-6 text-zk-text placeholder:text-zk-muted focus:outline-none [field-sizing:content]"
+        />
+        {files.chips}
+        {error ?? files.error ? <p role="alert" className="m-0 mt-1 px-1 text-xs text-zk-bad-fg">{error ?? files.error}</p> : null}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          {files.controls}
+          <button
+            type="button"
+            onClick={send}
+            disabled={pending || files.uploading || !text.trim() || outOfQuota}
+            aria-label="Send"
+            title="Send"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30"
+          >
+            {pending ? (
+              <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            ) : (
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
+            )}
+          </button>
+        </div>
+        {files.dialog}
       </div>
-      {files.dialog}
+      {answer ? (
+        <div role="status" className="mt-2 flex flex-col gap-2 px-1">
+          <p className={`m-0 text-[13.5px] ${answer.quotaHref ? "text-zk-warn-fg" : "text-zk-text2"}`}>
+            {answer.text}
+            {answer.quotaHref && quota.plan === "free" ? (
+              <> <Link href={answer.quotaHref} className={`font-semibold text-zk-accent hover:underline ${focus}`}>See plans</Link></>
+            ) : null}
+          </p>
+          {/* New sub-assets get a card; tickets on this asset itself show in the list below. */}
+          {answer.assets.length ? <MadeWork assets={answer.assets} tickets={answer.tickets.filter((ticket) => answer.assets.some((asset) => asset.name === ticket.assetName))} /> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -5,11 +5,13 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import { isMarketingProject, projectHomePath } from "@/lib/marketing/project-home";
 import { projectRef } from "@/lib/project-paths";
 
-type Where = { where: { track: string } };
+type Where = { where: { track: string | { in: string[] } } };
 
 /** A fake db whose project has ideas and issues on the given tracks. */
 function dbWith({ ideas = [], issues = [] }: { ideas?: string[]; issues?: string[] }) {
-  const finder = (tracks: string[]) => vi.fn(async ({ where }: Where) => (tracks.includes(where.track) ? { id: "row" } : null));
+  // Product work is asked for as product or security (#security-track).
+  const finder = (tracks: string[]) => vi.fn(async ({ where }: Where) =>
+    (typeof where.track === "string" ? tracks.includes(where.track) : tracks.some((track) => (where.track as { in: string[] }).in.includes(track))) ? { id: "row" } : null);
   return { idea: { findFirst: finder(ideas) }, bug: { findFirst: finder(issues) } } as never;
 }
 

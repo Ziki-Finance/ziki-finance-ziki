@@ -153,13 +153,18 @@ const countedIdeas = [
   { organisationId: "t1", projectId: "p1", track: "marketing", isDeleted: false, status: "rejected" },
 ] as const;
 
+/** Whether a row's track passes a `track` filter: one track, or `{ in: [...] }` (product work is product and security, #security-track). */
+function trackMatches(track: string, filter: unknown): boolean {
+  return filter && typeof filter === "object" && "in" in filter ? (filter as { in: string[] }).in.includes(track) : track === filter;
+}
+
 function filterIssueRows(where: Record<string, unknown>) {
   const and = Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : [];
   const textSearch = and.find((condition) => typeof condition === "object" && condition !== null && "OR" in condition) as
     | { OR?: Array<{ title?: { contains?: string }; description?: { contains?: string } }> }
     | undefined;
   return listedIssues.filter((row) => {
-    if (row.organisationId !== where.organisationId || row.projectId !== where.projectId || row.track !== where.track) return false;
+    if (row.organisationId !== where.organisationId || row.projectId !== where.projectId || !trackMatches(row.track, where.track)) return false;
     return !textSearch?.OR || textSearch.OR.some((condition) =>
       (condition.title?.contains && row.title.toLowerCase().includes(condition.title.contains.toLowerCase()))
       || (condition.description?.contains && row.description.toLowerCase().includes(condition.description.contains.toLowerCase())),
@@ -491,10 +496,11 @@ describe("listing issues by track", () => {
     const page = await listAgentIssues(scope, new URLSearchParams());
     const blankTrack = await listAgentIssues(scope, new URLSearchParams("track="));
 
+    // Product work is the product's own and its security work (#security-track).
     expect(db.bug.findMany.mock.calls[0][0].where).toMatchObject({
       organisationId: "t1",
       projectId: "p1",
-      track: "product",
+      track: { in: ["product", "security"] },
     });
     expect(page.items.map(({ id, track }) => ({ id, track }))).toEqual([{ id: "product-local", track: "product" }]);
     expect(blankTrack.items.map(({ id, track }) => ({ id, track }))).toEqual([{ id: "product-local", track: "product" }]);
@@ -573,7 +579,7 @@ describe("counting issues by track", () => {
   ) => {
     const values = new Map<string, number>();
     for (const row of rows) {
-      if (row.organisationId !== where.organisationId || row.projectId !== where.projectId || row.track !== where.track || row.isDeleted) continue;
+      if (row.organisationId !== where.organisationId || row.projectId !== where.projectId || !trackMatches(row.track, where.track) || row.isDeleted) continue;
       const value = String((row as T & Record<string, unknown>)[key]);
       values.set(value, (values.get(value) ?? 0) + 1);
     }
@@ -594,8 +600,9 @@ describe("counting issues by track", () => {
     expect(marketing.issues).toMatchObject({ resolved: 1, all: 1 });
     expect(marketing.substatuses.published).toBe(1);
     expect(marketing.ideas).toMatchObject({ open: 0, rejected: 1 });
-    expect(db.bug.groupBy.mock.calls.map(([args]) => args.where.track)).toEqual(["product", "product", "marketing", "marketing"]);
-    expect(db.idea.groupBy.mock.calls.map(([args]) => args.where.track)).toEqual(["product", "marketing"]);
+    const code = { in: ["product", "security"] };
+    expect(db.bug.groupBy.mock.calls.map(([args]) => args.where.track)).toEqual([code, code, "marketing", "marketing"]);
+    expect(db.idea.groupBy.mock.calls.map(([args]) => args.where.track)).toEqual([code, "marketing"]);
   });
 
   it("rejects an invalid track before counting", async () => {
@@ -621,7 +628,7 @@ describe("issue suggestions by track", () => {
       return suggestionIssues.filter((row) =>
         row.organisationId === where.organisationId
         && row.projectId === where.projectId
-        && row.track === where.track
+        && trackMatches(row.track, where.track)
         && !row.isDeleted
         && (!ids || ids.includes(row.id))
         && (!matches.length || matches.some((match) => match.number === row.number
@@ -643,7 +650,7 @@ describe("issue suggestions by track", () => {
     await expect(noProductLeak.json()).resolves.toEqual({ issues: [] });
     await expect(marketingText.json()).resolves.toMatchObject({ issues: [{ id: "marketing-43", track: "marketing" }] });
     const requestedTracks = db.bug.findMany.mock.calls.map(([args]) => args.where.track);
-    expect(requestedTracks).toContain("product");
+    expect(requestedTracks).toContainEqual({ in: ["product", "security"] });
     expect(requestedTracks).toContain("marketing");
     expect(indexedSearch).toHaveBeenCalledWith(expect.objectContaining({ kind: "bug", track: "marketing" }));
   });

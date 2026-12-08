@@ -38,6 +38,7 @@
  * done, and there is nothing left to retry.
  */
 import { isUnstructuredDraft } from "../../lib/ideas";
+import { renderPrompt } from "../../lib/prompts";
 
 export type DraftIssue = {
   id: string;
@@ -107,22 +108,9 @@ export function parseExtraction(modelText: string): Extraction {
   return parsed as Extraction;
 }
 
+/** The prompt (prompts/draft-structuring.md) for one draft. */
 export function buildExtractionPrompt(issue: Pick<DraftIssue, "title" | "description">): string {
-  return `You are structuring a raw, informally-written product idea into a standard spec. Read the title and description below and extract four fields as JSON only (no prose, no markdown fences):
-
-{"summary": "...", "problem": "...", "proposedSolution": "...", "acceptanceCriteria": ["...", "..."]}
-
-Rules:
-- Stay faithful to what was actually written. Do not invent requirements, numbers, or scope that isn't implied by the draft.
-- "summary" is one line.
-- "problem" states what's wrong or missing today, in the reporter's own terms where possible.
-- "proposedSolution" is the fix/feature being proposed — if the draft doesn't propose one, describe what would need deciding.
-- "acceptanceCriteria" is 2-5 short, checkable conditions.
-
-Title: ${issue.title}
-
-Description:
-${issue.description}`;
+  return renderPrompt("draft-structuring", { title: issue.title, description: issue.description });
 }
 
 async function zikiFetch(deps: Deps, path: string, init: RequestInit = {}) {

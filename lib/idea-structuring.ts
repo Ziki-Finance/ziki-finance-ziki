@@ -3,6 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { formatStructuredDescription, isUnstructuredDraft } from "@/lib/ideas";
 import { logger } from "@/lib/logger";
+import { loadPrompt } from "@/lib/prompts";
 import {
   llmBudgetFor,
   releaseLlmReservation,
@@ -46,9 +47,8 @@ const IdeaExtraction = z.object({
   acceptanceCriteria: z.array(z.string()).describe("2 to 5 short, checkable conditions that show it is done."),
 });
 
-const SYSTEM = `You turn ideas that people type into a product tracker into clear, structured ideas that other people and coding agents can act on.
-
-Stay faithful to what the person wrote. Do not invent requirements, numbers, names or scope that it doesn't state or clearly imply. Keep their meaning and their wording where it is already clear. Write plainly, in the same language they used.`;
+/** The system prompt (prompts/idea-structuring.md). */
+const system = () => loadPrompt("idea-structuring");
 
 export type StructuredIdea = { title: string; description: string };
 
@@ -81,7 +81,7 @@ function userPrompt(input: { title: string; description: string }): string {
 
 /** The most input tokens the call can be billed for: our text at a token per byte, plus the API's own additions. */
 function worstCaseInputTokens(prompt: string): number {
-  return Buffer.byteLength(SYSTEM, "utf8") + Buffer.byteLength(prompt, "utf8") + PROMPT_OVERHEAD_TOKENS;
+  return Buffer.byteLength(system(), "utf8") + Buffer.byteLength(prompt, "utf8") + PROMPT_OVERHEAD_TOKENS;
 }
 
 /**
@@ -119,7 +119,7 @@ export async function structureIdea(input: { title: string; description: string 
       model: MODEL,
       max_tokens: MAX_OUTPUT_TOKENS,
       output_config: { effort: "low", format: zodOutputFormat(IdeaExtraction) },
-      system: SYSTEM,
+      system: system(),
       messages: [{ role: "user", content: prompt }],
     });
   } catch (error) {

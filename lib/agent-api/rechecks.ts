@@ -58,12 +58,12 @@ export async function recheckWork(projectId: string, now = Date.now()): Promise<
   const since = new Date(now - RECHECK_WINDOW_MS);
   const [live, open] = await Promise.all([
     prisma.bug.findMany({
-      where: { projectId, track: "product", isDeleted: false, status: "resolved", updatedAt: { gte: since } },
+      where: { projectId, track: { in: ["product", "security"] }, isDeleted: false, status: "resolved", updatedAt: { gte: since } },
       select: { id: true, number: true, title: true, testVerdicts: { select: { files: true } } },
       take: 100,
     }),
     prisma.bug.findMany({
-      where: { projectId, track: "product", isDeleted: false, substatus: { in: ["requires_confirmation", "open"] } },
+      where: { projectId, track: { in: ["product", "security"] }, isDeleted: false, substatus: { in: ["requires_confirmation", "open"] } },
       select: { id: true, number: true, title: true, confirmations: { where: { undoneAt: null, verdict: "confirm" }, select: { files: true } } },
       take: 500,
     }),

@@ -3,7 +3,10 @@ import type { Prisma, WorkTrack } from "@prisma/client";
 /** `?mywork=1` on the issue list: only the issues you are working on. */
 export const MY_WORK_PARAM = "mywork";
 
-/** `?track=` on the issue list: "product" | "marketing" | "all". Defaults to "product". */
+/**
+ * `?track=` on the issue list: "product" | "marketing" | "security" | "all". Defaults to "product", the app's own work:
+ * security work is listed on Security (#security-track).
+ */
 export const TRACK_PARAM = "track";
 
 export function parseMyWorkFilter(raw: string | string[] | null | undefined): boolean {
@@ -11,11 +14,12 @@ export function parseMyWorkFilter(raw: string | string[] | null | undefined): bo
   return value === "1";
 }
 
-/** Parse track filter from query params. Returns "product" | "marketing" | "all". */
+/** Parse track filter from query params. Returns "product" | "marketing" | "security" | "all". */
 export function parseTrackFilter(raw: string | string[] | null | undefined): WorkTrack | "all" {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (!value || value === "product") return "product";
   if (value === "marketing") return "marketing";
+  if (value === "security") return "security";
   if (value === "all") return "all";
   return "product";
 }
