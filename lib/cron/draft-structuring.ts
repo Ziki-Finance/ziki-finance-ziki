@@ -22,7 +22,7 @@ import {
 } from "@/lib/intake";
 import { sendMail } from "@/lib/mail";
 import { absoluteUrl } from "@/lib/site-url";
-import { ideaPath, refOf } from "@/lib/project-paths";
+import { ticketPath, refOf } from "@/lib/project-paths";
 
 /**
  * Draft Idea Auto-Structuring Sweep (follow-up to #682 / #685).
@@ -79,8 +79,8 @@ async function askModel(anthropicApiKey: string, anthropicModel: string, prompt:
  * from the plain defaults otherwise, so a thin request is never left as it is.
  */
 async function sweepIntake(result: DraftStructuringResult, limit: number, model: { key?: string; name: string }) {
-  const thin = await prisma.idea.findMany({
-    where: { status: "open", isDeleted: false, createdByAgentId: null, intakeState: null, securityFinding: { is: null } },
+  const thin = await prisma.bug.findMany({
+    where: { status: "feedback", isDeleted: false, createdByAgentId: null, intakeState: null, securityFinding: { is: null } },
     select: { id: true, title: true, description: true, createdByAgentId: true },
     orderBy: { createdAt: "asc" },
     take: limit * 2,
@@ -103,8 +103,8 @@ async function sweepIntake(result: DraftStructuringResult, limit: number, model:
   }
 
   if (model.key) {
-    const answered = await prisma.idea.findMany({
-      where: { status: "open", isDeleted: false, intakeState: "answered" },
+    const answered = await prisma.bug.findMany({
+      where: { status: "feedback", isDeleted: false, intakeState: "answered" },
       select: { id: true, title: true, description: true, ...intakeSelect },
       take: limit,
     });
@@ -120,14 +120,14 @@ async function sweepIntake(result: DraftStructuringResult, limit: number, model:
     }
   }
 
-  const quiet = await prisma.idea.findMany({
+  const quiet = await prisma.bug.findMany({
     where: remindDueWhere(),
     select: { id: true, number: true, title: true, project: { select: { slug: true, organisation: { select: { slug: true } } } }, reporter: { select: { email: true, name: true } } },
     take: limit,
   });
   for (const idea of quiet) {
     // One reminder, whether or not it can be mailed: it is never sent twice.
-    const claimed = await prisma.idea.updateMany({ where: { id: idea.id, intakeRemindedAt: null }, data: { intakeRemindedAt: new Date() } });
+    const claimed = await prisma.bug.updateMany({ where: { id: idea.id, intakeRemindedAt: null }, data: { intakeRemindedAt: new Date() } });
     if (claimed.count === 0) continue;
     result.reminded++;
     if (!idea.reporter.email) continue;
@@ -139,7 +139,7 @@ async function sweepIntake(result: DraftStructuringResult, limit: number, model:
 
 We have a few short questions about your request "${idea.title}" so we can fix the right thing. It only takes a minute:
 
-${absoluteUrl(ideaPath(refOf(idea.project), idea.number))}
+${absoluteUrl(ticketPath(refOf(idea.project), idea.number))}
 
 Thanks!`,
       });
@@ -196,10 +196,10 @@ export async function sweepUndraftedIdeas(options?: {
 
   // Candidate pool: open, human-filed ideas. isUnstructuredDraft() narrows
   // further below (it needs the description text, not just a DB filter).
-  const candidates = await prisma.idea.findMany({
+  const candidates = await prisma.bug.findMany({
     // #security-findings: a private finding's idea is a placeholder; it is never rewritten.
     // #754: a request with follow-up questions is written up from its answers instead.
-    where: { status: "open", isDeleted: false, createdByAgentId: null, intakeState: null, securityFinding: { is: null } },
+    where: { status: "feedback", isDeleted: false, createdByAgentId: null, intakeState: null, securityFinding: { is: null } },
     select: { id: true, number: true, title: true, description: true, status: true, createdByAgentId: true, organisationId: true },
     orderBy: { createdAt: "asc" },
     take: limit * 2, // isUnstructuredDraft() will drop some; over-fetch a bit
@@ -241,11 +241,11 @@ export async function sweepUndraftedIdeas(options?: {
 
       // Re-check right before writing: another run or a human may have
       // structured/edited this idea since it was listed above.
-      const fresh = await prisma.idea.findUnique({
+      const fresh = await prisma.bug.findUnique({
         where: { id: idea.id },
         select: { id: true, title: true, description: true, status: true, createdByAgentId: true },
       });
-      if (!fresh || fresh.status !== "open" || !isUnstructuredDraft(fresh)) {
+      if (!fresh || fresh.status !== "feedback" || !isUnstructuredDraft(fresh)) {
         result.skipped++;
         continue;
       }
@@ -253,16 +253,16 @@ export async function sweepUndraftedIdeas(options?: {
       const nextDescription = formatStructuredDescription(fresh.description, fields);
 
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        await tx.idea.update({
+        await tx.bug.update({
           where: { id: idea.id },
           data: { description: nextDescription },
         });
         await audit(
           { agentId: agent.id, organisationId: agent.organisationId },
-          "idea.structured",
-          `idea:${idea.id}`,
+          "issue.structured",
+          `bug:${idea.id}`,
           { beforeTitle: fresh.title, afterTitle: fresh.title, beforeDescription: fresh.description },
-          { db: tx },
+          { db: tx, bugId: idea.id },
         );
       });
 

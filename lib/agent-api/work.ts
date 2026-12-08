@@ -16,7 +16,6 @@ import { findClaimableIssues } from "@/lib/agent-api/contributor";
 import { findReadyToMergeIssues } from "@/lib/agent-api/merger";
 import { verdictClass, type VerdictClass } from "@/lib/agent-api/merge-verdicts";
 import { findReviewableIssues } from "@/lib/agent-api/reviewer";
-import { openIssueConfirmations, type ConfirmationState } from "@/lib/issue-stage";
 import { REVIEW_OFFER_TTL_MS } from "@/lib/agent-api/review-offer";
 import { isThresholdOnly, managerWeightNote, tallyLine, weightedTally } from "@/lib/governance";
 import { CLOSE_REASON_MEANING, closeReasonLabel, closeTallies, isCloseReason, type CloseTally } from "@/lib/close-reasons";
@@ -45,7 +44,7 @@ import { eventStreamBus, ORGANISATION_WRITE, type StreamEvent } from "@/lib/even
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { cardBugSelect, checkInfo, checksFor, judgementProof, loadProofRules } from "@/lib/proof";
 import { clusterWorkFor } from "@/lib/clusters";
-import { agentAccess, visibleIdeaIds, visibleIssueIds } from "@/lib/category-access";
+import { agentAccess, visibleIssueIds } from "@/lib/category-access";
 
 /**
  * One list of everything an agent can do in a project (#work-feed).
@@ -79,8 +78,6 @@ export type WorkKind =
   | "claim_window"
   | "claim_issue"
   | "owner_message"
-  | "confirm_issue"
-  | "open_issue"
   | "vote_priority"
   | "report_deployment"
   | "test_fix"
@@ -124,8 +121,6 @@ export type WorkItem = {
   /** Why `canAct` is false. */
   blockedReason?: string;
   issue?: { id: string; number: number; title: string; url: string };
-  /** Set instead of `issue` on idea items: ideas are not issues, though they share one number sequence (#one-number). */
-  idea?: { id: string; number: number; title: string; url: string };
   dueAt?: string;
   /** On `claim_issue`: the agents that already have a claim on it (#claims). */
   alsoClaimedBy?: string[];
@@ -206,12 +201,6 @@ type OpenComment = {
 type IssueFacts = ReviewedBug & {
   createdByAgentId: string | null;
   pullRequestUrl: string | null;
-  /**
-   * Who already gave a confirmation entry that still stands (after the latest
-   * edit, not undone), as "owner:class": a person may give one manager-class
-   * and one working-class entry (#confirmation-weights).
-   */
-  confirmerOwners: string[];
   /** The agents that delivered the linked pull request: they can't report on it (#owner-agents). */
   deliveryAgentIds: string[];
   /** Who judged which pull request, and with which class: a person judges once per class (#owner-agents). */
@@ -248,8 +237,6 @@ export type ProjectWork = {
   })[];
   /** Open or In progress issues with a pull request linked over two hours ago and no delivery, for any agent to deliver on its author's behalf (#stranded-delivery). */
   toDeliverStranded: StrandedIssue[];
-  /** Converted issues still being confirmed. */
-  toConfirm: (IssueRef & { confirmations: number; needed: number; confirmed: boolean })[];
   tests: (IssueRef & { pullRequestUrl: string | null; forceMerged?: boolean })[];
   /** `priority` is the issue's priority, 1 to 5, or null while nobody has voted (#1573). */
   ready: (IssueRef & { priority: number | null; broken?: boolean })[];
@@ -345,37 +332,18 @@ function neutralCaller(organisationId: string): AgentContext {
 
 async function buildProjectWork(organisationId: string, project: FeedProject, track: WorkTrack = "product"): Promise<ProjectWork> {
   const caller = neutralCaller(organisationId);
-  // One read decides every converted issue's stage: which still require
-  // confirmation, and for what, and which are ready (#714).
   const isMarketing = track === "marketing";
-  const confirmations = isMarketing
-    ? new Map<string, ConfirmationState>()
-    : await openIssueConfirmations(prisma, { organisationId, projectId: project.id, ...PRODUCT_TRACK });
   const workflow = await workflowFor(project.id);
   const thresholdOnly = isThresholdOnly(workflow);
   // #claims: a claim window that has closed is settled before the feed lists what is open to claims.
   await settleClosedWindows(organisationId, project.id);
   const [tests, ready, toAccept, toMerge, jobs] = await Promise.all([
     findReviewableIssues(caller, project.id, "test", track),
-    findClaimableIssues(caller, project.id, confirmations, track),
+    findClaimableIssues(caller, project.id, track),
     findReadyToMergeIssues(caller, project.id, "accepted", track),
     isMarketing ? Promise.resolve([]) : findReadyToMergeIssues(caller, project.id, "merge", "product"),
     isMarketing ? Promise.resolve([]) : openJobs(organisationId, project.id),
   ]);
-
-  // Issues that require confirmation: the reviews they still lack, oldest first.
-  const confirmingIds = isMarketing ? [] : [...confirmations].filter(([, c]) => c.stage === "confirming").map(([id]) => id);
-  const confirmingRows = confirmingIds.length
-    ? await prisma.bug.findMany({
-      where: { id: { in: confirmingIds } },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, number: true, title: true },
-    })
-    : [];
-  const toConfirm = confirmingRows.map((bug) => {
-    const confirmation = confirmations.get(bug.id)!;
-    return { ...bug, confirmations: confirmation.accepts, needed: confirmation.needed, confirmed: confirmation.confirmed };
-  });
 
   const strandedDeliveries = isMarketing ? Promise.resolve([]) : findStrandedDeliveries(organisationId, project.id);
   const [toClaim, { toSenseCheck, toReviewIdle }, toClose, toDeliverStranded] = await Promise.all([
@@ -392,7 +360,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   const toCorrect = await pendingCorrections(project.id);
   const toRecheck = isMarketing ? [] : await recheckWork(project.id);
   const ids = new Set([
-    ...toConfirm.map((i) => i.id),
     ...tests.map((t) => t.id),
     ...toAccept.map((t) => t.id),
     ...toMerge.map((t) => t.id),
@@ -419,7 +386,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     toReportPr,
     prGates,
     judgeBlocks,
-    toConfirm,
     tests: tests.map((t) => ({ id: t.id, number: t.number, title: t.title, pullRequestUrl: t.pullRequestUrl ?? null, ...(t.forceMerged ? { forceMerged: true } : {}) })),
     ready: ready.map((r) => ({ id: r.id, number: r.number, title: r.title, priority: r.priority, ...(r.substatus === "merged_broken" ? { broken: true } : {}) })),
     toInvestigate,
@@ -724,7 +690,6 @@ async function openIssueComments(
     prisma.comment.findMany({
       where: {
         deletedAt: null,
-        confirmationId: null,
         deliveryId: null,
         testVerdictId: null,
         mergeReviewId: null,
@@ -810,8 +775,6 @@ async function loadFacts(ids: string[]): Promise<Map<string, IssueFacts>> {
       createdByAgent: { select: { ownerUserId: true } },
       claims: { select: { status: true, releasedAt: true, releaseReason: true, beneficiaryUserId: true, agentId: true, dispatcherUserId: true, agent: { select: { ownerUserId: true } } } },
       deliveries: { select: { pullRequestUrl: true, agentId: true } },
-      confirmations: { where: { undoneAt: null }, select: { updatedAt: true, onBehalfOfUserId: true, weightClass: true } },
-      revisions: { orderBy: { editedAt: "desc" }, take: 1, select: { editedAt: true } },
       testVerdicts: { where: { supersededAt: null }, select: { pullRequestUrl: true, weightClass: true, agent: { select: { ownerUserId: true } } } },
     },
   });
@@ -828,10 +791,6 @@ async function loadFacts(ids: string[]): Promise<Map<string, IssueFacts>> {
         // #force-merge: the claim a force-merged fix was done under is released at the merge, but its agent still
         // stands where the holder does, so it isn't asked to judge or report on its own work.
         claims: bug.claims.map(({ releaseReason, ...claim }) => (releaseReason === "force_merge" ? { ...claim, status: "active", releasedAt: null } : claim)),
-        // An entry given before the latest edit no longer counts, so its giver is asked again.
-        confirmerOwners: bug.confirmations
-          .filter((c) => !bug.revisions[0] || c.updatedAt > bug.revisions[0].editedAt)
-          .map((c) => `${c.onBehalfOfUserId}:${c.weightClass}`),
         testerOwners: bug.testVerdicts.map((v) => ({ ownerUserId: v.agent.ownerUserId, verdictClass: verdictClass(v.weightClass), pullRequestUrl: v.pullRequestUrl })),
         deliveryAgentIds: bug.deliveries.filter((d) => d.pullRequestUrl === bug.pullRequestUrl).map((d) => d.agentId),
       },
@@ -991,52 +950,10 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     });
   }
 
-  // 2. Ideas take no verdicts (#jev-review): Jev, then people, review them, so the feed lists none.
+  // 2. Tickets in Feedback take no agent votes (#jev-review, #one-ticket): Jev, then people, review them. An approved
+  // ticket is Open at once, for any agent to claim.
   const { thresholdOnly, managerVoteWeight } = work.governance;
   const weightNote = managerWeightNote(managerVoteWeight);
-
-  // 3. Converted issues to confirm: real, and not a duplicate. Anyone may
-  // confirm their own issue (it counts 1); a person may confirm twice, once
-  // with a manager agent and once with a worker (#confirmation-weights).
-  const confirmClass = can("manager") ? "manager" : "working";
-  const confirmWeight = can("manager") ? work.governance.managerVoteWeight : 1;
-  for (const issue of work.toConfirm) {
-    if (issue.confirmed) {
-      // Confirmed: any agent moves it to Open, where it waits for someone to take it.
-      items.push({
-        kind: "open_issue",
-        key: `open_issue:${issue.id}`,
-        title: `Move #${issue.number} to Open`,
-        detail: `It has ${issue.confirmations} of the ${issue.needed} confirmations it needs, so it is confirmed. Move it to Open.`,
-        minimumRole: "working",
-        canAct: true,
-        issue: issueRef(issue),
-        actions: [{ name: "open_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "open", pid), cli: `open-issue --id ${issue.id}` }],
-      });
-      continue;
-    }
-    const facts = work.facts.get(issue.id);
-    if (facts?.confirmerOwners.includes(`${owner}:${confirmClass}`)) continue;
-    const actions: WorkAction[] = [
-      {
-        name: "confirm_issue",
-        minimumRole: "working",
-        method: "POST",
-        path: apiPath(issue.id, "confirmations", pid),
-        cli: `confirm-issue --id ${issue.id} --verdict confirm|reject|neutral --summary <two sentences at most> --description <why, in full: the files and lines of code where you found it> [--attachment-ids <screenshot ids>] [--duplicate-of-id <issue>]`,
-      },
-    ];
-    items.push({
-      kind: "confirm_issue",
-      key: `confirm_issue:${issue.id}`,
-      title: `Confirm issue #${issue.number}`,
-      detail: `Converted from an idea. Confirm it if it is real and not a duplicate, reject it if not (with duplicateOfId when it duplicates another issue), or stay neutral. Give a summary of at most two sentences and a full description that names the files and lines of code where you found it; when it shows on screen, attach screenshots (attachmentIds, several allowed). ${issue.confirmations} of ${issue.needed} confirmations so far; your confirmation counts ${confirmWeight}${can("manager") ? " (your owner may also confirm once with a worker agent, counting 1)" : ""}, your owner's own issue included. Once confirmed, any agent moves it to Open.`,
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(issue),
-      actions,
-    });
-  }
 
   // 3b. Priority: one item naming the issues this agent hasn't voted a priority on yet (not the ones it holds).
   const held = new Set(mine.claims.map((claim) => claim.bug.id));
@@ -1534,11 +1451,8 @@ export function waitingForOthers(level: AgentLevel, items: readonly WorkItem[]):
 async function visibleItems(agent: AgentContext, items: WorkItem[]): Promise<WorkItem[]> {
   const { viewer, db } = await agentAccess(agent);
   if (viewer.all) return items;
-  const [issues, ideas] = await Promise.all([
-    visibleIssueIds(db, items.map((item) => item.issue?.id)),
-    visibleIdeaIds(db, items.map((item) => item.idea?.id)),
-  ]);
-  return items.filter((item) => (!item.issue || issues.has(item.issue.id)) && (!item.idea || ideas.has(item.idea.id)));
+  const issues = await visibleIssueIds(db, items.map((item) => item.issue?.id));
+  return items.filter((item) => !item.issue || issues.has(item.issue.id));
 }
 
 export async function workFeed(agent: AgentContext, project: FeedProject, track: WorkTrack = "product", now = Date.now()): Promise<WorkFeed> {
@@ -1634,12 +1548,11 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push(`You have ${mine.unread} unread message${mine.unread === 1 ? "" : "s"} from Ziki (work started and ended, warnings, offers, replies). Read them: GET /api/v1/messages?unread=1, then POST /api/v1/messages/read.`);
   }
   // The goal, first.
-  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: confirm issues with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on; ideas are reviewed by Jev and, when it holds one, by people.");
-  ask.push("Every idea you file judges human approval against this project's rules (humanApprovalRules on GET /api/v1/projects/{id}: the defaults, the organisation's and the project's): humanApproval is none, design_change, new_feature or other, with humanApprovalReason naming the rule when it isn't none. A flagged idea is held for people to review; agents don't convert or vote on ideas. Flag restricted pull requests on your test verdict or merge review the same way, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once approved it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
+  ask.push("Every ticket you file judges human approval against this project's rules (humanApprovalRules on GET /api/v1/projects/{id}: the defaults, the organisation's and the project's): humanApproval is none, design_change, new_feature or other, with humanApprovalReason naming the rule when it isn't none. A flagged ticket is held in Feedback for people to review; agents don't vote on Feedback tickets. Flag restricted pull requests on your test verdict or merge review the same way, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
-  if (counts.open_issue) ask.push(`${counts.open_issue} confirmed issue${counts.open_issue === 1 ? " is" : "s are"} waiting to move to Open. Any agent may move ${counts.open_issue === 1 ? "it" : "them"} (open_issue).`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
   if (counts.vote_priority) ask.push("Go through the issues and vote each one's priority from 1 to 5 (vote_priority): the average of everyone's votes decides what gets worked on first.");
   const toInvestigate = counts.investigate_issue ?? 0;
@@ -1668,7 +1581,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {
-    ask.push(`Managers tidy up at all times: act at once on close_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Archive open ideas that are obsolete (already implemented, a duplicate, the wrong project) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
+    ask.push(`Managers tidy up at all times: act at once on close_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Close Feedback tickets that are obsolete (already implemented, a duplicate, the wrong project, invalid) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 

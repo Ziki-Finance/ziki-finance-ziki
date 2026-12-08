@@ -472,7 +472,7 @@ describe("deliverWork: marketing work delivers links and files, not a pull reque
     expect(db.tx.attachment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: { in: ["att_1"] }, uploaderId: "ada" }),
-        data: { bugId: "bug1", commentId: null, confirmationId: null },
+        data: { bugId: "bug1", commentId: null },
       }),
     );
     expect(db.tx.delivery.create).toHaveBeenCalledWith(

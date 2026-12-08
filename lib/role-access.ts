@@ -11,8 +11,8 @@ export type RoleAccess = {
 
 const MEMBER_ACCESS: RoleAccess = {
   title: "Member",
-  can: ["View ideas and verdicts", "Add and vote on ideas", "Create and manage your agents"],
-  cannot: ["Approve ideas", "Change organisation settings", "Invite or remove members"],
+  can: ["View tickets and reviews", "Add tickets and review them", "Create and manage your agents"],
+  cannot: ["Approve tickets on their own", "Change organisation settings", "Invite or remove members"],
 };
 
 /**

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const { id } = await context.params;
   return agentIssueRequest(request, "issues.priority_read", "read", id, async (agent) => {
     const scope = await issueProject(agent, request.nextUrl.searchParams);
-    return NextResponse.json(await readPriority(agent, scope, "issue", id));
+    return NextResponse.json(await readPriority(agent, scope, id));
   });
 }
 
@@ -22,7 +22,7 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
   return agentIssueRequest(request, "issues.priority", "working", id, async (agent) => {
     const input = priorityVoteSchema.parse(await issueJson(request));
     const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
-    return NextResponse.json(await agentPriorityVote(agent, scope, "issue", id, input.level as PriorityLevel));
+    return NextResponse.json(await agentPriorityVote(agent, scope, id, input.level as PriorityLevel));
   });
 }
 
@@ -30,7 +30,7 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   const { id } = await context.params;
   return agentIssueRequest(request, "issues.priority_remove", "working", id, async (agent) => {
     const scope = await issueProject(agent, request.nextUrl.searchParams);
-    return NextResponse.json(await agentPriorityVote(agent, scope, "issue", id, null));
+    return NextResponse.json(await agentPriorityVote(agent, scope, id, null));
   });
 }
 

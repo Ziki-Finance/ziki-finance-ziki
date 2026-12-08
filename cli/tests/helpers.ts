@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { prisma } from "@/lib/prisma";
-import { recordIdeaReview } from "@/lib/idea-review";
+import { recordTicketReview } from "@/lib/ticket-review";
 import { loadDotEnv } from "../env";
 import { SANDBOX_AGENTS, sandbox, sandboxOwnerEmail } from "../setup";
 import { run } from "../run";
@@ -80,11 +80,13 @@ export function unique(label: string): string {
   return `${label} ${Date.now().toString(36)}${(counter++).toString(36)}`;
 }
 
-/** Files a fresh report as `agent`, which is always an idea, and returns the idea's id. `held` keeps it held for review. */
-export async function fileIdea(agent: Agent, label: string, options: { held?: boolean } = {}): Promise<string> {
+/**
+ * Files a fresh ticket as `agent` (#one-ticket) and returns its id. It starts in Feedback and Jev judges it at once:
+ * Open, or held for review. `held` flags it as needing a person's approval, so Jev always holds it.
+ */
+export async function fileTicket(agent: Agent, label: string, options: { held?: boolean } = {}): Promise<string> {
   // Scenario titles look alike on purpose, so skip the similar-title check (tested on its own).
-  const created = await ok(agent, "create-idea", {
-    // #jev-review: an idea its filer flags as needing human approval is never made live by Jev, so it is held.
+  const created = await ok(agent, "create-issue", {
     ...(options.held ? { humanApproval: "new_feature", humanApprovalReason: "New features need an owner's approval." } : { humanApproval: "none" }),
     title: unique(label),
     summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
@@ -92,46 +94,46 @@ export async function fileIdea(agent: Agent, label: string, options: { held?: bo
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
   });
-  return created.idea.id as string;
+  return created.issue.id as string;
 }
 
-/** The sandbox user who owns `agent`: a person, who may review held ideas (#jev-review). */
+/** The sandbox user who owns `agent`: a person, who may review held tickets (#jev-review). */
 export async function ownerOf(agent: Agent): Promise<{ id: string; role: string }> {
   const entry = SANDBOX_AGENTS.find((candidate) => candidate.agent === agent)!;
   return prisma.user.findUniqueOrThrow({ where: { email: sandboxOwnerEmail(entry.owner, sandbox().organisationSlug) }, select: { id: true, role: true } });
 }
 
 /**
- * Makes an idea an issue (#jev-review): Jev reviews every new idea as it is filed, and an idea it made live is one
- * already. One it held waits for people, so the owners of `reviewers` approve it in the web app's place, one after
- * another, until enough have (1, or 2 when escalated). Agents have no way to approve an idea. Returns the issue's id.
+ * Gets a ticket to Open (#jev-review): Jev judges every new ticket as it is filed, and one it approved is Open
+ * already. One it held waits in Feedback for people, so the owners of `reviewers` approve it in the web app's place,
+ * one after another, until enough have (1, or 2 when escalated). Returns the ticket's id.
  */
-export async function toIssue(ideaId: string, reviewers: readonly Agent[] = ["bob", "cara", "eli"]): Promise<string> {
+export async function openTicket(id: string, reviewers: readonly Agent[] = ["bob", "cara", "eli"]): Promise<string> {
   for (const reviewer of [null, ...reviewers]) {
-    const idea = await prisma.idea.findUniqueOrThrow({ where: { id: ideaId }, select: { issueId: true, reviewState: true, reporterId: true, beneficiaryUserId: true } });
-    if (idea.issueId) return idea.issueId;
+    const ticket = await prisma.bug.findUniqueOrThrow({ where: { id }, select: { status: true, substatus: true, reporterId: true, beneficiaryUserId: true } });
+    if (ticket.status !== "feedback") return id;
     if (!reviewer) continue;
-    expect(idea.reviewState, "a new idea is live or held for review, never unreviewed").toMatch(/^needs_(escalated_)?review$/);
+    expect(ticket.substatus, "a new ticket is Open or held for review, never unreviewed").toMatch(/^needs_(escalated_)?review$/);
     const person = await ownerOf(reviewer);
     // Its filer's owner can't review it.
-    if (person.id === idea.reporterId || person.id === idea.beneficiaryUserId) continue;
-    await recordIdeaReview({ user: person, ideaId, decision: "approve", note: "Worth doing." });
+    if (person.id === ticket.reporterId || person.id === ticket.beneficiaryUserId) continue;
+    await recordTicketReview({ user: person, bugId: id, decision: "approve", note: "Worth doing." });
   }
-  const done = await prisma.idea.findUniqueOrThrow({ where: { id: ideaId }, select: { issueId: true } });
-  if (!done.issueId) throw new Error(`Idea ${ideaId} is still held after ${reviewers.length} approvals.`);
-  return done.issueId;
+  const done = await prisma.bug.findUniqueOrThrow({ where: { id }, select: { status: true } });
+  if (done.status === "feedback") throw new Error(`Ticket ${id} is still held after ${reviewers.length} approvals.`);
+  return id;
 }
 
-/** Files a report as `agent` and makes it an issue, returning the issue's id (not yet confirmed). */
+/** Files a ticket as `agent` and gets it to Open, claimable at once (no confirmations), returning its id. */
 export async function fileIssue(agent: Agent, label: string, reviewers?: readonly Agent[]): Promise<string> {
-  return toIssue(await fileIdea(agent, label), reviewers);
+  return openTicket(await fileTicket(agent, label), reviewers);
 }
 
 /**
  * Gives `agent` an issue to hold, the one way the agent API does: it files an
- * already-vetted idea (#force-merge), which becomes an issue at once, In
- * progress, with an active claim held by that agent. `flags` add to the
- * create-idea call (a marketing track and rationale, a typeId). Returns the
+ * already-vetted ticket (#force-merge), which starts Open and goes straight to
+ * In progress, with an active claim held by that agent. `flags` add to the
+ * create-issue call (a marketing track and rationale, a typeId). Returns the
  * issue's id and number, and the claim's id.
  */
 export async function holdIssue(
@@ -139,7 +141,7 @@ export async function holdIssue(
   label: string,
   flags: Record<string, string | number | boolean | string[]> = {},
 ): Promise<{ id: string; number: number; claimId: string }> {
-  const created = await ok(agent, "create-idea", {
+  const created = await ok(agent, "create-issue", {
     humanApproval: "none",
     title: unique(label),
     summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
@@ -150,9 +152,8 @@ export async function holdIssue(
     vettedNote: "Approved by the scenario's owner.",
     ...flags,
   });
-  expect(created.converted, `create-idea as ${agent} did not convert`).toMatchObject({ claimStatus: "active" });
-  const { issueId, issueNumber, claimId } = created.converted;
-  return { id: issueId as string, number: issueNumber as number, claimId: claimId as string };
+  expect(created.claim, `create-issue as ${agent} did not hold it`).toMatchObject({ claimStatus: "active" });
+  return { id: created.issue.id as string, number: created.issue.number as number, claimId: created.claim.claimId as string };
 }
 
 /**
@@ -172,32 +173,11 @@ export async function claimIssue(agent: Agent, id: string): Promise<{ claimId: s
   return claim;
 }
 
-/** Where a confirm or a judgement found it (#confirmation-files), as the --files flag takes it. */
+/** Where a judgement found it (#confirmation-files), as the --files flag takes it. */
 export const FILES = JSON.stringify([{ path: "lib/save.ts", lines: "42" }]);
 
 /** The work feed item of `kind` for issue `id` in an agent's feed, if any. */
 export async function feedItem(agent: Agent, kind: string, id: string): Promise<{ kind: string; actions?: { name: string }[] } | undefined> {
   const feed = await ok(agent, "work");
   return (feed.items as { kind: string; issue?: { id: string }; actions?: { name: string }[] }[]).find((item) => item.kind === kind && item.issue?.id === id);
-}
-
-/**
- * Confirms an issue the way the workflow needs and moves it to Open
- * (#confirmation-weights): three working-class confirms reach the default
- * threshold of 3 (the two named agents, then the third of ada, bob and cara),
- * and then any agent moves the confirmed issue to Open.
- */
-export async function confirm(id: string, confirmers: [Agent, Agent]): Promise<void> {
-  const [first, second] = confirmers;
-  const third = (["ada", "bob", "cara"] as const).find((agent) => agent !== first && agent !== second)!;
-  // Three people's confirmations, sent together; whichever lands last reaches the threshold.
-  const entries = await Promise.all([
-    ok(first, "confirm-issue", { id, verdict: "confirm", summary: "Reproduced it.", description: "Followed the steps; it fails as reported. lib/save.ts:42 fires the request twice.", files: FILES }),
-    ok(second, "confirm-issue", { id, verdict: "confirm", summary: "Reproduced it too.", description: "Same result on a second machine; not a duplicate. See lib/save.ts:42.", files: FILES }),
-    ok(third, "confirm-issue", { id, verdict: "confirm", summary: "Reproduced it as well.", description: "Fails in lib/save.ts:42 here too.", files: FILES }),
-  ]);
-  expect(entries.some((entry) => entry.confirmed)).toBe(true);
-  expect(await feedItem(first, "open_issue", id)).toBeTruthy();
-  const opened = await ok(first, "open-issue", { id });
-  expect(opened.status).toBe("open");
 }

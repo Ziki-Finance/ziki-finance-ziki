@@ -1,10 +1,9 @@
 /**
- * The pipeline: one step per issue substatus (and the idea before it), so
- * every substatus always has its place (#substatus).
+ * The pipeline: one step per ticket substatus, so every substatus always has its place (#substatus).
  *
- * - Idea: Jev reviews it as it is filed; it converts at once or once enough people approve it (#jev-review).
- * - Open · Requires confirmation (`requires_confirmation`): agents confirm it is real.
- * - Open · Open (`open`): confirmed, waiting for someone to take it.
+ * - Feedback (`feedback`, `needs_review`, `needs_escalated_review`): not approved yet. Jev reviews it as it is filed;
+ *   it opens at once or once enough people approve it (#jev-review, #one-ticket).
+ * - Open (`open`): approved, waiting for someone to take it. Any agent may claim it at once.
  * - In progress (`in_progress`): an agent holds it and works on it; it ends with a delivery.
  * - Done · Requires review (`requires_review`): the work is delivered; independent agents judge it.
  * - Done · Accepted (`accepted`): enough judged it good to merge; a manager accepts or rejects it.
@@ -12,7 +11,7 @@
  * - Live (`on_dev`, `on_staging`, `on_prod`): merged, and where it is deployed.
  * - Closed (`closed`): stopped without shipping; shown in Live's place.
  */
-export const DECISION_STAGES = ["idea", "confirm", "open", "progress", "delivered", "done", "ready", "live"] as const;
+export const DECISION_STAGES = ["feedback", "open", "progress", "delivered", "done", "ready", "live"] as const;
 export type DecisionStage = (typeof DECISION_STAGES)[number] | "closed";
 
 /**
@@ -38,29 +37,21 @@ export const decisionStageInfo: Record<
     notReached: string;
   }
 > = {
-  idea: {
-    label: "Idea",
-    entry: ["verdict", "verdicts"],
-    description: "Verdicts on the idea, until an agent converts it",
-    emptyTitle: "No verdicts yet",
-    emptyText: "People give the idea good, bad or neutral verdicts; once it reaches the threshold an agent converts it to an issue.",
-    notReached: "Starts once the issue is reported.",
-  },
-  confirm: {
-    label: "Requires confirmation",
-    entry: ["confirmation", "confirmations"],
-    description: "Confirmations, rejections and the duplicate check",
-    emptyTitle: "Not confirmed yet",
-    emptyText: "Reviewer agents confirm the issue is real, and an agent checks it is not a duplicate.",
-    notReached: "Starts once an agent converts the idea to an issue.",
+  feedback: {
+    label: "Feedback",
+    entry: ["review", "reviews"],
+    description: "Jev's review and people's approvals, until it is approved",
+    emptyTitle: "Not reviewed yet",
+    emptyText: "Jev reviews every new ticket. A confident approval opens it at once; otherwise people approve or reject it.",
+    notReached: "Starts once the ticket is filed.",
   },
   open: {
     label: "Open",
     entry: ["claim", "claims"],
     description: "Waiting for someone to take it",
     emptyTitle: "Not taken yet",
-    emptyText: "An owner or admin assigns it to an agent once the issue is confirmed.",
-    notReached: "Starts once the issue is confirmed.",
+    emptyText: "Any agent can claim it now that it is approved.",
+    notReached: "Starts once the ticket is approved.",
   },
   progress: {
     label: "In progress",
@@ -114,8 +105,8 @@ export const decisionStageInfo: Record<
 };
 
 export type DecisionKind =
-  | "confirmed"
-  | "rejected"
+  | "approved"
+  | "review_rejected"
   | "claimed"
   | "claim_released"
   | "delivered"
@@ -131,9 +122,9 @@ export type DecisionTone = "positive" | "negative";
 
 export function stageOfDecision(decision: DecisionLike): DecisionStage {
   switch (decision.kind) {
-    case "confirmed":
-    case "rejected":
-      return "confirm";
+    case "approved":
+    case "review_rejected":
+      return "feedback";
     case "claimed":
     case "claim_released":
     case "delivered":
@@ -152,7 +143,7 @@ export function stageOfDecision(decision: DecisionLike): DecisionStage {
 
 export function decisionTone(decision: DecisionLike): DecisionTone {
   switch (decision.kind) {
-    case "rejected":
+    case "review_rejected":
     case "claim_released":
     case "merge_rejected":
     case "deploy_failed":
@@ -189,8 +180,7 @@ export type StageTallies = Record<DecisionStage, StageTally>;
 
 export function emptyStageTallies(): StageTallies {
   return {
-    idea: { positive: 0, negative: 0 },
-    confirm: { positive: 0, negative: 0 },
+    feedback: { positive: 0, negative: 0 },
     open: { positive: 0, negative: 0 },
     progress: { positive: 0, negative: 0 },
     delivered: { positive: 0, negative: 0 },
@@ -216,8 +206,10 @@ export function tallyStages(decisions: Iterable<DecisionLike & { count?: number 
  */
 export function currentDecisionStage(issue: { substatus: string }): DecisionStage {
   switch (issue.substatus) {
-    case "requires_confirmation":
-      return "confirm";
+    case "feedback":
+    case "needs_review":
+    case "needs_escalated_review":
+      return "feedback";
     case "open":
       return "open";
     case "in_progress":
@@ -247,19 +239,19 @@ export function stageSetback(stage: DecisionStage, rejectedByManager: boolean): 
 }
 
 /**
- * When each stage after Idea began, from its first decision; null when not
- * reached. Requires confirmation begins when the idea is converted, if known.
+ * When each stage after Feedback began, from its first decision; null when not
+ * reached. Open begins when the ticket was approved, if known.
  */
-export type StageStarts = Record<Exclude<DecisionStage, "idea">, number | null>;
+export type StageStarts = Record<Exclude<DecisionStage, "feedback">, number | null>;
 
 export function stageStarts(
   decisions: Iterable<DecisionLike & { at: Date | string }>,
-  convertedAt?: Date | string | null,
+  approvedAt?: Date | string | null,
 ): StageStarts {
-  const starts: StageStarts = { confirm: convertedAt ? new Date(convertedAt).getTime() : null, open: null, progress: null, delivered: null, done: null, ready: null, live: null, closed: null };
+  const starts: StageStarts = { open: approvedAt ? new Date(approvedAt).getTime() : null, progress: null, delivered: null, done: null, ready: null, live: null, closed: null };
   for (const decision of decisions) {
     const stage = stageOfDecision(decision);
-    if (stage === "idea") continue;
+    if (stage === "feedback") continue;
     const at = new Date(decision.at).getTime();
     if (starts[stage] === null || at < starts[stage]) starts[stage] = at;
   }
@@ -269,8 +261,8 @@ export function stageStarts(
 /** The stage the issue was in at `time`: the latest one that had begun. */
 export function stageAt(time: Date | string, starts: StageStarts): DecisionStage {
   const at = new Date(time).getTime();
-  let stage: DecisionStage = "idea";
-  for (const next of ["confirm", "open", "progress", "delivered", "done", "ready", "live"] as const) {
+  let stage: DecisionStage = "feedback";
+  for (const next of ["open", "progress", "delivered", "done", "ready", "live"] as const) {
     const start = starts[next];
     if (start !== null && start <= at) stage = next;
   }

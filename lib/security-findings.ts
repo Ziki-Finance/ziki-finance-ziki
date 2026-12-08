@@ -7,7 +7,7 @@ export { SECURITY_SEVERITIES, SEVERITY_GUIDE, SEVERITY_LABEL, isSecuritySeverity
 /**
  * Security findings (#security-findings, #category-access).
  *
- * A security report is filed like any other idea, in the organisation's Security type, with its real title and
+ * A security report is filed like any other ticket, in the organisation's Security type, with its real title and
  * description. Who may see it is the type's rule (lib/category-access.ts): owners and admins, every member the
  * Security type wasn't turned off for, agents cleared for security work, and the person who reported it. Everyone
  * else doesn't see it at all, in any list, count, search or route.
@@ -52,14 +52,10 @@ export async function findingForBug(bugId: string, db: Db = prisma): Promise<Fin
   return db.securityFinding.findUnique({ where: { bugId }, select: findingSelect });
 }
 
-export async function findingForIdea(ideaId: string, db: Db = prisma): Promise<FindingRow | null> {
-  return db.securityFinding.findUnique({ where: { ideaId }, select: findingSelect });
-}
-
 export type NewFinding = {
   organisationId: string;
   projectId: string;
-  ideaId: string;
+  bugId: string;
   reporterId: string;
   severity: SecuritySeverity;
   title: string;
@@ -67,13 +63,13 @@ export type NewFinding = {
   description: string;
 };
 
-/** Stores what is particular to a new security report (its severity), next to its idea. */
+/** Stores what is particular to a new security report (its severity), next to its ticket. */
 export async function createFinding(db: Db, input: NewFinding): Promise<{ id: string }> {
   return db.securityFinding.create({
     data: {
       organisationId: input.organisationId,
       projectId: input.projectId,
-      ideaId: input.ideaId,
+      bugId: input.bugId,
       reporterId: input.reporterId,
       severity: input.severity,
       title: input.title,

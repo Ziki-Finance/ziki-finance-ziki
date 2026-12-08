@@ -2,16 +2,17 @@
 
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { projectLinksSchema } from "@/app/(app)/projects/validation";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { createMarketingAsset, updateMarketingAsset } from "@/lib/marketing/assets";
-import { applySplitPlan, loadSplitContext, splitMarketingRequest } from "@/lib/marketing/request-split";
+import { applyAssetAsTask, applySplitPlan, loadSplitContext, splitMarketingRequest } from "@/lib/marketing/request-split";
 import { MARKETING_REQUEST_MAX, type MarketingRequestAnswer, type MarketingTurn } from "@/lib/marketing/request-split-shared";
 import { llmBudgetExhaustedMessage } from "@/lib/llm-budget";
 import { financeHref } from "@/lib/finance-paths";
 import { issuePath } from "@/lib/issue-ref";
 import { prisma } from "@/lib/prisma";
-import { marketingPath, type ProjectRef } from "@/lib/project-paths";
+import { marketingAssetPath, marketingPath, type ProjectRef } from "@/lib/project-paths";
 import { requireProject } from "@/lib/project-route";
 import { checkRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 
@@ -108,7 +109,7 @@ export async function sendMarketingRequestAction(
   const focus = typeof assetId === "string" && assetId
     ? await prisma.marketingAsset.findFirst({
         where: { id: assetId, organisationId: context.organisationId },
-        select: { id: true, name: true, typeId: true, isFolder: true, completion: true },
+        select: { id: true, slug: true, name: true, typeId: true, isFolder: true, completion: true },
       })
     : null;
   if (typeof assetId === "string" && assetId && !focus) return { ok: false, error: "That asset is gone. Reload the page." };
@@ -131,14 +132,76 @@ export async function sendMarketingRequestAction(
   if (made.assets.length || made.tickets.length) {
     revalidatePath(marketingPath(slug));
     revalidatePath(`/${org}/marketing`);
-    if (focus) revalidatePath(marketingPath(slug, `assets/${encodeURIComponent(focus.id)}`));
+    if (focus) revalidatePath(marketingAssetPath(slug, focus.slug));
   }
   return {
     ok: true,
     reply: outcome.plan.reply,
-    assets: made.assets.map((asset) => ({ ...asset, href: marketingPath(slug, `assets/${encodeURIComponent(asset.id)}`) })),
+    assets: made.assets.map((asset) => ({ ...asset, href: marketingAssetPath(slug, asset.slug) })),
     tickets: made.tickets.map((ticket) => ({ number: ticket.number, title: ticket.title, assetName: ticket.assetName, href: issuePath(slug, ticket.number) })),
   };
+}
+
+export type AssetAsTaskResult = { ok: false; error: string; quota?: { upgradeHref: string } };
+
+/**
+ * "Process as task" on an asset's page (#asset-as-task): the asset is really a task, so Ziki's LLM files it on the
+ * asset it belongs to (an existing one, or a new one it makes), any work already on it moves there, and the wrong asset
+ * is removed. Then the page goes to that asset. Charged to the daily allowance like the box. Not for a folder that
+ * holds sub-assets.
+ */
+export async function processAssetAsTaskAction(slug: ProjectRef, assetId: string): Promise<AssetAsTaskResult> {
+  const [org, projectSlug] = slug.split("/");
+  const context = await requireProject(org, projectSlug);
+  const project = await prisma.project.findUnique({ where: { id: context.project.id }, select: { name: true, siteUrl: true, marketingUrl: true } });
+  const site = project?.marketingUrl ?? project?.siteUrl;
+  if (!project || !site) return { ok: false, error: "Add the project's website first." };
+
+  const asset = await prisma.marketingAsset.findFirst({
+    where: { id: assetId, organisationId: context.organisationId },
+    select: {
+      id: true,
+      name: true,
+      typeId: true,
+      url: true,
+      parent: { select: { name: true } },
+      type: { select: { name: true } },
+      _count: { select: { children: true } },
+      bugs: { orderBy: { createdAt: "asc" }, take: 8, select: { title: true, description: true } },
+    },
+  });
+  if (!asset) return { ok: false, error: "That asset is gone. Reload the page." };
+  if (asset._count.children) return { ok: false, error: "This folder holds sub-assets, so it can't become a task. Move or remove them first." };
+
+  const limit = checkRateLimit(`marketing-request:${context.user.id}`, REQUEST_RATE_LIMIT);
+  if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
+
+  const split = await loadSplitContext({ organisationId: context.organisationId, projectId: context.project.id, projectName: project.name, siteUrl: site });
+  if (!split.types.length) return { ok: false, error: "This organisation has no marketing types yet. An owner or admin can add them in Marketing settings." };
+  // The wrong asset isn't one to file on.
+  split.assets = split.assets.filter((known) => known.id !== asset.id);
+
+  const work = asset.bugs.map((bug) => `- ${bug.title}: ${bug.description.replace(/\s+/g, " ").slice(0, 300)}`).join("\n");
+  const request = [
+    `"${asset.name}" was added as an asset (${asset.type.name}${asset.parent ? `, in ${asset.parent.name}` : ""}), but it is a task, not an asset.`,
+    "File it as one task on the asset it is work on: an existing asset if one fits, else a new one. Don't make an asset named after the task.",
+    asset.url ? `Its address: ${asset.url}` : "",
+    work ? `The work already on it:\n${work}` : "",
+  ].filter(Boolean).join("\n");
+
+  const outcome = await splitMarketingRequest([{ role: "user", content: request }], split, { organisationId: context.organisationId, userId: context.user.id });
+  if (outcome.status === "budget_exhausted") return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: financeHref("plan") } };
+  if (outcome.status === "unavailable") return { ok: false, error: "Ziki's LLM isn't available on this server right now, so nothing changed." };
+  if (outcome.status === "failed") return { ok: false, error: "Ziki's LLM couldn't work out where this task goes. Try again." };
+
+  const hasWork = asset.bugs.length > 0;
+  const made = await applyAssetAsTask(outcome.plan, split, { id: context.user.id, name: context.user.name ?? null }, { id: asset.id, name: asset.name, typeId: asset.typeId, hasWork });
+  if (!made) return { ok: false, error: outcome.plan.reply || "Ziki couldn't tell which asset this task belongs on, so nothing changed." };
+
+  revalidatePath(marketingPath(slug));
+  revalidatePath(`/${org}/marketing`);
+  const target = await prisma.marketingAsset.findUnique({ where: { id: made.targetId }, select: { slug: true } });
+  redirect(target ? marketingAssetPath(slug, target.slug) : marketingPath(slug));
 }
 
 export type MarketingAssetResult = { error?: string; ok?: boolean };
@@ -174,13 +237,14 @@ export async function updateMarketingAssetUrlAction(
 ): Promise<MarketingAssetResult> {
   const [org, projectSlug] = slug.split("/");
   const context = await requireProject(org, projectSlug);
+  let saved: { slug: string };
   try {
-    await updateMarketingAsset(context.organisationId, assetId, { url: String(formData.get("url") ?? "") });
+    saved = await updateMarketingAsset(context.organisationId, assetId, { url: String(formData.get("url") ?? "") });
   } catch (error) {
     if (error instanceof IssueApiError) return { error: error.message };
     throw error;
   }
-  revalidatePath(marketingPath(slug, `assets/${assetId}`));
+  revalidatePath(marketingAssetPath(slug, saved.slug));
   return { ok: true };
 }
 
@@ -198,13 +262,14 @@ export async function rateMarketingAssetAction(
   const tenths = raw === "" ? null : Number(raw);
   if (tenths !== null && (!Number.isFinite(tenths) || tenths < 0 || tenths > 10)) return { error: "Give a quality from 0 to 10." };
   const score = tenths === null ? null : Math.round(tenths * 10);
+  let saved: { slug: string };
   try {
-    await updateMarketingAsset(context.organisationId, assetId, { score, scoreNote: String(formData.get("scoreNote") ?? "") });
+    saved = await updateMarketingAsset(context.organisationId, assetId, { score, scoreNote: String(formData.get("scoreNote") ?? "") });
   } catch (error) {
     if (error instanceof IssueApiError) return { error: error.message };
     throw error;
   }
-  revalidatePath(marketingPath(slug, `assets/${assetId}`));
+  revalidatePath(marketingAssetPath(slug, saved.slug));
   revalidatePath(marketingPath(slug));
   return { ok: true };
 }

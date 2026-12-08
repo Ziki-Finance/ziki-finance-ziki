@@ -396,20 +396,21 @@ describe("what a client sees of a check (12 and 14 Nov plans, part S)", () => {
     for (const char of ["₦", "Ọ", "ọ", "à", "́", "̀"]) expect(printed, char).toContain(char);
   }, 20000);
 
-  it("a moved problem's fix follows its finding: Live is fixed, a deleted issue doesn't count, a rejected idea is closed", () => {
+  it("a moved problem's fix follows its finding: Live is fixed, a deleted issue doesn't count, a rejected ticket is closed", () => {
     const project = { slug: "web", organisation: { slug: "ziki" } };
-    const finding = (bug: object | null, idea: object | null = null, verifications: object[] = []) =>
-      fixOf({ id: "f1", project, bug, idea, verifications } as never);
+    const finding = (bug: object | null, verifications: object[] = []) =>
+      fixOf({ id: "f1", project, bug, verifications } as never);
     const bug = (status: string, isDeleted = false) => ({ number: 912, status, isDeleted });
 
     expect(fixOf(null)).toBeNull();
     expect(finding(bug("in_progress"))).toMatchObject({ bucket: "fixing", issue: { number: 912 }, findingHref: "/security/findings/f1" });
-    expect(finding(bug("resolved"), null, [{ passed: true, reviewer: { name: "Hana" } }])).toMatchObject({
+    expect(finding(bug("resolved"), [{ passed: true, reviewer: { name: "Hana" } }])).toMatchObject({
       bucket: "fixed", recheck: { passed: true, by: "Hana" },
     });
     // A deleted issue doesn't count: the mark then links to the private finding.
-    expect(finding(bug("resolved", true), { status: "open", isDeleted: false })).toMatchObject({ bucket: "fixing", issue: null });
-    expect(finding(null, { status: "rejected", isDeleted: false })).toMatchObject({ bucket: "closed" });
+    expect(finding(bug("resolved", true))).toMatchObject({ bucket: "fixing", issue: null });
+    // A ticket closed in review (one rejection closes it, #one-ticket) is closed.
+    expect(finding(bug("closed"))).toMatchObject({ bucket: "closed" });
   });
 });
 

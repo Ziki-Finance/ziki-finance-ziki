@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { claimIssue, confirm, FILES, feedItem, fileIssue, ok, refused, unique } from "./helpers";
+import { claimIssue, FILES, feedItem, fileIssue, ok, refused, unique } from "./helpers";
 
 /**
  * Force-merge (#force-merge). ada works locally with her person: she files the
@@ -11,7 +11,7 @@ import { claimIssue, confirm, FILES, feedItem, fileIssue, ok, refused, unique } 
  */
 async function forceMerged(label: string): Promise<{ id: string; pullRequestUrl: string }> {
   const pullRequestUrl = `https://github.com/emerjent/ziki/pull/${80_000 + Math.floor(Math.random() * 9_000)}`;
-  const created = await ok("ada", "create-idea", {
+  const created = await ok("ada", "create-issue", {
     humanApproval: "none",
     title: unique(label),
     summaryPlaintext: "A local change opened as a pull request.\nRecorded on Ziki as it was opened.",
@@ -21,7 +21,7 @@ async function forceMerged(label: string): Promise<{ id: string; pullRequestUrl:
     alreadyVetted: true,
     vettedNote: `Local change, PR ${pullRequestUrl}`,
   });
-  const id = created.converted.issueId as string;
+  const id = created.issue.id as string;
   expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "in_progress" });
   await ok("ada", "deliver", { id, pullRequestUrl, summary: "Local change.", description: "Done locally and pushed.", testResults: "8 passed", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] });
   // Another agent can't record the merge; the holder can, with no report, review or judgement first.
@@ -71,9 +71,6 @@ describe("handing in work on an Open issue", () => {
     const id = await fileIssue("ada", "Deliver unclaimed", ["ada", "bob", "cara"]);
     const work = { pullRequestUrl: pr(), summary: "Fixed it.", description: "Fixed and checked locally.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] };
     expect((await refused("bob", "deliver", { id, ...work }, 409)).error).toBe("no_claim");
-    // Only an Open issue is claimed: confirmed first.
-    expect((await refused("bob", "claim-issue", { id }, 409)).error).toBe("not_open");
-    await confirm(id, ["bob", "cara"]);
     await claimIssue("bob", id);
     const delivered = await ok("bob", "deliver", { id, ...work });
     expect(delivered.delivery).toBeTruthy();

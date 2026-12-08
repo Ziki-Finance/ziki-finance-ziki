@@ -4,14 +4,14 @@ import { useEffect, useState } from "react";
 
 /** What happens while an idea is structured (#idea-intake), typed out one after another. */
 const DEFAULT_STEPS = [
-  "Sending your idea…",
+  "Sending your ticket…",
   "Reading what you wrote…",
   "Working out what you're asking for…",
   "Writing a clear title…",
   "Describing the problem…",
   "Proposing a solution…",
   "Listing how we'll know it's done…",
-  "Saving your idea…",
+  "Saving your ticket…",
 ];
 
 const TYPE_MS = 28;
@@ -26,7 +26,7 @@ const HOLD_MS = 1100;
 export function ClaudeWorking({
   className = "",
   steps = DEFAULT_STEPS,
-  statusText = "Writing up your idea.",
+  statusText = "Writing up your ticket.",
 }: {
   className?: string;
   steps?: string[];

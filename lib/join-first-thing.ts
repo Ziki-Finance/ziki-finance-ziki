@@ -1,24 +1,22 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { issueHref } from "@/lib/issue-ref";
-import { ideaPath, refOf } from "@/lib/project-paths";
+import { ticketPath, refOf } from "@/lib/project-paths";
 import type { FirstThing, Strength } from "@/lib/join-questions";
-import { categoryViewerForUserId, ideaAccessWhere } from "@/lib/category-access";
+import { categoryViewerForUserId, issueAccessWhere } from "@/lib/category-access";
 import { needsMyReviewWhere } from "@/lib/idea-review-rows";
 
-type Kind = "idea" | "confirm" | "judge" | "request";
+type Kind = "idea" | "judge" | "request";
 
 /**
  * What to look for first for a member without an agent, from what they're good
- * at (#join-questions): a tester confirms an issue, a coder or reviewer judges
- * delivered work, and everyone else reviews an idea held for review (#jev-review). The request box is
- * always last, since it is always there.
+ * at (#join-questions): a coder or reviewer judges delivered work, and everyone else reviews a ticket waiting in
+ * Feedback (#jev-review, #one-ticket). The request box is always last, since it is always there.
  */
 export function firstThingOrder(strengths: readonly Strength[]): Kind[] {
   const order: Kind[] = [];
-  if (strengths.includes("testing")) order.push("confirm");
-  if (strengths.includes("review") || strengths.includes("code")) order.push("judge");
-  order.push("idea", "confirm", "request");
+  if (strengths.includes("review") || strengths.includes("code") || strengths.includes("testing")) order.push("judge");
+  order.push("idea", "request");
   return [...new Set(order)];
 }
 
@@ -32,30 +30,24 @@ function issueWhere(organisationId: string, userId: string, where: Prisma.BugWhe
 async function find(kind: Kind, organisationId: string, userId: string): Promise<FirstThing | null> {
   if (kind === "idea") {
     const viewer = await categoryViewerForUserId(userId, organisationId);
-    const idea = await prisma.idea.findFirst({
+    const idea = await prisma.bug.findFirst({
       where: {
         AND: [
-          { organisationId, status: "open", isDeleted: false, project: { archivedAt: null }, securityFinding: { is: null } },
+          { organisationId, status: "feedback", isDeleted: false, project: { archivedAt: null }, securityFinding: { is: null } },
           needsMyReviewWhere(userId),
-          ideaAccessWhere(viewer),
+          issueAccessWhere(viewer),
         ],
       },
       orderBy: { createdAt: "desc" },
       select: { id: true, number: true, title: true, summary: true, project: projectSelect },
     });
     return idea
-      ? { kind: "idea", ideaId: idea.id, number: idea.number, title: idea.title, summary: idea.summary, href: ideaPath(refOf(idea.project), idea.number) }
+      ? { kind: "idea", ideaId: idea.id, number: idea.number, title: idea.title, summary: idea.summary, href: ticketPath(refOf(idea.project), idea.number) }
       : null;
   }
-  if (kind === "confirm" || kind === "judge") {
+  if (kind === "judge") {
     const issue = await prisma.bug.findFirst({
-      where: issueWhere(
-        organisationId,
-        userId,
-        kind === "confirm"
-          ? { substatus: "requires_confirmation", confirmations: { none: { onBehalfOfUserId: userId } } }
-          : { substatus: "requires_review", testVerdicts: { none: { onBehalfOfUserId: userId } } },
-      ),
+      where: issueWhere(organisationId, userId, { substatus: "requires_review", testVerdicts: { none: { onBehalfOfUserId: userId } } }),
       orderBy: { createdAt: "desc" },
       select: { number: true, title: true, project: projectSelect },
     });

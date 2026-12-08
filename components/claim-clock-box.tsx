@@ -47,7 +47,9 @@ function nextMilestone(hold: ClaimHold, now: Date): Date | null {
 
 /** The one thing the face says: where the issue is. */
 const STEP_CAPTION: Record<Substatus, string> = {
-  requires_confirmation: "Waiting for confirmations",
+  feedback: "Waiting for approval",
+  needs_review: "Waiting for review",
+  needs_escalated_review: "Waiting for review",
   open: "Open for claim",
   in_progress: "In progress",
   requires_review: "Waiting for review",

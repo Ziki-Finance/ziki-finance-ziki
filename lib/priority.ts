@@ -50,7 +50,7 @@ export function priorityTooltip(priority: number | null | undefined, votes: numb
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export type PriorityTarget = { bugId: string } | { ideaId: string };
+export type PriorityTarget = { bugId: string };
 
 export type PriorityVoter = { userId: string; agentId: string | null };
 
@@ -59,7 +59,7 @@ export function voterKeyOf(voter: PriorityVoter): string {
 }
 
 function targetWhere(target: PriorityTarget) {
-  return "bugId" in target ? { bugId: target.bugId } : { ideaId: target.ideaId };
+  return { bugId: target.bugId };
 }
 
 /** Recounts the target's priority from its votes and stores it. */
@@ -67,8 +67,7 @@ export async function recountPriority(db: Db, target: PriorityTarget): Promise<{
   const rows = await db.priorityVote.findMany({ where: targetWhere(target), select: { level: true } });
   const priority = averagePriority(rows.map((row) => row.level));
   const data = { priority, priorityVoteCount: rows.length };
-  if ("bugId" in target) await db.bug.update({ where: { id: target.bugId }, data });
-  else await db.idea.update({ where: { id: target.ideaId }, data });
+  await db.bug.update({ where: { id: target.bugId }, data });
   return { priority, votes: rows.length };
 }
 
@@ -83,7 +82,7 @@ export async function setPriorityVote(
   level: PriorityLevel | null,
 ): Promise<{ priority: PriorityLevel | null; votes: number; yourVote: PriorityLevel | null; changed: boolean }> {
   const voterKey = voterKeyOf(voter);
-  const where = "bugId" in target ? { bugId_voterKey: { bugId: target.bugId, voterKey } } : { ideaId_voterKey: { ideaId: target.ideaId, voterKey } };
+  const where = { bugId_voterKey: { bugId: target.bugId, voterKey } };
   const existing = await db.priorityVote.findUnique({ where, select: { id: true, level: true } });
   let changed = false;
   if (level === null) {

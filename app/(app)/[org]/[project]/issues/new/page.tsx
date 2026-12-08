@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import "./create-issue.css";
 import { CreateIssueForm } from "@/components/create-issue-form";
 import { loadReportFormData } from "./load-form-data";
-import { ideasPath } from "@/lib/project-paths";
+import { feedbackPath } from "@/lib/project-paths";
 
 /* Distinct browser-tab title; the root layout appends the site name. */
 export const metadata = { title: "Report an issue" };
@@ -31,7 +31,7 @@ export default async function NewBugPage({
     <div className="create-issue-page mx-auto w-full min-w-0 space-y-6 pb-10">
       <div className="create-issue-heading space-y-2">
         <Link
-          href={ideasPath(projectSlug)}
+          href={feedbackPath(projectSlug)}
           className="inline-flex min-h-8 items-center gap-1.5 text-sm font-semibold text-zk-accent hover:underline"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

@@ -50,7 +50,6 @@ export async function loadCheckFinding(checkId: string, resultId: string, organi
           id: true,
           project: { select: { slug: true, organisation: { select: { slug: true } } } },
           bug: { select: { number: true, status: true, isDeleted: true } },
-          idea: { select: { status: true, isDeleted: true } },
           verifications: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 1, select: { passed: true, reviewer: { select: { name: true } } } },
         },
       },

@@ -1,8 +1,8 @@
 /**
  * A second fixture organisation, "Fresh Start": what an account looks like right
  * after signing up and creating its organisation. One owner, one project, the
- * signup bonus, and nothing else: no issues,
- * ideas, agents, teammates or history.
+ * signup bonus, and nothing else: no tickets,
+ * agents, teammates or history.
  *
  * Sign in as fresh@fixtures.local with the Demo password (ziki-demo-password).
  * The account is in no other organisation, so it sees only this empty one.
@@ -13,6 +13,7 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { giveWelcomeBonus } from "../../../lib/coins/welcome-bonus";
+import { deleteLegacyIdeas } from "./legacy-ideas";
 
 export const FRESH_LOGIN_EMAIL = "fresh@fixtures.local";
 const USER_ID = "fx-user-fresh";
@@ -24,10 +25,10 @@ const NAME = "Fresh Start";
 export async function loadFreshOrganisation(db: PrismaClient, passwordHash: string): Promise<void> {
   const existing = await db.organisation.findUnique({ where: { slug: SLUG }, select: { id: true } });
   if (existing && existing.id !== ORGANISATION_ID) throw new Error(`A "${SLUG}" organisation exists that the fixtures didn't make; not touching it.`);
-  // Issues and ideas filed here locally restrict deleting it; everything else cascades.
+  // Tickets filed here locally restrict deleting it; everything else cascades.
   if (existing) {
     await db.bug.deleteMany({ where: { organisationId: ORGANISATION_ID } });
-    await db.idea.deleteMany({ where: { organisationId: ORGANISATION_ID } });
+    await deleteLegacyIdeas(db, ORGANISATION_ID);
     await db.organisation.delete({ where: { id: ORGANISATION_ID } });
   }
 

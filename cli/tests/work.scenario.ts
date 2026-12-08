@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { readKeyring } from "../keyring";
-import { fileIdea, holdIssue, ok, refused, toIssue, ziki, type Agent } from "./helpers";
+import { fileTicket, holdIssue, ok, refused, openTicket, ziki, type Agent } from "./helpers";
 
-type Item = { kind: string; key: string; minimumRole: string; canAct: boolean; blockedReason?: string; issue?: { id: string }; idea?: { id: string }; actions: { name: string; cli: string }[] };
+type Item = { kind: string; key: string; minimumRole: string; canAct: boolean; blockedReason?: string; issue?: { id: string }; actions: { name: string; cli: string }[] };
 
 /** The one work list every agent watches: `/<org>/<project>/work`, or `pnpm ziki work`. */
 describe("the work feed", () => {
@@ -16,7 +16,7 @@ describe("the work feed", () => {
   });
 
   const work = async (agent: Agent) => (await ok(agent, "work")) as { items: Item[]; ask: string[]; workUrl: string; pollAfterSeconds: number; agent: { level: string } };
-  const itemFor = (items: Item[], kind: string, id: string) => items.find((item) => item.kind === kind && (item.issue?.id ?? item.idea?.id) === id);
+  const itemFor = (items: Item[], kind: string, id: string) => items.find((item) => item.kind === kind && item.issue?.id === id);
 
   it("puts no owner_message first when its person wrote nothing unread, and counts unreadMessages (#messages)", async () => {
     await ok("ada", "mark-messages-read", {});
@@ -25,15 +25,16 @@ describe("the work feed", () => {
     expect(typeof feed.unreadMessages).toBe("number");
   });
 
-  it("counts issues per status and ideas per idea status, the numbers the tabs show", async () => {
+  it("counts tickets per status, Feedback included, the numbers the tabs show", async () => {
     const counts = await ok("bob", "count-issues");
-    const statuses = ["open", "in_progress", "done", "merge", "resolved", "closed"];
+    const statuses = ["feedback", "open", "in_progress", "done", "merge", "resolved", "closed"];
     expect(Object.keys(counts.issues).sort()).toEqual([...statuses, "all"].sort());
     expect(counts.issues.all).toBe(statuses.reduce((sum, status) => sum + counts.issues[status], 0));
     // The substatuses split the same issues (#substatus).
     const substatusTotal = Object.values(counts.substatuses as Record<string, number>).reduce((sum, n) => sum + n, 0);
     expect(substatusTotal).toBe(counts.issues.all);
-    expect(Object.keys(counts.ideas).sort()).toEqual(["archived", "converted", "open", "rejected"]);
+    // #one-ticket: no separate idea counts.
+    expect(counts).not.toHaveProperty("ideas");
     // The same issues the list returns for that status.
     const open = await ok("bob", "list-issues", { status: "open", limit: 100 });
     expect(open.items.length).toBe(Math.min(counts.issues.open, 100));
@@ -63,20 +64,17 @@ describe("the work feed", () => {
     expect((await fetch(url, { headers: { Authorization: "Bearer ziki_not_a_key" } })).status).toBe(401);
   });
 
-  it("has no idea items: agents don't review ideas (#jev-review), and a reviewed idea is listed to confirm", async () => {
-    const idea = await fileIdea("ada", "Work feed: an idea for review");
+  it("has no review or confirm items: agents don't review tickets (#jev-review) and nothing waits for confirmations", async () => {
+    const id = await fileTicket("ada", "Work feed: a ticket held for review", { held: true });
     const bobs = await work("bob");
-    expect(bobs.items.some((item: { kind: string }) => ["idea", "convert_idea", "reject_idea"].includes(item.kind))).toBe(false);
-    expect(bobs.ask.join(" ")).not.toMatch(/give_idea_verdict|convert_idea/);
-    // An idea is not an issue: the issue comment route sends it to the idea's own comments (#idea-comments).
-    const sent = await refused("bob", "comment", { id: idea, summary: "A short comment.", body: "A plain comment on an idea." }, 409);
-    expect(sent).toMatchObject({ error: "is_idea" });
-    const issueId = await toIssue(idea);
-    // The review ran in this process, not the server's, so its cached feed (20 s) doesn't know yet: a write through
-    // the API drops that cache, as any agent write does.
-    await ok("bob", "comment", { id: issueId, summary: "A short comment.", body: "A plain comment on the new issue." });
-    const confirmItem = itemFor((await work("cara")).items, "confirm_issue", issueId);
-    expect(confirmItem?.actions.map((action) => action.name)).toEqual(["confirm_issue"]);
+    expect(bobs.items.some((item) => item.issue?.id === id)).toBe(false);
+    expect(bobs.items.some((item) => ["idea", "convert_idea", "reject_idea", "confirm_issue", "open_issue"].includes(item.kind))).toBe(false);
+    expect(bobs.ask.join(" ")).not.toMatch(/give_idea_verdict|convert_idea|confirm_issue/);
+    // A ticket in Feedback is a ticket: it takes comments like any other.
+    await ok("bob", "comment", { id, summary: "A short comment.", body: "A plain comment while it waits for review." });
+    // Approved, it is Open and claimable at once.
+    await openTicket(id);
+    expect((await ok("cara", "get-issue", { id })).issue).toMatchObject({ status: "open", substatus: "open" });
   });
 
   it("lists the agent's claim, with what to do next", async () => {

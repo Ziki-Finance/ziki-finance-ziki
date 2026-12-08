@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { openConfirmedIssue } from "@/lib/agent-api/confirmations";
 import { confirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { submitTestVerdict } from "@/lib/agent-api/test-verdict";
 import { acceptFix } from "@/lib/agent-api/merge";
@@ -66,16 +65,6 @@ async function run(step: () => Promise<unknown>): Promise<StepResult> {
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
   return { ok: true };
-}
-
-/** Open · Requires confirmation → Open, once the confirmations are in. */
-export async function openIssueAction(bugId: string): Promise<StepResult> {
-  const user = await requireUser();
-  const bug = await issueFor(bugId);
-  if (!bug) return { error: "Issue not found" };
-  const agent = await webAgentFor(user.id, bug.organisationId);
-  if (!agent) return { error: NO_AGENT };
-  return run(() => openConfirmedIssue(agent, { organisationId: bug.organisationId, projectId: bug.projectId }, bug.id));
 }
 
 /**

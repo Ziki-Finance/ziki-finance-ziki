@@ -42,13 +42,11 @@ export async function rateAssetCompletion(assetId: string): Promise<number | nul
       id: true, organisationId: true, name: true, url: true, isFolder: true,
       type: { select: { name: true } },
       bugs: { orderBy: { updatedAt: "desc" }, take: MAX_WORK, select: { title: true, status: true, updatedAt: true } },
-      ideas: { where: { status: "open" }, orderBy: { updatedAt: "desc" }, take: MAX_WORK, select: { title: true, status: true, updatedAt: true } },
     },
   });
   if (!asset || asset.isFolder) return null;
   const work = [
     ...asset.bugs.map((bug) => ({ kind: "ticket" as const, title: bug.title, status: bug.status.replace(/_/g, " "), updatedAt: bug.updatedAt })),
-    ...asset.ideas.map((idea) => ({ kind: "idea" as const, title: idea.title, status: "proposed", updatedAt: idea.updatedAt })),
   ];
   const outcome = await askZikiLlm({
     actor: { organisationId: asset.organisationId },

@@ -266,8 +266,8 @@ describe("files: GET /api/attachments/{id}, for each role", () => {
     expect(await download(PEOPLE["newly registered user"], "no-such-file")).toBe(404);
   });
 
-  it("keeps a file on an idea in a public project to the project's people", async () => {
-    db.attachments.set("f-idea", { ...issueFile("p-public", "public"), bug: null, idea: { isDeleted: false, organisationId: "org-acme", projectId: "p-public", project: { visibility: "public" } } });
+  it("keeps a file on a ticket still in Feedback, in a public project, to the project's people (#one-ticket)", async () => {
+    db.attachments.set("f-idea", { ...issueFile("p-public", "public"), bug: { isDeleted: false, status: "feedback", organisationId: "org-acme", projectId: "p-public", project: { visibility: "public" } } });
     expect(await download(PEOPLE["newly registered user"], "f-idea")).toBe(404);
     expect(await download(PEOPLE["accepted contributor (project member only)"], "f-idea")).toBe(200);
     expect(await download(PEOPLE["organisation member"], "f-idea")).toBe(200);

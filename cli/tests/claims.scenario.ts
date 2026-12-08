@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { localDatabaseUrl } from "../env";
 import { describe, expect, it } from "vitest";
 import { ageClaim, closeClaimWindow } from "./clock";
-import { confirm, feedItem, fileIssue, holdIssue, ok, refused, type Agent } from "./helpers";
+import { feedItem, fileIssue, holdIssue, ok, refused, type Agent } from "./helpers";
 
 /**
  * Claims (#claims), through the CLI. An Open issue is claimed with
@@ -22,7 +22,6 @@ async function agentId(agent: Agent): Promise<string> {
 
 async function openIssue(label: string): Promise<string> {
   const id = await fileIssue("ada", label, ["ada", "bob", "eli"]);
-  await confirm(id, ["bob", "eli"]);
   expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "open", substatus: "open", claims: [] });
   return id;
 }

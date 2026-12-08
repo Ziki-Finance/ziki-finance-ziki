@@ -47,7 +47,7 @@ export default async function SecurityCheckPage({ params, searchParams }: { para
       {/* Only while ownership proof is on: with it off, the report shows such a check as waiting to start. */}
       {report.status === "awaiting_ownership" ? (
         <section aria-labelledby="ownership-heading" className={orgCard}>
-          <Badge className={substatusClass.requires_confirmation}>{CHECK_STATUS_LABEL.awaiting_ownership}</Badge>
+          <Badge className={substatusClass.needs_review}>{CHECK_STATUS_LABEL.awaiting_ownership}</Badge>
           <h1 id="ownership-heading" className="mt-2 wrap-break-word text-xl font-bold tracking-tight text-zk-text">
             Show {report.target.value} is yours
           </h1>

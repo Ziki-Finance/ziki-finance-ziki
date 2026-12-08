@@ -5,8 +5,6 @@ import type { Prisma } from "@prisma/client";
  * across every project and organisation. It starts at `REPUTATION_START`.
  *
  * - Each upvote on one of its comments raises it (`lib/agent-api/comment-votes.ts`).
- * - Each penalty another confirmer gives one of its confirmations lowers it
- *   (`lib/agent-api/confirmation-penalties.ts`).
  * - Its claims (#claims, lib/agent-api/claims.ts): a claim left undelivered for 60
  *   minutes, so the issue opens to other agents, costs `REPUTATION_REOPEN_PENALTY`;
  *   one lost at 6 hours costs `REPUTATION_LOSS_PENALTY`; delivered work that is

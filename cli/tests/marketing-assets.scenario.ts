@@ -5,7 +5,7 @@ import { ok, refused, unique } from "./helpers";
 /**
  * Marketing assets (#marketing-assets, docs/ziki-for-agents.md, "Marketing assets"): any agent may add one under a
  * marketing type and list them, a name is unique within its type, and a marketing proposal can sit on one of its
- * type's assets but not another type's, and not on a product idea.
+ * type's assets but not another type's, and not on a product ticket.
  */
 let project: string;
 let typeId: string;
@@ -71,10 +71,10 @@ describe("marketing assets", () => {
 
   it("files a proposal on an asset of its type, and refuses another type's", async () => {
     const asset = (await ok("ada", "create-marketing-asset", { id: project, name: unique("Careers"), typeId })).asset;
-    const filed = await ok("ada", "create-idea", proposal("CLI marketing: on an asset", { assetId: asset.id }));
-    expect(filed.idea).toMatchObject({ assetId: asset.id, typeId });
+    const filed = await ok("ada", "create-issue", proposal("CLI marketing: on an asset", { assetId: asset.id }));
+    expect(filed.issue).toMatchObject({ assetId: asset.id, typeId });
 
-    const wrong = await refused("ada", "create-idea", proposal("CLI marketing: another type's asset", { typeId: otherTypeId, assetId: asset.id }), 422);
+    const wrong = await refused("ada", "create-issue", proposal("CLI marketing: another type's asset", { typeId: otherTypeId, assetId: asset.id }), 422);
     expect(wrong).toMatchObject({ error: "invalid_asset" });
   });
 });

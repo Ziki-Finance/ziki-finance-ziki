@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { daysBetween, findingAccessWhere } from "@/lib/security-findings";
 import type { CategoryViewer } from "@/lib/category-access";
 import { SECURITY_SEVERITIES } from "@/lib/security-severity";
-import { refOf, ideaPath, type ProjectRef } from "@/lib/project-paths";
+import { refOf, type ProjectRef } from "@/lib/project-paths";
 import { issuePath } from "@/lib/issue-ref";
 import { substatusLabel } from "@/lib/labels";
 
@@ -43,11 +43,8 @@ export type SecurityDashboard = {
 
 const SEVERITY_ORDER: Record<SecuritySeverity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
-function stageOf(row: { bug: { status: Status; substatus: Substatus } | null; idea: { status: string } | null }): string {
+function stageOf(row: { bug: { status: Status; substatus: Substatus } | null }): string {
   if (row.bug) return substatusLabel[row.bug.substatus];
-  if (row.idea?.status === "open") return "Waiting for verdicts";
-  if (row.idea?.status === "rejected") return "Rejected";
-  if (row.idea?.status === "archived") return "Archived";
   return "Reported";
 }
 
@@ -67,10 +64,10 @@ export async function loadSecurityDashboard(organisationId: string, viewer: Cate
     if (search.q) {
       const number = Number(search.q.replace(/^#/, ""));
       const numberMatches = Number.isInteger(number) && number > 0 && number <= 2147483647
-        ? [{ bug: { number } }, { idea: { number } }]
+        ? [{ bug: { number } }]
         : [];
       const title = { contains: search.q, mode: "insensitive" as const };
-      filters.push({ OR: [{ id: search.q }, { bug: { title } }, { bugId: null, idea: { title } }, ...numberMatches] });
+      filters.push({ OR: [{ id: search.q }, { bug: { title } }, ...numberMatches] });
     }
     if (search.project) filters.push({ project: { slug: search.project } });
     if (search.assignee === "unassigned") {
@@ -78,8 +75,8 @@ export async function loadSecurityDashboard(organisationId: string, viewer: Cate
     } else if (search.assignee) {
       filters.push({ bug: { assignee: { name: { contains: search.assignee, mode: "insensitive" } } } });
     }
-    if (search.reporter === "agent") filters.push({ idea: { createdByAgentId: { not: null } } });
-    if (search.reporter === "person") filters.push({ OR: [{ ideaId: null }, { idea: { createdByAgentId: null } }] });
+    if (search.reporter === "agent") filters.push({ bug: { createdByAgentId: { not: null } } });
+    if (search.reporter === "person") filters.push({ OR: [{ bugId: null }, { bug: { createdByAgentId: null } }] });
   }
 
   const [rows, projects] = await Promise.all([
@@ -87,8 +84,8 @@ export async function loadSecurityDashboard(organisationId: string, viewer: Cate
       where: {
         organisationId,
         AND: filters,
-        // A deleted issue or idea takes its finding off the page.
-        OR: [{ bug: { isDeleted: false } }, { bugId: null, idea: { isDeleted: false } }],
+        // A deleted ticket takes its finding off the page.
+        bug: { isDeleted: false },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 500,
@@ -96,7 +93,6 @@ export async function loadSecurityDashboard(organisationId: string, viewer: Cate
         id: true, organisationId: true, reporterId: true, severity: true, title: true, createdAt: true, disclosedAt: true, disclosedById: true,
         project: { select: { name: true, slug: true, organisation: { select: { slug: true } } } },
         bug: { select: { number: true, title: true, status: true, substatus: true } },
-        idea: { select: { number: true, title: true, status: true } },
       },
     }),
     prisma.project.findMany({
@@ -111,9 +107,9 @@ export async function loadSecurityDashboard(organisationId: string, viewer: Cate
     return {
       id: row.id,
       severity: row.severity,
-      title: row.bug?.title ?? row.idea?.title ?? row.title,
-      ref: row.bug ? `#${row.bug.number}` : `Idea #${row.idea?.number ?? "?"}`,
-      href: row.bug ? issuePath(ref, row.bug.number) : ideaPath(ref, row.idea?.number ?? 0),
+      title: row.bug?.title ?? row.title,
+      ref: row.bug ? `#${row.bug.number}` : "?",
+      href: row.bug ? issuePath(ref, row.bug.number) : "",
       project: row.project.name,
       stage: stageOf(row),
       reportedAt: row.createdAt,

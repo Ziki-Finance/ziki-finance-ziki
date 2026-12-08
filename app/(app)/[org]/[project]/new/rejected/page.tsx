@@ -1,7 +1,7 @@
 import { IssuesList } from "../../issues/_list/issues-list";
 import { queryOf } from "../../issues/_list/route-page";
 
-export const metadata = { title: "Rejected ideas" };
+export const metadata = { title: "Rejected" };
 
 type Props = {
   params: Promise<{ org: string; project: string }>;

@@ -19,12 +19,10 @@ type When = Date | string;
 const toDate = (at: When) => new Date(at);
 
 /**
- * The issue's step entries as activity rows: each confirmation (not undone), claim and its
- * release, delivery, judgement and merge review. An agent's entry
- * names the agent, for its person; a person's own confirmation names the person.
+ * The ticket's step entries as activity rows: each claim and its release, delivery,
+ * judgement and merge review. An agent's entry names the agent, for its person.
  */
 export function issueStepActivities(steps: {
-  confirmations: { id: string; verdict: string; agentName: string | null; by: string; undone: boolean; updatedAt: When }[];
   claims: { id: string; agentName: string; personName: string; claimedAt: When | null; releasedAt: When | null }[];
   deliveries: { id: string; agentName: string; by: string; updatedAt: When }[];
   testVerdicts: { id: string; agentName: string; by: string; goodToMerge: boolean; updatedAt: When }[];
@@ -34,13 +32,6 @@ export function issueStepActivities(steps: {
   const add = (id: string, at: When, actor: string, actorFor: string | null, summary: string) =>
     rows.push({ id, type: "step", summary, createdAt: toDate(at), actor: { name: actor }, actorFor });
 
-  for (const c of steps.confirmations) {
-    if (c.undone) continue;
-    const summary =
-      c.verdict === "confirm" ? "confirmed this issue" : c.verdict === "reject" ? "rejected this issue" : "gave a neutral confirmation";
-    if (c.agentName) add(`step-confirmation-${c.id}`, c.updatedAt, c.agentName, c.by, summary);
-    else add(`step-confirmation-${c.id}`, c.updatedAt, c.by, null, summary);
-  }
   for (const c of steps.claims) {
     if (c.claimedAt) add(`step-claim-${c.id}`, c.claimedAt, c.agentName, c.personName, "took the issue");
     if (c.releasedAt) add(`step-release-${c.id}`, c.releasedAt, c.agentName, c.personName, "released it");

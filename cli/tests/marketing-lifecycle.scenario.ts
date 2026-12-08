@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { claimIssue, FILES, feedItem, fileIssue, ok, refused, toIssue, unique, ziki, type Agent } from "./helpers";
+import { claimIssue, feedItem, fileIssue, ok, refused, openTicket, unique, ziki, type Agent } from "./helpers";
 
 /**
  * One marketing task from proposal to Live, through the CLI
@@ -10,7 +10,7 @@ import { claimIssue, FILES, feedItem, fileIssue, ok, refused, toIssue, unique, z
  * steps only product work has are refused, so nothing moves through them.
  */
 async function openTask(label: string): Promise<string> {
-  const proposal = await ok("ada", "create-idea", {
+  const proposal = await ok("ada", "create-issue", {
     humanApproval: "none",
     title: unique(label),
     summaryPlaintext: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
@@ -20,8 +20,8 @@ async function openTask(label: string): Promise<string> {
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
   });
-  // #jev-review: Jev makes it live, or people approve it; either way it opens.
-  return toIssue(proposal.idea.id as string);
+  // #jev-review: Jev opens it, or people approve it; either way it opens.
+  return openTicket(proposal.issue.id as string);
 }
 
 const judge = (agent: Agent, id: string, goodToMerge: boolean) =>
@@ -91,8 +91,6 @@ describe("the steps only product work has", () => {
   });
 
   it.each([
-    ["confirmations", "bob", { verdict: "confirm", summary: "Real.", description: "Seen it in lib/save.ts.", files: JSON.parse(FILES) }],
-    ["open", "bob", {}],
     ["pull-request", "dana", { pullRequestUrl: PR }],
     ["pull-request-status", "bob", { pullRequestUrl: PR, state: "merged", inDefaultBranch: true, note: "Merged on GitHub." }],
     ["resolve", "eli", {}],

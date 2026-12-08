@@ -18,7 +18,6 @@ function Svg({ children, className = icon }: { children: React.ReactNode; classN
 }
 
 const CheckIcon = ({ className }: { className?: string }) => <Svg className={className}><path d="m5 12 4.5 4.5L19 7" /></Svg>;
-const BotIcon = () => <Svg><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 4v4M9 14h.01M15 14h.01" /></Svg>;
 const ClockIcon = () => <Svg className="h-2.5 w-2.5 shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>;
 
 const BulbIcon = () => (
@@ -57,17 +56,14 @@ const PILL = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5
 const TONE = PILL_TONES;
 
 /**
- * One line saying where an issue stands: Idea (with its score), Requires confirmation
- * (bots), Ready to take, who is working on it and for how long, Delivered, Done, Ready to merge,
+ * One line saying where an issue stands: Ready to take, who is working on it and for how long, Delivered, Done, Ready to merge,
  * or Live / Closed. A live fix shows its dev → staging → main chips from merge history instead.
  */
 export function IssueRowStatus({
   substatus,
   stage,
-  botConfirmations,
   work,
   mergePath,
-  confirmed = false,
   closeReason = null,
 }: {
   /** The issue's substatus (#substatus): the row says which step of its status it is at. */
@@ -75,9 +71,6 @@ export function IssueRowStatus({
   /** Why a closed issue was closed (#close-reasons): shown as "Closed: not reproducible". */
   closeReason?: string | null;
   stage: IssueStage | undefined;
-  botConfirmations: number;
-  /** Requires confirmation: enough independent people confirmed it (the one rule). */
-  confirmed?: boolean;
   work: IssueRowWork | null;
   /** Where the merged fix has got to; null or absent before it merges. */
   mergePath?: MergePath | null;
@@ -166,30 +159,6 @@ export function IssueRowStatus({
       </span>
     );
   }
-  if (stage === "confirming" && confirmed) {
-    // Enough people confirmed it; it moves to Open as the agents carry on.
-    const bots = `${botConfirmations} ${botConfirmations === 1 ? "person" : "people"}`;
-    return (
-      <span className={`issue-row-status ${PILL}`} style={TONE.green} title={`Confirmed by ${bots}`}>
-        <CheckIcon /> Confirmed
-      </span>
-    );
-  }
-  if (stage === "confirming") {
-    // An issue now; it is Ready to take once enough independent people (or their agents) confirm it.
-    const bots = `${botConfirmations} ${botConfirmations === 1 ? "person" : "people"}`;
-    return (
-      <span
-        className={`issue-row-status ${PILL}`}
-        style={TONE.blue}
-        title={`Confirmed by ${bots} so far`}
-      >
-        <BotIcon />
-        <span>Awaiting Confirmation</span>
-        <span className="sr-only"> Confirmed by {bots}.</span>
-      </span>
-    );
-  }
   return <span className={`issue-row-status ${PILL}`} style={TONE.grey}>Open</span>;
 }
 
@@ -219,7 +188,7 @@ export function IdeaRowStatus({
   if (rejected) {
     return (
       <span className="issue-row-status inline-flex items-center gap-1 font-semibold text-zk-bad-fg" title="Rejected">
-        <Svg><path d="M18 6 6 18M6 6l12 12" /></Svg> Idea rejected
+        <Svg><path d="M18 6 6 18M6 6l12 12" /></Svg> Rejected
       </span>
     );
   }

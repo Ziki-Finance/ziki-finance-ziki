@@ -15,7 +15,7 @@ const NOTE_MAX_CHARS = 1000;
  * not agree: one plain choice and, if they like, a note. It is posted as a
  * comment on the issue that starts with a fixed line, so the agents polling
  * the issue's events read it like any other comment from a person. It does not
- * change any confirmation or judgement: those stay with the agents.
+ * change any judgement: those stay with the agents.
  *
  * Only the person who filed the issue (or it is for), or an admin of the
  * organisation, may answer for it, and only while the agents are still split on it.
@@ -41,7 +41,7 @@ export async function answerYourCallAction(
   const mayAnswer = bug.reporterId === user.id || bug.beneficiaryUserId === user.id
     || Boolean(access.membershipRole && isOrganisationAdmin(access.membershipRole, user.role));
   if (!mayAnswer) return { error: "Only the person this issue is for, or an admin, can answer for it." };
-  if (bug.substatus !== (kind === "merge" ? "requires_review" : "requires_confirmation")) return { error: "The agents are no longer split on this one." };
+  if (kind !== "merge" || bug.substatus !== "requires_review") return { error: "The agents are no longer split on this one." };
   const words = PLAIN[kind];
   const extra = typeof note === "string" ? note.trim().slice(0, NOTE_MAX_CHARS) : "";
   const data = new FormData();

@@ -5,9 +5,8 @@ import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { lookupTicket } from "@/lib/agent-api/lookups";
 
 /**
- * GET /api/v1/tickets/{number} (#1627): what a ticket number names in the organisation, with no projectId: an issue,
- * or an idea (a converted idea resolves to the issue it became), its project and its address. Then use the issue or
- * idea routes with `id`.
+ * GET /api/v1/tickets/{number} (#1627): the ticket a number names in the organisation, with no projectId (an old
+ * idea's number resolves to its ticket), its project and its address. Then use the issue routes with `id`.
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ number: string }> }) {
   const { number } = await context.params;

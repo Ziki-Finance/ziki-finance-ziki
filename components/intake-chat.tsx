@@ -10,7 +10,7 @@ import type { IntakeView } from "@/lib/intake";
  * question, the reporter's answer with a quick "Got it", a bar with how many are answered, then the one sentence to
  * confirm with Yes or Change it. Everyone else sees the conversation read-only.
  */
-export function IntakeChat({ ideaId, intake, isReporter }: { ideaId: string; intake: IntakeView; isReporter: boolean }) {
+export function IntakeChat({ bugId, intake, isReporter }: { bugId: string; intake: IntakeView; isReporter: boolean }) {
   const router = useRouter();
   const [view, setView] = useState(intake);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -73,7 +73,7 @@ export function IntakeChat({ ideaId, intake, isReporter }: { ideaId: string; int
                   event.preventDefault();
                   const text = (drafts[q.position] ?? "").trim();
                   if (!text) return;
-                  run(() => answerIntakeAction(ideaId, q.position, text), () => setDrafts((all) => {
+                  run(() => answerIntakeAction(bugId, q.position, text), () => setDrafts((all) => {
                     const next = { ...all };
                     delete next[q.position];
                     return next;
@@ -111,7 +111,7 @@ export function IntakeChat({ ideaId, intake, isReporter }: { ideaId: string; int
                 onSubmit={(event) => {
                   event.preventDefault();
                   if (!change.trim()) return;
-                  run(() => confirmIntakeAction(ideaId, false, change.trim()), () => {
+                  run(() => confirmIntakeAction(bugId, false, change.trim()), () => {
                     setChanging(false);
                     setChange("");
                   });
@@ -126,7 +126,7 @@ export function IntakeChat({ ideaId, intake, isReporter }: { ideaId: string; int
               </form>
             ) : (
               <div className="flex gap-2">
-                <button type="button" disabled={pending} onClick={() => run(() => confirmIntakeAction(ideaId, true))} className="rounded-lg bg-electric-blue-strong px-3 py-1 text-[13px] font-semibold text-white disabled:opacity-50">Yes</button>
+                <button type="button" disabled={pending} onClick={() => run(() => confirmIntakeAction(bugId, true))} className="rounded-lg bg-electric-blue-strong px-3 py-1 text-[13px] font-semibold text-white disabled:opacity-50">Yes</button>
                 <button type="button" disabled={pending} onClick={() => setChanging(true)} className="rounded-lg border border-zk-border bg-zk-surface px-3 py-1 text-[13px] text-zk-text2">Change it</button>
               </div>
             )

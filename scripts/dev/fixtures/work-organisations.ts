@@ -13,8 +13,8 @@
  * rerun recreates them.
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
+import { deleteLegacyIdeas } from "./legacy-ideas";
 import { loadMarketing } from "./marketing";
-import { LEGACY_WORKFLOW_GATES } from "../../../lib/workflow-config";
 
 /**
  * What the issue is to the Demo owner, the kinds of Your Work:
@@ -38,9 +38,9 @@ const WORK_ISSUES: IssueSpec[] = [
   { title: "CSV export drops the last row", summary: "The exported file is one issue short.", status: "merge", substatus: "error", you: "assigned" },
   { title: "Bulk-close from the list", summary: "Select several issues and close them in one go.", status: "open", substatus: "open", you: null },
   { title: "Show the deadline on claimed issues", summary: "The issue row doesn't say when the claimed work is due.", status: "open", substatus: "open", you: null },
-  { title: "Messages badge stays after reading", summary: "The header keeps its unread count after every message has been read.", status: "open", substatus: "requires_confirmation", you: null },
+  { title: "Messages badge stays after reading", summary: "The header keeps its unread count after every message has been read.", status: "feedback", substatus: "needs_review", you: null },
   { title: "Faster search on big lists", summary: "Searching a list of thousands of issues takes seconds.", status: "open", substatus: "open", you: null },
-  { title: "Tooltip clipped at the screen edge", summary: "Tooltips near the right edge are cut off.", status: "open", substatus: "requires_confirmation", you: null },
+  { title: "Tooltip clipped at the screen edge", summary: "Tooltips near the right edge are cut off.", status: "feedback", substatus: "needs_review", you: null },
 ];
 
 /**
@@ -93,10 +93,9 @@ export async function loadWorkOrganisations(db: PrismaClient, ownerId: string, n
     const existing = await db.organisation.findUnique({ where: { slug: ws.slug }, select: { id: true } });
     if (existing && existing.id !== organisationId) throw new Error(`A "${ws.slug}" organisation exists that the fixtures didn't make; not touching it.`);
     if (existing) {
-      // Issues and ideas restrict deleting the organisation (one may have been filed here locally); everything else
-      // cascades.
+      // Tickets restrict deleting the organisation (one may have been filed here locally); everything else cascades.
       await db.bug.deleteMany({ where: { organisationId } });
-      await db.idea.deleteMany({ where: { organisationId } });
+      await deleteLegacyIdeas(db, organisationId);
       await db.organisation.delete({ where: { id: organisationId } });
     }
     // #user-agents: the agent is the owner's and outlives the organisation; replace it too.
@@ -110,7 +109,7 @@ export async function loadWorkOrganisations(db: PrismaClient, ownerId: string, n
         description: "Local fixtures: the Demo owner's assigned work (scripts/dev/fixtures/work-organisations.ts).",
         nextNumber: 1,
         memberships: { create: { userId: ownerId, role: "owner" } },
-        projects: { create: { id: projectId, slug: ws.slug, name: ws.name, workflow: { create: { ...LEGACY_WORKFLOW_GATES } } } },
+        projects: { create: { id: projectId, slug: ws.slug, name: ws.name, workflow: { create: {} } } },
       },
     });
     // The owner's agent, set up so it may work, holds the claims.
@@ -175,7 +174,7 @@ ${issue.summary}
         },
       });
     }
-    // Marketing (#marketing-assets): task types, assets, tickets and ideas, after the product issues.
+    // Marketing (#marketing-assets): task types, assets and tickets, after the product issues.
     await loadMarketing(db, { prefix: `fx-ws-${ws.key}`, organisationId, projectId, ownerId, site: `https://${ws.slug}.example`, now });
   }
 }

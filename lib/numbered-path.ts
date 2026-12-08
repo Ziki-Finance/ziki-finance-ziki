@@ -1,22 +1,28 @@
 import { prisma } from "@/lib/prisma";
-import { ideaPath, projectPath, refOf } from "@/lib/project-paths";
+import { projectPath, refOf } from "@/lib/project-paths";
 
 /**
- * Where a number goes in an organisation (#one-number). Ideas and issues share one number sequence, so a number is
- * one idea or one issue there: `/<org>/<project>/<n>` and `/<org>/<project>/ideas/<n>` both lead to it, whichever it
- * is and whichever of the organisation's projects holds it. Null when nothing of that kind has the number.
+ * Where a number goes in an organisation (#one-number, #one-ticket). Every ticket has one number, and an old number
+ * that names another ticket (a converted idea's) is an alias of it: `/<org>/<project>/<n>` and the old
+ * `/<org>/<project>/ideas/<n>` both lead to it, whichever of the organisation's projects holds it. Null when nothing
+ * has the number.
  */
-const select = { project: { select: { slug: true, organisation: { select: { slug: true } } } } };
-const live = (organisationId: string, number: number) => ({ organisationId, number, isDeleted: false, project: { archivedAt: null } });
+const select = { number: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } };
+const live = { isDeleted: false, project: { archivedAt: null } };
 
-/** The page of the organisation's idea with this number. */
+/** The page an old number (an alias) leads to: the ticket it names now. */
 export async function ideaNumberPath(organisationId: string, number: number): Promise<string | null> {
-  const idea = await prisma.idea.findFirst({ where: live(organisationId, number), select });
-  return idea ? ideaPath(refOf(idea.project), number) : null;
+  const alias = await prisma.issueNumberAlias.findUnique({
+    where: { organisationId_number: { organisationId, number } },
+    select: { bug: { select: { ...select, isDeleted: true, project: { select: { slug: true, archivedAt: true, organisation: { select: { slug: true } } } } } } },
+  });
+  const ticket = alias?.bug;
+  if (!ticket || ticket.isDeleted || ticket.project.archivedAt) return null;
+  return projectPath(refOf(ticket.project), `/${ticket.number}`);
 }
 
-/** The page of the organisation's issue with this number. */
+/** The page of the organisation's ticket with this number, directly or through an alias. */
 export async function issueNumberPath(organisationId: string, number: number): Promise<string | null> {
-  const issue = await prisma.bug.findFirst({ where: live(organisationId, number), select });
-  return issue ? projectPath(refOf(issue.project), `/${number}`) : null;
+  const issue = await prisma.bug.findFirst({ where: { organisationId, number, ...live }, select });
+  return issue ? projectPath(refOf(issue.project), `/${number}`) : ideaNumberPath(organisationId, number);
 }

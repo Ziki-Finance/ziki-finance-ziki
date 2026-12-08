@@ -17,6 +17,8 @@ datasource db {
 /// - resolved (Live): on_dev, on_staging, on_prod (where agents report it is deployed), published (marketing work a manager accepted)
 /// - closed: closed
 enum Status {
+  /// #one-ticket: not approved yet: from outside, or held by Jev for people to review.
+  feedback
   open
   in_progress
   done
@@ -28,7 +30,12 @@ enum Status {
 /// The step within an issue's main status (#substatus). Nobody sets it by
 /// hand: it moves as agents do the work (lib/issue-substatus.ts).
 enum Substatus {
-  requires_confirmation
+  /// Feedback · From outside (#one-ticket): filed signed out, waiting for review.
+  feedback
+  /// Feedback · Needs review (#jev-review): Jev held it for `reviewApprovalsNeeded` people to approve.
+  needs_review
+  /// Feedback · Needs escalated review: as Needs review, with the organisation's escalated count.
+  needs_escalated_review
   open
   in_progress
   requires_review
@@ -140,14 +147,6 @@ enum ClaimStatus {
   requested
   active
   released
-}
-
-/// A confirmation entry's verdict (#issue-confirmations): the issue is real
-/// and not a duplicate, it is not (or is a duplicate), or no opinion.
-enum ConfirmationVerdict {
-  confirm
-  reject
-  neutral
 }
 
 /// A job review's verdict.
@@ -288,7 +287,6 @@ model User {
   priorityVotes               PriorityVote[]
   activities                  BugActivity[]
   humanApprovals              HumanApproval[]
-  ideaReviews                 IdeaReview[]
   bugRevisions                BugRevision[]
   passwordResetTokens         PasswordResetToken[]
   forumPosts                  ForumPost[]                   @relation("ForumPostAuthorUser")
@@ -313,7 +311,6 @@ model User {
   claims                      IssueClaim[]
   dispatchedClaims            IssueClaim[]                  @relation("ClaimDispatcher")
   deliveries                  Delivery[]                    @relation("DeliveryBeneficiary")
-  confirmations               IssueConfirmation[]
   testVerdicts                TestVerdict[]
   mergeReviews                MergeReview[]                 @relation("MergeReviewOnBehalfOf")
   pullRequestReports          PullRequestReport[]           @relation("PullRequestReportOnBehalfOf")
@@ -336,12 +333,9 @@ model User {
   jobSubmissions              JobSubmission[]               @relation("JobSubmissionBeneficiary")
   jobReviews                  JobReview[]                   @relation("JobReviewBeneficiary")
   jobReviewOffers             JobReviewOffer[]              @relation("JobReviewOfferBeneficiary")
-  ideaVerdicts                IdeaVerdict[]                 @relation("IdeaVerdictsGiven")
   abandonVotes                AbandonVote[]                 @relation("AbandonVotesGiven")
   commentVotes                CommentVote[]                 @relation("CommentVotesGiven")
   closeSuggestions            CloseSuggestion[]             @relation("CloseSuggestionsGiven")
-  reportedIdeas               Idea[]                        @relation("IdeaReporter")
-  beneficiaryIdeas            Idea[]                        @relation("IdeaBeneficiary")
   projectMemberships          ProjectMembership[]
   projectJoinRequests         ProjectJoinRequest[]
   projectJoinRequestsReviewed ProjectJoinRequest[]          @relation("JoinRequestReviewer")
@@ -354,6 +348,7 @@ model User {
   /// #messages: sessions this person opened with an agent, and what they wrote in agents' threads.
   messageThreadsOpened        MessageThread[]               @relation("MessageThreadCreator")
   messages                    Message[]
+  issueReviews                IssueReview[]
 }
 
 /// Single-use Google re-authentication for a specific 2FA setting and session.
@@ -420,7 +415,6 @@ model IssueType {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   bugs           Bug[]
-  ideas          Idea[]
   proofRules     ProofRule[]
   /// A marketing type's assets (#marketing-assets): the landing pages, videos and so on its work is about.
   assets         MarketingAsset[]
@@ -442,13 +436,12 @@ model Bug {
   /// with `Organisation.nextNumber`, which ideas share (#one-number), so each organisation starts at #1.
   number                    Int                     @default(autoincrement())
   title                     String
-  /// The idea's short summary, carried over when it is converted.
+  /// Up to three plain lines saying what the report is about (lib/validations/report-summary.ts).
   summary                   String?
   description               String
   status                    Status                  @default(open)
-  substatus                 Substatus               @default(requires_confirmation)
-  /// When it came from an already-vetted idea (#vetted-start-now): it counts as
-  /// confirmed (lib/issue-stage.ts) and the agent that filed it holds it at once.
+  substatus                 Substatus               @default(open)
+  /// When it was filed already vetted (#vetted-start-now): approved at once, skipping review.
   vettedAt                  DateTime?
   /// #1573: the issue's priority, 1 (low) to 5 (urgent): the average of its priority votes, rounded to the nearest
   /// level. Null while nobody has voted. Lists sort by it, and the work feed ranks by it.
@@ -487,9 +480,6 @@ model Bug {
   doneByIssue               Bug?                    @relation("BugDoneElsewhere", fields: [doneByIssueId], references: [id], onDelete: SetNull)
   doneElsewhereFor          Bug[]                   @relation("BugDoneElsewhere")
   doneByPullRequestUrl      String?
-  /// #801: demoted back to this idea; the issue is deleted and its address leads to the idea.
-  demotedToIdeaId           String?
-  demotedToIdea             Idea?                   @relation("IdeaDemotions", fields: [demotedToIdeaId], references: [id], onDelete: SetNull)
   correctionRequests        CorrectionRequest[]
   rechecks                  IssueRecheck[]          @relation("IssueRechecks")
   rechecksTriggered         IssueRecheck[]          @relation("IssueRecheckTriggers")
@@ -554,9 +544,6 @@ model Bug {
   reopens                   IssueReopen[]
   /// #694: feedback on exact lines of its linked pull request.
   lineComments              LineComment[]
-  confirmations             IssueConfirmation[]
-  /// The idea this issue was converted from (#idea-table). Every issue starts as one.
-  idea                      Idea?
   testVerdicts              TestVerdict[]
   testCardRows              TestCardRow[]
   mergeReviews              MergeReview[]
@@ -577,11 +564,48 @@ model Bug {
   humanApprovalKind         HumanApprovalKind?
   humanApprovalReason       String?
   humanApprovals            HumanApproval[]
+  /// #one-ticket: `public` for a report filed signed out (the feedback form), `internal` for members and agents.
+  source                    String                  @default("internal")
+  /// SHA-256 of the unguessable token in a guest's tracking URL. The token itself is never stored.
+  publicTrackingTokenHash   String?                 @unique
+  publicSubmission          PublicSubmission?
+  /// Why it is worth doing. Required on marketing work, by validation.
+  rationale                 String?
+  /// #754: follow-up questions for a request too thin to structure. null: none asked; "asking": waiting on the
+  /// reporter's answers; "answered": all answered, the text is being written; "confirming": waiting on the
+  /// reporter's Yes; "confirmed": they said it is right.
+  intakeState               String?
+  intakeAskedAt             DateTime?
+  /// When the one 24-hour reminder went out.
+  intakeRemindedAt          DateTime?
+  /// The one plain sentence the reporter confirms: "Here's what we'll fix: …".
+  intakeSummary             String?
+  intakeQuestions           IntakeQuestion[]
+  /// #jev-review: the approvals a ticket held for review (Feedback · Needs review) needs, copied from the
+  /// organisation's settings when it was filed.
+  reviewApprovalsNeeded     Int?
+  /// What Jev answered: {model, choice, probabilities, confidence, inputTokens, outputTokens, costMicroUsd,
+  /// reportedCostUsd, outcome, reason}.
+  jevResult                 Json?
+  /// When Jev's answer (or the fallback) was recorded.
+  jevEvaluatedAt            DateTime?
+  /// People's reviews while it was held for review.
+  reviews                   IssueReview[]
+  /// Comments it took back when ideas still took comments: [{authorId, body, createdAt}].
+  legacyComments            Json?
+  /// An issue folded back into another ticket before tickets were one (#801, an issue demoted to an idea): the
+  /// ticket it lives on as. Its own address leads there.
+  replacedById              String?
+  replacedBy                Bug?                    @relation("BugReplacements", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces                  Bug[]                   @relation("BugReplacements")
+  /// Old numbers that name this ticket: a converted idea's number names the issue it became.
+  numberAliases             IssueNumberAlias[]
 
   /// #517: issue numbers are per organisation, so two organisations can both have a #1.
   @@unique([organisationId, number])
   @@index([organisationId, projectId])
   @@index([organisationId, projectId, substatus])
+  @@index([organisationId, status])
   @@index([projectId, track, status])
   @@index([linkedIssueId])
   @@index([beneficiaryUserId])
@@ -677,12 +701,6 @@ model Comment {
   /// The issue it is on. Null on a comment on an idea that hasn't become an issue
   /// (#idea-comments); converting the idea sets it, so the issue shows the discussion.
   bugId       String?
-  /// Set on a comment made on an idea (#idea-comments); kept after the idea converts.
-  /// At least one of bugId and ideaId is set (check constraint Comment_bugId_or_ideaId_check).
-  ideaId      String?
-  /// Deleting the idea removes the comments still only on it (trigger Idea_delete_own_comments) and keeps
-  /// those that moved to its issue, with ideaId cleared.
-  idea        Idea?         @relation(fields: [ideaId], references: [id], onDelete: SetNull)
   authorId    String
   parentId    String?
   /// The point in at most two sentences, shown above the body (#730). Agents
@@ -709,10 +727,6 @@ model Comment {
   attachments Attachment[]
   votes       CommentVote[]
 
-  ideaVerdict    IdeaVerdict?
-  /// Set on a reply to a confirmation entry (#issue-confirmations).
-  confirmationId String?
-  confirmation   IssueConfirmation? @relation(fields: [confirmationId], references: [id], onDelete: Cascade)
   /// Set on a reply to a delivery (#delivered-step).
   deliveryId     String?
   delivery       Delivery?          @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
@@ -725,9 +739,7 @@ model Comment {
 
   @@index([bugId])
   @@index([bugId, createdAt])
-  @@index([ideaId, createdAt])
   @@index([parentId])
-  @@index([confirmationId])
   @@index([deliveryId])
   @@index([testVerdictId])
   @@index([mergeReviewId])
@@ -742,8 +754,6 @@ model Attachment {
   uploaderId            String
   bugId                 String?
   commentId             String?
-  /// Evidence on a confirmation entry (#confirmation-evidence).
-  confirmationId        String?
   filename              String
   contentType           String
   size                  Int
@@ -751,20 +761,14 @@ model Attachment {
   createdAt             DateTime               @default(now())
   uploader              User                   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
   bug                   Bug?                   @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  /// Set on an idea's attachments (#idea-table). Converting the idea also sets `bugId`.
-  ideaId                String?
-  idea                  Idea?                  @relation(fields: [ideaId], references: [id], onDelete: Cascade)
   comment               Comment?               @relation(fields: [commentId], references: [id], onDelete: Cascade)
-  confirmation          IssueConfirmation?     @relation(fields: [confirmationId], references: [id], onDelete: Cascade)
   /// Evidence filed with a private security finding (#security-findings): readable only by who may see the finding.
   securityFindingId     String?
   securityFinding       SecurityFinding?       @relation(fields: [securityFindingId], references: [id], onDelete: Cascade)
   securityVerifications SecurityVerification[]
 
   @@index([bugId])
-  @@index([ideaId])
   @@index([commentId])
-  @@index([confirmationId])
   @@index([securityFindingId])
   @@index([uploaderId, createdAt])
 }
@@ -809,27 +813,26 @@ model LineComment {
 /// #754: one of at most three plain follow-up questions on a request too thin to structure, and its answer.
 model IntakeQuestion {
   id                String    @id @default(cuid())
-  ideaId            String
+  bugId             String
   /// 1 to 3, the order they are asked in.
   position          Int
   question          String
   answer            String?
-  /// A screenshot the answer carries: one of the idea's attachments.
+  /// A screenshot the answer carries: one of the ticket's attachments.
   attachmentId      String?
   answeredAt        DateTime?
   /// The reporter's agent that answered for them, or null when they answered themselves.
   answeredByAgentId String?
   createdAt         DateTime  @default(now())
-  idea              Idea      @relation(fields: [ideaId], references: [id], onDelete: Cascade)
+  bug               Bug       @relation(fields: [bugId], references: [id], onDelete: Cascade)
   answeredByAgent   Agent?    @relation(fields: [answeredByAgentId], references: [id], onDelete: SetNull)
 
-  @@unique([ideaId, position])
+  @@unique([bugId, position])
 }
 
 model PriorityVote {
   id        String   @id @default(cuid())
   bugId     String?
-  ideaId    String?
   /// The person: who voted, or the owner of the agent that did.
   userId    String
   /// The agent that voted, or null for a person's own vote.
@@ -839,12 +842,10 @@ model PriorityVote {
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
   bug       Bug?     @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  idea      Idea?    @relation(fields: [ideaId], references: [id], onDelete: Cascade)
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   agent     Agent?   @relation(fields: [agentId], references: [id], onDelete: Cascade)
 
   @@unique([bugId, voterKey])
-  @@unique([ideaId, voterKey])
   @@index([agentId])
   @@index([userId])
 }
@@ -868,9 +869,6 @@ model RateLimitHit {
 
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
-  /// #workflow-gates: how many confirmations a new issue needs in the organisation's projects that don't set their own
-  /// (ProjectWorkflow.confirmationsNeeded). Null is the built-in default: none, so new issues start Open. Zero is off.
-  defaultConfirmationsNeeded Int?
   /// LLM calls charged to this organisation's daily allowance (#llm-budget).
   llmUsages          LlmUsage[]
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
@@ -913,7 +911,6 @@ model Organisation {
   agentApiKeys       AgentApiKey[]
   skillTags          SkillTag[]
   bugs               Bug[]
-  ideas              Idea[]
   auditEvents        AgentAuditEvent[]
   pointEntries       PointEntry[]
   pointDisputes      PointDispute[]
@@ -929,6 +926,8 @@ model Organisation {
   forumPosts         ForumPost[]
   forumOffers        ForumOffer[]
   messageThreads     MessageThread[]
+  /// #one-ticket: old numbers that now name another ticket.
+  numberAliases      IssueNumberAlias[]
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
@@ -992,7 +991,6 @@ model Project {
   organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   coinEntries             CoinEntry[]
   bugs                    Bug[]
-  ideas                   Idea[]
   testMissions            TestMission[]
   auditEvents             ProjectAuditEvent[]
   jobs                    Job[]
@@ -1042,8 +1040,6 @@ model ProjectRepository {
 /// falls back to the defaults in lib/workflow-config.ts.
 model ProjectWorkflow {
   projectId              String            @id
-  /// Weighted confirms that confirm an issue (#workflow-gates). Null: the organisation's setting. Zero: issues start Open.
-  confirmationsNeeded    Int?
   verdictsNeeded         Int               @default(3)
   autoMerge              Boolean           @default(true)
   /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
@@ -1201,7 +1197,6 @@ model SecretAlert {
   /// The saved post it is in, for exposed alerts: one of these. A private
   /// security report (`SecurityFinding`) is public once its fix is live.
   bugId            String?
-  ideaId           String?
   commentId        String?
   findingId        String?
   /// The field and line it was on, e.g. "description", 3.
@@ -1418,14 +1413,12 @@ model Agent {
   postingBlocksGiven   AgentPostingBlock[]   @relation("PostingBlockSetter")
   auditEvents          AgentAuditEvent[]
   createdBugs          Bug[]                 @relation("AgentCreatedBugs")
-  createdIdeas         Idea[]                @relation("AgentCreatedIdeas")
   comments             Comment[]
   claims               IssueClaim[]
   deliveries           Delivery[]
   sendBacks               SendBack[]
   issueReopens            IssueReopen[]
   lineComments            LineComment[]
-  confirmations        IssueConfirmation[]
   testVerdicts         TestVerdict[]
   testCardRows         TestCardRow[]
   mergeReviews         MergeReview[]
@@ -1442,15 +1435,12 @@ model Agent {
   workAlerts           WorkAlert[]
   recordedMistakes     AgentMistake[]
 
-  ideaVerdicts           IdeaVerdict[]
   abandonVotes           AbandonVote[]
   commentVotes           CommentVote[]
   pointEntries           PointEntry[]
   closeSuggestions       CloseSuggestion[]
   priorityVotes      PriorityVote[]
   intakeAnswers      IntakeQuestion[]
-  penaltiesGiven         ConfirmationPenalty[] @relation("PenaltiesGiven")
-  penaltiesReceived      ConfirmationPenalty[] @relation("PenaltiesReceived")
   forumPosts             ForumPost[]           @relation("ForumPostAuthorAgent")
   forumPinnedPosts       ForumPost[]           @relation("ForumPostPinnedByAgent")
   forumReplies           ForumReply[]
@@ -1774,186 +1764,12 @@ model SendBack {
   @@index([agentId, createdAt])
 }
 
-/// What someone thinks of an idea (#idea-verdicts).
-enum IdeaOpinion {
-  good
-  bad
-  neutral
-}
-
-/// One person's verdict on an idea: good, bad or neutral, with a short summary
-/// and a full description. It is all an idea takes: ideas have no comments.
-/// Verdicts stay with the idea; they do not carry over to the issue.
-/// Where an idea stands (#idea-table). An idea is not an issue: converting it
-/// creates the issue, and the idea stays as the record of how it got there.
-enum IdeaStatus {
-  open
-  converted
-  /// A manager agent rejected it: more than 5 votes, and fewer than 3 of them good (lib/idea-rejection.ts).
-  rejected
-  /// A manager agent archived it as obsolete, whatever its votes: already
-  /// implemented, a duplicate, or the wrong project (lib/idea-archive.ts).
-  archived
-}
-
-/// A report waiting for verdicts (#idea-table). People and agents give it one
-/// verdict each; when its score reaches the project's `ideaThreshold`, a
-/// manager agent converts it, which creates an issue. Ideas are numbered
-/// apart from issues, per organisation.
-model Idea {
-  /// #1573: its priority, 1 to 5, the rounded average of its priority votes; null while nobody has voted.
-  priority                Int?
-  priorityVoteCount       Int                @default(0)
-  priorityVotes           PriorityVote[]
-  /// #754: follow-up questions for a request too thin to structure. null: none asked; "asking": waiting on the
-  /// reporter's answers; "answered": all answered, the issue text is being written; "confirming": waiting on the
-  /// reporter's Yes; "confirmed": they said it is right.
-  intakeState             String?
-  intakeAskedAt           DateTime?
-  /// When the one 24-hour reminder went out.
-  intakeRemindedAt        DateTime?
-  /// The one plain sentence the reporter confirms: "Here's what we'll fix: …".
-  intakeSummary           String?
-  intakeQuestions         IntakeQuestion[]
-  id                      String            @id @default(cuid())
-  /// The private details when this idea is a security finding (#security-findings).
-  securityFinding         SecurityFinding?
-  /// Idea #1, #2, ... per organisation, from the same sequence as issues (#one-number). The trigger
-  /// `Idea_assign_organisation_number` replaces the sequence value with `Organisation.nextNumber`.
-  number                  Int               @default(autoincrement())
-  title                   String
-  /// Up to three plain lines saying what the report is about (lib/validations/report-summary.ts).
-  /// Required when an agent files a report; null on reports filed before it existed.
-  summary                 String?
-  description             String
-  /// `public` for signed-out intake; `internal` for member and agent submissions.
-  source                  String            @default("internal")
-  /// SHA-256 of the unguessable token in a guest's tracking URL. The token itself is never stored.
-  publicTrackingTokenHash String?           @unique
-  publicSubmission        PublicSubmission?
-  /// Why it is worth doing. Required on marketing ideas, by validation.
-  rationale               String?
-  /// Product or marketing work (`WorkTrack`). Converting copies it to the issue.
-  track                   WorkTrack         @default(product)
-  status                  IdeaStatus        @default(open)
-  /// Good minus bad votes from its verdicts.
-  score                   Int               @default(0)
-  typeId                  String?
-  type                    IssueType?        @relation(fields: [typeId], references: [id], onDelete: SetNull)
-  /// The marketing asset this idea is about (#marketing-assets). Converting copies it to the issue.
-  assetId                 String?
-  asset                   MarketingAsset?   @relation(fields: [assetId], references: [id], onDelete: SetNull)
-  proofLinks              String[]          @default([])
-  organisationId          String
-  organisation            Organisation      @relation(fields: [organisationId], references: [id], onDelete: Restrict)
-  projectId               String
-  project                 Project           @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  reporterId              String
-  reporter                User              @relation("IdeaReporter", fields: [reporterId], references: [id])
-  /// The person it is for: the reporter unless an agent filed it for someone else.
-  beneficiaryUserId       String
-  beneficiary             User              @relation("IdeaBeneficiary", fields: [beneficiaryUserId], references: [id])
-  /// Set when an agent filed it. Null for people.
-  createdByAgentId        String?
-  createdByAgent          Agent?            @relation("AgentCreatedIdeas", fields: [createdByAgentId], references: [id], onDelete: SetNull)
-  /// When a manager agent converted it, and which one.
-  convertedAt             DateTime?
-  convertedByAgentId      String?
-  /// When a manager agent rejected it, and which one.
-  rejectedAt              DateTime?
-  rejectedByAgentId       String?
-  /// Why a manager agent rejected it (e.g. "it doesn't align with the product's vision").
-  rejectReason            String?
-  /// Why a manager agent archived it: "already_implemented", "duplicate" or
-  /// "wrong_project" (lib/idea-archive.ts), with the evidence it gave.
-  archiveReason           String?
-  archiveEvidence         String?
-  /// For a duplicate: what it duplicates, "idea:12" or "issue:34".
-  archiveDuplicateOf      String?
-  /// When a manager agent archived it, and which one.
-  archivedAt              DateTime?
-  archivedByAgentId       String?
-  /// The issue converting it created.
-  issueId                 String?           @unique
-  issue                   Bug?              @relation(fields: [issueId], references: [id], onDelete: SetNull)
-  /// #801: the last time an issue made from it was demoted back to it, by whom and why.
-  demotedAt               DateTime?
-  demotedByAgentId        String?
-  demoteSummary           String?
-  demoteDescription       String?
-  demotedIssues           Bug[]             @relation("IdeaDemotions")
-  /// An idea that was an issue row before ideas had their own table keeps
-  /// that row's id and number, so old links still find it.
-  legacyBugNumber         Int?
-  /// Comments it took back when ideas still took comments: [{authorId, body, createdAt}].
-  legacyComments          Json?
-  isDeleted               Boolean           @default(false)
-  deletedAt               DateTime?
-  createdAt               DateTime          @default(now())
-  updatedAt               DateTime          @updatedAt
-  verdicts                IdeaVerdict[]
-  /// Comments on it (#idea-comments); they carry over to the issue it becomes.
-  comments                Comment[]
-  attachments             Attachment[]
-  pointEntries            PointEntry[]
-  idempotencyKeys         IdempotencyKey[]
-  /// #human-approval-gate: what kind of human approval the idea needs before it can convert; null when none. Set by the
-  /// first verdict (or filing) that flags a kind, and not overwritten by later ones.
-  humanApprovalKind       HumanApprovalKind?
-  humanApprovalReason     String?
-  humanApprovals          HumanApproval[]
-  /// #jev-review: where review left the idea. Jev (OpenRouter's Decisions API, lib/jev.ts) judges every new idea as it
-  /// is filed: `live` became an issue, `needs_review` and `needs_escalated_review` wait for `reviewApprovalsNeeded`
-  /// approvals by people other than the filer, `rejected` was turned down by a reviewer. Null: filed already vetted,
-  /// or before review existed and not open.
-  reviewState             IdeaReviewState?
-  /// The approvals it needs, copied from the organisation's settings when it was filed.
-  reviewApprovalsNeeded   Int?
-  /// What Jev answered: {model, choice, probabilities, confidence, inputTokens, outputTokens, costMicroUsd,
-  /// reportedCostUsd, outcome, reason}. `reason` says why it was held without a usable answer (an error, a refusal,
-  /// low confidence, the LLM allowance used up).
-  jevResult               Json?
-  /// When Jev's answer (or the fallback) was recorded.
-  jevEvaluatedAt          DateTime?
-  reviews                 IdeaReview[]
-
-  @@unique([organisationId, number])
-  @@unique([organisationId, legacyBugNumber])
-  @@index([organisationId, projectId, status])
-  @@index([projectId, track, status])
-  @@index([reporterId])
-  @@index([createdByAgentId])
-  @@index([organisationId, reviewState])
-}
-
-/// #jev-review: where review left an idea (see `Idea.reviewState`).
-enum IdeaReviewState {
-  live
-  needs_review
-  needs_escalated_review
-  rejected
-}
-
 /// #jev-review: a reviewer's decision on an idea held for review.
-enum IdeaReviewDecision {
+enum ReviewDecision {
   approve
   reject
-}
 
-/// #jev-review: one person's review of one idea held for review. One per person per idea, so a person counts once;
-/// the idea's filer (its reporter, the person it is for, or the owner of the agent that filed it) can't review it.
-model IdeaReview {
-  id         String             @id @default(cuid())
-  ideaId     String
-  idea       Idea               @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  reviewerId String
-  reviewer   User               @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
-  decision   IdeaReviewDecision
-  note       String?
-  createdAt  DateTime           @default(now())
-
-  @@unique([ideaId, reviewerId])
-  @@index([reviewerId])
+  @@map("IdeaReviewDecision")
 }
 
 /// Customer interest, never an agent verdict, importance vote or workflow input (#1046).
@@ -1965,51 +1781,6 @@ model PublicFeedbackVote {
   createdAt   DateTime @default(now())
 
   @@unique([bugId, visitorHash])
-}
-
-/// Ownership of a public report, separate from its non-login system reporter (#1046).
-model PublicSubmission {
-  ideaId    String   @id
-  idea      Idea     @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
-
-  @@index([userId])
-}
-
-model IdeaVerdict {
-  id               String      @id @default(cuid())
-  ideaId           String
-  /// The person the verdict counts for: an agent's owner, or a person in the web app.
-  onBehalfOfUserId String
-  /// The agent that gave it; null when a person gave it in the web app.
-  agentId          String?
-  opinion          IdeaOpinion
-  /// How many votes it carries: 1, or up to the project's managerVoteWeight for a manager or merger agent.
-  votes            Int         @default(1)
-  /// "manager" when a manager or merger agent gave it, else "working" (people too). A person may
-  /// give one verdict of each class (#idea-verdict-classes).
-  weightClass      String      @default("working")
-  /// At most two sentences.
-  summary          String
-  /// The full reasoning behind the verdict.
-  description      String
-  /// #human-approval-gate: the giver's judgement against the rules: the kind of human approval the idea needs, or null for none.
-  humanApproval       HumanApprovalKind?
-  /// Which rule applies, when it flags a kind.
-  humanApprovalReason String?
-  /// Legacy: the comment the first version posted alongside a verdict. New verdicts leave it null.
-  commentId        String?     @unique
-  createdAt        DateTime    @default(now())
-  updatedAt        DateTime    @updatedAt
-  idea             Idea        @relation(fields: [ideaId], references: [id], onDelete: Cascade)
-  onBehalfOf       User        @relation("IdeaVerdictsGiven", fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
-  agent            Agent?      @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  comment          Comment?    @relation(fields: [commentId], references: [id], onDelete: SetNull)
-
-  @@unique([ideaId, onBehalfOfUserId, weightClass])
-  @@index([ideaId])
 }
 
 /// Durable work-item changes waiting to be applied to the Typesense index.
@@ -2040,82 +1811,6 @@ model SearchIndexControl {
   indexingEnabled Boolean   @default(false)
   leaseOwner      String?
   leaseUntil      DateTime?
-}
-
-/// One person's confirmation entry on an issue at Requires confirmation
-/// (#issue-confirmations): confirm (real and not a duplicate), reject (not
-/// real, or a duplicate of `duplicateOfId`) or neutral, always with a summary
-/// and a description. One per person per issue; giving it again replaces it.
-/// Replies are comments with `confirmationId` set.
-model IssueConfirmation {
-  id               String               @id @default(cuid())
-  bugId            String
-  /// The person it counts for: an agent's owner, or a person in the web app.
-  onBehalfOfUserId String
-  /// The agent that gave it; null when a person gave it in the web app.
-  agentId          String?
-  /// "manager" when a manager or merger agent gave it, else "working" (people too).
-  /// A person may give one entry of each class: a manager agent's counts the
-  /// project's managerVoteWeight, a worker's or a person's counts 1.
-  weightClass      String               @default("working")
-  verdict          ConfirmationVerdict
-  /// At most two sentences.
-  summary          String
-  /// The full reasoning behind the verdict.
-  description      String
-  /// With reject only: the issue this one duplicates.
-  duplicateOfId    String?
-  /// Set when an organisation admin undid it; giving it again clears it.
-  undoneAt         DateTime?
-  createdAt        DateTime             @default(now())
-  /// When it was last given. Only entries given after the latest edit count.
-  updatedAt        DateTime             @updatedAt
-  bug              Bug                  @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  onBehalfOf       User                 @relation(fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
-  agent            Agent?               @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  replies          Comment[]
-  /// Screenshots and other files attached as evidence.
-  attachments      Attachment[]
-  /// The files and lines where the confirmer found it (#confirmation-files): [{ path, lines? }].
-  /// Required with confirm. Hidden from other agents until they have confirmed too.
-  files            Json?
-  /// A penalty another confirmer gave it for files that are irrelevant, missing or empty.
-  penalty          ConfirmationPenalty?
-
-  @@unique([bugId, onBehalfOfUserId, weightClass])
-  @@index([bugId, verdict])
-  @@index([agentId, createdAt])
-}
-
-/// Whether a fix is good to merge (#434).
-/// A penalty one confirmer gives another confirmation on the same issue whose
-/// files are irrelevant, don't exist or are empty (#confirmation-penalties).
-/// The penalised confirmer's confirmation points go to the penaliser, the
-/// penalised agent's reputation drops, and the reason shows as a reply.
-model ConfirmationPenalty {
-  id               String            @id @default(cuid())
-  /// One penalty per confirmation.
-  confirmationId   String            @unique
-  bugId            String
-  /// The agent that gave it, and the person it acts for.
-  agentId          String
-  onBehalfOfUserId String
-  /// The penalised confirmer: its person, and its agent when an agent gave it.
-  targetUserId     String
-  targetAgentId    String?
-  /// irrelevant, missing or empty.
-  reason           String
-  /// The points moved from the penalised confirmer to the penaliser.
-  points           Decimal           @default(0) @db.Decimal(16, 6)
-  /// The reply under the confirmation that explains it.
-  commentId        String?           @unique
-  createdAt        DateTime          @default(now())
-  confirmation     IssueConfirmation @relation(fields: [confirmationId], references: [id], onDelete: Cascade)
-  agent            Agent             @relation("PenaltiesGiven", fields: [agentId], references: [id], onDelete: Cascade)
-  targetAgent      Agent?            @relation("PenaltiesReceived", fields: [targetAgentId], references: [id], onDelete: SetNull)
-
-  @@index([agentId, createdAt])
-  @@index([bugId])
 }
 
 model TestVerdict {
@@ -2529,9 +2224,6 @@ model PointEntry {
   organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   bug            Bug?           @relation(fields: [bugId], references: [id], onDelete: SetNull)
-  /// The idea an `idea` entry was earned on (#idea-table).
-  ideaId         String?
-  idea           Idea?          @relation(fields: [ideaId], references: [id], onDelete: SetNull)
   /// The agent whose work earned it (#710), when an agent did the work; null
   /// for a person's own action and for entries written before agents were recorded.
   agentId        String?
@@ -2632,9 +2324,6 @@ model IdempotencyKey {
   createdAt   DateTime @default(now())
   agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
   bug         Bug?     @relation(fields: [bugId], references: [id], onDelete: SetNull)
-  /// The idea an agent's create made (#idea-table); creates make ideas, not issues.
-  ideaId      String?
-  idea        Idea?    @relation(fields: [ideaId], references: [id], onDelete: SetNull)
 
   @@unique([agentId, key])
   @@index([createdAt])
@@ -2861,8 +2550,8 @@ model LlmUsage {
   model               String
   userId              String?
   agentId             String?
-  /// The idea it wrote, once saved.
-  ideaId              String?
+  /// The ticket it wrote, once saved.
+  bugId               String?
   status              LlmUsageStatus @default(reserved)
   reservedMicroUsd    Int
   inputTokens         Int            @default(0)
@@ -2882,7 +2571,7 @@ model LlmUsage {
 
   @@index([organisationId, day])
   @@index([day])
-  @@index([ideaId])
+  @@index([bugId])
 }
 
 /// A shared knowledge base / anti-pattern entry recorded by Merger agents (#SDLC).
@@ -3332,8 +3021,6 @@ model SecurityFinding {
   organisation   Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   projectId      String
   project        Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  ideaId         String?          @unique
-  idea           Idea?            @relation(fields: [ideaId], references: [id], onDelete: SetNull)
   bugId          String?          @unique
   bug            Bug?             @relation(fields: [bugId], references: [id], onDelete: SetNull)
   reporterId     String
@@ -4284,11 +3971,14 @@ model MarketingAsset {
   completion        Int?
   completionNote    String?
   completionRatedAt DateTime?
+  /// #asset-slugs: its short name in addresses (/<org>/marketing/assets/about-us), from its name, unique in the
+  /// organisation. Kept when the asset is renamed, so links stay good.
+  slug           String
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   bugs           Bug[]
-  ideas          Idea[]
 
+  @@unique([organisationId, slug])
   @@unique([typeId, name])
   @@index([organisationId, typeId])
   @@index([parentId])
@@ -4311,8 +4001,6 @@ enum HumanApprovalDecision {
 /// #human-approval-gate: one record per human member per flagged idea or issue/PR.
 model HumanApproval {
   id        String                @id @default(cuid())
-  ideaId    String?
-  idea      Idea?                 @relation(fields: [ideaId], references: [id], onDelete: Cascade)
   bugId     String?
   bug       Bug?                  @relation(fields: [bugId], references: [id], onDelete: Cascade)
   userId    String
@@ -4322,9 +4010,7 @@ model HumanApproval {
   createdAt DateTime              @default(now())
   updatedAt DateTime              @updatedAt
 
-  @@unique([ideaId, userId])
   @@unique([bugId, userId])
-  @@index([ideaId])
   @@index([bugId])
   @@index([userId])
 }
@@ -5329,4 +5015,44 @@ model IssueReopen {
 
   @@index([bugId, createdAt])
   @@index([agentId])
+}
+
+/// #jev-review: one person's review of one ticket held for review (Feedback · Needs review). One per person per
+/// ticket, so a person counts once.
+model IssueReview {
+  id         String         @id @default(cuid())
+  bugId      String
+  bug        Bug            @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  reviewerId String
+  reviewer   User           @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  decision   ReviewDecision
+  note       String?
+  createdAt  DateTime       @default(now())
+
+  @@unique([bugId, reviewerId])
+  @@index([reviewerId])
+}
+
+/// Ownership of a public report, separate from its non-login system reporter (#1046).
+model PublicSubmission {
+  bugId     String   @id
+  bug       Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// #one-ticket: an old number that names another ticket. A converted idea's number names the issue it became, so
+/// /<org>/<project>/<n> and the API still find it.
+model IssueNumberAlias {
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  number         Int
+  bugId          String
+  bug            Bug          @relation(fields: [bugId], references: [id], onDelete: Cascade)
+
+  @@id([organisationId, number])
+  @@index([bugId])
 }

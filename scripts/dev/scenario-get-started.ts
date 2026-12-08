@@ -11,9 +11,9 @@
  *
  * Additive only: it never resets or reseeds. Its alert has a fixed id
  * (`scn-gs-alert`), and a rerun deletes and recreates just that alert and its
- * held items. The share is real Demo fixture work: two issues waiting for
- * confirmation, one delivery waiting for a judgement and one idea waiting for
- * votes. It refuses to run against anything but a local database.
+ * held items. The share is real Demo fixture work: two Open issues to claim
+ * and one delivery waiting for a judgement.
+ * It refuses to run against anything but a local database.
  *
  * Sign in as demo@fixtures.local and open /agent/demo-builder.
  */
@@ -53,13 +53,13 @@ async function main() {
     const ref = projectRef(project.organisation.slug, project.slug);
     const origin = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3001").replace(/\/$/, "");
     const live = { projectId: project.id, isDeleted: false };
-    const [confirm, judge] = await Promise.all([
-      db.bug.findMany({ where: { ...live, substatus: "requires_confirmation" }, orderBy: { number: "asc" }, take: 2, select: { id: true, number: true, title: true } }),
+    const [claim, judge] = await Promise.all([
+      db.bug.findMany({ where: { ...live, substatus: "open" }, orderBy: { number: "asc" }, take: 2, select: { id: true, number: true, title: true } }),
       db.bug.findMany({ where: { ...live, substatus: "requires_review" }, orderBy: { number: "asc" }, take: 1, select: { id: true, number: true, title: true } }),
     ]);
 
     const items: ShareItem[] = [
-      ...confirm.map((row) => ({ key: itemKey("issue", row.number), line: "issues_need_confirmation" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
+      ...claim.map((row) => ({ key: itemKey("issue", row.number), line: "open_to_claim" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
       ...judge.map((row) => ({ key: itemKey("issue", row.number), line: "deliveries_need_judgement" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
     ];
     if (!items.length) throw new Error("The Demo project has no work waiting to share.");

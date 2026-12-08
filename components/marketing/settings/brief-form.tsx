@@ -35,7 +35,7 @@ const FIELDS: {
   {
     key: "currentFocus",
     label: "Current focus",
-    hint: "What the marketing work should serve right now. Ideas answer this with their rationale.",
+    hint: "What the marketing work should serve right now. Tickets answer this with their rationale.",
     max: 600,
     rows: 2,
     placeholder: "e.g. Getting the first ten teams onto the agent workflow.",

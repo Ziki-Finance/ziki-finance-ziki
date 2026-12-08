@@ -7,7 +7,7 @@ import { fieldError, fromZodError } from "@/lib/form-errors";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { refererProjectRef } from "@/lib/referer-path";
-import { ideasPath, orgPath, projectRef } from "@/lib/project-paths";
+import { feedbackPath, orgPath, projectRef } from "@/lib/project-paths";
 import { currentOrganisationIdFor, NO_ORGANISATION_MESSAGE } from "@/lib/organisation-context";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { isSuperAdmin, type AppRole } from "@/lib/roles";
@@ -24,7 +24,6 @@ import { parseProjectRewardConfig } from "@/lib/rewards/config";
 import { DEFAULT_PROJECT_NAME } from "@/lib/organisations";
 import { defaultProjectNameFor, readProductKinds, type ProductKind } from "@/lib/product-kinds";
 import { invalidateWorkflow } from "@/lib/workflow";
-import { WORKFLOW_GATES, gateFromForm, workflowGatesSchema } from "@/lib/workflow-config";
 
 export type ProjectActionResult = {
   error?: string;
@@ -360,9 +359,6 @@ export async function createProjectAction(
     contributorGuidelines,
   });
   if (!parsed.success) return fromZodError(parsed.error, "Check the project settings.");
-  // #workflow-gates: any gate set on the form; the rest follow the organisation's.
-  const gates = workflowGatesSchema.safeParse(Object.fromEntries(WORKFLOW_GATES.map((gate) => [gate, gateFromForm(formData, gate)])));
-  if (!gates.success) return fromZodError(gates.error, "Check the workflow gates.");
 
   const existing = await prisma.project.findMany({
     where: { organisationId },
@@ -392,7 +388,7 @@ export async function createProjectAction(
         acceptsGuestIdeas,
         contributorGuidelines: parsed.data.contributorGuidelines,
         rewardConfig: rewardConfig ?? undefined,
-        workflow: { create: gates.data },
+        workflow: { create: {} },
       },
       select: { id: true },
     });
@@ -411,7 +407,7 @@ export async function createProjectAction(
   revalidatePath("/", "layout");
   // A new project opens on its own page (#project-urls).
   const organisation = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { slug: true } });
-  redirect(organisation ? ideasPath(projectRef(organisation.slug, slug)) : "/home");
+  redirect(organisation ? feedbackPath(projectRef(organisation.slug, slug)) : "/home");
 }
 
 /** Archive or restore a project the organisation owner owns. */

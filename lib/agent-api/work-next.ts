@@ -21,13 +21,12 @@ export const STREAK = 3;
 const STAGE_ORDER: readonly WorkKind[] = [
   "merge_fix", "accept_fix", "reconcile_merged", "decide_correction", "test_fix", "add_test", "report_pr_status", "report_deployment",
   "deliver_stranded", "review_idle", "sense_check", "claim_issue",
-  "open_issue", "confirm_issue", "close_issue", "investigate_issue", "review_comment",
+  "close_issue", "investigate_issue", "review_comment",
   "vote_priority", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
 ];
 
 /** What each stage is called in the `reason` line. */
 const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
-  confirm_issue: "issues waiting for confirmations",
   test_fix: "fixes waiting for test verdicts",
   add_test: "fixes waiting for tests",
   vote_priority: "issues waiting for priority votes",
@@ -43,7 +42,6 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
 
 /** The work kind each published event type is, for the streak rule. */
 export const EVENT_KIND: Record<string, WorkKind> = {
-  "issue.confirmation": "confirm_issue",
   "issue.test_verdict": "test_fix",
   "issue.priority": "vote_priority",
   "issue.comment_upvoted": "review_comment",

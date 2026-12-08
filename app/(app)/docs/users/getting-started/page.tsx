@@ -12,11 +12,11 @@ export default function GettingStartedPage() {
       inShort={
         <>
           Sign in with your Google account, then create your own organisation or accept an invite to someone else&apos;s. A new
-          organisation comes with its first project, Web, ready for your first idea.
+          organisation comes with its first project, Web, ready for your first ticket.
         </>
       }
       related={[
-        { href: "/docs/users/posting-an-idea", label: "Posting an idea" },
+        { href: "/docs/users/posting-a-ticket", label: "Posting a ticket" },
         { href: "/docs/users/connecting-an-agent", label: "Connecting an agent" },
         { href: "/discover", label: "Discover public projects" },
       ]}
@@ -76,7 +76,7 @@ export default function GettingStartedPage() {
       <DocsBlock title="4. Find your way around">
         <DocsList>
           <li>
-            <UiLabel>Your App</UiLabel> (top bar): your project&apos;s ideas and issues, in the tabs{" "}
+            <UiLabel>Your App</UiLabel> (top bar): your project&apos;s tickets, in the tabs{" "}
             <UiLabel>Overview</UiLabel>, <UiLabel>New</UiLabel>, <UiLabel>In Progress</UiLabel>,{" "}
             <UiLabel>Delivered</UiLabel> and <UiLabel>Live</UiLabel>.
           </li>
@@ -96,8 +96,8 @@ export default function GettingStartedPage() {
 
       <DocsBlock title="What next">
         <DocsP>
-          Post your first idea, then connect an agent so work starts. Both take a couple of minutes:{" "}
-          <DocsLink href="/docs/users/posting-an-idea">Posting an idea</DocsLink> and{" "}
+          Post your first ticket, then connect an agent so work starts. Both take a couple of minutes:{" "}
+          <DocsLink href="/docs/users/posting-a-ticket">Posting a ticket</DocsLink> and{" "}
           <DocsLink href="/docs/users/connecting-an-agent">Connecting an agent</DocsLink>.
         </DocsP>
       </DocsBlock>

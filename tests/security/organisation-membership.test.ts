@@ -15,7 +15,6 @@ const projectMembershipFindUnique = vi.hoisted(() => vi.fn());
 const projectMembershipFindFirst = vi.hoisted(() => vi.fn());
 const bugFindUnique = vi.hoisted(() => vi.fn());
 const bugCreate = vi.hoisted(() => vi.fn());
-const ideaCreate = vi.hoisted(() => vi.fn());
 const projectFindFirst = vi.hoisted(() => vi.fn());
 const commentCreate = vi.hoisted(() => vi.fn());
 const bugUpdate = vi.hoisted(() => vi.fn());
@@ -41,7 +40,7 @@ vi.mock("@/lib/coins/welcome-bonus", () => ({ giveWelcomeBonus: vi.fn(async () =
 const addOnCallGuests = vi.hoisted(() => vi.fn(async () => [] as string[]));
 vi.mock("@/lib/on-call-guests", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/on-call-guests")>()), addOnCallGuests }));
 vi.mock("next/navigation", () => navigation);
-// Tidying an idea with Claude is a network call: as with no API key, it leaves the text as typed.
+// Tidying a report with Claude is a network call: as with no API key, it leaves the text as typed.
 vi.mock("@/lib/idea-structuring", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/idea-structuring")>()),
   structureIdea: vi.fn().mockResolvedValue(null),
@@ -53,7 +52,7 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => ({
   consumeRateLimit: vi.fn(async () => ({ allowed: true })),
 }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn() }));
-// The #llm-budget cases file an idea all the way through; publishing its event is not what they test.
+// The #llm-budget cases file a ticket all the way through; publishing its event is not what they test.
 const events = vi.hoisted(() => ({ stub: false }));
 vi.mock("@/lib/agent-api/events", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/agent-api/events")>();
@@ -85,7 +84,6 @@ vi.mock("@/lib/prisma", () => ({
     comment: { create: commentCreate },
     bugActivity: { create: bugActivityCreate },
     attachment: { updateMany: attachmentUpdateMany },
-    idea: { create: ideaCreate },
     project: { findFirst: projectFindFirst },
     membership: {
       findFirst: membershipFindFirst,
@@ -143,11 +141,10 @@ describe("issue actions are organisation-scoped (#425)", () => {
     vi.clearAllMocks();
     (requireUser as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "user-1", role: "user" });
     $transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run({
-      bug: { update: bugUpdate },
+      bug: { create: bugCreate, update: bugUpdate },
       comment: { create: commentCreate },
       bugActivity: { create: bugActivityCreate },
       attachment: { updateMany: attachmentUpdateMany },
-      idea: { create: ideaCreate },
       $executeRaw,
     }));
     projectFindFirst.mockImplementation(async ({ where }: { where: { id: string; organisationId?: string } }) =>
@@ -164,24 +161,25 @@ describe("issue actions are organisation-scoped (#425)", () => {
   it("refuses to file a report for someone with no membership", async () => {
     organisationOf.mockResolvedValue(null);
     expect(await createBugAction(report)).toEqual({ error: NO_ORGANISATION_MESSAGE });
-    expect(ideaCreate).not.toHaveBeenCalled();
+    expect(bugCreate).not.toHaveBeenCalled();
   });
 
-  it("files the report, as an idea, into the reporter's organisation and project", async () => {
+  it("files the report, as a ticket in Feedback, into the reporter's organisation and project", async () => {
     organisationOf.mockResolvedValue("organisation-zedu");
-    ideaCreate.mockRejectedValue(new Error("stop after create"));
+    bugCreate.mockRejectedValue(new Error("stop after create"));
     await createBugAction(report).catch(() => undefined);
-    expect(ideaCreate).toHaveBeenCalledTimes(1);
-    expect(ideaCreate.mock.calls[0][0].data).toMatchObject({
+    expect(bugCreate).toHaveBeenCalledTimes(1);
+    expect(bugCreate.mock.calls[0][0].data).toMatchObject({
       organisationId: "organisation-zedu",
       projectId: "project-zedu",
       beneficiaryUserId: "user-1",
+      status: "feedback",
     });
   });
 
   it("charges the form's LLM write-up to the project's organisation and the signed-in person, whatever the form says (#llm-budget)", async () => {
     organisationOf.mockResolvedValue("organisation-zedu");
-    ideaCreate.mockRejectedValue(new Error("stop after create"));
+    bugCreate.mockRejectedValue(new Error("stop after create"));
     await createBugAction(form({
       title: "Login button does nothing",
       description: "Clicking Login on the sign-in page does nothing at all, on Chrome and Firefox.",
@@ -195,7 +193,7 @@ describe("issue actions are organisation-scoped (#425)", () => {
     expect(vi.mocked(structureIdea).mock.calls[0][1]).toEqual({ organisationId: "organisation-zedu", userId: "user-1" });
   });
 
-  it("files the idea as typed when the LLM allowance is used up, and says to upgrade (#llm-budget)", async () => {
+  it("files the ticket as typed when the LLM allowance is used up, and says to upgrade (#llm-budget)", async () => {
     organisationOf.mockResolvedValue("organisation-zedu");
     events.stub = true;
     try {
@@ -203,7 +201,7 @@ describe("issue actions are organisation-scoped (#425)", () => {
         status: "budget_exhausted",
         budget: { day: "2026-12-05", plan: "free", configured: true, allowanceMicroUsd: 100_000, usedMicroUsd: 100_000, remainingMicroUsd: 0 },
       });
-      ideaCreate.mockResolvedValue({ id: "idea-1", number: 7 });
+      bugCreate.mockResolvedValue({ id: "ticket-1", number: 7 });
       projectFindFirst.mockResolvedValue({ id: "project-zedu", slug: "zedu", organisationId: "organisation-zedu", organisation: { slug: "zedu" } });
       const result = await createBugAction(form({
         title: "Login button does nothing",
@@ -212,11 +210,11 @@ describe("issue actions are organisation-scoped (#425)", () => {
         projectId: "project-zedu",
         stay: "true",
       }));
-      expect(ideaCreate.mock.calls[0][0].data).toMatchObject({
+      expect(bugCreate.mock.calls[0][0].data).toMatchObject({
         title: "Login button does nothing",
         description: "Clicking Login on the sign-in page does nothing at all, on Chrome and Firefox.",
       });
-      expect(result).toMatchObject({ ok: true, ideaNumber: 7 });
+      expect(result).toMatchObject({ ok: true, ticketNumber: 7 });
       expect(result.notice).toMatch(/not subscribed to more LLM usage/);
       expect(result.notice).toMatch(/Upgrade/);
     } finally {
@@ -233,7 +231,7 @@ describe("issue actions are organisation-scoped (#425)", () => {
       projectId: "project-acme",
     }));
     expect(result).toEqual({ error: NO_ORGANISATION_MESSAGE });
-    expect(ideaCreate).not.toHaveBeenCalled();
+    expect(bugCreate).not.toHaveBeenCalled();
   });
 
   it("treats an issue in another organisation as not found", async () => {

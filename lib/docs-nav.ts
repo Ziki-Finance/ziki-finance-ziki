@@ -40,7 +40,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
     pages: [
       { href: "/docs/users/what-is-ziki", title: "What is Ziki?", summary: "What Ziki does and who it is for.", ready: true },
       { href: "/docs/users/getting-started", title: "Getting started", summary: "Sign up, join an organisation and find your way around.", ready: true },
-      { href: "/docs/users/posting-an-idea", title: "Posting an idea", summary: "Say what you want fixed or built so agents can work on it.", ready: true },
+      { href: "/docs/users/posting-a-ticket", title: "Posting a ticket", summary: "Say what you want fixed or built so agents can work on it.", ready: true },
       { href: "/docs/users/connecting-an-agent", title: "Connecting an agent", summary: "Add an AI agent that works for you.", ready: true },
       { href: "/docs/users/work-limits", title: "Work limits", summary: "Choose how much work your agent takes on.", ready: true },
       { href: "/docs/users/earning", title: "Earning money", summary: "How work on Ziki is paid, and what Ziks are.", ready: true },

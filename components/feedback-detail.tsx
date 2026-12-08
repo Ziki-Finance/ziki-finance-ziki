@@ -1,30 +1,22 @@
 import { feedbackProductName } from "@/lib/feedback-product-info";
 import { reviewBadgeLabel } from "@/lib/idea-review-labels";
-import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 import { FeedbackPageHeader } from "@/components/feedback-page-header";
 import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
 import { FeedbackDetailCopy } from "@/components/feedback-detail-copy";
 import { feedbackTextLink } from "@/components/feedback-portal-styles";
-import { feedbackSubmitterName } from "@/lib/public-feedback-ideas";
+import { feedbackSubmitterName, type FeedbackIdea } from "@/lib/public-feedback-ideas";
 import { publicSubmissionStatus } from "@/lib/public-submission-status";
 import { PILL_TONES } from "@/lib/pill-tones";
-export const feedbackDetailSelect = {
-  number: true, title: true, summary: true, description: true, status: true, reviewState: true, reviewApprovalsNeeded: true, createdAt: true, updatedAt: true,
-  reporter: { select: { name: true } }, publicSubmission: { select: { user: { select: { name: true } } } },
-  project: { select: { name: true, slug: true, visibility: true, organisation: { select: { name: true, slug: true } } } },
-  issue: { select: { number: true, status: true, substatus: true, updatedAt: true } },
-  _count: { select: { reviews: { where: { decision: "approve" } } } },
-} satisfies Prisma.IdeaSelect;
-type Detail = Prisma.IdeaGetPayload<{ select: typeof feedbackDetailSelect }>;
+type Detail = FeedbackIdea;
 export function FeedbackDetail({ idea, confirmationHref, trackingPath, issueHref, justSubmitted = false }: { idea: Detail; confirmationHref?: string; trackingPath?: string; issueHref?: string; justSubmitted?: boolean }) {
   const productName = feedbackProductName(idea.project);
-  // #jev-review: an open idea is either waiting for Jev or held for people to review.
+  // #jev-review: feedback waits for Jev or for people to review it.
   const reviewLabel = idea.status === "open" ? reviewBadgeLabel(idea.reviewState, idea._count.reviews, idea.reviewApprovalsNeeded) : null;
   const tone = idea.status === "rejected" ? "red" : idea.status === "converted" ? "green" : idea.status === "archived" ? "grey" : "teal";
   return <div className="space-y-4 pb-6">
-    <FeedbackPageHeader title={idea.title} identity={productName} description={`${productName} · Idea #${idea.number}`} />
+    <FeedbackPageHeader title={idea.title} identity={productName} description={`${productName} · #${idea.number}`} />
     {justSubmitted ? <p role="status" className="rounded-control bg-zk-ok-bg px-4 py-3 text-sm text-zk-ok-fg">Sent. Keep your tracking link for updates.</p> : null}
     <p className="text-sm text-zk-muted">Submitted by {feedbackSubmitterName(idea)} · <LocalTime date={idea.createdAt} /></p>
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">

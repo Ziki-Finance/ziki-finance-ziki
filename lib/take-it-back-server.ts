@@ -218,26 +218,13 @@ export async function createTakeItBack(input: {
       mergeCommitSha: read.mergeCommitSha,
     });
 
-    // AGENTS.md: an issue exists only by converting an idea. File the idea,
-    // convert it in the same transaction, and open the issue at the usual start.
-    const idea = await tx.idea.create({
-      data: {
-        title,
-        description,
-        status: "converted",
-        convertedAt: now,
-        organisationId: issue.organisationId,
-        projectId: issue.projectId,
-        reporterId: input.userId,
-        beneficiaryUserId: issue.reporterId,
-      },
-      select: { id: true },
-    });
+    // The person asked for it, so it is approved at once (#one-ticket): Open, for agents to take.
     const revert = await tx.bug.create({
       data: {
         title,
         description,
-        ...moveTo("requires_confirmation"),
+        ...moveTo("open"),
+        vettedAt: now,
         organisationId: issue.organisationId,
         projectId: issue.projectId,
         reporterId: input.userId,
@@ -246,7 +233,6 @@ export async function createTakeItBack(input: {
       },
       select: { id: true, number: true },
     });
-    await tx.idea.update({ where: { id: idea.id }, data: { issueId: revert.id } });
 
     await tx.bugActivity.create({
       data: {
@@ -281,10 +267,9 @@ export async function createTakeItBack(input: {
 
     await publish(tx, {
       organisationId: issue.organisationId,
-      type: "issue.converted",
+      type: "issue.created",
       bugId: revert.id,
       payload: {
-        ideaId: idea.id,
         issueId: revert.id,
         issueNumber: revert.number,
         projectId: issue.projectId,

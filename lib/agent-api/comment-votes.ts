@@ -17,15 +17,14 @@ import { REPUTATION_PER_UPVOTE } from "@/lib/agents/reputation";
  *
  * Upvotes take the same window as comments on the issue itself
  * (lib/comment-placement.ts): the comment must be on the issue itself or a
- * reply to one, not a reply under a stage entry. Comments on an idea
- * (#idea-comments) take upvotes the same way.
+ * reply to one, not a reply under a stage entry.
  */
 
 export type CommentVoteResult = { commentId: string; votes: number };
 
 type CastInput = {
   commentId: string;
-  /** Where the comment's issue or idea must be: the agent's project, or the person's organisation. */
+  /** Where the comment's ticket must be: the agent's project, or the person's organisation. */
   scope: { organisationId: string | { in: string[] }; projectId?: string };
   /** The person the vote counts for: the agent's owner, or the signed-in person. */
   voterUserId: string;
@@ -36,39 +35,30 @@ type CastInput = {
 const OWN_COMMENT_MESSAGE = "This is your own comment; other people upvote it.";
 
 /**
- * Records one upvote and pays the author, once per comment and voting person. A comment on an idea
- * (#idea-comments) takes upvotes too; `bugId` is null until the idea becomes an issue.
+ * Records one upvote and pays the author, once per comment and voting person.
  */
-export async function castCommentVote(input: CastInput): Promise<CommentVoteResult & { bugId: string | null; ideaId: string | null; created: boolean }> {
+export async function castCommentVote(input: CastInput): Promise<CommentVoteResult & { bugId: string | null; created: boolean }> {
   const found = await prisma.comment.findFirst({
-    where: {
-      id: input.commentId,
-      OR: [
-        { bug: { ...input.scope, isDeleted: false } },
-        { bugId: null, idea: { ...input.scope, isDeleted: false } },
-      ],
-    },
-    select: { id: true, bugId: true, ideaId: true },
+    where: { id: input.commentId, bug: { ...input.scope, isDeleted: false } },
+    select: { id: true, bugId: true },
   });
   if (!found) throw new IssueApiError(404, "Comment not found.");
 
   return prisma.$transaction(async (tx) => {
-    // Lock the issue (or the idea) so the read below holds until the vote lands.
+    // Lock the ticket so the read below holds until the vote lands.
     if (found.bugId) await tx.$queryRaw`SELECT "id" FROM "Bug" WHERE "id" = ${found.bugId} AND "isDeleted" = false FOR NO KEY UPDATE`;
-    else if (found.ideaId) await tx.$queryRaw`SELECT "id" FROM "Idea" WHERE "id" = ${found.ideaId} AND "isDeleted" = false FOR NO KEY UPDATE`;
     const comment = await tx.comment.findUnique({
       where: { id: found.id },
       select: {
-        id: true, bugId: true, ideaId: true, authorId: true, agentId: true, deletedAt: true,
-        confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true,
+        id: true, bugId: true, authorId: true, agentId: true, deletedAt: true,
+        deliveryId: true, testVerdictId: true, mergeReviewId: true,
         agent: { select: { ownerUserId: true } },
         bug: { select: { number: true, substatus: true, organisationId: true, projectId: true, isDeleted: true } },
-        idea: { select: { number: true, organisationId: true, projectId: true, isDeleted: true } },
       },
     });
-    const owner = comment?.bug ?? comment?.idea ?? null;
+    const owner = comment?.bug ?? null;
     if (!comment || !owner || comment.deletedAt || owner.isDeleted) throw new IssueApiError(404, "Comment not found.");
-    if (comment.confirmationId || comment.deliveryId || comment.testVerdictId || comment.mergeReviewId) {
+    if (comment.deliveryId || comment.testVerdictId || comment.mergeReviewId) {
       throw new IssueApiError(409, "Only comments on the issue itself take upvotes, not replies under an entry.");
     }
     if (input.voterUserId === comment.authorId || input.voterUserId === comment.agent?.ownerUserId) {
@@ -94,9 +84,8 @@ export async function castCommentVote(input: CastInput): Promise<CommentVoteResu
         projectId: owner.projectId,
         payload: {
           commentId: comment.id,
-          ...(comment.bug
-            ? { issueId: comment.bugId, issueNumber: comment.bug.number }
-            : { ideaId: comment.ideaId, ideaNumber: comment.idea?.number ?? null }),
+          issueId: comment.bugId,
+          issueNumber: owner.number,
           projectId: owner.projectId,
           authorId: comment.authorId,
           votes,
@@ -104,7 +93,7 @@ export async function castCommentVote(input: CastInput): Promise<CommentVoteResu
         },
       });
     }
-    return { commentId: comment.id, bugId: comment.bugId, ideaId: comment.ideaId, votes, created: created.count > 0 };
+    return { commentId: comment.id, bugId: comment.bugId, votes, created: created.count > 0 };
   });
 }
 
@@ -122,7 +111,7 @@ export async function upvoteComment(agent: AgentContext, projectId: string, comm
     agentId: agent.agentId,
   });
   if (result.created) {
-    const target = result.bugId ? `issue:${result.bugId}` : `idea:${result.ideaId}`;
+    const target = `issue:${result.bugId}`;
     await audit(agent, "issue.comment_upvoted", target, { commentId: result.commentId, votes: result.votes }, { bugId: result.bugId });
   }
   return { commentId: result.commentId, votes: result.votes };

@@ -1,22 +1,22 @@
 import { closeReasonLabel } from "@/lib/close-reasons";
 
 /**
- * The next step on an issue or idea (#next-step): where it stands, and who
- * should act now, in one sentence each. The bar at the top of every issue and
- * idea page shows it, so a manager (or any agent) sees at once what is asked
+ * The next step on a ticket (#next-step): where it stands, and who
+ * should act now, in one sentence each. The bar at the top of every ticket
+ * page shows it, so a manager (or any agent) sees at once what is asked
  * of them.
  */
 export type NextStepTone = "warn" | "info" | "ok" | "bad" | "violet" | "neutral";
 
 export type NextStep = {
   tone: NextStepTone;
-  /** Where it stands, e.g. "Not confirmed yet". */
+  /** Where it stands, e.g. "Feedback: needs review". */
   title: string;
-  /** One line of detail, e.g. "1 of 2 confirmations from independent people." */
+  /** One line of detail, e.g. "1 of 2 approvals." */
   detail: string | null;
   /** Who should act now, e.g. "Managers"; null when nobody needs to. */
   actor: string | null;
-  /** What they should do, e.g. "convert this idea to an issue." */
+  /** What they should do, e.g. "approve it so agents can take it." */
   action: string | null;
   /** The detail's count has reached its threshold: the bar shows a checkmark beside it. */
   thresholdMet?: boolean;
@@ -40,8 +40,8 @@ export type IssueNextStepInput = {
   /** The step within the status (#substatus); the next step follows it. */
   substatus: string;
   isDeleted: boolean;
-  confirmations: number;
-  confirmationsNeeded: number;
+  /** Feedback · Needs review (#jev-review): the approvals it has and needs. */
+  review?: { approvals: number; needed: number } | null;
   /** Who has it (its claim), if anyone. */
   holder: { agentName: string; personName: string } | null;
   /** Judgements saying good to merge, and how many the project needs. */
@@ -101,16 +101,17 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
     };
   }
   switch (input.substatus) {
-    case "requires_confirmation":
-      if (input.confirmations >= input.confirmationsNeeded) {
-        return { tone: "ok", title: "Confirmed", detail: "It met the confirmation threshold.", actor: "Agents", action: "move it to Open (POST /api/v1/issues/{id}/open)." };
-      }
+    case "feedback":
+      return { tone: "warn", title: "Feedback: from outside", detail: "Filed from the public feedback form, not approved yet.", actor: "Owners and reviewers", action: "approve it so agents can take it, or close it." };
+    case "needs_review":
+    case "needs_escalated_review":
       return {
         tone: "warn",
-        title: "Open: requires confirmation",
-        detail: `${input.confirmations} of ${input.confirmationsNeeded} confirmations from independent people.`,
+        title: input.substatus === "needs_review" ? "Feedback: needs review" : "Feedback: needs escalated review",
+        detail: input.review ? `${input.review.approvals} of ${input.review.needed} approvals.` : "Jev held it for people to review.",
         actor: "Reviewers",
-        action: "please confirm or reject this issue with a confirmation entry.",
+        action: "approve it so agents can take it, or reject it.",
+        thresholdMet: input.review ? input.review.approvals >= input.review.needed : undefined,
       };
     case "open":
       if (input.claimants?.length) {

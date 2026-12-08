@@ -12,6 +12,7 @@ import {
   boostedSummary,
   commentedSummary,
   commentPreview,
+  createdSummary,
   deletedSummary,
   restoredSummary,
   statusChangedSummary,
@@ -35,8 +36,8 @@ import { resolveOrganisationMentions, organisationMemberWhere } from "@/lib/orga
 import { assetForWork } from "@/lib/marketing/assets";
 import { parseIdeaTrack, typeFitsTrack } from "@/lib/marketing/idea-track";
 import { structureIdea } from "@/lib/idea-structuring";
-import { reviewNewIdea } from "@/lib/idea-review";
-import { linkLlmUsageToIdea } from "@/lib/llm-budget";
+import { fileVettedTicket, reviewNewTicket } from "@/lib/ticket-review";
+import { linkLlmUsageToTicket } from "@/lib/llm-budget";
 import { LLM_BUDGET_NOTICE, LLM_BUDGET_NOTICE_PARAM } from "@/lib/llm-budget-notice";
 import {
   commentSchema,
@@ -99,10 +100,8 @@ import {
   mentionedAgents,
   type MentionedAgent,
 } from "@/lib/agent-mentions";
-import { ideaPath, refOf } from "@/lib/project-paths";
-import { convertClientVettedIdea } from "@/lib/agent-api/idea-decisions";
+import { ticketPath, refOf } from "@/lib/project-paths";
 import { MARKETING_TICKET_NOTE } from "@/lib/marketing/tickets";
-import { issuePath } from "@/lib/issue-ref";
 import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
 import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity } from "@/lib/security-findings";
@@ -116,12 +115,12 @@ export type ActionResult = {
   field?: string;
   fieldErrors?: Record<string, string>;
   commentId?: string;
-  /** The new idea's page, when the form asked to stay where it is (`stay`). */
+  /** The new ticket's page, when the form asked to stay where it is (`stay`). */
   href?: string;
   /** And its number, so the page can point it out (#just-added). */
-  ideaNumber?: number;
-  /** The idea filed, for a follow-up step such as accepting it (#quick-todo). */
-  ideaId?: string;
+  ticketNumber?: number;
+  /** The ticket filed, for a follow-up step such as approving it (#quick-todo). */
+  bugId?: string;
   /** Something the person should know about a step that succeeded, e.g. the LLM allowance was used up (#llm-budget). */
   notice?: string;
 };
@@ -195,9 +194,8 @@ async function requireUserId() {
 }
 
 /**
- * Files a report as the signed-in user. Every report is an idea
- * (#idea-table): it takes verdicts until an agent converts it, which
- * creates the issue. Ideas have no assignee.
+ * Files a report as the signed-in user (#one-ticket): a ticket in Feedback until Jev or people approve it, or Open at
+ * once for marketing work. It has no assignee.
  */
 export async function createBugAction(
   formData: FormData,
@@ -284,10 +282,10 @@ export async function createBugAction(
     organisationId,
     projectId,
     actor: { kind: "user", userId },
-    source: "idea",
+    source: "issue",
     url: null,
     fields: { title: parsed.data.title, description: parsed.data.description, rationale, proofLinks: parsed.data.proofLinks.join("\n") },
-    noun: "this idea",
+    noun: "this ticket",
   });
   if (!secrets.ok) {
     return fieldError(secrets.field === "description" || secrets.field === "proofLinks" || secrets.field === "rationale" ? secrets.field : "title", secrets.message);
@@ -345,69 +343,68 @@ export async function createBugAction(
     : null;
   const structured = structuring?.status === "structured" ? structuring.idea : null;
   const llmNotice = structuring?.status === "budget_exhausted" ? LLM_BUDGET_NOTICE : undefined;
-  const ideaTitle = structured?.title ?? parsed.data.title;
-  // #502: mentions resolve only to members of the idea's organisation.
+  const ticketTitle = structured?.title ?? parsed.data.title;
+  // #502: mentions resolve only to members of the ticket's organisation.
   const description = await resolveOrganisationMentions(prisma, organisationId, structured?.description ?? parsed.data.description);
 
-  let idea: { id: string; number: number };
-  // The ticket marketing work became (#marketing-tickets).
-  let ticketNumber: number | null = null;
+  // #one-ticket: every report is a ticket. A product one starts in Feedback (Jev judges it below); marketing work is
+  // Open for agents at once (#marketing-tickets).
+  const marketing = track === "marketing";
+  let ticket: { id: string; number: number };
   try {
-    idea = await prisma.$transaction(async (tx) => {
-      const created = await tx.idea.create({
+    ticket = await prisma.$transaction(async (tx) => {
+      const attachmentIds = [...new Set([...parseAttachmentIds(formData.get("attachmentIds")), ...attachmentIdsInMarkdown(description)])];
+      if (marketing) {
+        const filed = await fileVettedTicket(tx, {
+          organisationId, projectId, userId, note: MARKETING_TICKET_NOTE, title: ticketTitle, description,
+          typeId, assetId, track, rationale, proofLinks: parsed.data.proofLinks, userName: user.name ?? null,
+        });
+        await linkAttachments(tx, { ids: attachmentIds, uploaderId: userId, bugId: filed.issueId });
+        return { id: filed.issueId, number: filed.issueNumber };
+      }
+      const created = await tx.bug.create({
         data: {
           organisationId,
           projectId,
           beneficiaryUserId: userId,
           reporterId: userId,
-          title: ideaTitle,
+          title: ticketTitle,
           description,
           track,
           rationale,
           typeId,
           assetId,
           proofLinks: parsed.data.proofLinks,
+          ...moveTo("needs_review"),
+          activities: { create: { actorId: userId, type: "created", summary: createdSummary(ticketTitle), metadata: {} } },
         },
         select: { id: true, number: true },
       });
       if (severity) {
-        await createFinding(tx, { organisationId, projectId, ideaId: created.id, reporterId: userId, severity, title: ideaTitle, description });
+        await createFinding(tx, { organisationId, projectId, bugId: created.id, reporterId: userId, severity, title: ticketTitle, description });
       }
-      // Files uploaded while writing the report (#215), and images pasted
-      // or dropped into the description (#305).
-      await linkAttachments(tx, {
-        ids: [
-          ...new Set([
-            ...parseAttachmentIds(formData.get("attachmentIds")),
-            ...attachmentIdsInMarkdown(description),
-          ]),
-        ],
-        uploaderId: userId,
-        ideaId: created.id,
-      });
-      // #600 / #534: agents hear about ideas people file.
+      // Files uploaded while writing the report (#215), and images pasted or dropped into the description (#305).
+      await linkAttachments(tx, { ids: attachmentIds, uploaderId: userId, bugId: created.id });
+      // #600 / #534: agents hear about tickets people file.
       await publish(tx, {
         organisationId,
-        type: "idea.created",
+        type: "issue.created",
+        bugId: created.id,
         projectId,
         payload: {
-          ideaId: created.id,
-          ideaNumber: created.number,
+          issueId: created.id,
+          issueNumber: created.number,
           projectId,
           reporterId: userId,
           beneficiaryUserId: userId,
+          substatus: "needs_review",
           isReport,
           ...(severity ? { security: { severity } } : {}),
           actor: { kind: "user", id: userId, name: user.name ?? null },
         },
       });
-      // The LLM call that wrote it up, if one did, now names the idea (#llm-budget).
-      if (structuring && "usageId" in structuring) await linkLlmUsageToIdea(tx, structuring.usageId, created.id);
-      // #marketing-tickets: marketing work starts as a ticket, Open for agents at once, not an idea waiting for review.
-      if (track === "marketing") {
-        const converted = await convertClientVettedIdea(tx, { organisationId, projectId }, created.id, userId, MARKETING_TICKET_NOTE);
-        ticketNumber = converted.issueNumber;
-      }
+      // The LLM call that wrote it up, if one did, now names the ticket (#llm-budget).
+      if (structuring && "usageId" in structuring) await linkLlmUsageToTicket(tx, structuring.usageId, created.id);
       return created;
     });
   } catch (error) {
@@ -415,18 +412,13 @@ export async function createBugAction(
     if (foreignKey) return { error: foreignKey };
     throw error;
   }
-  if (ticketNumber !== null) {
-    revalidatePath("/[org]/[project]", "layout");
-    const href = issuePath(refOf(targetProject), ticketNumber);
-    if (formData.get("stay") === "true") return { ok: true, href, ideaNumber: idea.number, ideaId: idea.id };
-    redirect(href);
-  }
-  // #jev-review: Jev judges it now: it becomes an issue at once, or waits for people to review it. Never fails the filing.
-  await reviewNewIdea(idea.id, { organisationId, userId });
+  // #jev-review: Jev judges it now: it opens at once, or waits in Feedback for people to review it. Never fails the filing.
+  if (!marketing) await reviewNewTicket(ticket.id, { organisationId, userId });
 
   revalidatePath("/[org]/[project]", "layout");
-  if (formData.get("stay") === "true") return { ok: true, href: ideaPath(refOf(targetProject), idea.number), ideaNumber: idea.number, ideaId: idea.id, ...(llmNotice ? { notice: llmNotice } : {}) };
-  redirect(`${ideaPath(refOf(targetProject), idea.number)}${llmNotice ? `?notice=${LLM_BUDGET_NOTICE_PARAM}` : ""}`);
+  const href = ticketPath(refOf(targetProject), ticket.number);
+  if (formData.get("stay") === "true") return { ok: true, href, ticketNumber: ticket.number, bugId: ticket.id, ...(llmNotice ? { notice: llmNotice } : {}) };
+  redirect(`${href}${llmNotice ? `?notice=${LLM_BUDGET_NOTICE_PARAM}` : ""}`);
 }
 
 /** Updates status (assignee/admin) and type/assignee (admin) and logs activity. */
@@ -1004,19 +996,12 @@ export async function editBugContentAction(
     // #867: judgements given before the edit stop counting too.
     await invalidateAfterEdit(tx, bugId, userId);
 
-    // #713: Editing an issue voids its confirmations. The entries and their
-    // replies stay (a person wrote them), but only entries given after the
-    // latest edit count (lib/issue-stage.ts), so this revision clears them:
-    // each person gives theirs again to count.
-
     await tx.bug.update({
       where: { id: bugId },
       data: {
         title: parsed.data.title,
         description: normalizedDescription,
         updatedAt: new Date(),
-        // #requires-confirmation: the edit voided its confirmations, so an Open issue needs confirming again.
-        ...(existing.substatus === "open" ? moveTo("requires_confirmation") : {}),
       },
     });
 
@@ -1431,7 +1416,6 @@ export async function addCommentAction(
 
   const parsed = commentSchema.safeParse({
     body: formData.get("body"),
-    confirmationId: formData.get("confirmationId") || undefined,
     deliveryId: formData.get("deliveryId") || undefined,
     testVerdictId: formData.get("testVerdictId") || undefined,
     mergeReviewId: formData.get("mergeReviewId") || undefined,
@@ -1486,7 +1470,7 @@ export async function addCommentAction(
     if (error instanceof CommentPlacementError) return { error: error.message };
     throw error;
   }
-  const { confirmationId, deliveryId, testVerdictId, mergeReviewId, parentId } = placement;
+  const { deliveryId, testVerdictId, mergeReviewId, parentId } = placement;
 
   // #603: only agents in this issue's organisation can be mentioned.
   const agents = await mentionedAgents(prisma, bug.organisationId, parsed.data.body);
@@ -1498,7 +1482,6 @@ export async function addCommentAction(
         bugId,
         authorId: userId,
         body: normalizedBody,
-        confirmationId,
         deliveryId,
         testVerdictId,
         mergeReviewId,
@@ -1599,11 +1582,11 @@ export async function requestRetestAction(
 export type PriorityVoteResult = ActionResult & { priority?: number | null; votes?: number; yourVote?: number | null };
 
 /**
- * A person's own priority vote (#1573) on an issue or an idea, from 1 (low) to 5 (urgent); null takes it away. A
+ * A person's own priority vote (#1573) on a ticket, from 1 (low) to 5 (urgent); null takes it away. A
  * newer vote replaces theirs. The priority is the average of every vote, rounded to the nearest level.
  */
 export async function votePriorityAction(
-  target: { kind: "issue" | "idea"; id: string },
+  target: { kind: "issue"; id: string },
   level: number | null,
 ): Promise<PriorityVoteResult> {
   if (level !== null && !isPriorityLevel(level)) return { error: "Pick a priority from 1 to 5." };
@@ -1613,20 +1596,17 @@ export async function votePriorityAction(
   const limit = await consumeRateLimit(`priority-vote:${userId}`, ACTION_RATE_LIMITS.toggleVote);
   if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
 
-  const row = target.kind === "issue"
-    ? await prisma.bug.findUnique({ where: { id: target.id }, select: { id: true, isDeleted: true, organisationId: true, projectId: true } })
-    : await prisma.idea.findUnique({ where: { id: target.id }, select: { id: true, isDeleted: true, organisationId: true, projectId: true } });
-  if (!row || row.isDeleted) return { error: target.kind === "issue" ? "Issue not found" : "Idea not found" };
+  const row = await prisma.bug.findUnique({ where: { id: target.id }, select: { id: true, isDeleted: true, organisationId: true, projectId: true } });
+  if (!row || row.isDeleted) return { error: "Issue not found" };
   const votingUser = await requireUser();
   if (!(await canContributeToProject(votingUser, row.projectId, row.organisationId))) {
     return { error: "You must be a member of this project to vote." };
   }
 
   const result = await prisma.$transaction(async (tx) => {
-    if (target.kind === "issue") await tx.$queryRaw`SELECT id FROM "Bug" WHERE id = ${row.id} FOR UPDATE`;
-    else await tx.$queryRaw`SELECT id FROM "Idea" WHERE id = ${row.id} FOR UPDATE`;
-    const counted = await setPriorityVote(tx, target.kind === "issue" ? { bugId: row.id } : { ideaId: row.id }, { userId, agentId: null }, level as PriorityLevel | null);
-    if (counted.changed && target.kind === "issue") {
+    await tx.$queryRaw`SELECT id FROM "Bug" WHERE id = ${row.id} FOR UPDATE`;
+    const counted = await setPriorityVote(tx, { bugId: row.id }, { userId, agentId: null }, level as PriorityLevel | null);
+    if (counted.changed) {
       await publishWebEvent(tx, { bugId: row.id, type: "issue.updated", actorUserId: userId, payload: { priority: counted.priority, priorityVotes: counted.votes } });
     }
     return counted;

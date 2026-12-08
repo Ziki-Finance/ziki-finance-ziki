@@ -443,7 +443,7 @@ export function SecurityChat({
         noValidate
       >
         <div className={`relative rounded-panel bg-zk-surface px-4 pb-2.5 pt-3 focus-within:border-electric-blue-strong/50 ${newChat ? "z-[1] border border-black/[0.06] shadow-none" : "border border-zk-border shadow-none"}`}>
-          {/* Close, like the X on Ziki's dialogs (add-confirmation-dialog.tsx). */}
+          {/* Close, like the X on Ziki's dialogs. */}
           {onClose ? (
             <button
               type="button"

@@ -282,9 +282,9 @@ export async function releaseLlmReservation(reservationId: string, now: Date = n
   }
 }
 
-/** The idea a call wrote, once it is saved. */
-export async function linkLlmUsageToIdea(db: Db, usageId: string, ideaId: string): Promise<void> {
-  await db.llmUsage.updateMany({ where: { id: usageId }, data: { ideaId } });
+/** The ticket a call wrote or judged, once it is saved. */
+export async function linkLlmUsageToTicket(db: Db, usageId: string, bugId: string): Promise<void> {
+  await db.llmUsage.updateMany({ where: { id: usageId }, data: { bugId } });
 }
 
 /** Input tokens a response was billed for, cache reads and writes included, and its output tokens. */

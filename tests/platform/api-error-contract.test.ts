@@ -15,12 +15,10 @@ import { structureInputSchema } from "@/lib/agent-api/structure";
 import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
 import { forceMergeBodySchema } from "@/lib/agent-api/force-merge";
 import { deliveryBodySchema } from "@/lib/agent-api/delivery";
-import { bulkConfirmSchema, confirmationSchema } from "@/lib/agent-api/confirmations";
 import { moveProjectSchema } from "@/lib/agent-api/move-project";
 import { projectSettingsPatchSchema } from "@/lib/agent-api/project-settings";
-import { penaltySchema } from "@/lib/agent-api/confirmation-penalties";
 import { recordMistakeSchema } from "@/lib/agent-api/mistakes";
-import { createIdeaSchema } from "@/lib/agent-api/ideas";
+import { createTicketSchema } from "@/lib/agent-api/file-ticket";
 import { abandonVoteSchema } from "@/lib/agent-api/abandon";
 import { demoteIssueSchema } from "@/lib/agent-api/demote-issue";
 import { recheckSchema } from "@/lib/agent-api/rechecks";
@@ -29,7 +27,6 @@ import { closeIssueSchema, closeSuggestionSchema, reopenIssueSchema, withdrawIss
 import { repairPullRequestSchema } from "@/lib/agent-api/repair-pull-request";
 import { pullRequestReportSchema } from "@/lib/validations/pull-request-report";
 import { bulkDeploymentSchema, deploymentSchema } from "@/lib/agent-api/deployment";
-import { archiveIdeaSchema, withdrawIdeaSchema } from "@/lib/idea-archive";
 import { createMarketingTaskTypeSchema, updateMarketingTaskTypeSchema } from "@/lib/marketing/task-types";
 import { createMarketingAssetSchema, updateMarketingAssetSchema } from "@/lib/marketing/assets";
 import { agentProfileUpdateSchema, agentSkillsReplaceSchema, agentSkillUpsertSchema } from "@/lib/validations/agent-profile";
@@ -96,14 +93,11 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_add_preference: agentPreferenceCreateSchema,
   ziki_update_preference: agentPreferenceUpdateSchema,
   ziki_deliver: deliveryBodySchema,
-  ziki_create_idea: createIdeaSchema,
+  ziki_create_issue: createTicketSchema,
   // The route's own schema: the shared comment fields plus summary (#730), projectId and attachmentIds.
   ziki_comment: agentCommentSchema,
-  ziki_confirm_issue: confirmationSchema,
-  ziki_bulk_confirm: bulkConfirmSchema,
   ziki_move_issue_to_project: moveProjectSchema,
   ziki_update_project_settings: projectSettingsPatchSchema,
-  ziki_penalise_confirmation: penaltySchema,
   ziki_submit_test_result: testVerdictBodySchema,
   ziki_force_merge: forceMergeBodySchema,
   ziki_move_issue_status: handMoveBodySchema,
@@ -131,8 +125,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_report_pr_status: pullRequestReportSchema,
   ziki_report_deployment: deploymentSchema,
   ziki_report_deployments: bulkDeploymentSchema,
-  ziki_archive_idea: archiveIdeaSchema,
-  ziki_withdraw_idea: withdrawIdeaSchema,
   ziki_create_marketing_task_type: createMarketingTaskTypeSchema,
   ziki_update_marketing_task_type: updateMarketingTaskTypeSchema,
   ziki_create_marketing_asset: createMarketingAssetSchema,
@@ -144,14 +136,14 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_close_forum_post: closeForumPostSchema,
 };
 
-// The agent comment route extends the shared comment schema with attachmentIds; idea
-// creation's own schema (lib/agent-api/ideas.ts `createIdeaSchema`) already has both.
+// The agent comment route extends the shared comment schema with attachmentIds; ticket
+// creation's own schema (lib/agent-api/file-ticket.ts `createTicketSchema`) already has both.
 const AGENT_LAYER_FIELDS = new Set(["attachmentIds", "acknowledgeSimilar"]);
 
 // Fields on the shared schema that the agent route deliberately does not take (it picks only some of
 // them), so a tool must not offer them.
 const NOT_OFFERED_TO_AGENTS: Record<string, readonly string[]> = {
-  ziki_create_idea: ["typeId"],
+  ziki_create_issue: ["typeId"],
   // `action` is the older name for `verdict`, kept for old clients only.
   ziki_merge_fix: ["action"],
 };

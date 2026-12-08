@@ -10,8 +10,6 @@ import {
 } from "@/lib/human-approval";
 import { DEFAULT_PROJECT_WORKFLOW, workflowSettingsSchema, workflowValues } from "@/lib/workflow-config";
 
-const ideaFindUnique = vi.hoisted(() => vi.fn());
-const ideaFindFirst = vi.hoisted(() => vi.fn());
 const bugFindUnique = vi.hoisted(() => vi.fn());
 const bugFindFirst = vi.hoisted(() => vi.fn());
 const membershipFindUnique = vi.hoisted(() => vi.fn());
@@ -20,7 +18,6 @@ const humanApprovalUpsert = vi.hoisted(() => vi.fn());
 const workflowFor = vi.hoisted(() => vi.fn());
 
 const tx = vi.hoisted(() => ({
-  idea: { findUnique: ideaFindUnique, findFirst: ideaFindFirst },
   bug: { findUnique: bugFindUnique, findFirst: bugFindFirst },
   membership: { findUnique: membershipFindUnique },
   projectMembership: { findUnique: projectMembershipFindUnique },
@@ -82,15 +79,15 @@ describe("Human Approval Gate (Criticality Policy)", () => {
     expect(summary.satisfied).toBe(true);
   });
 
-  it("blocks flagged ideas until humanApprovalsNeeded human approvals are recorded", async () => {
-    ideaFindUnique.mockResolvedValue({
+  it("blocks a flagged ticket until humanApprovalsNeeded human approvals are recorded", async () => {
+    bugFindUnique.mockResolvedValue({
       projectId: "proj-1",
       humanApprovalKind: "design_change",
       humanApprovalReason: "Changes default navigation tab",
       humanApprovals: [{ userId: "user-2", decision: "approved" }],
     });
 
-    await expect(assertHumanApprovalSatisfied(tx as never, { kind: "idea", id: "idea-1" }, 2)).rejects.toMatchObject({
+    await expect(assertHumanApprovalSatisfied(tx as never, { kind: "issue", id: "bug-1" }, 2)).rejects.toMatchObject({
       status: 409,
       body: expect.objectContaining({
         error: "human_approval_required",
@@ -99,7 +96,7 @@ describe("Human Approval Gate (Criticality Policy)", () => {
       }),
     });
 
-    const satisfied = await assertHumanApprovalSatisfied(tx as never, { kind: "idea", id: "idea-1" }, 1);
+    const satisfied = await assertHumanApprovalSatisfied(tx as never, { kind: "issue", id: "bug-1" }, 1);
     expect(satisfied.satisfied).toBe(true);
     expect(satisfied.approvalsCount).toBe(1);
   });
@@ -154,16 +151,16 @@ describe("Human Approval Gate (Criticality Policy)", () => {
     expect(summary.satisfied).toBe(true);
   });
 
-  it("lets the person who filed an idea approve it themself, which releases it at the default of one approval", async () => {
-    ideaFindFirst.mockResolvedValue({
-      id: "idea-1",
+  it("lets the person who filed a ticket approve it themself, which releases it at the default of one approval", async () => {
+    bugFindFirst.mockResolvedValue({
+      id: "bug-1",
       organisationId: "org-1",
       projectId: "proj-1",
       humanApprovalKind: "other",
     });
     membershipFindUnique.mockResolvedValue({ userId: "user-1" });
     projectMembershipFindUnique.mockResolvedValue(null);
-    ideaFindUnique.mockResolvedValue({
+    bugFindUnique.mockResolvedValue({
       projectId: "proj-1",
       humanApprovalKind: "other",
       humanApprovalReason: "New page",
@@ -172,7 +169,7 @@ describe("Human Approval Gate (Criticality Policy)", () => {
 
     const summary = await recordHumanApproval({
       userId: "user-1",
-      target: { kind: "idea", id: "idea-1" },
+      target: { kind: "issue", id: "bug-1" },
       decision: "approved",
     });
     expect(humanApprovalUpsert).toHaveBeenCalled();

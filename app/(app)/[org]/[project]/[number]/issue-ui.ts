@@ -15,7 +15,9 @@ export const issueAccentLinkClass =
 
 /** Status language from the redesign handoff (overrides shared label classes). */
 export const issueStatusChipClass: Record<Substatus, string> = {
-  requires_confirmation: "bg-zk-warn-bg text-zk-warn-fg",
+  feedback: "bg-zk-warn-bg text-zk-warn-fg",
+  needs_review: "bg-zk-warn-bg text-zk-warn-fg",
+  needs_escalated_review: "bg-zk-warn-bg text-zk-warn-fg",
   open: "bg-zk-info-bg text-zk-info-fg",
   in_progress: "bg-zk-info-bg text-zk-info-fg",
   requires_review: "bg-zk-info-bg text-zk-info-fg",

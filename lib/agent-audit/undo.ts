@@ -1,9 +1,7 @@
-import type { PrismaClient, Prisma } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
 import { audit } from "@/lib/agents/audit";
 
 import { isOrganisationAdminRole } from "@/lib/agents/membership";
-import { isConfirmed } from "@/lib/agent-api/confirmations";
-import { moveTo } from "@/lib/issue-substatus";
 import { activeIn } from "@/lib/agents/active-in";
 
 /**
@@ -15,25 +13,8 @@ import { activeIn } from "@/lib/agents/active-in";
  * An agent cannot undo an action it performed itself: the actor must not own
  * the agent on the row being undone.
  *
- * Supported reversible actions:
- * - `issue.confirmation` — an agent's confirmation entry: it stops counting,
- *   the issue goes back to Requires
- *   confirmation if it is no longer confirmed.
+ * No action has its own reversal now that confirmations are gone (#one-ticket): undoing marks the event undone.
  */
-
-type Db = PrismaClient | Prisma.TransactionClient;
-
-type AuditEvent = {
-  id: string;
-  organisationId: string;
-  agentId: string | null;
-  action: string;
-  target: string | null;
-  bugId: string | null;
-  payload: Prisma.JsonValue | null;
-  undoneAt: Date | null;
-  agent: { ownerUserId: string | null } | null;
-};
 
 export type UndoResult =
   | { ok: true; alreadyUndone: true }
@@ -137,57 +118,6 @@ export async function undoAuditEvent(
       );
     }
 
-    switch (event.action) {
-      case "issue.confirmation":
-        return undoConfirmation(tx, event);
-      default:
-        return { ok: true, message: "Action marked undone." };
-    }
+    return { ok: true, message: "Action marked undone." };
   });
-}
-
-/**
- * Reverse an `issue.confirmation` audit event: the agent's confirmation entry
- * (#issue-confirmations). The entry stays, marked undone, so it stops counting,
- * and an Open issue that is no longer confirmed goes back to
- * Requires confirmation. If the entry was given again since, the newer entry
- * is left alone.
- */
-async function undoConfirmation(tx: Db, event: AuditEvent): Promise<UndoResult> {
-  const payload = (event.payload as {
-    confirmationId?: string;
-    entryAt?: string;
-  } | null) ?? {};
-  const confirmationId = payload.confirmationId;
-  if (!confirmationId) {
-    return { ok: true, message: "Confirmation marked undone." };
-  }
-
-  const confirmation = await tx.issueConfirmation.findUnique({
-    where: { id: confirmationId },
-    select: {
-      id: true,
-      bugId: true,
-      verdict: true,
-      undoneAt: true,
-      updatedAt: true,
-    },
-  });
-  if (!confirmation || confirmation.undoneAt) {
-    return { ok: true, message: "Confirmation marked undone." };
-  }
-  if (payload.entryAt && confirmation.updatedAt.toISOString() !== payload.entryAt) {
-    return { ok: true, message: "Confirmation marked undone. It was given again since, so the newer one stands." };
-  }
-
-  await tx.issueConfirmation.update({ where: { id: confirmation.id }, data: { undoneAt: new Date() } });
-
-
-  // #requires-confirmation: an Open issue that loses its confirmation goes back.
-  const issue = await tx.bug.findUnique({ where: { id: confirmation.bugId }, select: { substatus: true } });
-  if (issue?.substatus === "open" && !(await isConfirmed(confirmation.bugId, tx))) {
-    await tx.bug.update({ where: { id: confirmation.bugId }, data: moveTo("requires_confirmation") });
-  }
-
-  return { ok: true, message: "Confirmation undone." };
 }

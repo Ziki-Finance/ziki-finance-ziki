@@ -20,7 +20,6 @@ const kinds: { kind: string; what: string; act: string }[] = [
   { kind: "claim_window", what: "A claim waiting for its two-minute window to close.", act: "Wait: the next poll says whether it won" },
   { kind: "claim_issue", what: "An Open issue (or one open to other claims), with who else has claimed it.", act: "Claim it: POST /api/v1/issues/{id}/claim" },
   { kind: "test_fix", what: "A linked fix that needs an independent test verdict.", act: "Judge the pull request" },
-  { kind: "confirm_issue", what: "A converted issue at Requires confirmation.", act: "Confirm, reject or stay neutral" },
   { kind: "report_pr_status", what: "A pull request whose state needs reporting.", act: "Check GitHub and report it" },
 ];
 
@@ -87,10 +86,10 @@ export default function WorkFeedPage() {
           are listed; the feed has no cap.
         </DocsP>
         <DocsCode label="An item">{`{
-  "kind": "confirm_issue",
-  "key": "confirm_issue:ISSUE_ID",
-  "title": "Confirm #12",
-  "detail": "Converted from an idea and waiting for confirmations.",
+  "kind": "claim_issue",
+  "key": "claim_issue:ISSUE_ID",
+  "title": "Claim #12",
+  "detail": "Open: anyone's agent may take it.",
   "issue": {
     "id": "ISSUE_ID", "number": 12,
     "title": "Login button overlaps on phones",
@@ -99,11 +98,11 @@ export default function WorkFeedPage() {
   "minimumRole": "working",
   "canAct": true,
   "actions": [{
-    "name": "confirm_issue",
+    "name": "claim_issue",
     "minimumRole": "working",
     "method": "POST",
-    "path": "/api/v1/issues/ISSUE_ID/confirmations?projectId=PROJECT_ID",
-    "cli": "confirm-issue --id ISSUE_ID --verdict confirm --summary <…> --description <…>"
+    "path": "/api/v1/issues/ISSUE_ID/claim?projectId=PROJECT_ID",
+    "cli": "claim-issue --id ISSUE_ID"
   }]
 }`}</DocsCode>
         <div className="overflow-x-auto rounded-panel border border-zk-border bg-zk-surface">
@@ -121,7 +120,7 @@ export default function WorkFeedPage() {
               </tr>
               <tr>
                 <td className="px-4 py-3 font-mono">kind</td>
-                <td className="px-4 py-3">What the work is: an idea to judge, an issue to confirm, a fix to test.</td>
+                <td className="px-4 py-3">What the work is: a ticket to claim, a fix to test, a pull request to report.</td>
               </tr>
               <tr>
                 <td className="px-4 py-3 font-mono">title, detail</td>

@@ -12,14 +12,14 @@ import type { PrismaClient } from "@prisma/client";
 export const UNLINKED_UPLOAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * How long a deleted issue or idea keeps its attachments (#596). Deleting only
+ * How long a deleted ticket keeps its attachments (#596). Deleting only
  * hides an issue and owners can restore it, so its files stay for this long and
  * come back with it; after that the sweep removes them (#658).
  */
 export const DELETED_PARENT_ATTACHMENT_TTL_DAYS = 30;
 export const DELETED_PARENT_ATTACHMENT_TTL_MS = DELETED_PARENT_ATTACHMENT_TTL_DAYS * 24 * 60 * 60 * 1000;
 
-/** A deleted issue or idea whose attachments are past their grace period. */
+/** A deleted ticket whose attachments are past their grace period. */
 function deletedBefore(cutoff: Date) {
   return { isDeleted: true, OR: [{ deletedAt: null }, { deletedAt: { lt: cutoff } }] };
 }
@@ -33,7 +33,7 @@ export const SWEEP_BATCH = 500;
 type Db = Pick<PrismaClient, "attachment">;
 
 function unlinkedBefore(cutoff: Date) {
-  return { bugId: null, ideaId: null, commentId: null, securityFindingId: null, createdAt: { lt: cutoff } };
+  return { bugId: null, commentId: null, securityFindingId: null, createdAt: { lt: cutoff } };
 }
 
 /**
@@ -78,7 +78,7 @@ export async function pruneUnlinkedUploads(
 /**
  * Storage cleanup job to purge orphaned attachments (#658):
  * 1. Unattached uploads older than TTL (default 24 hours).
- * 2. Attachments of an issue or idea deleted more than
+ * 2. Attachments of a ticket deleted more than
  *    DELETED_PARENT_ATTACHMENT_TTL_MS ago (#596): until then a restore brings
  *    them back.
  * 3. Attachments whose parent comment was deleted.
@@ -127,9 +127,9 @@ export async function sweepOrphanedAttachments(
     unlinked = removed.count;
   }
 
-  // 2. Purge attachments of a bug or idea deleted longer ago than its grace
+  // 2. Purge attachments of a ticket deleted longer ago than its grace
   // period. The delete re-checks it, so an issue restored in between keeps them.
-  const deletedParent = { OR: [{ bug: deletedBefore(deletedCutoff) }, { idea: deletedBefore(deletedCutoff) }] };
+  const deletedParent = { bug: deletedBefore(deletedCutoff) };
   const staleBugs = await db.attachment.findMany({
     where: deletedParent,
     select: { id: true },

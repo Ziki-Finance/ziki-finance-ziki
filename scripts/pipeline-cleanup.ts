@@ -18,9 +18,7 @@ function arg(name: string): string | undefined {
 }
 
 function line(c: PipelineCandidate): string {
-  const why = c.reason === "duplicate"
-    ? `duplicate of #${c.duplicateOfNumber ?? "?"}`
-    : `rejected (${c.rejects} reject / ${c.confirms} confirm)`;
+  const why = `duplicate of #${c.duplicateOfNumber ?? "?"}`;
   const since = c.since.toISOString().slice(0, 10);
   return `  #${String(c.number).padEnd(6)} ${c.project.slug.padEnd(14)} ${why.padEnd(32)} since ${since}  ${c.title.slice(0, 70)}`;
 }
@@ -40,7 +38,7 @@ async function main() {
     for (;;) {
       const res = await sweepPipelineCleanup({ mode: "on" });
       total += res.closed;
-      console.log(`Closed ${res.closed} (duplicate ${res.byReason.duplicate}, rejected ${res.byReason.rejected}), skipped ${res.skipped}.`);
+      console.log(`Closed ${res.closed} (duplicate ${res.byReason.duplicate}), skipped ${res.skipped}.`);
       if (!res.closed) break;
     }
     console.log(`Done: ${total} issue(s) closed.`);

@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { canViewFinding } from "@/lib/security-findings";
 import { categoryViewerFor } from "@/lib/category-access";
 import { issuePath } from "@/lib/issue-ref";
-import { ideaPath, refOf } from "@/lib/project-paths";
+import { refOf } from "@/lib/project-paths";
 import { substatusLabel } from "@/lib/labels";
 import { safeHref } from "@/lib/rich-text";
 import { orgCard } from "@/app/(app)/[org]/old_settings/org-ui";
@@ -29,17 +29,16 @@ export default async function FindingPage({ params, searchParams }: {
     where: {
       id,
       organisationId: access.organisationId,
-      OR: [{ bug: { isDeleted: false } }, { bugId: null, idea: { isDeleted: false } }],
+      bug: { isDeleted: false },
     },
     select: {
       organisationId: true, reporterId: true, disclosedAt: true, severity: true,
       title: true, summary: true, description: true, createdAt: true,
       reporter: { select: { name: true } },
       project: { select: { name: true, slug: true, organisation: { select: { slug: true } } } },
-      idea: { select: { number: true, status: true, isDeleted: true, createdByAgent: { select: { name: true } } } },
       bug: {
         select: {
-          number: true, status: true, substatus: true, pullRequestUrl: true,
+          number: true, status: true, substatus: true, pullRequestUrl: true, createdByAgent: { select: { name: true } },
           assignee: { select: { name: true } },
           deliveries: { orderBy: { updatedAt: "desc" }, select: { id: true, summary: true, updatedAt: true, agent: { select: { name: true } } } },
           testVerdicts: { orderBy: { updatedAt: "desc" }, select: { id: true, summary: true, goodToMerge: true, updatedAt: true, agent: { select: { name: true } } } },
@@ -58,9 +57,8 @@ export default async function FindingPage({ params, searchParams }: {
   const back = "/security?" + query.toString();
   const project = refOf(finding.project);
   const bug = finding.bug;
-  const idea = finding.idea?.isDeleted ? null : finding.idea;
   const pullRequest = bug?.pullRequestUrl ? safeHref(bug.pullRequestUrl) : null;
-  const reporter = finding.idea?.createdByAgent?.name;
+  const reporter = bug?.createdByAgent?.name;
   const linkClass = "font-semibold text-zk-accent hover:underline";
 
   return (
@@ -70,7 +68,7 @@ export default async function FindingPage({ params, searchParams }: {
         <h1 className="break-words text-2xl font-bold tracking-tight text-zk-text">{finding.title}</h1>
         <div className="flex flex-wrap items-center gap-2 text-sm text-zk-text2">
           <SeverityChip severity={finding.severity} />
-          <span>{bug ? substatusLabel[bug.substatus] : idea?.status === "open" ? "Waiting for verdicts" : idea?.status ?? "Reported"}</span>
+          <span>{bug ? substatusLabel[bug.substatus] : "Reported"}</span>
           <span>{finding.disclosedAt ? "Disclosed" : "Private"}</span>
         </div>
       </header>
@@ -98,7 +96,6 @@ export default async function FindingPage({ params, searchParams }: {
       <section className={orgCard} aria-labelledby="remediation-heading">
         <h2 id="remediation-heading" className="text-base font-semibold text-zk-text">Remediation</h2>
         <div className="my-2 flex flex-wrap gap-3 text-sm">
-          {idea ? <Link href={ideaPath(project, idea.number)} className={linkClass}>Idea #{idea.number}</Link> : null}
           {bug ? <Link href={issuePath(project, bug.number)} className={linkClass}>Issue #{bug.number}</Link> : null}
           {pullRequest ? <a href={pullRequest} className={linkClass}>Pull request</a> : null}
         </div>

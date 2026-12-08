@@ -7,7 +7,6 @@ const db = vi.hoisted(() => ({
   agentApiKey: { findUnique: vi.fn(), updateMany: vi.fn() },
   agentAuditEvent: { create: vi.fn() },
   bug: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
-  idea: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   comment: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   bugRevision: { findMany: vi.fn(), update: vi.fn() },
   bugActivity: { updateMany: vi.fn() },

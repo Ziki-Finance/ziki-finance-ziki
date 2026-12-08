@@ -6,7 +6,7 @@ import type { ReportPart } from "@/lib/security-checks/report";
 
 /** Ziki's issue status colours, by meaning: waiting like Requires confirmation (amber), checking like In progress, done like Live, skipped like Closed. */
 const PART_STATUS_CLASS: Record<SecurityCheckItemStatus, string> = {
-  waiting: substatusClass.requires_confirmation,
+  waiting: substatusClass.needs_review,
   checking: statusClass.in_progress,
   done: statusClass.resolved,
   skipped: statusClass.closed,

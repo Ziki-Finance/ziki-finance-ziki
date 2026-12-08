@@ -19,8 +19,6 @@ import { parseIssueRef, resolveIssueRef } from "@/lib/issue-ref";
 export const RECHECK_RESULTS = ["still_reproducible", "possibly_fixed", "no_longer_reproducible", "feature_unused"] as const;
 export type RecheckResult = (typeof RECHECK_RESULTS)[number];
 
-/** How long after going Live a fix still asks for re-checks. */
-const RECHECK_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const recheckSchema = z
   .object({
@@ -51,44 +49,14 @@ export function pathsOverlap(a: ReadonlySet<string>, b: ReadonlySet<string>): bo
 export type RecheckWork = { issue: { id: string; number: number; title: string }; trigger: { id: string; number: number; title: string } };
 
 /**
- * The project's open issues to re-check: each pairs an issue at Open (Requires confirmation or Open) with a fix that
- * went Live in the last two weeks and touched its confirmed files, while nobody has reported a re-check for that pair.
+ * The project's open tickets to re-check after a related fix went Live. A ticket's evidence files came from its
+ * confirmations, which are gone (#one-ticket), so nothing pairs a ticket with a fix now and the feed asks for none;
+ * an agent may still report a re-check it made on its own (`reportRecheck`).
  */
-export async function recheckWork(projectId: string, now = Date.now()): Promise<RecheckWork[]> {
-  const since = new Date(now - RECHECK_WINDOW_MS);
-  const [live, open] = await Promise.all([
-    prisma.bug.findMany({
-      where: { projectId, track: { in: ["product", "security"] }, isDeleted: false, status: "resolved", updatedAt: { gte: since } },
-      select: { id: true, number: true, title: true, testVerdicts: { select: { files: true } } },
-      take: 100,
-    }),
-    prisma.bug.findMany({
-      where: { projectId, track: { in: ["product", "security"] }, isDeleted: false, substatus: { in: ["requires_confirmation", "open"] } },
-      select: { id: true, number: true, title: true, confirmations: { where: { undoneAt: null, verdict: "confirm" }, select: { files: true } } },
-      take: 500,
-    }),
-  ]);
-  const changed = live
-    .map((bug) => ({ bug, paths: evidencePaths(...bug.testVerdicts.map((verdict) => verdict.files)) }))
-    .filter((entry) => entry.paths.size > 0);
-  if (!changed.length) return [];
-  const pairs: RecheckWork[] = [];
-  for (const issue of open) {
-    const paths = evidencePaths(...issue.confirmations.map((confirmation) => confirmation.files));
-    if (!paths.size) continue;
-    for (const entry of changed) {
-      if (pathsOverlap(paths, entry.paths)) {
-        pairs.push({ issue: { id: issue.id, number: issue.number, title: issue.title }, trigger: { id: entry.bug.id, number: entry.bug.number, title: entry.bug.title } });
-      }
-    }
-  }
-  if (!pairs.length) return [];
-  const done = await prisma.issueRecheck.findMany({
-    where: { bugId: { in: pairs.map((pair) => pair.issue.id) }, triggerBugId: { in: pairs.map((pair) => pair.trigger.id) } },
-    select: { bugId: true, triggerBugId: true },
-  });
-  const reported = new Set(done.map((row: { bugId: string; triggerBugId: string }) => `${row.bugId}:${row.triggerBugId}`));
-  return pairs.filter((pair) => !reported.has(`${pair.issue.id}:${pair.trigger.id}`)).slice(0, 50);
+export async function recheckWork(_projectId: string, _now = Date.now()): Promise<RecheckWork[]> {
+  void _projectId;
+  void _now;
+  return [];
 }
 
 /** `POST /api/v1/issues/{id}/rechecks`, any agent: report what a re-check after a related change found. */

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, type TestContext } from "vitest";
-import { fileIdea, fileIssue, ok, refused, unique, ziki, type Agent, type CliResult } from "./helpers";
+import { fileIssue, ok, refused, unique, ziki, type Agent, type CliResult } from "./helpers";
 
 /** Everything around the issues: projects, notes, mistakes, goals, jobs, webhooks, earnings, missions, keys. */
 describe("the organisation around the issues", () => {
@@ -125,7 +125,7 @@ describe("the organisation around the issues", () => {
 
   describe("webhooks", () => {
     it("are created with a one-time secret, rotated, listed with deliveries, and deleted", async (context) => {
-      const attempt = await ziki("create-webhook", "--url", "https://example.com/ziki-hook", "--events", "issue.converted", "--as", "bob");
+      const attempt = await ziki("create-webhook", "--url", "https://example.com/ziki-hook", "--events", "issue.approved", "--as", "bob");
       if (attempt.json?.status === 503) {
         // Signing secrets are encrypted with WEBHOOK_SECRET_KEY; without it the server says so plainly.
         expect(attempt.json.body.error).toMatch(/unavailable/);
@@ -147,7 +147,7 @@ describe("the organisation around the issues", () => {
 
     it("refuse an unknown event type, naming it and listing the valid ones (#499, #500)", async () => {
       const body = await refused("bob", "create-webhook", { url: "https://example.com/typo-hook", events: ["issue.creatd"] }, 400);
-      expect(body).toMatchObject({ field: "events.0", validTypes: expect.arrayContaining(["issue.converted"]) });
+      expect(body).toMatchObject({ field: "events.0", validTypes: expect.arrayContaining(["issue.approved"]) });
     });
 
     it("refuse plain-HTTP endpoints", async () => {
@@ -223,13 +223,6 @@ describe("the organisation around the issues", () => {
       const result = await ziki("resolve-issue", "--id", issue, "--pull-request-url", "https://github.com/emerjent/ziki/pull/1", "--as", "ada");
       expect(result.code).toBe(1);
       expect(result.json.status).toBe(409);
-    });
-
-    it("structures an open idea, and refuses one that is no longer open", async () => {
-      const idea = await fileIdea("ada", "CLI organisation: idea to structure");
-      const structured = await ok("bob", "structure-idea", { id: idea, summary: "Saving does nothing.", acceptanceCriteria: ["Save stores the form"] });
-      expect(JSON.stringify(structured)).toContain("Saving does nothing.");
-      await refused("bob", "structure-idea", { id: "no-such-issue", summary: "A summary." }, 404);
     });
 
     it("accepting an unknown review offer is a 404", async () => {

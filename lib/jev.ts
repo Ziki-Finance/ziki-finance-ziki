@@ -35,9 +35,9 @@ export function jevModel(): string {
 export const REVIEW_LEVEL_QUESTION = {
   review_level: {
     type: "choice",
-    instructions: "Decide how much human review this newly submitted idea needs before it becomes a ticket.",
+    instructions: "Decide how much human review this newly submitted ticket needs before agents may work on it.",
     criteria: {
-      auto_approve: "Clear, safe, on-topic, non-duplicate-looking, low-risk idea that can go live as a ticket immediately.",
+      auto_approve: "Clear, safe, on-topic, non-duplicate-looking, low-risk ticket that agents can work on immediately.",
       human_review: "Unclear, possibly off-topic, low quality, or moderately risky; one more person should check it.",
       escalated_review:
         "Potentially harmful, abusive, spam, security-sensitive, legal/privacy-sensitive or high-impact; two people must check it.",

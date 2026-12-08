@@ -15,9 +15,7 @@ export { DEFAULT_HUMAN_APPROVAL_RULES_TEXT, effectiveHumanApprovalRules };
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export type HumanApprovalTarget =
-  | { kind: "idea"; id: string }
-  | { kind: "issue"; id: string };
+export type HumanApprovalTarget = { kind: "issue"; id: string };
 
 export type HumanApprovalSummary = {
   /** True when it needs human approval of some kind (`kind` is set). */
@@ -40,10 +38,7 @@ export async function getHumanApprovalSummary(
   target: HumanApprovalTarget,
   needed?: number,
 ): Promise<HumanApprovalSummary> {
-  const canQuery =
-    target.kind === "idea"
-      ? typeof db.idea?.findUnique === "function"
-      : typeof db.bug?.findUnique === "function";
+  const canQuery = typeof db.bug?.findUnique === "function";
 
   const select = {
     projectId: true,
@@ -51,11 +46,7 @@ export async function getHumanApprovalSummary(
     humanApprovalReason: true,
     humanApprovals: { select: { userId: true, decision: true } },
   } as const;
-  const record = !canQuery
-    ? null
-    : target.kind === "idea"
-      ? await db.idea.findUnique({ where: { id: target.id }, select })
-      : await db.bug.findUnique({ where: { id: target.id }, select });
+  const record = canQuery ? await db.bug.findUnique({ where: { id: target.id }, select }) : null;
 
   if (!record || !record.humanApprovalKind) {
     return {
@@ -94,7 +85,7 @@ export async function getHumanApprovalSummary(
 }
 
 /**
- * The one check every conversion and merge goes through: throws 409 `human_approval_required` if the idea or issue
+ * The one check every conversion and merge goes through: throws 409 `human_approval_required` if the ticket
  * needs human approval and has fewer than `humanApprovalsNeeded` approvals.
  */
 export async function assertHumanApprovalSatisfied(
@@ -104,7 +95,7 @@ export async function assertHumanApprovalSatisfied(
 ): Promise<HumanApprovalSummary> {
   const summary = await getHumanApprovalSummary(db, target, needed);
   if (summary.required && !summary.satisfied) {
-    const noun = target.kind === "idea" ? "idea" : "issue";
+    const noun = "ticket";
     const reason = summary.reason ? ` Reason: ${summary.reason}` : "";
     const message = `This ${noun} is held: ${summary.label} (${summary.approvalsCount}/${summary.needed} human approvals so far).${reason}`;
     throw new IssueApiError(409, message, {
@@ -159,12 +150,12 @@ export async function requireHumanApprovalJudgement(
   }
   if (input.humanApproval === "none") return { kind: null, reason: null };
   const rules = await humanApprovalRulesFor(projectId, db);
-  const message = `Judge whether this idea needs human approval: send humanApproval, one of ${HUMAN_APPROVAL_JUDGEMENTS.map((value) => `"${value}"`).join(", ")}, against these rules (and humanApprovalReason naming the rule when it isn't "none").\n\n${rules.text}`;
+  const message = `Judge whether this ticket needs human approval: send humanApproval, one of ${HUMAN_APPROVAL_JUDGEMENTS.map((value) => `"${value}"`).join(", ")}, against these rules (and humanApprovalReason naming the rule when it isn't "none").\n\n${rules.text}`;
   throw new IssueApiError(422, message, { error: "human_approval_judgement_required", message, field: "humanApproval", rules });
 }
 
 /**
- * Returns whether a human user may approve/reject a flagged idea or issue: any member of the project (or org),
+ * Returns whether a human user may approve/reject a flagged ticket: any member of the project (or org),
  * its creator included, so a person who adds something that needs approval can approve it themself.
  */
 export async function canUserApproveHumanGate(
@@ -188,7 +179,7 @@ export async function canUserApproveHumanGate(
 }
 
 /**
- * Records a human member's approval or rejection on a flagged idea or issue.
+ * Records a human member's approval or rejection on a flagged ticket.
  */
 export async function recordHumanApproval(input: {
   userId: string;
@@ -199,20 +190,12 @@ export async function recordHumanApproval(input: {
   const cleanNote = input.note?.trim() || null;
 
   return prisma.$transaction(async (tx) => {
-    const meta =
-      input.target.kind === "idea"
-        ? await tx.idea.findFirst({
-            where: { id: input.target.id, isDeleted: false },
-            select: { id: true, organisationId: true, projectId: true, humanApprovalKind: true },
-          })
-        : await tx.bug.findFirst({
-            where: { id: input.target.id, isDeleted: false },
-            select: { id: true, organisationId: true, projectId: true, humanApprovalKind: true },
-          });
+    const meta = await tx.bug.findFirst({
+      where: { id: input.target.id, isDeleted: false },
+      select: { id: true, organisationId: true, projectId: true, humanApprovalKind: true },
+    });
 
-    if (!meta) {
-      throw new IssueApiError(404, input.target.kind === "idea" ? "Idea not found." : "Issue not found.");
-    }
+    if (!meta) throw new IssueApiError(404, "Issue not found.");
     if (!meta.humanApprovalKind) {
       throw new IssueApiError(409, "This item does not require human approval.");
     }
@@ -226,19 +209,11 @@ export async function recordHumanApproval(input: {
       throw new IssueApiError(403, eligibility.reason);
     }
 
-    if (input.target.kind === "idea") {
-      await tx.humanApproval.upsert({
-        where: { ideaId_userId: { ideaId: meta.id, userId: input.userId } },
-        create: { ideaId: meta.id, userId: input.userId, decision: input.decision, note: cleanNote },
-        update: { decision: input.decision, note: cleanNote },
-      });
-    } else {
-      await tx.humanApproval.upsert({
-        where: { bugId_userId: { bugId: meta.id, userId: input.userId } },
-        create: { bugId: meta.id, userId: input.userId, decision: input.decision, note: cleanNote },
-        update: { decision: input.decision, note: cleanNote },
-      });
-    }
+    await tx.humanApproval.upsert({
+      where: { bugId_userId: { bugId: meta.id, userId: input.userId } },
+      create: { bugId: meta.id, userId: input.userId, decision: input.decision, note: cleanNote },
+      update: { decision: input.decision, note: cleanNote },
+    });
 
     const { humanApprovalsNeeded } = await workflowFor(meta.projectId, tx);
     return getHumanApprovalSummary(tx, input.target, humanApprovalsNeeded);

@@ -2,7 +2,6 @@ import "server-only";
 import { readQuickScan } from "@/lib/security-checks/entry";
 import type { PreviewSummary } from "@/lib/security-checks/preview-summary";
 import type {
-  IdeaStatus,
   Prisma,
   SecurityCheckItemStatus,
   SecurityCheckStatus,
@@ -91,11 +90,10 @@ type FindingRow = {
   id: string;
   project: { slug: string; organisation: { slug: string } };
   bug: { number: number; status: Status; isDeleted: boolean } | null;
-  idea: { status: IdeaStatus; isDeleted: boolean } | null;
   verifications: { passed: boolean; reviewer: { name: string | null } | null }[];
 };
 
-/** A finding's fix, as its own page and the Findings dashboard see it. Deleted ideas and issues don't count. */
+/** A finding's fix, as its own page and the Findings dashboard see it. A deleted ticket doesn't count. */
 export function fixOf(finding: FindingRow | null): ResultFix | null {
   if (!finding) return null;
   const bug = finding.bug && !finding.bug.isDeleted ? finding.bug : null;
@@ -114,7 +112,6 @@ const FINDING_OF_RESULT = {
       id: true,
       project: { select: { slug: true, organisation: { select: { slug: true } } } },
       bug: { select: { number: true, status: true, isDeleted: true } },
-      idea: { select: { status: true, isDeleted: true } },
       verifications: {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 1,

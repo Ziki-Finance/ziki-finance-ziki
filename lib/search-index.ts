@@ -1,9 +1,9 @@
 import "server-only";
-import type { Bug, Idea } from "@prisma/client";
+import type { Bug } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { documentId, ensureWorkItemsCollection, epoch, getTypesenseClient, typesenseConfig, WORK_ITEMS_COLLECTION, type WorkItemDocument } from "@/lib/typesense";
 
-const SUBSTATUS_ORDER = ["requires_confirmation", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"];
+const SUBSTATUS_ORDER = ["feedback", "needs_review", "needs_escalated_review", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"];
 
 export function searchOutboxPolicy(env: NodeJS.ProcessEnv = process.env) {
   const positiveInteger = (name: string, fallback: number, maximum: number) => {
@@ -47,20 +47,6 @@ export function bugSearchDocument(row: Bug): WorkItemDocument {
  */
 export function prioritySortKey(priority: number | null, votes: number): number {
   return (priority ?? 0) * 100_000 + Math.min(Math.max(votes, 0), 99_999);
-}
-
-export function ideaSearchDocument(row: Idea): WorkItemDocument {
-  return {
-    id: documentId("idea", row.id), sourceId: row.id, kind: "idea", organisationId: row.organisationId,
-    projectId: row.projectId, track: row.track, number: row.number, numberText: String(row.number), title: row.title,
-    description: row.description, status: row.status, typeId: row.typeId ?? undefined,
-    substatusOrder: 0,
-    reporterId: row.reporterId ?? undefined, createdByAgentId: row.createdByAgentId ?? undefined,
-    hasType: row.typeId !== null, hasArea: false,
-    hasMilestone: false, hasAssignee: false, hasAgentCreator: row.createdByAgentId !== null,
-    hasDuplicateOf: false, hasBoostedAt: false, isDeleted: row.isDeleted, isBoosted: false,
-    voteCount: prioritySortKey(row.priority, row.priorityVoteCount), score: row.score, reward: 0, createdAt: epoch(row.createdAt)!, updatedAt: epoch(row.updatedAt)!,
-  };
 }
 
 export function bugSearchSort(sort: string, boostFirst = true): string {
@@ -168,10 +154,8 @@ async function applyEvent(event: OutboxEvent): Promise<void> {
     const row = await prisma.bug.findUnique({ where: { id: event.sourceId } });
     return row ? upsertSearchDocument(bugSearchDocument(row)) : deleteSearchDocument("bug", event.sourceId);
   }
-  if (event.kind === "idea") {
-    const row = await prisma.idea.findUnique({ where: { id: event.sourceId } });
-    return row ? upsertSearchDocument(ideaSearchDocument(row)) : deleteSearchDocument("idea", event.sourceId);
-  }
+  // #one-ticket: ideas are tickets now; an old idea document is taken out of the index.
+  if (event.kind === "idea") return deleteSearchDocument("idea", event.sourceId);
   throw new Error(`Unknown search-index kind: ${event.kind}`);
 }
 
@@ -245,15 +229,13 @@ export async function pruneProcessedSearchOutbox(now = new Date()): Promise<numb
 export async function indexAllWorkItems(batchSize = 200, afterBatch?: () => Promise<void>) {
   await ensureWorkItemsCollection();
   const totals = { processed: 0, indexed: 0, skipped: 0, failed: 0 };
-  for (const kind of ["bug", "idea"] as const) {
+  for (const kind of ["bug"] as const) {
     let afterId: string | undefined;
     while (true) {
-      const rows = kind === "bug"
-        ? await prisma.bug.findMany({ orderBy: { id: "asc" }, ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}), take: batchSize })
-        : await prisma.idea.findMany({ orderBy: { id: "asc" }, ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}), take: batchSize });
+      const rows = await prisma.bug.findMany({ orderBy: { id: "asc" }, ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}), take: batchSize });
       if (rows.length === 0) break;
       afterId = rows.at(-1)!.id;
-      const docs = rows.map((row) => kind === "bug" ? bugSearchDocument(row as Bug) : ideaSearchDocument(row as Idea));
+      const docs = rows.map((row) => bugSearchDocument(row as Bug));
       const results = await getTypesenseClient().collections(WORK_ITEMS_COLLECTION).documents().import(docs as never, { action: "upsert" });
       const lines = Array.isArray(results) ? results : String(results).split("\n").filter(Boolean).map((line) => JSON.parse(line));
       for (const [lineIndex, line] of (lines as Array<{ success?: boolean; error?: string }>).entries()) {

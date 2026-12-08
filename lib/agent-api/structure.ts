@@ -9,7 +9,6 @@ import type { SimilarIssue } from "@/lib/similar-issues";
 import { audit } from "@/lib/agents/audit";
 import { publish } from "@/lib/agent-api/events";
 import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
-import { moveTo } from "@/lib/issue-substatus";
 
 import { z } from "zod";
 
@@ -247,8 +246,7 @@ export async function structureIssue(
       current.duplicateOfId !== resolvedDuplicateOfId;
 
     if (contentChanged) {
-      // The new revision makes prior confirmation entries stop counting. The
-      // entries remain in history for auditability.
+      // The old text is kept as a revision, for the history.
       await tx.bugRevision.create({
         data: {
           bugId: bug.id,
@@ -269,7 +267,6 @@ export async function structureIssue(
         typeId: resolvedTypeId,
         duplicateOfId: resolvedDuplicateOfId,
         updatedAt: new Date(),
-        ...(contentChanged && current.substatus === "open" ? moveTo("requires_confirmation") : {}),
       },
     });
 

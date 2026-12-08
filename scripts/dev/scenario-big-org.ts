@@ -1,6 +1,6 @@
 /**
- * Local scenario: a large organisation, "Big Co" (slug `big`), with 12,000 issues across every status and 300 open
- * ideas, spread over the last 90 days. It is for working on how the Overview and lists perform at scale.
+ * Local scenario: a large organisation, "Big Co" (slug `big`), with 12,000 issues across every status and 300 tickets
+ * in Feedback, spread over the last 90 days. It is for working on how the Overview and lists perform at scale.
  *
  *   pnpm db:scenario:big-org
  *
@@ -9,12 +9,13 @@
  * (demo@fixtures.local, from `pnpm db:fixtures`) is made its owner, so it shows in the organisation switcher.
  */
 import { PrismaClient, type Prisma, type Status, type Substatus } from "@prisma/client";
+import { deleteLegacyIdeas } from "./fixtures/legacy-ideas";
 
 const P = "scn-big";
 const ORGANISATION_ID = `${P}-organisation`;
 const PROJECT_ID = `${P}-project`;
 const ISSUES = 12_000;
-const IDEAS = 300;
+const FEEDBACK = 300;
 const DAY = 24 * 60 * 60 * 1000;
 
 function assertLocalDatabase(url: string | undefined): void {
@@ -49,7 +50,7 @@ async function main() {
     if (existing && existing.id !== ORGANISATION_ID) throw new Error('A "big" organisation exists that this scenario didn\'t make; not touching it.');
     if (existing) {
       await db.bug.deleteMany({ where: { organisationId: ORGANISATION_ID } });
-      await db.idea.deleteMany({ where: { organisationId: ORGANISATION_ID } });
+      await deleteLegacyIdeas(db, ORGANISATION_ID);
       await db.organisation.delete({ where: { id: ORGANISATION_ID } });
     }
 
@@ -80,18 +81,20 @@ async function main() {
     }
     for (let i = 0; i < rows.length; i += 1000) await db.bug.createMany({ data: rows.slice(i, i + 1000) });
 
-    const ideas: Prisma.IdeaCreateManyInput[] = Array.from({ length: IDEAS }, (_, n) => ({
+    // Tickets still in Feedback, waiting for review.
+    const feedback: Prisma.BugCreateManyInput[] = Array.from({ length: FEEDBACK }, (_, n) => ({
       ...scoped,
       id: `${P}-idea-${n}`,
       title: `${WORDS[n % WORDS.length]} could ${["remember", "suggest", "explain", "group"][n % 4]} more (${n})`,
-      description: "An idea for the product.",
-      status: "open",
+      description: "A request for the product.",
+      status: "feedback",
+      substatus: "needs_review",
       createdAt: new Date(now - ((n * 104729) % (60 * DAY))),
       updatedAt: new Date(now - ((n * 104729) % (60 * DAY))),
     }));
-    await db.idea.createMany({ data: ideas });
+    await db.bug.createMany({ data: feedback });
 
-    console.log(`[scenario] Big Co: ${rows.length} issues and ${ideas.length} ideas. Open /big/overview as demo@fixtures.local.`);
+    console.log(`[scenario] Big Co: ${rows.length} issues and ${feedback.length} in Feedback. Open /big/overview as demo@fixtures.local.`);
   } finally {
     await db.$disconnect();
   }

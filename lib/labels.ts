@@ -3,6 +3,7 @@ import { STATUS_OF, SUBSTATUSES } from "@/lib/issue-substatus";
 
 /** Main statuses (#substatus): the issue list's tabs. */
 export const statusLabel: Record<Status, string> = {
+  feedback: "Feedback",
   open: "Open",
   in_progress: "In progress",
   done: "Done",
@@ -14,7 +15,9 @@ export const statusLabel: Record<Status, string> = {
 export const statusLabels = statusLabel;
 
 export const substatusLabel: Record<Substatus, string> = {
-  requires_confirmation: "Requires confirmation",
+  feedback: "From outside",
+  needs_review: "Needs review",
+  needs_escalated_review: "Needs escalated review",
   open: "Open",
   in_progress: "In progress",
   requires_review: "Requires review",
@@ -32,7 +35,7 @@ export const substatusLabel: Record<Substatus, string> = {
 };
 
 /**
- * An issue's status as one label: "Open · Requires confirmation", or just the
+ * An issue's status as one label: "Feedback · Needs review", or just the
  * main status where it has a single substatus ("Closed", "In progress").
  */
 export function stateLabel(substatus: Substatus): string {
@@ -41,6 +44,7 @@ export function stateLabel(substatus: Substatus): string {
 }
 
 export const statusClass: Record<Status, string> = {
+  feedback: "bg-amber-100 text-amber-950",
   open: "bg-sky-100 text-sky-950",
   in_progress: "bg-violet-100 text-violet-950",
   done: "bg-indigo-100 text-indigo-950",
@@ -51,7 +55,9 @@ export const statusClass: Record<Status, string> = {
 
 /** A substatus's badge colour: its main status's, with the steps that wait on someone picked out. */
 export const substatusClass: Record<Substatus, string> = {
-  requires_confirmation: "bg-amber-100 text-amber-950",
+  feedback: statusClass.feedback,
+  needs_review: statusClass.feedback,
+  needs_escalated_review: "bg-orange-100 text-orange-950",
   open: statusClass.open,
   in_progress: statusClass.in_progress,
   requires_review: "bg-purple-100 text-purple-950",

@@ -4,9 +4,9 @@ import { duplicatesWhere } from "@/lib/duplicates";
 import { formatIssueNumber } from "@/lib/issue-number";
 import { issueHref } from "@/lib/issue-ref";
 import { substatusLabel } from "@/lib/labels";
+import { assetWhere } from "@/lib/marketing/asset-slug";
 import { MARKETING_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
-import { ideaPath, refOf } from "@/lib/project-paths";
 import type { ProjectContext } from "@/lib/project-route";
 
 /**
@@ -23,7 +23,7 @@ export async function readMarketingAssets({ organisationId }: ProjectContext): P
   const rows = await prisma.marketingAsset.findMany({
     where: { organisationId, typeId: { in: types.map((type) => type.id) } },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, url: true, typeId: true, score: true, scoreNote: true, updatedAt: true, createdAt: true, isFolder: true, parentId: true, completion: true, completionNote: true },
+    select: { id: true, slug: true, name: true, url: true, typeId: true, score: true, scoreNote: true, updatedAt: true, createdAt: true, isFolder: true, parentId: true, completion: true, completionNote: true },
   });
   // How much work is still open on each, for its status.
   const open = rows.length
@@ -39,7 +39,7 @@ export async function readMarketingAssets({ organisationId }: ProjectContext): P
 
 /** A folder's sub-asset (#asset-folders) as its page lists it: how complete it is and how much work is open on it. */
 export type MarketingSubAsset = {
-  id: string; name: string; url: string | null; completion: number | null; completionNote: string | null; score: number | null; openWork: number;
+  id: string; slug: string; name: string; url: string | null; completion: number | null; completionNote: string | null; score: number | null; openWork: number;
 };
 
 /**
@@ -48,11 +48,11 @@ export type MarketingSubAsset = {
  */
 export type MarketingAssetPage = {
   asset: {
-    id: string; name: string; url: string | null; typeId: string; typeName: string; score: number | null; scoreNote: string | null; scoredAt: Date | null;
+    id: string; slug: string; name: string; url: string | null; typeId: string; typeName: string; score: number | null; scoreNote: string | null; scoredAt: Date | null;
     isFolder: boolean;
     /** #asset-completion: how complete it is, as Ziki's LLM judged it; a folder's is its sub-assets' average. */
     completion: number | null; completionNote: string | null; completionRatedAt: Date | null;
-    parent: { id: string; name: string } | null;
+    parent: { id: string; slug: string; name: string } | null;
   };
   children: MarketingSubAsset[];
   items: (HomeTaskItem & { groupKey: string; groupHeading: string })[];
@@ -61,20 +61,22 @@ export type MarketingAssetPage = {
 /** Work still to do: not live and not closed. */
 const OPEN_WORK = ["open", "in_progress", "done"] as const;
 
-export async function readMarketingAsset({ organisationId }: ProjectContext, assetId: string): Promise<MarketingAssetPage | null> {
+export async function readMarketingAsset({ organisationId }: ProjectContext, ref: string): Promise<MarketingAssetPage | null> {
+  // By its slug (#asset-slugs), or by its id from a link made before slugs.
   const asset = await prisma.marketingAsset.findFirst({
-    where: { id: assetId, organisationId },
+    where: assetWhere(organisationId, ref),
     select: {
-      id: true, name: true, url: true, typeId: true, score: true, scoreNote: true, scoredAt: true, type: { select: { name: true } },
-      isFolder: true, completion: true, completionNote: true, completionRatedAt: true, parent: { select: { id: true, name: true } },
+      id: true, slug: true, name: true, url: true, typeId: true, score: true, scoreNote: true, scoredAt: true, type: { select: { name: true } },
+      isFolder: true, completion: true, completionNote: true, completionRatedAt: true, parent: { select: { id: true, slug: true, name: true } },
     },
   });
   if (!asset) return null;
+  const assetId = asset.id;
   const childRows = asset.isFolder
     ? await prisma.marketingAsset.findMany({
         where: { organisationId, parentId: asset.id },
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        select: { id: true, name: true, url: true, completion: true, completionNote: true, score: true },
+        select: { id: true, slug: true, name: true, url: true, completion: true, completionNote: true, score: true },
       })
     : [];
   const openCounts = childRows.length
@@ -89,7 +91,7 @@ export async function readMarketingAsset({ organisationId }: ProjectContext, ass
     openWork: openCounts.find((row) => row.assetId === child.id)?._count._all ?? 0,
   }));
   const heading = (key: string) => HOME_GROUPS.find((group) => group.key === key)?.heading ?? key;
-  const [bugs, ideas] = await Promise.all([
+  const [bugs] = await Promise.all([
     prisma.bug.findMany({
       where: { organisationId, assetId, isDeleted: false, ...MARKETING_TRACK, ...duplicatesWhere(false) },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -102,13 +104,6 @@ export async function readMarketingAsset({ organisationId }: ProjectContext, ass
         deliveries: { orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 1, select: { agent: { select: { name: true } } } },
       },
     }),
-    // Ideas still waiting for votes; a converted one is its issue above.
-    prisma.idea.findMany({
-      where: { organisationId, assetId, isDeleted: false, ...MARKETING_TRACK, status: "open" },
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      take: 200,
-      select: { id: true, number: true, title: true, updatedAt: true, reporter: { select: { name: true } }, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
-    }),
   ]);
   const items = [
     ...bugs.map((row) => ({
@@ -118,15 +113,10 @@ export async function readMarketingAsset({ organisationId }: ProjectContext, ass
       agentName: row.claims[0]?.agent.name ?? row.deliveries[0]?.agent.name ?? row.reporter.name ?? null, updatedAt: row.updatedAt,
       ref: formatIssueNumber(row.number), assetId, typeName: asset.type.name, groupKey: row.status, groupHeading: heading(row.status),
     })),
-    ...ideas.map((row) => ({
-      id: row.id, title: row.title, href: ideaPath(refOf(row.project), row.number), label: "Waiting for votes",
-      agentName: row.reporter.name, updatedAt: row.updatedAt, ref: formatIssueNumber(row.number), assetId, typeName: asset.type.name,
-      groupKey: "ideas", groupHeading: heading("ideas"),
-    })),
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   return {
     asset: {
-      id: asset.id, name: asset.name, url: asset.url, typeId: asset.typeId, typeName: asset.type.name, score: asset.score, scoreNote: asset.scoreNote, scoredAt: asset.scoredAt,
+      id: asset.id, slug: asset.slug, name: asset.name, url: asset.url, typeId: asset.typeId, typeName: asset.type.name, score: asset.score, scoreNote: asset.scoreNote, scoredAt: asset.scoredAt,
       isFolder: asset.isFolder,
       completion: asset.isFolder ? averageCompletion(childRows.map((child) => ({ isFolder: false, completion: child.completion }))) : asset.completion,
       completionNote: asset.isFolder ? (childRows.length ? `The average of the ${childRows.length} in it.` : "Nothing in it yet.") : asset.completionNote,

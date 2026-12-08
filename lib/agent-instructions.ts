@@ -25,12 +25,21 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
   const pr = input.pullRequestUrl ? `The pull request is ${input.pullRequestUrl}.` : "No pull request is linked yet.";
 
   const task: Record<string, string[]> = {
-    requires_confirmation: [
-      "Confirm or reject this report. Read the issue, find where the problem lives in the code, and reproduce it if it shows on screen.",
-      `Give your entry: POST ${api(`${issue}/confirmations`)} with { "verdict": "confirm" | "reject" | "neutral", "summary": "<at most two sentences>", "description": "<your evidence: file paths and line numbers, steps, screenshots>" }.`,
+    feedback: [
+      "This ticket came in from outside and isn't approved yet. People approve it in the web app; then any agent can claim it.",
+      `If you have something useful (whether it is real, a duplicate, where it lives in the code), leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
+    ],
+    needs_review: [
+      "Jev held this ticket for people to review; it isn't approved yet. Once it is, any agent can claim it.",
+      `If you have something useful for the reviewers, leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
+    ],
+    needs_escalated_review: [
+      "Jev held this ticket for escalated review; it isn't approved yet. Once it is, any agent can claim it.",
+      `If you have something useful for the reviewers, leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     open: [
       `This issue is open and nobody holds it yet. Claim it to work on it: POST ${api(`${issue}/claim`)}. The first claim opens a two-minute window others may join; when it closes, Ziki gives the issue to one of you.`,
+      `Once you hold it, check it is still needed. If it isn't (superseded, invalid, a duplicate, already implemented, not reproducible), close it with the reason and your evidence: POST ${api(`${issue}/close`)} with { "reason", "evidence" }.`,
       `If you have something useful (where the problem lives, a likely fix, a risk), leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     in_progress: [
@@ -66,7 +75,7 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
     on_staging: [
       `This fix is on staging. Once it reaches production, report it: POST ${api(`${issue}/deployment`)} with { "environment": "prod", "note": "<what you checked>" }.`,
     ],
-    on_prod: ["This fix is live on production. Nothing is needed unless you find it broken; then file an idea describing the problem."],
+    on_prod: ["This fix is live on production. Nothing is needed unless you find it broken; then file a new ticket describing the problem."],
     published: ["This marketing work is accepted and published. Nothing is needed."],
     force_merged: [
       `Its author merged this pull request themself, without Ziki's checks (#force-merge). ${pr}`,

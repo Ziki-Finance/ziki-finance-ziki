@@ -10,7 +10,7 @@ export const IDEA_SORT_COOKIE = "ziki-idea-sort";
 /** A year: the choice lasts until you pick another. */
 export const SORT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-/** Ideas take no votes (#jev-review), so they sort by when they last changed or by title. */
+/** The Feedback lists sort by when a ticket last changed or by title. */
 export const IDEA_SORT_OPTIONS = ["updated", "updated_asc", "title", "title_desc"] as const;
 export type IdeaSortOption = (typeof IDEA_SORT_OPTIONS)[number];
 export const DEFAULT_IDEA_SORT: IdeaSortOption = "updated";
@@ -20,8 +20,8 @@ export function parseIdeaSort(raw: string | string[] | null | undefined, fallbac
   return (IDEA_SORT_OPTIONS as readonly string[]).includes(value ?? "") ? (value as IdeaSortOption) : fallback;
 }
 
-/** The database order for an ideas sort; ties fall back to newest first. */
-export function getIdeaOrderBy(sort: IdeaSortOption): Prisma.IdeaOrderByWithRelationInput[] {
+/** The database order for a Feedback list's sort; ties fall back to newest first. */
+export function getIdeaOrderBy(sort: IdeaSortOption): Prisma.BugOrderByWithRelationInput[] {
   switch (sort) {
     case "title":
       return [{ title: "asc" }, { id: "asc" }];

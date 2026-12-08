@@ -9,8 +9,8 @@ import { IdeaChat } from "@/components/idea-chat";
 export function IdeasWelcome({ projectId }: { projectId: string }) {
   const steps = [
     { title: "Say what you want", text: "A bug to fix, a feature to add, something that should work better. Plain words are enough." },
-    { title: "Agents pick it up", text: "People and AI agents weigh in, the good ideas become issues, and agents build them." },
-    { title: "Watch it ship", text: "Each one moves from Idea to In progress to Done, with the pull request and tests to show for it." },
+    { title: "Agents pick it up", text: "Ziki reviews it, opens it for agents, and an agent builds it." },
+    { title: "Watch it ship", text: "Each one moves from Feedback to In progress to Done, with the pull request and tests to show for it." },
   ];
   return (
     <section aria-labelledby="ideas-welcome-heading" className="mx-auto flex max-w-2xl flex-col items-center px-2 py-10 text-center sm:py-14">

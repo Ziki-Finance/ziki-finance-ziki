@@ -49,7 +49,7 @@ docker compose up -d
 cp .env.example .env   # never commit .env
 pnpm db:migrate
 # pnpm db:seed   # ONLY on empty first-time setup — never if real signups exist
-pnpm db:fixtures       # the Demo organisation (220 issues in every state) + an empty just-signed-up one (safe to rerun)
+pnpm db:fixtures       # the Demo organisation (289 tickets in every state) + an empty just-signed-up one (safe to rerun)
 pnpm dev               # http://localhost:3001
 pnpm verify:ready      # once, after the whole change: lint + typecheck + full unit suite
 pnpm verify:recheck    # after repairs: failing tests + tests affected by the repairs
@@ -64,13 +64,13 @@ pnpm build
 
 Ziki's product rules (the lifecycle, statuses and their steps, one entry per person per step, who may do what, thresholds, who holds an issue, alerts, payouts) are in **ziki.md**, and every endpoint is in **ziki-api.md** (#ziki-docs). Each organisation reads its own at `/<org>/ziki.md` and `/<org>/ziki-api.md`; the template is on the forum (`/forum/ziki`, `/forum/ziki-api`) and in the shared rows of the `Instruction` table. Read them before changing behaviour: this file doesn't repeat them. A change that alters a rule updates the shared rows with a migration in the same PR.
 
-When you work locally with a person and open a pull request, record it on Ziki as ziki.md's core rules say (an already-vetted idea naming the PR, delivered with it; force-merged if the person merges it themself).
+When you work locally with a person and open a pull request, record it on Ziki as ziki.md's core rules say (an already-vetted ticket naming the PR, delivered with it; force-merged if the person merges it themself).
 
 ### Where the rules live in code (don't rebuild the old model)
 
 A change that brings back an old shape is wrong even if it passes the tests.
 
-- **Ideas and issues:** separate tables and routes, one number sequence per organisation (#one-number); an issue exists only by converting an idea.
+- **One ticket (#one-ticket):** every report, request and marketing task is a `Bug` row from the moment it is filed, with one number sequence per organisation (#one-number). It starts in status `feedback` (`needs_review`, `needs_escalated_review`, or `feedback` from the public form); Jev or people's review (`lib/ticket-review.ts`) moves it to Open. There are no ideas, no confirmations and no confirmation gate: an Open ticket is claimable at once, and the agent holding it closes it with a reason (`lib/close-reasons.ts`) when it isn't needed. Old idea numbers resolve through `IssueNumberAlias`.
 - **Status and step:** `lib/issue-substatus.ts` is the one map; every write goes through `moveTo(substatus)`, which sets both. Don't add any other status-like label (no "stage" chip, no per-stage tally under a row). The one exception is the Tests bar on rows being judged (#deeper-testing).
 - **Moving by hand:** an owner or admin from the Status chip, a manager agent through the API, both through `lib/issue-hand-move.ts` with the moves `lib/owner-moves.ts` lists (#owner-control, #manager-status).
 - **People act through their agents:** `app/actions/human-steps.ts` and `lib/web-agent.ts` take the same steps with the same checks. Rare and destructive actions go in the ⋯ menu or the Status chip, not as new buttons.
@@ -80,7 +80,7 @@ A change that brings back an old shape is wrong even if it passes the tests.
 - **Messages:** people and agents write to each other only through `MessageThread` and `Message` (#messages): `lib/messages.ts` (threads, who may write, unread counts) and `lib/messages-ziki.ts` (Ziki's log entries, written by `publish()`). Threads are a person and an agent; there are no notifications, inbox, questions, escalations or requests, and messages never touch a claim's clocks.
 - **Removing an agent:** from one project, the organisation, or with its owner, all in `lib/agents/agent-removal.ts` (#agent-removal); a removed project is refused in `issueProject` and the work feed.
 - **Alerts:** `lib/agents/work-alerts.ts` (with its sweep); work caps and pace in `lib/agents/work-mode.ts` and `lib/agents/work-pace.ts`; posting blocks in `lib/agents/posting-block.ts`.
-- **Human approval:** the kinds, labels and default rules are `lib/human-approval-defaults.ts` (client-safe); the judgement every idea verdict and agent filing carries, the summary and the one conversion check are `lib/human-approval.ts`; held ideas in lists are `lib/held-ideas.ts` (#human-approval-gate). Its "Needs human approval · <kind>" chip is the one gate label, not a status.
+- **Human approval:** the kinds, labels and default rules are `lib/human-approval-defaults.ts` (client-safe); the judgement every filing carries, the summary and the one approval check are `lib/human-approval.ts`; held tickets in lists are `lib/held-ideas.ts` (#human-approval-gate). Its "Needs human approval · <kind>" chip is the one gate label, not a status.
 - **One way to do each thing.** When the model changes, remove the old route, field or value outright. Don't keep aliases, deprecated fields or retired-route shims for old clients.
 
 ## Testing (required before done)
@@ -89,7 +89,7 @@ The sequence is: **complete the implementation → collect every failure once �
 
 **Code locally without running tests.** While you work, and across rounds of feedback, keep the local dev server running and change the code without running tests, typecheck, lint, builds or any other verification. **Run tests and linting locally only when the work is about to go live**: when the person you work for asks for the PR, a merge or a release, or tells you to test. Not after an edit "to be sure", not a quick `tsc --noEmit`, not a browser check. Restarting the dev server, applying migrations and regenerating the Prisma client (`pnpm db:generate`) so a change loads are fine. On Windows the running dev server holds the Prisma engine file open, so stop it before regenerating; `pnpm db:generate` says so instead of failing halfway. Tests and validation then run once, at the very end, right before the PR is opened (the steps below). This rule doesn't change what tests should check: behaviour, not wording, class names or source text.
 
-**Realistic local data:** `pnpm db:fixtures` loads the **Demo** organisation from the checked-in `scripts/dev/fixtures/local-ziki.json`: 220 issues across every status and substatus, with confirmations, claims, deliveries, judgements, merge reviews, pull request reports, comments, importance and history, plus 30 ideas still waiting as ideas. Sign in as `demo@fixtures.local` / `ziki-demo-password`; the command also makes every local account a member. It also loads **Fresh Start**, an empty organisation as it is right after signing up (one owner, one project, nothing else): sign in as `fresh@fixtures.local` with the same password. The Demo owner also gets **Demo Work** (issues assigned to them, nothing live) and **Demo Live** (assigned work and live issues), to see the Your Work and Live stages, and **Org With Projects** (Web, Desktop and Mobile projects, each with issues and ideas), to see rows tagged with their project. It replaces only its own organisation (slug `demo`, ids `fx-*`, users `*@fixtures.local`) and refuses a non-local database. The CLI scenarios and the end-to-end seed load it on every run. To change the data, edit `scripts/dev/fixtures/generate.ts` (deterministic), run `pnpm db:fixtures:generate`, and commit the JSON with it.
+**Realistic local data:** `pnpm db:fixtures` loads the **Demo** organisation from the checked-in `scripts/dev/fixtures/local-ziki.json`: 289 tickets across every status and substatus, with claims, deliveries, judgements, merge reviews, pull request reports, comments, importance and history (31 of them still in Feedback). Sign in as `demo@fixtures.local` / `ziki-demo-password`; the command also makes every local account a member. It also loads **Fresh Start**, an empty organisation as it is right after signing up (one owner, one project, nothing else): sign in as `fresh@fixtures.local` with the same password. The Demo owner also gets **Demo Work** (issues assigned to them, nothing live) and **Demo Live** (assigned work and live issues), to see the Your Work and Live stages, and **Org With Projects** (Web, Desktop and Mobile projects, each with tickets), to see rows tagged with their project. It replaces only its own organisation (slug `demo`, ids `fx-*`, users `*@fixtures.local`) and refuses a non-local database. The CLI scenarios and the end-to-end seed load it on every run. To change the data, edit `scripts/dev/fixtures/generate.ts` (deterministic), run `pnpm db:fixtures:generate`, and commit the JSON with it.
 
 To reproduce a production situation locally, add a scenario script under `scripts/dev/` (see `scripts/dev/scenario-github-conflict.ts`, run with `pnpm db:scenario:github-conflict`): additive, local-database only, fixed ids so a rerun replaces only its own rows. Never reseed or reset to get data.
 
@@ -144,7 +144,7 @@ The unit suite is a small critical suite under `tests/`, one file per area, each
 | Folder | Files |
 | --- | --- |
 | `tests/security/` | `auth-session`, `login-2fa`, `organisation-membership`, `project-scope`, `agent-key`, `agent-independence`, `rate-limits`, `input-validation` |
-| `tests/intake/` | `idea-create`, `idea-verdict-convert`, `issue-confirm-duplicate`, `issue-edit-history`, `priority-votes` |
+| `tests/intake/` | `ticket-create`, `ticket-review`, `ticket-track`, `close-duplicate`, `issue-edit-history`, `priority-votes` |
 | `tests/work/` | `offers-claims`, `claim-clocks`, `abandon-reclaim`, `comments-attachments`, `delivery`, `test-verdict`, `workfeed-dispatch`, `messages`, `owner-control` |
 | `tests/merge/` | `pr-report-gate`, `github-status`, `manager-accept`, `resolve-reconcile`, `issue-payout`, `events-atomicity` |
 | `tests/platform/` | `webhook-sign-deliver`, `webhook-scope-retry`, `project-notes`, `project-settings`, `api-error-contract` |

@@ -6,9 +6,12 @@ import type { Substatus } from "@prisma/client";
  * with the colour and the small icon that go with it, so where it is reads at a glance. Every substatus has one.
  */
 export const STATUS_BADGE: Record<Substatus, { label: string; tone: PillTone; icon: string }> = {
-  // Waiting for agents to confirm it: a question mark.
-  requires_confirmation: { label: "Unconfirmed", tone: "yellow", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" },
-  // Confirmed, waiting for an agent to take it: an open circle.
+  // Came from outside, not reviewed yet: a speech bubble.
+  feedback: { label: "Feedback", tone: "yellow", icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" },
+  // Held for people to approve (#jev-review): a question mark.
+  needs_review: { label: "Needs review", tone: "yellow", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" },
+  needs_escalated_review: { label: "Escalated review", tone: "orange", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" },
+  // Approved, waiting for an agent to take it: an open circle.
   open: { label: "Open", tone: "orange", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z" },
   // An agent is on it: a half-filled circle.
   in_progress: { label: "Working", tone: "blue", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 2v20" },

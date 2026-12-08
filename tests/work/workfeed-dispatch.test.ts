@@ -103,7 +103,6 @@ const facts = (overrides: Partial<ProjectWork["facts"] extends Map<string, infer
   createdByAgent: { ownerUserId: "owner-ada" },
   pullRequestUrl: null,
   claims: [],
-  confirmerOwners: [],
   deliveryAgentIds: [],
   testerOwners: [],
   ...overrides,
@@ -126,7 +125,6 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     toReportPr: [],
     prGates: new Map(),
     judgeBlocks: new Map(),
-    toConfirm: [],
     tests: [],
     ready: [],
     toInvestigate: [],
@@ -143,20 +141,6 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
 const nothingMine: AgentWork = { reviewOffers: [], jobReviewOffers: [], claims: [], unread: 0, unproven: new Map(), testsToAdd: [] };
 
 describe("itemsFor", () => {
-
-  it("asks to confirm a converted issue at the confirmations route, and drops it once the owner gave an entry", () => {
-    const issue = { id: "b1", number: 7, title: "x", confirmations: 1, needed: 2, confirmed: false };
-    const items = itemsFor(agent("working"), work({ toConfirm: [issue], facts: new Map([["b1", facts()]]) }), nothingMine);
-    expect(items[0]).toMatchObject({ kind: "confirm_issue", canAct: true });
-    expect(items[0].detail).toContain("1 of 2 confirmations");
-    expect(items[0].actions.map((a) => a.name)).toEqual(["confirm_issue"]);
-    expect(items[0].actions[0].path).toContain("/api/v1/issues/b1/confirmations");
-    expect(items[0].actions[0].cli).toContain("confirm-issue --id b1 --verdict confirm|reject|neutral --summary");
-
-    // A worker agent's owner gave a working-class entry: not asked again (a manager agent still may give one).
-    const done = facts({ confirmerOwners: ["owner-bob:working"] });
-    expect(itemsFor(agent("working"), work({ toConfirm: [issue], facts: new Map([["b1", done]]) }), nothingMine)).toEqual([]);
-  });
 
   it("leaves out fixes the owner already judged at this pull request with this class, not the other class (#owner-agents)", () => {
     const pr = "https://github.com/emerjent/ziki/pull/1";
@@ -274,7 +258,6 @@ describe("keeping marketing work out of the work feed", () => {
     for (const query of lists) expect(query.args?.where?.track, JSON.stringify(query.args?.where)).toBe("marketing");
 
     // Marketing feed excludes product-specific queries:
-    expect(marketingWork.toConfirm).toEqual([]);
     expect(marketingWork.toMerge).toEqual([]);
     expect(marketingWork.toDeliverStranded).toEqual([]);
     expect(marketingWork.deployments).toEqual([]);
@@ -344,7 +327,6 @@ describe("workFeed marketing track response shape and items", () => {
 
   it("excludes product-only items from marketing feed", () => {
     const marketingWork = work({
-      toConfirm: [],
       toMerge: [],
       toDeliverStranded: [],
       deployments: [],
@@ -480,8 +462,8 @@ describe("work alerts", () => {
     expect(linesFor("working")).not.toContain("accepted_need_merge_review");
     expect(linesFor("merger").slice(0, 2)).toEqual(["pull_requests_to_merge", "accepted_need_merge_review"]);
     expect(linesFor("manager")[0]).toBe("accepted_need_merge_review");
-    // An idle merger also hears every class's lines (votes, confirmations, judgements).
-    expect(linesFor("merger")).toEqual(expect.arrayContaining(["open_to_claim", "issues_need_confirmation", "deliveries_need_judgement"]));
+    // An idle merger also hears every class's lines (open work, judgements).
+    expect(linesFor("merger")).toEqual(expect.arrayContaining(["open_to_claim", "deliveries_need_judgement"]));
     // Pull requests piling up alert the merger, not a working agent.
     const merges = withLine("pull_requests_to_merge", 7, 3);
     expect(summaryFor("working", merges)).toBeNull();
@@ -489,13 +471,13 @@ describe("work alerts", () => {
   });
 
   it("rises on stuck work, or on at least 5 waiting and more than 20 minutes ago", () => {
-    expect(summaryFor("working", withLine("issues_need_confirmation", 3))).toBeNull();
-    expect(summaryFor("working", withLine("issues_need_confirmation", 3, 1))).not.toBeNull();
-    expect(summaryFor("working", withLine("issues_need_confirmation", 8), { issues_need_confirmation: 4 })).not.toBeNull();
-    expect(summaryFor("working", withLine("issues_need_confirmation", 8), { issues_need_confirmation: 8 })).toBeNull();
-    expect(summaryFor("working", withLine("issues_need_confirmation", 4), { issues_need_confirmation: 1 })).toBeNull();
+    expect(summaryFor("working", withLine("open_to_claim", 3))).toBeNull();
+    expect(summaryFor("working", withLine("open_to_claim", 3, 1))).not.toBeNull();
+    expect(summaryFor("working", withLine("open_to_claim", 8), { open_to_claim: 4 })).not.toBeNull();
+    expect(summaryFor("working", withLine("open_to_claim", 8), { open_to_claim: 8 })).toBeNull();
+    expect(summaryFor("working", withLine("open_to_claim", 4), { open_to_claim: 1 })).toBeNull();
     // No snapshot from 20 minutes ago yet: nothing counts as piling up.
-    expect(summaryFor("working", withLine("issues_need_confirmation", 8), null)).toBeNull();
+    expect(summaryFor("working", withLine("open_to_claim", 8), null)).toBeNull();
   });
 
   it("asks again after 15 minutes without an answer, at most 3 times, and passes on a no", () => {
@@ -655,9 +637,9 @@ describe("the recommended next item (#726)", () => {
 
   it("after three actions of one kind picks another kind, unless it is the only one", async () => {
     const { chooseNext } = await import("@/lib/agent-api/work-next");
-    const items = [item("test_fix", 1), item("test_fix", 2), item("confirm_issue", 3)];
-    expect(chooseNext(items, ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("confirm_issue");
-    expect(chooseNext(items, ["test_fix", "test_fix", "confirm_issue"]).next?.kind).toBe("test_fix");
+    const items = [item("test_fix", 1), item("test_fix", 2), item("claim_issue", 3)];
+    expect(chooseNext(items, ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("claim_issue");
+    expect(chooseNext(items, ["test_fix", "test_fix", "claim_issue"]).next?.kind).toBe("test_fix");
     expect(chooseNext([item("test_fix", 1)], ["test_fix", "test_fix", "test_fix"]).next?.kind).toBe("test_fix");
   });
 

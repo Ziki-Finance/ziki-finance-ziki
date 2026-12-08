@@ -203,7 +203,7 @@ export function ProjectOverviewView({
         </div>
 
         <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Metric label="Open ideas" value={data.openIdeas} />
+          <Metric label="In Feedback" value={data.inFeedback} />
           <Metric label="Open issues" value={data.openIssues} />
           <Metric label="Delivered fixes" value={data.deliveredFixes} />
           <Metric label="Contributors" value={project.contributorCount} />

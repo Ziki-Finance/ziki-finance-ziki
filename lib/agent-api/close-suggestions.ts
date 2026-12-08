@@ -7,7 +7,6 @@ import { requireLevel } from "@/lib/agents/levels";
 import { audit } from "@/lib/agents/audit";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
-import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { entryDescription, entrySummary } from "@/lib/agent-api/entry-fields";
 import { isThresholdOnly, thresholdDecision, voteWeight, type ThresholdDecision } from "@/lib/governance";
 import { statusChangedSummary, unboostedSummary } from "@/lib/activity-log";
@@ -325,7 +324,7 @@ export async function closeInTransaction(
     doneBy?: DoneBy | null;
     votes?: number;
     threshold?: number;
-    decision?: ThresholdDecision;
+    decision?: ThresholdDecision | { via: "holder" };
   },
 ) {
   const { reason, evidence } = input;
@@ -434,8 +433,14 @@ export async function closeInTransaction(
  * is needed first.
  */
 export async function closeIssue(agent: AgentContext, projectId: string, issueRef: string, input: CloseIssueInput) {
-  requireLevel(agent, "manager");
   const bug = await issueInProject(agent.organisationId, projectId, issueRef);
+  // #one-ticket: the agent holding the ticket (an active claim) closes it at once when it finds it isn't needed
+  // (superseded, invalid, a duplicate...), with the evidence and no vote. Anyone else needs manager level and the votes.
+  const holder = await prisma.issueClaim.findFirst({
+    where: { bugId: bug.id, agentId: agent.agentId, status: "active", releasedAt: null },
+    select: { id: true },
+  });
+  if (!holder) requireLevel(agent, "manager");
   const workflow = await workflowFor(projectId);
   const { closeThreshold } = workflow;
   const reason: VotedCloseReason = input.reason;
@@ -445,7 +450,7 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
     const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
     const doneBy = await doneByTarget(tx, agent.organisationId, bug.id, input.doneBy);
     let votes = await closeTally(bug.id, reason, tx);
-    if (votes < closeThreshold) {
+    if (!holder && votes < closeThreshold) {
       const weight = voteWeight(agent.level, workflow.managerVoteWeight);
       const own = await tx.closeSuggestion.findUnique({
         where: { bugId_onBehalfOfUserId: { bugId: bug.id, onBehalfOfUserId: agent.ownerId } },
@@ -471,12 +476,13 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
         votes = await closeTally(bug.id, reason, tx);
       }
     }
-    if (votes < closeThreshold) {
+    if (!holder && votes < closeThreshold) {
       const message = `${votes} of ${closeThreshold} votes suggest closing this issue as ${closeReasonLabel(reason)}; it can be closed for that reason once they reach the threshold.`;
       throw new IssueApiError(409, message, { error: "below_threshold", message, reason, votes, threshold: closeThreshold });
     }
     const closed = await closeInTransaction(tx, agentActor(agent), projectId, bug, fresh, {
-      reason, evidence: input.evidence, duplicateOfId, doneBy, votes, threshold: closeThreshold,
+      reason, evidence: input.evidence, duplicateOfId, doneBy,
+      ...(holder ? { decision: { via: "holder" as const } } : { votes, threshold: closeThreshold }),
     });
     return {
       issueId: bug.id,
@@ -499,8 +505,7 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
  * `POST /api/v1/issues/{id}/reopen` (#close-reasons), manager level, the
  * owner's own issue included (#owner-agents): reopen an issue closed as not reproducible, with
  * fresh evidence that reproduces it (a new request id, say). Any other close
- * is final (409 not_reopenable). It goes back to Open when it had been
- * confirmed, otherwise to Requires confirmation; its close reason and
+ * is final (409 not_reopenable). It goes back to Open; its close reason and
  * evidence are cleared, and the not-reproducible suggestions the new evidence
  * answers are removed so they don't queue it again.
  */
@@ -516,7 +521,7 @@ export async function reopenIssue(agent: AgentContext, projectId: string, issueR
         : "Only a closed issue can be reopened.";
       throw new IssueApiError(409, message, { error: "not_reopenable", message, status: fresh.status, closeReason: fresh.closeReason });
     }
-    const to = reopenSubstatus(fresh.track, await isConfirmed(bug.id, tx));
+    const to = reopenSubstatus();
     const previousReason = fresh.closeReason;
     await tx.bug.update({
       where: { id: bug.id },

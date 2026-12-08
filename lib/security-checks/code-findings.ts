@@ -158,7 +158,7 @@ export async function saveCodeFindings(
           id: true,
           title: true,
           item: { select: { title: true } },
-          finding: { select: { bug: { select: { status: true, isDeleted: true } }, idea: { select: { status: true, isDeleted: true } } } },
+          finding: { select: { bug: { select: { status: true, isDeleted: true } } } },
         },
       });
       for (const row of earlier) {

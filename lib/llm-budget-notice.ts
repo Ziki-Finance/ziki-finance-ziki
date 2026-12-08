@@ -5,4 +5,4 @@
 export const LLM_BUDGET_NOTICE_PARAM = "llm_budget_exhausted";
 
 export const LLM_BUDGET_NOTICE =
-  "Your idea was saved as you typed it: Ziki's LLM didn't write it up because this organisation is not subscribed to more LLM usage today (its daily allowance is used up). Upgrade to a paid plan for a higher allowance.";
+  "Your ticket was saved as you typed it: Ziki's LLM didn't write it up because this organisation is not subscribed to more LLM usage today (its daily allowance is used up). Upgrade to a paid plan for a higher allowance.";

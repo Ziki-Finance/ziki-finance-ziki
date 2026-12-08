@@ -55,7 +55,7 @@ const tagged = (tags: string[]) => tags.map((tag) => ({ title: { startsWith: tag
 const typeNotIn = (ids: string[]) => ({ OR: [{ typeId: null }, { typeId: { notIn: ids } }] });
 
 /**
- * The work of one kind, for issues and ideas alike (both have `title` and `typeId`). Design comes first: a design
+ * The work of one kind (it reads `title` and `typeId`). Design comes first: a design
  * type or tag makes it design whatever else it says; then feature; the rest are fixes.
  */
 export function workCategoryWhere(category: WorkCategory, types: CategoryTypes): Prisma.BugWhereInput {
@@ -67,13 +67,13 @@ export function workCategoryWhere(category: WorkCategory, types: CategoryTypes):
   return { AND: [notDesign, typeNotIn(types.feature), { NOT: { OR: tagged(FEATURE_TAGS) } }] };
 }
 
-/** The same for ideas, which share the fields it reads. */
-export function ideaCategoryWhere(category: WorkCategory, types: CategoryTypes): Prisma.IdeaWhereInput {
-  return workCategoryWhere(category, types) as Prisma.IdeaWhereInput;
+/** The same, named for the Feedback lists. */
+export function ideaCategoryWhere(category: WorkCategory, types: CategoryTypes): Prisma.BugWhereInput {
+  return workCategoryWhere(category, types);
 }
 
 /**
- * What a suggestion (an idea, not yet accepted) is, as people and agents see it: a Fix or a Feature. A design change
+ * What a suggestion (a Feedback ticket, not approved yet) is, as people and agents see it: a Fix or a Feature. A design change
  * counts as a Feature here (the Human Review tab lists those with the rest).
  */
 export type IdeaKind = "fix" | "feature";
@@ -103,7 +103,7 @@ export function ideaKindOf(item: { typeId: string | null; title: string }, types
 }
 
 /** The suggestions of one kind: Fixes, or Features (design included). */
-export function ideaKindWhere(kind: IdeaKind, types: CategoryTypes): Prisma.IdeaWhereInput {
+export function ideaKindWhere(kind: IdeaKind, types: CategoryTypes): Prisma.BugWhereInput {
   const fix = ideaCategoryWhere("fix", types);
   return kind === "fix" ? fix : { NOT: fix };
 }

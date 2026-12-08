@@ -104,9 +104,9 @@ export const intakeSelect = {
     orderBy: { position: "asc" },
     select: { id: true, position: true, question: true, answer: true, attachmentId: true, answeredAt: true, answeredByAgentId: true },
   },
-} satisfies Prisma.IdeaSelect;
+} satisfies Prisma.BugSelect;
 
-type IntakeRow = Prisma.IdeaGetPayload<{ select: typeof intakeSelect }>;
+type IntakeRow = Prisma.BugGetPayload<{ select: typeof intakeSelect }>;
 
 /** Whether a request still waits on its reporter after 72 hours. */
 export function isWaitingOnReporter(state: string | null, askedAt: Date | null, now = new Date()): boolean {
@@ -136,16 +136,16 @@ export function intakeView(row: IntakeRow, now = new Date()): IntakeView | null 
   };
 }
 
-/** Ask the questions on an idea that has none yet. Returns false when it already has some. */
-export async function askIntakeQuestions(db: Db, ideaId: string, questions: string[], now = new Date()): Promise<boolean> {
+/** Ask the questions on a ticket that has none yet. Returns false when it already has some. */
+export async function askIntakeQuestions(db: Db, bugId: string, questions: string[], now = new Date()): Promise<boolean> {
   const plain = [...new Set(questions.map((q) => q.trim()).filter(isPlainQuestion))].slice(0, INTAKE_MAX_QUESTIONS);
   if (!plain.length) return false;
-  const claimed = await db.idea.updateMany({
-    where: { id: ideaId, status: "open", intakeState: null },
+  const claimed = await db.bug.updateMany({
+    where: { id: bugId, status: "feedback", intakeState: null },
     data: { intakeState: "asking", intakeAskedAt: now },
   });
   if (claimed.count === 0) return false;
-  await db.intakeQuestion.createMany({ data: plain.map((question, index) => ({ ideaId, position: index + 1, question })) });
+  await db.intakeQuestion.createMany({ data: plain.map((question, index) => ({ bugId, position: index + 1, question })) });
   return true;
 }
 
@@ -158,53 +158,53 @@ export class IntakeError extends Error {
 /** Who answers: the reporter themself, or an agent their account owns. */
 export type IntakeActor = { userId: string; agentId: string | null };
 
-async function reporterIdea(db: Db, ideaId: string, actor: IntakeActor) {
-  const idea = await db.idea.findFirst({
-    where: { id: ideaId, isDeleted: false },
+async function reporterTicket(db: Db, bugId: string, actor: IntakeActor) {
+  const ticket = await db.bug.findFirst({
+    where: { id: bugId, isDeleted: false },
     select: { id: true, status: true, reporterId: true, beneficiaryUserId: true, ...intakeSelect },
   });
-  if (!idea) throw new IntakeError(404, "not_found", "That request doesn't exist or was deleted.");
-  if (actor.userId !== idea.reporterId && actor.userId !== idea.beneficiaryUserId) {
+  if (!ticket) throw new IntakeError(404, "not_found", "That request doesn't exist or was deleted.");
+  if (actor.userId !== ticket.reporterId && actor.userId !== ticket.beneficiaryUserId) {
     throw new IntakeError(403, "not_reporter", "Only the person who sent the request, or their own agent, answers its questions.");
   }
-  return idea;
+  return ticket;
 }
 
 /**
  * Save (or change) the answer to one question. With every question answered the request moves on to being written
- * up. A screenshot is one of the idea's attachments.
+ * up. A screenshot is one of the ticket's attachments.
  */
 export async function answerIntakeQuestion(
   db: Db,
-  ideaId: string,
+  bugId: string,
   actor: IntakeActor,
   input: { position: number; answer?: string | null; attachmentId?: string | null },
   now = new Date(),
 ): Promise<IntakeView> {
-  const idea = await reporterIdea(db, ideaId, actor);
-  if (idea.intakeState !== "asking" && idea.intakeState !== "answered") {
-    throw new IntakeError(409, "not_asking", idea.intakeState ? "Its questions are already answered." : "This request has no questions to answer.");
+  const ticket = await reporterTicket(db, bugId, actor);
+  if (ticket.intakeState !== "asking" && ticket.intakeState !== "answered") {
+    throw new IntakeError(409, "not_asking", ticket.intakeState ? "Its questions are already answered." : "This request has no questions to answer.");
   }
-  const question = idea.intakeQuestions.find((q) => q.position === input.position);
+  const question = ticket.intakeQuestions.find((q) => q.position === input.position);
   if (!question) throw new IntakeError(404, "no_such_question", `There is no question ${input.position} on this request.`);
   const answer = input.answer?.trim() ? input.answer.trim().slice(0, 4_000) : null;
   const attachmentId = input.attachmentId?.trim() || null;
   if (!answer && !attachmentId) throw new IntakeError(422, "empty_answer", "Write an answer or add a screenshot.");
   if (attachmentId) {
-    const file = await db.attachment.findFirst({ where: { id: attachmentId, ideaId }, select: { id: true } });
+    const file = await db.attachment.findFirst({ where: { id: attachmentId, bugId }, select: { id: true } });
     if (!file) throw new IntakeError(422, "invalid_attachment", "That screenshot isn't one of this request's files.");
   }
   await db.intakeQuestion.update({
     where: { id: question.id },
     data: { answer, attachmentId, answeredAt: now, answeredByAgentId: actor.agentId },
   });
-  const open = idea.intakeQuestions.filter((q) => q.id !== question.id && q.answeredAt === null).length;
-  if (open === 0) await db.idea.update({ where: { id: ideaId }, data: { intakeState: "answered" } });
-  return readIntake(db, ideaId, now) as Promise<IntakeView>;
+  const open = ticket.intakeQuestions.filter((q) => q.id !== question.id && q.answeredAt === null).length;
+  if (open === 0) await db.bug.update({ where: { id: bugId }, data: { intakeState: "answered" } });
+  return readIntake(db, bugId, now) as Promise<IntakeView>;
 }
 
-export async function readIntake(db: Db, ideaId: string, now = new Date()): Promise<IntakeView | null> {
-  const row = await db.idea.findUnique({ where: { id: ideaId }, select: intakeSelect });
+export async function readIntake(db: Db, bugId: string, now = new Date()): Promise<IntakeView | null> {
+  const row = await db.bug.findUnique({ where: { id: bugId }, select: intakeSelect });
   return row ? intakeView(row, now) : null;
 }
 
@@ -226,15 +226,15 @@ export function intakeConfirmSentence(summary: string): string {
 }
 
 /** Write the issue text from the answers and ask the reporter to confirm it. */
-export async function writeIntakeIssue(db: Db, ideaId: string, fields: Extraction): Promise<boolean> {
-  const idea = await db.idea.findUnique({ where: { id: ideaId }, select: { description: true, ...intakeSelect } });
-  if (!idea || idea.intakeState !== "answered") return false;
-  const source = intakeSourceText(idea.description, idea.intakeQuestions);
-  const written = await db.idea.updateMany({
-    where: { id: ideaId, intakeState: "answered" },
+export async function writeIntakeIssue(db: Db, bugId: string, fields: Extraction): Promise<boolean> {
+  const ticket = await db.bug.findUnique({ where: { id: bugId }, select: { description: true, ...intakeSelect } });
+  if (!ticket || ticket.intakeState !== "answered") return false;
+  const source = intakeSourceText(ticket.description, ticket.intakeQuestions);
+  const written = await db.bug.updateMany({
+    where: { id: bugId, intakeState: "answered" },
     data: {
       // The written issue, with the reporter's own answers kept under it.
-      description: `${formatStructuredDescription(source, fields).trim()}\n\n## Follow-up answers from the reporter\n${intakeAnswersText(idea.intakeQuestions)}\n`,
+      description: `${formatStructuredDescription(source, fields).trim()}\n\n## Follow-up answers from the reporter\n${intakeAnswersText(ticket.intakeQuestions)}\n`,
       summary: fields.summary.trim().slice(0, 300),
       intakeState: "confirming",
       intakeSummary: intakeConfirmSentence(fields.summary),
@@ -249,33 +249,33 @@ export async function writeIntakeIssue(db: Db, ideaId: string, fields: Extractio
  */
 export async function confirmIntake(
   db: Db,
-  ideaId: string,
+  bugId: string,
   actor: IntakeActor,
   input: { ok: true } | { ok: false; change: string },
 ): Promise<IntakeView> {
-  const idea = await reporterIdea(db, ideaId, actor);
-  if (idea.intakeState !== "confirming") {
-    throw new IntakeError(409, "not_confirming", idea.intakeState === "confirmed" ? "It is already confirmed." : "There is nothing to confirm yet.");
+  const ticket = await reporterTicket(db, bugId, actor);
+  if (ticket.intakeState !== "confirming") {
+    throw new IntakeError(409, "not_confirming", ticket.intakeState === "confirmed" ? "It is already confirmed." : "There is nothing to confirm yet.");
   }
   if (input.ok) {
-    await db.idea.update({ where: { id: ideaId }, data: { intakeState: "confirmed" } });
+    await db.bug.update({ where: { id: bugId }, data: { intakeState: "confirmed" } });
   } else {
     const change = input.change.trim();
     if (!change) throw new IntakeError(422, "empty_change", "Say what should change.");
-    const current = await db.idea.findUniqueOrThrow({ where: { id: ideaId }, select: { description: true } });
-    await db.idea.update({
-      where: { id: ideaId },
+    const current = await db.bug.findUniqueOrThrow({ where: { id: bugId }, select: { description: true } });
+    await db.bug.update({
+      where: { id: bugId },
       data: { intakeState: "answered", intakeSummary: null, description: `${current.description.trim()}\n\n## What the reporter changed\n${change.slice(0, 2_000)}\n` },
     });
   }
-  return (await readIntake(db, ideaId)) as IntakeView;
+  return (await readIntake(db, bugId)) as IntakeView;
 }
 
 /** Requests whose reporter hasn't answered for 24 hours and has had no reminder yet. */
-export function remindDueWhere(now = new Date()): Prisma.IdeaWhereInput {
+export function remindDueWhere(now = new Date()): Prisma.BugWhereInput {
   return {
     isDeleted: false,
-    status: "open",
+    status: "feedback",
     intakeState: "asking",
     intakeRemindedAt: null,
     intakeAskedAt: { lte: new Date(now.getTime() - INTAKE_REMIND_AFTER_MS) },

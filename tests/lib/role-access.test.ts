@@ -6,12 +6,12 @@ describe("roleAccessFor", () => {
     const access = roleAccessFor("member", "user");
     expect(access?.title).toBe("Member");
     expect(access?.can).toEqual([
-      "View ideas and verdicts",
-      "Add and vote on ideas",
+      "View tickets and reviews",
+      "Add tickets and review them",
       "Create and manage your agents",
     ]);
     expect(access?.cannot).toEqual([
-      "Approve ideas",
+      "Approve tickets on their own",
       "Change organisation settings",
       "Invite or remove members",
     ]);

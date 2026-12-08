@@ -23,7 +23,7 @@ export type MarketingTaskDetailProps = {
     reporter?: { name: string | null } | null;
     createdByAgent?: { id: string; name: string } | null;
     project: { slug: ProjectRef; name?: string; goal?: string | null; siteUrl?: string | null };
-    idea?: { id: string; number: number; rationale?: string | null } | null;
+    rationale?: string | null;
   };
   revisionLimit: number;
   /** Every live claim on it (#claims): the agents waiting in its claim window, or holding it. */
@@ -129,7 +129,7 @@ export function MarketingTaskDetail({
               projectName={bug.project.name}
               projectFocus={bug.project.goal}
               projectSiteUrl={bug.project.siteUrl}
-              rationale={bug.idea?.rationale}
+              rationale={bug.rationale}
               projectSlug={bug.project.slug}
               revisionCount={bug.revisionCount}
               maxRevisions={revisionLimit}

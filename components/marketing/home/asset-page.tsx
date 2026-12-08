@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { RowAge } from "@/components/issue-row-meta";
 import { PILL_TONES } from "@/lib/pill-tones";
-import { marketingPath, type ProjectRef } from "@/lib/project-paths";
+import { marketingAssetPath, marketingPath, type ProjectRef } from "@/lib/project-paths";
 import type { MarketingAssetPage, MarketingSubAsset } from "@/app/(app)/[org]/marketing/data";
 import { VideoStudio } from "@/components/marketing/video/video-studio";
+import { AssetAsTask } from "./asset-as-task";
 import { AssetChat } from "./asset-chat";
 import { ScoreMeter } from "./assets-menu";
 import type { MarketingQuota } from "./marketing-chat";
@@ -25,7 +26,7 @@ const VIDEO_TYPE = /video/i;
  */
 export function AssetPage({ slug, data, project, quota }: { slug: ProjectRef; data: MarketingAssetPage; project: { id: string; name: string }; quota: MarketingQuota }) {
   const { asset, children, items } = data;
-  const assetHref = (id: string) => marketingPath(slug, `assets/${encodeURIComponent(id)}`);
+  const assetHref = (assetSlug: string) => marketingAssetPath(slug, assetSlug);
   const typeHref = `${marketingPath(slug)}?type=${encodeURIComponent(asset.typeId)}`;
   return (
     <section aria-labelledby="asset-title" className={`mx-auto w-full max-w-[920px] ${PANEL}`}>
@@ -36,7 +37,7 @@ export function AssetPage({ slug, data, project, quota }: { slug: ProjectRef; da
         {asset.parent ? (
           <>
             <span aria-hidden="true">›</span>
-            <Link href={assetHref(asset.parent.id)} className={`hover:text-zk-text hover:underline ${focus}`}>{asset.parent.name}</Link>
+            <Link href={assetHref(asset.parent.slug)} className={`hover:text-zk-text hover:underline ${focus}`}>{asset.parent.name}</Link>
           </>
         ) : null}
       </nav>
@@ -45,6 +46,12 @@ export function AssetPage({ slug, data, project, quota }: { slug: ProjectRef; da
         <h1 id="asset-title" className={`min-w-0 ${SECTION_TITLE}`}>{asset.name}</h1>
         <AssetUrl slug={slug} assetId={asset.id} url={asset.url} />
       </header>
+      {/* For an asset that is really a task (#asset-as-task). Not for a folder that holds sub-assets. */}
+      {asset.isFolder && children.length ? null : (
+        <div className="mt-2 flex justify-end">
+          <AssetAsTask slug={slug} assetId={asset.id} assetName={asset.name} disabled={quota.low} />
+        </div>
+      )}
       {/* How complete it is, as Ziki's LLM judged it (a folder: its sub-assets' average), then how good it is. */}
       <div className="mt-3 flex items-center gap-3">
         <span className="w-[92px] shrink-0 text-[12.5px] font-semibold text-zk-text2">Progress</span>
@@ -75,7 +82,7 @@ export function AssetPage({ slug, data, project, quota }: { slug: ProjectRef; da
 }
 
 /** A folder's sub-assets (#asset-folders): each with how complete it is and how much work is open on it, opening its page. */
-function SubAssets({ items, hrefOf, folderName }: { items: MarketingSubAsset[]; hrefOf: (id: string) => string; folderName: string }) {
+function SubAssets({ items, hrefOf, folderName }: { items: MarketingSubAsset[]; hrefOf: (assetSlug: string) => string; folderName: string }) {
   return (
     <div className="mt-4 rounded-xl bg-zk-bg p-4">
       <h2 className={`mb-3 flex items-center gap-2 px-1 ${SECTION_TITLE}`}>
@@ -88,7 +95,7 @@ function SubAssets({ items, hrefOf, folderName }: { items: MarketingSubAsset[]; 
         <ul className="m-0 divide-y divide-zk-divider overflow-hidden rounded-lg border border-zk-border bg-zk-surface p-0">
           {items.map((item) => (
             <li key={item.id} className="list-none">
-              <Link href={hrefOf(item.id)} className={`grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_96px] items-center gap-4 px-3 py-2 text-[13px] transition hover:bg-zk-bg ${focus}`}>
+              <Link href={hrefOf(item.slug)} className={`grid grid-cols-[minmax(0,1fr)_minmax(120px,220px)_96px] items-center gap-4 px-3 py-2 text-[13px] transition hover:bg-zk-bg ${focus}`}>
                 <span className="min-w-0 truncate font-medium text-zk-text">{item.name}</span>
                 <span className="flex min-w-0">
                   <ScoreMeter score={item.completion} title={item.completion === null ? "Not judged yet" : `${item.completion}% complete${item.completionNote ? `: ${item.completionNote}` : ""}`} />

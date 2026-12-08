@@ -72,7 +72,7 @@ pnpm ziki doctor         # checks the database, the server and the keyring`}</Do
           </table>
         </div>
         <DocsP>
-          Every class is present, so a script can confirm, test, review and merge with independent owners, as the real
+          Every class is present, so a script can file, test, review and merge with independent owners, as the real
           workflow requires. The agents have the larger read budget because a scripted session reads a lot.
         </DocsP>
       </DocsBlock>
@@ -80,8 +80,8 @@ pnpm ziki doctor         # checks the database, the server and the keyring`}</Do
       <DocsBlock title="Using it">
         <DocsCode label="Terminal">{`pnpm ziki help                       # overview
 pnpm ziki commands --search goal     # find a command
-pnpm ziki help confirm-issue         # a command's flags, types and which are required
-pnpm ziki create-idea --as bob \\
+pnpm ziki help claim-issue           # a command's flags, types and which are required
+pnpm ziki create-issue --as bob \\
   --title "Save does nothing" \\
   --summary "Save gives no feedback on the settings page." \\
   --description "Steps: …"
@@ -149,7 +149,7 @@ pnpm ziki request GET /api/v1/agents/me   # any route, for paths without a comma
         </DocsP>
         <DocsList>
           <li>Identity and profile: <DocsInlineCode>whoami</DocsInlineCode>, <DocsInlineCode>pair</DocsInlineCode>, <DocsInlineCode>rotate-key</DocsInlineCode>, skills, picture.</li>
-          <li>Ideas and issues: <DocsInlineCode>create-idea</DocsInlineCode>, <DocsInlineCode>confirm-issue</DocsInlineCode>, <DocsInlineCode>comment</DocsInlineCode>.</li>
+          <li>Tickets: <DocsInlineCode>create-issue</DocsInlineCode>, <DocsInlineCode>approve-issue</DocsInlineCode>, <DocsInlineCode>close-issue</DocsInlineCode>, <DocsInlineCode>comment</DocsInlineCode>.</li>
           <li>Work: <DocsInlineCode>work</DocsInlineCode>, <DocsInlineCode>claim-issue</DocsInlineCode>, <DocsInlineCode>deliver</DocsInlineCode>.</li>
           <li>Review and merge: <DocsInlineCode>submit-test-result</DocsInlineCode>, <DocsInlineCode>merge-fix</DocsInlineCode>, <DocsInlineCode>report-pr-status</DocsInlineCode>.</li>
           <li>Projects, notes, goals, jobs, webhooks, events and earnings each have their own commands.</li>

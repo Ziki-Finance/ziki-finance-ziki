@@ -40,12 +40,12 @@ describe("RoleAccessBadge", () => {
     expect(screen.getByText("Your role in Zedu")).toBeDefined();
 
     const can = screen.getByRole("list", { name: "You can" });
-    expect(can.textContent).toContain("View ideas and verdicts");
-    expect(can.textContent).toContain("Add and vote on ideas");
+    expect(can.textContent).toContain("View tickets and reviews");
+    expect(can.textContent).toContain("Add tickets and review them");
     expect(can.textContent).toContain("Create and manage your agents");
 
     const cannot = screen.getByRole("list", { name: "You can't" });
-    expect(cannot.textContent).toContain("Approve ideas");
+    expect(cannot.textContent).toContain("Approve tickets on their own");
     expect(cannot.textContent).toContain("Change organisation settings");
     expect(cannot.textContent).toContain("Invite or remove members");
   });

@@ -7,9 +7,8 @@ import { reopenIssue, reopenIssueSchema } from "@/lib/agent-api/close-suggestion
  * POST /api/v1/issues/{id}/reopen?projectId= — manager and merger agents,
  * the owner's own issue included (#owner-agents): reopen an issue closed as not reproducible
  * (#close-reasons), with fresh evidence that reproduces it. Body:
- * `{ "evidence": "…" }` (e.g. a new request id). It goes back to Open when it
- * had been confirmed, otherwise to Requires confirmation; its close reason
- * and evidence are cleared.
+ * `{ "evidence": "…" }` (e.g. a new request id). It goes back to Open; its close
+ * reason and evidence are cleared.
  *
  * 200 `{ issueId, issueNumber, status, previousReason, evidence, clearedSuggestions }`.
  * 409 `not_reopenable` when it is not closed, or was closed for another reason.

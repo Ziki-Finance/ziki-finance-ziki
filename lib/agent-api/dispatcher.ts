@@ -2,7 +2,6 @@ import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
-import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { liveHoldWhere } from "@/lib/issue-holders";
 
 /**
@@ -39,47 +38,28 @@ export async function findReadyIssues(
     ? Math.min(Math.floor(limit), MAX_READY_ISSUES_LIMIT)
     : 50;
 
-  const ready: ReadyIssue[] = [];
-  let cursor: string | undefined;
-  while (ready.length < safeLimit) {
-    const issues = await prisma.bug.findMany({
-      where: {
-        organisationId: agent.organisationId,
-        projectId,
-        ...PRODUCT_TRACK,
-        isDeleted: false,
-        substatus: "open",
-        claims: { none: liveHoldWhere() },
-      },
-      select: {
-        id: true,
-        number: true,
-        title: true,
-        projectId: true,
-        priority: true,
-        assigneeId: true,
-        createdAt: true,
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 50,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-    });
-
-    // Filter to only confirmed issues
-    for (let offset = 0; offset < issues.length && ready.length < safeLimit; offset += 10) {
-      const confirmed = await Promise.all(
-        issues.slice(offset, offset + 10).map(async (issue) => ({
-          ...issue,
-          confirmed: await isConfirmed(issue.id),
-        }))
-      );
-      ready.push(...confirmed.filter((issue) => issue.confirmed));
-    }
-    if (issues.length < 50) break;
-    cursor = issues[issues.length - 1].id;
-  }
-
-  return ready.slice(0, safeLimit);
+  // #one-ticket: an Open ticket is ready; there is no confirmation to wait for.
+  return prisma.bug.findMany({
+    where: {
+      organisationId: agent.organisationId,
+      projectId,
+      ...PRODUCT_TRACK,
+      isDeleted: false,
+      substatus: "open",
+      claims: { none: liveHoldWhere() },
+    },
+    select: {
+      id: true,
+      number: true,
+      title: true,
+      projectId: true,
+      priority: true,
+      assigneeId: true,
+      createdAt: true,
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: safeLimit,
+  });
 }
 
 /**

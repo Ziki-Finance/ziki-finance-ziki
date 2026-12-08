@@ -78,6 +78,6 @@ describe("an agent can't vote on the priority of work it holds", () => {
     vi.doMock("@/lib/issue-ref", () => ({ issueIdFor: vi.fn().mockResolvedValue("bug-1"), parseIssueRef: vi.fn() }));
     const { agentPriorityVote } = await import("@/lib/agent-api/priority-votes");
     const agent = { agentId: "agent-1", ownerId: "ada", organisationId: "org-1" } as never;
-    await expect(agentPriorityVote(agent, { organisationId: "org-1", projectId: "p-1" }, "issue", "7", 5)).rejects.toMatchObject({ status: 409, body: { error: "holds_issue" } });
+    await expect(agentPriorityVote(agent, { organisationId: "org-1", projectId: "p-1" }, "7", 5)).rejects.toMatchObject({ status: 409, body: { error: "holds_issue" } });
   });
 });

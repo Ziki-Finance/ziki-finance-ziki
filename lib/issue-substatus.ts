@@ -6,7 +6,9 @@ import type { Status, Substatus } from "@prisma/client";
  * (`Bug.substatus`, the step it is at). The two always move together:
  * every write goes through `moveTo`, so `status` is always `STATUS_OF[substatus]`.
  *
- * - Open: Requires confirmation → Open (waiting for someone to take it)
+ * - Feedback (#one-ticket): not approved yet. From outside (filed signed out), or Needs review / Needs escalated review
+ *   (Jev held it for people to approve, #jev-review). Approving moves it to Open.
+ * - Open: approved, waiting for someone to take it. Any agent may claim it at once: there is no confirmation gate.
  * - In progress
  * - Done: Requires review (delivered, being judged) → Accepted (judged good to merge)
  * - Merge: Ready to merge, or Error (the latest pull request report says it can't merge), or Awaiting release (merged
@@ -16,7 +18,9 @@ import type { Status, Substatus } from "@prisma/client";
  * - Closed
  */
 export const STATUS_OF = {
-  requires_confirmation: "open",
+  feedback: "feedback",
+  needs_review: "feedback",
+  needs_escalated_review: "feedback",
   open: "open",
   in_progress: "in_progress",
   requires_review: "done",
@@ -35,7 +39,8 @@ export const STATUS_OF = {
 
 /** Each main status's substatuses, in pipeline order. */
 export const SUBSTATUSES: Record<Status, readonly Substatus[]> = {
-  open: ["requires_confirmation", "open"],
+  feedback: ["feedback", "needs_review", "needs_escalated_review"],
+  open: ["open"],
   in_progress: ["in_progress"],
   done: ["requires_review", "accepted"],
   merge: ["ready_to_merge", "error", "awaiting_release"],
@@ -44,11 +49,21 @@ export const SUBSTATUSES: Record<Status, readonly Substatus[]> = {
 };
 
 /**
- * Where an issue waits for someone to take it: Open, while it awaits
- * confirmation too, and Live · Broken, merged but faulty after a force-merge
- * (#force-merge), so someone fixes it.
+ * Where a ticket waits for someone to take it: Open, and Live · Broken, merged but faulty after a force-merge
+ * (#force-merge), so someone fixes it. A Feedback ticket isn't approved yet, so it doesn't wait for work.
  */
-export const WAITING_SUBSTATUSES: readonly Substatus[] = ["requires_confirmation", "open", "merged_broken"];
+export const WAITING_SUBSTATUSES: readonly Substatus[] = ["open", "merged_broken"];
+
+/** Feedback's steps (#one-ticket): not approved yet. */
+export const FEEDBACK_SUBSTATUSES: readonly Substatus[] = SUBSTATUSES.feedback;
+
+/** Whether a ticket is still waiting to be approved (Feedback, any step). */
+export function isFeedback(input: { status: Status } | { substatus: Substatus }): boolean {
+  return "status" in input ? input.status === "feedback" : FEEDBACK_SUBSTATUSES.includes(input.substatus);
+}
+
+/** Held for people to review (#jev-review): Needs review or Needs escalated review. */
+export const REVIEW_SUBSTATUSES = ["needs_review", "needs_escalated_review"] as const satisfies readonly Substatus[];
 
 export function isWaitingForWork(substatus: Substatus): boolean {
   return WAITING_SUBSTATUSES.includes(substatus);
@@ -66,6 +81,7 @@ export function moveTo<S extends Substatus>(substatus: S): { status: (typeof STA
  * deployment (POST /api/v1/issues/{id}/deployment).
  */
 export const ENTRY_SUBSTATUS: Record<Status, Substatus> = {
+  feedback: "needs_review",
   open: "open",
   in_progress: "in_progress",
   done: "requires_review",

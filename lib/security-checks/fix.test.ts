@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
-vi.mock("@/lib/agent-api/idea-decisions", () => ({ convertClientVettedIdea: vi.fn() }));
+vi.mock("@/lib/ticket-review", () => ({ fileVettedTicket: vi.fn() }));
 
-import { convertClientVettedIdea } from "@/lib/agent-api/idea-decisions";
+import { fileVettedTicket } from "@/lib/ticket-review";
 import { listFixProjects, sendCheckFindings } from "./fix";
 
 const client = { userId: "u1", organisationId: "o1", superAdmin: false };
@@ -18,7 +18,6 @@ const tx = {
   securityCheckResult: { findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   coinEntry: { aggregate: vi.fn(), createMany: vi.fn(), count: vi.fn().mockResolvedValue(1) },
   user: { findUnique: vi.fn().mockResolvedValue({ ziksLoanAt: null }) },
-  idea: { create: vi.fn() },
   issueType: { findFirst: vi.fn() },
   securityFinding: { create: vi.fn() },
 };
@@ -40,10 +39,9 @@ beforeEach(() => {
   // A wallet with plenty of Ziks, and a ledger that records what is written.
   tx.coinEntry.aggregate.mockResolvedValue({ _sum: { amount: 100 } });
   tx.coinEntry.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
-  tx.idea.create.mockResolvedValue({ id: "i1" });
   tx.issueType.findFirst.mockResolvedValue({ id: "type-security" });
   tx.securityFinding.create.mockResolvedValue({ id: "f1" });
-  vi.mocked(convertClientVettedIdea).mockResolvedValue({ issueNumber: 42 } as never);
+  vi.mocked(fileVettedTicket).mockResolvedValue({ issueId: "i1", issueNumber: 42 });
 });
 
 describe("Fix on Ziki", () => {
@@ -77,7 +75,7 @@ describe("Fix on Ziki", () => {
     await expect(send()).resolves.toMatchObject({ ok: false, error: expect.stringContaining("Ziks") });
     expect(tx.securityCheckResult.updateMany).not.toHaveBeenCalled();
     expect(tx.coinEntry.createMany).not.toHaveBeenCalled();
-    expect(tx.idea.create).not.toHaveBeenCalled();
+    expect(fileVettedTicket).not.toHaveBeenCalled();
   });
 
   it("offers projects for a posted report", async () => {
@@ -135,7 +133,7 @@ describe("Fix on Ziki", () => {
         organisation: { archivedAt: null, memberships: { some: { userId: "u1" } } },
       },
     }));
-    expect(tx.idea.create).not.toHaveBeenCalled();
+    expect(fileVettedTicket).not.toHaveBeenCalled();
   });
 
   it("rejects a mixed batch with unrelated results before making any writes", async () => {
@@ -143,7 +141,7 @@ describe("Fix on Ziki", () => {
     expect(tx.securityCheckResult.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: { in: ["r1", "other-check-result"] }, OR: [{ checkId: "c1" }, { recheckItem: { checkId: "c1" }, NOT: { recheckState: "fixed" } }] },
     }));
-    expect(tx.idea.create).not.toHaveBeenCalled();
+    expect(fileVettedTicket).not.toHaveBeenCalled();
     expect(tx.securityCheck.update).not.toHaveBeenCalled();
   });
 
@@ -162,39 +160,37 @@ describe("Fix on Ziki", () => {
       where: { id: { in: ["r1", "old1"] }, checkId: { in: ["c1", "c0"] }, unlockedAt: null },
       data: { unlockedAt: expect.any(Date) },
     });
-    // Each finding's text is copied from the scan that found it, then onto its idea.
+    // Each finding's text is copied from the scan that found it, then onto its ticket.
     expect(tx.$executeRaw.mock.calls.map((call) => call.slice(1))).toEqual([["f1", "r1", "c1"], ["i1", "f1"], ["f1", "old1", "c0"], ["i1", "f1"]]);
   });
 
   it("keeps the first destination on subsequent submissions", async () => {
     tx.$queryRaw.mockResolvedValue([{ postedAt: new Date(), projectId: "p2" }]);
     await expect(send()).resolves.toMatchObject({ ok: false, error: expect.stringContaining("already has a destination") });
-    expect(tx.idea.create).not.toHaveBeenCalled();
+    expect(fileVettedTicket).not.toHaveBeenCalled();
   });
 
-  it("files the idea in the Security type with the result's text and reuses the result link on repeat submissions", async () => {
+  it("files an Open ticket in the Security type with the result's text and reuses the result link on repeat submissions", async () => {
     await expect(send({ ...selection, resultIds: ["r1", "r1"] })).resolves.toEqual({
       ok: true, created: 1, reused: 0, coins: 0, issues: [{ resultId: "r1", number: 42, href: "/ziki/web/42" }],
     });
-    expect(tx.idea.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ typeId: "type-security" }),
+    expect(fileVettedTicket).toHaveBeenCalledWith(tx, expect.objectContaining({
+      organisationId: "o1", projectId: "p1", userId: "u1", typeId: "type-security",
     }));
     expect(tx.$executeRaw.mock.calls.map((call) => call.slice(1))).toEqual([["f1", "r1", "c1"], ["i1", "f1"]]);
-    expect(convertClientVettedIdea).toHaveBeenCalledWith(tx, { organisationId: "o1", projectId: "p1" }, "i1", "u1");
     expect(tx.securityCheckResult.update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { findingId: "f1" } });
     expect(tx.securityCheck.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { projectId: "p1" } });
 
     tx.$queryRaw.mockResolvedValue([{ postedAt: new Date(), projectId: "p1" }]);
     resultRows = [{ id: "r1", checkId: "c1", severity: "high", unlockedAt: new Date(), finding: { bug: { number: 42 } } }];
     await expect(send()).resolves.toEqual({ ok: true, created: 0, reused: 1, coins: 0, issues: [{ resultId: "r1", number: 42, href: "/ziki/web/42" }] });
-    expect(tx.idea.create).toHaveBeenCalledTimes(1);
+    expect(fileVettedTicket).toHaveBeenCalledTimes(1);
     expect(tx.securityFinding.create).toHaveBeenCalledTimes(1);
-    expect(convertClientVettedIdea).toHaveBeenCalledTimes(1);
   });
 
-  it("propagates conversion failure so the transaction rolls back", async () => {
-    vi.mocked(convertClientVettedIdea).mockRejectedValueOnce(new Error("Conversion failed"));
-    await expect(send()).rejects.toThrow("Conversion failed");
+  it("propagates a filing failure so the transaction rolls back", async () => {
+    vi.mocked(fileVettedTicket).mockRejectedValueOnce(new Error("Filing failed"));
+    await expect(send()).rejects.toThrow("Filing failed");
     expect(tx.securityCheckResult.update).not.toHaveBeenCalled();
     expect(tx.securityCheck.update).not.toHaveBeenCalled();
   });

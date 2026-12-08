@@ -20,13 +20,13 @@ describe("the local fixtures", () => {
     for (const bug of fx.bugs) expect(bug.status, String(bug.number)).toBe(STATUS_OF[bug.substatus as keyof typeof STATUS_OF]);
   });
 
-  it("number issues then ideas 1 to N from one sequence (#one-number), each issue from a converted idea", () => {
-    const numbers = (rows: Row[]) => rows.map((row) => Number(row.number)).sort((a, b) => a - b);
-    // The loader inserts every issue, then every idea, and the trigger numbers them from one counter in that order.
-    expect(numbers(fx.bugs)).toEqual(fx.bugs.map((_, i) => i + 1));
-    expect(numbers(fx.ideas)).toEqual(fx.ideas.map((_, i) => fx.bugs.length + i + 1));
-    const converted = new Set(fx.ideas.filter((idea) => idea.status === "converted").map((idea) => idea.issueId));
-    for (const bug of fx.bugs) expect(converted.has(bug.id), String(bug.number)).toBe(true);
+  it("number every ticket 1 to N from one sequence (#one-number), with no ideas or confirmations (#one-ticket)", () => {
+    const numbers = fx.bugs.map((row) => Number(row.number)).sort((a, b) => a - b);
+    // The loader inserts the tickets in number order and the trigger numbers them from one counter.
+    expect(numbers).toEqual(fx.bugs.map((_, i) => i + 1));
+    for (const table of ["ideas", "ideaVerdicts", "confirmations"]) expect(fx[table], table).toBeUndefined();
+    // Public feedback waits in Feedback · Feedback; Jev's held ones in Needs review or Needs escalated review.
+    for (const bug of fx.bugs.filter((row) => row.substatus === "feedback")) expect(bug.source, String(bug.number)).toBe("public");
   });
 
   it("point only at rows they contain", () => {
@@ -36,12 +36,12 @@ describe("the local fixtures", () => {
     const check = (table: string, field: string, set: Set<string>) => {
       for (const row of fx[table]) if (row[field] != null) expect(set.has(String(row[field])), `${table}.${field} ${row[field]}`).toBe(true);
     };
-    for (const table of ["confirmations", "claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes", "activities"]) check(table, "bugId", bugs);
-    for (const table of ["confirmations", "claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes", "ideaVerdicts"]) check(table, "agentId", agents);
+    for (const table of ["claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes", "activities", "issueReviews"]) check(table, "bugId", bugs);
+    for (const table of ["claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes"]) check(table, "agentId", agents);
+    check("issueReviews", "reviewerId", users);
     check("bugs", "duplicateOfId", bugs);
     check("bugs", "linkedIssueId", bugs);
     check("bugs", "typeId", ids("issueTypes"));
-    check("ideas", "typeId", ids("issueTypes"));
     check("bugs", "assigneeId", users);
     check("comments", "parentId", ids("comments"));
   });
@@ -53,21 +53,19 @@ describe("the local fixtures", () => {
 
     it("is at every marketing step, and never at a step marketing skips", () => {
       const seen = new Set(marketing.map((bug) => String(bug.substatus)));
-      expect([...seen].sort()).toEqual(["accepted", "closed", "in_progress", "open", "published", "requires_review"]);
+      expect([...seen].sort()).toEqual(["accepted", "closed", "in_progress", "needs_review", "open", "published", "requires_review"]);
     });
 
-    it("has ideas waiting, ready to convert, bad, rejected, archived and converted, each saying why", () => {
-      const ideas = fx.ideas.filter((idea) => idea.track === "marketing");
-      expect(new Set(ideas.map((idea) => idea.status))).toEqual(new Set(["open", "rejected", "archived", "converted"]));
-      for (const idea of ideas) expect(String(idea.rationale ?? ""), String(idea.number)).not.toBe("");
-      const open = ideas.filter((idea) => idea.status === "open");
-      expect(open.some((idea) => Number(idea.score) >= 3)).toBe(true);
-      expect(open.some((idea) => Number(idea.score) < 0)).toBe(true);
-      for (const idea of fx.ideas.filter((row) => row.track !== "marketing")) expect(idea.rationale).toBeUndefined();
+    it("has tickets waiting in Feedback, each saying why, and closed ones; product work gives no rationale", () => {
+      expect(marketing.some((bug) => bug.status === "feedback")).toBe(true);
+      expect(marketing.some((bug) => bug.status === "closed")).toBe(true);
+      for (const bug of marketing.filter((row) => row.status === "feedback")) {
+        expect(String(bug.rationale ?? ""), String(bug.number)).not.toBe("");
+      }
+      for (const bug of fx.bugs.filter((row) => row.track !== "marketing")) expect(bug.rationale).toBeUndefined();
     });
 
-    it("has no confirmation, pull request or deployment, and delivers links instead", () => {
-      expect(on("confirmations")).toEqual([]);
+    it("has no pull request or deployment, and delivers links instead", () => {
       expect(on("pullRequestReports")).toEqual([]);
       for (const bug of marketing) expect(bug.pullRequestUrl).toBeUndefined();
       expect(on("deliveries").length).toBeGreaterThan(0);
@@ -78,7 +76,7 @@ describe("the local fixtures", () => {
     });
 
     it("stays within the default revision limit, with a fresh count once reopened", () => {
-      for (const bug of marketing) expect(Number(bug.revisionCount)).toBeLessThanOrEqual(2);
+      for (const bug of marketing) expect(Number(bug.revisionCount ?? 0)).toBeLessThanOrEqual(2);
       expect(marketing.some((bug) => Number(bug.revisionCount) === 2)).toBe(true);
       const reopened = on("claims").filter((claim) => claim.releaseReason === "revision_limit");
       expect(reopened.length).toBeGreaterThan(0);
@@ -99,7 +97,7 @@ describe("the local fixtures", () => {
       expect(linked.length).toBeGreaterThan(0);
       for (const bug of linked) expect(marketingIds.has(bug.linkedIssueId)).toBe(false);
       for (const type of fx.issueTypes) expect(type.track).toBe("marketing");
-      for (const row of [...fx.bugs, ...fx.ideas]) expect(row.typeId != null).toBe(row.track === "marketing");
+      for (const row of fx.bugs) expect(row.typeId != null).toBe(row.track === "marketing");
     });
   });
 

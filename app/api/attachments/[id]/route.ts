@@ -27,8 +27,7 @@ export async function GET(
       contentType: true,
       size: true,
       data: true,
-      bug: { select: { isDeleted: true, organisationId: true, projectId: true, typeId: true, reporterId: true, project: { select: { visibility: true } } } },
-      idea: { select: { isDeleted: true, organisationId: true, projectId: true, typeId: true, reporterId: true, project: { select: { visibility: true } } } },
+      bug: { select: { isDeleted: true, status: true, organisationId: true, projectId: true, typeId: true, reporterId: true, project: { select: { visibility: true } } } },
       comment: { select: { bug: { select: { organisationId: true, isDeleted: true, projectId: true, typeId: true, reporterId: true, project: { select: { visibility: true } } } } } },
       securityFinding: { select: { organisationId: true, reporterId: true } },
     },
@@ -36,7 +35,7 @@ export async function GET(
 
   const notFound = () => NextResponse.json({ error: "File not found" }, { status: 404 });
   if (!attachment) return notFound();
-  const bug = attachment.bug ?? attachment.idea ?? attachment.comment?.bug;
+  const bug = attachment.bug ?? attachment.comment?.bug;
   // #security-findings: evidence kept only on a finding (from before it moved onto its work), for who may see security work.
   const finding = attachment.securityFinding;
   if (finding && !bug) {
@@ -59,7 +58,8 @@ export async function GET(
           })
         : false,
     );
-    const isPublicProject = bug.project?.visibility === "public" && !(!attachment.bug && attachment.idea);
+    // #one-ticket: a ticket still in Feedback isn't approved yet, so its own files aren't public, as an idea's weren't.
+    const isPublicProject = bug.project?.visibility === "public" && attachment.bug?.status !== "feedback";
     if (!isOrgMember && !isProjectMember && !isPublicProject && user.role !== "super_admin") {
       return notFound();
     }
@@ -94,7 +94,6 @@ export async function DELETE(
       bugId: true,
       commentId: true,
       bug: { select: { organisationId: true } },
-      idea: { select: { organisationId: true } },
       comment: { select: { bug: { select: { organisationId: true } } } },
     },
   });
@@ -108,7 +107,6 @@ export async function DELETE(
   if (!allowed) {
     const organisationId =
       attachment.bug?.organisationId ??
-      attachment.idea?.organisationId ??
       attachment.comment?.bug?.organisationId;
     if (organisationId) {
       const access = await organisationAccessFor(user.id, organisationId, user.role);

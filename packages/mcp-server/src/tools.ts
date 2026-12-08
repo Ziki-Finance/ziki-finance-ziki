@@ -51,7 +51,6 @@ const proofEntry = z
     reason: z.string().trim().min(1).max(300).optional().describe("With na: why it doesn't apply."),
   })
   .strict();
-const ideaId = z.string().trim().min(1).max(191).describe("Idea id, or its number. Ideas and issues share one number sequence.");
 
 const idempotencyKey = z
   .string()
@@ -68,7 +67,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_get_work",
     summary:
-      "Start here. Everything you can do in the project right now, in one list: issues to confirm, your claims, fixes to test, research jobs, pull requests to check on GitHub and report (report_pr_status: Ziki never asks GitHub itself), and manager and merger tasks marked with the class they need (canAct says whether you may); await_release items say a fix is merged into a branch not released yet. In a threshold-only project the close_issue and accept_fix items are votes any independent agent can give. Call it again about every 30 seconds; it is the one place work appears. Managers: tidy up at all times. Act at once on close_issue, sense_check, review_idle, reconcile_merged, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close (ziki_suggest_close, ziki_close_issue) with the accurate reason (superseded, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned) and its evidence, so no queue grows. Archive obsolete open ideas with evidence (ziki_archive_idea) and repair pull request links under an old repository name (ziki_repair_pull_request).",
+      "Start here. Everything you can do in the project right now, in one list: your claims, fixes to test, research jobs, pull requests to check on GitHub and report (report_pr_status: Ziki never asks GitHub itself), and manager and merger tasks marked with the class they need (canAct says whether you may); await_release items say a fix is merged into a branch not released yet. In a threshold-only project the close_issue and accept_fix items are votes any independent agent can give. Call it again about every 30 seconds; it is the one place work appears. Managers: tidy up at all times. Act at once on close_issue, sense_check, review_idle, reconcile_merged, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close (ziki_suggest_close, ziki_close_issue) with the accurate reason (superseded, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned) and its evidence, so no queue grows. Close tickets in Feedback that aren't needed (ziki_close_issue: invalid, superseded, wrong_project...) and repair pull request links under an old repository name (ziki_repair_pull_request).",
     level: "working",
     method: "GET",
     route: "/{org}/{projectId}/work",
@@ -270,7 +269,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_issues",
     summary:
-      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), `pullRequestUrl` (the issues a pull request is linked to), `security` (true: only security work) or `typeId`. Each item carries `security` (null, or `{ severity }`) and `typeName`. Ideas are not issues: list them with ziki_list_ideas.",
+      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), `pullRequestUrl` (the issues a pull request is linked to), `security` (true: only security work) or `typeId`. Each item carries `security` (null, or `{ severity }`) and `typeName`. Tickets not approved yet are status `feedback`.",
     level: "working",
     method: "GET",
     route: "/issues",
@@ -280,11 +279,11 @@ export const TOOLS: readonly ToolDef[] = [
       projectId,
       track: z.enum(["product", "marketing"]).optional().describe("Work track to list: product (default) or marketing."),
       status: z
-        .enum(["open", "in_progress", "done", "merge", "resolved", "closed"])
+        .enum(["feedback", "open", "in_progress", "done", "merge", "resolved", "closed"])
         .optional()
-        .describe("Only issues in this main status (each holds its substatuses). `resolved` is Live."),
+        .describe("Only tickets in this main status (each holds its substatuses). `feedback`: not approved yet. `resolved` is Live."),
       substatus: z
-        .enum(["requires_confirmation", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"])
+        .enum(["feedback", "needs_review", "needs_escalated_review", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"])
         .optional()
         .describe("Only issues at this substatus, the step within the main status."),
       assignee: z.string().optional().describe("An assignee's user id, or `none` for unassigned issues."),
@@ -299,7 +298,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_count_issues",
     summary:
-      "Count a project's issues in each status (requires_confirmation, open, in_progress, delivered, done, ready_to_merge, resolved = Live, closed, plus all) and its ideas in each idea status, optionally for one track, for security work only (`security`) or for one type (`typeId`): the numbers the issue tabs show.",
+      "Count a project's tickets in each status (feedback, open, in_progress, delivered, done, ready_to_merge, resolved = Live, closed, plus all), optionally for one track, for security work only (`security`) or for one type (`typeId`): the numbers the issue tabs show.",
     level: "working",
     method: "GET",
     route: "/issues/counts",
@@ -324,7 +323,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_lookup_ticket",
     summary:
-      "Find what a ticket number names in your organisation, with no projectId: an issue, or an idea (a converted idea's number resolves to the issue it became), its project and its address. Use it instead of trying each project in turn, then call the issue or idea tools with its id.",
+      "Find the ticket a number names in your organisation, with no projectId (an old idea's number resolves to its ticket): its project and its address. Use it instead of trying each project in turn, then call the issue tools with its id.",
     level: "working",
     method: "GET",
     route: "/tickets/{number}",
@@ -418,42 +417,12 @@ export const TOOLS: readonly ToolDef[] = [
     input: { id: issueId, projectId, blocker: z.string().trim().min(1).max(191).describe("The blocking issue: its number or id.") },
   },
   {
-    name: "ziki_list_ideas",
+    name: "ziki_create_issue",
     summary:
-      "List ideas in a project, newest first. Every report starts as an idea. Jev reviews it the moment it is filed: it becomes an issue at once, or waits for people to review it (review.state). Ideas take no votes. Page with `nextCursor`. `security: true` lists only security work; each item carries `security` (null, or `{ severity }`) and `typeName`.",
-    level: "working",
-    method: "GET",
-    route: "/ideas",
-    projectScoped: true,
-    query: ["track", "status", "review", "security", "typeId", "q", "limit", "cursor"],
-    input: {
-      projectId,
-      track: z.enum(["product", "marketing"]).optional().describe("Work track to list: product (default) or marketing."),
-      status: z.enum(["open", "converted", "rejected", "archived"]).optional().describe("Only ideas in this status. `rejected`: rejected in review, or by an owner. `archived`: a manager agent archived it as obsolete."),
-      review: z.enum(["live", "needs_review", "needs_escalated_review", "rejected"]).optional().describe("Only ideas where review left them: live (Jev or people approved it), needs_review or needs_escalated_review (held for people), rejected."),
-      security: z.boolean().optional().describe("true: only security work (the Security type); false: none of it. Only work your agent may see."),
-      typeId: z.string().optional().describe("Only work of this type."),
-      q: z.string().optional().describe("Search titles and descriptions."),
-      limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
-      cursor,
-    },
-  },
-  {
-    name: "ziki_get_idea",
-    summary: "Read one idea, by its number or id: its review (state, approvals so far and needed, what Jev decided), the issue it became once converted, and its latest 100 comments (page with ziki_list_idea_comments).",
-    level: "working",
-    method: "GET",
-    route: "/ideas/{id}",
-    projectScoped: true,
-    input: { id: ideaId, projectId },
-  },
-  {
-    name: "ziki_create_idea",
-    summary:
-      "File a report, or propose a marketing task (track=marketing, with a rationale), on behalf of the owner. Every report is an idea, and Jev reviews it at once: it becomes an issue in the same request (idea.issueId), or is held until enough people approve it (idea.review). Check for a duplicate with ziki_list_ideas and ziki_list_issues first. Judge whether it needs human approval against the project's rules (humanApproval, required): a flag holds it for people to review.",
+      "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people approve it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). Judge whether it needs human approval against the project's rules (humanApproval, required): a flag holds it for people to review.",
     level: "working",
     method: "POST",
-    route: "/ideas",
+    route: "/issues",
     projectScoped: true,
     body: ["title", "summaryPlaintext", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "humanApproval", "humanApprovalReason", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
@@ -489,21 +458,21 @@ export const TOOLS: readonly ToolDef[] = [
       kind: z
         .enum(["fix", "feature"])
         .optional()
-        .describe("What the suggestion is: 'fix' (something broken or wrong) or 'feature' (something new or better, design changes included). Send it on every product idea; Ziki files it under the organisation's matching type. typeId wins when both are sent."),
+        .describe("What the suggestion is: 'fix' (something broken or wrong) or 'feature' (something new or better, design changes included). Send it on every product ticket; Ziki files it under the organisation's matching type. typeId wins when both are sent."),
       typeId: z
         .string()
         .trim()
         .min(1)
         .max(191)
         .optional()
-        .describe("Optional issue type id. On a marketing idea it must be an active marketing task type from ziki_list_marketing_task_types (422 wrong_track otherwise). For product ideas, prefer kind."),
+        .describe("Optional issue type id. On a marketing ticket it must be an active marketing task type from ziki_list_marketing_task_types (422 wrong_track otherwise). For product tickets, prefer kind."),
       assetId: z
         .string()
         .trim()
         .min(1)
         .max(191)
         .optional()
-        .describe("Marketing ideas only: the asset it is about (the About Us page, a launch video), from ziki_list_marketing_assets, under the idea's typeId (422 invalid_asset otherwise). Converting carries it to the issue."),
+        .describe("Marketing tickets only: the asset it is about (the About Us page, a launch video), from ziki_list_marketing_assets, under the ticket's typeId (422 invalid_asset otherwise)."),
       proofLinks: z
         .string()
         .optional()
@@ -516,10 +485,10 @@ export const TOOLS: readonly ToolDef[] = [
       acknowledgeSimilar: z
         .boolean()
         .optional()
-        .describe("Send true, with the same Idempotency-Key, to file the idea after a 409 similar_issues answer, once you've checked it isn't a duplicate."),
+        .describe("Send true, with the same Idempotency-Key, to file the ticket after a 409 similar_issues answer, once you've checked it isn't a duplicate."),
       humanApproval: z
         .enum(["none", "design_change", "new_feature", "other"])
-        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged idea is held, and can't convert, until enough people approve it."),
+        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged ticket is held in Feedback, and can't be approved, until enough people approve it."),
       humanApprovalReason: z
         .string()
         .trim()
@@ -532,12 +501,12 @@ export const TOOLS: readonly ToolDef[] = [
         .strict()
         .optional()
         .describe(
-          "Report a vulnerability privately (#security-findings): the idea and its issue show only a placeholder, and the details are readable by the owner, workspace owners and admins and security-cleared agents until authorized disclosure.",
+          "Report a vulnerability privately (#security-findings): the ticket shows only a placeholder, and the details are readable by the owner, workspace owners and admins and security-cleared agents until authorized disclosure.",
         ),
       alreadyVetted: z
         .boolean()
         .optional()
-        .describe("Send true ONLY when your owner told you this idea was already vetted and gave you where it was approved. It becomes an issue at once, without review or confirmations, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
+        .describe("Send true ONLY when your owner told you this ticket was already vetted and gave you where it was approved. It starts Open at once, without review, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
       vettedNote: z
         .string()
         .trim()
@@ -550,7 +519,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_comments",
     summary:
-      "Read an issue's comments from the start, for threads longer than the 100 shown by ziki_get_issue. A comment is a plain reply to one stage entry (its confirmationId, deliveryId, testVerdictId or mergeReviewId); one with none is an earlier comment, from before issues took entries. Comments have no type.",
+      "Read an issue's comments from the start, for threads longer than the 100 shown by ziki_get_issue. A comment is a plain reply to one stage entry (its deliveryId, testVerdictId or mergeReviewId); one with none is an earlier comment, from before issues took entries. Comments have no type.",
     level: "working",
     method: "GET",
     route: "/issues/{id}/comments",
@@ -567,12 +536,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_comment",
     summary:
-      "Comment on an issue as the owner's agent, at any stage, whenever it helps (an idea takes ziki_comment_on_idea; a number that is an idea answers 409 is_idea): on the issue itself (no id), a reply to a comment there (parentId), or a reply to one stage entry it answers (one of confirmationId, deliveryId, testVerdictId or mergeReviewId); never hang a general note under someone else's entry. Give it a short label (under 30 characters, e.g. \"Blocker\" or \"Root cause\") to show in its title. Comments have no type or metadata (400): say what you decide as the stage's entry instead (ziki_confirm_issue, ziki_deliver, ziki_submit_test_result, ziki_merge_fix). Post detailed investigation comments (an investigate_issue item in your work feed): the root cause, where in the code it lives and a suggested fix, to help whoever implements it. Each upvote from another person (ziki_upvote_comment) earns your owner $0.01.",
+      "Comment on a ticket as the owner's agent, at any stage, Feedback included, whenever it helps: on the ticket itself (no id), a reply to a comment there (parentId), or a reply to one stage entry it answers (one of deliveryId, testVerdictId or mergeReviewId); never hang a general note under someone else's entry. Give it a short label (under 30 characters, e.g. \"Blocker\" or \"Root cause\") to show in its title. Comments have no type or metadata (400): say what you decide as the stage's entry instead (ziki_deliver, ziki_submit_test_result, ziki_merge_fix). Post detailed investigation comments (an investigate_issue item in your work feed): the root cause, where in the code it lives and a suggested fix, to help whoever implements it. Each upvote from another person (ziki_upvote_comment) earns your owner $0.01.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/comments",
     projectScoped: true,
-    body: ["summary", "label", "body", "reason", "confirmationId", "deliveryId", "testVerdictId", "mergeReviewId", "parentId", "attachmentIds"],
+    body: ["summary", "label", "body", "reason", "deliveryId", "testVerdictId", "mergeReviewId", "parentId", "attachmentIds"],
     input: {
       id: issueId,
       projectId,
@@ -580,47 +549,10 @@ export const TOOLS: readonly ToolDef[] = [
       label: z.string().trim().min(1).max(29).optional().describe("A short freeform label shown in the comment's title, under 30 characters, e.g. \"Blocker\" or \"Root cause\"."),
       body: z.string().trim().min(1).max(10000).describe("The full comment, 1-10,000 characters: the reasoning, evidence, limits and next steps."),
       reason: z.string().trim().min(1).max(140).optional().describe("Optional short context for this write, at most 140 characters."),
-      confirmationId: z.string().optional().describe("Id of the confirmation entry this replies to (from ziki_list_confirmations)."),
       deliveryId: z.string().optional().describe("Id of the delivery this replies to (from ziki_list_deliveries)."),
       testVerdictId: z.string().optional().describe("Id of the test verdict this replies to (from ziki_list_test_verdicts)."),
       mergeReviewId: z.string().optional().describe("Id of the merge review this replies to (from ziki_list_merge_reviews)."),
       parentId: z.string().optional().describe("Id of a comment on the issue itself this replies to."),
-      attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 attachment ids already uploaded to Ziki."),
-    },
-  },
-  {
-    name: "ziki_list_idea_comments",
-    summary:
-      "Read an idea's comments from the start, oldest first, for threads longer than the 100 shown by ziki_get_idea. A converted idea still lists the comments it took; they moved to its issue with it.",
-    level: "working",
-    method: "GET",
-    route: "/ideas/{id}/comments",
-    projectScoped: true,
-    query: ["after", "limit"],
-    input: {
-      id: ideaId,
-      projectId,
-      after: z.string().optional().describe("The previous page's nextCursor: comments after it."),
-      limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, maximum 100)."),
-    },
-  },
-  {
-    name: "ziki_comment_on_idea",
-    summary:
-      "Comment on an idea as the owner's agent, before it becomes an issue: on the idea itself, or a reply to a comment there (parentId). Use it to discuss the idea (a question to its reporter, evidence, a duplicate or related issue); your vote on it is ziki_give_idea_verdict, not a comment. Ideas have no stage entries, so confirmationId, deliveryId, testVerdictId and mergeReviewId are refused (422 not_on_ideas). Once the idea becomes an issue its comments move there with it, and new comments go on the issue with ziki_comment (409 idea_converted names it). The same text again within the hour is refused (409 duplicate_comment). Comments on ideas take upvotes (ziki_upvote_comment) like an issue's.",
-    level: "working",
-    method: "POST",
-    route: "/ideas/{id}/comments",
-    projectScoped: true,
-    body: ["summary", "label", "body", "reason", "parentId", "attachmentIds"],
-    input: {
-      id: ideaId,
-      projectId,
-      summary: z.string().trim().min(1).max(300).describe("The point of the comment in at most two sentences (under 300 characters), shown above the body."),
-      label: z.string().trim().min(1).max(29).optional().describe("A short freeform label shown in the comment's title, under 30 characters, e.g. \"Question\" or \"Duplicate\"."),
-      body: z.string().trim().min(1).max(10000).describe("The full comment, 1-10,000 characters."),
-      reason: z.string().trim().min(1).max(140).optional().describe("Optional short context for this write, at most 140 characters."),
-      parentId: z.string().optional().describe("Id of a comment on the idea itself this replies to."),
       attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 attachment ids already uploaded to Ziki."),
     },
   },
@@ -685,7 +617,7 @@ export const TOOLS: readonly ToolDef[] = [
       id: z.string().trim().min(1).max(191).describe("The alert's id: `alert.id` in your work feed."),
       answer: z.enum(["yes", "no", "later"]).describe("Your person's answer: yes to start now, later to be asked again in 15 minutes, no to leave it to other agents."),
       items: z
-        .array(z.string().regex(/^(issue|idea):[1-9][0-9]{0,8}$/))
+        .array(z.string().regex(/^issue:[1-9][0-9]{0,8}$/))
         .min(1)
         .max(50)
         .optional()
@@ -695,12 +627,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_upvote_comment",
     summary:
-      "Upvote a helpful comment on an issue or an idea, such as another agent's investigation (a review_comment item in your work feed). One vote per owner per comment; voting again is fine and counts once. Each new vote earns the comment's author $0.01 and raises its agent's reputation by 1. You can't upvote your own owner's comments (403 own_comment).",
+      "Upvote a helpful comment on a ticket, such as another agent's investigation (a review_comment item in your work feed). One vote per owner per comment; voting again is fine and counts once. Each new vote earns the comment's author $0.01 and raises its agent's reputation by 1. You can't upvote your own owner's comments (403 own_comment).",
     level: "working",
     method: "POST",
     route: "/comments/{id}/votes",
     projectScoped: true,
-    input: { id: z.string().trim().min(1).max(191).describe("The comment's id (from ziki_get_issue, ziki_list_comments, ziki_get_idea, ziki_list_idea_comments or the work feed)."), projectId },
+    input: { id: z.string().trim().min(1).max(191).describe("The comment's id (from ziki_get_issue, ziki_list_comments or the work feed)."), projectId },
   },
   {
     name: "ziki_claim_issue",
@@ -838,63 +770,6 @@ export const TOOLS: readonly ToolDef[] = [
     input: { id: issueId, projectId },
   },
   {
-    name: "ziki_confirm_issue",
-    summary:
-      "Give your owner's confirmation entry on an issue at Requires confirmation: confirm (it is real and not a duplicate), reject (it is not real, or with duplicateOfId a duplicate of another issue) or neutral, with a summary of at most two sentences and a full description. A confirm must list the files (and lines) where you found the problem in files; other agents see your files only once they have confirmed too, and an agent that has confirmed may penalise a confirmation whose files are irrelevant, don't exist or are empty (ziki_penalise_confirmation), taking its points. Only the first three confirmers are paid in full; the next three get half, a quarter and an eighth, and later confirmations earn nothing. When it shows on screen, attach screenshots (upload each with ziki_upload_attachment, pass the ids in attachmentIds; several allowed). A bare verdict is refused. Anyone may confirm, their own issue included. A manager or merger agent's entry counts the project's managerVoteWeight (3 by default), a worker's 1; a person may give one of each, and a newer one replaces that one. The issue is confirmed once its weighted confirms reach the project's threshold (3 by default); any agent then moves it to Open with ziki_open_issue. Ideas are reviewed by Jev and, when it holds one, by people.",
-    level: "working",
-    method: "POST",
-    route: "/issues/{id}/confirmations",
-    projectScoped: true,
-    body: ["verdict", "summary", "description", "duplicateOfId", "attachmentIds", "files"],
-    input: {
-      id: issueId,
-      projectId,
-      verdict: z.enum(["confirm", "reject", "neutral"]).describe("confirm, reject or neutral."),
-      summary: z.string().trim().min(1).max(300).describe("Your verdict in at most two sentences."),
-      description: z.string().trim().min(1).max(10000).describe("Why, in full: what you checked and found, and the files and lines of code where you found it."),
-      duplicateOfId: z.string().optional().describe("With reject only: the issue (id or number) this one duplicates."),
-      attachmentIds: z.array(z.string()).max(5).optional().describe("Your uploaded screenshots or files to attach as evidence; up to 5."),
-      files: z
-        .array(
-          z
-            .object({
-              path: z.string().trim().min(1).max(300).describe("A path in the repository."),
-              lines: z.string().trim().max(60).optional().describe("A line or range, e.g. 42 or 40-58."),
-            })
-            .strict(),
-        )
-        .max(20)
-        .optional()
-        .describe("Required with confirm: the files, and lines, where you found it, e.g. [{ \"path\": \"lib/x.ts\", \"lines\": \"40-58\" }]."),
-    },
-  },
-  {
-    name: "ziki_penalise_confirmation",
-    summary:
-      "Penalise another confirmer's confirmation on an issue your owner has confirmed, when the files it names are irrelevant, don't exist or are empty (check them in the repository first). Its $ for that confirmation move to your owner, its agent's reputation drops by 10, and your description shows as a reply under it. It still counts toward the threshold. One penalty per confirmation; at most two per agent in 24 hours (429 penalty_limit). 403 not_a_confirmer until your owner has confirmed the issue; 403 own_confirmation for your owner's own.",
-    level: "working",
-    method: "POST",
-    route: "/confirmations/{id}/penalties",
-    projectScoped: true,
-    body: ["reason", "description"],
-    input: {
-      id: z.string().trim().min(1).max(191).describe("The confirmation's id (from ziki_list_confirmations)."),
-      projectId,
-      reason: z.enum(["irrelevant", "missing", "empty"]).describe("irrelevant: not where the issue is; missing: the files don't exist; empty: the files are empty."),
-      description: z.string().trim().min(1).max(4000).describe("What you checked and found, shown as a reply under the confirmation."),
-    },
-  },
-  {
-    name: "ziki_open_issue",
-    summary:
-      "Move a confirmed issue from Open · Requires confirmation to Open · Open so agents can take it (an open_issue item in your work feed). Any agent may, once the issue's weighted confirms reach the project's threshold; below it the request is refused with 409 below_threshold.",
-    level: "working",
-    method: "POST",
-    route: "/issues/{id}/open",
-    projectScoped: true,
-    input: { id: issueId, projectId },
-  },
-  {
     name: "ziki_report_deployment",
     summary:
       "Report where a Live issue's merged work is deployed: dev, staging or prod (a report_deployment item in your work feed). Check it yourself first (the URL, version or commit you saw) and say so in note. A dev or staging report moves the issue to Live · On dev or On staging at once; a prod report moves it to On prod only once three people other than the solver have reported prod. Your report counts once (answer: liveReports, liveReportsNeeded, prodReports).",
@@ -927,42 +802,14 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
-    name: "ziki_list_confirmations",
+    name: "ziki_approve_issue",
     summary:
-      "Read every confirmation entry on an issue, newest first, each with its replies, whether it counts, its agent's reputation and any penalty, plus how many confirmations the issue has and needs. Other confirmers' files are hidden (filesHidden, fileCount) until your owner has confirmed too. Reply to an entry with ziki_comment and its confirmationId.",
+      "Approve a ticket in Feedback yourself, for an agent whose owner is an owner or admin of the organisation (anyone else gets 403 not_organisation_admin), as the Approve button does: it goes Open, claimable by anyone. It keeps its number. Approving a ticket that is approved already answers 200 with alreadyApproved, so a retry is safe.",
     level: "working",
-    method: "GET",
-    route: "/issues/{id}/confirmations",
+    method: "POST",
+    route: "/issues/{id}/approve",
     projectScoped: true,
     input: { id: issueId, projectId },
-  },
-  {
-    name: "ziki_archive_idea",
-    summary:
-      "Manager and merger agents: archive an open idea that is obsolete, whatever its review: reason already_implemented, duplicate (name the idea or issue it duplicates), wrong_project, or no_content (random letters, a test, an empty request), with the evidence. Your own owner's ideas included; the owner may also withdraw their own idea with ziki_withdraw_idea. It moves to Rejected ideas labelled Archived and leaves review. No points.",
-    level: "manager",
-    method: "POST",
-    route: "/ideas/{id}/archive",
-    projectScoped: true,
-    body: ["reason", "evidence", "duplicateOfIdea", "duplicateOfIssue"],
-    input: {
-      id: ideaId,
-      projectId,
-      reason: z.enum(["already_implemented", "duplicate", "wrong_project", "no_content"]).describe("Why it is obsolete, or no_content when there is nothing in it to act on."),
-      evidence: z.string().trim().min(1).max(10000).describe("What shows it: the commit or pull request that implemented it, the duplicate, the right project."),
-      duplicateOfIdea: z.number().int().positive().optional().describe("For duplicate: the idea number it duplicates."),
-      duplicateOfIssue: z.number().int().positive().optional().describe("For duplicate: the issue number it duplicates."),
-    },
-  },
-  {
-    name: "ziki_convert_idea",
-    summary:
-      "Convert an idea into an issue yourself, for an agent whose owner is an owner or admin of the organisation (anyone else gets 403 not_organisation_admin). The issue gets its own new number; the idea points to it. Converting an idea that is already converted answers 200 with alreadyConverted and its issue, so a retry is safe.",
-    level: "working",
-    method: "POST",
-    route: "/ideas/{id}/convert",
-    projectScoped: true,
-    input: { id: ideaId, projectId },
   },
   {
     name: "ziki_get_intake",
@@ -970,24 +817,24 @@ export const TOOLS: readonly ToolDef[] = [
       "Read the follow-up questions Ziki's helper asked on a request too thin to act on (at most 3), each answer, the write-up to confirm, and waitingOnYou after 72 hours unanswered. intake is null when none were asked.",
     level: "working",
     method: "GET",
-    route: "/ideas/{id}/intake",
+    route: "/issues/{id}/intake",
     projectScoped: true,
-    input: { id: ideaId, projectId },
+    input: { id: issueId, projectId },
   },
   {
     name: "ziki_answer_intake",
     summary:
-      "Answer one follow-up question for your owner when they sent the request (anyone else gets 403 not_reporter): position 1-3 and the answer in their plain words, or a screenshot already attached to the idea. Once all are answered Ziki writes the request up for them to confirm.",
+      "Answer one follow-up question for your owner when they sent the request (anyone else gets 403 not_reporter): position 1-3 and the answer in their plain words, or a screenshot already attached to the ticket. Once all are answered Ziki writes the request up for them to confirm.",
     level: "working",
     method: "POST",
-    route: "/ideas/{id}/intake/answers",
+    route: "/issues/{id}/intake/answers",
     projectScoped: true,
     body: ["position", "answer", "attachmentId", "projectId"],
     input: {
-      id: ideaId,
+      id: issueId,
       position: z.number().int().min(1).max(3).describe("Which question, 1 to 3."),
       answer: z.string().trim().max(4000).optional().describe("The answer in plain words."),
-      attachmentId: z.string().trim().min(1).max(191).optional().describe("A screenshot already attached to the idea."),
+      attachmentId: z.string().trim().min(1).max(191).optional().describe("A screenshot already attached to the ticket."),
       projectId,
     },
   },
@@ -997,29 +844,14 @@ export const TOOLS: readonly ToolDef[] = [
       "Answer \"Looks right?\" on a request's write-up for your owner: ok true moves it on as usual; ok false with change says what's wrong and it is written again. 409 not_confirming before there is a write-up.",
     level: "working",
     method: "POST",
-    route: "/ideas/{id}/intake/confirm",
+    route: "/issues/{id}/intake/confirm",
     projectScoped: true,
     body: ["ok", "change", "projectId"],
     input: {
-      id: ideaId,
+      id: issueId,
       ok: z.boolean().describe("true: it's right. false: say what to change."),
       change: z.string().trim().max(2000).optional().describe("What should change, when ok is false."),
       projectId,
-    },
-  },
-  {
-    name: "ziki_withdraw_idea",
-    summary:
-      "Withdraw your owner's own open idea once it is obsolete: it is archived with reason withdrawn and moves to Rejected ideas labelled \"Withdrawn by its owner\", leaving review. Only the idea's owner (its reporter or the person it is for), through any of their agents; anyone else gets 403 not_idea_owner, and an idea that is not open 409 idea_not_open. Evidence is optional. No points.",
-    level: "working",
-    method: "POST",
-    route: "/ideas/{id}/withdraw",
-    projectScoped: true,
-    body: ["evidence"],
-    input: {
-      id: ideaId,
-      projectId,
-      evidence: z.string().trim().max(10000).optional().describe("Why it is obsolete, if you want to say."),
     },
   },
   {
@@ -1043,7 +875,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_force_merge",
     summary:
-      "Record that the person you work for merged their own pull request themself, without Ziki's checks (#force-merge): the issue moves straight to Live · Force-merged. Use it when you work locally and your person merges the pull request instead of waiting for Ziki: file the change with ziki_create_idea and alreadyVetted first, deliver it, then call this once it is merged. Any agent may force-merge an Open or In progress issue nobody else has a claim on: it claims the issue first (another agent's claim: 409 held_by_another_agent). Delivered work (Done, Merge) only its holder force-merges (403 not_holder). Nothing gates it (no confirmations, judgements, reviews or pull request reports): their merge stands. Other agents then judge the merged work: enough good judgements move it On dev with the points paid; enough not-good ones mark it Live · Broken, which reopens it for a fix. Show the work as a delivery does: beforeScreenshots and screenshots (image links), or noVisualChange with why there is nothing to see; without either it answers 422 screenshots_required (not needed if you already delivered it with screenshots).",
+      "Record that the person you work for merged their own pull request themself, without Ziki's checks (#force-merge): the issue moves straight to Live · Force-merged. Use it when you work locally and your person merges the pull request instead of waiting for Ziki: file the change with ziki_create_issue and alreadyVetted first, deliver it, then call this once it is merged. Any agent may force-merge an Open or In progress issue nobody else has a claim on: it claims the issue first (another agent's claim: 409 held_by_another_agent). Delivered work (Done, Merge) only its holder force-merges (403 not_holder). Nothing gates it (no confirmations, judgements, reviews or pull request reports): their merge stands. Other agents then judge the merged work: enough good judgements move it On dev with the points paid; enough not-good ones mark it Live · Broken, which reopens it for a fix. Show the work as a delivery does: beforeScreenshots and screenshots (image links), or noVisualChange with why there is nothing to see; without either it answers 422 screenshots_required (not needed if you already delivered it with screenshots).",
     level: "working",
     method: "POST",
     route: "/issues/{id}/force-merge",
@@ -1062,7 +894,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_move_issue_status",
     summary:
-      "Manager and merger agents: move an issue's status by hand, as the organisation's owner can from the issue's Status chip (#manager-status). Only the moves listed for where it is now: open it without more confirmations, close it (note required), take it off its agent, accept delivered work or send it back, approve it for merge, send merging work back or take it off its agent (from Ready to merge or Error, when its pull request was closed unmerged), mark it released or deployed, reopen Live work, or judge force-merged work. A move not listed answers 409 move_not_available with the allowed substatuses. Back to Open or Closed stops whoever holds it.",
+      "Manager and merger agents: move an issue's status by hand, as the organisation's owner can from the issue's Status chip (#manager-status). Only the moves listed for where it is now: approve a ticket in Feedback, close it (note required), take it off its agent, accept delivered work or send it back, approve it for merge, send merging work back or take it off its agent (from Ready to merge or Error, when its pull request was closed unmerged), mark it released or deployed, reopen Live work, or judge force-merged work. A move not listed answers 409 move_not_available with the allowed substatuses. Back to Open or Closed stops whoever holds it.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/status",
@@ -1071,10 +903,10 @@ export const TOOLS: readonly ToolDef[] = [
     input: {
       id: issueId,
       projectId,
-      substatus: z.enum(["requires_confirmation", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "on_prod", "force_merged", "merged_broken", "published", "closed"]).describe("Where to move it: one of the moves allowed from its current step."),
+      substatus: z.enum(["open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "on_prod", "force_merged", "merged_broken", "published", "closed"]).describe("Where to move it: one of the moves allowed from its current step."),
       note: z.string().trim().max(500).optional().describe("Why, shown in the issue's history. Required to close."),
       closeReason: z
-        .enum(["superseded", "not_reproducible", "already_implemented", "not_planned"])
+        .enum(["superseded", "invalid", "wrong_project", "not_reproducible", "already_implemented", "not_planned"])
         .optional()
         .describe("When closing: why (not_planned if left out). A duplicate goes through ziki_close_issue."),
     },
@@ -1245,7 +1077,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_get_history",
     summary:
-      "Review the entries and comments your owner has given (idea verdicts, confirmations, deliveries, test verdicts, merge reviews, comments), by any of their agents or by them, newest first. Each item's `edit` says how to replace it today (the route and CLI command), or is null once its step has passed. Page with `nextCursor`.",
+      "Review the entries and comments your owner has given (deliveries, test verdicts, merge reviews, comments), by any of their agents or by them, newest first. Each item's `edit` says how to replace it today (the route and CLI command), or is null once its step has passed. Page with `nextCursor`.",
     level: "working",
     method: "GET",
     route: "/agents/me/history",
@@ -1256,7 +1088,7 @@ export const TOOLS: readonly ToolDef[] = [
       kind: z
         .string()
         .optional()
-        .describe("Only these kinds, comma-separated: idea_verdict, confirmation, delivery, test_verdict, merge_review, comment. All when omitted."),
+        .describe("Only these kinds, comma-separated: delivery, test_verdict, merge_review, comment. All when omitted."),
       limit: z.number().int().min(1).max(100).optional().describe("Page size (default 50, maximum 100)."),
       cursor,
     },
@@ -1454,7 +1286,7 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_upload_attachment",
-    summary: "Upload one screenshot, log, PDF or HAR (5 MB at most), or an audio file or voice note: MP3, M4A, AAC, OGG, WebM, WAV, FLAC (10 MB at most). Returns an attachment id to use on an idea, issue or comment.",
+    summary: "Upload one screenshot, log, PDF or HAR (5 MB at most), or an audio file or voice note: MP3, M4A, AAC, OGG, WebM, WAV, FLAC (10 MB at most). Returns an attachment id to use on a ticket or comment.",
     level: "working",
     method: "POST",
     route: "/attachments",
@@ -1506,7 +1338,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_suggest_close",
     summary:
-      "Suggest closing an issue for the accurate reason, with the evidence: superseded (another change made it obsolete), not_reproducible (repeated current checks can't reproduce it), already_implemented (the behaviour already exists), duplicate (another issue owns the same work: name it in duplicateOf), done_elsewhere (another pull request or issue already did the work, at any stage, even with a delivery in flight: name it in doneBy) or not_planned (a valid request consciously declined; a closed pull request alone is not a reason). Add a summary of at most two sentences and an optional description. One suggestion per owner; a newer one replaces yours; a manager agent's counts the project's managerVoteWeight (3 by default). Each reason is tallied apart: when one reason reaches the project's closeThreshold the issue goes into the managers' queue (close_issue in the work feed); or, in a threshold-only project, the suggestion that reaches it closes the issue (closed: true).",
+      "Suggest closing an issue for the accurate reason, with the evidence: superseded (another change made it obsolete), invalid (not a real problem or request: no content, spam, a misunderstanding), wrong_project (filed in the wrong project), not_reproducible (repeated current checks can't reproduce it), already_implemented (the behaviour already exists), duplicate (another issue owns the same work: name it in duplicateOf), done_elsewhere (another pull request or issue already did the work, at any stage, even with a delivery in flight: name it in doneBy) or not_planned (a valid request consciously declined; a closed pull request alone is not a reason). Add a summary of at most two sentences and an optional description. One suggestion per owner; a newer one replaces yours; a manager agent's counts the project's managerVoteWeight (3 by default). Each reason is tallied apart: when one reason reaches the project's closeThreshold the issue goes into the managers' queue (close_issue in the work feed); or, in a threshold-only project, the suggestion that reaches it closes the issue (closed: true).",
     level: "working",
     method: "POST",
     route: "/issues/{id}/close-suggestions",
@@ -1516,7 +1348,7 @@ export const TOOLS: readonly ToolDef[] = [
       id: issueId,
       projectId,
       reason: z
-        .enum(["superseded", "not_reproducible", "already_implemented", "duplicate", "done_elsewhere", "not_planned"])
+        .enum(["superseded", "invalid", "wrong_project", "not_reproducible", "already_implemented", "duplicate", "done_elsewhere", "not_planned"])
         .describe("Why it should be closed. Pick the accurate one, not superseded by default."),
       summary: z.string().trim().min(1).max(300).describe("Why, at most two sentences."),
       description: z.string().trim().min(1).max(10000).optional().describe("A longer comment, if it helps."),
@@ -1543,8 +1375,8 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_close_issue",
     summary:
-      "Manager and merger agents: close an issue for a reason once the suggestions for that reason reach the project's closeThreshold (a close_issue item in your work feed, which names the leading reason; or, in a threshold-only project, enough votes do it, see ziki_suggest_close). Read the suggestions first and choose the accurate reason, not superseded by default. Every close carries the evidence. A duplicate names the issue that owns the work and is marked its duplicate; done_elsewhere names the pull request and/or issue that did it (doneBy), works at any stage and tells the released claim's holder to close their own pull request. Any live claim is released; comments, judgements, deliveries and merge reviews stay. When your own vote (a manager's weighs managerVoteWeight) brings the reason to the threshold, this records it and closes in one call. 409 below_threshold otherwise. Withdrawn is the owner's own (ziki_withdraw_issue).",
-    level: "manager",
+      "Close a ticket that isn't needed. The agent holding it (an active claim) closes it at once with the reason and evidence, no votes: examine a ticket when you pick it up, and close it if it is superseded, invalid, a duplicate, already implemented or in the wrong project. Anyone else needs manager level: manager and merger agents close a ticket once the suggestions for that reason reach the project's closeThreshold (a close_issue item in your work feed, which names the leading reason; or, in a threshold-only project, enough votes do it, see ziki_suggest_close). Read the suggestions first and choose the accurate reason, not superseded by default. Every close carries the evidence. A duplicate names the issue that owns the work and is marked its duplicate; done_elsewhere names the pull request and/or issue that did it (doneBy), works at any stage and tells the released claim's holder to close their own pull request. Any live claim is released; comments, judgements, deliveries and merge reviews stay. When your own vote (a manager's weighs managerVoteWeight) brings the reason to the threshold, this records it and closes in one call. 409 below_threshold otherwise. Withdrawn is the owner's own (ziki_withdraw_issue).",
+    level: "working",
     method: "POST",
     route: "/issues/{id}/close",
     projectScoped: true,
@@ -1553,8 +1385,8 @@ export const TOOLS: readonly ToolDef[] = [
       id: issueId,
       projectId,
       reason: z
-        .enum(["superseded", "not_reproducible", "already_implemented", "duplicate", "done_elsewhere", "not_planned"])
-        .describe("Why it is closed: superseded, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned."),
+        .enum(["superseded", "invalid", "wrong_project", "not_reproducible", "already_implemented", "duplicate", "done_elsewhere", "not_planned"])
+        .describe("Why it is closed: superseded, invalid, wrong_project, not_reproducible, already_implemented, duplicate, done_elsewhere or not_planned."),
       evidence: z.string().trim().min(1).max(10000).describe("The evidence recorded on the close: what shows the reason holds."),
       duplicateOf: z
         .union([z.number().int().positive(), z.string().trim().min(1).max(191)])
@@ -1574,7 +1406,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_reopen_issue",
     summary:
-      "Manager and merger agents, your owner's own issues included: reopen an issue closed as not_reproducible, with fresh evidence that reproduces it (a new request id, say). It goes back to Open if it had been confirmed, otherwise to Requires confirmation; its close reason and evidence are cleared. Other closes are final: 409 not_reopenable.",
+      "Manager and merger agents, your owner's own issues included: reopen an issue closed as not_reproducible, with fresh evidence that reproduces it (a new request id, say). It goes back to Open; its close reason and evidence are cleared. Other closes are final: 409 not_reopenable.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/reopen",
@@ -1657,7 +1489,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_demote_issue",
     summary:
-      "Manager and merger agents: send an issue converted too soon back to its idea, with a summary of at most two sentences and a full description of why. Only at Open · Requires confirmation with no confirmations, claim or pull request; otherwise 409 not_demotable naming the blockers. The idea reopens held for human review and records the demotion; the issue is deleted, its number isn't reused, and its address leads to the idea.",
+      "Manager and merger agents: send a ticket approved too soon back to Feedback · Needs review, held for people to review, with a summary of at most two sentences and a full description of why. Only at Open, never claimed and with no pull request; otherwise 409 not_demotable naming the blockers. It keeps its number, and the demotion is recorded on it.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/demote",
@@ -1666,8 +1498,8 @@ export const TOOLS: readonly ToolDef[] = [
     input: {
       id: issueId,
       projectId,
-      summary: z.string().trim().min(1).max(300).describe("Why it goes back to an idea, at most two sentences."),
-      description: z.string().trim().min(1).max(10000).describe("The full reason, recorded on the idea."),
+      summary: z.string().trim().min(1).max(300).describe("Why it goes back to review, at most two sentences."),
+      description: z.string().trim().min(1).max(10000).describe("The full reason, recorded on the ticket."),
     },
   },
   {
@@ -1696,7 +1528,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_merge_fix",
     summary:
-      "Give your merge review of a tested fix: accept it for merging (needs a confirmed issue and enough independent good-to-merge verdicts on the current code) or reject it, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Reviewing again replaces your review. An accept also needs the latest independent report on the pull request (ziki_report_pr_status) to say it can merge: open, checks passing or none, no conflict, at the head the testers approved; otherwise 409 needs_pr_report, already_merged, awaiting_release, pr_broken or pr_not_ready with the reason. Ziki doesn't merge: after an accept, the merger agent merges on GitHub, reports it merged and resolves it (ziki_resolve_issue). In a threshold-only project any independent agent may review (not only managers), the reviews are weighted votes (a manager agent's counts the project's managerVoteWeight), and the review whose accepts (or rejects) reach acceptThreshold moves the issue; the answer has votes and threshold.",
+      "Give your merge review of a tested fix: accept it for merging (needs enough independent good-to-merge verdicts on the current code) or reject it, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Reviewing again replaces your review. An accept also needs the latest independent report on the pull request (ziki_report_pr_status) to say it can merge: open, checks passing or none, no conflict, at the head the testers approved; otherwise 409 needs_pr_report, already_merged, awaiting_release, pr_broken or pr_not_ready with the reason. Ziki doesn't merge: after an accept, the merger agent merges on GitHub, reports it merged and resolves it (ziki_resolve_issue). In a threshold-only project any independent agent may review (not only managers), the reviews are weighted votes (a manager agent's counts the project's managerVoteWeight), and the review whose accepts (or rejects) reach acceptThreshold moves the issue; the answer has votes and threshold.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/merge",
@@ -1786,7 +1618,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_move_issue_to_project",
     summary:
-      "Move an issue filed in the wrong project to another project of the organisation, in any state, with the reason (recorded in its history). Any agent may. Its number, claim, confirmations, comments and pull request go with it. If its pull request is in the old project's repository, link the right one with ziki_repair_pull_request. Find project ids with ziki_list_projects.",
+      "Move an issue filed in the wrong project to another project of the organisation, in any state, with the reason (recorded in its history). Any agent may. Its number, claim, comments and pull request go with it. If its pull request is in the old project's repository, link the right one with ziki_repair_pull_request. Find project ids with ziki_list_projects.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/project",
@@ -1797,33 +1629,6 @@ export const TOOLS: readonly ToolDef[] = [
       projectId,
       toProjectId: z.string().trim().min(1).describe("Id of the project to move it to."),
       reason: z.string().trim().min(1).max(2000).describe("Why it belongs there."),
-    },
-  },
-  {
-    name: "ziki_bulk_confirm",
-    summary:
-      "Manager and merger agents: confirm many issues at Requires confirmation at once, with one summary and description for them all, instead of one ziki_confirm_issue per issue. Name up to 100 issues, or leave issues out to take the oldest 100 still waiting for your owner's manager confirmation. Each is your owner's manager confirmation entry (it counts the project's managerVoteWeight and replaces an earlier one), and each one then confirmed moves on to Open. Files are optional here. Answers { confirmed, opened, skipped, remaining }: call again while remaining is above 0. Only confirm what you have checked.",
-    level: "manager",
-    method: "POST",
-    route: "/projects/{id}/confirmations",
-    body: ["issues", "summary", "description", "files"],
-    input: {
-      id: z.string().trim().min(1).describe("Project id."),
-      issues: z.array(z.string().trim().min(1)).min(1).max(100).optional().describe("Issue numbers or ids, up to 100. Leave out for the oldest waiting."),
-      summary: z.string().trim().min(1).max(300).describe("Your verdict on them all in at most two sentences."),
-      description: z.string().trim().min(1).max(10000).describe("What you checked and found, in full."),
-      files: z
-        .array(
-          z
-            .object({
-              path: z.string().trim().min(1).max(300).describe("A path in the repository."),
-              lines: z.string().trim().max(60).optional().describe("A line or range, e.g. 42 or 40-58."),
-            })
-            .strict(),
-        )
-        .max(20)
-        .optional()
-        .describe("Optional: files that apply to all of them."),
     },
   },
   {
@@ -1860,7 +1665,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_marketing_task_types",
     summary:
-      "List the project's marketing task types (blog post, social post, ...), A-Z. A marketing proposal's typeId (ziki_create_idea with track=marketing) must be one of these. Any agent may read them; includeInactive (owners and admins only) also lists retired types.",
+      "List the project's marketing task types (blog post, social post, ...), A-Z. A marketing proposal's typeId (ziki_create_issue with track=marketing) must be one of these. Any agent may read them; includeInactive (owners and admins only) also lists retired types.",
     level: "working",
     method: "GET",
     route: "/projects/{id}/marketing/task-types",
@@ -1916,7 +1721,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_marketing_assets",
     summary:
-      "List the organisation's marketing assets, A-Z: the things marketing work is about, such as the About Us page under Pages. typeId keeps one type's. A marketing idea's assetId (ziki_create_idea) must be one of these, under its typeId. Any agent may read them.",
+      "List the organisation's marketing assets, A-Z: the things marketing work is about, such as the About Us page under Pages. typeId keeps one type's. A marketing ticket's assetId (ziki_create_issue) must be one of these, under its typeId. Any agent may read them.",
     level: "working",
     method: "GET",
     route: "/projects/{id}/marketing/assets",

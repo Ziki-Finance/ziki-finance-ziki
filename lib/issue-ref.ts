@@ -44,7 +44,7 @@ export function issueHref(issue: { number: number; project: { slug: string; orga
 
 
 type Scope = { organisationId?: Prisma.BugWhereInput["organisationId"] };
-type Db = Pick<PrismaClient, "bug" | "idea"> | Prisma.TransactionClient;
+type Db = Pick<PrismaClient, "bug" | "issueNumberAlias"> | Prisma.TransactionClient;
 
 /**
  * Resolves a route reference to the issue's internal id and number inside
@@ -61,14 +61,14 @@ export async function resolveIssueRef(
     if (!scope.organisationId) return null;
     const issue = await db.bug.findFirst({ where: { number: ref.number, organisationId: scope.organisationId }, select: { id: true, number: true } });
     if (issue) return issue;
-    // #1627: numbers are one sequence per organisation (#one-number), so a converted idea's number names the issue it
-    // became.
+    // #1627, #one-ticket: an old number that names another ticket (a converted idea's number names the issue it
+    // became) resolves through its alias.
     if (typeof scope.organisationId !== "string") return null;
-    const idea = await db.idea.findFirst({
-      where: { number: ref.number, organisationId: scope.organisationId, issueId: { not: null } },
-      select: { issue: { select: { id: true, number: true } } },
+    const alias = await db.issueNumberAlias.findUnique({
+      where: { organisationId_number: { organisationId: scope.organisationId, number: ref.number } },
+      select: { bug: { select: { id: true, number: true } } },
     });
-    return idea?.issue ?? null;
+    return alias?.bug ?? null;
   }
   return db.bug.findUnique({ where: { id: ref.id, ...scope }, select: { id: true, number: true } });
 }

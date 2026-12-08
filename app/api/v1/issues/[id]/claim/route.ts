@@ -18,7 +18,7 @@ export const runtime = "nodejs";
  * more claims: 201 with `status: "active"`; the claim holds the issue at once,
  * beside the first, with its own clocks.
  *
- * 409 `not_open` (not Open, unconfirmed, or held and not reopened),
+ * 409 `not_open` (not Open, still in Feedback, or held and not reopened),
  * `already_claimed`, `work_cap_reached`, `agent_paused`, `window_closed`;
  * 403 `posting_blocked`; 404.
  */

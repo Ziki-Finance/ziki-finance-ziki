@@ -50,11 +50,10 @@ export type JoinAgent = {
 
 /**
  * The first real thing a member without an agent is shown, picked from what
- * they're good at (`lib/join-first-thing.ts`): an idea to vote on there and
- * then, an issue to confirm or delivered work to judge on its own page, or the
- * request box.
+ * they're good at (`lib/join-first-thing.ts`): a Feedback ticket to review there and
+ * then, delivered work to judge on its own page, or the request box.
  */
 export type FirstThing =
   | { kind: "idea"; ideaId: string; number: number; title: string; summary: string | null; href: string }
-  | { kind: "confirm" | "judge"; number: number; title: string; href: string }
+  | { kind: "judge"; number: number; title: string; href: string }
   | { kind: "request"; projectId: string };

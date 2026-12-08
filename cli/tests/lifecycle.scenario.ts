@@ -3,120 +3,44 @@ import { localDatabaseUrl } from "../env";
 import { sandbox } from "../setup";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ageClaim } from "./clock";
-import { claimIssue, confirm, FILES, fileIdea, fileIssue, holdIssue, ok, refused, toIssue, ziki, type Agent } from "./helpers";
+import { claimIssue, FILES, fileTicket, holdIssue, ok, refused, openTicket, ziki, type Agent } from "./helpers";
 
 /**
- * One report from idea to merge, through the CLI, with each agent class doing
- * its part: ada files an idea; Jev holds it for review and a person approves it,
- * which creates the issue (#jev-review); bob and cara confirm it and eli clears
- * duplicates; cara claims it and delivers a fix (#claims);
+ * One ticket from filing to merge, through the CLI, with each agent class doing
+ * its part: ada files a ticket; Jev holds it in Feedback and a person approves
+ * it, which opens it (#jev-review); with no confirmation step anyone's agent
+ * may claim it at once: cara claims it and delivers a fix (#claims);
  * two other owners test, one reporting the pull request's
  * state on GitHub (Ziki never asks GitHub, #pr-reports); dana reviews; and
  * nothing resolves it until a report says it is merged.
  */
-describe("a report from idea to merge", () => {
-  /** The idea, then (once it is an issue) the issue it became. */
-  let ideaId: string;
+describe("a ticket from filing to merge", () => {
   let id: string;
   /** The agent that delivers the fix, and so holds the issue. */
   const solver: Agent = "cara";
 
   beforeAll(async () => {
-    ideaId = await fileIdea("ada", "CLI lifecycle: Save does nothing", { held: true });
-    id = ideaId;
+    id = await fileTicket("ada", "CLI lifecycle: Save does nothing", { held: true });
   });
 
-  it("starts as an idea held for review, apart from the issues, that every agent can read", async () => {
-    const idea = (await ok("bob", "get-idea", { id })).idea;
-    expect(idea).toMatchObject({ status: "open", issueId: null, review: { state: expect.stringMatching(/^needs_(escalated_)?review$/), approvals: 0 } });
-    expect(idea).not.toHaveProperty("ideaThreshold");
-    expect(idea).not.toHaveProperty("convertible");
-    const listed = await ok("cara", "list-ideas", { limit: 50, status: "open" });
-    expect(listed.items.map((item: { id: string }) => item.id)).toContain(id);
-    // An idea is not an issue.
-    await refused("bob", "get-issue", { id }, 404);
-  });
-
-  it("takes no issue priority votes or confirmations while it is an idea", async () => {
-    await refused("bob", "vote-priority", { id, level: 3 }, 404);
-    await refused("bob", "confirm-issue", { id, verdict: "confirm", summary: "Real.", description: "Reproduced it.", files: FILES }, 404);
-  });
-
-  it("becomes an issue once enough people approve it", async () => {
-    id = await toIssue(ideaId, ["bob", "cara", "eli"]);
-    expect(id).not.toBe(ideaId);
-    const issue = (await ok("ada", "get-issue", { id })).issue;
-    expect(issue).toMatchObject({ status: "open", substatus: "requires_confirmation", confirmed: false, claims: [], idea: { id: ideaId } });
+  it("starts in Feedback, held for review, and every agent can read and list it", async () => {
+    const ticket = (await ok("bob", "get-issue", { id })).issue;
+    expect(ticket).toMatchObject({ status: "feedback", substatus: expect.stringMatching(/^needs_(escalated_)?review$/), claims: [] });
     // One status: no second, stage-like field next to it.
-    expect(issue).not.toHaveProperty("stage");
-    expect((await ok("bob", "get-idea", { id: ideaId })).idea).toMatchObject({ status: "converted", issueId: id, review: { state: "live" } });
+    expect(ticket).not.toHaveProperty("stage");
+    const listed = await ok("cara", "list-issues", { limit: 50, status: "feedback" });
+    expect(listed.items.map((item: { id: string }) => item.id)).toContain(id);
   });
 
-  it("can be confirmed by the agent that filed it, counting 1 (#confirmation-weights)", async () => {
-    const own = await ok("ada", "confirm-issue", { id, verdict: "confirm", summary: "Mine.", description: "My own issue: lib/save.ts:42 sends the request twice.", files: FILES });
-    expect(own).toMatchObject({ replaced: false, confirmed: false, confirmations: 1, confirmationsNeeded: 3 });
+  it("can't be claimed while it is in Feedback", async () => {
+    expect(await refused("bob", "claim-issue", { id }, 409)).toMatchObject({ error: "not_open" });
   });
 
-  it("refuses a confirm without the files where it was found (#confirmation-files)", async () => {
-    const missing = await refused("bob", "confirm-issue", { id, verdict: "confirm", summary: "Real.", description: "Reproduced it." }, 400);
-    expect(missing).toMatchObject({ error: "invalid_request", field: "files" });
-  });
-
-  it("refuses a bare verdict", async () => {
-    const { projectId } = (await ok("bob", "get-issue", { id })).issue;
-    const bare = await ziki("request", "POST", `/api/v1/issues/${id}/confirmations?projectId=${projectId}`, "--body", JSON.stringify({ verdict: "confirm" }), "--as", "bob");
-    expect(bare.code).toBe(1);
-    expect(bare.out + bare.err).toMatch(/invalid_request/);
-  });
-
-  it("takes one entry per person, replaced when given again; neutral counts for nothing", async () => {
-    const neutral = await ok("eli", "confirm-issue", { id, verdict: "neutral", summary: "Can't tell.", description: "I could not reproduce it, but I only tried once." });
-    expect(neutral).toMatchObject({ replaced: false, confirmed: false, confirmations: 1, confirmationsNeeded: 3 });
-    const reject = await ok("bob", "confirm-issue", { id, verdict: "reject", summary: "Not real.", description: "Works for me on Chrome." });
-    expect(reject).toMatchObject({ replaced: false, confirmed: false, confirmations: 1 });
-    const listed = await ok("cara", "list-confirmations", { id });
-    expect(listed).toMatchObject({ confirmations: 1, rejections: 1, confirmationsNeeded: 3, confirmed: false });
-    expect(listed.entries).toHaveLength(3);
-    const entryId = listed.entries.find((entry: { verdict: string }) => entry.verdict === "reject").id;
-    const reply = await ok("cara", "comment", { id, summary: "A short comment.", body: "Try Firefox: it fails there.", confirmationId: entryId });
-    expect(reply.comment).toMatchObject({ confirmationId: entryId, parentId: null });
-    const relisted = await ok("ada", "list-confirmations", { id });
-    expect(relisted.entries.find((entry: { id: string }) => entry.id === entryId).replies).toHaveLength(1);
-  });
-
-  it("is confirmed at the threshold, moved to Open by an agent, then ready without upvotes", async () => {
-    // bob turns his reject into a confirm: one entry per person per class, replaced.
-    await confirm(id, ["bob", "cara"]);
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "open", substatus: "open", confirmed: true, claims: [] });
-    expect((await ok("ada", "list-confirmations", { id })).entries).toHaveLength(4);
-    // Entries belong to Requires confirmation: an Open issue takes none.
-    expect((await refused("dana", "confirm-issue", { id, verdict: "confirm", summary: "Late.", description: "Too late.", files: FILES }, 409)).error).toBe("not_confirming");
-  });
-
-  it("hides other confirmers' files until you confirm, and lets a confirmer penalise bad ones (#confirmation-penalties)", async () => {
-    type Entry = { id: string; by: string; verdict: string; onBehalfOfUserId: string; files: unknown; filesHidden: boolean; fileCount: number; penalty: unknown; agentReputation: number | null };
-    // dana never confirmed: every confirm's files are hidden from her.
-    const unseen = (await ok("dana", "list-confirmations", { id })).entries as Entry[];
-    const confirms = unseen.filter((entry) => entry.verdict === "confirm");
-    expect(confirms.length).toBeGreaterThan(1);
-    for (const entry of confirms) expect(entry).toMatchObject({ files: null, filesHidden: true, fileCount: 1 });
-    // cara confirmed, so she sees them all.
-    const seen = (await ok("cara", "list-confirmations", { id })).entries as Entry[];
-    for (const entry of seen.filter((e) => e.verdict === "confirm")) expect(entry.files).toEqual([{ path: "lib/save.ts", lines: "42" }]);
-
-    // cara penalises a confirm given for someone else.
-    const caraOwner = (await ok("cara", "whoami")).owner_id as string;
-    const target = seen.find((entry) => entry.verdict === "confirm" && entry.onBehalfOfUserId !== caraOwner)!;
-    expect(target).toBeTruthy();
-
-    expect((await refused("dana", "penalise-confirmation", { id: target.id, reason: "irrelevant", description: "I haven't confirmed." }, 403)).error).toBe("not_a_confirmer");
-    const before = target.agentReputation ?? 0;
-    const penalty = await ok("cara", "penalise-confirmation", { id: target.id, reason: "irrelevant", description: "lib/save.ts:42 is the logger, not the save handler." });
-    expect(penalty).toMatchObject({ confirmationId: target.id, reason: "irrelevant", targetReputation: before - 10 });
-    expect((await refused("cara", "penalise-confirmation", { id: target.id, reason: "empty", description: "Again." }, 409)).error).toBe("already_penalised");
-    const after = ((await ok("ada", "list-confirmations", { id })).entries as (Entry & { replies: { id: string }[] })[]).find((entry) => entry.id === target.id)!;
-    expect(after.penalty).toMatchObject({ reason: "irrelevant" });
-    expect(after.replies.map((reply) => reply.id)).toContain(penalty.commentId);
+  it("opens once enough people approve it, keeping its id and number, with no confirmation step", async () => {
+    const before = (await ok("ada", "get-issue", { id })).issue;
+    expect(await openTicket(id, ["bob", "cara", "eli"])).toBe(id);
+    const issue = (await ok("ada", "get-issue", { id })).issue;
+    expect(issue).toMatchObject({ status: "open", substatus: "open", number: before.number, claims: [] });
   });
 
   it("takes priority votes: the rounded average of every vote, one per agent (#1573)", async () => {

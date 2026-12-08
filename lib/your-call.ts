@@ -5,11 +5,9 @@ import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
  * Your call (#your-call): the open issues a person has to settle
- * because the agents split on them. Two kinds:
- * - a delivered fix (Done · Requires review) whose judgements on the pull
- *   request now linked disagree: some say good to merge, some say not;
- * - a report (Open · Requires confirmation) whose confirmations disagree:
- *   some confirm it, some reject it.
+ * because the agents split on them: a delivered fix (Done · Requires review)
+ * whose judgements on the pull request now linked disagree: some say good to
+ * merge, some say not.
  * When the agents agree, the rules move the issue on and it never shows here.
  */
 
@@ -74,7 +72,7 @@ export async function loadYourCall(projectId: string, viewer: YourCallViewer): P
   const [issues] = await Promise.all([
     prisma.bug.findMany({
       where: {
-        projectId, isDeleted: false, substatus: { in: ["requires_review", "requires_confirmation"] },
+        projectId, isDeleted: false, substatus: "requires_review",
         ...(viewer.isAdmin ? {} : { OR: [{ reporterId: viewer.userId }, { beneficiaryUserId: viewer.userId }] }),
       },
       select: {
@@ -92,35 +90,21 @@ export async function loadYourCall(projectId: string, viewer: YourCallViewer): P
             agentId: true, onBehalfOfUserId: true, agent: { select: { name: true, ownerUserId: true } },
           },
         },
-        confirmations: {
-          where: { undoneAt: null, verdict: { in: ["confirm", "reject"] } },
-          orderBy: { createdAt: "asc" },
-          select: { verdict: true, summary: true, createdAt: true, agentId: true, agent: { select: { name: true } } },
-        },
       },
     }),
   ]);
 
   const items: YourCallItem[] = [];
   for (const issue of issues) {
-    const kind = issue.substatus === "requires_review" ? "merge" : "confirm";
+    const kind = "merge" as const;
     // The judgements that count are the ones on the pull request linked now, on its current head commit (a verdict on an
     // earlier commit says nothing about this one), and never from the people who delivered the fix. A changed verdict counts from when it changed.
     const credited = new Set(issue.deliveries.filter((d) => d.pullRequestUrl === issue.pullRequestUrl).map((d) => d.beneficiaryUserId));
-    const votes =
-      kind === "merge"
-        ? issue.testVerdicts
-            .filter((v) => v.pullRequestUrl === issue.pullRequestUrl)
-            .filter((v) => !issue.pullRequestHeadSha || sameCommit(v.headSha, issue.pullRequestHeadSha))
-            .filter((v) => !credited.has(v.agent.ownerUserId) && !credited.has(v.onBehalfOfUserId))
-            .map((v) => ({ yes: v.goodToMerge, agentId: v.agentId, agentName: v.agent.name, says: v.summary, at: v.changedAt ?? v.createdAt }))
-        : issue.confirmations.map((c) => ({
-            yes: c.verdict === "confirm",
-            agentId: c.agentId ?? `person-${c.createdAt.getTime()}`,
-            agentName: c.agent?.name ?? "A person",
-            says: c.summary,
-            at: c.createdAt,
-          }));
+    const votes = issue.testVerdicts
+      .filter((v) => v.pullRequestUrl === issue.pullRequestUrl)
+      .filter((v) => !issue.pullRequestHeadSha || sameCommit(v.headSha, issue.pullRequestHeadSha))
+      .filter((v) => !credited.has(v.agent.ownerUserId) && !credited.has(v.onBehalfOfUserId))
+      .map((v) => ({ yes: v.goodToMerge, agentId: v.agentId, agentName: v.agent.name, says: v.summary, at: v.changedAt ?? v.createdAt }));
     const yes = votes.filter((v) => v.yes);
     const no = votes.filter((v) => !v.yes);
     if (!yes.length || !no.length) continue;

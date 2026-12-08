@@ -1,12 +1,13 @@
 /**
  * Marketing for a fixture organisation (#marketing-assets): the default marketing task types, a few assets in each
  * (with scores where it has been rated), marketing tickets on those assets in every marketing state, and a few
- * marketing ideas still waiting as ideas. The Demo organisation has its own, richer set (generate.ts); the other
+ * still in Feedback, waiting for review. The Demo organisation has its own, richer set (generate.ts); the other
  * fixture organisations call this so their Marketing pages have something to show. Ids start with the caller's
  * prefix, so a rerun of the organisation replaces only its own rows.
  */
 import type { PrismaClient, Status, Substatus } from "@prisma/client";
 import { DEFAULT_MARKETING_TASK_TYPES } from "../../../lib/marketing/default-task-types";
+import { assetSlugBase } from "../../../lib/marketing/asset-slug";
 
 const MINUTE = 60_000;
 
@@ -88,6 +89,7 @@ export async function loadMarketing(db: PrismaClient, fx: MarketingFixture): Pro
         organisationId: fx.organisationId,
         typeId: typeId(asset.type),
         name: asset.name,
+        slug: assetSlugBase(asset.name),
         url: asset.url ? asset.url(fx.site) : null,
         ...(asset.score ? { score: asset.score[0], scoreNote: asset.score[1], scoredAt: new Date(fx.now - 3 * 24 * 60 * MINUTE) } : {}),
         createdAt: new Date(fx.now - 50 * 24 * 60 * MINUTE + index * 1000),
@@ -95,7 +97,7 @@ export async function loadMarketing(db: PrismaClient, fx: MarketingFixture): Pro
     });
   }
 
-  // In number order: a trigger numbers issues and ideas from the organisation's counter.
+  // In number order: a trigger numbers tickets from the organisation's counter.
   for (const [index, ticket] of TICKETS.entries()) {
     const held = ticket.substatus !== "open" && ticket.substatus !== "closed";
     await db.bug.create({
@@ -120,7 +122,7 @@ export async function loadMarketing(db: PrismaClient, fx: MarketingFixture): Pro
     });
   }
   for (const [index, idea] of IDEAS.entries()) {
-    await db.idea.create({
+    await db.bug.create({
       data: {
         id: `${fx.prefix}-midea-${index + 1}`,
         organisationId: fx.organisationId,
@@ -132,6 +134,8 @@ export async function loadMarketing(db: PrismaClient, fx: MarketingFixture): Pro
         summary: idea.summary,
         description: `## Summary\n\n${idea.summary}\n`,
         rationale: idea.rationale,
+        status: "feedback",
+        substatus: "needs_review",
         reporterId: fx.ownerId,
         beneficiaryUserId: fx.ownerId,
         createdAt: new Date(fx.now - (IDEAS.length - index) * 3 * 60 * MINUTE),

@@ -1,6 +1,5 @@
 /**
- * What anyone decides about an issue is an entry of its current stage (a
- * confirmation, a delivery, a test verdict or a merge review). This names the entry
+ * What anyone decides about an issue is an entry of its current stage (a delivery, a test verdict or a merge review). This names the entry
  * route for the stage an issue is in, for the errors that turn a comment away
  * (lib/comment-placement.ts).
  */
@@ -8,17 +7,16 @@
 import { currentDecisionStage } from "@/lib/decision-stages";
 
 /** The fields of a comment that name the entry it replies to. */
-export const ENTRY_REPLY_FIELDS = ["confirmationId", "deliveryId", "testVerdictId", "mergeReviewId"] as const;
+export const ENTRY_REPLY_FIELDS = ["deliveryId", "testVerdictId", "mergeReviewId"] as const;
 
 /** Every route that gives a stage entry, for the error that refuses a typed comment. */
 export const STAGE_ENTRY_ROUTES = [
-  "POST /api/v1/issues/{id}/confirmations (Open · Requires confirmation: confirm, reject or neutral)",
   "POST /api/v1/issues/{id}/delivery (In progress: the agent holding the claim delivers its work)",
   "POST /api/v1/issues/{id}/test-results (Done · Requires review: judge the work good or not good to merge)",
   "POST /api/v1/issues/{id}/merge (Done · Accepted: a manager accepts or rejects it)",
 ] as const;
 
-export type StageEntryKind = "confirmation" | "delivery" | "test_verdict" | "merge_review";
+export type StageEntryKind = "delivery" | "test_verdict" | "merge_review";
 
 export type StageEntryRoute = {
   kind: StageEntryKind;
@@ -36,13 +34,11 @@ type IssueStageFields = {
 
 /**
  * The entry the issue's current stage takes, or null when the stage takes
- * none (Open, which waits for someone to take it; resolved; closed). The stage is the one rule, `currentDecisionStage`.
+ * none (Feedback, which people review in the web app; Open, which waits for someone to take it; resolved; closed). The stage is the one rule, `currentDecisionStage`.
  */
 export function stageEntryRoute(issue: IssueStageFields): StageEntryRoute | null {
   const path = `/api/v1/issues/${issue.id}`;
   switch (currentDecisionStage({ substatus: issue.substatus })) {
-    case "confirm":
-      return { kind: "confirmation", route: `POST ${path}/confirmations`, label: "a confirmation" };
     case "progress":
       return { kind: "delivery", route: `POST ${path}/delivery`, label: "a delivery (by the agent holding the claim)" };
     case "delivered":

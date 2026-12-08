@@ -16,7 +16,7 @@ import { boundSearchTerm, escapeSearchQuery } from "@/lib/search";
 import { currentHolds } from "@/lib/issue-holders";
 import { refreshIssueClaims } from "@/lib/agent-api/claims";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
-import { issueIdFor, parseIssueRef } from "@/lib/issue-ref";
+import { issueIdFor } from "@/lib/issue-ref";
 import { cursorOrderBy, cursorWhere, decodeCursor, LIMIT_RANGE_ERROR, pageSize, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
 import { commentedSummary, commentPreview } from "@/lib/activity-log";
 import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
@@ -25,7 +25,6 @@ import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
 import { publish } from "@/lib/agent-api/events";
 import { STAGE_ENTRY_ROUTES, TYPED_COMMENT_MESSAGE } from "@/lib/stage-entry-route";
 import { CommentPlacementError, placeComment, type CommentPlacement } from "@/lib/comment-placement";
-import { isConfirmed } from "@/lib/agent-api/confirmations";
 import { logger } from "@/lib/logger";
 import { invalidInputBody, IssueApiError } from "@/lib/agent-api/errors";
 import { latestPullRequestReport, pullRequestStateView } from "@/lib/agent-api/pull-request-report";
@@ -37,7 +36,6 @@ import { securitySelect, withSecurity, workTypeFilter } from "@/lib/agent-api/wo
 import { searchWorkItems } from "@/lib/search-index";
 import { checkPostForSecrets, stringsIn } from "@/lib/security/secret-guard";
 import { findSecretsInFields } from "@/lib/security/secrets";
-import { isIdeaMessage } from "@/lib/idea-comments";
 import { latestSendBack } from "@/lib/send-backs";
 import { issueBlockers } from "@/lib/issue-blockers-server";
 import { issueReopens } from "@/lib/reopen-work";
@@ -119,28 +117,26 @@ async function issueInOrganisation(target: string, organisationId: string): Prom
  * call that only reads, so it is charged to the read budget rather than write.
  */
 /**
- * #1519: the project of the ticket an issue or idea route names, found from its organisation-wide number or id, for
+ * #1519: the project of the ticket an issue route names, found from its organisation-wide number or id, for
  * routes called without a projectId. Kept per request (by its search params), read by `issueProject`.
  */
 const ticketProjects = new WeakMap<URLSearchParams, { projectId: string; slug: string }>();
 
-/** The issue or idea route's ticket reference (`/api/v1/issues/{ref}/...`, `/api/v1/ideas/{ref}/...`), or null. */
-function ticketRefIn(pathname: string): { kind: "issues" | "ideas"; ref: string } | null {
-  const match = /^\/api\/v1\/(issues|ideas)\/([^/]+)/.exec(pathname);
-  if (!match || match[2] === "counts") return null;
-  return { kind: match[1] as "issues" | "ideas", ref: match[2] };
+/** The issue route's ticket reference (`/api/v1/issues/{ref}/...`), or null. */
+function ticketRefIn(pathname: string): { ref: string } | null {
+  const match = /^\/api\/v1\/issues\/([^/]+)/.exec(pathname);
+  if (!match || match[1] === "counts" || match[1] === "llm-structured") return null;
+  return { ref: match[1] };
 }
 
 async function rememberTicketProject(request: NextRequest, organisationId: string): Promise<{ typeId: string | null; reporterId: string } | null> {
   const route = ticketRefIn(request.nextUrl.pathname);
   if (!route) return null;
-  const ref = parseIssueRef(route.ref);
-  const where = { organisationId, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) };
+  // An old number aliased to a ticket (a converted idea's) names that ticket.
+  const id = await issueIdFor(prisma, route.ref, organisationId);
+  if (!id) return null;
   const select = { projectId: true, typeId: true, reporterId: true, project: { select: { slug: true } } } as const;
-  // Numbers are one sequence per organisation (#one-number): a number names one issue or one idea.
-  const found = route.kind === "issues"
-    ? (await prisma.bug.findFirst({ where, select })) ?? (await prisma.idea.findFirst({ where, select }))
-    : (await prisma.idea.findFirst({ where, select })) ?? (await prisma.bug.findFirst({ where, select }));
+  const found = await prisma.bug.findFirst({ where: { id, organisationId, isDeleted: false }, select });
   if (found?.projectId) ticketProjects.set(request.nextUrl.searchParams, { projectId: found.projectId, slug: found.project?.slug ?? found.projectId });
   return found ?? null;
 }
@@ -251,7 +247,8 @@ export async function issueProject(agent: AgentContext, params: URLSearchParams,
 type Scope = { organisationId: string; projectId: string };
 export const issueSelect = {
   id: true, number: true, title: true, summary: true, description: true, status: true, substatus: true, track: true,
-  // Marketing work: the revision rounds used so far (D4).
+  // Marketing work: why it is worth doing (required on marketing tickets), and the revision rounds used so far (D4).
+  rationale: true,
   revisionCount: true,
   // D6: the related product issue a marketing issue links to, or null.
   linkedIssue: { select: { id: true, number: true, title: true } },
@@ -267,8 +264,9 @@ export const issueSelect = {
   createdByAgentId: true, projectId: true, createdAt: true, updatedAt: true, proofLinks: true,
   // #1573: its priority, 1 to 5 (null while nobody has voted), and how many votes it has.
   priority: true, priorityVoteCount: true,
-  // #idea-table: the idea this issue was converted from.
-  idea: { select: { id: true, number: true, score: true, convertedAt: true } },
+  // #one-ticket: where it came from (`public` from the feedback form) and where review stands while it is Feedback.
+  source: true, reviewApprovalsNeeded: true, vettedAt: true,
+  humanApprovalKind: true, humanApprovalReason: true,
   // #544: whether a fix is linked, and at which commit. Without these a
   // reviewer cannot tell a linked fix from an unlinked one, and `proofLinks`
   // is misleading because it is free text set at create/edit, not the field
@@ -400,26 +398,13 @@ export function withCommentVotes<T extends { _count?: { votes: number } }>(row: 
   return { ...rest, votes: _count?.votes ?? 0 };
 }
 
-const confirmationSelect = {
-  id: true,
-  verdict: true,
-  summary: true,
-  description: true,
-  duplicateOfId: true,
-  agentId: true,
-  onBehalfOfUserId: true,
-  undoneAt: true,
-  createdAt: true,
-  updatedAt: true,
-} satisfies Prisma.IssueConfirmationSelect;
-
 /**
  * `db` is the asking agent's client (`agentAccess`): the same one its lists read through, so an issue it can open is in
  * its lists and one it may not see is a 404 here.
  */
 export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient = prisma) {
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
-  // #1627: a converted idea's number names the issue it became.
+  // #1627: an old number aliased to a ticket (a converted idea's) names that ticket.
   const resolved = await issueIdFor(db, id, scope.organisationId);
   const where = { ...scope, id: resolved ?? "", isDeleted: false };
   // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
@@ -430,14 +415,11 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
     where,
     select: { ...issueSelect, ...securitySelect, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
-      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
+      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
       // #645: metadata only; agents read the bytes at `url` (#722).
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: { id: true, filename: true, contentType: true, size: true, commentId: true, createdAt: true },
-    }, confirmations: {
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      select: confirmationSelect,
     }, rechecks: {
       // #853: what agents found re-checking it after related code changed, newest first.
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -446,14 +428,12 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
     }, _count: { select: { comments: { where: { deletedAt: null } } } } },
   });
   if (!issue) throw new IssueApiError(404, "Issue not found.");
-  const confirmed = await isConfirmed(issue.id);
   return {
     ...withSecurity(withPriorityVotes(issue)),
     // #comment-votes: each comment carries its upvotes as `votes`.
     comments: (issue.comments ?? []).map(withCommentVotes),
     // #722: each file with the URL an agent reads it from, with its key.
     attachments: (issue.attachments ?? []).map((file) => ({ ...file, url: agentAttachmentUrl(file.id) })),
-    confirmed,
     // #claims: every live claim on it, newest first: the agents waiting in its claim window or holding it, each with
     // its clock (phase, windowEndsAt, warnAt, reopenAt, expireAt). Empty when nobody has it.
     claims: await currentHolds(issue.id),
@@ -477,8 +457,7 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
 }
 
 /**
- * How many issues sit in each status, and ideas in each idea status, in one
- * project and track: the numbers the issue tabs show. Deleted ones are not counted.
+ * How many tickets sit in each status and substatus, in one project and track: the numbers the issue tabs show. Deleted ones are not counted.
  * `all` is every issue.
  */
 export async function countAgentIssues(scope: Scope, params: URLSearchParams, db: PrismaClient = prisma) {
@@ -486,28 +465,24 @@ export async function countAgentIssues(scope: Scope, params: URLSearchParams, db
   if (!parsedTrack.ok) throw new IssueApiError(400, parsedTrack.message, { error: "invalid_request", field: "track" });
   // #category-access: `?security=` and `?typeId=` count only that work, inside what the agent may see.
   const selectedTrack = { ...trackFilter(parsedTrack.track), ...(workTypeFilter(params) ?? {}) };
-  const [issueRows, substatusRows, ideaRows] = await Promise.all([
+  const [issueRows, substatusRows] = await Promise.all([
     db.bug.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
     db.bug.groupBy({ by: ["substatus"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
-    db.idea.groupBy({ by: ["status"], where: { ...scope, ...selectedTrack, isDeleted: false }, _count: { _all: true } }),
   ]);
   const issues = Object.fromEntries(statusSchema.options.map((status) => [status, 0])) as Record<(typeof statusSchema.options)[number], number>;
   for (const row of issueRows) issues[row.status] = row._count._all;
   const bySubstatus = Object.fromEntries(substatusSchema.options.map((substatus) => [substatus, 0])) as Record<(typeof substatusSchema.options)[number], number>;
   for (const row of substatusRows) bySubstatus[row.substatus] = row._count._all;
-  const ideas = { open: 0, converted: 0, rejected: 0, archived: 0 };
-  for (const row of ideaRows) ideas[row.status] = row._count._all;
   return {
     projectId: scope.projectId,
     issues: { ...issues, all: Object.values(issues).reduce((sum, n) => sum + n, 0) },
     substatuses: bySubstatus,
-    ideas,
   };
 }
 
 /** What a paged comment carries: the embedded read's fields plus who wrote it. */
 const commentSelect = {
-  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, confirmationId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true,
+  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true,
   author: { select: { id: true, name: true } },
   agent: { select: { id: true, name: true } },
   _count: { select: { votes: true } },
@@ -541,7 +516,7 @@ export async function listAgentIssueComments(scope: Scope, issueRef: string, par
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   const id = await issueIdFor(prisma, issueRef, scope.organisationId);
   const issue = id ? await prisma.bug.findFirst({ where: { ...scope, id, isDeleted: false }, select: { id: true } }) : null;
-  if (!issue) await throwIssueNotFound(prisma, issueRef, scope.organisationId);
+  if (!issue) await throwIssueNotFound();
   const rows = await prisma.comment.findMany({
     where: {
       bugId: issue!.id,
@@ -564,22 +539,8 @@ export async function normalizeOrganisationMentions(db: Prisma.TransactionClient
   return normalizeMentions(body, new Map(users.map((user) => [user.id, user.name])));
 }
 
-/**
- * The 404 for an issue comment route whose issue isn't there, unless the ref names an idea in the organisation
- * (#idea-comments, #one-number): then 409 `is_idea`, pointing at the idea's own comments route.
- */
-async function throwIssueNotFound(db: Prisma.TransactionClient | PrismaClient, issueRef: string, organisationId: string): Promise<never> {
-  const ref = parseIssueRef(issueRef);
-  const idea = await db.idea.findFirst({
-    where: { organisationId, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) },
-    select: { id: true, number: true },
-  });
-  if (idea) {
-    const message = isIdeaMessage(idea.number);
-    throw new IssueApiError(409, message, {
-      error: "is_idea", message, ideaId: idea.id, ideaNumber: idea.number, commentsUrl: `/api/v1/ideas/${idea.number}/comments`,
-    });
-  }
+/** The 404 for an issue comment route whose issue isn't there. */
+async function throwIssueNotFound(): Promise<never> {
   throw new IssueApiError(404, "Issue not found.");
 }
 
@@ -602,7 +563,7 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
       where: { ...scope, id: resolvedId, isDeleted: false },
       select: { id: true, title: true, reporterId: true, assigneeId: true, status: true, substatus: true, pullRequestUrl: true },
     }) : null;
-    if (!found) return throwIssueNotFound(tx, issueRef, scope.organisationId);
+    if (!found) return throwIssueNotFound();
     const bugId = found.id;
     let placement: CommentPlacement;
     try {
@@ -630,7 +591,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         label: input.label ?? null,
         body,
         reason: input.reason ?? null,
-        confirmationId: placement.confirmationId,
         deliveryId: placement.deliveryId,
         testVerdictId: placement.testVerdictId,
         mergeReviewId: placement.mergeReviewId,
@@ -646,7 +606,6 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         body: true,
         reason: true,
         parentId: true,
-        confirmationId: true,
         deliveryId: true,
         testVerdictId: true,
         mergeReviewId: true,

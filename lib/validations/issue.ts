@@ -5,12 +5,13 @@ import { BCRYPT_MAX_PASSWORD_BYTES } from "@/lib/password";
 import { isGitHubUrl, splitProofLinkLines } from "@/lib/proof-links";
 import { stripGitHubMarkup } from "@/lib/github-paste";
 
-export const statuses = ["open", "in_progress", "done", "merge", "resolved", "closed"] as const;
+/** Every main status, Feedback first: a ticket waits there for review before it is Open (#one-ticket). */
+export const statuses = ["feedback", "open", "in_progress", "done", "merge", "resolved", "closed"] as const;
 
 export const statusSchema = z.enum(statuses);
 
 /** The step within a main status (#substatus, lib/issue-substatus.ts). */
-export const substatuses = ["requires_confirmation", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"] as const;
+export const substatuses = ["feedback", "needs_review", "needs_escalated_review", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"] as const;
 
 export const substatusSchema = z.enum(substatuses);
 
@@ -156,13 +157,6 @@ export const commentSchema = z.object({
     .refine((val) => val.length <= COMMENT_MAX_CHARS, {
       message: `Comment cannot exceed ${COMMENT_MAX_CHARS.toLocaleString("en-US")} characters`,
     }),
-  /** A reply to a confirmation entry (#issue-confirmations) names it here. */
-  confirmationId: z
-    .string()
-    .trim()
-    .max(191)
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : undefined)),
   /** A reply to a delivery (#delivered-step) names it here. */
   deliveryId: z
     .string()

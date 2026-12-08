@@ -4,7 +4,7 @@ import { issueBlockers } from "@/lib/issue-blockers-server";
 import { IssueBlockersPanel } from "@/components/issue-blockers-panel";
 import { requireProject } from "@/lib/project-route";
 import Link from "next/link";
-import { ideaPath, issuesPath, projectRef, refOf, settingsPath } from "@/lib/project-paths";
+import { ticketPath, issuesPath, projectRef, refOf, settingsPath } from "@/lib/project-paths";
 import { MarketingAreaMarker } from "@/components/marketing/marketing-area";
 import { MarketingTaskDetail } from "@/components/marketing/marketing-task-detail";
 import { entryReplySelect, toEntryReplies } from "@/lib/agent-api/entry-fields";
@@ -58,7 +58,7 @@ import { IssueComments } from "@/components/comment-thread";
 import { CommentComposer } from "@/components/comment-composer";
 import { ClaimClockBox } from "@/components/claim-clock-box";
 import { ProgressEvent } from "@/components/progress-event";
-import { HoldStep, IdeaStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
+import { HoldStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
 import { currentHolds, shownAssignee, type ClaimHold } from "@/lib/issue-holders";
 import { refreshIssueClaims } from "@/lib/agent-api/claims";
 import { isClaimable } from "@/lib/agent-api/claims";
@@ -75,8 +75,11 @@ import { mergeReviewEntries } from "@/lib/agent-api/merge";
 import { DeliveriesPanel, MergeReviewsPanel, TestVerdictsPanel, type DeliveryView, type MergeReviewView, type TestVerdictView } from "@/components/issue-review-entries";
 import { Badge } from "@/components/ui/badge";
 import { PriorityPicker } from "@/components/priority-picker";
-import { IssueConfirmationsPanel, type ConfirmationBlock, type ConfirmationsData } from "@/components/issue-confirmations";
-import { CONFIRMATION_SUMMARY_MAX_CHARS, listConfirmations, takesConfirmations } from "@/lib/agent-api/confirmations";
+import { IdeaReviewPanel } from "@/components/idea-review-panel";
+import { IntakeChat } from "@/components/intake-chat";
+import { intakeSelect, intakeView } from "@/lib/intake";
+import { OwnerIdeaControls } from "@/components/owner-idea-controls";
+import { reviewEligibility, ticketReviewSummary } from "@/lib/ticket-review";
 import { TakeItBackPanel } from "@/components/take-it-back";
 import { takeItBackViewFor } from "@/lib/take-it-back-server";
 import { AttachmentList, type AttachmentView } from "@/components/attachment-list";
@@ -340,7 +343,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const canTriage = isOrgAdmin;
   const canDelete = isOrgAdmin || (isOrgMember && canDeleteTicket(user.role, access.membershipRole));
   if (!lookup) {
-    // Ideas and issues share one number sequence (#one-number): a number that is an idea opens the idea.
+    // An old number that names another ticket (a converted idea's) opens that ticket.
     const elsewhere = await ideaNumberPath(organisationId, number);
     if (elsewhere) redirect(`${elsewhere}${queryString(query)}`);
     notFound();
@@ -373,9 +376,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     );
   }
   const id = lookup.issue.id;
-  // #801: an issue demoted back to its idea; its address leads to the idea.
-  const demoted = await prisma.bug.findUnique({ where: { id }, select: { demotedToIdea: { select: { number: true } } } });
-  if (demoted?.demotedToIdea) redirect(`${ideaPath(projectRef(org, projectSlug), demoted.demotedToIdea.number)}${queryString(query)}`);
+  // #801: an issue folded into another ticket before tickets were one; its address leads there.
+  const replaced = await prisma.bug.findUnique({ where: { id }, select: { replacedBy: { select: { number: true } } } });
+  if (replaced?.replacedBy) redirect(`${ticketPath(projectRef(org, projectSlug), replaced.replacedBy.number)}${queryString(query)}`);
 
   // #claims: a closed claim window or a clock past a milestone moves the issue, so catch them up before reading it.
   await refreshIssueClaims(id).catch((error) => console.error("[issue] claim refresh failed", error));
@@ -391,7 +394,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         reporter: { select: { name: true, role: true, image: true } },
         createdByAgent: { select: { id: true, name: true, ownerUserId: true } },
         linkedIssue: { select: { number: true, title: true, isDeleted: true } },
-        idea: { select: { id: true, number: true, rationale: true, convertedAt: true, jevResult: true, reviewState: true, _count: { select: { verdicts: true } } } },
+        // #754: follow-up questions on a thin request.
+        intakeQuestions: intakeSelect.intakeQuestions,
         assignee: { select: { id: true, name: true, role: true, image: true } },
         project: { select: { slug: true, name: true, goal: true, siteUrl: true, marketingUrl: true, organisation: { select: { slug: true } } } },
         // #1573: the viewer's own priority vote.
@@ -459,9 +463,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const takeItBack = await loadOptional("take it back", null, () =>
     takeItBackViewFor({ issue: bug, membershipRole: membership?.role, appRole: user.role }),
   );
-  // Once an issue is past Requires confirmation, the Conversation opens on who
-  // has it (its claims).
-  const pastConfirmation = bug.substatus !== "requires_confirmation";
+  // Once a ticket is approved (past Feedback, #one-ticket), the Conversation opens on who has it (its claims).
+  const pastConfirmation = bug.status !== "feedback";
   const [holds, claimHistory, viewerAgents] = await Promise.all([
     pastConfirmation ? loadOptional<ClaimHold[]>("claims now", [], () => currentHolds(bug.id)) : Promise.resolve([] as ClaimHold[]),
     // Every claim, newest first: the timeline's Taken step (#issue-timeline) is the
@@ -547,27 +550,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           select: { editedAt: true },
         }),
       ),
-      // #448: what agents decided on this issue — confirmations and rejections
-      // (#1122), the claim, test verdicts, and whether an agent accepted the
+      // #448: what agents decided on this issue — the claim, test verdicts, and whether an agent accepted the
       // fix. Sentences only; the raw audit payloads live on the audit page (#447).
       loadOptional<AgentDecision[]>(
         "agent decisions",
         [],
         async () => {
-          const [confirmations, deliveries, claims, verdicts, reviews, accepted] = await Promise.all([
-            // #issue-confirmations: confirm and reject entries; neutral decides nothing.
-            prisma.issueConfirmation.findMany({
-              where: { bugId: id, verdict: { in: ["confirm", "reject"] }, undoneAt: null },
-              orderBy: { updatedAt: "asc" },
-              select: {
-                id: true,
-                updatedAt: true,
-                verdict: true,
-                summary: true,
-                agent: { select: { name: true } },
-                onBehalfOf: { select: { name: true } },
-              },
-            }),
+          const [deliveries, claims, verdicts, reviews, accepted] = await Promise.all([
             // #delivered-step: each delivery of the work.
             prisma.delivery.findMany({
               where: { bugId: id },
@@ -643,25 +632,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           ];
 
           const otherDecisions: AgentDecision[] = [
-            // A person's own entry names them; an agent's names the agent, for its owner.
-            ...confirmations.map<AgentDecision>((v) =>
-              v.verdict === "reject"
-                ? {
-                    id: `confirmation-${v.id}`,
-                    at: v.updatedAt,
-                    kind: "rejected",
-                    agentName: v.agent?.name ?? v.onBehalfOf.name,
-                    personName: v.agent ? v.onBehalfOf.name : "",
-                    notes: v.summary,
-                  }
-                : {
-                    id: `confirmation-${v.id}`,
-                    at: v.updatedAt,
-                    kind: "confirmed",
-                    agentName: v.agent?.name ?? v.onBehalfOf.name,
-                    personName: v.agent ? v.onBehalfOf.name : "",
-                  },
-            ),
             ...claims.flatMap<AgentDecision>((c) => {
               const kind = claimDecisionKind(c);
               if (kind === "claim_released") {
@@ -742,26 +712,40 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     if (a.commentId) (attachmentsByComment[a.commentId] ??= []).push(a);
   }
 
-  // #idea-table: the idea this issue was converted from.
-  const sourceIdea = bug.idea;
-  // #1636: Jev's saved judgement on the idea, shown on the Requires confirmation step; a vetted filing skipped Jev.
-  const jevView = sourceIdea ? jevJudgement(sourceIdea.jevResult, { vetted: Boolean(bug.vettedAt) }) : null;
-  const confirmationsData = await loadOptional<(ConfirmationsData & { confirmed?: boolean }) | null>("confirmations", null, () =>
-    // #confirmation-files: other confirmers' files show once the viewer has confirmed (admins always).
-    listConfirmations({ organisationId: bug.organisationId, projectId: bug.projectId }, bug.id, { userId: user.id, admin: viewerIsAdmin }),
-  );
-  // #issue-confirmations: at Requires confirmation the issue takes confirmation
-  // entries, and so does one whose work started before it was confirmed, until
-  // it is (`takesConfirmations`); afterwards they stay, read-only, under the comments.
-  const confirming = !bug.isDeleted && takesConfirmations(bug.substatus, confirmationsData?.confirmed ?? pastConfirmation);
-  // Its own block only while confirming is the step (#issue-confirmations): past Requires confirmation the
-  // confirmations stay under Activity, where one can still be added while it is unconfirmed.
-  // Before work starts, the confirmations read as comments in the Comments tab; once it starts, under Activity.
-  const confirmationsUpFront = !bug.isDeleted && bug.status === "open" && Boolean(confirmationsData?.entries.length);
-  // Moved on (an owner can open or assign it first) but nobody has confirmed it yet: the Status says so.
-  const unconfirmedPast = confirming && bug.substatus !== "requires_confirmation";
-  // Anyone may confirm their own issue (#confirmation-weights): it counts 1.
-  const confirmationBlock: ConfirmationBlock = null;
+  // #one-ticket: Jev's saved judgement on the ticket, shown on its Feedback step; a vetted filing skipped Jev.
+  const jevView = bug.jevEvaluatedAt || bug.vettedAt ? jevJudgement(bug.jevResult, { vetted: Boolean(bug.vettedAt) }) : null;
+  // #one-ticket: while it is Feedback, people review it (or the owner decides) before it opens.
+  const inFeedback = !bug.isDeleted && bug.status === "feedback";
+  const [feedbackSummary, feedbackEligibility] = inFeedback
+    ? await Promise.all([
+        loadOptional("ticket reviews", null, () => ticketReviewSummary(prisma, bug.id)),
+        loadOptional("review eligibility", null, () =>
+          reviewEligibility(prisma, user, { organisationId: bug.organisationId, projectId: bug.projectId, substatus: bug.substatus, typeId: bug.typeId }),
+        ),
+      ])
+    : [null, null];
+  // #754: the follow-up questions a thin request was asked, answered on its page.
+  const intake = intakeView(bug);
+  const myFeedbackReview = feedbackSummary?.reviews.find((row) => row.reviewerId === user.id) ?? null;
+  const canReviewFeedback = Boolean(feedbackEligibility?.allowed) && !myFeedbackReview;
+  const cannotReviewFeedback = myFeedbackReview
+    ? `You ${myFeedbackReview.decision === "approve" ? "approved" : "rejected"} it.`
+    : feedbackEligibility && !feedbackEligibility.allowed ? feedbackEligibility.message : null;
+  // #owner-control: an admin decides a Feedback ticket themself (approve, turn down, close as not needed).
+  const feedbackOwnerControls = inFeedback && viewerIsAdmin ? <OwnerIdeaControls ideaId={bug.id} ideaNumber={bug.number} /> : null;
+  const feedbackPanel = inFeedback && feedbackSummary ? (
+    <IdeaReviewPanel
+      bugId={bug.id}
+      state={bug.substatus}
+      needed={feedbackSummary.needed}
+      approvals={feedbackSummary.approvals}
+      reviews={feedbackSummary.reviews}
+      jev={feedbackSummary.jev}
+      canReview={canReviewFeedback}
+      cannotReview={cannotReviewFeedback}
+      actions={feedbackOwnerControls}
+    />
+  ) : null;
   // #close-reasons: the issue's owner may withdraw it while it is not closed or live.
   const canWithdraw = !bug.isDeleted && bug.status !== "closed" && bug.status !== "resolved" && ownsIssue(bug, user.id);
   const isAssignee = !!userId && bug.assigneeId === userId;
@@ -1034,11 +1018,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       return { kind: "deliver", agentName: myHold.agent.name };
     }
     if (!viewerAgent) return null;
-    const confirmations = confirmationsData?.confirmations ?? 0;
-    const needed = confirmationsData?.confirmationsNeeded ?? 0;
-    if (bug.substatus === "requires_confirmation" && needed > 0 && confirmations >= needed) {
-      return { kind: "open", agentName: viewerAgent.name, confirmations, needed };
-    }
     if (bug.substatus === "accepted" && !isDeliverer && (viewerAgent.level === "manager" || viewerAgent.level === "merger")) {
       return { kind: "review", agentName: viewerAgent.name };
     }
@@ -1177,8 +1156,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     status: bug.status,
     substatus: bug.substatus,
     isDeleted: bug.isDeleted,
-    confirmations: confirmationsData?.confirmations ?? 0,
-    confirmationsNeeded: confirmationsData?.confirmationsNeeded ?? 0,
     holder: hold ? { agentName: hold.agentName, personName: hold.personName } : null,
     goodToMerge: judgementCount?.good ?? testVerdictList.filter((verdict) => verdict.goodToMerge).length,
     verdictsNeeded: judgementCount?.needed ?? verdictsNeeded,
@@ -1247,9 +1224,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // The Conversation card shows only when it has entries in it: no empty boxes.
   const conversationHasContent =
-    Boolean(sourceIdea) ||
     Boolean(latestClaim) ||
-    confirming ||
     deliveryList.length > 0 ||
     testing ||
     testVerdictList.length > 0 ||
@@ -1257,28 +1232,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     mergeReviewList.length > 0 ||
     pastConfirmation;
 
-  // The confirmations, the timeline's second step (#issue-timeline): open while
-  // they decide the issue, folded (as history) once it is past them.
-  const confirmationsCard =
-    confirmationsData && (confirming || (pastConfirmation && confirmationsData.entries.length > 0)) ? (
-      <div className="[&>*]:mb-0">
-        <IssueConfirmationsPanel
-          bugId={bug.id}
-          data={confirmationsData}
-          viewerId={user.id}
-          block={confirming ? confirmationBlock : null}
-          summaryMaxChars={CONFIRMATION_SUMMARY_MAX_CHARS}
-          history={!confirming}
-          confirmed={!confirming}
-          at={confirmationsData.entries.length ? firstAt(confirmationsData.entries) : null}
-        />
-      </div>
-    ) : null;
-
-  // The Activity panel: the issue's activity rows and its step entries (confirmations,
+  // The Activity panel: the issue's activity rows and its step entries (
   // claims, deliveries, judgements, merge reviews), newest first, from the data loaded above.
   const stepActivities = issueStepActivities({
-    confirmations: confirmationsData?.entries ?? [],
     claims: claimHistory,
     deliveries: deliveryList,
     testVerdicts: testVerdictList,
@@ -1407,20 +1363,14 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             goal: marketingFocus,
             siteUrl: marketingSite,
           },
-          idea: bug.idea
-            ? {
-                id: bug.idea.id,
-                number: bug.idea.number,
-                rationale: bug.idea.rationale,
-              }
-            : null,
+          rationale: bug.rationale,
         }}
         revisionLimit={workflow.revisionLimit}
         holds={holds}
         deliveries={marketingDeliveries}
         reviews={marketingReviews}
         bannerSlot={deliveredBanner ? <DeliveredBanner {...deliveredBanner} /> : null}
-        nextStepSlot={<NextStepBar step={marketingNextStep} agentInstructions={agentInstructions} />}
+        nextStepSlot={<>{feedbackPanel}<NextStepBar step={marketingNextStep} agentInstructions={agentInstructions} /></>}
         mergeReviewsSlot={
           timelineReviews.length > 0 || mergeReviewing ? (
             <MergeReviewsPanel
@@ -1463,13 +1413,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               </div>
             ) : null}
 
-            {bug.idea?.rationale ? (
+            {bug.rationale ? (
               <div className="rounded-xl border border-zk-border bg-zk-surface p-4 text-xs">
                 <span className="font-bold uppercase tracking-wider text-[11px] text-zk-muted">
                   Strategic Rationale
                 </span>
                 <p className="mt-1.5 text-sm leading-relaxed text-zk-text">
-                  {bug.idea.rationale}
+                  {bug.rationale}
                 </p>
               </div>
             ) : null}
@@ -1498,7 +1448,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             >
               <IssueComments
                 count={commentCount}
-                composer={takesComments ? <CommentComposer bugId={bug.id} canConfirm={confirming && canContribute} /> : null}
+                composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
                 replyBugId={takesComments ? bug.id : undefined}
                 reporterId={bug.reporterId}
                 comments={commentTree}
@@ -1714,7 +1664,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               links={linkOnlyProofs}
               linkedPullRequestUrl={bug.pullRequestUrl}
               pullRequests={false}
-              idea={sourceIdea ? { number: sourceIdea.number, slug: refOf(bug.project) } : null}
               repairs={linkRepairs}
             />
 
@@ -1738,12 +1687,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   }
 
   // How many entries the agents' steps hold, for the Activity tab's count (#comment-tabs): reviews, judgements,
-  // deliveries, who took it, and (once past) confirmations.
+  // deliveries and who took it.
   const agentActivityCount = !conversationHasContent ? 0
     : timelineReviews.length + timelineVerdicts.length + timelineDeliveries.length
       + (latestClaim ? 1 : 0)
-      + (deliveredBanner?.sentBack ? 1 : 0)
-      + (confirmationsCard && !confirmationsUpFront ? confirmationsData?.entries.length ?? 0 : 0);
+      + (deliveredBanner?.sentBack ? 1 : 0);
   // The agents' steps on the issue (#comment-tabs): the timeline of claims, deliveries,
   // judgements and reviews. They sit under the comments' Agents tab.
   const agentTimeline = conversationHasContent ? (
@@ -1812,19 +1760,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     {latestClaim ? (
                       <TimelineStep>
                         <HoldStep hold={latestClaim} />
-                      </TimelineStep>
-                    ) : null}
-                    {confirmationsCard && !confirmationsUpFront ? (
-                      <TimelineStep>{confirmationsCard}</TimelineStep>
-                    ) : null}
-                    {sourceIdea ? (
-                      <TimelineStep>
-                        <IdeaStep
-                          number={sourceIdea.number}
-                          href={ideaPath(refOf(bug.project), sourceIdea.number)}
-                          verdicts={sourceIdea._count.verdicts}
-                          convertedAt={sourceIdea.convertedAt}
-                        />
                       </TimelineStep>
                     ) : null}
                   </IssueTimeline>
@@ -2038,6 +1973,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
           {/* #1446: the progress report's stage filters the Conversation (#186). */}
           {securityFinding ? <SecurityFindingPanel severity={securityFinding.severity} /> : null}
+          {intake ? <IntakeChat bugId={bug.id} intake={intake} isReporter={bug.reporterId === user.id || bug.beneficiaryUserId === user.id} /> : null}
+          {feedbackPanel}
           <EditableIssueDescription
             bugId={bug.id}
             initialTitle={bug.title}
@@ -2099,19 +2036,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     count={commentCount}
                     agentActivity={agentTimeline}
                     agentActivityCount={agentActivityCount}
-                    composer={takesComments ? <CommentComposer bugId={bug.id} canConfirm={confirming && canContribute} /> : null}
-                    confirmations={confirmationsUpFront && confirmationsData ? (
-                      <IssueConfirmationsPanel
-                        bugId={bug.id}
-                        data={confirmationsData}
-                        viewerId={user.id}
-                        block={confirmationBlock}
-                        summaryMaxChars={CONFIRMATION_SUMMARY_MAX_CHARS}
-                        confirmed={false}
-                        asComments
-                      />
-                    ) : null}
-                    confirmationCount={confirmationsUpFront ? confirmationsData?.entries.length ?? 0 : 0}
+                    composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
                     replyBugId={takesComments ? bug.id : undefined}
                     reporterId={bug.reporterId}
                     comments={commentTree}
@@ -2259,11 +2184,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               <StatusProgress
                 currentStage={currentStage}
                 setback={stageSetback(currentStage, sentBack)}
-                unconfirmed={unconfirmedPast}
-                details={jevView ? { confirm: <JevJudgementDetails view={jevView} /> } : undefined}
+                details={jevView ? { feedback: <JevJudgementDetails view={jevView} /> } : undefined}
                 entryCounts={{
-                  idea: sourceIdea?._count.verdicts ?? 0,
-                  confirm: confirmationsData?.entries.length ?? 0,
+                  feedback: feedbackSummary?.reviews.length ?? 0,
                   progress: deliveryList.length,
                   delivered: testVerdictList.length,
                   done: mergeReviewList.length,
@@ -2329,12 +2252,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it
               came from. */}
-          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || sourceIdea || linkRepairs.length > 0 || bug.status !== "open" ? (
+          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || linkRepairs.length > 0 || bug.status !== "open" ? (
           <IssueLinks
             links={linkOnlyProofs}
             linkedPullRequestUrl={bug.pullRequestUrl}
             liveUrl={bug.status === "resolved" ? liveLink?.url ?? null : undefined}
-            idea={sourceIdea ? { number: sourceIdea.number, slug: refOf(bug.project) } : null}
             repairs={linkRepairs}
             bugId={bug.id}
             canEditPullRequest={canEditPullRequest}

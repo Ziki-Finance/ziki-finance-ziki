@@ -65,7 +65,6 @@ export const NO_SHARE_AT = 3;
 export const NEW_AGENT_MS = 24 * 60 * 60_000;
 
 export type ProjectLineKey =
-  | "issues_need_confirmation"
   | "open_to_claim"
   | "deliveries_need_judgement"
   | "accepted_need_merge_review"
@@ -90,13 +89,6 @@ const stuckNote = (stuck: number, after: string) => (stuck > 0 ? `, ${stuck} of 
 
 /** The lines, in the order a working agent hears them. */
 export const PROJECT_LINES: Record<ProjectLineKey, LineRule> = {
-  issues_need_confirmation: {
-    minimum: "working",
-    stuckAfterMs: 30 * 60_000,
-    shareCap: 5,
-    verb: "confirm",
-    text: (n, stuck) => `${n} ${s(n, "issue is", "issues are")} short of confirmations${stuckNote(stuck, "30 min")}`,
-  },
   open_to_claim: {
     minimum: "working",
     stuckAfterMs: 30 * 60_000,
@@ -152,7 +144,7 @@ export type WorkItem = {
   notFor: Set<string>;
 };
 
-/** The key an item is picked by: `issue:4401`, `idea:12`. */
+/** The key an item is picked by: `issue:4401`. */
 export const itemKey = (type: ItemType, number: number) => `${type}:${number}`;
 
 /** One item in an agent's share, as it is sent and held. */

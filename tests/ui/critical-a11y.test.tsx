@@ -63,18 +63,16 @@ vi.mock("@/lib/project-route", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: { pointEntry: { aggregate: vi.fn(async () => ({ _sum: { points: 120 } })) } },
 }));
-vi.mock("@/app/actions/idea-comments", () => ({ addIdeaCommentAction: vi.fn() }));
-vi.mock("@/app/actions/idea-actions", () => ({
-  withdrawIdeaFromPage: vi.fn(),
-  withdrawIdeaAction: vi.fn(),
-  reviewIdeaAction: vi.fn(),
-  quickReviewIdeaAction: vi.fn(),
+vi.mock("@/app/actions/ticket-review", () => ({
+  reviewTicketAction: vi.fn(),
+  quickReviewTicketAction: vi.fn(),
 }));
 vi.mock("@/app/actions/owner-moves", () => ({
   ownerMoveIssueAction: vi.fn(),
-  ownerAcceptIdeaAction: vi.fn(),
-  ownerRejectIdeaAction: vi.fn(),
-  ownerArchiveIdeaAction: vi.fn(),
+  ownerApproveTicketAction: vi.fn(),
+  ownerRejectTicketAction: vi.fn(),
+  ownerCloseFeedbackAction: vi.fn(),
+  ownerReopenWorkAction: vi.fn(),
 }));
 vi.mock("@/app/actions/human-steps", () => ({
   approveDeliveredWorkAction: vi.fn(),

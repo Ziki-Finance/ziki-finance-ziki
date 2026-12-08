@@ -56,14 +56,14 @@ async function main() {
     failed += batch.failed;
     if (batch.processed === 0) break;
   }
-  const [bugs, ideas, collection, outbox] = await Promise.all([
-    prisma.bug.count(), prisma.idea.count(), typesense.collections(WORK_ITEMS_COLLECTION).retrieve(),
+  const [bugs, collection, outbox] = await Promise.all([
+    prisma.bug.count(), typesense.collections(WORK_ITEMS_COLLECTION).retrieve(),
     prisma.$queryRaw<Array<{ pending: bigint; failed: bigint }>>`SELECT
       COUNT(*) FILTER (WHERE "status" IN ('pending','processing'))::bigint AS "pending",
       COUNT(*) FILTER (WHERE "status"='failed')::bigint AS "failed"
       FROM "SearchIndexOutbox"`,
   ]);
-  const expected = bugs + ideas;
+  const expected = bugs;
   const pending = Number(outbox[0]?.pending ?? 0);
   const permanentlyFailed = Number(outbox[0]?.failed ?? 0);
   console.info("[search-index] reconciliation", { expected, indexedDocuments: collection.num_documents, drained, failed, pending, permanentlyFailed });

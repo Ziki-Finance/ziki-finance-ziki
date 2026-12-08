@@ -2,9 +2,9 @@ import type { HumanApprovalKind, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { workflowFor } from "@/lib/workflow";
 import { humanApprovalLabel } from "@/lib/human-approval-defaults";
-import { ideaPath, refOf } from "@/lib/project-paths";
+import { ticketPath, refOf } from "@/lib/project-paths";
 
-/** One idea held for human approval (#human-approval-gate), as the Overview's Human Review tab lists it. */
+/** One ticket held for human approval (#human-approval-gate), as the Overview's Human Review tab lists it. */
 export type HeldIdea = {
   id: string;
   number: number;
@@ -22,14 +22,14 @@ export type HeldIdea = {
 };
 
 /**
- * Every open idea in `where` (a project, or an organisation's projects) that needs human approval and doesn't have
- * enough approvals yet: held, whatever its kind. Oldest first, so the longest wait leads. A rejection keeps an idea
- * held, so rejected ones stay listed until enough people approve or it is closed another way.
+ * Every Feedback ticket in `where` (a project, or an organisation's projects) that needs human approval and doesn't
+ * have enough approvals yet: held, whatever its kind. Oldest first, so the longest wait leads. A rejection keeps a
+ * ticket held, so rejected ones stay listed until enough people approve or it is closed another way.
  */
-export async function listHeldIdeas(where: Prisma.IdeaWhereInput, viewerId: string | null): Promise<HeldIdea[]> {
-  const rows = await prisma.idea.findMany({
-    // #jev-review: an idea in review is approved there, not through the older human approval gate.
-    where: { ...where, isDeleted: false, status: "open", humanApprovalKind: { not: null }, reviewState: null },
+export async function listHeldIdeas(where: Prisma.BugWhereInput, viewerId: string | null): Promise<HeldIdea[]> {
+  const rows = await prisma.bug.findMany({
+    // #jev-review: a ticket Jev judged is approved through review, not through the older human approval gate.
+    where: { ...where, isDeleted: false, status: "feedback", humanApprovalKind: { not: null }, jevEvaluatedAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 200,
     select: {
@@ -56,23 +56,23 @@ export async function listHeldIdeas(where: Prisma.IdeaWhereInput, viewerId: stri
       approvals,
       rejections: row.humanApprovals.length - approvals,
       needed: count,
-      href: ideaPath(refOf(row.project), row.number),
+      href: ticketPath(refOf(row.project), row.number),
       projectId: row.projectId,
       myDecision: mine,
     }];
   });
 }
 
-/** Open ideas that need human approval first (#human-approval-gate), so a held idea plainly blocks the list. */
-export const HELD_FIRST: Prisma.IdeaOrderByWithRelationInput = { humanApprovalKind: { sort: "asc", nulls: "last" } };
+/** Tickets that need human approval first (#human-approval-gate), so a held one plainly blocks the list. */
+export const HELD_FIRST: Prisma.BugOrderByWithRelationInput = { humanApprovalKind: { sort: "asc", nulls: "last" } };
 
-/** What a list selects to tell whether each idea is held: its kind and its approvals so far. */
+/** What a list selects to tell whether each ticket is held: its kind and its approvals so far. */
 export const HELD_SELECT = {
   humanApprovalKind: true,
   _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
-} satisfies Prisma.IdeaSelect;
+} satisfies Prisma.BugSelect;
 
-/** Each project's human approvals count, for the projects a list's ideas are in. */
+/** Each project's human approvals count, for the projects a list's tickets are in. */
 export async function approvalsNeededFor(projectIds: Iterable<string>): Promise<Map<string, number>> {
   const needed = new Map<string, number>();
   for (const projectId of new Set(projectIds)) {
@@ -81,7 +81,7 @@ export async function approvalsNeededFor(projectIds: Iterable<string>): Promise<
   return needed;
 }
 
-/** The kind an open idea is held for, or null when it needs no approval or already has enough. */
+/** The kind a ticket is held for, or null when it needs no approval or already has enough. */
 export function heldKindOf(
   row: { projectId: string; humanApprovalKind: HumanApprovalKind | null; _count: { humanApprovals: number } },
   needed: Map<string, number>,

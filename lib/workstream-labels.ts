@@ -5,8 +5,6 @@ export const KIND_LABEL: Partial<Record<WorkKind, string>> = {
   active_claim: "Work in hand",
   claim_window: "Claims waiting for their window",
   claim_issue: "Issues to claim",
-  confirm_issue: "Issues to confirm",
-  open_issue: "Confirmed issues to open",
   investigate_issue: "Issues to investigate",
   review_comment: "Comments to upvote",
   test_fix: "Delivered work to judge",

@@ -10,7 +10,8 @@ import type { ReactElement } from "react";
 
 const count = vi.hoisted(() => vi.fn());
 const findMany = vi.hoisted(() => vi.fn());
-// #idea-table: ideas come from their own table, on the Ideas tab.
+// #one-ticket: Feedback tickets (the New tab's lists) are Bug rows too; the fake database below hands any query
+// for status feedback, or the closed-before-approval list, to these two, so the tests can tell them apart.
 const ideaCount = vi.hoisted(() => vi.fn());
 const ideaFindMany = vi.hoisted(() => vi.fn());
 // Each idea's votes by opinion, to mark bad ideas red (#idea-rejected).
@@ -21,6 +22,8 @@ const groupBy = vi.hoisted(() => vi.fn(async (_args: { by: string[]; where?: Rec
   return [];
 }));
 const indexedSearch = vi.hoisted(() => vi.fn());
+/** A query for the New tab's lists: they leave public feedback out, which no other list does. */
+const isFeedbackQuery = vi.hoisted(() => (args: unknown) => JSON.stringify((args as { where?: unknown })?.where ?? {}).includes('"source":{"not":"public"}'));
 vi.mock("@/lib/category-access", async (original) => (await import("@/tests/lib/every-category")).everyCategory(original));
 vi.mock("@/lib/search-index", () => ({
   searchWorkItems: indexedSearch,
@@ -85,11 +88,14 @@ vi.mock("@/lib/workflow", async (importOriginal) => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     project: { findFirst: vi.fn(async () => ({ slug: "acme-web", name: "Acme Web", goal: null })), findMany: vi.fn(async () => []) },
-    bug: { count, findMany, groupBy, findFirst: bugFindFirst },
+    bug: {
+      count: (args: unknown) => (isFeedbackQuery(args) ? ideaCount : count)(args),
+      findMany: (args: unknown) => (isFeedbackQuery(args) ? ideaFindMany : findMany)(args),
+      groupBy, findFirst: bugFindFirst,
+    },
     // #live-check, #live-confirm: what the Live rows show.
     pullRequestReport: { findMany: vi.fn(async () => []) },
     deploymentReport: { findMany: vi.fn(async () => []) },
-    idea: { count: ideaCount, findMany: ideaFindMany },
     ideaVerdict: { groupBy: ideaVerdictGroupBy, findMany: vi.fn(async () => []) },
     user: { findUnique: vi.fn(async () => ({ keyboardShortcuts: true })) },
   },
@@ -137,15 +143,23 @@ const IDEA = {
   id: "idea-1",
   number: 12,
   title: "Export activity as CSV",
-  score: 2,
   projectId: "project-acme",
   createdAt: new Date("2026-10-02T10:00:00Z"),
   updatedAt: new Date("2026-10-03T10:00:00Z"),
-  rejectedAt: null,
-  archivedAt: null,
-  status: "open",
+  summary: null,
+  description: "Export activity as CSV",
+  priority: null,
+  priorityVoteCount: 0,
+  intakeState: null,
+  intakeAskedAt: null,
+  closeReason: null,
+  closeEvidence: null,
+  closedAt: null,
+  jevEvaluatedAt: null,
+  humanApprovalKind: null,
+  status: "feedback",
   // #jev-review: Jev held it for one more person.
-  reviewState: "needs_review",
+  substatus: "needs_review",
   reviewApprovalsNeeded: 1,
   reporterId: "rita",
   beneficiaryUserId: null,
@@ -182,13 +196,13 @@ beforeEach(() => {
 });
 
 describe("issue list layout", () => {
-  it("links each row to its project address and offers Add Idea", async () => {
+  it("links each row to its project address and offers Add ticket", async () => {
     const html = await renderList({ status: "all" });
     expect(html).toContain("Login button does nothing");
     // #project-urls: a row opens the issue at /<org>/<project>/<number>.
     expect(html).toContain('href="/zedu/acme/7"');
-    // Add Idea opens the idea chat box in the toolbar (#idea-chat).
-    expect(html).toMatch(/<button[^>]*title="Add Idea"/);
+    // Add ticket opens the chat box in the toolbar (#idea-chat).
+    expect(html).toMatch(/<button[^>]*title="Add ticket"/);
   });
 
   it("says no issues match when the project has issues but the filters hide them", async () => {
@@ -200,10 +214,10 @@ describe("issue list layout", () => {
     expect(html).not.toMatch(/no issues yet/i);
   });
 
-  it("lists ideas under Ideas' New ideas, from the Idea table, with their score and no importance button (#idea-table)", async () => {
+  it("lists Feedback tickets under New, with their score and no importance button (#idea-table)", async () => {
     const html = await renderList();
     expect(ideaFindMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ organisationId: "organisation-acme", projectId: "project-acme", status: "open", isDeleted: false }),
+      where: expect.objectContaining({ organisationId: "organisation-acme", projectId: "project-acme", status: "feedback", isDeleted: false }),
     }));
     // A card unfolds in place for a quick glance; the whole idea is a link inside it.
     expect(html).toContain('aria-expanded="false"');
@@ -257,12 +271,12 @@ describe("issue list layout", () => {
     expect(rowQuery.where).toMatchObject({ organisationId: "organisation-acme", projectId: "project-acme", track: "product", isDeleted: false });
   });
 
-  it("uses Typesense for Idea text hits while retaining project and track predicates", async () => {
+  it("uses Typesense for Feedback text hits while retaining project and track predicates", async () => {
     ideaCount.mockResolvedValue(1);
-    indexedSearch.mockResolvedValue({ found: 1, hits: [{ id: "idea-1", kind: "idea", score: 10 }] });
+    indexedSearch.mockResolvedValue({ found: 1, hits: [{ id: "idea-1", kind: "bug", score: 10 }] });
     await renderList({ q: "export", status: "ideas" });
     expect(indexedSearch).toHaveBeenCalledWith(expect.objectContaining({
-      kind: "idea", organisationId: "organisation-acme", projectId: "project-acme", track: "product",
+      kind: "bug", extraFilters: expect.arrayContaining(["status:=feedback"]), organisationId: "organisation-acme", projectId: "project-acme", track: "product",
     }));
     const rowQuery = ideaFindMany.mock.calls.at(-1)![0];
     expect(rowQuery.where.id).toEqual({ in: ["idea-1"] });
@@ -479,7 +493,7 @@ describe("Your call urgency", () => {
 /** Your call (#your-call): what a person's plain answer sends to the agents, and who may give it. */
 describe("Your call answers", () => {
   const posted = () => (vi.mocked(addCommentAction).mock.calls.at(-1)![1] as FormData).get("body") as string;
-  const issue = (over: Record<string, unknown> = {}) => ({ reporterId: "dave", beneficiaryUserId: "dave", substatus: "requires_confirmation", ...over });
+  const issue = (over: Record<string, unknown> = {}) => ({ reporterId: "dave", beneficiaryUserId: "dave", substatus: "requires_review", ...over });
 
   beforeEach(() => {
     vi.mocked(addCommentAction).mockClear();
@@ -487,30 +501,29 @@ describe("Your call answers", () => {
   });
 
   it("posts a yes or a no as a comment that starts with the decision line, with the note after it", async () => {
-    expect(await answerYourCallAction("bug-1", "confirm", "yes", "  Keep it simple.  ")).toEqual({ ok: true });
-    expect(posted()).toBe("**Decision from the owner:** Yes, this is a real problem. Please go ahead and fix it.\n\nKeep it simple.");
-    bugFindFirst.mockResolvedValue(issue({ substatus: "requires_review" }));
+    expect(await answerYourCallAction("bug-1", "merge", "yes", "  Keep it simple.  ")).toEqual({ ok: true });
+    expect(posted()).toBe("**Decision from the owner:** Yes, the fix is ready. Please go ahead and merge it.\n\nKeep it simple.");
     await answerYourCallAction("bug-1", "merge", "no", "");
     expect(posted()).toBe("**Decision from the owner:** No, the fix is not ready yet. Please do not merge it.");
   });
 
   it("is only for the person the issue is for or an admin, and only while the agents are still split", async () => {
     bugFindFirst.mockResolvedValue(issue({ reporterId: "ann", beneficiaryUserId: "ann" }));
-    expect(await answerYourCallAction("bug-1", "confirm", "yes", "")).toEqual({ error: "Only the person this issue is for, or an admin, can answer for it." });
+    expect(await answerYourCallAction("bug-1", "merge", "yes", "")).toEqual({ error: "Only the person this issue is for, or an admin, can answer for it." });
     expect(addCommentAction).not.toHaveBeenCalled();
     vi.mocked(currentOrganisationAccess).mockResolvedValueOnce({ membershipRole: "admin" } as never);
-    expect(await answerYourCallAction("bug-1", "confirm", "yes", "")).toEqual({ ok: true });
+    expect(await answerYourCallAction("bug-1", "merge", "yes", "")).toEqual({ ok: true });
     bugFindFirst.mockResolvedValue(issue({ substatus: "open" }));
-    expect(await answerYourCallAction("bug-1", "confirm", "yes", "")).toEqual({ error: "The agents are no longer split on this one." });
+    expect(await answerYourCallAction("bug-1", "merge", "yes", "")).toEqual({ error: "The agents are no longer split on this one." });
     bugFindFirst.mockResolvedValue(null);
-    expect(await answerYourCallAction("gone", "confirm", "yes", "")).toEqual({ error: "Issue not found" });
+    expect(await answerYourCallAction("gone", "merge", "yes", "")).toEqual({ error: "Issue not found" });
   });
 
   it("refuses anything but yes or no, and tells the person if the comment could not be posted", async () => {
-    expect(await answerYourCallAction("bug-1", "confirm", "maybe" as never, "")).toEqual({ error: "Pick yes or no." });
+    expect(await answerYourCallAction("bug-1", "merge", "maybe" as never, "")).toEqual({ error: "Pick yes or no." });
     expect(addCommentAction).not.toHaveBeenCalled();
     vi.mocked(addCommentAction).mockResolvedValueOnce({ error: "Issue not found" });
-    expect(await answerYourCallAction("bug-1", "confirm", "no", "")).toEqual({ error: "Issue not found" });
+    expect(await answerYourCallAction("bug-1", "merge", "no", "")).toEqual({ error: "Issue not found" });
   });
 
   it("reads an answer back only from a decision comment, in the words it was posted with", () => {
@@ -549,20 +562,6 @@ describe("Your call list", () => {
     expect(findMany.mock.calls.at(-1)![0].where).toMatchObject({ OR: [{ reporterId: "dave" }, { beneficiaryUserId: "dave" }] });
     await load([], { userId: "root", isAdmin: true });
     expect(findMany.mock.calls.at(-1)![0].where).not.toHaveProperty("OR");
-  });
-
-  it("lists a report only when its confirmations split, asks for neutral ones to be left out, and shows nothing when they agree", async () => {
-    const confirmation = (verdict: string, agentId: string, at: number) => ({ verdict, summary: "Checked.", createdAt: T(at), agentId, agent: { name: `${agentId}'s agent` } });
-    const report = (confirmations: unknown[]) => issue({ substatus: "requires_confirmation", pullRequestUrl: null, pullRequestHeadSha: null, testVerdicts: [], deliveries: [], confirmations });
-    expect(await load([report([confirmation("confirm", "a", 1), confirmation("confirm", "b", 2)])])).toHaveLength(0);
-    expect(await load([report([confirmation("reject", "a", 1), confirmation("reject", "b", 2)])])).toHaveLength(0);
-    const [item] = await load([report([confirmation("confirm", "a", 1), confirmation("reject", "b", 2)])]);
-    expect(item).toMatchObject({ kind: "confirm", number: 9 });
-    expect(item!.yes).toHaveLength(1);
-    expect(item!.no).toHaveLength(1);
-    // Neutral confirmations never reach the list: the query leaves them out.
-    const select = findMany.mock.calls.at(-1)![0].select.confirmations;
-    expect(select.where).toEqual({ undoneAt: null, verdict: { in: ["confirm", "reject"] } });
   });
 
   it("lists a fix only when judgements on its current commit split, leaving out old commits and the people who delivered it", async () => {

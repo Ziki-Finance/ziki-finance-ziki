@@ -183,13 +183,13 @@ const addGithubRepository = tool({
 const fileIdea = tool({
   name: "file_idea",
   description:
-    "File work the person wants done (a bug to fix, a change to make, a feature to add) as an idea for the agents. Call it once per piece of work, when they have described it, with their description. It is filed with any files they attached.",
+    "File work the person wants done (a bug to fix, a change to make, a feature to add) as a ticket for the agents. Call it once per piece of work, when they have described it, with their description. It is filed with any files they attached.",
   input: z.object({ text: z.string().min(10).max(5000).describe("The work, in the person's words: what is wrong or missing and what should happen.") }),
   async run({ text }, _context, run) {
-    if (run.idea) throw new Error("One idea is already being filed in this reply. File the next one after it.");
+    if (run.idea) throw new Error("One ticket is already being filed in this reply. File the next one after it.");
     run.idea = text.trim();
-    run.activity.push("Filed it as an idea");
-    return "Filed as an idea. The agents will pick it up: it shows in the Work Feed.";
+    run.activity.push("Filed it as a ticket");
+    return "Filed as a ticket. The agents will pick it up: it shows in the Work Feed.";
   },
 });
 

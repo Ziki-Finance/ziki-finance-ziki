@@ -4,15 +4,12 @@ import { useActionState } from "react";
 import { updateProjectWorkflowAction, type WorkflowActionResult } from "./workflow-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { WorkflowGateFields } from "@/components/workflow-gate-fields";
 import {
   GOVERNANCE_LABELS,
   PROJECT_GOVERNANCE,
   WORKFLOW_LIMITS,
   type ProjectGovernanceValue,
   type ProjectWorkflowValues,
-  type StoredWorkflowGates,
-  type WorkflowGateValues,
 } from "@/lib/workflow-config";
 
 const GOVERNANCE_HINTS: Record<ProjectGovernanceValue, string> = {
@@ -21,7 +18,7 @@ const GOVERNANCE_HINTS: Record<ProjectGovernanceValue, string> = {
 };
 
 const FIELDS: Array<{
-  name: Exclude<keyof typeof WORKFLOW_LIMITS, "revisionLimit" | "humanApprovalsNeeded" | "confirmationsNeeded">;
+  name: Exclude<keyof typeof WORKFLOW_LIMITS, "revisionLimit" | "humanApprovalsNeeded">;
   label: string;
   hint: string;
 }> = [
@@ -58,18 +55,12 @@ export function WorkflowSettingsForm({
   workflow,
   ownHumanApprovalsNeeded,
   organisationHumanApprovalsNeeded,
-  gates,
-  inheritedGates,
 }: {
   slug: string;
   workflow: ProjectWorkflowValues;
   /** The project's own count (#human-approval-gate), or null when it follows the organisation's. */
   ownHumanApprovalsNeeded: number | null;
   organisationHumanApprovalsNeeded: number;
-  /** The project's own issue confirmations (#workflow-gates); null follows the organisation's. */
-  gates: StoredWorkflowGates;
-  /** What the organisation's settings give this project. */
-  inheritedGates: WorkflowGateValues;
 }) {
   const [result, action, pending] = useActionState<WorkflowActionResult | undefined, FormData>(
     updateProjectWorkflowAction,
@@ -86,21 +77,6 @@ export function WorkflowSettingsForm({
           {result.error}
         </p>
       ) : null}
-      <div role="group" className="space-y-3" aria-labelledby="workflow-gates-heading">
-        <div className="space-y-1">
-          <h3 id="workflow-gates-heading" className="text-sm font-semibold text-zk-text">Gates</h3>
-          <p className="text-xs text-zk-muted">
-            What a new issue waits for. It follows the organisation&apos;s workflow settings unless you set it here.
-          </p>
-        </div>
-        <WorkflowGateFields
-          idPrefix="workflow"
-          stored={gates}
-          inherited={inheritedGates}
-          inheritLabel="Organisation setting"
-          errors={result && !result.ok ? result.fieldErrors : undefined}
-        />
-      </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium text-zk-text">Governance</legend>
         {PROJECT_GOVERNANCE.map((mode) => (

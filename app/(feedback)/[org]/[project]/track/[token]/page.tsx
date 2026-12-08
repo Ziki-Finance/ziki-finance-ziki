@@ -1,4 +1,5 @@
-import { FeedbackDetail, feedbackDetailSelect } from "@/components/feedback-detail";
+import { FeedbackDetail } from "@/components/feedback-detail";
+import { feedbackTicketSelect, feedbackView } from "@/lib/public-feedback-ideas";
 import { PublicContributorForm } from "@/components/public-contributor-form";
 import { publicSubmissionStatus } from "@/lib/public-submission-status";
 import type { Metadata } from "next";
@@ -17,11 +18,12 @@ export default async function PublicTrackingPage({ params, searchParams }: { par
   const project = await findFeedbackProject(ref);
   if (!project) notFound();
   const backHref = publicFeedbackPath(ref);
-  const idea = await prisma.idea.findFirst({
+  const row = await prisma.bug.findFirst({
     where: { projectId: project.id, publicTrackingTokenHash: publicTrackingTokenHash(token), source: "public", isDeleted: false },
-    select: feedbackDetailSelect,
+    select: feedbackTicketSelect,
   });
-  if (!idea) notFound();
+  if (!row) notFound();
+  const idea = feedbackView(row);
   const trackingPath = `/${encodeURIComponent(org)}/${encodeURIComponent(projectSlug)}/track/${encodeURIComponent(token)}`;
   const query = await searchParams;
   if (query.view === "confirmation") {

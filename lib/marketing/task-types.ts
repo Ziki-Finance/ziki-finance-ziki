@@ -225,14 +225,11 @@ export async function toggleMarketingTaskTypeActive(organisationId: string, acto
  */
 export async function deleteMarketingTaskType(organisationId: string, id: string): Promise<{ id: string; deleted: true }> {
   await findMarketingType(organisationId, id);
-  const [issues, ideas] = await Promise.all([
-    prisma.bug.count({ where: { typeId: id, organisationId } }),
-    prisma.idea.count({ where: { typeId: id, organisationId } }),
-  ]);
-  const check = canDeleteIssueType(issues + ideas);
+  const issues = await prisma.bug.count({ where: { typeId: id, organisationId } });
+  const check = canDeleteIssueType(issues);
   if (!check.allowed) {
     const message = check.reason ?? "This type is in use. Deactivate it instead.";
-    throw new IssueApiError(409, message, { error: "type_in_use", message, issues, ideas });
+    throw new IssueApiError(409, message, { error: "type_in_use", message, issues });
   }
 
   try {

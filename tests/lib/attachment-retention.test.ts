@@ -15,26 +15,23 @@ type Where = Record<string, unknown>;
 /** Attachments on issues deleted `daysAgo` days before `now`, in memory. */
 function fakeDb(rows: { id: string; bugDeletedAt: Date | null; bugIsDeleted: boolean }[]) {
   const matchesDeletedParent = (row: (typeof rows)[number], where: Where) => {
-    const or = (where.OR ?? []) as { bug?: { isDeleted: boolean; OR: Where[] } }[];
-    return or.some((clause) => {
-      const bug = clause.bug;
-      if (!bug || !row.bugIsDeleted) return false;
-      return bug.OR.some((cond) => {
-        if (cond.deletedAt === null) return row.bugDeletedAt === null;
-        const lt = (cond.deletedAt as { lt: Date }).lt;
-        return row.bugDeletedAt !== null && row.bugDeletedAt < lt;
-      });
+    const bug = where.bug as { isDeleted: boolean; OR: Where[] } | undefined;
+    if (!bug || !row.bugIsDeleted) return false;
+    return bug.OR.some((cond) => {
+      if (cond.deletedAt === null) return row.bugDeletedAt === null;
+      const lt = (cond.deletedAt as { lt: Date }).lt;
+      return row.bugDeletedAt !== null && row.bugDeletedAt < lt;
     });
   };
   const deleted: string[] = [];
   const db = {
     attachment: {
       findMany: vi.fn(async ({ where }: { where: Where }) => {
-        if (!("OR" in where)) return [];
+        if (!("bug" in where)) return [];
         return rows.filter((row) => matchesDeletedParent(row, where)).map(({ id }) => ({ id }));
       }),
       deleteMany: vi.fn(async ({ where }: { where: Where }) => {
-        if (!("OR" in where)) return { count: 0 };
+        if (!("bug" in where)) return { count: 0 };
         const ids = (where.id as { in: string[] }).in;
         const hit = rows.filter((row) => ids.includes(row.id) && matchesDeletedParent(row, where));
         deleted.push(...hit.map((row) => row.id));
@@ -86,12 +83,9 @@ describe("sweepOrphanedAttachments: deleted issues (#596)", () => {
 
     const deleteWhere = db.attachment.deleteMany.mock.calls
       .map(([args]) => args.where)
-      .find((where) => "OR" in where) as Where;
+      .find((where) => "bug" in where) as Where;
     expect(deleteWhere.id).toEqual({ in: ["att-old"] });
-    expect(deleteWhere.OR).toEqual([
-      { bug: { isDeleted: true, OR: [{ deletedAt: null }, { deletedAt: { lt: daysAgo(DELETED_PARENT_ATTACHMENT_TTL_DAYS) } }] } },
-      { idea: { isDeleted: true, OR: [{ deletedAt: null }, { deletedAt: { lt: daysAgo(DELETED_PARENT_ATTACHMENT_TTL_DAYS) } }] } },
-    ]);
+    expect(deleteWhere.bug).toEqual({ isDeleted: true, OR: [{ deletedAt: null }, { deletedAt: { lt: daysAgo(DELETED_PARENT_ATTACHMENT_TTL_DAYS) } }] });
   });
 
   it("measures the grace period in days", () => {

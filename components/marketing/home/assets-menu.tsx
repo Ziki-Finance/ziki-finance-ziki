@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { RowAge } from "@/components/issue-row-meta";
-import { marketingPath, type ProjectRef } from "@/lib/project-paths";
+import { marketingAssetPath, type ProjectRef } from "@/lib/project-paths";
 import { AddAsset } from "./add-asset";
 import { averageCompletion, averageQuality, outOfTen, type MarketingAssetRow, type MarketingAssets } from "./model";
 
@@ -292,7 +292,7 @@ function MeasureCells({ completion, score, scoreNote, openWork }: { completion: 
 function AssetRow({ slug, asset, code, typeName, color }: { slug: ProjectRef; asset: MarketingAssetRow; code: string; typeName: string; color: string | null }) {
   const host = asset.url ? asset.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : null;
   return (
-    <Link role="row" href={marketingPath(slug, `assets/${encodeURIComponent(asset.id)}`)} style={stripe(color)} className={`${rowClass} ${focus}`}>
+    <Link role="row" href={marketingAssetPath(slug, asset.slug)} style={stripe(color)} className={`${rowClass} ${focus}`}>
       <span role="cell" className="truncate tabular-nums text-zk-muted/80">{code}</span>
       <span role="cell" className="truncate font-semibold text-zk-text">{asset.name}</span>
       <span role="cell" className="flex min-w-0 items-center gap-1.5 text-zk-muted"><TypeIcon name={typeName} /><span className="truncate">{typeName}</span></span>
@@ -309,7 +309,7 @@ function AssetRow({ slug, asset, code, typeName, color }: { slug: ProjectRef; as
  */
 function FolderRow({ slug, folder, code, items, typeName, color }: { slug: ProjectRef; folder: MarketingAssetRow; code: string; items: MarketingAssetRow[]; typeName: string; color: string | null }) {
   return (
-    <Link role="row" href={marketingPath(slug, `assets/${encodeURIComponent(folder.id)}`)} style={stripe(color)} className={`${rowClass} ${focus}`}>
+    <Link role="row" href={marketingAssetPath(slug, folder.slug)} style={stripe(color)} className={`${rowClass} ${focus}`}>
       <span role="cell" className="truncate tabular-nums text-zk-muted/80">{code}</span>
       <span role="cell" className="flex min-w-0 items-center gap-1.5">
         <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="#f7c948" stroke="#d99e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /></svg>

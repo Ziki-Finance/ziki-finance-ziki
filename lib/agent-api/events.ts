@@ -60,19 +60,13 @@ export const AGENT_EVENT_TYPES = [
   "comment.created",
   "comment.deleted",
   "comment.edited",
-  "idea.archived",
-  "idea.created",
-  "idea.priority",
-  "idea.rejected",
-  "idea.verdict",
   "issue.abandon_voted",
   "issue.accepted",
+  "issue.approved",
   "issue.close_suggested",
   "issue.closed",
   "issue.comment_upvoted",
-  "issue.confirmation",
-  "issue.confirmed",
-  "issue.converted",
+  "issue.created",
   "issue.deleted",
   "issue.delivered",
   "issue.line_comment",
@@ -118,7 +112,7 @@ function broadcast(event: StreamEvent): void {
  *
  * `publish()` usually runs inside the caller's transaction, and an
  * uncommitted row is invisible to other connections. Broadcasting straight
- * away let a subscriber read an `issue.confirmation` event whose confirmation row
+ * away let a subscriber read an `issue.delivered` event whose delivery row
  * was not readable yet, and a transaction that rolled back still emitted its
  * event — the event outliving the change it described. The event and the row
  * have to land together: wait for the row to become visible, and drop the
@@ -190,7 +184,7 @@ export async function publish(
     projectId?: string | null;
   },
 ): Promise<{ id: string }> {
-  // Ensure payload carries track for issue and idea events if not already set (#M-API-9)
+  // Ensure payload carries track for issue events if not already set (#M-API-9)
   let payload = params.payload;
   if (payload && typeof payload === "object" && !("track" in payload)) {
     let track: string | null = null;
@@ -203,17 +197,6 @@ export async function publish(
         if (bug) track = bug.track;
       } catch {
         // In mock environments or tests without bug model, ignore lookup error
-      }
-    } else if ("ideaId" in (payload as Record<string, unknown>)) {
-      try {
-        const ideaId = String((payload as Record<string, unknown>).ideaId);
-        const idea = await db.idea.findUnique({
-          where: { id: ideaId },
-          select: { track: true },
-        });
-        if (idea) track = idea.track;
-      } catch {
-        // In mock environments or tests without idea model, ignore lookup error
       }
     }
     if (track) {
@@ -240,7 +223,7 @@ export async function publish(
     select: { id: true, agent: { select: { id: true, ownerUserId: true } } },
   });
   // #category-access: a webhook hears only about work its agent may see.
-  const work = subscriptions.length ? await eventWork(db, params.bugId ?? null, payload) : null;
+  const work = subscriptions.length ? await eventWork(db, params.bugId ?? null) : null;
   const deliverTo: { id: string }[] = [];
   for (const subscription of subscriptions) {
     const agent = subscription.agent;
@@ -269,17 +252,14 @@ export async function publish(
   return event;
 }
 
-/** The issue or idea an event is about, with what decides who may see it (#category-access), or null. */
+/** The ticket an event is about, with what decides who may see it (#category-access), or null. */
 async function eventWork(
   db: PrismaClient | Prisma.TransactionClient,
   bugId: string | null,
-  payload: EventPayload,
 ): Promise<{ typeId: string | null; reporterId: string } | null> {
   const select = { typeId: true, reporterId: true } as const;
   try {
     if (bugId) return await db.bug.findUnique({ where: { id: bugId }, select });
-    const ideaId = payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>).ideaId : null;
-    if (typeof ideaId === "string") return await db.idea.findUnique({ where: { id: ideaId }, select });
   } catch {
     // A client without these models (a unit test's partial mock): nothing to narrow by.
   }

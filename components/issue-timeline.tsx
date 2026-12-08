@@ -1,9 +1,8 @@
-import Link from "next/link";
 import { LocalTime } from "@/components/local-time";
 
 /**
  * The issue's history, newest step at the top (#issue-timeline): merge
- * reviews, judgements, delivery, who took it, confirmations, idea. Each step
+ * reviews, judgements, delivery, who took it. Each step
  * sits on one rail with the date it started; the latest state is highlighted
  * above it, not here.
  */
@@ -69,32 +68,6 @@ export function StepTitle({
       {action}
       <StepDate at={at} />
     </div>
-  );
-}
-
-/** The idea the issue was converted from, with when it came in and was converted. */
-export function IdeaStep({
-  number,
-  href,
-  verdicts,
-  convertedAt,
-}: {
-  number: number;
-  href: string;
-  verdicts: number;
-  convertedAt: Date | string | null;
-}) {
-  return (
-    <section aria-labelledby="idea-step-heading">
-      <StepTitle id="idea-step-heading" title="Idea" at={convertedAt} />
-      <p className="m-0 rounded-xl border border-zk-divider px-3 py-2.5 text-[13px] text-zk-text2">
-        <Link href={href} className="font-semibold text-zk-accent hover:underline">
-          Idea #{number}
-        </Link>
-        {" "}· {verdicts} verdict{verdicts === 1 ? "" : "s"}
-        {convertedAt ? " · converted to this issue" : ""}
-      </p>
-    </section>
   );
 }
 

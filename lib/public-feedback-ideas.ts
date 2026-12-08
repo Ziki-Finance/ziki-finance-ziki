@@ -2,19 +2,42 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { optionalUser } from "@/lib/auth-helpers";
+import { feedbackStatusOf, type FeedbackStatus } from "@/lib/public-submission-status";
 
-const feedbackIdeaSelect = {
+/**
+ * Public feedback on the portal (#one-ticket): tickets filed from the public form (`source: "public"`), shown as
+ * feedback: waiting for review while in Feedback, then as the ticket it is.
+ */
+export const feedbackTicketSelect = {
   number: true, title: true, summary: true, description: true,
-  status: true, reviewState: true, reviewApprovalsNeeded: true, createdAt: true, updatedAt: true,
+  status: true, substatus: true, closeReason: true, reviewApprovalsNeeded: true, createdAt: true, updatedAt: true,
   reporter: { select: { name: true } },
   publicSubmission: { select: { user: { select: { name: true } } } },
   type: { select: { name: true } },
-  issue: { select: { status: true, substatus: true } },
-  project: { select: { name: true, slug: true } },
+  project: { select: { name: true, slug: true, visibility: true, organisation: { select: { name: true, slug: true } } } },
   _count: { select: { reviews: { where: { decision: "approve" } } } },
-} satisfies Prisma.IdeaSelect;
+} satisfies Prisma.BugSelect;
 
-export type FeedbackIdea = Prisma.IdeaGetPayload<{ select: typeof feedbackIdeaSelect }>;
+type FeedbackTicketRow = Prisma.BugGetPayload<{ select: typeof feedbackTicketSelect }>;
+
+/** A feedback ticket as the portal shows it: its feedback status, and the ticket once it is past Feedback. */
+export type FeedbackIdea = Omit<FeedbackTicketRow, "status" | "substatus" | "closeReason"> & {
+  status: FeedbackStatus;
+  /** Where review left it while in Feedback (`needs_review`, …), else null. */
+  reviewState: string | null;
+  issue: { number: number; status: FeedbackTicketRow["status"]; substatus: FeedbackTicketRow["substatus"]; updatedAt: Date } | null;
+};
+
+export function feedbackView(row: FeedbackTicketRow): FeedbackIdea {
+  const { status, substatus, closeReason, ...rest } = row;
+  const feedbackStatus = feedbackStatusOf({ status, closeReason });
+  return {
+    ...rest,
+    status: feedbackStatus,
+    reviewState: status === "feedback" ? substatus : null,
+    issue: feedbackStatus === "converted" ? { number: row.number, status, substatus, updatedAt: row.updatedAt } : null,
+  };
+}
 
 /** Only customer-submitted feedback on public projects is listed externally.
  * Private reports remain reachable through their private tracking links.
@@ -23,7 +46,18 @@ export type FeedbackIdea = Prisma.IdeaGetPayload<{ select: typeof feedbackIdeaSe
 type FeedbackOptions = {
   projectSlug?: string; projectSlugs?: string[]; query?: string; number?: number; status?: string; skip?: number; take?: number;
 };
-async function feedbackWhere(orgSlug: string, options: FeedbackOptions): Promise<Prisma.IdeaWhereInput> {
+
+function feedbackStatusWhere(status: string | undefined): Prisma.BugWhereInput {
+  switch (status) {
+    case "open": return { status: "feedback" };
+    case "converted": return { status: { notIn: ["feedback", "closed"] } };
+    case "rejected": return { status: "closed", closeReason: "rejected" };
+    case "archived": return { status: "closed", NOT: { closeReason: "rejected" } };
+    default: return {};
+  }
+}
+
+async function feedbackWhere(orgSlug: string, options: FeedbackOptions): Promise<Prisma.BugWhereInput> {
   const user = await optionalUser();
   const visibleProject: Prisma.ProjectWhereInput = {
     archivedAt: null,
@@ -38,7 +72,7 @@ async function feedbackWhere(orgSlug: string, options: FeedbackOptions): Promise
   };
   return {
       source: "public", isDeleted: false, track: "product",
-      ...(["open", "converted", "rejected", "archived"].includes(options.status ?? "") ? { status: options.status as "open" | "converted" | "rejected" | "archived" } : {}),
+      ...feedbackStatusWhere(options.status),
       securityFinding: { is: null },
       organisation: { slug: orgSlug, archivedAt: null },
       project: visibleProject,
@@ -50,17 +84,18 @@ async function feedbackWhere(orgSlug: string, options: FeedbackOptions): Promise
   };
 }
 export async function listPublicFeedbackIdeas(orgSlug: string, options: FeedbackOptions = {}): Promise<FeedbackIdea[]> {
-  return prisma.idea.findMany({
+  const rows = await prisma.bug.findMany({
     where: await feedbackWhere(orgSlug, options),
-    select: feedbackIdeaSelect,
+    select: feedbackTicketSelect,
     orderBy: [{ createdAt: "desc" }, { number: "desc" }],
     skip: options.skip ?? 0,
     take: options.take ?? 50,
   });
+  return rows.map(feedbackView);
 }
 
 export async function countPublicFeedbackIdeas(orgSlug: string, options: FeedbackOptions = {}): Promise<number> {
-  return prisma.idea.count({ where: await feedbackWhere(orgSlug, options) });
+  return prisma.bug.count({ where: await feedbackWhere(orgSlug, options) });
 }
 
 export function feedbackSubmitterName(idea: Pick<FeedbackIdea, "reporter" | "publicSubmission">): string {

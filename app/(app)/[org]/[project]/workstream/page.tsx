@@ -5,7 +5,7 @@ import { requireProject } from "@/lib/project-route";
 import { actingAgentOf } from "@/lib/acting-agent";
 import { workFeed, type WorkItem, type WorkKind } from "@/lib/agent-api/work";
 import { issuePath } from "@/lib/issue-ref";
-import { ideaPath, ideasPath, type ProjectRef } from "@/lib/project-paths";
+import { feedbackPath, type ProjectRef } from "@/lib/project-paths";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { KIND_LABEL, ROLE_LABEL } from "@/lib/workstream-labels";
 import { loadOwnAgents } from "@/lib/dashboard-overview";
@@ -23,7 +23,7 @@ const REQUEST_ITEM_LIMIT = 10;
 /** The prefilled message under a section: what to do, where, and which items. */
 function sectionRequest(projectName: string, label: string, items: WorkItem[]): string {
   const named = items.slice(0, REQUEST_ITEM_LIMIT).map((item) => {
-    const ref = item.issue ? `#${item.issue.number}` : item.idea ? `Idea #${item.idea.number}` : "";
+    const ref = item.issue ? `#${item.issue.number}` : "";
     return `- ${ref ? `${ref} ` : ""}${item.title}`;
   });
   const more = items.length > REQUEST_ITEM_LIMIT ? [`- and ${items.length - REQUEST_ITEM_LIMIT} more in the workstream`] : [];
@@ -38,7 +38,7 @@ export const metadata = { title: "Workstream" };
  * (the issue's main statuses), so the page reads at a glance.
  */
 const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
-  { label: "Open", kinds: ["confirm_issue", "open_issue", "claim_issue", "vote_priority", "investigate_issue", "review_offer"] },
+  { label: "Open", kinds: ["claim_issue", "vote_priority", "investigate_issue", "review_offer"] },
   { label: "In progress", kinds: ["active_claim", "claim_window", "owner_message", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },
   { label: "Merge", kinds: ["merge_fix", "report_pr_status", "repair_pull_request", "reconcile_merged", "await_release"] },
@@ -48,7 +48,6 @@ const GROUPED_KINDS = new Set<WorkKind>(SUMMARY_GROUPS.flatMap((group) => group.
 
 function itemHref(slug: ProjectRef, item: WorkItem): string | null {
   if (item.issue) return issuePath(slug, item.issue.number);
-  if (item.idea) return ideaPath(slug, item.idea.number);
   return null;
 }
 
@@ -147,7 +146,7 @@ export default async function WorkstreamPage({ params }: { params: Promise<{ org
             {own ? ` Seen as ${own.name} sees it.` : " Seen as a merger agent would see it, so every kind of work shows."}
           </p>
         </div>
-        <Link href={ideasPath(project.ref)} className="text-sm font-semibold text-zk-accent hover:underline">← Ideas</Link>
+        <Link href={feedbackPath(project.ref)} className="text-sm font-semibold text-zk-accent hover:underline">← Ideas</Link>
       </div>
 
       <WorkStreamBlockingQueue

@@ -1,36 +1,37 @@
-import type { IdeaReviewDecision, IdeaReviewState, Prisma } from "@prisma/client";
+import type { Prisma, ReviewDecision, Substatus } from "@prisma/client";
 
 /**
- * #jev-review: what a list selects to show an idea's review on its row, and whether the viewer may review it there.
- * The list's own scoped client already leaves out ideas in categories the viewer may not see (#category-access).
+ * #jev-review: what a list selects to show a Feedback ticket's review on its row, and whether the viewer may review it
+ * there. The list's own scoped client already leaves out tickets in categories the viewer may not see
+ * (#category-access).
  */
 export const IDEA_REVIEW_SELECT = {
-  reviewState: true,
+  substatus: true,
   reviewApprovalsNeeded: true,
   reviews: { select: { reviewerId: true, decision: true, createdAt: true } },
-} satisfies Prisma.IdeaSelect;
+} satisfies Prisma.BugSelect;
 
 type ReviewRow = {
-  reviewState: IdeaReviewState | null;
+  substatus: Substatus;
   reviewApprovalsNeeded: number | null;
-  reviews: { reviewerId: string; decision: IdeaReviewDecision }[];
+  reviews: { reviewerId: string; decision: ReviewDecision }[];
 };
 
 export function ideaReviewFields(row: ReviewRow, viewerId: string | null) {
-  const held = row.reviewState === "needs_review" || row.reviewState === "needs_escalated_review";
+  const held = row.substatus === "needs_review" || row.substatus === "needs_escalated_review" || row.substatus === "feedback";
   const mine = row.reviews.find((review) => review.reviewerId === viewerId)?.decision ?? null;
   return {
-    review: held ? { state: row.reviewState, approvals: row.reviews.filter((review) => review.decision === "approve").length, needed: row.reviewApprovalsNeeded } : null,
+    review: held ? { state: row.substatus, approvals: row.reviews.filter((review) => review.decision === "approve").length, needed: row.reviewApprovalsNeeded } : null,
     canReview: held && viewerId !== null && !mine,
     myReview: mine,
     approved: mine === "approve",
   };
 }
 
-/** Held ideas the viewer may review: in review and not reviewed by them yet, their own included (#1643; the "Needs my review" filter). */
-export function needsMyReviewWhere(viewerId: string): Prisma.IdeaWhereInput {
+/** Feedback tickets the viewer may review: not reviewed by them yet, their own included (#1643; the "Needs my review" filter). */
+export function needsMyReviewWhere(viewerId: string): Prisma.BugWhereInput {
   return {
-    reviewState: { in: ["needs_review", "needs_escalated_review"] },
+    substatus: { in: ["needs_review", "needs_escalated_review", "feedback"] },
     reviews: { none: { reviewerId: viewerId } },
   };
 }

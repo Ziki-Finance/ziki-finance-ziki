@@ -24,9 +24,7 @@ export type UserExportData = {
   }>;
   comments: Array<{
     id: string;
-    /** Null for a comment on an idea that hasn't become an issue (#idea-comments). */
     bugId: string | null;
-    ideaId: string | null;
     body: string;
     createdAt: Date;
     editedAt: Date | null;
@@ -35,8 +33,8 @@ export type UserExportData = {
   /** Priority votes (#1573), the person's own and their agents'. */
   priorityVotes: Array<{
     id: string;
+    /** Null only on a vote left on an old idea that never became a ticket (#one-ticket). */
     bugId: string | null;
-    ideaId: string | null;
     agentId: string | null;
     level: number;
     createdAt: Date;
@@ -111,7 +109,6 @@ export async function exportUserData(
       select: {
         id: true,
         bugId: true,
-        ideaId: true,
         body: true,
         createdAt: true,
         editedAt: true,
@@ -124,7 +121,6 @@ export async function exportUserData(
       select: {
         id: true,
         bugId: true,
-        ideaId: true,
         agentId: true,
         level: true,
         createdAt: true,
