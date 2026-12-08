@@ -39,10 +39,13 @@ export const DEFAULT_HUMAN_APPROVAL_RULES: Record<HumanApprovalKindValue, string
     "Anything destructive or hard to undo (data deletion, migrations that drop data), or that touches security, authentication, login, permissions, payments or billing.",
 };
 
+export const NO_HUMAN_APPROVAL_RULE =
+  "ordinary bug fixes, copy and typo fixes, and tests that keep behaviour as it is need no human approval.";
+
 /** The defaults as a list, one rule per kind. */
 export const DEFAULT_HUMAN_APPROVAL_RULES_TEXT = [
   ...HUMAN_APPROVAL_KINDS.map((kind) => `- ${HUMAN_APPROVAL_KIND_NAMES[kind]} (\`${kind}\`): ${DEFAULT_HUMAN_APPROVAL_RULES[kind]}`),
-  "- Otherwise `none`: ordinary bug fixes, copy and typo fixes, and tests that keep behaviour as it is need no human approval.",
+  "- Otherwise `none`: " + NO_HUMAN_APPROVAL_RULE,
 ].join("\n");
 
 export type HumanApprovalRules = {

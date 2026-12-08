@@ -140,12 +140,12 @@ export async function updateOrganisationHumanApprovalAction(formData: FormData):
   if (!organisation) redirect("/organisations");
   const back = await orgSettingsPath();
   if (!(await isAdminOfOrganisation(user, organisationId))) {
-    redirect(`${back}?error=${encodeURIComponent("Only owners and admins can change the human approval settings.")}`);
+    redirect(`${back}?section=approval&error=${encodeURIComponent("Only owners and admins can change the human approval settings.")}`);
   }
   const rules = String(formData.get("humanApprovalRules") ?? "").trim();
-  if (rules.length > 8000) redirect(`${back}?error=${encodeURIComponent("Human approval rules must be 8,000 characters or fewer.")}`);
+  if (rules.length > 8000) redirect(`${back}?section=approval&error=${encodeURIComponent("Human approval rules must be 8,000 characters or fewer.")}`);
   const needed = organisationApprovalsSchema.safeParse(Number(formData.get("humanApprovalsNeeded")));
-  if (!needed.success) redirect(`${back}?error=${encodeURIComponent(needed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
+  if (!needed.success) redirect(`${back}?section=approval&error=${encodeURIComponent(needed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
   await prisma.organisation.update({
     where: { id: organisationId },
     data: { humanApprovalRules: rules || null, humanApprovalsNeeded: needed.data },
@@ -153,7 +153,7 @@ export async function updateOrganisationHumanApprovalAction(formData: FormData):
   // Every project without its own count reads the organisation's.
   invalidateAllWorkflows();
   revalidatePath("/", "layout");
-  redirect(`${back}?notice=${encodeURIComponent("Human approval settings saved.")}`);
+  redirect(`${back}?section=approval&notice=${encodeURIComponent("Human approval settings saved.")}`);
 }
 
 /**
@@ -167,16 +167,16 @@ export async function updateOrganisationReviewAction(formData: FormData): Promis
   if (!organisation) redirect("/organisations");
   const back = await orgSettingsPath();
   if (!(await isAdminOfOrganisation(user, organisationId))) {
-    redirect(`${back}?error=${encodeURIComponent("Only owners and admins can change the idea review settings.")}`);
+    redirect(`${back}?section=review&error=${encodeURIComponent("Only owners and admins can change the ticket review settings.")}`);
   }
   const parsed = organisationReviewSchema.safeParse({
     reviewApprovalsNeeded: Number(formData.get("reviewApprovalsNeeded")),
     escalatedReviewApprovalsNeeded: Number(formData.get("escalatedReviewApprovalsNeeded")),
   });
-  if (!parsed.success) redirect(`${back}?error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
+  if (!parsed.success) redirect(`${back}?section=review&error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
   await prisma.organisation.update({ where: { id: organisationId }, data: parsed.data });
   revalidatePath("/", "layout");
-  redirect(`${back}?notice=${encodeURIComponent("Idea review settings saved.")}`);
+  redirect(`${back}?section=review&notice=${encodeURIComponent("Ticket review settings saved.")}`);
 }
 
 /**
@@ -192,7 +192,7 @@ export async function setOrganisationArchivedAction(formData: FormData): Promise
   const archived = String(formData.get("archived") ?? "") === "true";
   const result = await setOrganisationArchived(prisma, user.id, organisationId, archived);
   if (!result.ok) {
-    redirect(`${archived ? await orgSettingsPath() : "/organisations"}?error=${encodeURIComponent(result.error)}`);
+    redirect(`${archived ? await orgSettingsPath() : "/organisations"}?${archived ? "section=lifecycle&" : ""}error=${encodeURIComponent(result.error)}`);
   }
 
   revalidatePath("/", "layout");
@@ -208,7 +208,7 @@ export async function deleteOrganisationAction(formData: FormData): Promise<void
 
   const result = await deleteOrganisation(prisma, user.id, organisationId, formData.get("confirmName"));
   if (!result.ok) {
-    redirect(`${await orgSettingsPath()}?error=${encodeURIComponent(result.error)}`);
+    redirect(`${await orgSettingsPath()}?section=lifecycle&error=${encodeURIComponent(result.error)}`);
   }
 
   revalidatePath("/", "layout");
