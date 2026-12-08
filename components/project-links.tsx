@@ -42,6 +42,18 @@ function SettingsIcon({ size }: { size: number }) {
   );
 }
 
+/** A page with lines: the project's notes. */
+function NotesIcon({ size }: { size: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+      <path d="M14 3v5h5" />
+      <path d="M9 13h6" />
+      <path d="M9 17h4" />
+    </svg>
+  );
+}
+
 /** A chain link: the project's site and code addresses. */
 function LinksIcon({ size }: { size: number }) {
   return (
@@ -55,17 +67,28 @@ function LinksIcon({ size }: { size: number }) {
 const ICON_BUTTON =
   "relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zk-border bg-zk-surface text-zk-text2 hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
-/** Beside the stage tabs, at the top right: the project's settings, as an icon. Designs to choose are the Overview's Human Review tab. */
+/**
+ * Beside the stage tabs, at the top right: the project's notes and its settings, as icons. Designs to choose are the
+ * Overview's Human Review tab.
+ */
 export function ProjectIconLinks({
+  notesHref,
   settingsHref,
   settingsLabel = "Project settings",
 }: {
+  /** The project's Notes page, for anyone who can read it. */
+  notesHref?: string;
   settingsHref?: string;
   /** What the settings icon opens, for its label (Marketing's card opens Marketing settings). */
   settingsLabel?: string;
 }) {
   return (
     <>
+      {notesHref ? (
+        <Link href={notesHref} aria-label="Project notes" title="Project notes" className={ICON_BUTTON}>
+          <NotesIcon size={17} />
+        </Link>
+      ) : null}
       {settingsHref ? (
         <Link href={settingsHref} aria-label={settingsLabel} title={settingsLabel} className={ICON_BUTTON}>
           <SettingsIcon size={17} />

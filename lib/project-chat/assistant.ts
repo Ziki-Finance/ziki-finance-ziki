@@ -13,7 +13,7 @@ import { renderPrompt } from "@/lib/prompts";
  * Ziki builds their product, keeps the project's basics in its context on every turn (the product's name, the app's
  * address and the GitHub repositories), nudges for whichever are missing, and sets each one with a tool the moment the
  * person gives it. A project has a main repository and may have more (#2, a backend next to a web app): given several,
- * the chat saves them all, each labelled (#1572). When they describe work, it files it as an idea for the agents. It is about the product only: the
+ * the chat saves them all, each labelled (#1572). When they describe work, it files it as a ticket for the agents. It is about the product only: the
  * marketing site is the Marketing section's to ask about (#product-chat-scope).
  *
  * The tools act on the project the signed-in person opened, never one the model names. Changing the basics takes an
@@ -45,7 +45,7 @@ export type ProjectChatRun = {
   activity: string[];
   /** The basics it changed: the page refreshes when there are any. */
   changed: (keyof ProjectBasics)[];
-  /** Work to file as an idea, in the person's words, or null. The page files it, with any files they attached. */
+  /** Work to file as a ticket, in the person's words, or null. The page files it, with any files they attached. */
   idea: string | null;
 };
 
@@ -181,7 +181,7 @@ const addGithubRepository = tool({
 });
 
 const fileIdea = tool({
-  name: "file_idea",
+  name: "file_ticket",
   description:
     "File work the person wants done (a bug to fix, a change to make, a feature to add) as a ticket for the agents. Call it once per piece of work, when they have described it, with their description. It is filed with any files they attached.",
   input: z.object({ text: z.string().min(10).max(5000).describe("The work, in the person's words: what is wrong or missing and what should happen.") }),

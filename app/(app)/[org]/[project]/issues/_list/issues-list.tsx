@@ -97,7 +97,7 @@ import { bugInOrganisation, isMissingOrganisationColumnError } from "@/lib/organ
 import { requireProject } from "@/lib/project-route";
 import { redirect } from "next/navigation";
 import { closedLabel } from "@/lib/close-reasons";
-import { ticketPath, feedbackPath, issuesPath, marketingPath, securityPath, orgPath, orgRefOf, projectPath, refOf, settingsPath, type ProjectRef } from "@/lib/project-paths";
+import { ticketPath, feedbackPath, issuesPath, marketingPath, securityPath, orgPath, orgRefOf, projectPath, refOf, settingsPath, notesPath, type ProjectRef } from "@/lib/project-paths";
 import { AssetsButton, AssetsGrid } from "@/components/marketing/home/assets-menu";
 import { MarketingChat, type MarketingQuota } from "@/components/marketing/home/marketing-chat";
 import { MarketingSiteLink } from "@/components/marketing/home/marketing-site-link";
@@ -2174,13 +2174,14 @@ export async function IssuesList({
         ) : (
           <p className="m-0 truncate text-[15px] font-semibold text-zk-text">{appName}</p>
         )}
-        actions={security ? (
-          canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null
-        ) : marketing ? <>
+        actions={security ? <>
+          {canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null}
+          <ProjectIconLinks notesHref={canContribute ? notesPath(project.ref) : undefined} />
+        </> : marketing ? <>
           {/* The website being marketed, with a pencil to edit it in place. */}
           <div className="mr-1"><MarketingSiteLink slug={ref} siteUrl={marketing.siteUrl} /></div>
           {canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null}
-          <ProjectIconLinks settingsHref={marketingPath(ref, "settings")} settingsLabel="Marketing settings" />
+          <ProjectIconLinks notesHref={canContribute ? notesPath(project.ref) : undefined} settingsHref={marketingPath(ref, "settings")} settingsLabel="Marketing settings" />
         </> : <>
           {/* Where it runs, with a pencil to edit it in place. The code's repository is in each project's settings. */}
           <div className="mr-1">
@@ -2198,6 +2199,7 @@ export async function IssuesList({
           </div>
           {canContribute ? <ShareMenu orgSlug={project.orgSlug} inviteHref={isOrgAdmin ? orgPath(ref, "team") : undefined} /> : null}
           <ProjectIconLinks
+            notesHref={canContribute ? notesPath(project.ref) : undefined}
             settingsHref={isOrgAdmin ? settingsPath(project.ref) : undefined}
           />
         </>}
@@ -2237,6 +2239,7 @@ export async function IssuesList({
         ) : null}
         {!isDeletedView ? (
           <ProjectIconLinks
+            notesHref={canContribute ? notesPath(project.ref) : undefined}
             settingsHref={isOrgAdmin ? settingsPath(project.ref) : undefined}
           />
         ) : null}

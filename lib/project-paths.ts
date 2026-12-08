@@ -148,6 +148,11 @@ export function issuesPath(slug: ProjectRef, status: string | null = "all", quer
  * A project's Settings (#project-settings): `/<org>/<project>/settings`, its Agents tab; the other tabs are
  * `/<org>/<project>/settings/<tab>` (details, github, previews, workflow, areas, goals, checks, archive).
  */
+/** The project's Notes page (#project-notes-page): the notes and everything else its agents are given to read. */
+export function notesPath(slug: ProjectRef): string {
+  return projectPath(slug, "/notes");
+}
+
 export function settingsPath(slug: ProjectRef, tab = "", query?: URLSearchParams | string): string {
   return withQuery(projectPath(slug, tab ? `/settings/${tab}` : "/settings"), query);
 }
