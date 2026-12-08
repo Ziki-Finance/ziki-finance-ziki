@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 import "@/app/(app)/settings/settings-design.css";
 
 /**
- * The organisation's old settings (/<org>/old_settings, #org-settings): everything an organisation's owners and admins
+ * Organisation settings (/<org>/settings, #org-settings): everything an organisation's owners and admins
  * manage, each in one place. They belong to the organisation, so no project is in the address. It always shows the organisation this
  * device is working in. A project's outside contributors don't get it. Every member can open it; only owners and admins (and
  * the site super admin) see controls. Site-wide staff pages stay under /superadmin.

@@ -58,10 +58,10 @@ test.describe("accessibility", () => {
     test.use({ as: "admin" });
 
     test("the organisation admin screens", async ({ page }) => {
-      await page.goto("/zedu/old_settings/team");
+      await page.goto("/zedu/settings/team");
       await expectNoA11yViolations(page);
 
-      await page.goto("/zedu/old_settings/types");
+      await page.goto("/zedu/settings/types");
       await expectNoA11yViolations(page);
     });
   });

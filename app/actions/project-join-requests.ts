@@ -70,7 +70,7 @@ export async function acceptJoinRequestAction(formData: FormData): Promise<void>
   revalidatePath(projectPath(pRef));
   revalidatePath(feedbackPath(pRef));
   revalidatePath(orgPath(pRef, "team"));
-  revalidatePath("/[org]/old_settings", "layout");
+  revalidatePath("/[org]/settings", "layout");
   revalidatePath("/discover");
 }
 
@@ -122,7 +122,7 @@ export async function rejectJoinRequestAction(formData: FormData): Promise<void>
   revalidatePath(projectPath(pRef));
   revalidatePath(feedbackPath(pRef));
   revalidatePath(orgPath(pRef, "team"));
-  revalidatePath("/[org]/old_settings", "layout");
+  revalidatePath("/[org]/settings", "layout");
   revalidatePath("/discover");
 }
 
@@ -157,7 +157,7 @@ export async function removeProjectMemberAction(formData: FormData): Promise<voi
 
   const pRef = projectRef(project.organisation.slug, project.slug);
   revalidatePath(orgPath(pRef, "team"));
-  revalidatePath("/[org]/old_settings", "layout");
+  revalidatePath("/[org]/settings", "layout");
   revalidatePath("/discover");
 }
 

@@ -170,13 +170,12 @@ export function ticketPath(slug: ProjectRef, number: number): string {
 }
 
 /**
- * The organisation's old settings (#org-settings): `/<org>/old_settings` (General), `/<org>/old_settings/team`, while
- * they are merged into a project's Settings. They belong to the organisation, so a project ref gives only its
- * organisation.
+ * Organisation settings (#org-settings): `/<org>/settings` (General), `/<org>/settings/team`, and other sections.
+ * They belong to the organisation, so a project ref gives only its organisation.
  */
 export function orgPath(ref: ProjectRef | string, section = ""): string {
   const org = ref.split("/")[0];
-  return `/${org}/old_settings${section ? `/${section}` : ""}`;
+  return `/${org}/settings${section ? `/${section}` : ""}`;
 }
 
 /** `/<slug>/marketing`, or one of its sub-tabs. */

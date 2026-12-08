@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
-import { projectRef } from "@/lib/project-paths";
+import { orgPath, projectRef } from "@/lib/project-paths";
 
 const ref = projectRef("zedu", "acme");
+
+describe("orgPath", () => {
+  it("uses the organisation settings URL for every section", () => {
+    expect(orgPath(ref)).toBe("/zedu/settings");
+    expect(orgPath(ref, "review")).toBe("/zedu/settings/review");
+  });
+});
 
 /**
  * The agents bar (#agents-dock): which pages draw it, when the Leaderboard
@@ -50,9 +57,9 @@ describe("dockVisibleOn: where the agents bar shows", () => {
     "/settings/agents",
     "/settings/agent/robo",
     "/projects/acme/settings",
-    "/zedu/old_settings",
-    "/zedu/old_settings/team",
-    "/zedu/old_settings/agents",
+    "/zedu/settings",
+    "/zedu/settings/team",
+    "/zedu/settings/agents",
     "/superadmin",
     "/superadmin/users",
     "/superadmin/orgs/acme",

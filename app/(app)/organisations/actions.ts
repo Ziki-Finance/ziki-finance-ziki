@@ -267,7 +267,7 @@ export async function inviteByEmailAction(
     outcomes.push({ ok: true, email: result.invite.email, delivery, link: inviteUrl(result.rawToken) });
   }
 
-  revalidatePath("/[org]/old_settings", "layout");
+  revalidatePath("/[org]/settings", "layout");
   return { outcomes };
 }
 
@@ -281,7 +281,7 @@ export async function resetShareLinkAction(organisationId: string): Promise<Rese
   }
   const result = await resetShareLink(prisma, user, { organisationId });
   if (!result.ok) return result;
-  revalidatePath("/[org]/old_settings", "layout");
+  revalidatePath("/[org]/settings", "layout");
   return { ok: true, url: result.url };
 }
 
@@ -289,7 +289,7 @@ export async function resetShareLinkAction(organisationId: string): Promise<Rese
 export async function revokeShareLinkAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const result = await revokeShareLink(prisma, user, String(formData.get("linkId") ?? ""));
-  if (result.ok) revalidatePath("/[org]/old_settings", "layout");
+  if (result.ok) revalidatePath("/[org]/settings", "layout");
 }
 
 /**
@@ -313,7 +313,7 @@ export async function acceptShareLinkAction(formData: FormData): Promise<void> {
 export async function revokeInviteAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const result = await revokeInvite(prisma, user, String(formData.get("inviteId") ?? ""));
-  if (result.ok) revalidatePath("/[org]/old_settings", "layout");
+  if (result.ok) revalidatePath("/[org]/settings", "layout");
 }
 
 export type AcceptInviteActionResult = { error?: string };

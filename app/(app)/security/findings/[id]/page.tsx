@@ -13,7 +13,7 @@ import { issuePath } from "@/lib/issue-ref";
 import { refOf } from "@/lib/project-paths";
 import { substatusLabel } from "@/lib/labels";
 import { safeHref } from "@/lib/rich-text";
-import { orgCard } from "@/app/(app)/[org]/old_settings/org-ui";
+import { orgCard } from "@/app/(app)/[org]/settings/org-ui";
 
 export const metadata = { title: "Security finding" };
 

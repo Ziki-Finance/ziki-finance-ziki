@@ -51,7 +51,7 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "overview",
   // The organisation-wide lists (#project-filter): /<org>/new.
   "new",
-  // The organisation's old settings, while they are merged into each project's Settings.
+  // Legacy organisation settings segment; keep reserved so stale links cannot resolve as project paths.
   "old_settings",
   "jobs",
   "leaderboard",

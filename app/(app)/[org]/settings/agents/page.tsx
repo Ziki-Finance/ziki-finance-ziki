@@ -118,7 +118,7 @@ export default async function OrgAgentsPage() {
       </OrgPageHeader>
 
       <AgentDirectory
-        teamHref={org.admin ? `/${org.slug}/old_settings/team` : undefined}
+        teamHref={org.admin ? `/${org.slug}/settings/team` : undefined}
         mine={{
           count: mine.length,
           content: mine.length === 0 ? (

@@ -12,7 +12,7 @@ export async function saveLlmAllowancesAction(_prev: LlmBudgetActionResult, form
   const result = await saveLlmAllowances(actor.id, formData);
   if (!result.ok) return { error: result.error };
   revalidatePath("/superadmin/llm");
-  revalidatePath("/[org]/old_settings", "layout");
+  revalidatePath("/[org]/settings", "layout");
   return { message: "Allowances saved." };
 }
 

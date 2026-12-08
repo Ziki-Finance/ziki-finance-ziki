@@ -74,8 +74,8 @@ export function dockVisibleOn(pathname: string | null | undefined): boolean {
   if (segments[1] === "overview") return segments.length === 2;
   // The organisation's Marketing pages (#org-marketing).
   if (segments[1] === "marketing") return true;
-  // The organisation's old settings (#org-settings), like the person's own: no dock.
-  if (segments[1] === "old_settings") return false;
+  // Organisation settings (#org-settings), like the person's own: no dock.
+  if (segments[1] === "settings") return false;
   // A project's pages, after /<org>/<project>.
   const [page, ...below] = segments.slice(2);
   if (!page || page === "new" || page === "ideas" || page === "issues") return true;
