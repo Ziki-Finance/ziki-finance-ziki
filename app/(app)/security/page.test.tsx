@@ -25,6 +25,8 @@ vi.mock("@/lib/organisation-access", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // No workspace found: a plain visit stays on this page instead of opening /<org>/security.
+    organisation: { findFirst: vi.fn().mockResolvedValue(null) },
     securityCheck: { findMany: vi.fn().mockResolvedValue([]) },
     membership: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
     securityCheckItem: { count: vi.fn().mockResolvedValue(0) },

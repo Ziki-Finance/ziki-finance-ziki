@@ -119,16 +119,25 @@ export async function convertVettedIdea(tx: Tx, agent: AgentContext, projectId: 
   return { ...converted, ...held };
 }
 
-/** A client selected this finding from a posted security report. Convert it as vetted
- * without creating a claim for an agent who didn't file it. */
-export async function convertClientVettedIdea(tx: Tx, scope: Scope, ideaId: string, userId: string) {
+/**
+ * A person's idea that is vetted as it is filed, converted without a claim for any agent: it starts Open. A client
+ * selecting a finding from a posted security report, and marketing work, which starts as a ticket (#marketing-tickets).
+ * `note` says why, on the issue's activity.
+ */
+export async function convertClientVettedIdea(
+  tx: Tx,
+  scope: Scope,
+  ideaId: string,
+  userId: string,
+  note = "Selected by the client from a posted security report.",
+) {
   const locked = await lockedIdea(tx, scope, ideaId);
   assertOpenIdea(locked);
   return convertLocked(tx, scope, locked, { userId, agentId: null }, {
     via: "already_vetted",
     decidedByUserId: userId,
     decidedByAgentId: null,
-    vettedNote: "Selected by the client from a posted security report.",
+    vettedNote: note,
   });
 }
 

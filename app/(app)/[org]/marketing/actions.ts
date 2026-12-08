@@ -5,9 +5,11 @@ import { revalidatePath } from "next/cache";
 import { projectLinksSchema } from "@/app/(app)/projects/validation";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { createMarketingAsset, updateMarketingAsset } from "@/lib/marketing/assets";
-import { askMarketingAssistant, cleanMarketingHistory } from "@/lib/marketing/assistant";
-import type { MarketingAnswer } from "@/lib/marketing/assistant-shared";
-import { MARKETING_TRACK } from "@/lib/marketing/track";
+import { applySplitPlan, loadSplitContext, splitMarketingRequest } from "@/lib/marketing/request-split";
+import { MARKETING_REQUEST_MAX, type MarketingRequestAnswer, type MarketingTurn } from "@/lib/marketing/request-split-shared";
+import { llmBudgetExhaustedMessage } from "@/lib/llm-budget";
+import { financeHref } from "@/lib/finance-paths";
+import { issuePath } from "@/lib/issue-ref";
 import { prisma } from "@/lib/prisma";
 import { marketingPath, type ProjectRef } from "@/lib/project-paths";
 import { requireProject } from "@/lib/project-route";
@@ -56,44 +58,87 @@ export async function saveMarketingSiteAction(
   return { ok: true };
 }
 
-/** Messages one person may send the Marketing assistant in an hour. */
-const ASSISTANT_RATE_LIMIT = { max: 60, windowMs: 60 * 60 * 1000 };
+/** Requests one person may send the Marketing box in an hour. */
+const REQUEST_RATE_LIMIT = { max: 60, windowMs: 60 * 60 * 1000 };
+/** Most turns of the conversation sent with a request. */
+const HISTORY_MAX = 12;
+
+/** Well-formed turns only, trimmed to the limits, starting with the person and ending with them. */
+function cleanTurns(history: unknown): MarketingTurn[] {
+  if (!Array.isArray(history)) return [];
+  const turns = history
+    .filter((turn): turn is MarketingTurn =>
+      typeof turn === "object" && turn !== null &&
+      ((turn as MarketingTurn).role === "user" || (turn as MarketingTurn).role === "assistant") &&
+      typeof (turn as MarketingTurn).text === "string")
+    .map((turn) => ({ role: turn.role, text: turn.text.trim().slice(0, MARKETING_REQUEST_MAX) }))
+    .filter((turn) => turn.text)
+    .slice(-HISTORY_MAX);
+  while (turns.length && turns[0].role !== "user") turns.shift();
+  return turns;
+}
 
 /**
- * Send the conversation to the Marketing assistant (#marketing-assistant) and
- * get its reply. Any project member for now, once the project has its
- * website. Its tools read this project only; a drafted task is filed only when
- * the person files it. Nothing is saved: the page keeps the conversation.
+ * The Marketing box (#marketing-request-split): Ziki's LLM splits the request into assets and the tasks that make or
+ * improve them, and they are made at once: new assets in the assets list, each task a ticket on its asset
+ * (#marketing-tickets). Charged to the organisation's daily LLM allowance (#llm-budget); when it is used up nothing is
+ * made and the person is pointed to the plans. Any project member, once the project has its website.
  */
-export async function askMarketingAssistantAction(slug: ProjectRef, history: unknown): Promise<MarketingAnswer> {
+export async function sendMarketingRequestAction(
+  slug: ProjectRef,
+  history: unknown,
+  attachmentIds: unknown = [],
+  /** Sent from one asset's page: the request's tasks all go on that asset, or into it when it is a folder. */
+  assetId: unknown = null,
+): Promise<MarketingRequestAnswer> {
   const [org, projectSlug] = slug.split("/");
   const context = await requireProject(org, projectSlug);
 
-  const turns = cleanMarketingHistory(history);
-  if (turns.at(-1)?.role !== "user") return { ok: false, error: "Describe the marketing problem first." };
+  const turns = cleanTurns(history);
+  if (turns.at(-1)?.role !== "user") return { ok: false, error: "Say what you want done first." };
 
-  const [project, taskTypes] = await Promise.all([
-    prisma.project.findUnique({ where: { id: context.project.id }, select: { name: true, siteUrl: true, marketingUrl: true } }),
-    prisma.issueType.findMany({
-      where: { organisationId: context.organisationId, ...MARKETING_TRACK, isActive: true },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    }),
-  ]);
+  const project = await prisma.project.findUnique({ where: { id: context.project.id }, select: { name: true, siteUrl: true, marketingUrl: true } });
   // The marketing site (#marketing-url), else the app's own address.
   const site = project?.marketingUrl ?? project?.siteUrl;
   if (!project || !site) return { ok: false, error: "Add the project's website first." };
 
-  const limit = checkRateLimit(`marketing-assistant:${context.user.id}`, ASSISTANT_RATE_LIMIT);
+  const limit = checkRateLimit(`marketing-request:${context.user.id}`, REQUEST_RATE_LIMIT);
   if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
 
-  return askMarketingAssistant(turns, {
-    name: project.name,
-    siteUrl: site,
-    organisationId: context.organisationId,
-    projectId: context.project.id,
-    taskTypes,
-  });
+  const focus = typeof assetId === "string" && assetId
+    ? await prisma.marketingAsset.findFirst({
+        where: { id: assetId, organisationId: context.organisationId },
+        select: { id: true, name: true, typeId: true, isFolder: true, completion: true },
+      })
+    : null;
+  if (typeof assetId === "string" && assetId && !focus) return { ok: false, error: "That asset is gone. Reload the page." };
+  const split = await loadSplitContext({ organisationId: context.organisationId, projectId: context.project.id, projectName: project.name, siteUrl: site, focus });
+  if (!split.types.length) return { ok: false, error: "This organisation has no marketing types yet. An owner or admin can add them in Marketing settings." };
+
+  const outcome = await splitMarketingRequest(
+    turns.map((turn) => ({ role: turn.role, content: turn.text })),
+    split,
+    { organisationId: context.organisationId, userId: context.user.id },
+  );
+  if (outcome.status === "budget_exhausted") {
+    return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: financeHref("plan") } };
+  }
+  if (outcome.status === "unavailable") return { ok: false, error: "Ziki's LLM isn't available on this server right now, so nothing was made." };
+  if (outcome.status === "failed") return { ok: false, error: "Ziki's LLM couldn't work out what to make of that. Try again, or put it another way." };
+
+  const files = Array.isArray(attachmentIds) ? attachmentIds.filter((id): id is string => typeof id === "string").slice(0, 20) : [];
+  const made = await applySplitPlan(outcome.plan, split, { id: context.user.id, name: context.user.name ?? null }, files);
+  if (made.assets.length || made.tickets.length) {
+    revalidatePath(marketingPath(slug));
+    revalidatePath(`/${org}/marketing`);
+    if (focus) revalidatePath(marketingPath(slug, `assets/${encodeURIComponent(focus.id)}`));
+  }
+  return {
+    ok: true,
+    reply: outcome.plan.reply,
+    assets: made.assets.map((asset) => ({ ...asset, href: marketingPath(slug, `assets/${encodeURIComponent(asset.id)}`) })),
+    tickets: made.tickets.map((ticket) => ({ number: ticket.number, title: ticket.title, assetName: ticket.assetName, href: issuePath(slug, ticket.number) })),
+  };
 }
 
 export type MarketingAssetResult = { error?: string; ok?: boolean };

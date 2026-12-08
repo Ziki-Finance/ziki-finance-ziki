@@ -58,13 +58,16 @@ const ICON_BUTTON =
 /** Beside the stage tabs, at the top right: the project's settings, as an icon. Designs to choose are the Overview's Human Review tab. */
 export function ProjectIconLinks({
   settingsHref,
+  settingsLabel = "Project settings",
 }: {
   settingsHref?: string;
+  /** What the settings icon opens, for its label (Marketing's card opens Marketing settings). */
+  settingsLabel?: string;
 }) {
   return (
     <>
       {settingsHref ? (
-        <Link href={settingsHref} aria-label="Project settings" title="Project settings" className={ICON_BUTTON}>
+        <Link href={settingsHref} aria-label={settingsLabel} title={settingsLabel} className={ICON_BUTTON}>
           <SettingsIcon size={17} />
         </Link>
       ) : null}

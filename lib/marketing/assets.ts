@@ -13,11 +13,16 @@ export type MarketingAssetJson = {
   id: string; name: string; url: string | null; typeId: string; typeName: string;
   /** How good it is now, 0-100 (#asset-score), why, and when it was rated; null until rated. */
   score: number | null; scoreNote: string | null; scoredAt: Date | null;
+  /** #asset-folders: a folder of sub-assets, and the folder this one is in. */
+  isFolder: boolean; parentId: string | null;
+  /** #asset-completion: how complete it is, 0-100, as Ziki's LLM judged it, and why; null until judged. */
+  completion: number | null; completionNote: string | null;
   createdAt: Date; updatedAt: Date;
 };
 
 const assetSelect = {
   id: true, name: true, url: true, typeId: true, score: true, scoreNote: true, scoredAt: true, createdAt: true, updatedAt: true, type: { select: { name: true } },
+  isFolder: true, parentId: true, completion: true, completionNote: true,
 } as const;
 
 function assetJson({ type, ...asset }: Omit<MarketingAssetJson, "typeName"> & { type: { name: string } }): MarketingAssetJson {

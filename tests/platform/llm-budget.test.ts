@@ -291,6 +291,7 @@ import {
   utcDay,
 } from "@/lib/llm-budget";
 import { STRUCTURING_MODEL, structureIdea } from "@/lib/idea-structuring";
+import { marketingQuotaLow, planFromAnswer, splitMarketingRequest, SPLIT_PURPOSE, type SplitAnswer, type SplitContext } from "@/lib/marketing/request-split";
 import { POST as createLlmStructured } from "@/app/api/v1/ideas/llm-structured/route";
 import { POST as createPlain } from "@/app/api/v1/ideas/route";
 import { saveLlmAllowancesAction, saveLlmRateAction } from "@/app/(app)/superadmin/llm/actions";
@@ -803,5 +804,104 @@ describe("only super admins set prices and allowances", () => {
     }
     expect(await saveLlmRateAction({}, form({ model: "bad model; drop", inputUsdPerMillion: "1", outputUsdPerMillion: "1" }))).toHaveProperty("error");
     expect(store.changes).toEqual([]);
+  });
+});
+
+describe("the Marketing box's request split (#marketing-request-split)", () => {
+  const types = [{ id: "t-pages", name: "Pages" }, { id: "t-content", name: "Content" }, { id: "t-social", name: "Social" }];
+  const context: SplitContext = {
+    organisationId: "org-a", projectId: "p-a", projectName: "Acme", siteUrl: "https://acme.dev", types,
+    assets: [
+      { id: "about", name: "About Us", typeId: "t-pages", isFolder: false, parentId: null, completion: 60 },
+      { id: "cars", name: "Car Pages", typeId: "t-pages", isFolder: true, parentId: null, completion: null },
+    ],
+  };
+  const asset = (overrides: Partial<SplitAnswer["assets"][number]>): SplitAnswer["assets"][number] => ({
+    key: "a1", existingAssetId: null, name: "Contact Page", typeId: "t-pages", isFolder: false, parent: null, url: null, completion: 0, completionNote: "Doesn't exist yet.", ...overrides,
+  });
+  const task = (overrides: Partial<SplitAnswer["tasks"][number]>): SplitAnswer["tasks"][number] => ({
+    assetKey: "a1", title: "Write the contact page", description: "A page with the office address and how to reach us.", rationale: "People need to reach us.", ...overrides,
+  });
+  const split: SplitAnswer = { reply: "I added a Contact Page with a task to write it.", assets: [asset({})], tasks: [task({})] };
+
+  it("charges the split to the organisation's allowance, as every LLM call is", async () => {
+    claude.parse.mockResolvedValueOnce({ stop_reason: "end_turn", parsed_output: split, usage: USAGE });
+    const outcome = await splitMarketingRequest([{ role: "user", content: "Add a page with our address" }], context, actorA);
+    expect(outcome.status).toBe("planned");
+    expect(usages()).toEqual([expect.objectContaining({ organisationId: "org-a", userId: "ada", purpose: SPLIT_PURPOSE, status: "settled", costMicroUsd: USAGE_COST })]);
+    expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - USAGE_COST);
+  });
+
+  it("makes nothing and asks no model once the day's allowance is used up, and the page says so before anyone types", async () => {
+    usages().push({
+      id: "spent", organisationId: "org-a", day: new Date(Date.UTC(2026, 11, 5)), purpose: "idea_structuring", model: STRUCTURING_MODEL, userId: "ada", agentId: null,
+      ideaId: null, status: "settled", reservedMicroUsd: usd(0.1), inputTokens: 0, outputTokens: 0, costMicroUsd: usd(0.099),
+      inputUsdPerMillion: new Prisma.Decimal(3), outputUsdPerMillion: new Prisma.Decimal(15), createdAt: NOW, settledAt: NOW,
+    });
+    const outcome = await splitMarketingRequest([{ role: "user", content: "Add a page with our address" }], context, actorA);
+    expect(outcome.status).toBe("budget_exhausted");
+    expect(claude.parse).not.toHaveBeenCalled();
+    await expect(marketingQuotaLow("org-a")).resolves.toEqual({ low: true, plan: "free" });
+    // Another organisation's allowance is its own.
+    await expect(marketingQuotaLow("org-b")).resolves.toEqual({ low: false, plan: "free" });
+  });
+
+  it("reuses an existing asset by name, keeps folders one level deep and of one type, and drops what it can't place", () => {
+    const plan = planFromAnswer({
+      reply: "Done.",
+      assets: [
+        asset({ key: "a1", name: "about us", completion: 10 }),
+        asset({ key: "a2", name: "Tesla Model 3 Page", parent: "cars" }),
+        asset({ key: "a3", name: "Launch Post", typeId: "t-content", parent: "cars" }),
+        asset({ key: "a4", name: "Bike Pages", isFolder: true }),
+        asset({ key: "a5", name: "BMX Page", parent: "a4" }),
+        asset({ key: "a6", name: "Ghost", typeId: "not-a-type" }),
+      ],
+      tasks: [task({ assetKey: "a1", title: "Add the office address" }), task({ assetKey: "a5", title: "Write the BMX page" }), task({ assetKey: "a6" }), task({ assetKey: "nope" })],
+    }, context);
+    const byKey = Object.fromEntries(plan.assets.map((planned) => [planned.key, planned]));
+    // "about us" is the existing About Us page, and keeps its completion.
+    expect(byKey.a1).toMatchObject({ existingId: "about", name: "About Us", completion: 60 });
+    expect(byKey.a2).toMatchObject({ existingId: null, parent: { existingId: "cars" } });
+    // A content asset can't go in a folder of pages.
+    expect(byKey.a3.parent).toBeNull();
+    expect(byKey.a5.parent).toEqual({ key: "a4" });
+    expect(byKey.a6).toBeUndefined();
+    expect(plan.tasks.map((planned) => planned.title)).toEqual(["Add the office address", "Write the BMX page"]);
+  });
+
+  it("from an asset's page, puts every task on that asset and makes no other", () => {
+    const about = context.assets[0];
+    const plan = planFromAnswer({
+      reply: "Done.",
+      assets: [asset({ key: "a1", name: "Team Page" }), asset({ key: "a2", name: "Launch Post", typeId: "t-content" })],
+      tasks: [task({ assetKey: "a1", title: "Add a team section" }), task({ assetKey: "a2", title: "Write a post about it" })],
+    }, { ...context, focus: { id: about.id, name: about.name, typeId: about.typeId, isFolder: false, completion: about.completion } });
+    expect(plan.assets).toEqual([expect.objectContaining({ existingId: "about", name: "About Us" })]);
+    expect(plan.tasks.map((planned) => planned.assetKey)).toEqual([plan.assets[0].key, plan.assets[0].key]);
+  });
+
+  it("from a folder's page, adds new sub-assets to the folder and drops work outside it", () => {
+    const withChild: SplitContext = {
+      ...context,
+      assets: [...context.assets, { id: "corolla", name: "Toyota Corolla Page", typeId: "t-pages", isFolder: false, parentId: "cars", completion: 20 }],
+      focus: { id: "cars", name: "Car Pages", typeId: "t-pages", isFolder: true, completion: null },
+    };
+    const plan = planFromAnswer({
+      reply: "Done.",
+      assets: [
+        asset({ key: "a1", name: "Porsche 911 Page" }),
+        asset({ key: "a2", existingAssetId: "corolla", name: "Toyota Corolla Page" }),
+        asset({ key: "a3", existingAssetId: "about", name: "About Us" }),
+        asset({ key: "a4", name: "Car Launch Post", typeId: "t-content" }),
+      ],
+      tasks: [task({ assetKey: "a1", title: "Write the Porsche 911 page" }), task({ assetKey: "a2", title: "Refresh the Corolla page" }), task({ assetKey: "a3", title: "Link the cars" }), task({ assetKey: "a4", title: "Write the post" })],
+    }, withChild);
+    const byKey = Object.fromEntries(plan.assets.map((planned) => [planned.key, planned]));
+    expect(byKey.a1).toMatchObject({ existingId: null, parent: { existingId: "cars" } });
+    expect(byKey.a2).toMatchObject({ existingId: "corolla" });
+    expect(byKey.a3).toBeUndefined();
+    expect(byKey.a4).toBeUndefined();
+    expect(plan.tasks.map((planned) => planned.title)).toEqual(["Write the Porsche 911 page", "Refresh the Corolla page"]);
   });
 });

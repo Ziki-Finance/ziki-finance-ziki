@@ -39,10 +39,12 @@ export function parseIdeaTrack(input: { track?: unknown; rationale?: unknown }):
 /**
  * Whether an issue type may go on an idea of `track`. Marketing task types
  * never appear on product work, and product types can't be used on marketing
- * work. A type saved before types had a track is product.
+ * work. A type saved before types had a track is product. The Security type (#security-track) goes on product work:
+ * the work is filed as the product's, and the database moves it to the security track because of its type.
  */
 export function typeFitsTrack(typeTrack: WorkTrack | null | undefined, track: WorkTrack): boolean {
-  return (typeTrack ?? "product") === track;
+  const of = typeTrack ?? "product";
+  return of === track || (of === "security" && track === "product");
 }
 
 /** The `422 wrong_track` message for a type on the other track. */

@@ -169,7 +169,7 @@ export async function judgementBars(db: Db, bugIds: string[]): Promise<Map<strin
   // Most tabs list no delivered issue: no query then.
   if (!bugIds.length) return bars;
   const bugs = await db.bug.findMany({
-    where: { id: { in: bugIds }, status: "done", track: "product", pullRequestUrl: { not: null } },
+    where: { id: { in: bugIds }, status: "done", track: { in: ["product", "security"] }, pullRequestUrl: { not: null } },
     select: { ...judgedBugSelect, testVerdicts: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { ...judgementSelect, pullRequestUrl: true } } },
   });
   if (!bugs.length) return bars;

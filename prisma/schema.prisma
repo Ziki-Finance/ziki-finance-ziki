@@ -57,6 +57,8 @@ enum Substatus {
 enum WorkTrack {
   product
   marketing
+  /// Security work (#security-track): work of the organisation's Security type, set by the database from the type.
+  security
 }
 
 /// Application roles for RBAC.
@@ -4271,6 +4273,17 @@ model MarketingAsset {
   /// Why it got that score, in a sentence or two.
   scoreNote      String?
   scoredAt       DateTime?
+  /// #asset-folders: a folder holds sub-assets of its type (Car pages: a page per car), one level deep. A sub-asset
+  /// names its folder; a folder's own work is about the set as a whole.
+  isFolder       Boolean          @default(false)
+  parentId       String?
+  parent         MarketingAsset?  @relation("AssetFolder", fields: [parentId], references: [id], onDelete: SetNull)
+  children       MarketingAsset[] @relation("AssetFolder")
+  /// #asset-completion: how complete it is, 0-100, as Ziki's LLM judges it from the asset and its work. Null until
+  /// judged. A folder shows the average of its sub-assets.
+  completion        Int?
+  completionNote    String?
+  completionRatedAt DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   bugs           Bug[]
@@ -4278,6 +4291,7 @@ model MarketingAsset {
 
   @@unique([typeId, name])
   @@index([organisationId, typeId])
+  @@index([parentId])
 }
 
 /// #human-approval-gate: what kind of human approval an idea or issue needs. The list can grow; the labels and default

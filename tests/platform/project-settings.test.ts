@@ -87,7 +87,7 @@ import {
   deleteMarketingIssueTypeAction,
   updateMarketingRevisionLimitAction,
 } from "@/app/(app)/[org]/marketing/settings/actions";
-import { askMarketingAssistantAction, saveMarketingSiteAction } from "@/app/(app)/[org]/marketing/actions";
+import { sendMarketingRequestAction, saveMarketingSiteAction } from "@/app/(app)/[org]/marketing/actions";
 import { asAddress, missingBasics, PROJECT_CHAT_TOOLS, type ProjectChatContext } from "@/lib/project-chat/assistant";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import {
@@ -852,12 +852,12 @@ describe("saveMarketingSiteAction (#marketing-home)", () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
-  it("doesn't let anyone talk to the marketing assistant before the project has its website", async () => {
+  it("doesn't send a marketing request before the project has its website (#marketing-request-split)", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
     typeFindMany.mockResolvedValue([]);
     requireProject.mockResolvedValue({ user: { id: "member" }, organisationId: "organisation-1", project: { id: "project-1" }, isOrgAdmin: false });
-    await expect(askMarketingAssistantAction(slug, [{ role: "user", text: "Why don't people sign up?" }])).resolves.toMatchObject({ ok: false });
+    await expect(sendMarketingRequestAction(slug, [{ role: "user", text: "Why don't people sign up?" }])).resolves.toMatchObject({ ok: false });
     expect(fetchMock).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   });

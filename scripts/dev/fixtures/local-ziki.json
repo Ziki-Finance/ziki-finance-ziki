@@ -50398,14 +50398,14 @@
   },
   {
    "id": "fx-issuetype-blog",
-   "name": "Content Marketing",
+   "name": "Content",
    "description": "Blog posts, guides, case studies and newsletters.",
    "track": "marketing",
    "createdAt": "2026-01-01T00:00:01.000Z"
   },
   {
    "id": "fx-issuetype-social",
-   "name": "Social Media",
+   "name": "Social",
    "description": "Posts and threads on social networks.",
    "track": "marketing",
    "createdAt": "2026-01-01T00:00:02.000Z"

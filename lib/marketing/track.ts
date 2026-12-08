@@ -4,30 +4,43 @@ import { ENTRY_SUBSTATUS } from "@/lib/issue-substatus";
 /**
  * Which rules an idea or issue follows, by its track
  * (docs/marketing-migration-plan.md, "The marketing track rules"). This is the
- * one place that decides, so routes ask here instead of branching on `track`.
+ * one place that decides, so routes ask here instead of branching on `track`. Security work follows the product's
+ * rules: it is a fix to the product's code (#security-track).
  */
 
-/** Filters a query to product work: lists, counts and feeds that aren't about marketing. */
-export const PRODUCT_TRACK = { track: "product" } as const;
+/**
+ * Filters a query to the product's code work: the app's own work and security work (#security-track), which follow
+ * the same steps (confirmation, pull request, merge, deployment). Lists of the app alone use `APP_TRACK`.
+ */
+export const PRODUCT_TRACK: { track: { in: WorkTrack[] } } = { track: { in: ["product", "security"] } };
+
+/** Filters a query to the app's own work, without security work: Your App's lists (#security-track). */
+export const APP_TRACK = { track: "product" } as const;
 
 /** Filters a query to marketing work. */
 export const MARKETING_TRACK = { track: "marketing" } as const;
 
-export const TRACKS: readonly WorkTrack[] = ["product", "marketing"] as const;
+/** Filters a query to security work: work of the organisation's Security type (#security-track). */
+export const SECURITY_TRACK = { track: "security" } as const;
+
+export const TRACKS: readonly WorkTrack[] = ["product", "marketing", "security"] as const;
 
 /**
  * Validates and normalizes `?track=` query parameters. Defaults to "product"
- * when omitted or blank. Refuses anything other than product or marketing.
+ * when omitted or blank. Refuses anything other than product, marketing or security.
  */
 export function parseTrackFilter(raw: string | null | undefined): { ok: true; track: WorkTrack } | { ok: false; message: string } {
   if (raw === null || raw === undefined || raw === "") return { ok: true, track: "product" };
-  if (raw === "product" || raw === "marketing") return { ok: true, track: raw };
-  return { ok: false, message: "track must be product or marketing." };
+  if (raw === "product" || raw === "marketing" || raw === "security") return { ok: true, track: raw };
+  return { ok: false, message: "track must be product, marketing or security." };
 }
 
-/** Prisma `where` fragment for the given track. */
-export function trackFilter(track: WorkTrack): { track: WorkTrack } {
-  return track === "marketing" ? MARKETING_TRACK : PRODUCT_TRACK;
+/**
+ * Prisma `where` fragment for the given track. Product means the product's code work, security work included (an
+ * agent sees security work only with clearance, #category-access); security means security work alone.
+ */
+export function trackFilter(track: WorkTrack): { track: WorkTrack | { in: WorkTrack[] } } {
+  return track === "marketing" ? MARKETING_TRACK : track === "security" ? SECURITY_TRACK : PRODUCT_TRACK;
 }
 
 export type TrackRules = {

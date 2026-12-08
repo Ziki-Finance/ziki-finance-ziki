@@ -233,7 +233,8 @@ describe("security findings", () => {
     expect(await securityTypeIdFor(ORG)).toBe("type-new");
     expect(db.issueType.upsert).toHaveBeenCalledWith(expect.objectContaining({
       where: { organisationId_name: { organisationId: ORG, name: "Security" } },
-      update: { security: true },
+      // Its work is on the security track (#security-track).
+      update: { security: true, track: "security" },
     }));
   });
 

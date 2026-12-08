@@ -137,10 +137,9 @@ export default async function SecurityPage(props: {
       // Owns none: straight to creating one; they come back here afterwards and the scan starts.
       if (!own) redirect(`/organisations?next=${encodeURIComponent(back)}`);
     }
-    // Otherwise a plain member of this workspace stays in it and sees their own work. Without a scanned
-    // site they are never moved to another workspace (15 Nov call): that other workspace is one switch away,
-    // and Your work says so.
-    if (access.organisationId) redirect("/security/work");
+    // Otherwise a plain member of this workspace stays in it and sees its security work (#security-track). Without a
+    // scanned site they are never moved to another workspace (15 Nov call): that other workspace is one switch away.
+    if (access.organisationId) redirect(await securityHomeFor(access.organisationId) ?? "/security/work");
   }
   if (!access.organisationId) {
     return (
@@ -176,6 +175,13 @@ export default async function SecurityPage(props: {
         </div>
       </div>
     );
+  }
+  // A plain visit opens Security's work list (#security-track), which has the app's look; its scans menu links back
+  // here for every scan (`?view=scans`). A scan being added, or a link to one scan's result, still lands here.
+  const plainVisit = !brought && params.view !== "scans" && params.check === undefined && params.show === undefined && params.page === undefined;
+  if (!showFindings && plainVisit && !picker) {
+    const home = await securityHomeFor(organisationId);
+    if (home) redirect(home);
   }
   if (!showFindings) {
     const checks = await listWorkspaceChecks(organisationId, user.id);
@@ -456,4 +462,10 @@ function ReportButton({ projects }: { projects: { name: string; ref: ProjectRef 
       </div>
     </details>
   );
+}
+
+/** Security's work list for a workspace (#security-track), `/<org>/security`, or null when it has gone. */
+async function securityHomeFor(organisationId: string): Promise<string | null> {
+  const organisation = await prisma.organisation.findFirst({ where: { id: organisationId, archivedAt: null }, select: { slug: true } });
+  return organisation ? `/${organisation.slug}/security` : null;
 }

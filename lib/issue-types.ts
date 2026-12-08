@@ -136,6 +136,8 @@ export async function ensureDefaultIssueTypes(organisationId: string): Promise<v
         description: item.description,
         template: item.template,
         security: item.security,
+        // The Security type is the security track's (#security-track).
+        track: item.security ? "security" : "product",
         isActive: true,
       },
     });

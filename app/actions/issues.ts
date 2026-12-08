@@ -100,6 +100,9 @@ import {
   type MentionedAgent,
 } from "@/lib/agent-mentions";
 import { ideaPath, refOf } from "@/lib/project-paths";
+import { convertClientVettedIdea } from "@/lib/agent-api/idea-decisions";
+import { MARKETING_TICKET_NOTE } from "@/lib/marketing/tickets";
+import { issuePath } from "@/lib/issue-ref";
 import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
 import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity } from "@/lib/security-findings";
@@ -347,6 +350,8 @@ export async function createBugAction(
   const description = await resolveOrganisationMentions(prisma, organisationId, structured?.description ?? parsed.data.description);
 
   let idea: { id: string; number: number };
+  // The ticket marketing work became (#marketing-tickets).
+  let ticketNumber: number | null = null;
   try {
     idea = await prisma.$transaction(async (tx) => {
       const created = await tx.idea.create({
@@ -398,6 +403,11 @@ export async function createBugAction(
       });
       // The LLM call that wrote it up, if one did, now names the idea (#llm-budget).
       if (structuring && "usageId" in structuring) await linkLlmUsageToIdea(tx, structuring.usageId, created.id);
+      // #marketing-tickets: marketing work starts as a ticket, Open for agents at once, not an idea waiting for review.
+      if (track === "marketing") {
+        const converted = await convertClientVettedIdea(tx, { organisationId, projectId }, created.id, userId, MARKETING_TICKET_NOTE);
+        ticketNumber = converted.issueNumber;
+      }
       return created;
     });
   } catch (error) {
@@ -405,11 +415,16 @@ export async function createBugAction(
     if (foreignKey) return { error: foreignKey };
     throw error;
   }
+  if (ticketNumber !== null) {
+    revalidatePath("/[org]/[project]", "layout");
+    const href = issuePath(refOf(targetProject), ticketNumber);
+    if (formData.get("stay") === "true") return { ok: true, href, ideaNumber: idea.number, ideaId: idea.id };
+    redirect(href);
+  }
   // #jev-review: Jev judges it now: it becomes an issue at once, or waits for people to review it. Never fails the filing.
   await reviewNewIdea(idea.id, { organisationId, userId });
 
   revalidatePath("/[org]/[project]", "layout");
-  // The Marketing assistant files drafts from its chat and stays on it (#marketing-assistant).
   if (formData.get("stay") === "true") return { ok: true, href: ideaPath(refOf(targetProject), idea.number), ideaNumber: idea.number, ideaId: idea.id, ...(llmNotice ? { notice: llmNotice } : {}) };
   redirect(`${ideaPath(refOf(targetProject), idea.number)}${llmNotice ? `?notice=${LLM_BUDGET_NOTICE_PARAM}` : ""}`);
 }

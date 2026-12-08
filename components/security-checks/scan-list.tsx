@@ -384,8 +384,8 @@ function agentsChecking(): string {
   return "Agents checking";
 }
 
-/** Where a site is, in a sentence: under its name in the table, and on its Feed card. */
-function whereItIs(check: WorkspaceCheckRow): string {
+/** Where a site is, in a sentence: under its name in the table, on its Feed card, and in Security's scans menu. */
+export function whereItIs(check: WorkspaceCheckRow): string {
   const stage = stageOf(check);
   const { total, nothing } = problemsOf(check);
   const found = nothing ? "nothing found" : total ? `${total} found` : "";
@@ -655,5 +655,29 @@ export function ScansArea({
         {bottom}
       </section>
     </div>
+  );
+}
+
+/**
+ * The scan chat box on its own (#security-track): Security's page has the app's look (its card, this box, then the
+ * security work), and its scans are in a menu beside the tabs. "See progress" opens the scan's page.
+ */
+export function ScanChat({ me }: { me?: { name: string | null; image: string | null } }) {
+  const router = useRouter();
+  const [chatKey, setChatKey] = useState(0);
+  useEffect(() => {
+    const reset = () => setChatKey((key) => key + 1);
+    window.addEventListener("zk:chat-forget", reset);
+    return () => window.removeEventListener("zk:chat-forget", reset);
+  }, []);
+  return (
+    <SecurityChat
+      key={chatKey}
+      id="security-chat"
+      newChat
+      me={me}
+      placeholder="Which website should we secure? Paste its address, like https://yourproduct.com"
+      onSeeProgress={(checkId) => router.push(`/security/checks/${checkId}`)}
+    />
   );
 }
