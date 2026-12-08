@@ -4,6 +4,7 @@ import { useActionState, useId, useRef, useState } from "react";
 import { rateMarketingAssetAction, type MarketingAssetResult } from "@/app/(app)/[org]/marketing/actions";
 import { LocalTime } from "@/components/local-time";
 import type { ProjectRef } from "@/lib/project-paths";
+import { outOfTen } from "./model";
 import { ScoreBar } from "./score-bar";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
@@ -35,8 +36,8 @@ export function AssetScore({ slug, assetId, score, note, scoredAt }: { slug: Pro
     return (
       <form action={action} className="flex flex-wrap items-end gap-2 rounded-xl border border-zk-border bg-zk-bg p-3">
         <div className="flex flex-col gap-1">
-          <label htmlFor={scoreId} className="text-[12px] font-semibold text-zk-text2">Score (0-100)</label>
-          <input id={scoreId} name="score" type="number" min={0} max={100} step={1} inputMode="numeric" defaultValue={score ?? ""} ref={scoreRef} className={`w-24 ${field}`} />
+          <label htmlFor={scoreId} className="text-[12px] font-semibold text-zk-text2">Quality (0-10)</label>
+          <input id={scoreId} name="score" type="number" min={0} max={10} step={0.1} inputMode="decimal" defaultValue={score === null ? "" : outOfTen(score)} ref={scoreRef} className={`w-24 ${field}`} />
         </div>
         <div className="flex min-w-[200px] flex-1 flex-col gap-1">
           <label htmlFor={noteId} className="text-[12px] font-semibold text-zk-text2">Why</label>
@@ -50,7 +51,7 @@ export function AssetScore({ slug, assetId, score, note, scoredAt }: { slug: Pro
   }
   return (
     <div className="flex items-center gap-3">
-      <span className="w-[92px] shrink-0 text-[12.5px] font-semibold text-zk-text2">How good it is</span>
+      <span className="w-[92px] shrink-0 text-[12.5px] font-semibold text-zk-text2">Quality</span>
       <ScoreBar score={score} note={note} className="max-w-[220px] flex-1" />
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-zk-muted">
         {score === null ? "Not rated yet" : <>{note ? `${note} · ` : ""}<LocalTime date={scoredAt ?? new Date()} /></>}

@@ -14,6 +14,10 @@ export type MarketingAssetRow = {
   score: number | null;
   scoreNote: string | null;
   updatedAt: Date;
+  /** When it was added: its short code (P-03) counts the type's assets in this order. */
+  createdAt: Date;
+  /** Tickets on it that are still open (not live, not closed), for its status. */
+  openWork: number;
   /** #asset-folders: a folder of sub-assets, and the folder a sub-asset is in. */
   isFolder: boolean;
   parentId: string | null;
@@ -39,4 +43,15 @@ export const HOME_GROUPS: readonly { key: Status | "ideas"; heading: string }[] 
 export function averageCompletion(assets: { isFolder: boolean; completion: number | null }[]): number | null {
   const counted = assets.filter((asset) => !asset.isFolder);
   return counted.length ? Math.round(counted.reduce((sum, asset) => sum + (asset.completion ?? 0), 0) / counted.length) : null;
+}
+
+/** A group's quality (#asset-score): the average score of its assets (not folders), 0 for one not rated yet; null when it has none. */
+export function averageQuality(assets: { isFolder: boolean; score: number | null }[]): number | null {
+  const counted = assets.filter((asset) => !asset.isFolder);
+  return counted.length ? Math.round(counted.reduce((sum, asset) => sum + (asset.score ?? 0), 0) / counted.length) : null;
+}
+
+/** A 0-100 score as people see it: out of 10, to one decimal place ("8.2", "7"). Scores are kept 0-100. */
+export function outOfTen(score: number): string {
+  return String(Math.round(score) / 10);
 }

@@ -193,8 +193,11 @@ export async function rateMarketingAssetAction(
 ): Promise<MarketingAssetResult> {
   const [org, projectSlug] = slug.split("/");
   const context = await requireProject(org, projectSlug);
+  // People rate out of 10 (#asset-score keeps 0-100): 8.2 is stored as 82.
   const raw = String(formData.get("score") ?? "").trim();
-  const score = raw === "" ? null : Number(raw);
+  const tenths = raw === "" ? null : Number(raw);
+  if (tenths !== null && (!Number.isFinite(tenths) || tenths < 0 || tenths > 10)) return { error: "Give a quality from 0 to 10." };
+  const score = tenths === null ? null : Math.round(tenths * 10);
   try {
     await updateMarketingAsset(context.organisationId, assetId, { score, scoreNote: String(formData.get("scoreNote") ?? "") });
   } catch (error) {
