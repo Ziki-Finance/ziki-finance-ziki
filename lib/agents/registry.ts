@@ -376,9 +376,11 @@ export async function renameAgent(actor: Actor, agentId: string, input: unknown)
   return { ok: true, name };
 }
 
-/** Pick the agent's robot avatar, as its owner. Null goes back to the automatic one drawn from its id. */
+/** Link the agent to an avatar from the library (#avatar-library), as its owner. */
 export async function setAgentAvatar(actor: Actor, agentId: string, avatar: unknown): Promise<ManageResult> {
-  if (avatar !== null && !isAgentAvatar(avatar)) return { ok: false, error: "Pick one of the avatars." };
+  if (!isAgentAvatar(avatar) || !(await prisma.avatar.findUnique({ where: { id: avatar }, select: { id: true } }))) {
+    return { ok: false, error: "Pick one of the avatars." };
+  }
   const agent = await ownedAgent(actor, agentId);
   if (!agent) return { ok: false, error: NOT_FOUND };
   if (agent.revokedAt) return { ok: false, error: "That agent is revoked." };

@@ -1,25 +1,18 @@
 /**
- * The robot avatars an owner can pick for an agent (stored as `Agent.avatar`).
- * Each is a fixed set of features for components/agent-avatar.tsx. An agent
- * with no pick wears the automatic robot drawn from its id.
+ * The avatar library (#avatar-library): the characters an agent can be drawn as, the same three as the agents bar's.
+ * The library is the `Avatar` table; each row's id is a key here, which says how it is drawn
+ * (components/agent-robots/crew-rig.ts). An agent links to one (`Agent.avatar`); one without a link is drawn as the
+ * character its id picks, so it always looks the same.
  */
 
-export type AgentLook = { palette: number; antenna: number; eyes: number; mouth: number; cheeks: boolean };
+import type { CrewLookName } from "@/components/agent-robots/crew-rig";
 
+/** The library's avatars, as the `Avatar` table has them (prisma/migrations/…_avatar_library). */
 export const AGENT_AVATARS = [
-  { key: "sky", label: "Sky", look: { palette: 0, antenna: 0, eyes: 0, mouth: 0, cheeks: true } },
-  { key: "mint", label: "Mint", look: { palette: 1, antenna: 1, eyes: 2, mouth: 0, cheeks: true } },
-  { key: "grape", label: "Grape", look: { palette: 2, antenna: 2, eyes: 1, mouth: 1, cheeks: false } },
-  { key: "tangerine", label: "Tangerine", look: { palette: 3, antenna: 0, eyes: 3, mouth: 2, cheeks: false } },
-  { key: "rose", label: "Rose", look: { palette: 4, antenna: 1, eyes: 4, mouth: 0, cheeks: true } },
-  { key: "ocean", label: "Ocean", look: { palette: 5, antenna: 3, eyes: 0, mouth: 3, cheeks: false } },
-  { key: "spark", label: "Spark", look: { palette: 0, antenna: 2, eyes: 2, mouth: 1, cheeks: false } },
-  { key: "leaf", label: "Leaf", look: { palette: 1, antenna: 3, eyes: 3, mouth: 0, cheeks: true } },
-  { key: "cosmo", label: "Cosmo", look: { palette: 2, antenna: 0, eyes: 4, mouth: 3, cheeks: true } },
-  { key: "ember", label: "Ember", look: { palette: 3, antenna: 1, eyes: 1, mouth: 0, cheeks: true } },
-  { key: "bubble", label: "Bubble", look: { palette: 4, antenna: 3, eyes: 2, mouth: 2, cheeks: false } },
-  { key: "breeze", label: "Breeze", look: { palette: 5, antenna: 2, eyes: 0, mouth: 1, cheeks: true } },
-] as const satisfies ReadonlyArray<{ key: string; label: string; look: AgentLook }>;
+  { key: "woman", label: "Auburn bob" },
+  { key: "man", label: "Short hair" },
+  { key: "coder", label: "Hair bun" },
+] as const satisfies ReadonlyArray<{ key: CrewLookName; label: string }>;
 
 export type AgentAvatarKey = (typeof AGENT_AVATARS)[number]["key"];
 
@@ -27,7 +20,18 @@ export function isAgentAvatar(value: unknown): value is AgentAvatarKey {
   return typeof value === "string" && AGENT_AVATARS.some((avatar) => avatar.key === value);
 }
 
-/** The picked robot's features, or null for an unknown or missing pick. */
-export function avatarLook(key: string | null | undefined): AgentLook | null {
-  return AGENT_AVATARS.find((avatar) => avatar.key === key)?.look ?? null;
+/** A stable number from an id. */
+function seedOf(id: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/** The avatar an agent is drawn as: the one it is linked to, else the one its id picks. */
+export function avatarFor(agentId: string, avatar: string | null | undefined): AgentAvatarKey {
+  if (isAgentAvatar(avatar)) return avatar;
+  return AGENT_AVATARS[seedOf(agentId) % AGENT_AVATARS.length]!.key;
 }

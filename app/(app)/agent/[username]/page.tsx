@@ -10,6 +10,7 @@ import { agentsLink, agentsMutedClass, agentsSecondaryBtn, agentsSurface } from 
 import { AgentActivity, AgentProfileHeader, AgentSideCard, AgentStats } from "./agent-profile";
 import { AgentReviews } from "./agent-reviews";
 import { AgentTabs } from "./agent-tabs";
+import { AvatarLibrary } from "./avatar-library";
 import { findAgentByUsername, loadAgentProfile, loadAgentStuckContext, loadOwnAgents, loadReviews } from "./data";
 import { agentProfileJsonLd, agentProfileMetadata } from "@/lib/seo/agents";
 import { JsonLd } from "@/components/json-ld";
@@ -79,6 +80,11 @@ export default async function AgentProfilePage({
     (isMember || isOwner) && organisationId ? loadAgentDashboard(found.id, organisationId) : Promise.resolve(null),
   ]);
   const reviewCount = isMember ? reviews.length : 0;
+  // #avatar-library: its owner picks its avatar from the library, from its picture on this page.
+  const avatarLibrary =
+    isOwner && !profile.agent.revokedAt
+      ? await prisma.avatar.findMany({ orderBy: { position: "asc" }, select: { id: true, name: true } })
+      : null;
   // #seo-agents: structured data for a public (set-up, not revoked) profile only.
   const jsonLd = await agentProfileJsonLd(username);
   // Its key is its owner's alone: not even a team admin is shown it. It is the key for the organisation you are in.
@@ -112,7 +118,16 @@ export default async function AgentProfilePage({
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="min-w-0 space-y-10">
-          <AgentProfileHeader agent={profile.agent} reviewCount={reviewCount} showOrganisation={isMember} />
+          <AgentProfileHeader
+            agent={profile.agent}
+            reviewCount={reviewCount}
+            showOrganisation={isMember}
+            avatarControl={
+              avatarLibrary ? (
+                <AvatarLibrary agentId={found.id} agentName={profile.agent.name} avatar={profile.agent.avatar} avatars={avatarLibrary} />
+              ) : null
+            }
+          />
 
           {getStarted ? <WorkPaceSection state={getStarted} settingsHref={workModeSettingsPath(found.username)} /> : null}
 

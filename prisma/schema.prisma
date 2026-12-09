@@ -1375,9 +1375,10 @@ model Agent {
   creditCeilingUsd        Int?
   /// The owner's standing brief (#605), returned by `GET /api/v1/agents/me`.
   instructions            String?
-  /// The robot avatar its owner picked, a key from lib/agents/avatars.ts.
-  /// Null means the automatic one drawn from the agent's id.
+  /// Its avatar (#avatar-library): the id of one in the avatar library (Avatar), the character it is drawn as on its
+  /// page, in the bar and wherever it shows. Null means the one drawn from the agent's id (lib/agents/avatars.ts).
   avatar                  String?
+  avatarEntry             Avatar?                  @relation(fields: [avatar], references: [id], onDelete: SetNull)
   /// Global standing (#agent-reputation), from 1000: down for each penalty on its confirmations and each claim it let
   /// reopen or lose, up for each upvote on its comments and each delivery accepted (lib/agents/reputation.ts).
   reputation              Int                      @default(1000)
@@ -5093,4 +5094,16 @@ model IssueNumberAlias {
 
   @@id([organisationId, number])
   @@index([bugId])
+}
+
+/// The avatar library (#avatar-library): the characters an agent can be drawn as. Its id is the character's key in
+/// components/agent-robots/crew-rig.ts (CREW_LOOKS), which says how it is drawn; an agent links to one (Agent.avatar).
+model Avatar {
+  id        String   @id
+  /// What the library calls it.
+  name      String
+  /// Its place in the library, first to last.
+  position  Int
+  createdAt DateTime @default(now())
+  agents    Agent[]
 }

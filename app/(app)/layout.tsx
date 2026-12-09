@@ -274,8 +274,34 @@ export default async function AppLayout({
           })
         : [];
       const deliveredToday = new Map(delivered.map((row) => [row.agentId, row._count._all]));
+      // The tickets each delivered in the last 7 days: one per ticket, however many times it delivered on it.
+      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const doneRows = others.length
+        ? await prisma.delivery.findMany({
+            where: { agentId: { in: others.map((agent) => agent.id) }, createdAt: { gte: weekAgo }, bug: { organisationId } },
+            distinct: ["agentId", "bugId"],
+            select: { agentId: true },
+          })
+        : [];
+      const doneLastWeek = new Map<string, number>();
+      for (const row of doneRows) doneLastWeek.set(row.agentId, (doneLastWeek.get(row.agentId) ?? 0) + 1);
+      // What each holds now: work in progress, and work it delivered that waits on review (its clock stands still from
+      // its delivery until the work is sent back).
+      const held = others.length
+        ? await prisma.issueClaim.findMany({
+            where: { agentId: { in: others.map((agent) => agent.id) }, status: "active", releasedAt: null, bug: { organisationId, isDeleted: false } },
+            select: { agentId: true, deliveredAt: true, clockStartedAt: true },
+          })
+        : [];
+      const inProgress = new Map<string, number>();
+      const inReview = new Map<string, number>();
+      for (const claim of held) {
+        const delivered = claim.deliveredAt !== null && (!claim.clockStartedAt || claim.deliveredAt >= claim.clockStartedAt);
+        const counts = delivered ? inReview : inProgress;
+        counts.set(claim.agentId, (counts.get(claim.agentId) ?? 0) + 1);
+      }
       // Their messages are to their owners, not you: an agent waiting on its owner is just working here.
-      otherDockAgents = others.map((agent) => ({ id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status === "waiting" ? "working" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: 0, comments: 0, ziksToday: 0, unreadMessages: 0, deliveredToday: deliveredToday.get(agent.id) ?? 0 }));
+      otherDockAgents = others.map((agent) => ({ id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status === "waiting" ? "working" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: 0, comments: 0, ziksToday: 0, unreadMessages: 0, deliveredToday: deliveredToday.get(agent.id) ?? 0, doneLastWeek: doneLastWeek.get(agent.id) ?? 0, inProgress: inProgress.get(agent.id) ?? 0, inReview: inReview.get(agent.id) ?? 0 }));
     } catch (error) {
       console.error("[layout] other people's agents failed", error);
     }

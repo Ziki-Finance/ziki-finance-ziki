@@ -541,11 +541,29 @@ body {
 /* A boast over an agent's name in the dock (#dock-others): pops in with a little overshoot, stays, floats up as it fades.
    The element is centred with a -50% translate, which every frame keeps. */
 @keyframes zk-boast {
-  0% { opacity: 0; transform: translate(-50%, 4px) scale(0.6); }
-  6% { opacity: 1; transform: translate(-50%, -1px) scale(1.1); }
-  10% { transform: translate(-50%, 0) scale(1); }
-  90% { opacity: 1; transform: translate(-50%, 0) scale(1); }
-  100% { opacity: 0; transform: translate(-50%, -6px) scale(1); }
+  0% { opacity: 0; transform: translateY(4px) scale(0.6); }
+  6% { opacity: 1; transform: translateY(-1px) scale(1.1); }
+  10% { transform: translateY(0) scale(1); }
+  90% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-6px) scale(1); }
+}
+/* A cloud over an agent's name drifts a little to the left and right of it (#dock-others), by --zk-drift. */
+@keyframes zk-cloud-float {
+  0%, 100% { transform: translateX(calc(var(--zk-drift, 5px) * -1)); }
+  50% { transform: translateX(var(--zk-drift, 5px)); }
+}
+/* An avatar in the agents bar (#avatar-library): a very gentle idle sway, and, when it needs attention, one shake
+   of its head every 20 seconds (the first second of the cycle), still the rest of the time. */
+@keyframes zk-avatar-idle {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-0.75px) rotate(1.5deg); }
+}
+@keyframes zk-avatar-shake {
+  0%, 5%, 100% { transform: rotate(0deg); }
+  1% { transform: rotate(-7deg); }
+  2% { transform: rotate(7deg); }
+  3% { transform: rotate(-5deg); }
+  4% { transform: rotate(3deg); }
 }
 @keyframes zk-agent-breathe {
   0%, 100% { transform: scale(1); }

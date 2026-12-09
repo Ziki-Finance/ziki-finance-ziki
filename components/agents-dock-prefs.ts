@@ -19,11 +19,12 @@ export type DockLook = "face" | "avatar" | "pixel" | "plain";
 export const DOCK_LOOKS: { value: DockLook; label: string; hint: string }[] = [
   { value: "face", label: "Face", hint: "A round face whose eyes show what it is doing." },
   { value: "pixel", label: "Pixel robot", hint: "Acts out its status at a desk." },
-  { value: "avatar", label: "Ziki avatar", hint: "The avatar you picked for it." },
+  { value: "avatar", label: "Avatar", hint: "Its avatar from the avatar library." },
   { value: "plain", label: "Plain", hint: "Its name and status only." },
 ];
 
-export const DEFAULT_LOOK: DockLook = "face";
+/** Each agent stands in the bar as its avatar from the library (#avatar-library), unless its owner picked another look. */
+export const DEFAULT_LOOK: DockLook = "avatar";
 
 /**
  * `colors` holds a robot colour key and `faceColors` a face colour key
@@ -49,7 +50,8 @@ export function readPrefs(): DockPrefs {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Record<keyof DockPrefs, unknown>>;
     const looks: Record<string, DockLook> = {};
     if (saved.looks && typeof saved.looks === "object") {
-      for (const [id, look] of Object.entries(saved.looks)) if (isLook(look)) looks[id] = look;
+      // The round face was the default before the avatar library: a face kept from then goes back to the avatar.
+      for (const [id, look] of Object.entries(saved.looks)) if (isLook(look) && look !== "face") looks[id] = look;
     }
     const colors: Record<string, string> = {};
     if (saved.colors && typeof saved.colors === "object") {

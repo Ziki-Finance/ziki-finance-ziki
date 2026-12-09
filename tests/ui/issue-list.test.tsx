@@ -438,10 +438,12 @@ describe("agents dock settings", () => {
     return import("@/components/agents-dock-prefs");
   }
 
-  it("starts with the face look", async () => {
-    fakeStorage(null);
+  it("starts with the agent's avatar, and a face kept from before the avatar library goes back to it (#avatar-library)", async () => {
+    fakeStorage(JSON.stringify({ looks: { "agent-2": "face", "agent-3": "pixel" } }));
     const { readPrefs, lookFor } = await load();
-    expect(lookFor(readPrefs(), "agent-1")).toBe("face");
+    expect(lookFor(readPrefs(), "agent-1")).toBe("avatar");
+    expect(lookFor(readPrefs(), "agent-2")).toBe("avatar");
+    expect(lookFor(readPrefs(), "agent-3")).toBe("pixel");
     vi.unstubAllGlobals();
   });
 

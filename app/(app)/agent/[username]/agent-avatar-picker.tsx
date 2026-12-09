@@ -13,10 +13,8 @@ import { useToast } from "@/components/ui/toast";
 import { agentsMutedClass, agentsSecondaryBtn } from "@/app/(app)/settings/agents/agents-ui";
 import { setAgentAvatarAction } from "./actions";
 
-const OPTIONS: { key: string | null; label: string }[] = [
-  { key: null, label: "Automatic" },
-  ...AGENT_AVATARS.map(({ key, label }) => ({ key, label })),
-];
+// The avatar library (#avatar-library): an agent is always linked to one of them.
+const OPTIONS: { key: string; label: string }[] = AGENT_AVATARS.map(({ key, label }) => ({ key, label }));
 
 const FACE_OPTIONS: { key: string | null; label: string }[] = [
   { key: null, label: "Automatic" },
@@ -81,7 +79,7 @@ export function AgentAvatarPicker({
     setOpen(true);
   }
 
-  function pickAvatar(next: string | null) {
+  function pickAvatar(next: string) {
     writeLook(agentId, "avatar");
     setOpen(false);
     if (next === current) return;
@@ -208,7 +206,7 @@ export function AgentAvatarPicker({
                     {OPTIONS.map((option) => {
                       const on = look === "avatar" && option.key === current;
                       return (
-                        <button key={option.key ?? "automatic"} type="button" role="radio" aria-checked={on} onClick={() => pickAvatar(option.key)} className={tile(on)}>
+                        <button key={option.key} type="button" role="radio" aria-checked={on} onClick={() => pickAvatar(option.key)} className={tile(on)}>
                           <AgentAvatar agentId={agentId} avatar={option.key} size={56} />
                           {option.label}
                         </button>

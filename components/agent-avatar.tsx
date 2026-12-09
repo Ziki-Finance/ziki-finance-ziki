@@ -1,143 +1,61 @@
-import { avatarLook, type AgentLook } from "@/lib/agents/avatars";
+import { CREW_LOOKS, type CrewColours } from "@/components/agent-robots/crew-rig";
+import { avatarFor } from "@/lib/agents/avatars";
 
 /**
- * A little robot face for an agent: the one its owner picked, or else one whose
- * colors, antenna, eyes and mouth come from the agent's id, so an agent always
- * looks the same and two agents rarely look alike. Decorative: the agent's name
- * is always shown beside it.
+ * An agent's avatar (#avatar-library): the head and shoulders of the character it is linked to, one of the three
+ * of the agents bar, drawn flat like them (components/agent-robots/pixi-crew.ts), in a soft round frame. One with no
+ * link wears the character its id picks. Decorative: the agent's name is always shown beside it.
  */
 
-const PALETTES = [
-  { bg: "#DCE8FF", head: "#2E6FEF" },
-  { bg: "#D7F5EA", head: "#0F8A6A" },
-  { bg: "#EDE4FF", head: "#7C3AED" },
-  { bg: "#FFE8D6", head: "#E8590C" },
-  { bg: "#FFE3EC", head: "#D6336C" },
-  { bg: "#DFF3FF", head: "#1C7ED6" },
-];
+const hex = (colour: number) => `#${colour.toString(16).padStart(6, "0")}`;
 
-const SCREEN = "#0B1733";
-const GLOW = "#5EEAD4";
+/** The frame behind each character. */
+const FRAME: Record<string, string> = { woman: "#dff3f6", man: "#fdf0d5", coder: "#e3f4e9" };
 
-/** A stable number from the id; each feature reads its own slice of it. */
-function seedOf(id: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < id.length; i++) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
-/** Which features an agent gets when its owner hasn't picked one. Exported so tests can check it is stable. */
-export function agentLook(id: string): AgentLook {
-  const seed = seedOf(id);
-  return {
-    palette: seed % PALETTES.length,
-    antenna: (seed >>> 3) % 4,
-    eyes: (seed >>> 6) % 5,
-    mouth: (seed >>> 9) % 4,
-    cheeks: ((seed >>> 12) & 1) === 1,
-  };
-}
-
-function Antenna({ kind, color }: { kind: number; color: string }) {
-  if (kind === 0) {
-    return (
+function Hair({ kind, c, part }: { kind: "bob" | "short" | "bun"; c: CrewColours; part: "behind" | "over" }) {
+  const hair = hex(c.hair);
+  const lit = hex(c.hairLit);
+  if (kind === "bun") {
+    return part === "behind" ? (
       <>
-        <line x1="24" y1="11" x2="24" y2="6" stroke={color} strokeWidth="2" strokeLinecap="round" />
-        <circle cx="24" cy="5" r="2.6" fill={GLOW} />
+        <rect x="-10.5" y="-27.5" width="21" height="15" rx="8" fill={hair} />
+        <circle cx="1" cy="-30.5" r="4.6" fill={hair} />
+        <circle cx="-0.2" cy="-31.6" r="1.6" fill={lit} />
+      </>
+    ) : (
+      <>
+        <rect x="-10" y="-28.5" width="20" height="8.5" rx="4.2" fill={hair} />
+        <polygon points="-10,-21 -10,-24 3,-24 9.5,-21.5" fill={hair} />
+        <rect x="-4.5" y="-27.3" width="6.5" height="1.5" rx="0.75" fill={lit} />
       </>
     );
   }
-  if (kind === 1) {
-    return (
+  if (kind === "bob") {
+    return part === "behind" ? (
+      <rect x="-11.5" y="-27.5" width="23" height="24" rx="10" fill={hair} />
+    ) : (
       <>
-        <line x1="19" y1="11" x2="16.5" y2="6.5" stroke={color} strokeWidth="2" strokeLinecap="round" />
-        <line x1="29" y1="11" x2="31.5" y2="6.5" stroke={color} strokeWidth="2" strokeLinecap="round" />
-        <circle cx="16" cy="5.6" r="2.1" fill={GLOW} />
-        <circle cx="32" cy="5.6" r="2.1" fill={GLOW} />
+        <rect x="-10.5" y="-28.5" width="21" height="9" rx="4.5" fill={hair} />
+        <polygon points="-10.5,-20 -10.5,-24 5,-24 -3,-18.5" fill={hair} />
+        <rect x="-4" y="-27.2" width="7" height="1.6" rx="0.8" fill={lit} />
       </>
     );
   }
-  if (kind === 2) {
-    return (
-      <polyline
-        points="24,11 22,8 26,6.5 23.5,3.5"
-        fill="none"
-        stroke={color}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    );
-  }
-  return <rect x="20" y="7" width="8" height="4.5" rx="2.2" fill={color} />;
-}
-
-function Eyes({ kind }: { kind: number }) {
-  if (kind === 0) {
-    return (
-      <>
-        <circle cx="19.5" cy="21" r="2.6" fill={GLOW} />
-        <circle cx="28.5" cy="21" r="2.6" fill={GLOW} />
-      </>
-    );
-  }
-  if (kind === 1) {
-    return (
-      <>
-        <rect x="17.5" y="18" width="4" height="6" rx="2" fill={GLOW} />
-        <rect x="26.5" y="18" width="4" height="6" rx="2" fill={GLOW} />
-      </>
-    );
-  }
-  if (kind === 2) {
-    // Happy, squinting arcs.
-    return (
-      <path
-        d="M16.8 22.2q2.7-3.4 5.4 0M25.8 22.2q2.7-3.4 5.4 0"
-        fill="none"
-        stroke={GLOW}
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    );
-  }
-  if (kind === 3) {
-    // One big friendly eye.
-    return (
-      <>
-        <circle cx="24" cy="21" r="4.2" fill={GLOW} />
-        <circle cx="25.3" cy="19.8" r="1.3" fill={SCREEN} />
-      </>
-    );
-  }
-  // A wink.
-  return (
+  return part === "behind" ? (
     <>
-      <circle cx="19.5" cy="21" r="2.6" fill={GLOW} />
-      <path d="M26 21.2h5" stroke={GLOW} strokeWidth="2" strokeLinecap="round" />
+      <circle cx="-9.2" cy="-14.5" r="2.4" fill={hex(c.skinShade)} />
+      <circle cx="9.2" cy="-14.5" r="2.4" fill={hex(c.skinShade)} />
+    </>
+  ) : (
+    <>
+      <rect x="-9.8" y="-28" width="19.6" height="9.5" rx="4.8" fill={hair} />
+      <polygon points="-9.8,-20 -9.8,-23 9.8,-23 9.8,-20.5 0,-21.5" fill={hair} />
+      <rect x="-9.6" y="-21" width="1.8" height="5" fill={hair} />
+      <rect x="7.8" y="-21" width="1.8" height="5" fill={hair} />
+      <rect x="-3.2" y="-28" width="1" height="5" fill={lit} />
+      <rect x="0" y="-27" width="6" height="1.4" rx="0.7" fill={lit} />
     </>
   );
-}
-
-function Mouth({ kind }: { kind: number }) {
-  if (kind === 0) {
-    return <path d="M20.5 26.5q3.5 3 7 0" fill="none" stroke={GLOW} strokeWidth="1.8" strokeLinecap="round" />;
-  }
-  if (kind === 1) {
-    return (
-      <>
-        <rect x="19.5" y="25.5" width="9" height="3.6" rx="1.8" fill={GLOW} />
-        <path d="M22.5 25.5v3.6M25.5 25.5v3.6" stroke={SCREEN} strokeWidth="0.9" />
-      </>
-    );
-  }
-  if (kind === 2) {
-    return <circle cx="24" cy="27.3" r="1.7" fill={GLOW} />;
-  }
-  return <path d="M20.5 27.2q1.75-1.4 3.5 0t3.5 0" fill="none" stroke={GLOW} strokeWidth="1.6" strokeLinecap="round" />;
 }
 
 export function AgentAvatar({
@@ -147,39 +65,56 @@ export function AgentAvatar({
   className = "",
 }: {
   agentId: string;
-  /** The owner's pick (`Agent.avatar`); null or unknown falls back to the automatic robot. */
+  /** The avatar it is linked to (`Agent.avatar`); null or unknown falls back to the one its id picks. */
   avatar?: string | null;
   size?: number;
   className?: string;
 }) {
-  const look = avatarLook(avatar) ?? agentLook(agentId);
-  const { bg, head } = PALETTES[look.palette]!;
+  const key = avatarFor(agentId, avatar);
+  const look = CREW_LOOKS[key];
+  const c = look.colours;
+  const brow = look.hair === "short" ? 1.6 : 1.2;
+  const clip = `agent-avatar-${key}`;
   return (
     <svg
-      viewBox="0 0 48 48"
+      viewBox="-18 -38 36 36"
       width={size}
       height={size}
       aria-hidden="true"
       data-testid="agent-avatar"
+      data-avatar={key}
       className={`shrink-0 rounded-full ${className}`}
     >
-      <circle cx="24" cy="24" r="24" fill={bg} />
-      {/* The head tilts a little when its card is hovered. */}
-      <g className="origin-center transition-transform duration-300 group-hover:-rotate-6 motion-reduce:transition-none motion-reduce:group-hover:rotate-0">
-        <Antenna kind={look.antenna} color={head} />
-        <rect x="9" y="17" width="4" height="9" rx="2" fill={head} />
-        <rect x="35" y="17" width="4" height="9" rx="2" fill={head} />
-        <rect x="11" y="11" width="26" height="23" rx="8" fill={head} />
-        <rect x="14" y="14.5" width="20" height="16.5" rx="5.5" fill={SCREEN} />
-        <Eyes kind={look.eyes} />
-        <Mouth kind={look.mouth} />
-        {look.cheeks ? (
-          <>
-            <circle cx="16.6" cy="27" r="1.4" fill="#F9A8C0" opacity="0.8" />
-            <circle cx="31.4" cy="27" r="1.4" fill="#F9A8C0" opacity="0.8" />
-          </>
-        ) : null}
-        <rect x="18" y="36" width="12" height="8" rx="3" fill={head} opacity="0.9" />
+      <defs>
+        <clipPath id={clip}>
+          <circle cx="0" cy="-20" r="18" />
+        </clipPath>
+      </defs>
+      <circle cx="0" cy="-20" r="18" fill={FRAME[key]} />
+      <g clipPath={`url(#${clip})`}>
+        {/* Shoulders and collar, then the neck. */}
+        <rect x="-11" y="-6" width="22" height="12" rx="6" fill={hex(c.uniform)} />
+        <rect x="2" y="-6" width="9" height="12" rx="4" fill={hex(c.uniformShade)} />
+        <polygon points="-3.2,-6.2 3.2,-6.2 0,-2.6" fill={hex(c.collar)} />
+        <rect x="-2" y="-8.5" width="4" height="4" rx="1.5" fill={hex(c.skinShade)} />
+        {/* The head turns a little when its card is hovered. */}
+        <g className="origin-[0px_-14px] transition-transform duration-300 group-hover:-rotate-6 motion-reduce:transition-none motion-reduce:group-hover:rotate-0">
+          <Hair kind={look.hair} c={c} part="behind" />
+          <rect x="-9" y="-25" width="18" height="20" rx="8.5" fill={hex(c.skin)} />
+          <Hair kind={look.hair} c={c} part="over" />
+          <ellipse cx="-2.6" cy="-14" rx="2.7" ry="3.2" fill="#fff" />
+          <ellipse cx="4.4" cy="-14" rx="2.7" ry="3.2" fill="#fff" />
+          <circle cx="-1.8" cy="-13.6" r="1.55" fill={hex(c.eye)} />
+          <circle cx="5.2" cy="-13.6" r="1.55" fill={hex(c.eye)} />
+          <circle cx="-1.3" cy="-14.3" r="0.55" fill="#fff" />
+          <circle cx="5.7" cy="-14.3" r="0.55" fill="#fff" />
+          <rect x="-5" y="-18.8" width="4.2" height={brow} rx={brow / 2} fill={hex(c.hair)} />
+          <rect x="2.3" y="-18.8" width="4.2" height={brow} rx={brow / 2} fill={hex(c.hair)} />
+          <ellipse cx="1.6" cy="-11" rx="1.3" ry="1" fill={hex(c.skinShade)} />
+          <circle cx="-5.8" cy="-10.5" r="1.5" fill={hex(c.blush)} opacity="0.35" />
+          <circle cx="7.4" cy="-10.5" r="1.3" fill={hex(c.blush)} opacity="0.35" />
+          <path d="M3.48 -8.51 A2 2 0 0 1 -0.28 -8.51" fill="none" stroke={hex(c.lips)} strokeWidth="1" strokeLinecap="round" />
+        </g>
       </g>
     </svg>
   );

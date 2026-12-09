@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
+import { avatarFor } from "@/lib/agents/avatars";
 import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, settingsPath, type ProjectRef } from "@/lib/project-paths";
@@ -41,6 +42,11 @@ export type DockAgent = {
   unreadMessages: number;
   /** Things it delivered today, pull requests or other work (other people's agents only, #dock-others). */
   deliveredToday?: number;
+  /** Other people's agents (#dock-others): the tickets it delivered in the last 7 days, in this organisation. */
+  doneLastWeek?: number;
+  /** Other people's agents: the tickets it is working on now, and the ones it delivered that wait on review. */
+  inProgress?: number;
+  inReview?: number;
 };
 
 /** The room each takes there: its name above the stretch it walks, in pixels. */
@@ -613,12 +619,11 @@ export function AgentsDock({
 }
 
 /**
- * Who stands in the bar for other people's agents (#dock-others): the woman, the man and a third, each with a desk,
- * living a working day over and over. One with deliveries today celebrates on its walks.
+ * Who stands in the bar for other people's agents (#dock-others): each as the avatar it is linked to
+ * (#avatar-library), with a desk, living a working day over and over. One with deliveries today celebrates.
  */
 function castFor(agents: DockAgent[]): CrewMember[] {
-  const looks = ["woman", "man", "coder"] as const;
-  return agents.map((agent, i): CrewMember => ({ look: looks[i % looks.length]!, animation: "type", celebrates: (agent.deliveredToday ?? 0) > 0 }));
+  return agents.map((agent): CrewMember => ({ look: avatarFor(agent.id, agent.avatar), animation: "type", celebrates: (agent.deliveredToday ?? 0) > 0 }));
 }
 
 /** The bar's stage for the others, in drawing units: as wide as their spots, as tall as the bar allows. */
@@ -701,8 +706,8 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
         className="fixed bottom-0 z-40 hidden lg:block"
         style={{ right, height, width: stageWidth + 8 }}
       >
-        {/* One PixiJS stage draws the clouds behind and every figure and desk, each in its own spot, never past the
-            round settings button before them. */}
+        {/* One PixiJS stage draws faint clouds drifting behind, and every figure and desk, each in its own spot, never
+            past the round settings button before them. */}
         <CrewStage
           members={cast}
           scenery
@@ -721,7 +726,17 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
               {/* The name and, over it while it dances, what it delivered today; hidden until the stage has said where
                   its figure is, then following it. */}
               <div ref={(el) => { names.current[i] = el; }} className="absolute left-0 top-0 opacity-0">
-                {celebrating[agent.id] ? <Boast text={boastFor(agent)} /> : null}
+                {/* Over the name: the tickets it got done in the last 7 days, and, over that while it dances, what it
+                    delivered today. */}
+                <div className="pointer-events-none absolute bottom-full left-1/2 mb-0.5 flex -translate-x-1/2 flex-col items-center gap-1">
+                  {celebrating[agent.id] ? <Boast text={boastFor(agent)} /> : null}
+                  <CloudTag
+                    seed={agent.id}
+                    stagger={i * 3000}
+                    lines={cloudLines(agent)}
+                    title={cloudTitle(agent)}
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => setBig(big?.id === agent.id ? null : agent)}
@@ -757,9 +772,88 @@ function Boast({ text }: { text: string }) {
   return (
     <span
       role="status"
-      className="pointer-events-none absolute bottom-full left-1/2 mb-1 -translate-x-1/2 whitespace-nowrap rounded-full bg-zk-accent px-2 py-0.5 text-[10px] font-bold leading-tight text-white shadow-sm motion-safe:animate-[zk-boast_5s_ease-out_forwards]"
+      className="pointer-events-none whitespace-nowrap rounded-full bg-zk-accent px-2 py-0.5 text-[10px] font-bold leading-tight text-white shadow-sm motion-safe:animate-[zk-boast_5s_ease-out_forwards]"
     >
       {text}
+    </span>
+  );
+}
+
+/** What an agent's cloud says, in turn: what it delivered in the last 7 days, then what it has on now, if anything. */
+function cloudLines(agent: DockAgent): string[] {
+  const lines = [`${agent.doneLastWeek ?? 0} delivered`];
+  if (agent.inProgress) lines.push(`${agent.inProgress} in progress`);
+  if (agent.inReview) lines.push(`${agent.inReview} in review`);
+  return lines;
+}
+
+/** The same, said in full, for its tooltip. */
+function cloudTitle(agent: DockAgent): string {
+  const tickets = (n: number) => `${n} ${n === 1 ? "ticket" : "tickets"}`;
+  const parts = [`${tickets(agent.doneLastWeek ?? 0)} delivered in the last 7 days`];
+  if (agent.inProgress) parts.push(`${tickets(agent.inProgress)} in progress`);
+  if (agent.inReview) parts.push(`${tickets(agent.inReview)} delivered and waiting on review`);
+  return parts.join("; ");
+}
+
+/** A cloud's light blue, as the bar's clouds were. */
+const CLOUD_BLUE = "#d9ecf9";
+/** Its shade, for the streaks that give it contour. */
+const CLOUD_SHADE = "#bcd8ef";
+
+/**
+ * A little light blue cloud with a few words in it, over an agent's name (#dock-others): a flat base with three
+ * round puffs on top.
+ */
+function CloudTag({ lines, title, seed, stagger }: { lines: string[]; title: string; seed: string; stagger: number }) {
+  const puff = "absolute rounded-full";
+  // Each drifts its own way, at its own pace, from its agent's id: the same on the server and in the browser.
+  let hash = 0;
+  for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  // With more than one thing to say, it says each in turn, ten seconds apiece, fading between them.
+  const [shown, setShown] = useState(0);
+  const [fading, setFading] = useState(false);
+  useEffect(() => {
+    if (lines.length < 2) return;
+    let fade: ReturnType<typeof setTimeout> | undefined;
+    let every: ReturnType<typeof setInterval> | undefined;
+    const next = () => {
+      setFading(true);
+      fade = setTimeout(() => {
+        setShown((now) => now + 1);
+        setFading(false);
+      }, 250);
+    };
+    // Not all at once: each starts turning at its own moment.
+    const start = setTimeout(() => {
+      next();
+      every = setInterval(next, 10_000);
+    }, 1000 + stagger);
+    return () => {
+      clearTimeout(start);
+      clearInterval(every);
+      clearTimeout(fade);
+    };
+  }, [lines.length, stagger]);
+  const text = lines[shown % lines.length] ?? "";
+  const drift = 4 + (hash % 5);
+  const seconds = 6 + ((hash >>> 3) % 5);
+  const float = {
+    "--zk-drift": `${hash % 2 ? drift : -drift}px`,
+    animationDuration: `${seconds}s`,
+    animationDelay: `-${(hash >>> 6) % seconds}s`,
+  } as CSSProperties;
+  return (
+    <span title={title} style={float} className="relative inline-block motion-safe:animate-[zk-cloud-float_8s_ease-in-out_infinite] whitespace-nowrap px-2 pb-0.5 pt-1.5 text-[8px] font-medium leading-tight text-[#93acc0]">
+      <span aria-hidden="true" className={`${puff} inset-x-0 bottom-0 top-[5px]`} style={{ background: CLOUD_BLUE }} />
+      <span aria-hidden="true" className={`${puff} left-[14%] top-[2px] size-[10px]`} style={{ background: CLOUD_BLUE }} />
+      <span aria-hidden="true" className={`${puff} left-[38%] top-0 size-[13px]`} style={{ background: CLOUD_BLUE }} />
+      <span aria-hidden="true" className={`${puff} right-[14%] top-[3px] size-[9px]`} style={{ background: CLOUD_BLUE }} />
+      {/* Its contour: a lighter streak where the light catches the tops of the puffs, a darker one under the last. */}
+      <span aria-hidden="true" className={`${puff} left-[16%] top-[3.5px] size-[7px] border-l border-t border-white/80`} />
+      <span aria-hidden="true" className={`${puff} left-[40%] top-[1.5px] size-[10px] border-l border-t border-white/80`} />
+      <span aria-hidden="true" className={`${puff} right-[16%] top-[4.5px] size-[6px] border-r border-b`} style={{ borderColor: CLOUD_SHADE }} />
+      <span className={`relative top-px transition-opacity duration-200 ${fading ? "opacity-0" : "opacity-100"}`}>{text}</span>
     </span>
   );
 }
@@ -978,22 +1072,28 @@ function Beacon({ status }: { status: "waiting" | "stuck" }) {
 }
 
 /** How a Ziki avatar acts out its status: bobs at work, waves when it needs you, breathes when idle, droops when stuck. */
+// A very gentle idle sway for every agent that is about; still when offline.
+const AVATAR_IDLE = "motion-safe:animate-[zk-avatar-idle_4.5s_ease-in-out_infinite]";
 const AVATAR_ACT: Record<DockAgent["status"], string> = {
-  working: "motion-safe:animate-[zk-agent-work_1.8s_ease-in-out_infinite]",
-  waiting: "motion-safe:animate-[zk-agent-wave_2.4s_ease-in-out_infinite]",
-  stuck: "translate-y-[3px] -rotate-12",
-  idle: "motion-safe:animate-[zk-agent-breathe_3.2s_ease-in-out_infinite]",
+  working: AVATAR_IDLE,
+  waiting: AVATAR_IDLE,
+  stuck: AVATAR_IDLE,
+  idle: AVATAR_IDLE,
   offline: "opacity-45 grayscale",
 };
+/** When it needs attention, it shakes its head once every 20 seconds. */
+const AVATAR_SHAKE = "motion-safe:animate-[zk-avatar-shake_20s_ease-in-out_infinite]";
 
 /** An agent drawn as its Ziki avatar on the floor, with its status in a badge at its foot. */
 function AvatarFigure({ agent }: { agent: DockAgent }) {
   return (
     <span aria-hidden="true" className="pointer-events-none absolute block -translate-x-1/2" style={{ bottom: FIGURE_LIFT }}>
       <span className={`block origin-bottom ${AVATAR_ACT[agent.status]}`}>
-        <AgentAvatar agentId={agent.id} avatar={agent.avatar} size={FIGURE} />
+        <span className={`block origin-bottom ${agent.status === "waiting" || agent.status === "stuck" ? AVATAR_SHAKE : ""}`}>
+          <AgentAvatar agentId={agent.id} avatar={agent.avatar} size={FIGURE} />
+        </span>
       </span>
-      <StatusBadge status={agent.status} className="absolute -bottom-0.5 -right-1" />
+      {/* No status icon over the avatar: its nameplate says what it is doing. */}
       {agent.status === "waiting" || agent.status === "stuck" ? (
         <span className="absolute -top-1 left-1/2 flex size-2.5 -translate-x-1/2 -translate-y-full">
           <Beacon status={agent.status} />
