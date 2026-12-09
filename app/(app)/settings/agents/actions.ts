@@ -11,6 +11,8 @@ import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, revokeAgent, setAgentLevel } from "@/lib/agents/registry";
 import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
+import { removeAgentFromProject } from "@/lib/agents/agent-removal";
+import { isAdminOfOrganisation } from "@/lib/agents/membership";
 
 /** Shown when the platform is off (#505): no new agents or keys get issued. */
 const PLATFORM_OFF = "The agent platform is turned off on this site.";
@@ -191,4 +193,43 @@ export async function pairAgentAction(
     instructions: pending.proposedInstructions,
     reconnecting: (await reconnectingAgent(prisma, pending.reconnectAgentId, user.id))?.name ?? null,
   };
+}
+
+/**
+ * Switch one of your agents on or off in one project (#user-agents), from its modal. Off removes it from that
+ * project (its work there is handed back). On brings it into the project's organisation when it isn't there yet
+ * (which puts it in every project there) and undoes a removal from this project — one you made, or any as an admin.
+ */
+export async function setAgentInProjectAction(agentId: unknown, projectId: unknown, on: unknown): Promise<AgentActionResult> {
+  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
+  if (typeof agentId !== "string" || typeof projectId !== "string" || typeof on !== "boolean") return { ok: false, error: "Invalid agent." };
+  const user = await requireUser();
+  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, organisationId: true } });
+  if (!project) return { ok: false, error: "That project doesn't exist." };
+  if (!on) {
+    const removed = await removeAgentFromProject(user, { agentId, projectId });
+    if (!removed.ok) return removed;
+    revalidateAgentPlaces();
+    return { ok: true };
+  }
+  const activation = await prisma.agentActivation.findUnique({
+    where: { agentId_organisationId: { agentId, organisationId: project.organisationId } },
+    select: { deactivatedAt: true },
+  });
+  if (!activation || activation.deactivatedAt) {
+    const activated = await activateAgent(user, agentId, project.organisationId);
+    if (!activated.ok) return activated;
+  }
+  const removal = await prisma.projectAgentRemoval.findUnique({
+    where: { projectId_agentId: { projectId, agentId } },
+    select: { id: true, removedByUserId: true },
+  });
+  if (removal) {
+    if (removal.removedByUserId !== user.id && !(await isAdminOfOrganisation(user, project.organisationId))) {
+      return { ok: false, error: "An organisation admin removed it from this project: only an admin can put it back." };
+    }
+    await prisma.projectAgentRemoval.delete({ where: { id: removal.id } });
+  }
+  revalidateAgentPlaces();
+  return { ok: true };
 }

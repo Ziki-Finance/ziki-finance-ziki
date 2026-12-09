@@ -34,6 +34,8 @@ import { checkDelivery, recheckRepositories } from "@/app/(app)/projects/readine
 import type { DeliveryReadinessResult, ReadinessResult } from "@/lib/github/repository-readiness-types";
 
 vi.mock("@/app/(app)/projects/readiness/actions", () => ({ checkDelivery: vi.fn(), recheckRepositories: vi.fn() }));
+// The agent profile's skill tags save through its server actions, which sign in; none is called here.
+vi.mock("@/app/(app)/agent/[username]/actions", () => ({ setAgentSkillTagsAction: vi.fn() }));
 
 vi.mock("@/app/actions/settings", () => ({
   signOutSessionAction: vi.fn(async () => ({ ok: true })),
@@ -271,14 +273,12 @@ describe("component accessibility (axe)", () => {
         stuckContext={stuckContext}
         editControl={<Link href="/edit">Edit Profile</Link>}
         keyPanel={<Link href="/connect">Connect Agent</Link>}
-        showActivity
       />,
     );
     const sidebar = container.querySelector("aside");
     expect(sidebar?.firstElementChild).toHaveAttribute("aria-label", "Stuck status");
     expect(sidebar?.children[1]).toHaveTextContent("Edit Profile");
     expect(sidebar?.children[2]).toHaveTextContent("Connect Agent");
-    expect(sidebar?.children[3]).toHaveTextContent("See its activity");
     expect(screen.getByText(stuckContext.summary)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "#42 Fix the login" })).toHaveAttribute("href", stuckContext.issue.href);
     expect(screen.getByRole("link", { name: "Open issue" })).toHaveAttribute("href", stuckContext.issue.href);

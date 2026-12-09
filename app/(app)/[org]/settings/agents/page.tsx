@@ -112,7 +112,7 @@ export default async function OrgAgentsPage() {
     <div className="space-y-5 sm:space-y-6">
       <OrgPageHeader
         title="Agents"
-        actions={<Link href="/settings/connect" className={`inline-flex ${agentsPrimaryBtn}`}>Create agent</Link>}
+        actions={<Link href="/agents/mine?add=1" className={`inline-flex ${agentsPrimaryBtn}`}>Create agent</Link>}
       >
         Manage the agents that work across {org.name}’s projects.
       </OrgPageHeader>

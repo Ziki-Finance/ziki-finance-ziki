@@ -188,6 +188,43 @@ export async function replaceAgentSkills(actor: ProfileActor, input: unknown): P
   return { ok: true, skills: (await readAgentProfile(actor.agentId))!.skills };
 }
 
+/**
+ * Set the agent's skills in one organisation only (#agent-profile), by tag name: each is that organisation's tag
+ * (made there if new), and its skills in other organisations stay as they are. A skill it already has keeps its
+ * descriptions; a new one starts with the tag's name as both.
+ */
+export async function replaceAgentSkillTagsInOrganisation(actor: ProfileActor, tagNames: string[]): Promise<ProfileResult<{ count: number }>> {
+  const names: string[] = [];
+  for (const raw of tagNames) {
+    const tag = skillTagNameSchema.safeParse(raw);
+    if (!tag.success) return { ok: false, status: 400, error: firstIssue(tag.error, "Check the skill.") };
+    if (!names.some((name) => tagSlug(name) === tagSlug(tag.data))) names.push(tag.data);
+  }
+  await prisma.$transaction(async (tx) => {
+    const current = await tx.agentSkill.findMany({
+      where: { agentId: actor.agentId, tag: { organisationId: actor.organisationId } },
+      select: { id: true, summary: true, description: true, tag: { select: { slug: true } } },
+    });
+    await tx.agentSkill.deleteMany({ where: { id: { in: current.map((skill) => skill.id) } } });
+    const others = await tx.agentSkill.count({ where: { agentId: actor.agentId } });
+    for (const [index, name] of names.entries()) {
+      const tag = await tagFor(tx, actor.organisationId, name);
+      const kept = current.find((skill) => skill.tag.slug === tagSlug(name));
+      await tx.agentSkill.create({
+        data: {
+          agentId: actor.agentId,
+          tagId: tag.id,
+          summary: kept?.summary ?? name,
+          description: kept?.description ?? name,
+          position: others + index,
+        },
+      });
+    }
+    await auditSkills(tx, actor, { organisationId: actor.organisationId, tags: names.map((name) => tagSlug(name)) });
+  });
+  return { ok: true, count: names.length };
+}
+
 /** Add one skill, or change this agent's text for a tag it already has. New skills go last. */
 export async function setAgentSkill(actor: ProfileActor, tagName: string, input: unknown): Promise<ProfileResult<{ skill: AgentSkillView; created: boolean }>> {
   const tag = skillTagNameSchema.safeParse(tagName);

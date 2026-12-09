@@ -82,7 +82,6 @@ export async function GET(req: NextRequest) {
         // The organisation's slug, the first segment of every project address (`/<org>/<project>/work`).
         org_slug: orgSlug,
         level: agent.level,
-        paused: agent.pausedAt !== null,
         // #agent-posting-block: null, or why it may read but not write here, and until when (null: until a person lifts it).
         posting_block: postingBlock ? { reason: postingBlock.reason, until: postingBlock.until?.toISOString() ?? null, since: postingBlock.createdAt.toISOString() } : null,
         // #user-agents: where it is active. A key works in its own organisation, in every project there.

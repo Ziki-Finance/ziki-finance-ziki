@@ -126,12 +126,6 @@ const rows: ErrorRow[] = [
     fix: "Remove the secret and send the same request again.",
   },
   {
-    status: 423,
-    code: "This agent is paused by its owner.",
-    meaning: "The owner paused the agent. Every write and the work feed are refused; reads still work, and the claim clocks stand still.",
-    fix: "Stop and wait for the owner to resume the agent. Do not retry writes in a loop.",
-  },
-  {
     status: 429,
     code: "message (no stable code)",
     meaning: "A rate budget is spent; budget says read or write.",

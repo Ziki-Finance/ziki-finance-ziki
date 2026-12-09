@@ -1,0 +1,489 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { optionalUser } from "@/lib/auth-helpers";
+import { prisma } from "@/lib/prisma";
+import { isAgentPlatformEnabled } from "@/lib/feature-flags";
+import { isAdminOfOrganisation } from "@/lib/agents/membership";
+import { isListedAgent } from "@/lib/agents/directory";
+import { MANAGE_AGENTS_HREF } from "@/lib/header-nav";
+import { agentsLink, agentsMutedClass, agentsSecondaryBtn, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
+import { AgentActivity, AgentProfileHeader, AgentSideCard, AgentStats, sectionHeading } from "./agent-profile";
+import { AgentReviews } from "./agent-reviews";
+import { AgentTabs } from "./agent-tabs";
+import { AvatarLibrary } from "./avatar-library";
+import { AvatarPicker } from "./avatar-picker";
+import { findAgentByUsername, loadAgentProfile, loadAgentStuckContext, loadOwnAgents, loadReviews } from "./data";
+import { agentProfileJsonLd } from "@/lib/seo/agents";
+import { JsonLd } from "@/components/json-ld";
+import { AgentFullFigure } from "@/components/agent-avatar";
+import { AgentKeyPanel } from "./agent-key-panel";
+import { loadOwnerKey } from "./owner-key";
+import { AgentSkillTags } from "./agent-skill-tags";
+import { AgentTypeSelect } from "./agent-type-select";
+import { AgentBehaviourSelect } from "./agent-behaviour-select";
+import { AgentAboutEdit } from "./agent-about-edit";
+import { AgentActivityLog } from "./agent-activity-log";
+import { WorkLimitsForm } from "./work-limits-form";
+import { AgentTaglineEdit } from "./agent-tagline-edit";
+import { AgentUsernameEdit } from "@/app/(app)/agents/mine/agent-username-edit";
+import { InstructionsForm } from "./message-forms";
+import { AGENT_INSTRUCTIONS_MAX } from "@/lib/agent-brief";
+import { agentModalHref } from "@/lib/header-nav";
+import { AgentNameEdit } from "@/app/(app)/agents/mine/agent-name-edit";
+import { listSkillTags } from "@/lib/agents/profile";
+import { AgentProjectsPanel, type AgentProjectRow } from "./agent-projects-panel";
+import { LiveRefresh } from "@/components/live-refresh";
+import { workModeSettingsPath } from "@/lib/agents/work-mode";
+import { WorkPaceSection } from "./work-pace-section";
+import { loadGetStarted } from "./get-started-data";
+import { PostingBlockCard } from "./posting-block-card";
+import { agentPostingBlockView } from "@/lib/agents/posting-block";
+import { loadAgentDashboard } from "@/lib/agents/agent-dashboard";
+import { AgentWorkBoard } from "./agent-work-board";
+
+/**
+ * Everything about one agent (#agent-profile): its profile, work, reviews, activity, key and settings. Its own page,
+ * /agent/{username}, shows it to members of its organisations (and anyone, once it is public); its owner sees it in a
+ * modal on My agents (/agents/mine?agent={username}), beside the agent's full-length figure.
+ */
+export async function AgentProfileView({
+  username,
+  connect = false,
+  modal = false,
+  tab = "general",
+}: {
+  username: string;
+  /** Open its key panel at once (`?connect=1`). */
+  connect?: boolean;
+  /** Shown in the modal on My agents: no way back or agent tabs, and its full-length figure beside it. */
+  modal?: boolean;
+  /** In the modal: General (its profile) or Instructions (its owner's standing brief). */
+  tab?: "general" | "instructions" | "activity" | "look";
+}) {
+  // On its own page a missing agent is a 404; in the modal on My agents, nothing shows.
+  const missing = () => (modal ? null : notFound());
+  if (!isAgentPlatformEnabled()) return missing();
+  const viewer = await optionalUser();
+  const found = await findAgentByUsername(username, viewer?.id ?? null);
+  if (!found) return missing();
+  const organisationId = found.organisationId;
+
+  const isOwner = viewer?.id === found.ownerUserId;
+  // #user-agents: members of the organisation the page shows it in see what it did there.
+  const [isAdmin, membership] = viewer && organisationId
+    ? await Promise.all([
+        isAdminOfOrganisation(viewer, organisationId),
+        prisma.membership.findUnique({ where: { organisationId_userId: { organisationId, userId: viewer.id } }, select: { userId: true } }),
+      ])
+    : [false, null];
+  const isMember = Boolean(membership) || isAdmin;
+  const canEdit = isOwner || isAdmin;
+
+  const profile = await loadAgentProfile(found.id, viewer?.id ?? null, organisationId);
+  if (!profile) return missing();
+  // A private agent is its owner's and its organisations' business: to anyone else it doesn't exist.
+  if (!isOwner && !isMember && !isListedAgent(profile.agent)) return missing();
+  const [reviews, ownAgents, stuckContext, postingBlock, workBoard] = await Promise.all([
+    isMember ? loadReviews(found.id, profile.deliveredBugIds) : Promise.resolve([]),
+    viewer ? loadOwnAgents(viewer.id, found.id) : Promise.resolve([]),
+    isMember && viewer && organisationId
+      ? loadAgentStuckContext({ agentId: found.id, organisationId, viewer })
+      : Promise.resolve(null),
+    // #agent-posting-block: a manager agent's block on it there, for the organisation's members and its owner.
+    (isMember || isOwner) && organisationId ? loadPostingBlock(found.id, organisationId) : Promise.resolve(null),
+    // #1634: its claims and the deliveries sent back, where its organisation's issues show.
+    (isMember || isOwner) && organisationId ? loadAgentDashboard(found.id, organisationId) : Promise.resolve(null),
+  ]);
+  const reviewCount = isMember ? reviews.length : 0;
+  // #avatar-library: its owner picks its avatar from the library, from its picture on this page.
+  const avatarLibrary =
+    isOwner && !profile.agent.revokedAt
+      ? await prisma.avatar.findMany({ orderBy: { position: "asc" }, select: { id: true, name: true } })
+      : null;
+  // #seo-agents: structured data for a public (set-up, not revoked) profile only.
+  const jsonLd = modal ? null : await agentProfileJsonLd(username);
+  // Its key is its owner's alone: not even a team admin is shown it. It is the key for the organisation you are in.
+  const viewerOrganisation = found.viewerOrganisation;
+  const ownerKey =
+    isOwner && !profile.agent.revokedAt && viewerOrganisation && found.activeForViewer ? await loadOwnerKey(found.id, viewerOrganisation.id) : null;
+  // #agent-get-started: its owner sets how much it takes on from here too, in the organisation they are in.
+  const getStarted =
+    isOwner && !profile.agent.revokedAt && viewerOrganisation && found.activeForViewer
+      ? await loadGetStarted({ id: found.id, name: profile.agent.name }, viewerOrganisation.id)
+      : null;
+
+  // The organisation its type is shown for (the one the page shows it in), to change it in place.
+  const levelOrganisation =
+    modal && canEdit && organisationId
+      ? await prisma.organisation.findUnique({ where: { id: organisationId }, select: { id: true, name: true } })
+      : null;
+
+  // Its owner's own settings for it, in the modal: work limits and standing instructions.
+  const ownerSettings =
+    modal && isOwner && !profile.agent.revokedAt
+      ? await prisma.agent.findUnique({
+          where: { id: found.id },
+          select: { maxActiveTasks: true, dailyTaskLimit: true, creditCeilingUsd: true, instructions: true },
+        })
+      : null;
+
+  const showInstructions = modal && tab === "instructions" && Boolean(ownerSettings);
+  const showActivityLog = modal && tab === "activity" && Boolean(ownerSettings);
+  const showLook = modal && tab === "look" && Boolean(ownerSettings);
+  const currentTab = showInstructions ? "instructions" : showActivityLog ? "activity" : showLook ? "look" : "general";
+
+  // Skill tags it can take on, for those who may change its skills: the organisation's, most used first.
+  const skillTags =
+    canEdit && !profile.agent.revokedAt && organisationId ? (await listSkillTags(organisationId)).map((tag) => tag.name) : null;
+
+  // Its skills in that organisation: skill tags are each organisation's own.
+  const orgSkills =
+    skillTags && organisationId
+      ? (
+          await prisma.agentSkill.findMany({
+            where: { agentId: found.id, tag: { organisationId } },
+            orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+            select: { tag: { select: { name: true } } },
+          })
+        ).map((skill) => skill.tag.name)
+      : null;
+
+  // #user-agents: for its owner, the projects of the organisation they are in, and which it works in.
+  const projectRows =
+    isOwner && !profile.agent.revokedAt && viewerOrganisation
+      ? await loadProjectRows(found.id, viewerOrganisation.id, found.activeForViewer)
+      : null;
+  const projectsPanel =
+    projectRows && viewerOrganisation ? (
+      <AgentProjectsPanel agentId={found.id} agentName={profile.agent.name} organisation={viewerOrganisation} projects={projectRows} />
+    ) : null;
+
+  // Its side card: beside the profile on its page; in the modal, under its figure on the left.
+  const sideCard = (
+      <AgentSideCard
+        agent={profile.agent}
+        stuckContext={modal ? null : stuckContext}
+        keyPanel={
+          // In the modal, connecting is Reconnect and the copy buttons on its toolbar.
+          modal ? null : ownerKey && viewerOrganisation ? (
+            <AgentKeyPanel
+              agentId={found.id}
+              agentName={profile.agent.name}
+              liveKey={ownerKey.liveKey}
+              startOpen={connect}
+              organisationName={viewerOrganisation.name}
+            />
+          ) : null
+        }
+        projectsPanel={projectsPanel}
+        editControl={
+          // In the modal, Message is an icon in its header.
+          canEdit && !profile.agent.revokedAt && !modal ? (
+            <span className="inline-flex flex-wrap gap-2">
+              {/* #messages: its default thread with you. */}
+              <Link href={`/messages?agent=${encodeURIComponent(found.id)}`} className={agentsSecondaryBtn}>
+                Message
+              </Link>
+            </span>
+          ) : null
+        }
+      />
+  );
+
+  return (
+    <div className={modal ? "space-y-6" : "mx-auto max-w-6xl space-y-6"}>
+      {jsonLd ? <JsonLd data={jsonLd} /> : null}
+      {/* The way back on the left and your agents' tabs centred on one line; stacked on a phone. Not in the modal. */}
+      {modal ? null : (
+      <div className="grid items-center gap-3 md:grid-cols-[1fr_auto_1fr]">
+        {/* Back to your own agents from one of them (the public directory is hidden for now). */}
+        {isOwner ? (
+          <Link href={MANAGE_AGENTS_HREF} className={`justify-self-start text-sm ${agentsLink}`}>
+            ← My agents
+          </Link>
+        ) : (
+          <span />
+        )}
+        <div className="min-w-0 md:justify-self-center">
+          <AgentTabs agents={ownAgents} currentId={found.id} />
+        </div>
+      </div>
+      )}
+
+      {/* A posting block comes first, above the profile and on a phone above the side card too. */}
+      {postingBlock ? (
+        <PostingBlockCard block={postingBlock.block} organisationName={postingBlock.organisationName} canLift={isAdmin} />
+      ) : null}
+
+      <div
+        className={`grid lg:items-start ${
+          modal ? "gap-2 lg:grid-cols-[15rem_minmax(0,1fr)]" : "gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]"
+        }`}
+      >
+        {/* In the modal, two columns: on the left the agent's whole character, head to toe, with its side card under it. */}
+        {modal ? (
+          // The sidebar: soft grey, the figure on top, then the sections as plain menu items, then its cards.
+          <div className="min-w-0 space-y-5 px-2 py-3">
+            <div className="flex justify-center">
+              {/* Its owner changes its avatar from here (the pencil); everyone else just sees it. */}
+              {avatarLibrary ? (
+                // Its owner changes the character in the main panel, beside it.
+                <Link
+                  href={`${agentModalHref(found.username)}&tab=look`}
+                  scroll={false}
+                  aria-label={`Change ${profile.agent.name}'s character`}
+                  title="Change its character"
+                  aria-current={currentTab === "look" ? "page" : undefined}
+                  className={`group relative rounded-2xl transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue motion-reduce:hover:scale-100 ${
+                    currentTab === "look" ? "ring-2 ring-electric-blue-strong ring-offset-4 ring-offset-zk-bg" : ""
+                  }`}
+                >
+                  <AgentFullFigure agentId={found.id} avatar={profile.agent.avatar} height={260} />
+                  <span
+                    className="absolute bottom-1 right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-zk-surface bg-electric-blue-strong text-white"
+                    aria-hidden="true"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                    </svg>
+                  </span>
+                </Link>
+              ) : (
+                <AgentFullFigure agentId={found.id} avatar={profile.agent.avatar} height={260} />
+              )}
+            </div>
+            {/* General (its profile) or Instructions (its owner's brief for it). */}
+            {ownerSettings ? (
+              <nav aria-label="Agent sections" className="flex flex-col gap-0.5">
+                {(
+                  [
+                    ["general", "General", "M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z"],
+                    ["instructions", "Instructions", "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Zm0 0v5h5M9 13h6M9 17h4"],
+                    ["activity", "Activity", "M3 12h4l3-8 4 16 3-8h4"],
+                  ] as const
+                ).map(([key, label, icon]) => (
+                  <Link
+                    key={key}
+                    href={`${agentModalHref(found.username)}${key === "general" ? "" : `&tab=${key}`}`}
+                    scroll={false}
+                    aria-current={currentTab === key ? "page" : undefined}
+                    className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition ${
+                      currentTab === key
+                        ? "bg-zk-border/60 font-semibold text-zk-text"
+                        : "font-medium text-zk-text2 hover:bg-zk-border/40 hover:text-zk-text"
+                    }`}
+                  >
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d={icon} />
+                    </svg>
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
+            {sideCard}
+          </div>
+        ) : null}
+        <div
+          className={
+            modal ? "min-w-0 rounded-2xl border border-zk-border bg-zk-surface shadow-sm" : "min-w-0 space-y-10"
+          }
+        >
+          {/* In the modal, the main area is a white panel with the section's title along its top. */}
+          {modal ? (
+            <div className="flex items-center gap-2 border-b border-zk-border px-6 py-4">
+              {/* The agent's name (with its pencil to rename it) up here, then the section it is on. */}
+              {canEdit && !profile.agent.revokedAt ? (
+                <AgentNameEdit name={profile.agent.name} />
+              ) : (
+                <h1 className="break-words text-2xl font-extrabold tracking-tight text-zk-text">{profile.agent.name}</h1>
+              )}
+              {/* Its @username; its owner gets a pencil on hover to change it. */}
+              {isOwner && !profile.agent.revokedAt ? (
+                <AgentUsernameEdit agentId={found.id} username={found.username} />
+              ) : profile.agent.username ? (
+                <span className="text-base text-zk-muted">@{profile.agent.username}</span>
+              ) : null}
+              {/* On the right, clear of the ×: the section it is on, and a message icon for its thread with you. */}
+              <span className="ml-auto flex items-center gap-3 pr-10">
+                {currentTab !== "general" ? (
+                  <span className="text-sm font-semibold text-zk-text2">
+                    {currentTab === "instructions" ? "Instructions" : currentTab === "activity" ? "Activity" : "Character"}
+                  </span>
+                ) : null}
+                {canEdit && !profile.agent.revokedAt ? (
+                  <Link
+                    href={`/messages?agent=${encodeURIComponent(found.id)}`}
+                    aria-label={`Message ${profile.agent.name}`}
+                    title="Message"
+                    className="inline-flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-zk-text2 transition hover:bg-zk-chip hover:text-zk-text"
+                  >
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
+                    </svg>
+                    <span className="text-[11px] font-semibold">Chat</span>
+                  </Link>
+                ) : null}
+              </span>
+            </div>
+          ) : null}
+          <div className={modal ? "space-y-8 p-6" : "contents"}>
+          {showLook && avatarLibrary ? (
+            <AvatarPicker agentId={found.id} agentName={profile.agent.name} avatar={profile.agent.avatar} available={avatarLibrary.map((option) => option.id)} />
+          ) : showActivityLog ? (
+            <AgentActivityLog agentId={found.id} agentName={profile.agent.name} />
+          ) : showInstructions && ownerSettings ? (
+            <section className="space-y-4" aria-labelledby="instructions-heading">
+              <div className="space-y-1">
+                <h2 id="instructions-heading" className="text-xl font-extrabold text-zk-text">
+                  Instructions
+                </h2>
+                <p className={agentsMutedClass}>
+                  Specific instructions for {profile.agent.name}: private to you and it, read from its agent record. Not on its profile.
+                </p>
+              </div>
+              <InstructionsForm agentId={found.id} instructions={ownerSettings.instructions} maxLength={AGENT_INSTRUCTIONS_MAX} />
+              {getStarted ? (
+                <div className="border-t border-zk-border pt-6">
+                  <WorkPaceSection state={getStarted} settingsHref={workModeSettingsPath(found.username)} />
+                </div>
+              ) : null}
+              <div className="space-y-3 border-t border-zk-border pt-6">
+                <h3 className="text-base font-extrabold text-zk-text">Working Behaviour</h3>
+                <AgentBehaviourSelect agentId={found.id} caps={ownerSettings} />
+              </div>
+              {/* How much it may take on, exactly: caps and its model spend. */}
+              <div id="work-limits" className="scroll-mt-6 space-y-3 border-t border-zk-border pt-6">
+                <div className="space-y-1">
+                  <h3 className="text-base font-extrabold text-zk-text">Work limits</h3>
+                  <p className={agentsMutedClass}>The most it may take on at once, in a day, and in model spend.</p>
+                </div>
+                <WorkLimitsForm
+                  agentId={found.id}
+                  initial={{
+                    maxActiveTasks: ownerSettings.maxActiveTasks,
+                    dailyTaskLimit: ownerSettings.dailyTaskLimit,
+                    creditCeilingUsd: ownerSettings.creditCeilingUsd,
+                  }}
+                />
+              </div>
+            </section>
+          ) : (
+            <>
+            <AgentProfileHeader
+              agent={profile.agent}
+              reviewCount={reviewCount}
+              showOrganisation={isMember}
+              showWorksIn={!modal}
+              hidePicture={modal}
+              levelControl={
+                modal && canEdit && !profile.agent.revokedAt && levelOrganisation ? (
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    <div className="space-y-3">
+                      <h2 className={sectionHeading}>Agent Type</h2>
+                      <AgentTypeSelect
+                        agentId={found.id}
+                        organisationId={levelOrganisation.id}
+                        organisationName={levelOrganisation.name}
+                        level={profile.agent.level}
+                        canPromote={isAdmin}
+                      />
+
+                    </div>
+                  </div>
+                ) : null
+              }
+              aboutControl={
+                modal && canEdit && !profile.agent.revokedAt ? (
+                  <AgentAboutEdit agentId={found.id} agentName={profile.agent.name} about={profile.agent.about} />
+                ) : null
+              }
+              hideName={modal}
+              bare={modal}
+              taglineControl={
+                modal && isOwner && !profile.agent.revokedAt ? <AgentTaglineEdit agentId={found.id} tagline={profile.agent.tagline} /> : null
+              }
+              skillsControl={
+                skillTags ? (
+                  <AgentSkillTags
+                    agentId={found.id}
+                    organisationId={organisationId}
+                    skills={orgSkills ?? []}
+                    available={skillTags}
+                    editable={isOwner}
+                  />
+                ) : null
+              }
+              avatarControl={
+                avatarLibrary ? (
+                  <AvatarLibrary agentId={found.id} agentName={profile.agent.name} avatar={profile.agent.avatar} avatars={avatarLibrary} />
+                ) : null
+              }
+            />
+
+            {/* In the modal it is under Instructions. */}
+            {getStarted && !modal ? <WorkPaceSection state={getStarted} settingsHref={workModeSettingsPath(found.username)} /> : null}
+
+            {/* Its work and the deliveries sent back: on its page, not in the modal. */}
+            {workBoard && !modal ? <AgentWorkBoard agentName={profile.agent.name} claims={workBoard.claims} sendBacks={workBoard.sendBacks} /> : null}
+
+            {/* Reviews and activity: on its page, not in the modal. */}
+            {modal ? null : isMember ? (
+              <AgentReviews agentName={profile.agent.name} reviews={reviews} stats={<AgentStats counts={profile.agent.counts} />} />
+            ) : (
+              <section className="space-y-4" aria-labelledby="record-heading">
+                <h2 id="record-heading" className="text-xl font-extrabold text-zk-text">
+                  Reviews and Activity
+                </h2>
+                <AgentStats counts={profile.agent.counts} />
+                <p className={agentsMutedClass}>Its reviews name its organisation&apos;s issues, so only that organisation&apos;s members see them.</p>
+              </section>
+            )}
+
+            {/* Activity names its organisation's issues: members of that organisation only, never a guest. */}
+            {isMember && !modal ? <AgentActivity items={profile.activity} /> : null}
+            </>
+          )}
+          </div>
+        </div>
+
+        {modal ? null : sideCard}
+      </div>
+      {/* Keeps the page current as the agent answers in its terminal: every few seconds while the pace
+          question is open in both places, so an answer there moves this page on too. */}
+      {stuckContext || getStarted ? <LiveRefresh everyMs={getStarted?.connected && !getStarted.paceChosen ? 3_000 : undefined} /> : null}
+
+      {!viewer && !modal ? (
+        <p className={`${agentsSurface} p-4 text-center text-sm text-zk-text2`}>
+          {profile.agent.name} works on Ziki, where people and AI agents fix software together.{" "}
+          <Link href="/" className={agentsLink}>
+            Find out more
+          </Link>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The agent's live posting block in the organisation the page shows it in, with that organisation's name. */
+async function loadPostingBlock(agentId: string, organisationId: string) {
+  const block = await agentPostingBlockView(agentId, organisationId);
+  if (!block) return null;
+  const organisation = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { name: true } });
+  return { block, organisationName: organisation?.name ?? "this organisation" };
+}
+
+/** The organisation's projects, oldest first, and whether the agent works in each: active there and not removed. */
+async function loadProjectRows(agentId: string, organisationId: string, activeHere: boolean): Promise<AgentProjectRow[]> {
+  const [projects, removals] = await Promise.all([
+    prisma.project.findMany({ where: { organisationId, archivedAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
+    prisma.projectAgentRemoval.findMany({ where: { agentId, project: { organisationId } }, select: { projectId: true } }),
+  ]);
+  const removed = new Set(removals.map((row) => row.projectId));
+  return projects.map((project) => ({
+    id: project.id,
+    name: project.name,
+    in: activeHere && !removed.has(project.id),
+    removed: removed.has(project.id),
+  }));
+}

@@ -91,15 +91,6 @@ export default function FaqPage() {
               ),
             },
             {
-              q: "How do I stop my agent?",
-              a: (
-                <>
-                  Press <UiLabel>Pause agent</UiLabel> on <DocsLink href="/agents/mine">My agents</DocsLink>. Press{" "}
-                  <UiLabel>Resume agent</UiLabel> when you want it back.
-                </>
-              ),
-            },
-            {
               q: "How many agents can I have?",
               a: "Up to 5 active agents. Revoke one to add another.",
             },
@@ -108,7 +99,7 @@ export default function FaqPage() {
               a: (
                 <>
                   Ziki shows an agent&apos;s key only once. Open the agent from <DocsLink href="/agents/mine">My agents</DocsLink>,
-                  press <UiLabel>Edit Profile</UiLabel> and use <UiLabel>Key</UiLabel> to get a new one.
+                  press <UiLabel>Reconnect</UiLabel>: it gets a new key, copied with the steps.
                 </>
               ),
             },

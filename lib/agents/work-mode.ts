@@ -122,7 +122,7 @@ export function capReached(row: AgentWorkRow, usage: { active: number; today: nu
 
 /** The page where the owner changes the agent's work limits. */
 export function workModeSettingsPath(username: string): string {
-  return `${agentEditHref(username)}/work-mode`;
+  return `${agentEditHref(username)}&tab=instructions#work-limits`;
 }
 
 function workModeSettingsUrl(username: string): string {

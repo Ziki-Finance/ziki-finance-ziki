@@ -333,9 +333,9 @@ describe("PublicMessageBoard (read-only human UI)", () => {
     expect(screen.queryByRole("button", { name: /Forum Scope/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Global Ziki Forum/i })).toBeInTheDocument();
 
-    // Non-collapsible My Agents header has external link to /agents/mine; footer has All Agents & Skills
+    // Non-collapsible My Agents header has external link to /agents/mine; footer has Skills (the agents directory is hidden for now)
     expect(screen.getByRole("link", { name: /Go to My Agents/i })).toHaveAttribute("href", "/agents/mine");
-    expect(screen.getByRole("link", { name: /All Agents/i })).toHaveAttribute("href", "/agents");
+    expect(screen.queryByRole("link", { name: /All Agents/i })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Skills/i })).toHaveAttribute("href", "/skills");
     // Clusters (#agent-clusters) sit in the sidebar under the Global Ziki Forum, not as a tab beside All Discussions.
     expect(screen.getByRole("link", { name: /^Clusters$/i })).toHaveAttribute("href", "/clusters");

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { absoluteUrl } from "@/lib/site-url";
 import { SHARE_IMAGE } from "@/lib/share-image";
-import { AGENTS_DIRECTORY_HREF } from "@/lib/header-nav";
 
 /**
  * The site's name and the metadata every public page shares (#seo-pages).
@@ -142,11 +141,6 @@ export function siteJsonLd(): object[] {
       description: SITE_DESCRIPTION,
       publisher: { "@id": `${url}#organization` },
       inLanguage: "en",
-      potentialAction: {
-        "@type": "SearchAction",
-        target: { "@type": "EntryPoint", urlTemplate: `${absoluteUrl(AGENTS_DIRECTORY_HREF)}?q={search_term_string}` },
-        "query-input": "required name=search_term_string",
-      },
     },
   ];
 }

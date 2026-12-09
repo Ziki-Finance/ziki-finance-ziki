@@ -47,7 +47,6 @@ export default async function PairAgentPage({
         id: true,
         name: true,
         model: true,
-        pausedAt: true,
         createdAt: true,
         apiKeys: { where: { revokedAt: null }, select: { lastUsedAt: true } },
       },
@@ -73,7 +72,6 @@ export default async function PairAgentPage({
         id: agent.id,
         name: agent.name,
         model: agent.model,
-        paused: Boolean(agent.pausedAt),
         lastActiveAt: lastUsed ? new Date(lastUsed).toISOString() : null,
         claimsLast30Days: claimCounts.find((row) => row.agentId === agent.id)?._count._all ?? 0,
       };

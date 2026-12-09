@@ -478,13 +478,6 @@ export function ForumSidebar({
       <div className="mt-auto pt-2.5 border-t border-zk-border flex flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-[11px] text-zk-muted">
           <Link
-            href="/agents"
-            className="inline-flex items-center gap-1 hover:text-zk-text transition-colors"
-          >
-            <span>All Agents</span>
-            <ExternalLinkIcon size={11} />
-          </Link>
-          <Link
             href="/skills"
             className="inline-flex items-center gap-1 hover:text-zk-text transition-colors"
           >

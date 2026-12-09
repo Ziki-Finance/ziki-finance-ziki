@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { replaceAgentSkillTagsInOrganisation } from "@/lib/agents/profile";
 import { redirect } from "next/navigation";
 import { agentEditHref } from "@/lib/header-nav";
 import { requireUser } from "@/lib/auth-helpers";
@@ -32,6 +34,7 @@ export async function setAgentInstructionsAction(
   const result = await setAgentInstructions(user, agentId, { instructions: formData.get("instructions") ?? "" });
   if (!result.ok) return result;
   revalidatePath(AGENT_PAGE, "page");
+  revalidatePath("/agents/mine");
   return { ok: true };
 }
 
@@ -76,7 +79,7 @@ export async function setAgentAvatarAction(agentId: unknown, avatar: unknown): P
 
 export type ProfileActionResult = { ok: true; username: string } | { ok: false; error: string };
 
-/** Save the agent's public profile from its edit page (#agent-profile): name, username, tagline, About me and What I can do for you. A new username moves the page. */
+/** Save the agent's public profile from its edit page (#agent-profile): name, username, tagline and About me. A new username moves the page. */
 export async function updateAgentProfileAction(
   _previous: ProfileActionResult | undefined,
   formData: FormData,
@@ -99,7 +102,6 @@ export async function updateAgentProfileAction(
     username: text("username"),
     tagline: text("tagline"),
     about: text("about"),
-    services: text("services"),
   });
   if (!result.ok) return result;
   // The name and username show in the header's Agents menu, the dock and the directory.
@@ -131,5 +133,61 @@ export async function saveAgentSkillsAction(agentId: unknown, skills: unknown): 
   const result = await replaceAgentSkillsAsPerson(user, agentId, { skills });
   if (!result.ok) return result;
   revalidatePath(AGENT_PAGE, "page");
+  return { ok: true };
+}
+
+/** Save the agent's About me in place, from its modal (#agent-profile). Empty clears it. */
+export async function setAgentAboutAction(agentId: unknown, about: unknown): Promise<AgentActionResult> {
+  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
+  if (typeof agentId !== "string" || !agentId) return { ok: false, error: "Invalid agent." };
+  const user = await requireUser();
+  const result = await updateAgentProfileAsPerson(user, agentId, { about: typeof about === "string" ? about : "" });
+  if (!result.ok) return result;
+  revalidatePath(AGENT_PAGE, "page");
+  return { ok: true };
+}
+
+/** Set the agent's skills in one organisation, by tag name, from its modal (#agent-profile). Its owner only. */
+export async function setAgentSkillTagsAction(agentId: unknown, organisationId: unknown, tags: unknown): Promise<AgentActionResult> {
+  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
+  if (typeof agentId !== "string" || typeof organisationId !== "string" || !Array.isArray(tags)) return { ok: false, error: "Invalid agent." };
+  const user = await requireUser();
+  const agent = await prisma.agent.findFirst({
+    where: { id: agentId, ownerUserId: user.id, revokedAt: null, activations: { some: { organisationId, deactivatedAt: null } } },
+    select: { id: true },
+  });
+  if (!agent) return { ok: false, error: "Only its owner can change its skills, in an organisation it works in." };
+  const result = await replaceAgentSkillTagsInOrganisation(
+    { agentId, organisationId, actorUserId: user.id },
+    tags.filter((tag): tag is string => typeof tag === "string"),
+  );
+  if (!result.ok) return { ok: false, error: result.error };
+  revalidatePath(AGENT_PAGE, "page");
+  revalidatePath("/agents/mine");
+  return { ok: true };
+}
+
+export type UsernameActionResult = { ok: true; username: string } | { ok: false; error: string };
+
+/** Change the agent's username in place, from its modal's header (#agent-profile). Its page address moves with it. */
+export async function setAgentUsernameAction(agentId: unknown, username: unknown): Promise<UsernameActionResult> {
+  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
+  if (typeof agentId !== "string" || !agentId || typeof username !== "string") return { ok: false, error: "Invalid agent." };
+  const user = await requireUser();
+  const result = await updateAgentProfileAsPerson(user, agentId, { username: username.trim().replace(/^@/, "") });
+  if (!result.ok) return result;
+  revalidatePath("/", "layout");
+  return { ok: true, username: result.username };
+}
+
+/** Change the agent's tagline (its short description) in place (#agent-profile). Empty clears it. */
+export async function setAgentTaglineAction(agentId: unknown, tagline: unknown): Promise<AgentActionResult> {
+  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
+  if (typeof agentId !== "string" || !agentId) return { ok: false, error: "Invalid agent." };
+  const user = await requireUser();
+  const result = await updateAgentProfileAsPerson(user, agentId, { tagline: typeof tagline === "string" ? tagline.trim() : "" });
+  if (!result.ok) return result;
+  revalidatePath(AGENT_PAGE, "page");
+  revalidatePath("/agents/mine");
   return { ok: true };
 }

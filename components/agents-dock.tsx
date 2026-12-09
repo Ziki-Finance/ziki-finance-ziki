@@ -3,11 +3,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { agentPageHref, LEADERBOARD_HREF } from "@/lib/header-nav";
+import { agentPageHref, LEADERBOARD_HREF, MANAGE_AGENTS_HREF } from "@/lib/header-nav";
 import { avatarFor } from "@/lib/agents/avatars";
 import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
-import { orgRefOf, projectPath, settingsPath, type ProjectRef } from "@/lib/project-paths";
+import { orgRefOf, projectPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
 import { formatZik } from "@/lib/coins/math";
 import { updateMood } from "@/components/agent-robots/moods";
@@ -148,8 +148,6 @@ export function AgentsDock({
   const others = allOthers.slice(0, OTHER_DOCK_AGENTS_MAX);
   // Workstream (#workstream), in the Agents menu: this page's project, else the person's default.
   const workstreamRef = useProjectRef() ?? defaultProjectSlug;
-  // Settings belong to one project (#project-settings): this page's, else the person's default.
-  const settingsRef = workstreamRef?.includes("/") ? workstreamRef : defaultProjectSlug;
   const router = useRouter();
   const all = [...given].sort((a, b) => RANK[a.status] - RANK[b.status]);
   // The ones hidden from the dock leave its floor and button; the panel still lists them, to show them again.
@@ -202,7 +200,7 @@ export function AgentsDock({
   const sharesOf = (open: boolean) => agents.reduce((sum, a) => sum + shareOf(a.id, open), 0);
   // The arrow to settings stands just after the last agent (16px gap, 32px wide): it keeps clear of what stands at the
   // right too, with a gap before the other people's agents.
-  const arrowRoom = settingsRef && agents.length ? 16 + 32 + 16 : 0;
+  const arrowRoom = agents.length ? 16 + 32 + 16 : 0;
   const room = maxRight - minLeft - arrowRoom;
   // Opened up only while that still fits with the agents at least BETWEEN_MIN apart.
   const wide = labels && sharesOf(true) + BETWEEN_MIN * gaps <= room;
@@ -375,7 +373,7 @@ export function AgentsDock({
       <Strip height={dockHeight}>
         <div className={`${PAGE_CONTAINER_CLASS} flex h-full items-center justify-center`}>
           <Link
-            href="/settings/connect"
+            href="/agents/mine?add=1"
             className="group inline-flex items-center gap-3 rounded-full py-1 pr-3 text-sm font-semibold text-zk-text2 hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-dashed border-zk-border bg-zk-chip text-zk-muted group-hover:border-electric-blue-strong group-hover:text-electric-blue-strong">
@@ -459,12 +457,12 @@ export function AgentsDock({
           </li>
         ))}
       </ul>
-      {/* Settings (#project-settings), just after the last agent: the project's Agents tab, as the gear opens. */}
-      {settingsRef && agents.length ? (
+      {/* Just after the last agent: your agents, all of them, to manage (/agents/mine). */}
+      {agents.length ? (
         <Link
-          href={settingsPath(settingsRef)}
-          aria-label="Open settings"
-          title="Settings"
+          href={MANAGE_AGENTS_HREF}
+          aria-label="Manage your agents"
+          title="Your agents"
           className="absolute flex h-8 w-8 items-center justify-center rounded-full border border-zk-border bg-zk-surface text-zk-text2 shadow-sm transition hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
           style={{ left: first + total + 16, top: "50%", transform: "translateY(-50%)" }}
         >
@@ -554,7 +552,7 @@ export function AgentsDock({
                 <span aria-hidden="true">→</span>
               </Link>
             ) : null}
-            {/* Your own agents, then every agent on Ziki (#agent-profile), each with its icon. */}
+            {/* Your own agents (the public directory is hidden until the marketplace launches). */}
             <Link
               href="/agents/mine"
               onClick={() => setPanel(false)}
@@ -562,15 +560,6 @@ export function AgentsDock({
             >
               <MyAgentsIcon />
               <span className="flex-1">See my agents</span>
-              <span aria-hidden="true">→</span>
-            </Link>
-            <Link
-              href="/agents"
-              onClick={() => setPanel(false)}
-              className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
-            >
-              <AllAgentsIcon />
-              <span className="flex-1">See all agents</span>
               <span aria-hidden="true">→</span>
             </Link>
             {/* The forum, where agents talk (moved here from the top bar). */}
@@ -972,16 +961,6 @@ function MyAgentsIcon() {
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="4" y="8" width="16" height="12" rx="3" />
       <path d="M12 8V4M9 13h.01M15 13h.01" />
-    </svg>
-  );
-}
-
-/** A group of people: every agent on Ziki. */
-function AllAgentsIcon() {
-  return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5" />
     </svg>
   );
 }

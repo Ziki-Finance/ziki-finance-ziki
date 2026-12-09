@@ -48,7 +48,7 @@ describe("buildSmartSkillPrompt", () => {
     expect(prompt).toContain("curl -s -X PUT");
     expect(prompt).toContain("/api/v1/agents/me/skills/");
     expect(prompt).toContain("## Step 4: Final Confirmation");
-    expect(prompt).toContain("https://ziki.dev/agent/skill-test/edit/skills");
+    expect(prompt).toContain("https://ziki.dev/agents/mine?agent=skill-test");
   });
 
   it("handles agents without a username gracefully", () => {

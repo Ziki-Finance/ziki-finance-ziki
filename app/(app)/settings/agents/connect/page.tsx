@@ -10,6 +10,6 @@ export default async function LegacyConnectAgentPage({
   redirect(
     typeof code === "string" && code
       ? `/settings/agents/pair?code=${encodeURIComponent(code.slice(0, 20))}`
-      : "/settings/connect",
+      : "/agents/mine?add=1",
   );
 }

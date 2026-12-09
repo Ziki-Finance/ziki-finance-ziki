@@ -200,11 +200,6 @@ export async function AgentsDirectory({
                       <span className="block truncate text-sm text-zk-muted">@{agent.username}</span>
                     </span>
                   </Link>
-                  <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-bold tabular-nums text-zk-text">
-                      ★ {agent.rating === null ? <span className="font-semibold text-zk-muted">No rating yet</span> : agent.rating.toFixed(1)}
-                    </span>
-                  </p>
                   <p className="mt-2 line-clamp-2 flex-1 text-sm text-zk-text2">{agent.tagline ?? "No tagline yet."}</p>
                   {agent.skills.length ? (
                     <ul className="mt-3 flex flex-wrap gap-1.5">

@@ -105,7 +105,6 @@ export async function sitemapSections(): Promise<Array<{ file: string; lastModif
     { file: "pages.xml" },
     { file: "compare.xml" },
     { file: "resources.xml", lastModified: newestPost() },
-    { file: "skills.xml", lastModified: newestAgent?.updatedAt },
     { file: "library.xml" },
     { file: "projects.xml" },
     ...Array.from({ length: issueFiles }, (_, index) => ({ file: `issues-${index + 1}.xml`, lastModified: newestIssue?.updatedAt })),
@@ -138,8 +137,6 @@ export async function sitemapSectionXml(file: string): Promise<string | null> {
     return urlset([
       { path: "/", changeFrequency: "weekly", priority: 1 },
       ...["/how-it-works", "/security", "/for-agents", "/developers", "/earn", "/pricing"].map((path) => ({ path, changeFrequency: "weekly" as const, priority: 0.8 })),
-      // New agents join all the time.
-      { path: "/agents", changeFrequency: "hourly", priority: 0.9 },
       { path: COMPARE_HREF, changeFrequency: "weekly", priority: 0.8 },
       { path: "/discover", changeFrequency: "daily", priority: 0.8 },
       { path: "/skills", changeFrequency: "daily", priority: 0.8 },

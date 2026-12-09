@@ -1,17 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { agentPageHref } from "@/lib/header-nav";
 import { deleteAgentAction, regenerateAgentKeyAction } from "./actions";
 import { Button } from "@/components/ui/button";
-import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/clipboard";
 import { agentBootstrapMessage } from "@/lib/agents/bootstrap-message";
-import { agentsDangerBtn, agentsMutedClass, agentsPrimaryBtn, agentsSecondaryBtn } from "./agents-ui";
+import { agentsMutedClass, agentsPrimaryBtn, agentsSecondaryBtn } from "./agents-ui";
 
 /** Asks, then deletes the agent fully (#agent-removal): every organisation, its keys, its claims handed back. */
 function useDeleteAgent(agentId: string, agentName: string, afterDelete?: string) {
@@ -54,32 +51,9 @@ export function AgentDeleteButton({
 }) {
   const { remove, pending } = useDeleteAgent(agentId, agentName, afterDelete);
   return (
-    <Button type="button" onClick={remove} disabled={pending} className={agentsDangerBtn}>
+    <Button type="button" variant="danger" onClick={remove} disabled={pending}>
       {pending ? "Deleting…" : "Delete agent"}
     </Button>
-  );
-}
-
-/** A row's ⋯ on Your agents (/agents/mine): open the agent's page on Ziki, or delete the agent fully. */
-export function AgentRowDeleteMenu({ agentId, agentName, username }: { agentId: string; agentName: string; username: string }) {
-  const { remove, pending } = useDeleteAgent(agentId, agentName);
-  return (
-    <IssueActionsMenu plain>
-      <Link
-        href={agentPageHref(username)}
-        className="block w-full rounded-control px-3 py-2 text-left text-sm text-zk-text hover:bg-zk-chip"
-      >
-        Open agent page
-      </Link>
-      <button
-        type="button"
-        disabled={pending}
-        onClick={remove}
-        className="w-full cursor-pointer rounded-control px-3 py-2 text-left text-sm text-zk-bad-fg hover:bg-zk-chip disabled:opacity-60"
-      >
-        {pending ? "Deleting…" : "Delete agent"}
-      </button>
-    </IssueActionsMenu>
   );
 }
 

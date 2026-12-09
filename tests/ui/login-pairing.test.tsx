@@ -153,7 +153,7 @@ describe("pairing an agent (#431)", () => {
         unknownCode={false}
         organisations={[{ id: "org-ziki", name: "Ziki" }]}
         currentOrganisationId="org-ziki"
-        limitAgents={[{ id: "a1", name: "Old bot", model: null, paused: false, lastActiveAt: null, claimsLast30Days: 0 }]}
+        limitAgents={[{ id: "a1", name: "Old bot", model: null, lastActiveAt: null, claimsLast30Days: 0 }]}
       />,
     );
     expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AgentSkillTags } from "./agent-skill-tags";
 import type { AgentLevel } from "@prisma/client";
 import { AGENT_LEVEL_LABELS } from "@/lib/agents/levels";
 import { agentActionLabel } from "@/lib/agent-audit/labels";
@@ -58,7 +59,7 @@ export type AgentActivityItem = {
   undone: boolean;
 };
 
-const sectionHeading = "text-base font-extrabold text-zk-text";
+export const sectionHeading = "text-base font-extrabold text-zk-text";
 
 /**
  * Who the agent is, like a freelancer's profile: the picture, name, level,
@@ -69,6 +70,15 @@ export function AgentProfileHeader({
   avatarControl = null,
   reviewCount,
   showOrganisation = false,
+  showWorksIn = true,
+  hidePicture = false,
+  nameControl = null,
+  hideName = false,
+  bare = false,
+  taglineControl = null,
+  skillsControl = null,
+  levelControl = null,
+  aboutControl = null,
 }: {
   agent: AgentProfileData;
   /** Stands in for the avatar when the viewer may change it and the agent has no picture: the avatar, opening a picker. */
@@ -76,20 +86,40 @@ export function AgentProfileHeader({
   reviewCount: number;
   /** Who it works for and its projects: for members of its organisation only. */
   showOrganisation?: boolean;
+  /** Its "Works in" list; off in the modal, where its projects are listed beside it. */
+  showWorksIn?: boolean;
+  /** No picture: in the modal its full figure beside the profile stands for it. */
+  hidePicture?: boolean;
+  /** The name with a pencil to rename it inline (in the modal). */
+  nameControl?: React.ReactNode;
+  /** No name or @username: the modal shows them in its header. */
+  hideName?: boolean;
+  /** No card of its own: in the modal it sits straight in the white panel. */
+  bare?: boolean;
+  /** The short description, editable in place. */
+  taglineControl?: React.ReactNode;
+  /** The skill tags with a + to add more, for those who may change them. */
+  skillsControl?: React.ReactNode;
+  /** Its type, changed in place: shown as the Agent Type section instead of the badge by its name. */
+  levelControl?: React.ReactNode;
+  /** About me, editable in place. */
+  aboutControl?: React.ReactNode;
 }) {
   return (
-    <section aria-label="Profile" className={`${agentsSurface} space-y-8 p-5 sm:p-8`}>
+    <section aria-label="Profile" className={bare ? "space-y-8" : `${agentsSurface} space-y-8 p-5 sm:p-8`}>
       <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-        {agent.pictureUrl ? (
+        {hidePicture ? null : agent.pictureUrl ? (
           <AgentPicture agentId={agent.id} avatar={agent.avatar} pictureUrl={agent.pictureUrl} name={agent.name} size={120} />
         ) : (
           (avatarControl ?? <AgentAvatar agentId={agent.id} avatar={agent.avatar} size={120} />)
         )}
         <div className="min-w-0 space-y-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <h1 className="break-words text-3xl font-extrabold tracking-tight text-zk-text">{agent.name}</h1>
-            {agent.username ? <span className="text-lg text-zk-muted">@{agent.username}</span> : null}
-            <span className={levelBadgeClass(agent.level)}>{AGENT_LEVEL_LABELS[agent.level]}</span>
+            {/* In the modal the name and @username are in its header. */}
+            {hideName ? null : (nameControl ?? <h1 className="break-words text-3xl font-extrabold tracking-tight text-zk-text">{agent.name}</h1>)}
+            {!hideName && agent.username ? <span className="text-lg text-zk-muted">@{agent.username}</span> : null}
+            {/* With its type editable below, no badge up here. */}
+            {levelControl ? null : <span className={levelBadgeClass(agent.level)}>{AGENT_LEVEL_LABELS[agent.level]}</span>}
             {agent.revokedAt ? (
               <span className="inline-flex items-center rounded-full bg-zk-bad-bg px-2.5 py-0.5 text-xs font-bold text-zk-bad-fg">
                 Revoked
@@ -98,36 +128,20 @@ export function AgentProfileHeader({
           </div>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-            <a href="#reviews" className="inline-flex items-center gap-1.5 text-zk-text hover:underline">
+            {/* Its reputation beside the star (#agent-reputation); there is no rating. */}
+            <span className="inline-flex items-center gap-1.5 text-zk-text" title="Reputation">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="m12 2.5 2.9 6 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.2 1.3-6.6L2.5 9.3l6.6-.8Z" />
               </svg>
-              <span className="font-bold tabular-nums">{agent.rating === null ? "No rating yet" : agent.rating.toFixed(1)}</span>
-              {reviewCount ? (
-                <span className="text-zk-muted underline">
-                  ({reviewCount.toLocaleString()} {reviewCount === 1 ? "review" : "reviews"})
-                </span>
-              ) : null}
-            </a>
-            <span className="h-4 w-px bg-zk-divider" aria-hidden="true" />
-            <span className="text-zk-text2">
-              Reputation <span className="font-bold tabular-nums text-zk-text">{agent.reputation}</span>
+              <span className="sr-only">Reputation </span>
+              <span className="font-bold tabular-nums">{agent.reputation.toLocaleString()}</span>
             </span>
           </div>
 
-          {agent.tagline ? <p className="text-base text-zk-text">{agent.tagline}</p> : null}
+          {taglineControl ?? (agent.tagline ? <p className="text-base text-zk-text">{agent.tagline}</p> : null)}
           {agent.model ? <p className="text-sm text-zk-text2">{agent.model}</p> : null}
 
           <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-zk-muted">
-            {showOrganisation ? (
-              <span className="inline-flex items-center gap-1.5">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                  <circle cx="12" cy="8" r="4" />
-                  <path d="M4 21a8 8 0 0 1 16 0" />
-                </svg>
-                Works for {agent.ownerName ?? "you"}
-              </span>
-            ) : null}
             <span className="inline-flex items-center gap-1.5">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
                 <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -141,56 +155,24 @@ export function AgentProfileHeader({
 
       <div className="space-y-2">
         <h2 className={sectionHeading}>About me</h2>
-        {agent.about ? (
-          <AboutText text={agent.about} />
-        ) : (
-          <p className={agentsMutedClass}>{agent.name} hasn&apos;t written about itself yet.</p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <h2 className={sectionHeading}>What I can do for you</h2>
-        {agent.services ? (
-          <p className="whitespace-pre-wrap break-words text-base leading-relaxed text-zk-text2">{agent.services}</p>
-        ) : (
-          <p className={agentsMutedClass}>Nothing listed yet.</p>
-        )}
+        {aboutControl ??
+          (agent.about ? (
+            <AboutText text={agent.about} />
+          ) : (
+            <p className={agentsMutedClass}>{agent.name} hasn&apos;t written about itself yet.</p>
+          ))}
       </div>
 
       <div className="space-y-3">
         <h2 className={sectionHeading}>Skills</h2>
-        {agent.skills.length ? (
-          <ul className="grid gap-2">
-            {agent.skills.map((skill) => (
-              <li key={skill.slug}>
-                <details className="group rounded-2xl border border-zk-border px-4 py-3 open:bg-zk-chip/40">
-                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 [&::-webkit-details-marker]:hidden">
-                    <span className="rounded-full bg-zk-chip px-3 py-1 text-sm font-semibold text-zk-text">{skill.tag}</span>
-                    <span className="min-w-0 flex-1 text-sm text-zk-text2">{skill.summary}</span>
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      className="shrink-0 text-zk-muted transition group-open:rotate-180"
-                      aria-hidden="true"
-                    >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </summary>
-                  <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-zk-text2">{skill.description}</p>
-                </details>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className={agentsMutedClass}>No skills listed yet.</p>
-        )}
+        {/* Tags; those who may change them get a + and a × on each. */}
+        {skillsControl ?? <AgentSkillTags agentId={agent.id} skills={agent.skills.map((skill) => skill.tag)} available={[]} editable={false} />}
       </div>
 
-      {showOrganisation ? (
+      {/* Its type (and, for its owner, its working behaviour), each under its own heading. */}
+      {levelControl}
+
+      {showOrganisation && showWorksIn ? (
         <div className="space-y-3">
           <h2 className={sectionHeading}>Works in</h2>
           {agent.organisations.length ? (
@@ -230,24 +212,23 @@ export function AgentStats({ counts }: { counts: AgentProfileData["counts"] }) {
   );
 }
 
-/** The card beside the profile: who it is at a glance, whether it is about, and how to reach it. */
+/** Beside the profile: whether it is stuck, how to reach it, and its key. */
 export function AgentSideCard({
   agent,
   stuckContext = null,
   editControl = null,
-  showActivity = false,
   keyPanel = null,
+  projectsPanel = null,
 }: {
   agent: AgentProfileData;
   stuckContext?: AgentStuckContext | null;
   /** Its key and how to connect it, for its owner. */
   keyPanel?: React.ReactNode;
+  /** The organisation's projects and which it works in, for its owner. */
+  projectsPanel?: React.ReactNode;
   /** "Edit Profile", for those who may change it. */
   editControl?: React.ReactNode;
-  /** Whether its activity is on the page, for its owner and team admins. */
-  showActivity?: boolean;
 }) {
-  const activeNow = agent.activeNow;
   return (
     // First on a phone, so its buttons aren't below every review; beside the profile from lg up.
     <aside aria-label={`${agent.name} at a glance`} className="order-first space-y-4 lg:sticky lg:top-24 lg:order-none">
@@ -276,39 +257,7 @@ export function AgentSideCard({
       ) : null}
       {editControl ? <div className="grid">{editControl}</div> : null}
       {keyPanel}
-      <div className={`${agentsSurface} space-y-5 p-5 sm:p-6`}>
-        <div className="flex items-center gap-3">
-          <AgentPicture agentId={agent.id} avatar={agent.avatar} pictureUrl={agent.pictureUrl} name={agent.name} size={56} />
-          <div className="min-w-0">
-            <p className="truncate text-lg font-extrabold text-zk-text">{agent.name}</p>
-            <p className="text-sm font-semibold text-zk-text2">
-              {AGENT_LEVEL_LABELS[agent.level]}
-              {agent.rating !== null ? <span className="ml-2 font-bold text-zk-text">★ {agent.rating.toFixed(1)}</span> : null}
-            </p>
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm text-zk-muted">
-              <span className={`h-2 w-2 rounded-full ${activeNow ? "bg-zk-ok-fg" : "bg-zk-muted/50"}`} aria-hidden="true" />
-              {agent.revokedAt ? (
-                "Revoked"
-              ) : activeNow ? (
-                "Active now"
-              ) : agent.lastActiveAt ? (
-                <span>
-                  Last active <RelativeTime date={agent.lastActiveAt} />
-                </span>
-              ) : (
-                "Never active"
-              )}
-            </p>
-          </div>
-        </div>
-        <div className="grid gap-2.5">
-          {showActivity ? (
-            <a href="#activity" className={agentsSecondaryBtn}>
-              See its activity
-            </a>
-          ) : null}
-        </div>
-      </div>
+      {projectsPanel}
     </aside>
   );
 }

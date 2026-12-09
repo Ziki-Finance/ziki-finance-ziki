@@ -30,6 +30,6 @@ export async function setAgentWorkLimitsAction(
   if (organisationId) {
     await audit({ agentId: agent.id, organisationId }, "agent.work_mode_set", `agent:${agent.id}`, { ...parsed.settings }, { actorUserId: user.id });
   }
-  revalidatePath(`/agent/${agent.username}/edit/work-mode`);
+  revalidatePath("/agents/mine");
   return { ok: true };
 }

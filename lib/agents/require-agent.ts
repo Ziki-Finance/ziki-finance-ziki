@@ -71,6 +71,8 @@ export class AgentAuthError extends Error {
 type HeaderSource = { headers: { get(name: string): string | null }; method?: string; url?: string };
 
 const LAST_USED_THROTTLE_MS = 60 * 1000;
+/** A key used after this long unused (or for the first time) is a new connection: its agent's activity logs it. */
+export const CONNECTION_GAP_MS = 15 * 60 * 1000;
 
 export async function requireAgent(request: HeaderSource): Promise<AgentContext> {
   if (!isAgentPlatformEnabled()) throw new AgentPlatformDisabledError();
@@ -133,6 +135,28 @@ export async function requireAgent(request: HeaderSource): Promise<AgentContext>
       }),
     ).catch((error) => {
       logger.error("[requireAgent] failed to update lastUsedAt", error);
+    });
+  }
+
+  // #agent-activity: a model (an AI coding assistant on someone's machine) connecting with the key, after a quiet
+  // spell or for the first time, is logged in the agent's activity, with the client it said it was.
+  if (
+    typeof prisma.agentAuditEvent?.create === "function" &&
+    (!key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= CONNECTION_GAP_MS)
+  ) {
+    const client = (request.headers.get("x-ziki-client") ?? request.headers.get("user-agent") ?? "").slice(0, 200) || null;
+    await Promise.resolve(
+      prisma.agentAuditEvent.create({
+        data: {
+          organisationId: key.organisationId,
+          agentId: agent.id,
+          action: "agent.connected",
+          target: `agent:${agent.id}`,
+          payload: { client, firstTime: !key.lastUsedAt },
+        },
+      }),
+    ).catch((error) => {
+      logger.error("[requireAgent] failed to log the connection", error);
     });
   }
 

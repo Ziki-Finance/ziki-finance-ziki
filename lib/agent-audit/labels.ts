@@ -5,6 +5,7 @@
 const ACTION_LABELS: Record<string, string> = {
   "agent.created": "Was added",
   "agent.reconnected": "Reconnected",
+  "agent.connected": "Connected",
   "agent.signed_out": "Signed out",
   "agent.renamed": "Was renamed",
   "agent.avatar_changed": "Got a new avatar",

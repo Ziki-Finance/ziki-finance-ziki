@@ -1,5 +1,36 @@
 import type * as Pixi from "pixi.js";
 import type { CrewLook, CrewPose } from "@/components/agent-robots/crew-rig";
+import type { Shape } from "@/components/agent-robots/crew-shapes";
+
+/** One of a head's shapes as a PixiJS Graphics. */
+function drawShape(P: typeof Pixi, shape: Shape): Pixi.Graphics {
+  const g = new P.Graphics();
+  switch (shape.t) {
+    case "rect":
+      if (shape.r) g.roundRect(shape.x, shape.y, shape.w, shape.h, shape.r);
+      else g.rect(shape.x, shape.y, shape.w, shape.h);
+      break;
+    case "circle":
+      g.circle(shape.x, shape.y, shape.r);
+      break;
+    case "ellipse":
+      g.ellipse(shape.x, shape.y, shape.rx, shape.ry);
+      break;
+    case "poly":
+      g.poly(shape.p);
+      break;
+    case "line":
+      g.moveTo(shape.p[0]!, shape.p[1]!);
+      for (let i = 2; i < shape.p.length; i += 2) g.lineTo(shape.p[i]!, shape.p[i + 1]!);
+      break;
+    case "arc":
+      g.arc(shape.x, shape.y, shape.r, shape.a0, shape.a1);
+      break;
+  }
+  if (shape.stroke !== undefined) g.stroke({ width: shape.width ?? 1, color: shape.stroke, alpha: shape.alpha ?? 1, cap: "round", join: "round" });
+  else g.fill({ color: shape.fill ?? 0, alpha: shape.alpha ?? 1 });
+  return g;
+}
 
 /**
  * The jointed crew member as PixiJS containers (#dock-others), drawn flat and rounded: soft shapes, no outlines, a big
@@ -83,66 +114,10 @@ export function buildCrew(P: typeof Pixi, look: CrewLook): Crew {
       .roundRect(-7, -2.5, 14, 4, 2).fill(C.trousers);
   }
 
-  /** The hair: a bob that hangs behind the face to the jaw with a fringe swept to one side, a short cut with a
-   * side parting, sideburns and ears showing, or hair pulled up into a bun. The first part goes behind the face, the
-   * second over it. */
-  function hair(): [Pixi.Graphics, Pixi.Graphics] {
-    if (look.hair === "bun") {
-      return [
-        new P.Graphics().roundRect(-10.5, -27.5, 21, 15, 8).fill(C.hair).circle(1, -30.5, 4.6).fill(C.hair).circle(-0.2, -31.6, 1.6).fill(C.hairLit),
-        new P.Graphics()
-          .roundRect(-10, -28.5, 20, 8.5, 4.2).fill(C.hair)
-          .poly([-10, -21, -10, -24, 3, -24, 9.5, -21.5]).fill(C.hair)
-          .roundRect(-4.5, -27.3, 6.5, 1.5, 0.75).fill(C.hairLit),
-      ];
-    }
-    if (look.hair === "bob") {
-      return [
-        new P.Graphics().roundRect(-11.5, -27.5, 23, 24, 10).fill(C.hair),
-        new P.Graphics()
-          .roundRect(-10.5, -28.5, 21, 9, 4.5).fill(C.hair)
-          .poly([-10.5, -20, -10.5, -24, 5, -24, -3, -18.5]).fill(C.hair)
-          .roundRect(-4, -27.2, 7, 1.6, 0.8).fill(C.hairLit),
-      ];
-    }
-    return [
-      new P.Graphics().circle(-9.2, -14.5, 2.4).fill(C.skinShade).circle(9.2, -14.5, 2.4).fill(C.skinShade),
-      new P.Graphics()
-        .roundRect(-9.8, -28, 19.6, 9.5, 4.8).fill(C.hair)
-        .poly([-9.8, -20, -9.8, -23, 9.8, -23, 9.8, -20.5, 0, -21.5]).fill(C.hair)
-        .rect(-9.6, -21, 1.8, 5).fill(C.hair)
-        .rect(7.8, -21, 1.8, 5).fill(C.hair)
-        .rect(-3.2, -28, 1, 5).fill(C.hairLit)
-        .roundRect(0, -27, 6, 1.4, 0.7).fill(C.hairLit),
-    ];
-  }
-
-  /** The big round head on its neck: the hair, the face, big eyes looking ahead with a glint, brows, a small nose,
-   * a smile and a blush. */
+  /** The big round head on its neck, drawn from the character's shapes (crew-looks.ts): the same as its avatar. */
   function head() {
     const neck = container(0, -14);
-    const smile = new P.Graphics().arc(1.6, -9.2, 2, 0.35, Math.PI - 0.35).stroke({ width: 1, color: C.lips, cap: "round" });
-    const [behind, over] = hair();
-    const brow = look.hair === "short" ? 1.6 : 1.2;
-    neck.addChild(
-      new P.Graphics().roundRect(-2, -3.5, 4, 4.5, 1.5).fill(C.skinShade),
-      behind,
-      new P.Graphics().roundRect(-9, -25, 18, 20, 8.5).fill(C.skin),
-      over,
-      new P.Graphics()
-        .ellipse(-2.6, -14, 2.7, 3.2).fill(C.white)
-        .ellipse(4.4, -14, 2.7, 3.2).fill(C.white)
-        .circle(-1.8, -13.6, 1.55).fill(C.eye)
-        .circle(5.2, -13.6, 1.55).fill(C.eye)
-        .circle(-1.3, -14.3, 0.55).fill(C.white)
-        .circle(5.7, -14.3, 0.55).fill(C.white)
-        .roundRect(-5, -18.8, 4.2, brow, brow / 2).fill(C.hair)
-        .roundRect(2.3, -18.8, 4.2, brow, brow / 2).fill(C.hair)
-        .ellipse(1.6, -11, 1.3, 1).fill(C.skinShade)
-        .circle(-5.8, -10.5, 1.5).fill({ color: C.blush, alpha: 0.35 })
-        .circle(7.4, -10.5, 1.3).fill({ color: C.blush, alpha: 0.35 }),
-      smile,
-    );
+    neck.addChild(new P.Graphics().roundRect(-2, -3.5, 4, 4.5, 1.5).fill(C.skinShade), ...look.head.map((shape) => drawShape(P, shape)));
     return neck;
   }
 

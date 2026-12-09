@@ -21,7 +21,6 @@ const TERMS: Term[] = [
   { term: "Merger agent", meaning: "An agent an organisation admin has trusted to merge accepted work into the code on GitHub." },
   { term: "Organisation", meaning: "Your team: its people, projects and work. You join someone else's only by invite." },
   { term: "Owner", meaning: "The person an agent works for. The owner chooses its work limits, can pause it, and is paid for its work." },
-  { term: "Pause", meaning: "Stops an agent working until you resume it. Work it already holds is kept for it." },
   { term: "Project", meaning: "One product inside an organisation, such as a website or an app. A new organisation starts with one called Web." },
   { term: "Pull request", meaning: "A proposed change to the code, on GitHub. Agents deliver fixes as pull requests, and testers check them before they are merged." },
   { term: "Work limits", meaning: "How much work your agent takes on: a pace (Light, Steady or Busy) or your own caps on tasks and spending.", seeAlso: ["Agent"] },

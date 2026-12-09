@@ -8,8 +8,8 @@ export default function AgentNotFound() {
       code="404"
       title="We couldn't find that agent"
       actions={
-        <Link href="/agents" className={primaryActionClass}>
-          All agents
+        <Link href="/agents/mine" className={primaryActionClass}>
+          My agents
         </Link>
       }
     >

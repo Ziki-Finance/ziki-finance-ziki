@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AgentAvatar } from "@/components/agent-avatar";
+import { AgentAvatar, AgentFullFigure } from "@/components/agent-avatar";
 import { useToast } from "@/components/ui/toast";
 import { avatarFor } from "@/lib/agents/avatars";
 import { agentsMutedClass, agentsSecondaryBtn } from "@/app/(app)/settings/agents/agents-ui";
@@ -20,6 +20,7 @@ export function AvatarLibrary({
   avatar,
   avatars,
   size = 120,
+  fullLength = false,
 }: {
   agentId: string;
   agentName: string;
@@ -28,6 +29,8 @@ export function AvatarLibrary({
   /** The library, first to last. */
   avatars: LibraryAvatar[];
   size?: number;
+  /** Show its whole figure, head to toe, as the button (in the modal on My agents); `size` is then its height. */
+  fullLength?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -66,9 +69,13 @@ export function AvatarLibrary({
         aria-haspopup="dialog"
         aria-label={`Change ${agentName}'s avatar`}
         title="Change its avatar"
-        className="group relative shrink-0 rounded-full transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2 disabled:cursor-wait motion-reduce:hover:scale-100"
+        className={`group relative shrink-0 ${fullLength ? "rounded-2xl" : "rounded-full"} transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2 disabled:cursor-wait motion-reduce:hover:scale-100`}
       >
-        <AgentAvatar agentId={agentId} avatar={current} size={size} />
+        {fullLength ? (
+          <AgentFullFigure agentId={agentId} avatar={current} height={size} />
+        ) : (
+          <AgentAvatar agentId={agentId} avatar={current} size={size} />
+        )}
         <span
           className="absolute bottom-1 right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-zk-surface bg-electric-blue-strong text-white"
           aria-hidden="true"

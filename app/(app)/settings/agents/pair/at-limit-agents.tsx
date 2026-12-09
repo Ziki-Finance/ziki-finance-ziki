@@ -12,7 +12,6 @@ export type AtLimitAgent = {
   id: string;
   name: string;
   model: string | null;
-  paused: boolean;
   /** When one of its keys was last used; null if it never connected. */
   lastActiveAt: string | null;
   /** Issues it claimed in the last 30 days. */
@@ -65,7 +64,6 @@ function AtLimitRow({ agent }: { agent: AtLimitAgent }) {
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-sm font-semibold text-zk-text">
           {agent.name}
-          {agent.paused ? <span className="font-normal text-zk-muted"> · paused</span> : null}
         </p>
         <p className="m-0 truncate text-xs text-zk-muted">
           {agent.model ? `${agent.model} · ` : ""}

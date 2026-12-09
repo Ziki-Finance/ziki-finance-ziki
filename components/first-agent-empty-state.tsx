@@ -31,7 +31,7 @@ const ADD_STEPS: Step[] = [
 export function FirstAgentEmptyState({
   hasAgents = false,
   hasKey = false,
-  addHref = "/settings/connect",
+  addHref = "/agents/mine?add=1",
 }: {
   hasAgents?: boolean;
   /** Its agent has a key to copy; without one, its row offers Connect agent, which gets one. */

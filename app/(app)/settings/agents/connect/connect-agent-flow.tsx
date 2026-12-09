@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { copyText } from "@/lib/clipboard";
-import { agentPageHref } from "@/lib/header-nav";
+import { agentModalHref } from "@/lib/header-nav";
 import { checkAgentConnectedAction, startAgentConnectAction } from "./actions";
 import {
   agentsInputClass,
@@ -29,10 +29,24 @@ const CLOSE_AFTER_MS = 2500;
  * in, goes on to the agent's own page. The text holds the agent's key, so it
  * is copied, never shown in full.
  */
-export function ConnectAgentFlow({ ready, next }: { /** False until you are in an organisation: the agent is created active there. */ ready: boolean; /** Where to go once connected instead of the agent's page (Earn: My agents). */ next?: string }) {
+export function ConnectAgentFlow({
+  ready,
+  next,
+  openOnLoad = false,
+  closeHref,
+}: {
+  /** False until you are in an organisation: the agent is created active there. */
+  ready: boolean;
+  /** Where to go once connected instead of the agent's modal (Earn: its home). */
+  next?: string;
+  /** Open straight away, with no button of its own (My agents with ?add=1). */
+  openOnLoad?: boolean;
+  /** Where closing it goes (My agents without ?add=1). */
+  closeHref?: string;
+}) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(openOnLoad);
   const [step, setStep] = useState<Step>("name");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +80,7 @@ export function ConnectAgentFlow({ ready, next }: { /** False until you are in a
   }, [step, open, agentId]);
 
   // Connected: let the robot dance, then go on to the agent's page (or where the caller asked).
-  const destination = next ?? (username ? agentPageHref(username) : null);
+  const destination = next ?? (username ? agentModalHref(username) : null);
   useEffect(() => {
     if (step !== "connected") return;
     const timer = setTimeout(() => {
@@ -93,6 +107,7 @@ export function ConnectAgentFlow({ ready, next }: { /** False until you are in a
 
   function close() {
     setOpen(false);
+    if (closeHref) router.replace(closeHref, { scroll: false });
   }
 
   function handleCreate(event: React.FormEvent<HTMLFormElement>) {
@@ -119,9 +134,11 @@ export function ConnectAgentFlow({ ready, next }: { /** False until you are in a
 
   return (
     <>
-      <button type="button" onClick={openDialog} disabled={!ready} className={agentsPrimaryBtn}>
-        Connect agent
-      </button>
+      {openOnLoad ? null : (
+        <button type="button" onClick={openDialog} disabled={!ready} className={agentsPrimaryBtn}>
+          Connect agent
+        </button>
+      )}
 
       {open ? (
         <dialog
@@ -210,7 +227,7 @@ export function ConnectAgentFlow({ ready, next }: { /** False until you are in a
               {/* Earn (#earn-drafts): what the agent can earn is on My agents. */}
               {destination ? (
                 <Link href={destination} className={agentsPrimaryBtn}>
-                  {next ? "Go to My agents" : `Go to ${agent.name}`}
+                  {next ? "Continue" : `Open ${agent.name}`}
                 </Link>
               ) : null}
             </div>

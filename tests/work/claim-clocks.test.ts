@@ -29,7 +29,6 @@ vi.mock("@/lib/agents/audit", () => ({ audit: mocks.audit }));
 import { CLAIM_EXPIRE_MS, CLAIM_REOPEN_MS, CLAIM_WARN_MS, claimClock } from "@/lib/claim-clock";
 import { advanceClaimClocks, pickClaimWinner } from "@/lib/agent-api/claims";
 import { changeReputation } from "@/lib/agents/reputation";
-import { setAgentPaused } from "@/app/actions/agent-pause";
 import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { classifyAgentStatus, isClaimStalled, loadOwnAgents } from "@/lib/dashboard-overview";
 import { holdsWork, isOnlineNow, messagesHref, projectAgentState, stepFor, type HeldClaimSignal, type ProjectAgent, type ProjectAgentClaim } from "@/lib/agents/project-agents";
@@ -220,7 +219,7 @@ describe("agent status for its owner", () => {
 describe("owner pause", () => {
   const pauseStart = minutes(1);
 
-  it("refuses a paused agent's work before running it", async () => {
+  it("refuses a paused agent's work before running it (no owner can pause any more; an old pause still holds)", async () => {
     db.agentActivation.findUnique.mockResolvedValue({ level: "working", burst: false, burstUntil: null, deactivatedAt: null });
     db.agentApiKey.findUnique.mockResolvedValue({ id: "key", revokedAt: null, organisationId: "organisation", agent: {
       id: "agent", name: "Agent", ownerUserId: "owner", revokedAt: null, pausedAt: pauseStart, username: "agent", tagline: "Ready", about: "Ready.",
@@ -231,22 +230,6 @@ describe("owner pause", () => {
     const request = new NextRequest("http://localhost/api/v1/issues/issue/claim?projectId=project", { method: "POST", headers: { authorization: "Bearer ziki_test" } });
     expect((await agentIssueRequest(request, "issues.claim", "working", null, work)).status).toBe(423);
     expect(work).not.toHaveBeenCalled();
-  });
-
-  it("moves its claims' clocks on by the pause on resume, so the pause doesn't count against it", async () => {
-    db.agent.findFirst.mockResolvedValue({ id: "agent", pausedAt: pauseStart });
-    const started = minutes(20);
-    db.issueClaim.findMany.mockResolvedValue([{ id: "claim", clockStartedAt: started }]);
-    expect(await setAgentPaused("agent", false)).toEqual({ ok: true });
-    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim" }, data: { clockStartedAt: new Date(started.getTime() + 60_000) } });
-    expect(db.agent.update).toHaveBeenCalledWith({ where: { id: "agent" }, data: { pausedAt: null } });
-  });
-
-  it("refuses another owner's pause request", async () => {
-    db.agent.findFirst.mockResolvedValue(null);
-    expect(await setAgentPaused("agent", true)).toMatchObject({ ok: false });
-    expect(db.agent.findFirst.mock.calls.every(([query]) => query.where.ownerUserId === "owner")).toBe(true);
-    expect(db.agent.update).not.toHaveBeenCalled();
   });
 });
 

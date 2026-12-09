@@ -240,7 +240,7 @@ export default async function SettingsPage(props: {
                     <LinkRow href="/settings/agents/connect" label="Connect your agent" />
                     <LinkRow href="/settings/agents/pair" label="Approve a pairing code" />
                     <LinkRow href="/agents/mine" label="Manage agents" />
-                    <LinkRow href="/settings/connect" label="Create agent" />
+                    <LinkRow href="/agents/mine?add=1" label="Create agent" />
                     <LinkRow href="/settings/webhooks" label="Webhooks" />
                     <LinkRow href="/settings/audit" label="Agent audit log" />
                   </div>

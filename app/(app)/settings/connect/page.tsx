@@ -29,6 +29,9 @@ export default async function ConnectAgentPage({
     redirect(`/settings/agents/pair?code=${encodeURIComponent(code.slice(0, 20))}`);
   }
 
+  // Connecting is a dialog over My agents now; Earn keeps this page, so it can go back to Earn once connected.
+  if (from !== "earn") redirect("/agents/mine?add=1");
+
   const user = await requireUser();
 
   if (!isAgentPlatformEnabled()) {
