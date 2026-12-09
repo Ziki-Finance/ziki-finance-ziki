@@ -181,13 +181,27 @@ async function resolveTypeId(
   return { ok: true, typeId };
 }
 
-/** The ticket an unexpired key already made, or `null`. */
-async function replayFor(db: Db, agentId: string, key: string, cutoff: Date) {
+/**
+ * #1653: how long a key may be held by a request that made nothing before it counts as failed. A request that dies
+ * mid-way (a crash, a timeout) leaves its key held with no ticket; after this, a retry with the same key runs again
+ * instead of being refused for good. Longer than the slowest request (the write-up's LLM call).
+ */
+export const HELD_KEY_STALE_MS = 5 * 60_000;
+
+/**
+ * The ticket an unexpired key already made, or `null`. Failed calls are never cached (#1653): a key a request
+ * held and let go of is gone, and one held past HELD_KEY_STALE_MS with nothing made is let go here.
+ */
+async function replayFor(db: Db, agentId: string, key: string, cutoff: Date, now: Date = new Date()) {
   const existing = await db.idempotencyKey.findUnique({
     where: { agentId_key: { agentId, key } },
-    select: { bugId: true, createdAt: true, requestHash: true },
+    select: { id: true, bugId: true, createdAt: true, requestHash: true },
   });
   if (!existing || existing.createdAt <= cutoff) return null;
+  if (!existing.bugId && existing.createdAt.getTime() <= now.getTime() - HELD_KEY_STALE_MS) {
+    await db.idempotencyKey.deleteMany({ where: { id: existing.id, bugId: null } });
+    return null;
+  }
   return existing;
 }
 
@@ -206,7 +220,7 @@ function replayOrConflict(
   return {
     status: 409,
     error: "idempotency_conflict",
-    message: "A request with this Idempotency-Key is in progress or failed. Use a new key.",
+    message: "A request with this Idempotency-Key is still in progress. Retry it shortly: a failed one never holds its key.",
   };
 }
 
@@ -236,7 +250,7 @@ export async function createTicketWithPolicy(input: CreatePolicyInput): Promise<
   }
 
   // A retry only replays when its normalized request matches the original.
-  const earlier = await replayFor(prisma, agent.agentId, key, cutoff);
+  const earlier = await replayFor(prisma, agent.agentId, key, cutoff, now);
   if (earlier) return replayOrConflict(earlier, input.requestHash);
 
   const track = input.track ?? "product";

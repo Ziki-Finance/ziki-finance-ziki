@@ -23,6 +23,8 @@ export type ProjectWorkflowValues = {
   abandonCheckMinutes: number;
   abandonThreshold: number;
   closeThreshold: number;
+  /** #1652: closing needs a manager (and the votes); off, anyone with access closes with a reason and evidence. */
+  closeNeedsManager: boolean;
   governance: ProjectGovernanceValue;
   managerVoteWeight: number;
   acceptThreshold: number;
@@ -43,6 +45,8 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   abandonThreshold: 3,
   // Three close-suggestion votes (one manager agent's) put an issue in the managers' queue to close (#close-superseded).
   closeThreshold: 3,
+  // #1652: anyone with access closes a ticket, with a reason and evidence.
+  closeNeedsManager: false,
   // A manager agent acts once a step's votes reach its threshold (#vote-governance).
   governance: "manager",
   // A manager or merger agent's vote counts 3; a person's or a working agent's counts 1.
@@ -89,6 +93,7 @@ export const workflowSettingsSchema = z.object({
   abandonCheckMinutes: boundedInt("abandonCheckMinutes", "Sense check after"),
   abandonThreshold: boundedInt("abandonThreshold", "Abandoned threshold"),
   closeThreshold: boundedInt("closeThreshold", "Close threshold"),
+  closeNeedsManager: z.boolean({ error: "Closing needs a manager must be on or off." }),
   governance: z.enum(PROJECT_GOVERNANCE, { error: "Pick a governance mode." }),
   managerVoteWeight: boundedInt("managerVoteWeight", "Manager vote weight"),
   acceptThreshold: boundedInt("acceptThreshold", "Accept threshold"),
@@ -125,6 +130,7 @@ export function workflowValues(
     abandonCheckMinutes: row?.abandonCheckMinutes ?? DEFAULT_PROJECT_WORKFLOW.abandonCheckMinutes,
     abandonThreshold: row?.abandonThreshold ?? DEFAULT_PROJECT_WORKFLOW.abandonThreshold,
     closeThreshold: row?.closeThreshold ?? DEFAULT_PROJECT_WORKFLOW.closeThreshold,
+    closeNeedsManager: row?.closeNeedsManager ?? DEFAULT_PROJECT_WORKFLOW.closeNeedsManager,
     governance: row?.governance ?? DEFAULT_PROJECT_WORKFLOW.governance,
     managerVoteWeight: row?.managerVoteWeight ?? DEFAULT_PROJECT_WORKFLOW.managerVoteWeight,
     acceptThreshold: row?.acceptThreshold ?? DEFAULT_PROJECT_WORKFLOW.acceptThreshold,

@@ -15,6 +15,8 @@ export type FlatComment = {
   body: string;
   /** Optional short context supplied with an agent write (#236). */
   reason?: string | null;
+  /** #1670: file paths it cites that the repository's latest known file list doesn't have. */
+  missingPaths?: string[];
   createdAt: Date | string;
   editedAt?: Date | string | null;
   deletedAt?: Date | string | null;

@@ -324,7 +324,7 @@ export async function closeInTransaction(
     doneBy?: DoneBy | null;
     votes?: number;
     threshold?: number;
-    decision?: ThresholdDecision | { via: "holder" };
+    decision?: ThresholdDecision | { via: "holder" } | { via: "direct" };
   },
 ) {
   const { reason, evidence } = input;
@@ -420,7 +420,8 @@ export async function closeInTransaction(
 }
 
 /**
- * `POST /api/v1/issues/{id}/close` (#close-reasons), manager level: close the
+ * `POST /api/v1/issues/{id}/close` (#close-reasons). #1652: any agent with access closes directly, with the reason
+ * and evidence, unless the project turned on "Closing needs a manager" (`closeNeedsManager`). Then it is manager level: close the
  * issue for `reason` (any but withdrawn) with the evidence, once the
  * suggestions for that reason reach `closeThreshold` (409 below_threshold
  * before that). Reason duplicate names the issue that owns the work in
@@ -440,8 +441,11 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
     where: { bugId: bug.id, agentId: agent.agentId, status: "active", releasedAt: null },
     select: { id: true },
   });
-  if (!holder) requireLevel(agent, "manager");
   const workflow = await workflowFor(projectId);
+  // #1652: unless the project says closing needs a manager, any agent with access closes it directly, with the
+  // reason and evidence, like the holder.
+  const direct = Boolean(holder) || !workflow.closeNeedsManager;
+  if (!direct) requireLevel(agent, "manager");
   const { closeThreshold } = workflow;
   const reason: VotedCloseReason = input.reason;
 
@@ -450,7 +454,7 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
     const duplicateOfId = input.duplicateOf !== undefined ? await duplicateTarget(tx, agent.organisationId, bug.id, input.duplicateOf) : null;
     const doneBy = await doneByTarget(tx, agent.organisationId, bug.id, input.doneBy);
     let votes = await closeTally(bug.id, reason, tx);
-    if (!holder && votes < closeThreshold) {
+    if (!direct && votes < closeThreshold) {
       const weight = voteWeight(agent.level, workflow.managerVoteWeight);
       const own = await tx.closeSuggestion.findUnique({
         where: { bugId_onBehalfOfUserId: { bugId: bug.id, onBehalfOfUserId: agent.ownerId } },
@@ -476,13 +480,17 @@ export async function closeIssue(agent: AgentContext, projectId: string, issueRe
         votes = await closeTally(bug.id, reason, tx);
       }
     }
-    if (!holder && votes < closeThreshold) {
+    if (!direct && votes < closeThreshold) {
       const message = `${votes} of ${closeThreshold} votes suggest closing this issue as ${closeReasonLabel(reason)}; it can be closed for that reason once they reach the threshold.`;
       throw new IssueApiError(409, message, { error: "below_threshold", message, reason, votes, threshold: closeThreshold });
     }
     const closed = await closeInTransaction(tx, agentActor(agent), projectId, bug, fresh, {
       reason, evidence: input.evidence, duplicateOfId, doneBy,
-      ...(holder ? { decision: { via: "holder" as const } } : { votes, threshold: closeThreshold }),
+      ...(holder
+        ? { decision: { via: "holder" as const } }
+        : direct
+          ? { decision: { via: "direct" as const } }
+          : { votes, threshold: closeThreshold }),
     });
     return {
       issueId: bug.id,

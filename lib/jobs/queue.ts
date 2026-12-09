@@ -21,7 +21,7 @@ export const MAX_ATTEMPTS = 8;
 export const STALE_LOCK_MS = 10 * 60_000;
 export const KEEP_DONE_MS = 14 * 24 * 60 * 60_000;
 
-export type JobKind = "github.event" | "github.sweep";
+export type JobKind = "github.event" | "github.sweep" | "github.merge-recheck" | "github.file-list";
 export type ClaimedJob = { id: string; kind: string; key: string; payload: Prisma.JsonValue; attempts: number };
 export type JobHandler = (payload: Prisma.JsonValue) => Promise<void>;
 

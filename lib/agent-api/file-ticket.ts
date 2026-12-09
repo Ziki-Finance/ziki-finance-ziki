@@ -319,7 +319,8 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
     replayed: result.replayed,
     ...(vettedHold.claim ? { claim: vettedHold.claim } : {}),
     ...(llmStructured ? { llm: await llmJson(scope.organisationId, issue.id, result.replayed, skipLlm, llm.outcome) } : {}),
-  }, { status: result.status });
+    // #1653: a replay says so, in the body and a header, so it is never mistaken for a new ticket.
+  }, { status: result.status, headers: result.replayed ? { "Idempotent-Replayed": "true" } : undefined });
 }
 
 /**

@@ -740,9 +740,15 @@ model Comment {
   @@index([bugId])
   @@index([bugId, createdAt])
   @@index([parentId])
+  /// #1670: SHA-256 of the body normalised (trimmed, whitespace collapsed, lower-case), so a repeat is one lookup.
+  bodyHash      String?
+  /// #1670: file paths the comment cites that the repository's latest known file list doesn't have. Shown, not refused.
+  missingPaths  String[]     @default([])
+
   @@index([deliveryId])
   @@index([testVerdictId])
   @@index([mergeReviewId])
+  @@index([authorId, bodyHash, createdAt])
 }
 
 /// Files attached to an issue or a comment (#215): screenshots, logs, PDFs,
@@ -1051,6 +1057,8 @@ model ProjectWorkflow {
   abandonThreshold     Int               @default(3)
   /// Close-suggestion votes for one reason (each reason tallied apart) that put an issue in the managers' queue to close, or in a threshold-only project close it (#close-reasons).
   closeThreshold       Int               @default(3)
+  /// #1652: when on, only a manager agent or an owner closes a ticket (the vote threshold applies). Off: anyone with access closes it with a reason and evidence.
+  closeNeedsManager    Boolean           @default(false)
   /// Who acts when a step's votes reach its threshold: a manager agent (manager), or the deciding vote itself (threshold) (#vote-governance).
   governance           ProjectGovernance @default(manager)
   /// What a manager or merger agent's vote counts in a weighted tally; a person's or a working agent's counts 1.
@@ -4874,6 +4882,21 @@ model FinanceCandidateSignal {
 }
 
 /// Background work, run by the in-process loop (lib/jobs/queue.ts; docs/plans/github-pull-request-sync.md, section 1):
+/// #1670: the latest known file list of a repository's default branch, read through the GitHub App in the
+/// background (on a push to it, or when a comment cites paths and it is missing or old). Comments' cited paths are
+/// checked against it without a GitHub call.
+model RepositoryFileList {
+  /// `https://github.com/owner/repo`, lower-cased.
+  repoUrl   String   @id
+  /// Every file's path, from the repository's root.
+  paths     String[]
+  /// The commit it was read at.
+  headSha   String?
+  /// True when GitHub cut the list short (a very large repository): a path not in it may still exist.
+  truncated Boolean  @default(false)
+  fetchedAt DateTime @default(now())
+}
+
 /// GitHub webhook events and the per-installation sweeps. A job is plain data; where it runs doesn't matter, so a
 /// separate worker could run the same jobs later.
 model BackgroundJob {

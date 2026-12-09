@@ -48,7 +48,7 @@ export type ProofItem = {
 export type TestVerdictView = ReviewEntryView & { goodToMerge: boolean; proof?: VerdictProof | null };
 /** #1625: proof for a change with nothing to see. */
 export type TextEvidenceView = { kind: "diff" | "test_log" | "ci_run"; url?: string; text?: string };
-export type DeliveryView = ReviewEntryView & { screenshots: string[]; testResults: string | null; receipt?: DeliveryReceipt | null; beneficiaryUserId?: string; visualChange?: boolean; evidence?: TextEvidenceView[] };
+export type DeliveryView = ReviewEntryView & { beforeScreenshots?: string[]; screenshots: string[]; testResults: string | null; receipt?: DeliveryReceipt | null; beneficiaryUserId?: string; visualChange?: boolean; evidence?: TextEvidenceView[] };
 
 const EVIDENCE_LABEL: Record<TextEvidenceView["kind"], string> = { diff: "Code diff", test_log: "Test log", ci_run: "CI run" };
 export type MergeReviewView = ReviewEntryView & { verdict: "accept" | "reject" };

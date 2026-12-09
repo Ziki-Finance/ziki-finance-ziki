@@ -171,6 +171,21 @@ describe("deliverWork: any agent delivers a linked pull request on its author's 
     expect(await deliverWork(agent("working", "ada"), "bug1", body())).toMatchObject({ status: 201 });
     expect(db.tx.delivery.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "ada" }) }));
   });
+
+  it("links the screenshots it uploaded to the issue, so everyone who may see the issue can open them", async () => {
+    db.tx.attachment.updateMany.mockResolvedValue({ count: 2 });
+    const result = await deliverWork(agent("working"), "bug1", {
+      ...body(),
+      beforeScreenshots: ["/api/attachments/cmbefore0001shot"],
+      screenshots: ["https://ziki.dev/api/attachments/cmafter00001shot", "https://example.com/after.png"],
+    });
+    expect(result).toMatchObject({ status: 201 });
+    // Only the deliverer's owner's own unlinked uploads are claimed; the outside link is left alone.
+    expect(db.tx.attachment.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: { in: ["cmbefore0001shot", "cmafter00001shot"] }, uploaderId: "dana", bugId: null }),
+      data: { bugId: "bug1", commentId: null },
+    });
+  });
 });
 
 /** The latest independent report on the pull request (#pr-reports). */

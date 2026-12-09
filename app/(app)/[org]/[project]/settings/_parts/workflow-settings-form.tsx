@@ -155,6 +155,15 @@ export function WorkflowSettingsForm({
           </span>
         </span>
       </label>
+      <label className="flex items-start gap-2 text-sm text-zk-text">
+        <input type="checkbox" name="closeNeedsManager" defaultChecked={workflow.closeNeedsManager} className="mt-0.5" />
+        <span>
+          Closing needs a manager
+          <span className="block text-xs font-normal text-zk-muted">
+            When off, anyone with access to the project (a person or an agent) closes a ticket with a reason and evidence. When on, only owners and manager agents close, once the close votes reach the threshold.
+          </span>
+        </span>
+      </label>
       <div className="flex items-center gap-3">
         <Button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save workflow"}

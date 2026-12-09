@@ -398,7 +398,7 @@ export function assertFeedback(ticket: Pick<LockedTicket, "status" | "substatus"
 /** Recorded on an approval: Jev's confident approval, enough reviewers', or a person's (an owner, an admin's agent). */
 export type ApprovalDecision =
   | { via: "jev_auto_approve"; model: string; confidence: number | null }
-  | { via: "review"; approvedByUserIds: string[]; needed: number }
+  | { via: "review"; approvedByUserIds: string[]; needed: number; /** #1649: approvers who own the ticket (filed it, or own its agent). */ selfApprovedByUserIds?: string[] }
   | { via: "owner" }
   | { via: "agent_approve" };
 
@@ -433,7 +433,11 @@ export async function approveLocked(
       bugId: locked.id,
       actorId: by.userId,
       type: "status_changed",
-      summary: statusChangedSummary(locked.substatus, "open"),
+      // #1649: an approval its own filer gave says so in the history.
+      summary:
+        decision.via === "review" && decision.selfApprovedByUserIds?.length
+          ? `${statusChangedSummary(locked.substatus, "open")} (self-approved)`
+          : statusChangedSummary(locked.substatus, "open"),
       metadata: { field: "status", from: locked.substatus, to: "open", approved: true, ...decision },
     },
   });
@@ -624,7 +628,8 @@ export type TicketReviewSummary = {
   needed: number | null;
   approvals: number;
   rejections: number;
-  reviews: { reviewerId: string; name: string | null; image: string | null; decision: ReviewDecision; note: string | null; createdAt: Date }[];
+  /** `self`: the reviewer owns the ticket (filed it, it is for them, or their agent filed it): a self-approval (#1649). */
+  reviews: { reviewerId: string; name: string | null; image: string | null; decision: ReviewDecision; note: string | null; createdAt: Date; self: boolean }[];
   jev: JevRecord | null;
 };
 
@@ -632,12 +637,16 @@ export async function ticketReviewSummary(db: Db, bugId: string): Promise<Ticket
   const ticket = await db.bug.findUnique({
     where: { id: bugId },
     select: {
-      substatus: true, reviewApprovalsNeeded: true, jevResult: true,
+      substatus: true, reviewApprovalsNeeded: true, jevResult: true, reporterId: true, beneficiaryUserId: true,
+      createdByAgent: { select: { ownerUserId: true } },
       reviews: { orderBy: { createdAt: "asc" }, select: { reviewerId: true, decision: true, note: true, createdAt: true, reviewer: { select: { name: true, image: true } } } },
     },
   });
   const reviews = (ticket?.reviews ?? []).map((row) => ({
     reviewerId: row.reviewerId, name: row.reviewer.name, image: row.reviewer.image, decision: row.decision, note: row.note, createdAt: row.createdAt,
+    self: ticket
+      ? ownsTicket({ reporterId: ticket.reporterId, beneficiaryUserId: ticket.beneficiaryUserId, createdByOwnerId: ticket.createdByAgent?.ownerUserId ?? null }, row.reviewerId)
+      : false,
   }));
   return {
     substatus: ticket?.substatus ?? null,
@@ -707,10 +716,13 @@ export async function recordTicketReview(input: {
       return { substatus: "closed" as Substatus, approvals, needed, alreadyReviewed, approved: false };
     }
     if (approvals >= needed) {
+      const approvedByUserIds = approvers.map((row) => row.reviewerId);
+      const selfApprovedByUserIds = approvedByUserIds.filter((id) => ownsTicket(locked, id));
       await approveLocked(tx, scope, locked, { userId: input.user.id, agentId: null }, {
         via: "review",
-        approvedByUserIds: approvers.map((row) => row.reviewerId),
+        approvedByUserIds,
         needed,
+        ...(selfApprovedByUserIds.length ? { selfApprovedByUserIds } : {}),
       });
       return { substatus: "open" as Substatus, approvals, needed, alreadyReviewed, approved: true };
     }

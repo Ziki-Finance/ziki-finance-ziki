@@ -133,7 +133,7 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     toMerge: [],
     jobs: [],
     facts: new Map(),
-    governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, acceptThreshold: 3 },
+    governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, acceptThreshold: 3, closeNeedsManager: true },
     ...overrides,
   };
 }

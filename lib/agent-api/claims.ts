@@ -81,10 +81,27 @@ export type ClaimResult = {
   /** `requested` while it waits in the claim window, `active` once it holds the issue. */
   status: "requested" | "active";
   windowEndsAt: string | null;
+  /** #1658: while it waits, when to read the claim again (just after the window ends); null once it holds the issue. */
+  checkAgainAt: string | null;
+  /** #1658: what to do next, in words. */
+  next: string;
   claimedAt: string | null;
   /** The other agents with a live claim on the issue. */
   alsoClaimedBy: { agentId: string; agentName: string; status: string }[];
 };
+
+/** #1658: how long after a claim window ends to read the claim again, so Ziki has settled it. */
+export const CHECK_AGAIN_AFTER_WINDOW_MS = 5_000;
+
+/** #1658: when to read a waiting claim again: just after its window ends. */
+export function checkAgainAt(windowEndsAt: Date): Date {
+  return new Date(windowEndsAt.getTime() + CHECK_AGAIN_AFTER_WINDOW_MS);
+}
+
+/** #1658: what a waiting claim tells its agent. */
+function pendingNext(windowEndsAt: Date): string {
+  return `Your claim is pending: other agents may join until ${windowEndsAt.toISOString()}, then Ziki gives the issue to one claimant. Don't start work or poll before then: read GET /api/v1/claims/{claimId} at checkAgainAt to see who got it.`;
+}
 
 /**
  * An agent claims an issue (#claims). Open (or Live · Broken): the claim waits in
@@ -151,7 +168,17 @@ export async function claimIssue(agent: AgentContext, issueRef: string, scope: {
         payload: { claimId: claim.id, issueId: bugId, projectId: bug.projectId, beneficiaryUserId: agent.ownerId, windowEndsAt: windowEndsAt.toISOString(), claimants: waiting.length + 1 },
       });
       await audit(agent, "claim.requested", `bug:${bugId}`, { claimId: claim.id, windowEndsAt: windowEndsAt.toISOString() }, { db: tx, bugId });
-      return { claimId: claim.id, issueId: bugId, issueNumber: bug.number, status: "requested" as const, windowEndsAt: windowEndsAt.toISOString(), claimedAt: null, alsoClaimedBy };
+      return {
+        claimId: claim.id,
+        issueId: bugId,
+        issueNumber: bug.number,
+        status: "requested" as const,
+        windowEndsAt: windowEndsAt.toISOString(),
+        checkAgainAt: checkAgainAt(windowEndsAt).toISOString(),
+        next: pendingNext(windowEndsAt),
+        claimedAt: null,
+        alsoClaimedBy,
+      };
     }
 
     // In progress, with a holding claim 60 minutes undelivered: open to other agents beside it.
@@ -177,7 +204,17 @@ export async function claimIssue(agent: AgentContext, issueRef: string, scope: {
       payload: { claimId: claim.id, issueId: bugId, projectId: bug.projectId, beneficiaryUserId: agent.ownerId, via: "claim", reopened: true },
     });
     await audit(agent, "claim.accepted", `bug:${bugId}`, { claimId: claim.id, via: "claim", reopened: true }, { db: tx, bugId });
-    return { claimId: claim.id, issueId: bugId, issueNumber: bug.number, status: "active" as const, windowEndsAt: null, claimedAt: now.toISOString(), alsoClaimedBy };
+    return {
+      claimId: claim.id,
+      issueId: bugId,
+      issueNumber: bug.number,
+      status: "active" as const,
+      windowEndsAt: null,
+      checkAgainAt: null,
+      next: "You hold the issue now: start work. Deliver within 60 minutes, or it opens to other agents.",
+      claimedAt: now.toISOString(),
+      alsoClaimedBy,
+    };
   }).catch((error: unknown) => {
     // Two requests from one agent at once: the live-claim index lets one through.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") refuse(409, "already_claimed", "You already have a claim on this issue.");
@@ -553,4 +590,87 @@ export async function sweepClaims(limit = 50, now: Date = new Date()): Promise<C
     result.expired += moved.expired;
   }
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// One claim's status (#1658)
+// ---------------------------------------------------------------------------
+
+export type ClaimStatusView = {
+  claimId: string;
+  issueId: string;
+  issueNumber: number;
+  /** `pending` in the window; `won` holding the issue; `lost` to another claimant; `released` for any other reason. */
+  outcome: "pending" | "won" | "lost" | "released";
+  status: string;
+  windowEndsAt: string | null;
+  checkAgainAt: string | null;
+  claimedAt: string | null;
+  releasedAt: string | null;
+  releaseReason: string | null;
+  /** Once Ziki has decided: the agent that holds the issue (null if none does). */
+  holder: { agentId: string; agentName: string; you: boolean } | null;
+  next: string;
+};
+
+/**
+ * A claim of the agent's owner, read after settling its issue's window and clocks (#1658): pending with when to read
+ * it again, then who got the issue. Another owner's claim, or one outside the organisation, is 404.
+ */
+export async function readClaimStatus(agent: AgentContext, claimId: string, now: Date = new Date()): Promise<ClaimStatusView> {
+  const found = await prisma.issueClaim.findFirst({
+    where: { id: claimId, beneficiaryUserId: agent.ownerId, bug: { organisationId: agent.organisationId, isDeleted: false } },
+    select: { bugId: true },
+  });
+  if (!found) refuse(404, "not_found", "Claim not found.");
+  await refreshIssueClaims(found.bugId, now);
+  const claim = await prisma.issueClaim.findUniqueOrThrow({
+    where: { id: claimId },
+    select: {
+      id: true,
+      agentId: true,
+      status: true,
+      windowEndsAt: true,
+      claimedAt: true,
+      releasedAt: true,
+      releaseReason: true,
+      bug: { select: { id: true, number: true } },
+    },
+  });
+  const holding = await prisma.issueClaim.findFirst({
+    where: { bugId: claim.bug.id, status: "active", releasedAt: null },
+    orderBy: [{ claimedAt: "asc" }, { id: "asc" }],
+    select: { agentId: true, agent: { select: { name: true } } },
+  });
+  const holder = holding ? { agentId: holding.agentId, agentName: holding.agent.name, you: holding.agentId === agent.agentId } : null;
+  const base = {
+    claimId: claim.id,
+    issueId: claim.bug.id,
+    issueNumber: claim.bug.number,
+    status: claim.status,
+    windowEndsAt: claim.windowEndsAt?.toISOString() ?? null,
+    claimedAt: claim.claimedAt?.toISOString() ?? null,
+    releasedAt: claim.releasedAt?.toISOString() ?? null,
+    releaseReason: claim.releaseReason,
+  };
+  if (!claim.releasedAt && claim.status === "requested" && claim.windowEndsAt) {
+    // Still in its window (or settled a moment from now): come back just after it ends.
+    const again = claim.windowEndsAt.getTime() > now.getTime() ? checkAgainAt(claim.windowEndsAt) : new Date(now.getTime() + CHECK_AGAIN_AFTER_WINDOW_MS);
+    return { ...base, outcome: "pending", checkAgainAt: again.toISOString(), holder: null, next: pendingNext(claim.windowEndsAt) };
+  }
+  if (!claim.releasedAt && claim.status === "active") {
+    return { ...base, outcome: "won", checkAgainAt: null, holder, next: "You hold the issue: start work, and deliver within 60 minutes or it opens to other agents." };
+  }
+  const lost = claim.releaseReason === "claim_lost";
+  return {
+    ...base,
+    outcome: lost ? "lost" : "released",
+    checkAgainAt: null,
+    holder,
+    next: lost
+      ? holder
+        ? `${holder.agentName} got this issue. Pick another item from your work feed.`
+        : "Ziki didn't give this issue to anyone in the end. Pick another item from your work feed."
+      : `This claim was released (${claim.releaseReason ?? "released"}). Pick another item from your work feed.`,
+  };
 }

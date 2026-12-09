@@ -18,9 +18,14 @@ const db = vi.hoisted(() => {
     agentAuditEvent: { findFirst: vi.fn() },
     pullRequestReport: { findFirst: vi.fn() },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+    // #1654: the GitHub authors of pull requests the agent delivered before.
+    $queryRaw: vi.fn(async () => []),
     tx,
   };
 });
+// #1654: Ziki's read of the pull request an agent wants to link; never the network in a test.
+const githubPull = vi.hoisted(() => ({ value: { title: "Some change", body: null, user: { login: "someone" }, head: { ref: "some-branch" } } as unknown }));
+vi.mock("@/lib/github/client", () => ({ githubClientFor: vi.fn(async () => ({ getOrNull: vi.fn(async () => githubPull.value) })) }));
 const publish = vi.hoisted(() => vi.fn());
 const audit = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
@@ -30,7 +35,7 @@ vi.mock("@/lib/agents/audit", () => ({ audit }));
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { reportPullRequestStatus } from "@/lib/agent-api/pull-request-report";
 import { prGate, type GateReport } from "@/lib/agent-api/pr-gate";
-import { repairPullRequestLink } from "@/lib/agent-api/repair-pull-request";
+import { namesTicket, repairPullRequestLink } from "@/lib/agent-api/repair-pull-request";
 import { releaseStepFor } from "@/lib/agent-api/release-step";
 
 const PR = "https://github.com/emerjent/ziki/pull/552";
@@ -323,7 +328,7 @@ describe("repairPullRequestLink (#edit-pr-link)", () => {
     const formerAttempt = await repairPullRequestLink(checker("cara", "working"), scope, "bug1", {
       pullRequestUrl: newPr,
     });
-    expect(formerAttempt).toMatchObject({ status: 403, body: { error: "insufficient_level" } });
+    expect(formerAttempt).toMatchObject({ status: 403, body: { error: "not_your_pull_request" } });
 
     // Independent manager Dave repairs the link to canonical PR
     const managerRepair = await repairPullRequestLink(checker("dave", "manager"), scope, "bug1", {
@@ -389,7 +394,7 @@ describe("repairPullRequestLink (#edit-pr-link)", () => {
     db.bug.findFirst.mockResolvedValue(bug({ status: "in_progress", pullRequestUrl: null, proofLinks: [], project: { repoUrl: "https://github.com/emerjent/ziki" } }));
     const nextPr = "https://github.com/emerjent/ziki/pull/560";
     expect(await repairPullRequestLink(checker("dave", "manager"), scope, "bug1", {})).toMatchObject({ status: 409, body: { error: "no_pull_request" } });
-    expect(await repairPullRequestLink(checker("erin", "working"), scope, "bug1", { pullRequestUrl: nextPr })).toMatchObject({ status: 403, body: { error: "insufficient_level" } });
+    expect(await repairPullRequestLink(checker("erin", "working"), scope, "bug1", { pullRequestUrl: nextPr })).toMatchObject({ status: 403, body: { error: "not_your_pull_request" } });
 
     const result = await repairPullRequestLink(checker("dave", "manager"), scope, "bug1", { pullRequestUrl: nextPr });
     expect(result).toMatchObject({ status: 200, body: { repaired: true, previousPullRequestUrl: null, pullRequestUrl: nextPr } });
@@ -421,7 +426,29 @@ describe("repairPullRequestLink (#edit-pr-link)", () => {
     const unrelated = await repairPullRequestLink(checker("erin", "working"), scope, "bug1", {
       pullRequestUrl: "https://github.com/emerjent/ziki/pull/560",
     });
-    expect(unrelated).toMatchObject({ status: 403, body: { error: "insufficient_level" } });
+    expect(unrelated).toMatchObject({ status: 403, body: { error: "not_your_pull_request" } });
+  });
+
+  it("lets any agent link a pull request that names the ticket, logged in its history (#1654)", async () => {
+    db.bug.findFirst.mockResolvedValue(bug({ status: "in_progress", number: 42, project: { repoUrl: "https://github.com/emerjent/ziki" } }));
+    githubPull.value = { title: "Fix the close menu (#42)", body: null, user: { login: "someone" }, head: { ref: "fix-close" } };
+    try {
+      const nextPr = "https://github.com/emerjent/ziki/pull/561";
+      const result = await repairPullRequestLink(checker("erin", "working"), scope, "bug1", { pullRequestUrl: nextPr, note: "Opened a cleaner PR." });
+      expect(result).toMatchObject({ status: 200, body: { repaired: true, pullRequestUrl: nextPr } });
+      expect(db.tx.bugActivity.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ type: "edited", metadata: expect.objectContaining({ field: "pullRequestUrl", to: nextPr, via: "agent_self_swap", note: "Opened a cleaner PR." }) }),
+      });
+    } finally {
+      githubPull.value = { title: "Some change", body: null, user: { login: "someone" }, head: { ref: "some-branch" } };
+    }
+  });
+
+  it("knows when text names a ticket (#1654)", () => {
+    expect(namesTicket("Fixes #42", 42)).toBe(true);
+    expect(namesTicket("Fixes #421", 42)).toBe(false);
+    expect(namesTicket("issue#42", 42)).toBe(false);
+    expect(namesTicket(null, 42)).toBe(false);
   });
 
   it("accepts a pull request in a repository the project lists, and still refuses one in neither (#2)", async () => {

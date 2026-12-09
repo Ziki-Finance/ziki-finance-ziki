@@ -43,3 +43,15 @@ export async function linkAttachments(
   });
   return result.count;
 }
+
+/**
+ * Links the uploads a delivery's screenshots point at (`/api/attachments/<id>`, #delivery-screenshots) to its issue, so
+ * everyone who may see the issue sees them and they are no longer swept as abandoned uploads. Only the deliverer's own,
+ * not-yet-linked uploads are claimed (`linkAttachments`); other links are left alone.
+ */
+export async function linkScreenshotUploads(
+  db: Db,
+  { links, uploaderId, bugId }: { links: readonly string[]; uploaderId: string; bugId: string },
+): Promise<number> {
+  return linkAttachments(db, { ids: attachmentIdsInMarkdown(links.join("\n")), uploaderId, bugId });
+}

@@ -5,11 +5,12 @@ import { closeIssue, closeIssueSchema } from "@/lib/agent-api/close-suggestions"
 
 /**
  * POST /api/v1/issues/{id}/close?projectId= — close a ticket for a reason (#close-reasons). The agent holding it
- * closes it at once, no votes (#one-ticket); anyone else must be a manager or merger agent. Body:
+ * closes it at once, no votes (#one-ticket). #1652: so does any agent with access, unless the project turned on
+ * "Closing needs a manager"; then anyone else must be a manager or merger agent. Body:
  * `{ "reason": "superseded" | "invalid" | "wrong_project" | "not_reproducible" | "already_implemented" |
  * "duplicate" | "done_elsewhere" | "not_planned", "evidence": "…", "duplicateOf"?: 12 }`
  * (`duplicateOf`, the issue that owns the work, with reason duplicate only).
- * Without a claim, allowed once the suggestions for that reason reach the project's
+ * In a project where closing needs a manager, without a claim, allowed once the suggestions for that reason reach the project's
  * `closeThreshold`. Any live claim is released (reason `closed`);
  * a duplicate is marked a duplicate of the other issue. Withdrawn is the
  * owner's own (`POST /api/v1/issues/{id}/withdraw`).

@@ -190,6 +190,16 @@ export async function readPullRequest(client: GitHubClient, ref: PullRequestRef,
 
   const defaultBranch = pull.base.repo.default_branch;
   let inDefaultBranch: boolean | null = null;
+  // #1655: a fast-forward push or a local merge puts the head commit on the default branch without GitHub marking
+  // the pull request merged. Its head being in the default branch counts as merged there.
+  let landed = false;
+  if (!pull.merged && pull.head?.sha) {
+    const reach = pull.state === "open" && pull.base.ref === defaultBranch
+      ? compare
+      : await client.getOrNull<GhCompare>(`${repo}/compare/${encodeURIComponent(defaultBranch)}...${head}`);
+    landed = Boolean(reach && (reach.status === "behind" || reach.status === "identical"));
+    if (landed) inDefaultBranch = true;
+  }
   if (pull.merged) {
     if (pull.base.ref === defaultBranch) inDefaultBranch = true;
     else if (pull.merge_commit_sha) {
@@ -206,21 +216,21 @@ export async function readPullRequest(client: GitHubClient, ref: PullRequestRef,
     number: pull.number,
     title: pull.title,
     author: pull.user?.login ?? null,
-    state: pull.merged ? "merged" : pull.state,
+    state: pull.merged || landed ? "merged" : pull.state,
     draft: Boolean(pull.draft),
     mergeable: pull.mergeable,
     mergeableState: pull.mergeable_state,
     headSha: pull.head.sha,
     headRef: pull.head.ref,
     headRepo: pull.head.repo?.full_name ?? null,
-    baseRef: pull.base.ref,
+    baseRef: landed ? defaultBranch : pull.base.ref,
     defaultBranch,
     behindBy: compare?.behind_by ?? null,
     aheadBy: compare?.ahead_by ?? null,
     maintainerCanModify: pull.maintainer_can_modify ?? null,
     mergedAt: pull.merged_at,
     mergedBy: pull.merged_by?.login ?? null,
-    mergeCommitSha: pull.merged ? pull.merge_commit_sha : null,
+    mergeCommitSha: pull.merged ? pull.merge_commit_sha : landed ? pull.head.sha : null,
     inDefaultBranch,
     checks,
     checksSummary: checksSummary(checks),

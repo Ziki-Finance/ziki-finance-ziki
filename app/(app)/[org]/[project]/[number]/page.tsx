@@ -16,6 +16,7 @@ import { ideaNumberPath } from "@/lib/numbered-path";
 import { prisma } from "@/lib/prisma";
 import { MENU_ITEM_CLASS, MenuIcon } from "@/components/menu-item";
 import { attachmentKind } from "@/lib/attachments";
+import { attachmentIdsInMarkdown } from "@/lib/attachment-link";
 import { BASE_PATH } from "@/lib/base-path";
 import { agentMentionId } from "@/lib/mentions";
 import { requireUser } from "@/lib/auth-helpers";
@@ -1054,10 +1055,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // The issue's screenshots (#description-screenshots), at the left of its description: the latest delivery's first
   // (how it looks now, as the Work Feed showed it), then its own image attachments and the image links. Other
   // attachments stay in Attachments.
+  // Uploads a delivery's screenshots point at are linked to the issue so people can open them; they are the delivery's
+  // pictures (its before shots included), shown with it, not the issue's own.
+  const deliveryUploadIds = new Set(deliveryList.flatMap((d) => attachmentIdsInMarkdown([...(d.beforeScreenshots ?? []), ...d.screenshots].join("\n"))));
   const descriptionScreenshots = [
     ...new Set([
       ...(latestDelivery?.screenshots ?? []).map((url) => (url.startsWith("/") ? `${BASE_PATH}${url}` : url)),
-      ...issueAttachments.filter((a) => attachmentKind(a.contentType) === "image").map((a) => `${BASE_PATH}/api/attachments/${a.id}`),
+      ...issueAttachments.filter((a) => attachmentKind(a.contentType) === "image" && !deliveryUploadIds.has(a.id)).map((a) => `${BASE_PATH}/api/attachments/${a.id}`),
       ...submissionScreenshots,
     ]),
   ];
@@ -1955,8 +1959,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {/* #784: delivered, merged or Live work reopened with a reason. */}
                 {canTriage && ["done", "merge", "resolved"].includes(bug.status) ? <ReopenWorkItem bugId={bug.id} live={bug.status === "resolved"} /> : null}
                 {myWorkingAgent ? <StopMyAgentItem bugId={bug.id} agentName={myWorkingAgent} /> : null}
-                {/* #owner-control: the owner closes it here, not from the Status chip. */}
-                {canTriage && ownerMove(bug.substatus, "closed") ? <CloseIssueItem bugId={bug.id} /> : null}
+                {/* #owner-control: the owner closes it here, not from the Status chip. #1652: so does anyone with access,
+                    unless the project says closing needs a manager. */}
+                {(canTriage || (canContribute && !workflow.closeNeedsManager)) && ownerMove(bug.substatus, "closed") ? <CloseIssueItem bugId={bug.id} /> : null}
                 {canDeleteHere ? (
                   <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
                 ) : null}

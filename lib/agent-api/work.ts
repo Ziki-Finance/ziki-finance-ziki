@@ -269,7 +269,7 @@ export type ProjectWork = {
   jobs: { id: string; brief: string; pointsPerAccepted: number; open: number }[];
   facts: Map<string, IssueFacts>;
   /** How the voted steps are decided (#vote-governance, lib/governance.ts), and their thresholds. */
-  governance: { thresholdOnly: boolean; managerVoteWeight: number; closeThreshold: number; acceptThreshold: number };
+  governance: { thresholdOnly: boolean; managerVoteWeight: number; closeThreshold: number; acceptThreshold: number; /** #1652 */ closeNeedsManager?: boolean };
   /** Issues still being decided or worked on, with the agents that voted on each one's priority (#1573). */
   priorityVoting: (IssueRef & { voters: string[] })[];
   /**
@@ -409,6 +409,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
       managerVoteWeight: workflow.managerVoteWeight,
       closeThreshold: workflow.closeThreshold,
       acceptThreshold: workflow.acceptThreshold,
+      closeNeedsManager: workflow.closeNeedsManager,
     },
   };
 }
@@ -1211,6 +1212,22 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
         issue: issueRef(issue),
         actions: [
           { name: "suggest_close", minimumRole: "working", method: "POST", path: apiPath(issue.id, "close-suggestions", pid), cli: `suggest-close --id ${issue.id} --reason ${issue.reason}${duplicateFlag} --evidence <what shows it> --summary <why>` },
+        ],
+      });
+      continue;
+    }
+    // #1652: a project that doesn't need a manager to close lets any agent close it, with the evidence.
+    if (!work.governance.closeNeedsManager) {
+      items.push({
+        kind: "close_issue",
+        key: `close_issue:${issue.id}`,
+        title: `Close #${issue.number} as ${label}?`,
+        detail: `${said}: ${quoted}${otherLine} Check it yourself; if it holds up, close it as ${label} with the evidence. Choose the accurate reason, not superseded by default.`,
+        minimumRole: "working",
+        canAct: true,
+        issue: issueRef(issue),
+        actions: [
+          { name: "close_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "close", pid), cli: `close-issue --id ${issue.id} --reason ${issue.reason}${duplicateFlag} --evidence <what shows it>` },
         ],
       });
       continue;

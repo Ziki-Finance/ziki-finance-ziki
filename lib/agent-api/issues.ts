@@ -6,6 +6,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import type { AgentLevel, Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { commentBodyHash, findCommentRepeat, missingCitedPaths, repeatMessage } from "@/lib/comment-quality";
+import { PROJECT_REPOSITORIES_SELECT } from "@/lib/github/project-repositories";
 import { agentErrorResponse, requireAgent, type AgentContext } from "@/lib/agents/require-agent";
 import { requireLevel } from "@/lib/agents/levels";
 import { audit } from "@/lib/agents/audit";
@@ -482,7 +484,7 @@ export async function countAgentIssues(scope: Scope, params: URLSearchParams, db
 
 /** What a paged comment carries: the embedded read's fields plus who wrote it. */
 const commentSelect = {
-  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true,
+  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, missingPaths: true,
   author: { select: { id: true, name: true } },
   agent: { select: { id: true, name: true } },
   _count: { select: { votes: true } },
@@ -544,8 +546,6 @@ async function throwIssueNotFound(): Promise<never> {
   throw new IssueApiError(404, "Issue not found.");
 }
 
-/** How long an exact repeat of an agent's own comment on the same issue is refused (#1509). */
-export const REPEAT_COMMENT_WINDOW_MS = 60 * 60_000;
 
 export async function commentOnAgentIssue(agent: AgentContext, request: NextRequest, issueRef: string) {
   const raw = await issueJson(request);
@@ -573,15 +573,20 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
       throw new IssueApiError(error.status, error.message);
     }
     const body = await normalizeOrganisationMentions(tx, scope.organisationId, input.body);
-    // #1509: the same agent posting the same text on the same issue again within the hour is a repeat, not a comment.
-    const repeat = await tx.comment.findFirst({
-      where: { bugId, agentId: agent.agentId, body, deletedAt: null, createdAt: { gte: new Date(Date.now() - REPEAT_COMMENT_WINDOW_MS) } },
-      select: { id: true, createdAt: true },
-    });
+    // #1509, #1670: the same author posting the same text (normalised, by its hash) on this ticket within a few days,
+    // or on several other tickets within the hour, is a repeat, not a comment.
+    const bodyHash = commentBodyHash(body);
+    const repeat = await findCommentRepeat(tx, { authorId: agent.ownerId, agentId: agent.agentId, bugId, bodyHash });
     if (repeat) {
-      const message = "You already posted this exact comment on this issue within the last hour. Edit or reply to it instead of posting it again.";
-      throw new IssueApiError(409, message, { error: "duplicate_comment", message, commentId: repeat.id, postedAt: repeat.createdAt.toISOString() });
+      const message = repeatMessage(repeat);
+      throw new IssueApiError(409, message, repeat.kind === "same_ticket"
+        ? { error: "duplicate_comment", message, commentId: repeat.commentId, postedAt: repeat.postedAt.toISOString() }
+        : { error: "duplicate_comment", message, tickets: repeat.tickets });
     }
+    // #1670: cited file paths the repository's latest known file list doesn't have are marked, not refused.
+    const project = await tx.project.findUnique({ where: { id: scope.projectId }, select: { repoUrl: true, githubInstallationId: true, ...PROJECT_REPOSITORIES_SELECT } });
+    const missingPaths = project ? await missingCitedPaths(tx, project, `${input.summary ?? ""}
+${body}`) : [];
     const created = await tx.comment.create({
       data: {
         bugId,
@@ -595,6 +600,8 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         testVerdictId: placement.testVerdictId,
         mergeReviewId: placement.mergeReviewId,
         parentId: placement.parentId,
+        bodyHash,
+        missingPaths,
       },
       select: {
         id: true,
@@ -609,6 +616,7 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
         deliveryId: true,
         testVerdictId: true,
         mergeReviewId: true,
+        missingPaths: true,
         createdAt: true,
       },
     });

@@ -13,6 +13,8 @@ export type IdeaReviewRow = {
   decision: "approve" | "reject";
   note: string | null;
   createdAt: Date;
+  /** #1649: the reviewer owns the ticket: a self-approval. */
+  self?: boolean;
 };
 
 /**
@@ -79,6 +81,9 @@ export function IdeaReviewPanel({
               <span className={row.decision === "approve" ? "text-zk-ok-fg" : "text-zk-bad-fg"}>
                 {row.decision === "approve" ? "approved" : "rejected"}
               </span>
+              {row.self && row.decision === "approve" ? (
+                <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">Self-approval</span>
+              ) : null}
               <span className="text-xs text-zk-muted">
                 <LocalTime date={row.createdAt} />
               </span>

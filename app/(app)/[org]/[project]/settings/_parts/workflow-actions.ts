@@ -51,6 +51,7 @@ export async function updateProjectWorkflowAction(
 
   const raw: Record<string, unknown> = {
     autoMerge: formData.get("autoMerge") === "on",
+    closeNeedsManager: formData.get("closeNeedsManager") === "on",
     governance: formData.get("governance"),
   };
   for (const field of NUMERIC_FIELDS) {
@@ -77,7 +78,7 @@ export async function updateProjectWorkflowAction(
   // The stored values: the human approvals count as the project set it (null follows the organisation).
   const current = { ...workflowValues(access.project.workflow), humanApprovalsNeeded: access.project.workflow?.humanApprovalsNeeded ?? null };
   const changes: Record<string, { from: unknown; to: unknown }> = {};
-  for (const field of [...NUMERIC_FIELDS, "autoMerge", "governance"] as const) {
+  for (const field of [...NUMERIC_FIELDS, "autoMerge", "closeNeedsManager", "governance"] as const) {
     if (current[field] !== parsed.data[field]) {
       changes[field] = { from: current[field], to: parsed.data[field] };
     }

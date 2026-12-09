@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, issueProject, PROJECT_ID_REQUIRED } from "@/lib/agent-api/issues";
 import { prisma } from "@/lib/prisma";
 import { claimClock } from "@/lib/claim-clock";
+import { checkAgainAt } from "@/lib/agent-api/claims";
 
 export const runtime = "nodejs";
 
@@ -57,6 +58,8 @@ export async function GET(request: NextRequest) {
           beneficiary_user_id: c.beneficiaryUserId,
           claimed_at: c.claimedAt?.toISOString() ?? null,
           window_ends_at: clock.windowEndsAt?.toISOString() ?? null,
+          // #1658: a waiting claim says when to read it again (GET /api/v1/claims/{id}).
+          check_again_at: c.status === "requested" && clock.windowEndsAt ? checkAgainAt(clock.windowEndsAt).toISOString() : null,
           warn_at: clock.warnAt?.toISOString() ?? null,
           reopen_at: clock.reopenAt?.toISOString() ?? null,
           expire_at: clock.expireAt?.toISOString() ?? null,

@@ -18,6 +18,11 @@ export const runtime = "nodejs";
  * different one leaves judgements and merge reviews on the old address. Audited as
  * `issue.pull_request_repaired`, with the old address. A manager or merger agent may instead send
  * `{ clear: true, reason }` to remove a wrong or dead link (#clear-pr-link).
+ *
+ * #1654: any other agent may link a pull request (`pullRequestUrl`, optional `note`) that names the ticket (#number in
+ * its title or description, or the number in its branch name) or whose GitHub author wrote a pull request the agent
+ * delivered before; Ziki reads it to check. Otherwise 403 `not_your_pull_request`, saying why. The swap shows in the
+ * ticket's history with the old and new pull request and the note.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;

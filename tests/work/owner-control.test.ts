@@ -44,7 +44,8 @@ const tx = {
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     bug: { findUnique: bugFindUnique, findFirst: bugFindFirst, findMany: bugFindMany, count: bugCount, update: bugUpdate, updateMany: bugUpdateMany },
-    membership: { findFirst: membershipFindFirst },
+    membership: { findFirst: membershipFindFirst, findUnique: vi.fn(async () => null) },
+    projectMembership: { findUnique: vi.fn(async () => null) },
     project: { findFirst: projectFindFirst },
     user: { findFirst: userFindFirst },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),

@@ -17,7 +17,7 @@ import { latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { moveTo } from "@/lib/issue-substatus";
 import { actionReason } from "@/lib/agent-api/action-reason";
 import { deliverableText, marketingDeliveryBodySchema } from "@/lib/validations/marketing";
-import { linkAttachments } from "@/lib/attachment-link";
+import { linkAttachments, linkScreenshotUploads } from "@/lib/attachment-link";
 import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
 import { deliveryReceiptSchema, storedReceipt, type DeliveryReceipt } from "@/lib/delivery-receipt";
 
@@ -454,6 +454,8 @@ export async function deliverWork(
     if (attachmentIds.length > 0) {
       await linkAttachments(tx, { ids: attachmentIds, uploaderId: agent.ownerId, bugId: bug.id });
     }
+    // Screenshots uploaded to Ziki: until linked, only the deliverer's owner could open them.
+    await linkScreenshotUploads(tx, { links: [...beforeScreenshots, ...screenshots], uploaderId: agent.ownerId, bugId: bug.id });
 
     await tx.bug.update({
       where: { id: bug.id },

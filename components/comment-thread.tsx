@@ -328,6 +328,13 @@ function CommentItem({
                   <CommentBody body={comment.body} users={users} />
                 </div>
                 {comment.reason ? <p className="mt-1 text-xs text-zk-muted"><b>Reason:</b> {comment.reason}</p> : null}
+                {comment.missingPaths?.length ? (
+                  <p className="mt-1 text-xs text-zk-warn-fg" data-testid="comment-missing-paths">
+                    Not found in the repository: {comment.missingPaths.map((path, index) => (
+                      <span key={path}>{index ? ", " : ""}<code className="font-mono">{path}</code></span>
+                    ))}
+                  </p>
+                ) : null}
                 <AttachmentList attachments={attachmentsByComment[comment.id] ?? []} />
               </>
             ) : null}

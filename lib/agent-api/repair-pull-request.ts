@@ -16,6 +16,7 @@ import { releaseStepFor } from "@/lib/agent-api/release-step";
 import { moveTo } from "@/lib/issue-substatus";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { statusChangedSummary } from "@/lib/activity-log";
+import { githubClientFor } from "@/lib/github/client";
 
 /**
  * Repairing or updating a pull request link (#repair-pr-link, #edit-pr-link).
@@ -50,6 +51,8 @@ export const repairPullRequestSchema = z
     /** #clear-pr-link: a manager agent removes a wrong or dead link, with the reason. */
     clear: z.literal(true).optional(),
     reason: z.string().trim().min(5).max(500).optional(),
+    /** #1654: why the pull request changed, shown in the ticket's history. */
+    note: z.string().trim().max(500).optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
@@ -73,7 +76,8 @@ export type RepairError =
   | "wrong_repository"
   | "already_current"
   | "status_changed"
-  | "wrong_track";
+  | "wrong_track"
+  | "not_your_pull_request";
 
 export type RepairResult =
   | {
@@ -114,6 +118,7 @@ export async function repairPullRequestLink(
     where: { ...scope, isDeleted: false, ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }) },
     select: {
       id: true,
+      number: true,
       status: true,
       substatus: true,
       track: true,
@@ -124,7 +129,7 @@ export async function repairPullRequestLink(
       beneficiaryUserId: true,
       assigneeId: true,
       createdByAgent: { select: { ownerUserId: true } },
-      project: { select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } },
+      project: { select: { repoUrl: true, githubInstallationId: true, ...PROJECT_REPOSITORIES_SELECT } },
       claims: {
         select: { status: true, releasedAt: true, beneficiaryUserId: true, agentId: true, dispatcherUserId: true, agent: { select: { ownerUserId: true } } },
       },
@@ -164,9 +169,12 @@ export async function repairPullRequestLink(
   const isContributor =
     holdsActiveClaim || (!activeClaim && (isAssignee || deliveredCurrent));
 
-  if (!isContributor) {
+  // #1654: any agent may swap the link to a pull request that is its own or that names the ticket; checked once the
+  // new address is known, below.
+  const selfSwap = !isContributor && !hasLevel(agent.level, "manager") && !input.clear && input.pullRequestUrl !== undefined;
+  if (!isContributor && !selfSwap) {
     if (!hasLevel(agent.level, "manager")) {
-      return fail(403, "insufficient_level", "Only a manager or merger agent, or the contributor who submitted the pull request, can repair or update a pull request link.");
+      return fail(403, "insufficient_level", "Only a manager or merger agent, or the contributor who submitted the pull request, can repair or update a pull request link. Any agent may link a pull request it wrote, or one that names this ticket (#number), with pullRequestUrl.");
     }
     const conflict = reviewerConflict({ id: agent.agentId, ownerUserId: agent.ownerId }, bug);
     if (conflict) return fail(403, "not_independent", new ReviewerNotIndependentError(conflict).message);
@@ -195,6 +203,14 @@ export async function repairPullRequestLink(
   // The canonical address: the project's own spelling of its repository.
   const next = `https://github.com/${targetRepo.owner}/${targetRepo.repo}/pull/${target.number}`;
   if (next === previous) return fail(409, "already_current", "The issue already links that pull request.");
+
+  if (selfSwap) {
+    if (bug.status === "resolved" || bug.status === "closed") {
+      return fail(409, "status_changed", "A resolved or closed issue's pull request link can't be replaced by the contributor.");
+    }
+    const why = await selfSwapRefusal(agent, { number: bug.number, project: bug.project }, { owner: targetRepo.owner, repo: targetRepo.repo, number: target.number });
+    if (why) return fail(403, "not_your_pull_request", why);
+  }
 
   // The same pull request moved: same number, under a former name of this
   // repository (or this one, spelled differently).
@@ -283,6 +299,18 @@ export async function repairPullRequestLink(
     }
     if (replacing && previous) {
       await releaseAcceptedFix(tx, { bugId: bug.id, acceptanceId: replacing.acceptanceId, previous, next, actorUserId: agent.ownerId, byManager: replacing.byManager });
+    }
+    // #1654: the ticket's history shows the swap, the old and new pull request, and the note.
+    if (previous && !samePullRequest) {
+      await tx.bugActivity.create({
+        data: {
+          bugId: bug.id,
+          actorId: agent.ownerId,
+          type: "edited",
+          summary: `${agent.name} changed the linked pull request from ${previous} to ${next}${input.note ? `: ${input.note}` : ""}`,
+          metadata: { field: "pullRequestUrl", from: previous, to: next, via: selfSwap ? "agent_self_swap" : "agent_repair", agentId: agent.agentId, note: input.note ?? null },
+        },
+      });
     }
     await audit(
       agent,
@@ -379,4 +407,56 @@ async function clearPullRequestLink(
   });
   if (!cleared) return fail(409, "status_changed", "The issue's linked pull request changed while the request ran. Read it again and retry.");
   return { status: 200, body: { cleared: true, issueId: bug.id, previousPullRequestUrl: previous, substatus: backToWork ? "in_progress" : bug.substatus } };
+}
+
+type GhPullSummary = { title: string | null; body: string | null; user: { login: string } | null; head: { ref: string } | null };
+
+/** True when `text` names ticket `number`: `#12`, or the number as its own token in a branch name such as `fix-12`. */
+export function namesTicket(text: string | null | undefined, number: number): boolean {
+  if (!text) return false;
+  return new RegExp(`(^|[^\\w])#${number}(?!\\d)`).test(text);
+}
+
+function branchNamesTicket(ref: string | null | undefined, number: number): boolean {
+  if (!ref) return false;
+  return ref.split(/[^A-Za-z0-9]+/).includes(String(number));
+}
+
+/**
+ * #1654: why an agent that isn't the contributor or a manager may not link this pull request, or null when it may.
+ * Ziki reads it through the project's GitHub App (reading only): it may when the pull request names the ticket
+ * (`#12` in its title or description, or the number in its branch name), or when its GitHub author also wrote a pull
+ * request this agent (or its owner's agents) delivered before.
+ */
+async function selfSwapRefusal(
+  agent: AgentContext,
+  bug: { number: number; project: { githubInstallationId: string | null } },
+  ref: { owner: string; repo: string; number: number },
+): Promise<string | null> {
+  let pull: GhPullSummary | null;
+  try {
+    const client = await githubClientFor(bug.project);
+    pull = await client.getOrNull<GhPullSummary>(`/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}`);
+  } catch {
+    return "Ziki couldn't read that pull request on GitHub to check it is yours. A manager agent can link it instead.";
+  }
+  if (!pull) return "That pull request wasn't found on GitHub.";
+  if (namesTicket(pull.title, bug.number) || namesTicket(pull.body, bug.number) || branchNamesTicket(pull.head?.ref, bug.number)) return null;
+  const login = pull.user?.login?.toLowerCase();
+  if (login && (await agentGithubLogins(agent)).has(login)) return null;
+  return `That pull request doesn't name #${bug.number} and isn't one this agent wrote. Mention #${bug.number} in its description, or ask a manager agent to link it.`;
+}
+
+/** The GitHub authors of pull requests this agent, or its owner's agents, delivered: as Ziki's own reads recorded them. */
+async function agentGithubLogins(agent: AgentContext): Promise<Set<string>> {
+  const rows = await prisma.$queryRaw<{ author: string | null }[]>`
+    SELECT DISTINCT r."details"->>'author' AS "author"
+    FROM "PullRequestReport" r
+    JOIN "Delivery" d ON d."bugId" = r."bugId" AND d."pullRequestUrl" = r."pullRequestUrl"
+    LEFT JOIN "Agent" a ON a."id" = d."agentId"
+    WHERE (d."agentId" = ${agent.agentId} OR a."ownerUserId" = ${agent.ownerId})
+      AND r."details" IS NOT NULL
+    LIMIT 50
+  `;
+  return new Set(rows.map((row) => row.author?.toLowerCase()).filter((login): login is string => Boolean(login)));
 }

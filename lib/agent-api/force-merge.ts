@@ -14,6 +14,7 @@ import { countedReviewers, creditedDeliveryUsers, finalizeResolved, mergeBugSele
 import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
 import { countedJudgements } from "@/lib/agent-api/tested-status";
 import { screenshotLink } from "@/lib/agent-api/delivery";
+import { linkScreenshotUploads } from "@/lib/attachment-link";
 
 /**
  * Force-merge (#force-merge). A person working locally with their own LLM may
@@ -203,6 +204,7 @@ export async function forceMerge(
         create: { bugId: bug.id, agentId: agent.agentId, beneficiaryUserId: claim.beneficiaryUserId, summary: input.summary, description, ...shown },
         update: input.noVisualChange ? { description, pullRequestUrl } : shown,
       });
+      await linkScreenshotUploads(tx, { links: [...shown.beforeScreenshots, ...shown.screenshots], uploaderId: agent.ownerId, bugId: bug.id });
     }
 
     await tx.bugActivity.create({

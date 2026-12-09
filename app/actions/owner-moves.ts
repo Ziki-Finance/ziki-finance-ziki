@@ -9,6 +9,7 @@ import { moveIssueByHand } from "@/lib/issue-hand-move";
 import { reopenWork, reopenWorkSchema } from "@/lib/reopen-work";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 import { revalidateIssue } from "@/lib/revalidate-issue";
+import { workflowFor } from "@/lib/workflow";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { ownerApproveTicket, ownerRejectTicket } from "@/lib/ticket-review";
 
@@ -22,10 +23,11 @@ const NOT_OWNER = "Only an owner or admin of this organisation can move an issue
  */
 export async function ownerMoveIssueAction(bugId: string, to: Substatus, note: string): Promise<OwnerMoveResult> {
   const user = await requireUser();
-  const existing = await prisma.bug.findUnique({ where: { id: bugId }, select: { organisationId: true, isDeleted: true } });
+  const existing = await prisma.bug.findUnique({ where: { id: bugId }, select: { organisationId: true, projectId: true, isDeleted: true } });
   if (!existing || existing.isDeleted) return { error: "Issue not found" };
   const access = await organisationAccessFor(user.id, existing.organisationId, user.role);
-  if (!access.admin) return { error: NOT_OWNER };
+  // #1652: closing (with a reason) is anyone's with access, unless the project says closing needs a manager.
+  if (!access.admin && !(to === "closed" && (await canCloseWithoutManager(user.id, existing)))) return { error: NOT_OWNER };
   const result = await moveIssueByHand({ userId: user.id, name: user.name ?? null, agent: null }, bugId, to, note);
   if (!result.ok) return { error: result.error };
   revalidatePath("/[org]/[project]", "layout");
@@ -118,4 +120,18 @@ export async function ownerReopenWorkAction(
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
   return { ok: true };
+}
+
+/**
+ * #1652: whether a person who isn't an owner or admin may close this ticket: the project doesn't need a manager to
+ * close, and they are a member of its organisation or project.
+ */
+async function canCloseWithoutManager(userId: string, ticket: { organisationId: string; projectId: string }): Promise<boolean> {
+  const workflow = await workflowFor(ticket.projectId);
+  if (workflow.closeNeedsManager) return false;
+  const [membership, projectMember] = await Promise.all([
+    prisma.membership.findUnique({ where: { organisationId_userId: { organisationId: ticket.organisationId, userId } }, select: { id: true } }),
+    prisma.projectMembership.findUnique({ where: { projectId_userId: { projectId: ticket.projectId, userId } }, select: { id: true } }),
+  ]);
+  return Boolean(membership || projectMember);
 }
