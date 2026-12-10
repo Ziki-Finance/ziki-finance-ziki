@@ -4,7 +4,7 @@
  * Ziki as native tools. It reads the key the reference client saved with
  * `node scripts/ziki-agent.mjs pair`, so no key goes into the assistant's config.
  *
- *   ZIKI_URL            site to talk to (default https://ziki.dev)
+ *   ZIKI_URL            site to talk to (default https://api.ziki.dev; a saved https://ziki.dev goes there too)
  *   ZIKI_AGENT_CONFIG   pairing file (default ~/.config/ziki/agent.json)
  *   ZIKI_PROJECT_ID     project to use when a tool call omits projectId
  *

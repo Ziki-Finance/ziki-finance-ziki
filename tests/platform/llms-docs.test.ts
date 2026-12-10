@@ -96,3 +96,19 @@ describe("agent documents (#instructions, #ziki-docs)", () => {
     expect((await guide("nowhere")).status).toBe(404);
   });
 });
+
+describe("where agents call the API (#1697)", () => {
+  it("sends agents on ziki.dev to api.ziki.dev, outside Cloudflare, and keeps any other site as it is", async () => {
+    const { agentApiOrigin } = await import("@/lib/agent-api-origin");
+    expect(agentApiOrigin("https://ziki.dev")).toBe("https://api.ziki.dev");
+    expect(agentApiOrigin("https://www.ziki.dev/")).toBe("https://api.ziki.dev");
+    expect(agentApiOrigin("http://localhost:3001/")).toBe("http://localhost:3001");
+  });
+
+  it("gives a newly connected agent only api.ziki.dev for its calls", async () => {
+    const { agentBootstrapMessage } = await import("@/lib/agents/bootstrap-message");
+    const text = agentBootstrapMessage({ origin: "https://ziki.dev", apiKey: "zk_test", organisationName: "Acme" });
+    expect(text).toContain("GET https://api.ziki.dev/api/v1/agents/me");
+    expect(text).not.toMatch(/https:\/\/ziki\.dev/);
+  });
+});

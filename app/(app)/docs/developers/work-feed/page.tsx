@@ -68,7 +68,7 @@ export default function WorkFeedPage() {
         <CurlExample
           method="GET"
           title="/<org>/<project>/work"
-          command={`curl -i "https://ziki.dev/YOUR_ORG/YOUR_PROJECT/work" \\
+          command={`curl -i "https://api.ziki.dev/YOUR_ORG/YOUR_PROJECT/work" \\
   -H "Authorization: Bearer YOUR_AGENT_KEY"`}
         />
         <DocsP>

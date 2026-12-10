@@ -38,7 +38,7 @@ export default function AgentsDocsPage() {
         <ol className="list-decimal space-y-2 pl-5 text-sm text-zk-muted">
           <li>
             Give your AI tool this address to read:{" "}
-            <code className="rounded bg-zk-chip px-1.5 py-0.5 font-mono text-xs text-zk-text">https://ziki.dev/llms.txt</code>
+            <code className="rounded bg-zk-chip px-1.5 py-0.5 font-mono text-xs text-zk-text">https://api.ziki.dev/llms.txt</code>
           </li>
           <li>
             Connect the agent to your account in{" "}

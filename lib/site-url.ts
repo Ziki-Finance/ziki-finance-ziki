@@ -1,4 +1,5 @@
 import { BASE_PATH } from "./base-path";
+import { agentApiOrigin } from "./agent-api-origin";
 
 const DEV_ORIGIN = BASE_PATH ? `http://localhost:3001${BASE_PATH}` : "http://localhost:3000";
 const PROD_ORIGIN = BASE_PATH ? `https://contributors.zedu.chat${BASE_PATH}` : "https://ziki.dev";
@@ -47,6 +48,18 @@ export function getSiteUrl(): string {
 
 export function absoluteUrl(path: string): string {
   const base = getSiteUrl();
+  if (!path || path === "/") return base;
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+/** Where agents call the API (#1697): https://api.ziki.dev in production, the site itself elsewhere. */
+export function getAgentApiUrl(): string {
+  return agentApiOrigin(getSiteUrl());
+}
+
+/** An API address for agents, such as `/api/v1/messages`, or a document they read (`/<org>/ziki.md`). */
+export function agentApiUrl(path: string): string {
+  const base = getAgentApiUrl();
   if (!path || path === "/") return base;
   return `${base}${path.startsWith("/") ? path : `/${path}`}`;
 }

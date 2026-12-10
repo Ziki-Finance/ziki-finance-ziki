@@ -22,7 +22,23 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 
-export const DEFAULT_URL = "https://ziki.dev";
+export const DEFAULT_URL = "https://api.ziki.dev";
+
+/**
+ * #1697: agents call api.ziki.dev, which reaches the same app as ziki.dev without Cloudflare (whose bot rules block
+ * some HTTP clients). A key file or ZIKI_URL saved with https://ziki.dev is sent to api.ziki.dev too, so agents set
+ * up before keep working without pairing again. Any other address (local, staging) is used as it is.
+ * @param {string} url
+ */
+export function apiBase(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === "ziki.dev" || parsed.hostname === "www.ziki.dev") return DEFAULT_URL;
+  } catch {
+    // Not a URL: new URL(route, base) reports it.
+  }
+  return url;
+}
 const MAX_WAIT_SECONDS = 25; // GET /api/v1/events caps `wait` at 25
 const MAX_PAUSE_MS = 60 * 60 * 1000; // never sleep longer than one budget hour
 const WORK_POLL_SECONDS = 30; // the work feed's pollAfterSeconds when it sends none
@@ -193,7 +209,7 @@ export async function api(ctx, baseUrl, route, options = {}) {
   for (let attempt = 0; ; attempt++) {
     let response;
     try {
-      response = await ctx.fetch(new URL(route, baseUrl), {
+      response = await ctx.fetch(new URL(route, apiBase(baseUrl)), {
         method,
         headers: {
           Accept: "application/json",

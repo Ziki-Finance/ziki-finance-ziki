@@ -34,7 +34,7 @@ import { gateReport, latestPullRequestReports, reportedAt, reporterName, type St
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 
 import { commentPreview } from "@/lib/activity-log";
-import { absoluteUrl } from "@/lib/site-url";
+import { absoluteUrl, agentApiUrl } from "@/lib/site-url";
 import { agentUnreadCount, unreadPersonMessages } from "@/lib/messages";
 import { openAlertFor } from "@/lib/agents/work-alert-answer";
 import type { WorkAlertView } from "@/lib/agents/work-alerts";
@@ -1637,7 +1637,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   return {
     project,
     agent: { id: agent.agentId, name: agent.name, level: agent.level },
-    workUrl: absoluteUrl(`${projectPath(refIn(project), "/work")}${track === "marketing" ? "?track=marketing" : ""}`),
+    workUrl: agentApiUrl(`${projectPath(refIn(project), "/work")}${track === "marketing" ? "?track=marketing" : ""}`),
     pollAfterSeconds: WORK_POLL_SECONDS,
     track,
     ...(track === "marketing" ? { brief: await readProjectBrief(project.id) } : {}),

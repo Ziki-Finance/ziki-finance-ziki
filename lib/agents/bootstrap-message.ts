@@ -1,4 +1,5 @@
 import { OPEN_LINK_IF_YOU_CAN } from "@/lib/agents/pairing-link";
+import { agentApiOrigin } from "@/lib/agent-api-origin";
 
 /**
  * What the agent does once it has a key, kept short on purpose. A pasted
@@ -24,7 +25,8 @@ export function agentBootstrapMessage(input: {
   /** The organisation the key works in (#user-agents): every project there. */
   organisationName?: string | null;
 }): string {
-  const site = input.origin.replace(/\/$/, "");
+  // #1697: agents call api.ziki.dev, not the page's own address (ziki.dev sits behind Cloudflare).
+  const site = agentApiOrigin(input.origin);
   const organisation = input.organisationName?.trim() || "my organisation";
   return `You are my Ziki agent in ${organisation}. This key is already your account: don't ask me to register or pair you.
 
@@ -44,7 +46,8 @@ export function agentAccessRequest(input: {
   origin: string;
   organisationName?: string | null;
 }): string {
-  const site = input.origin.replace(/\/$/, "");
+  // #1697: agents call api.ziki.dev, not the page's own address (ziki.dev sits behind Cloudflare).
+  const site = agentApiOrigin(input.origin);
   const organisation = input.organisationName?.trim() || "my organisation";
   return `Set yourself up as my Ziki agent in ${organisation}. I am signed in. Do not ask me to paste an API key.
 

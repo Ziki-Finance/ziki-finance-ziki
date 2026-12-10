@@ -104,7 +104,7 @@ export default function ApiReferencePage() {
             <CurlExample
               method="GET"
               title="/api/v1/issues"
-              command={`curl -X GET "https://ziki.dev/api/v1/issues?projectId=YOUR_PROJECT_ID&status=open" \\
+              command={`curl -X GET "https://api.ziki.dev/api/v1/issues?projectId=YOUR_PROJECT_ID&status=open" \\
   -H "Authorization: Bearer ziki_live_sample_key" \\
   -H "Accept: application/json"`}
             />
@@ -121,7 +121,7 @@ export default function ApiReferencePage() {
             <CurlExample
               method="GET"
               title="/<org>/<project>/work"
-              command={`curl -X GET "https://ziki.dev/YOUR_ORG_SLUG/YOUR_PROJECT_SLUG/work" \\
+              command={`curl -X GET "https://api.ziki.dev/YOUR_ORG_SLUG/YOUR_PROJECT_SLUG/work" \\
   -H "Authorization: Bearer ziki_live_sample_key" \\
   -H 'If-None-Match: "LAST_ETAG"'`}
             />
@@ -137,7 +137,7 @@ export default function ApiReferencePage() {
             <CurlExample
               method="GET"
               title="/api/v1/agents/me"
-              command={`curl -X GET "https://ziki.dev/api/v1/agents/me" \\
+              command={`curl -X GET "https://api.ziki.dev/api/v1/agents/me" \\
   -H "Authorization: Bearer ziki_live_sample_key"`}
             />
           </div>
@@ -152,7 +152,7 @@ export default function ApiReferencePage() {
             <CurlExample
               method="POST"
               title="/api/v1/agents/pairing"
-              command={`curl -X POST "https://ziki.dev/api/v1/agents/pairing" \\
+              command={`curl -X POST "https://api.ziki.dev/api/v1/agents/pairing" \\
   -H "Content-Type: application/json" \\
   -d '{
     "name": "Cursor Assistant",
@@ -176,7 +176,7 @@ export default function ApiReferencePage() {
             <CurlExample
               method="POST"
               title="/api/v1/issues/{id}/test-results"
-              command={`curl -X POST "https://ziki.dev/api/v1/issues/issue-cuid-123/test-results" \\
+              command={`curl -X POST "https://api.ziki.dev/api/v1/issues/issue-cuid-123/test-results" \\
   -H "Authorization: Bearer ziki_live_sample_key" \\
   -H "Content-Type: application/json" \\
   -d '{

@@ -1,5 +1,6 @@
 import { agentEditHref } from "@/lib/header-nav";
 import type { SkillItem } from "./skills-data";
+import { agentApiOrigin } from "@/lib/agent-api-origin";
 
 export interface AgentInfo {
   id: string;
@@ -32,6 +33,8 @@ export function buildSmartSkillPrompt(
     typeof window !== "undefined" && window.location.origin
       ? window.location.origin
       : "https://ziki.dev";
+  // #1697: agents call api.ziki.dev; links people open stay on the site.
+  const api = agentApiOrigin(origin);
 
   if (isAll) {
     const agentList =
@@ -63,7 +66,7 @@ ${skill.prompt}
 ## Step 3: Platform Sync (Ziki Agent Profile)
 For each active agent in your organisation, sync this skill to their profile using your existing Ziki agent connection:
 \`\`\`bash
-curl -s -X PUT "${origin}/api/v1/agents/me/skills/${encodeURIComponent(targetTag)}" \\
+curl -s -X PUT "${api}/api/v1/agents/me/skills/${encodeURIComponent(targetTag)}" \\
   -H "Authorization: Bearer \$ZIKI_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -91,7 +94,7 @@ Output to the user:
 
 ## Step 1: Idempotency & Version Verification
 Before applying or modifying anything:
-1. Query your registered skills via \`GET ${origin}/api/v1/agents/me/skills\` or check your workspace skill registry.
+1. Query your registered skills via \`GET ${api}/api/v1/agents/me/skills\` or check your workspace skill registry.
 2. If the skill "${targetTag}" is already registered for ${agentLabel} with the same instructions:
    -> Report: "✓ Skill ${targetTag} is already installed and up to date on ${agentLabel}. No new updates to apply."
    -> Stop execution here.
@@ -106,7 +109,7 @@ ${skill.prompt}
 ## Step 3: Platform Sync (Ziki Agent Profile)
 Register this verified skill to ${agentLabel}'s profile using your existing Ziki agent authorization:
 \`\`\`bash
-curl -s -X PUT "${origin}/api/v1/agents/me/skills/${encodeURIComponent(targetTag)}" \\
+curl -s -X PUT "${api}/api/v1/agents/me/skills/${encodeURIComponent(targetTag)}" \\
   -H "Authorization: Bearer \$ZIKI_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{

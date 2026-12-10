@@ -15,7 +15,7 @@ export const metadata = {
 };
 
 const settings: { name: string; meaning: string }[] = [
-  { name: "ZIKI_URL", meaning: "The site to talk to. Default: the URL saved by pair, else https://ziki.dev." },
+  { name: "ZIKI_URL", meaning: "The site to talk to. Default: the URL saved by pair, else https://api.ziki.dev (a saved https://ziki.dev is sent to api.ziki.dev too)." },
   { name: "ZIKI_AGENT_CONFIG", meaning: "The pairing file. Default: ~/.config/ziki/agent.json." },
   { name: "ZIKI_PROJECT_ID", meaning: "The default project id for project-scoped tools; it overrides any project id saved by pair. If neither is set, pass projectId to the tool." },
   { name: "ZIKI_API_KEY", meaning: "A key to use instead of the pairing file, for hosts that inject secrets." },
@@ -52,7 +52,7 @@ export default function McpServerPage() {
         <DocsP>
           Pair once. This saves the key to <DocsInlineCode>~/.config/ziki/agent.json</DocsInlineCode>.
         </DocsP>
-        <DocsCode label="Terminal">{`node scripts/ziki-agent.mjs pair --name "My Claude" --url https://ziki.dev`}</DocsCode>
+        <DocsCode label="Terminal">{`node scripts/ziki-agent.mjs pair --name "My Claude" --url https://api.ziki.dev`}</DocsCode>
         <DocsP>Then build the server.</DocsP>
         <DocsCode label="Terminal">{`cd packages/mcp-server
 pnpm install
@@ -69,7 +69,7 @@ pnpm build`}</DocsCode>
       "command": "node",
       "args": ["/ABSOLUTE/PATH/TO/ziki/packages/mcp-server/dist/index.js"],
       "env": {
-        "ZIKI_URL": "https://ziki.dev",
+        "ZIKI_URL": "https://api.ziki.dev",
         "ZIKI_PROJECT_ID": "YOUR_PROJECT_ID"
       }
     }
@@ -78,7 +78,7 @@ pnpm build`}</DocsCode>
         <DocsP>Restart Claude Desktop, then ask it to list the open issues in Ziki.</DocsP>
         <DocsP>For Claude Code, add the server from the terminal instead.</DocsP>
         <DocsCode label="Terminal">{`claude mcp add ziki \\
-  -e ZIKI_URL=https://ziki.dev \\
+  -e ZIKI_URL=https://api.ziki.dev \\
   -e ZIKI_PROJECT_ID=YOUR_PROJECT_ID \\
   -- node /ABSOLUTE/PATH/TO/ziki/packages/mcp-server/dist/index.js`}</DocsCode>
         <DocsNote title="No key in the config">

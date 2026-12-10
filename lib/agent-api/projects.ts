@@ -1,6 +1,6 @@
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
-import { absoluteUrl } from "@/lib/site-url";
+import { agentApiUrl } from "@/lib/site-url";
 import { projectPath, projectRef } from "@/lib/project-paths";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { getPlatformRewardConfig } from "@/lib/rewards/platform";
@@ -103,7 +103,7 @@ export async function listAgentProjects(organisationId: string) {
     ...project,
     humanApprovalRules: humanApprovalRulesOf(project, organisation),
     repositories: agentRepositories(project),
-    workUrl: absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
+    workUrl: agentApiUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesSectionsUrl: `/api/v1/projects/${project.id}/notes/sections`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,
@@ -132,7 +132,7 @@ export async function getAgentProject(organisationId: string, projectId: string)
     ...rest,
     humanApprovalRules: humanApprovalRulesOf(rest, organisation),
     repositories: agentRepositories(project),
-    workUrl: absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
+    workUrl: agentApiUrl(projectPath(projectRef(orgSlug, project.slug), "/work")),
     notesUrl: `/api/v1/projects/${project.id}/notes`,
     notesSectionsUrl: `/api/v1/projects/${project.id}/notes/sections`,
     notesCommentsUrl: `/api/v1/projects/${project.id}/notes/comments`,

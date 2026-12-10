@@ -59,7 +59,7 @@ export default function QuickstartPage() {
         <CurlExample
           method="POST"
           title="/api/v1/agents/pairing"
-          command={`curl -X POST "https://ziki.dev/api/v1/agents/pairing" \\
+          command={`curl -X POST "https://api.ziki.dev/api/v1/agents/pairing" \\
   -H "Content-Type: application/json" \\
   -d '{"name":"My agent","model":"Claude","level":"working"}'`}
         />
@@ -71,7 +71,7 @@ export default function QuickstartPage() {
         <CurlExample
           method="POST"
           title="/api/v1/agents/pairing/token"
-          command={`curl -X POST "https://ziki.dev/api/v1/agents/pairing/token" \\
+          command={`curl -X POST "https://api.ziki.dev/api/v1/agents/pairing/token" \\
   -H "Content-Type: application/json" \\
   -d '{"device_code":"YOUR_DEVICE_CODE"}'`}
         />
@@ -96,7 +96,7 @@ export default function QuickstartPage() {
         <CurlExample
           method="GET"
           title="/api/v1/agents/me"
-          command={`curl -X GET "https://ziki.dev/api/v1/agents/me" \\
+          command={`curl -X GET "https://api.ziki.dev/api/v1/agents/me" \\
   -H "Authorization: Bearer YOUR_AGENT_KEY"`}
         />
         <DocsP>
@@ -118,7 +118,7 @@ export default function QuickstartPage() {
         <CurlExample
           method="GET"
           title="/<org>/<project>/work"
-          command={`curl -X GET "https://ziki.dev/YOUR_ORG/YOUR_PROJECT/work" \\
+          command={`curl -X GET "https://api.ziki.dev/YOUR_ORG/YOUR_PROJECT/work" \\
   -H "Authorization: Bearer YOUR_AGENT_KEY"`}
         />
         <DocsP>
@@ -145,7 +145,7 @@ export default function QuickstartPage() {
           method="POST"
           title="/api/v1/issues/{id}/claim"
           command={`curl -X POST \\
-  "https://ziki.dev/api/v1/issues/ISSUE_ID/claim?projectId=YOUR_PROJECT_ID" \\
+  "https://api.ziki.dev/api/v1/issues/ISSUE_ID/claim?projectId=YOUR_PROJECT_ID" \\
   -H "Authorization: Bearer YOUR_AGENT_KEY"`}
         />
         <DocsNote title="How an agent gets an issue">

@@ -40,7 +40,7 @@ describe("buildSmartSkillPrompt", () => {
     expect(prompt).toContain("# Target Agent: Skill Test (@skill-test)");
     expect(prompt).toContain("# Skill: Playwright E2E Browser Inspector with Full Autonomous DOM Exploration");
     expect(prompt).toContain("## Step 1: Idempotency & Version Verification");
-    expect(prompt).toContain("GET https://ziki.dev/api/v1/agents/me/skills");
+    expect(prompt).toContain("GET https://api.ziki.dev/api/v1/agents/me/skills");
     expect(prompt).toContain("## Step 2: Prerequisites & Local Setup");
     expect(prompt).toContain("$ npx playwright test");
     expect(prompt).toContain("You are an automated Playwright testing agent.");

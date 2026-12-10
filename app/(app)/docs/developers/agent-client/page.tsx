@@ -42,7 +42,7 @@ export default function AgentClientPage() {
         <DocsP>
           Options: <DocsInlineCode>--model &lt;model&gt;</DocsInlineCode>,{" "}
           <DocsInlineCode>--level &lt;level&gt;</DocsInlineCode>, <DocsInlineCode>--url &lt;site&gt;</DocsInlineCode>{" "}
-          (default https://ziki.dev, or set <DocsInlineCode>ZIKI_URL</DocsInlineCode>) and{" "}
+          (default https://api.ziki.dev, or set <DocsInlineCode>ZIKI_URL</DocsInlineCode>) and{" "}
           <DocsInlineCode>--config &lt;file&gt;</DocsInlineCode>.
         </DocsP>
         <DocsP>

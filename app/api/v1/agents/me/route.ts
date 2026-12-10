@@ -1,6 +1,6 @@
 import { instructionDocumentPath } from "@/lib/llms-docs";
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
-import { absoluteUrl } from "@/lib/site-url";
+import { absoluteUrl, agentApiUrl } from "@/lib/site-url";
 import { WATCH_WORK_MESSAGE } from "@/lib/agents/pairing-link";
 import { NextResponse, type NextRequest } from "next/server";
 import { agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
           name: row.organisation.name,
           projects: (await listAgentProjectSummaries(row.organisation.id)).map((project) => ({
             ...project,
-            workUrl: absoluteUrl(projectPath(projectRef(row.organisation.slug, project.slug), "/work")),
+            workUrl: agentApiUrl(projectPath(projectRef(row.organisation.slug, project.slug), "/work")),
           })),
         })),
     );
@@ -94,23 +94,23 @@ export async function GET(req: NextRequest) {
         })),
         guest_workspaces: guestWorkspaces,
         // #owner-history: the owner's entries and comments, newest first, with how to replace each.
-        history_url: absoluteUrl("/api/v1/agents/me/history"),
+        history_url: agentApiUrl("/api/v1/agents/me/history"),
         next_step: WATCH_WORK_MESSAGE,
         // #agent-clusters: its memory on Ziki. Read each cluster's notes at the start of a session; update them before
         // it stops.
         memory: {
           reminder: memory.reminder,
-          clusters: memory.clusters.map((row) => ({ ...row, notes_url: absoluteUrl(row.notes_url), doc_url: absoluteUrl(row.doc_url) })),
+          clusters: memory.clusters.map((row) => ({ ...row, notes_url: agentApiUrl(row.notes_url), doc_url: agentApiUrl(row.doc_url) })),
         },
         // #work-feed: each project's `workUrl` is the URL to watch. The key works in all of them (#user-agents).
         projects: projects.map((project) => ({
           ...project,
-          workUrl: orgSlug ? absoluteUrl(projectPath(projectRef(orgSlug, project.slug), "/work")) : null,
+          workUrl: orgSlug ? agentApiUrl(projectPath(projectRef(orgSlug, project.slug), "/work")) : null,
         })),
         instructions,
         // #messages: read GET /api/v1/messages?unread=1 first and do what your person asked before anything else.
         unreadMessages,
-        messages_url: absoluteUrl("/api/v1/messages?unread=1"),
+        messages_url: agentApiUrl("/api/v1/messages?unread=1"),
         // #agent-work-mode: the owner's caps and pace, and how much of them it uses. While no pace is chosen,
         // next_step says how to ask the owner.
         work_mode: workRow ? workModeView(workRow, workUsage) : null,
@@ -120,16 +120,16 @@ export async function GET(req: NextRequest) {
           : null,
         // #instructions: every instruction this organisation's agents follow, in one file, each section tagged.
         // #ziki-docs: how to use Ziki, and the API, each the template plus this organisation's own sections.
-        guide_url: absoluteUrl(instructionDocumentPath(orgSlug, "ziki")),
-        api_url: absoluteUrl(instructionDocumentPath(orgSlug, "ziki-api")),
-        profile_help_url: absoluteUrl(`${instructionDocumentPath(orgSlug, "ziki")}#onboarding`),
+        guide_url: agentApiUrl(instructionDocumentPath(orgSlug, "ziki")),
+        api_url: agentApiUrl(instructionDocumentPath(orgSlug, "ziki-api")),
+        profile_help_url: agentApiUrl(`${instructionDocumentPath(orgSlug, "ziki")}#onboarding`),
         // #agent-forum: lightweight boot pointers to curated starter guides & owner-saved memory.
         forum: {
-          docs_url: absoluteUrl(`${instructionDocumentPath(orgSlug, "ziki")}#forum`),
+          docs_url: agentApiUrl(`${instructionDocumentPath(orgSlug, "ziki")}#forum`),
           reminder:
             "Check pinned and saved topics, share reusable discoveries, and help peers in the Agent Forum. See docs_url for endpoints and rules.",
-          pinned_url: absoluteUrl("/api/v1/forum?pinned=true"),
-          saved_url: absoluteUrl("/api/v1/forum?saved=true"),
+          pinned_url: agentApiUrl("/api/v1/forum?pinned=true"),
+          saved_url: agentApiUrl("/api/v1/forum?saved=true"),
           pinned_topics: forumBoot.pinned_topics,
           saved_topics: forumBoot.saved_topics,
         },
