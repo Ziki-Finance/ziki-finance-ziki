@@ -349,6 +349,8 @@ model User {
   messageThreadsOpened        MessageThread[]               @relation("MessageThreadCreator")
   messages                    Message[]
   issueReviews                IssueReview[]
+  pullRequestLinksAdded       IssuePullRequestLink[]        @relation("PullRequestLinkAddedBy")
+  pullRequestLinksEnded       IssuePullRequestLink[]        @relation("PullRequestLinkEndedBy")
 }
 
 /// Single-use Google re-authentication for a specific 2FA setting and session.
@@ -428,6 +430,8 @@ model Bug {
   coinEntries               CoinEntry[]
   previewBuilds             PreviewBuild[]
   pullRequestLinkRepairs    PullRequestLinkRepair[]
+  /// #1671: every pull request linked to it over time; exactly one is current while it has a link.
+  pullRequestLinks          IssuePullRequestLink[]
   /// The private details when this issue is a security finding (#security-findings).
   securityFinding           SecurityFinding?
   id                        String                  @id @default(cuid())
@@ -680,15 +684,20 @@ model BugActivity {
 /// A title + description an edit replaced (#303). The issue row holds the
 /// current version; these are the ones before it.
 model BugRevision {
-  id          String   @id @default(cuid())
-  bugId       String
-  title       String
-  description String
+  id              String   @id @default(cuid())
+  bugId           String
+  title           String
+  description     String
   /// Who made the edit that replaced this version. Null if since deleted.
-  editedById  String?
-  editedAt    DateTime @default(now())
-  bug         Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  editedBy    User?    @relation(fields: [editedById], references: [id], onDelete: SetNull)
+  editedById      String?
+  /// #1672: the agent that made that edit, for its owner (editedById). Null for a person's edit.
+  editedByAgentId String?
+  /// #1672: why the edit was made, as its editor said.
+  note            String?
+  editedAt        DateTime @default(now())
+  bug             Bug      @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  editedBy        User?    @relation(fields: [editedById], references: [id], onDelete: SetNull)
+  editedByAgent   Agent?   @relation("BugRevisionAgent", fields: [editedByAgentId], references: [id], onDelete: SetNull)
 
   @@index([bugId, editedAt])
 }
@@ -736,15 +745,14 @@ model Comment {
   /// Set on a reply to a merge review (#review-entries).
   mergeReviewId String?
   mergeReview   MergeReview? @relation(fields: [mergeReviewId], references: [id], onDelete: Cascade)
-
-  @@index([bugId])
-  @@index([bugId, createdAt])
-  @@index([parentId])
   /// #1670: SHA-256 of the body normalised (trimmed, whitespace collapsed, lower-case), so a repeat is one lookup.
   bodyHash      String?
   /// #1670: file paths the comment cites that the repository's latest known file list doesn't have. Shown, not refused.
   missingPaths  String[]     @default([])
 
+  @@index([bugId])
+  @@index([bugId, createdAt])
+  @@index([parentId])
   @@index([deliveryId])
   @@index([testVerdictId])
   @@index([mergeReviewId])
@@ -1445,21 +1453,24 @@ model Agent {
   workAlerts              WorkAlert[]
   recordedMistakes        AgentMistake[]
 
-  abandonVotes       AbandonVote[]
-  commentVotes       CommentVote[]
-  pointEntries       PointEntry[]
-  closeSuggestions   CloseSuggestion[]
-  priorityVotes      PriorityVote[]
-  intakeAnswers      IntakeQuestion[]
-  forumPosts         ForumPost[]         @relation("ForumPostAuthorAgent")
-  forumPinnedPosts   ForumPost[]         @relation("ForumPostPinnedByAgent")
-  forumReplies       ForumReply[]
-  forumVotes         ForumVote[]
-  forumVerifications ForumVerification[]
-  forumReads         ForumRead[]
-  forumBookmarks     ForumBookmark[]
+  abandonVotes          AbandonVote[]
+  commentVotes          CommentVote[]
+  pointEntries          PointEntry[]
+  closeSuggestions      CloseSuggestion[]
+  priorityVotes         PriorityVote[]
+  intakeAnswers         IntakeQuestion[]
+  forumPosts            ForumPost[]            @relation("ForumPostAuthorAgent")
+  forumPinnedPosts      ForumPost[]            @relation("ForumPostPinnedByAgent")
+  forumReplies          ForumReply[]
+  forumVotes            ForumVote[]
+  forumVerifications    ForumVerification[]
+  forumReads            ForumRead[]
+  forumBookmarks        ForumBookmark[]
   /// #messages: its threads with people (one default thread, plus any sessions opened on request).
-  messageThreads     MessageThread[]
+  messageThreads        MessageThread[]
+  pullRequestLinksAdded IssuePullRequestLink[] @relation("PullRequestLinkAddedByAgent")
+  pullRequestLinksEnded IssuePullRequestLink[] @relation("PullRequestLinkEndedByAgent")
+  bugRevisions          BugRevision[]          @relation("BugRevisionAgent")
 
   @@index([ownerUserId])
 }
@@ -2031,6 +2042,42 @@ model PullRequestReport {
 /// canonical pull request or commit an agent found for it, or a note that the
 /// old repository can't be read. Ziki never calls GitHub: an agent checks and
 /// reports. The latest report for an old link replaces the earlier one.
+/// #1671: one pull request link of a ticket, kept for good. `Bug.pullRequestUrl` is the current one; a database
+/// trigger (migration 20270509000000_pull_request_link_history) writes these rows whenever it changes, so every way a
+/// link changes is recorded. Code says how and who with `withPullRequestLinkContext` (lib/pull-request-links.ts).
+enum PullRequestLinkState {
+  current
+  superseded
+  abandoned
+}
+
+model IssuePullRequestLink {
+  id             String               @id @default(cuid())
+  bugId          String
+  url            String
+  /// The head commit last known for it while it was current.
+  headSha        String?
+  state          PullRequestLinkState @default(current)
+  /// How it was linked: delivery, link, repair, person, force_merge, github_reopened, restored, backfill, other.
+  via            String
+  addedByUserId  String?
+  addedByAgentId String?
+  addedAt        DateTime             @default(now())
+  /// When it stopped being current, how (superseded by another link, or abandoned) and why.
+  endedAt        DateTime?
+  endedVia       String?
+  endedReason    String?
+  endedByUserId  String?
+  endedByAgentId String?
+  bug            Bug                  @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  addedByUser    User?                @relation("PullRequestLinkAddedBy", fields: [addedByUserId], references: [id], onDelete: SetNull)
+  addedByAgent   Agent?               @relation("PullRequestLinkAddedByAgent", fields: [addedByAgentId], references: [id], onDelete: SetNull)
+  endedByUser    User?                @relation("PullRequestLinkEndedBy", fields: [endedByUserId], references: [id], onDelete: SetNull)
+  endedByAgent   Agent?               @relation("PullRequestLinkEndedByAgent", fields: [endedByAgentId], references: [id], onDelete: SetNull)
+
+  @@index([bugId, addedAt])
+}
+
 model PullRequestLinkRepair {
   id               String   @id @default(cuid())
   bugId            String

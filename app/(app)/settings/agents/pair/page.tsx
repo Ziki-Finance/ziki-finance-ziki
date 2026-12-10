@@ -54,7 +54,7 @@ export default async function PairAgentPage({
   ]);
   const organisations = memberships.map((row) => row.organisation);
   const currentOrganisationId = organisations.some((row) => row.id === currentId) ? currentId : (organisations[0]?.id ?? null);
-  // #511: at the cap, approving is refused, so show what they have and how much each works, to revoke one.
+  // #511: at the cap, approving is refused, so show what they have and how much each works, to delete one.
   const atLimit = liveAgents.length >= MAX_ACTIVE_AGENTS_PER_OWNER;
   const now = new Date();
   const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -76,7 +76,7 @@ export default async function PairAgentPage({
         claimsLast30Days: claimCounts.find((row) => row.agentId === agent.id)?._count._all ?? 0,
       };
     })
-    // Least active first: the likeliest to revoke.
+    // Least active first: the likeliest to delete.
     .sort((a, b) => (a.lastActiveAt ?? "").localeCompare(b.lastActiveAt ?? ""));
   const { code } = await searchParams;
   const rawCode = typeof code === "string" ? code.slice(0, 20) : "";

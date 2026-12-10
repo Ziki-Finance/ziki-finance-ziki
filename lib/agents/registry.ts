@@ -228,11 +228,13 @@ export type ManageResult = { ok: true } | { ok: false; error: string };
 const NOT_FOUND = "That agent doesn't exist, or it isn't yours to change.";
 
 /**
- * Revokes the agent everywhere, with every key it has. A revoked key fails
- * `requireAgent()` from the next call on. Revoking twice is harmless. Only its
- * owner may: an organisation admin switches it off in their organisation instead.
+ * Deletes the agent (#1700): it stops working everywhere, with every key it has, from the next call on, and any claim
+ * it held is handed back in every organisation it works in. Issues it filed stay. The row is kept, marked deleted
+ * (`revokedAt`), so its owner can still see it under deleted agents and its history keeps its name; it no longer
+ * counts toward the agent cap. Deleting twice is harmless. Only its owner may: an organisation admin switches it off
+ * in their organisation instead.
  */
-export async function revokeAgent(actor: Actor, agentId: string, now = new Date()): Promise<ManageResult> {
+export async function deleteAgent(actor: Actor, agentId: string, now = new Date()): Promise<ManageResult> {
   const agent = await ownedAgent(actor, agentId);
   if (!agent) return { ok: false, error: NOT_FOUND };
   if (agent.revokedAt) return { ok: true };
@@ -242,24 +244,8 @@ export async function revokeAgent(actor: Actor, agentId: string, now = new Date(
     for (const { organisationId } of agent.activations) {
       // #523: a dead key can't deliver, so its claims go back to the team.
       const handedBack = await releaseWorkOfRevokedAgent(tx, { agentId, organisationId, actorUserId: actor.id, now });
-      await audit({ agentId, organisationId }, "agent.revoked", `agent:${agentId}`, { by: "owner", ...handedBack }, { actorUserId: actor.id, db: tx });
+      await audit({ agentId, organisationId }, "agent.revoked", `agent:${agentId}`, { by: "owner", deleted: true, ...handedBack }, { actorUserId: actor.id, db: tx });
     }
-  });
-  return { ok: true };
-}
-
-/**
- * Removes the agent. Its claims are handed back in every
- * organisation it is active in, then the row and its keys are deleted. Issues it filed stay.
- */
-export async function deleteAgent(actor: Actor, agentId: string, now = new Date()): Promise<ManageResult> {
-  const agent = await ownedAgent(actor, agentId);
-  if (!agent) return { ok: false, error: NOT_FOUND };
-  await prisma.$transaction(async (tx) => {
-    for (const { organisationId } of agent.activations) {
-      await releaseWorkOfRevokedAgent(tx, { agentId, organisationId, actorUserId: actor.id, now });
-    }
-    await tx.agent.delete({ where: { id: agentId } });
   });
   return { ok: true };
 }

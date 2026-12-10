@@ -17,7 +17,7 @@ export const runtime = "nodejs";
  * repository name keeps its judgements, merge reviews and delivery; a
  * different one leaves judgements and merge reviews on the old address. Audited as
  * `issue.pull_request_repaired`, with the old address. A manager or merger agent may instead send
- * `{ clear: true, reason }` to remove a wrong or dead link (#clear-pr-link).
+ * `{ abandon: true, reason }` (manager or merger) to abandon the current link: it stays in the ticket's history (#1671).
  *
  * #1654: any other agent may link a pull request (`pullRequestUrl`, optional `note`) that names the ticket (#number in
  * its title or description, or the number in its branch name) or whose GitHub author wrote a pull request the agent
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const parsed = repairPullRequestSchema.safeParse(await issueJson(request));
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "invalid_body", message: "Send a pullRequestUrl (a GitHub pull request URL), or clear: true with a reason; and optionally a projectId." },
+        { error: "invalid_body", message: "Send a pullRequestUrl (a GitHub pull request URL), or abandon: true with a reason; and optionally a projectId." },
         { status: 400 },
       );
     }

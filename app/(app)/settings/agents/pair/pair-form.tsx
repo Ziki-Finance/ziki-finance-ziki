@@ -42,7 +42,7 @@ export function PairForm({
   organisations: { id: string; name: string }[];
   /** The organisation they are in now: picked to start with. */
   currentOrganisationId: string;
-  /** At the agent cap (#511): their agents, to revoke one. Shown only while asking, not once approved or denied. */
+  /** At the agent cap (#511): their agents, to delete one. Shown only while asking, not once approved or denied. */
   limitAgents: AtLimitAgent[] | null;
 }) {
   const [code, setCode] = useState(() => formatPairingCode(initialCode));

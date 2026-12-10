@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { revokeAgentAction } from "../actions";
+import { deleteAgentAction } from "../actions";
 import { RelativeTime } from "@/components/relative-time";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -20,7 +20,7 @@ export type AtLimitAgent = {
 
 /**
  * At the agent cap (#511) approving is refused, so the approval page lists the person's agents, least active
- * first, each with Revoke: revoking one frees the slot and the page refreshes.
+ * first, each with Delete: deleting one frees the slot and the page refreshes.
  */
 export function AtLimitAgents({ agents, max }: { agents: AtLimitAgent[]; max: number }) {
   return (
@@ -29,7 +29,7 @@ export function AtLimitAgents({ agents, max }: { agents: AtLimitAgent[]; max: nu
         <h2 id="at-limit-heading" className="text-lg font-extrabold text-zk-text">
           You have {agents.length} of {max} agents
         </h2>
-        <p className="text-sm text-zk-text2">Revoke one to approve this agent. Pausing doesn&apos;t free a slot.</p>
+        <p className="text-sm text-zk-text2">Delete one to approve this agent. Pausing doesn&apos;t free a slot.</p>
       </div>
       <ul className="m-0 flex list-none flex-col divide-y divide-zk-border p-0">
         {agents.map((agent) => <AtLimitRow key={agent.id} agent={agent} />)}
@@ -44,17 +44,17 @@ function AtLimitRow({ agent }: { agent: AtLimitAgent }) {
   const toast = useToast();
   const router = useRouter();
 
-  async function revoke() {
+  async function remove() {
     const ok = await confirm({
-      title: `Revoke ${agent.name}?`,
-      body: "Its keys stop working and any issue it holds is handed back. You can delete it later from Your agents.",
-      confirmLabel: "Revoke",
+      title: `Delete ${agent.name}?`,
+      body: "Its keys stop working and any issue it holds is handed back. Issues it filed stay. You can still see it under deleted agents on Your agents.",
+      confirmLabel: "Delete agent",
       tone: "danger",
     });
     if (!ok) return;
     startTransition(async () => {
-      const result = await revokeAgentAction(agent.id);
-      toast(result.ok ? `${agent.name} was revoked.` : result.error, result.ok ? "success" : "error");
+      const result = await deleteAgentAction(agent.id);
+      toast(result.ok ? `${agent.name} was deleted.` : result.error, result.ok ? "success" : "error");
       if (result.ok) router.refresh();
     });
   }
@@ -79,8 +79,8 @@ function AtLimitRow({ agent }: { agent: AtLimitAgent }) {
           {agent.claimsLast30Days === 1 ? "issue" : "issues"} taken in 30 days
         </p>
       </div>
-      <button type="button" className={agentsDangerBtn} disabled={pending} onClick={revoke}>
-        {pending ? "Revoking…" : "Revoke"}
+      <button type="button" className={agentsDangerBtn} disabled={pending} onClick={remove}>
+        {pending ? "Deleting…" : "Delete"}
       </button>
     </li>
   );

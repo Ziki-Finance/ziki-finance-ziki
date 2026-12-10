@@ -253,6 +253,8 @@ export async function structureIssue(
           title: current.title,
           description: current.description,
           editedById: agent.ownerId,
+          editedByAgentId: agent.agentId,
+          note: "Structured from the report.",
         },
       });
       // #867: judgements given before the edit stop counting too.

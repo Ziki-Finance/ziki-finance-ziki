@@ -8,7 +8,7 @@ import { consumePairingLimit } from "@/lib/agents/rate-limit";
 import { approvePairing, findPendingPairing, reconnectingAgent } from "@/lib/agents/pairing";
 import { prisma } from "@/lib/prisma";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
-import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, revokeAgent, setAgentLevel } from "@/lib/agents/registry";
+import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, setAgentLevel } from "@/lib/agents/registry";
 import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { removeAgentFromProject } from "@/lib/agents/agent-removal";
@@ -40,14 +40,6 @@ export async function createAgentAction(
 }
 
 export type AgentActionResult = { ok: true } | { ok: false; error: string };
-
-export async function revokeAgentAction(agentId: unknown): Promise<AgentActionResult> {
-  if (typeof agentId !== "string") return { ok: false, error: "Invalid agent." };
-  const user = await requireUser();
-  const result = await revokeAgent(user, agentId);
-  if (result.ok) revalidatePath("/agents/mine");
-  return result;
-}
 
 export async function deleteAgentAction(agentId: unknown): Promise<AgentActionResult> {
   if (typeof agentId !== "string") return { ok: false, error: "Invalid agent." };

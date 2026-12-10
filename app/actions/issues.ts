@@ -1,6 +1,5 @@
 "use server";
 
-import { invalidateAfterEdit } from "@/lib/issue-edit";
 import { revalidatePath } from "next/cache";
 import { activeIn } from "@/lib/agents/active-in";
 import { revalidateIssue } from "@/lib/revalidate-issue";
@@ -42,7 +41,6 @@ import { LLM_BUDGET_NOTICE, LLM_BUDGET_NOTICE_PARAM } from "@/lib/llm-budget-not
 import {
   commentSchema,
   createBugSchema,
-  editBugContentSchema,
   editProofLinksSchema,
   retestRequestSchema,
   editPullRequestUrlSchema,
@@ -63,9 +61,7 @@ import { canAssignTicket, TICKET_ASSIGN_ERRORS } from "@/lib/ticket-assignment";
 import { canChangeTicketStatus, TICKET_TRIAGE_ERRORS } from "@/lib/ticket-triage";
 import {
   canEditTicket,
-  formatEditSummary,
   formatProofLinkSummary,
-  getChangedEditFields,
   getProofLinkChanges,
   TICKET_EDIT_ERRORS,
 } from "@/lib/ticket-editing";
@@ -107,6 +103,8 @@ import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity } from "@/lib/security-findings";
 import { canSeeType, categoryViewerFor, fallbackTypeId, securityTypeIdFor } from "@/lib/category-access";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
+import { editIssueContent } from "@/lib/issue-content-edit";
+import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 export type ActionResult = {
   error?: string;
@@ -901,7 +899,10 @@ export async function assignBugAction(
   return updateBugAction(bugId, formData);
 }
 
-/** Allows the reporter or an admin to edit an issue's title and description. */
+/**
+ * Allows the reporter or an admin to edit an issue's title and description, with an optional note on why. Every edit
+ * keeps the version it replaced (lib/issue-content-edit.ts, shared with an agent's `PATCH /api/v1/issues/{id}`).
+ */
 export async function editBugContentAction(
   bugId: string,
   formData: FormData,
@@ -917,124 +918,25 @@ export async function editBugContentAction(
     return { error: RATE_LIMIT_MESSAGE };
   }
 
-  const existing = await prisma.bug.findUnique({
+  // The issue must be in the organisation the editor is working in.
+  const inOrganisation = await prisma.bug.findUnique({
     where: { id: bugId, ...bugInOrganisation(await currentOrganisationIdFor(userId)) },
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      reporterId: true,
-      beneficiaryUserId: true,
-      status: true,
-      substatus: true,
-      organisationId: true,
-      isDeleted: true,
-    },
+    select: { id: true },
   });
+  if (!inOrganisation) return { error: TICKET_EDIT_ERRORS.notFound };
 
-  if (!existing || existing.isDeleted) {
-    return { error: TICKET_EDIT_ERRORS.notFound };
+  const note = formData.get("note");
+  const outcome = await editIssueContent({
+    bugId,
+    actor: { kind: "person", userId, role: user.role },
+    title: String(formData.get("title") ?? ""),
+    description: String(formData.get("description") ?? ""),
+    note: typeof note === "string" ? note : null,
+  });
+  if (!outcome.ok) {
+    return outcome.field ? fieldError(outcome.field, outcome.message) : { error: outcome.message };
   }
-
-  if (
-    !canEditTicket({
-      actorId: userId,
-      actorRole: user.role,
-      membershipRole: (await currentOrganisationAccess(userId, user.role)).membershipRole,
-      reporterId: existing.reporterId,
-    })
-  ) {
-    return { error: TICKET_EDIT_ERRORS.unauthorized };
-  }
-
-  const parsed = editBugContentSchema.safeParse({
-    title: formData.get("title"),
-    description: formData.get("description"),
-  });
-
-  if (!parsed.success) {
-    return fromZodError(parsed.error);
-  }
-
-  // #secret-protection: an edit is a post too.
-  const secrets = await checkPostForSecrets({
-    organisationId: existing.organisationId,
-    actor: { kind: "user", userId },
-    source: "issue",
-    bugId: existing.id,
-    fields: { title: parsed.data.title, description: parsed.data.description },
-    noun: "this issue",
-  });
-  if (!secrets.ok) return fieldError(secrets.field === "title" ? "title" : "description", secrets.message);
-
-  const normalizedDescription = await resolveOrganisationMentions(prisma, existing.organisationId, parsed.data.description);
-  const changedFields = getChangedEditFields(existing, {
-    title: parsed.data.title,
-    description: normalizedDescription,
-  });
-
-  if (changedFields.length === 0) {
-    return { ok: true };
-  }
-
-  const summary = formatEditSummary(changedFields);
-
-  await prisma.$transaction(async (tx) => {
-    // #303: keep the version this edit replaces. Read again under a row
-    // lock so two edits at once each store the version they replaced and
-    // none goes missing from the history.
-    const [previous] = await tx.$queryRaw<{ title: string; description: string }[]>`
-      SELECT "title", "description" FROM "Bug" WHERE "id" = ${bugId} FOR UPDATE`;
-    await tx.bugRevision.create({
-      data: {
-        bugId,
-        title: previous?.title ?? existing.title,
-        description: previous?.description ?? existing.description,
-        editedById: userId,
-      },
-    });
-    // #867: judgements given before the edit stop counting too.
-    await invalidateAfterEdit(tx, bugId, userId);
-
-    await tx.bug.update({
-      where: { id: bugId },
-      data: {
-        title: parsed.data.title,
-        description: normalizedDescription,
-        updatedAt: new Date(),
-      },
-    });
-
-    // Images pasted into the edited description (#305); only the editor's
-    // own, not-yet-linked uploads are claimed.
-    await linkAttachments(tx, {
-      ids: attachmentIdsInMarkdown(normalizedDescription),
-      uploaderId: userId,
-      bugId,
-    });
-    await publishWebEvent(tx, {
-      bugId,
-      type: "issue.updated",
-      actorUserId: userId,
-      payload: issueChangePayload(
-        Object.fromEntries(
-          changedFields.map((field) => [field, field === "title" ? parsed.data.title : normalizedDescription]),
-        ),
-      ),
-    });
-
-    await tx.bugActivity.create({
-      data: {
-        bugId,
-        actorId: userId,
-        type: "edited",
-        summary,
-        metadata: {
-          fields: changedFields,
-        },
-      },
-    });
-  });
+  if (outcome.changedFields.length === 0) return { ok: true };
 
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
@@ -1307,6 +1209,7 @@ export async function editPullRequestUrlAction(
       : existingProofLinks;
 
   const updated = await prisma.$transaction(async (tx) => {
+    await withPullRequestLinkContext(tx, { via: "person", userId: user.id });
     const changed = await tx.bug.updateMany({
       where: { id: bugId, pullRequestUrl: previousPullRequestUrl },
       data: {

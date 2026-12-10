@@ -103,7 +103,8 @@ import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { YourTurnCard, type YourTurn } from "@/components/your-turn-card";
 import { getHumanApprovalSummary } from "@/lib/human-approval";
-import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, ReopenWorkItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, MoveToProjectItem, ReopenWorkItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { projectsForOrganisation } from "@/lib/project-context";
 import { issueReopens } from "@/lib/reopen-work";
 import { ownerMove } from "@/lib/owner-moves";
 import { clockActionFor } from "@/lib/clock-actions";
@@ -115,6 +116,8 @@ import { findingForBug } from "@/lib/security-findings";
 import { categoryViewerFor, categoryViewerForUserId, scopedPrisma, visibleIssueIds } from "@/lib/category-access";
 import { PadlockIcon } from "@/components/category-badge";
 import { IssueLinks } from "@/components/issue-links";
+import { EarlierPullRequests } from "@/components/earlier-pull-requests";
+import { pullRequestLinksFor, type PullRequestLinkView } from "@/lib/pull-request-links";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { NextStepBar } from "@/components/next-step-bar";
 import { liveCheck, liveConfirmLabel, liveFactLabel } from "@/lib/live-check";
@@ -795,6 +798,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       select: { originalUrl: true, canonicalUrl: true, inaccessible: true, agentName: true },
     }),
   );
+  // #1671: every pull request linked over time; earlier ones show collapsed under Links.
+  const pullRequestHistory = await loadOptional("pull request links", [] as PullRequestLinkView[], () => pullRequestLinksFor(prisma, bug.id));
   // Most important (most upvoted) threads first.
   const commentTree = byImportance(buildCommentTree(comments.comments));
   // #729: who voted it High or Urgent (#1573), so an agent's comment can say its owner did.
@@ -998,6 +1003,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         loadOptional("my agent's hold", null, () => heldByMyAgent(user.id, bug.id)),
         loadOptional("human approval", null, () => getHumanApprovalSummary(prisma, { kind: "issue", id: bug.id })),
       ]);
+  // #1678: owners, admins and people whose agent is a manager move the ticket to another project from the ⋯ menu.
+  // #1678: anyone in the organisation may move a ticket to another of its projects.
+  const canMoveProject = !bug.isDeleted && (isOrgMember || isOrgAdmin);
+  const otherProjects = canMoveProject
+    ? (await projectsForOrganisation(prisma, bug.organisationId)).filter((project) => project.id !== bug.projectId)
+    : [];
   const yourTurn: YourTurn | null = (() => {
     if (bug.isDeleted) return null;
     if (
@@ -1962,6 +1973,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {/* #owner-control: the owner closes it here, not from the Status chip. #1652: so does anyone with access,
                     unless the project says closing needs a manager. */}
                 {(canTriage || (canContribute && !workflow.closeNeedsManager)) && ownerMove(bug.substatus, "closed") ? <CloseIssueItem bugId={bug.id} /> : null}
+                {otherProjects.length > 0 ? <MoveToProjectItem bugId={bug.id} projects={otherProjects.map(({ id, name }) => ({ id, name }))} /> : null}
                 {canDeleteHere ? (
                   <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
                 ) : null}
@@ -2266,6 +2278,21 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             bugId={bug.id}
             canEditPullRequest={canEditPullRequest}
           />
+          ) : null}
+          {!bug.isDeleted ? (
+            <EarlierPullRequests
+              links={pullRequestHistory.map((link) => ({
+                id: link.id,
+                url: link.url,
+                state: link.state,
+                via: link.via,
+                addedAt: link.addedAt.toISOString(),
+                addedBy: link.addedBy.agentName ?? link.addedBy.userName,
+                endedAt: link.endedAt?.toISOString() ?? null,
+                endedReason: link.endedReason,
+                endedBy: link.endedBy.agentName ?? link.endedBy.userName,
+              }))}
+            />
           ) : null}
 
 

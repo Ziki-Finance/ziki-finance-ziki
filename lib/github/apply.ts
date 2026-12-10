@@ -3,6 +3,7 @@ import type { Substatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { publish } from "@/lib/agent-api/events";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
+import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 /**
  * The one rule for what a pull request's state on GitHub means for the issues linked to it
@@ -63,6 +64,7 @@ export async function applyClosedPullRequest(
   if (!move) return null;
 
   const cleared = await prisma.$transaction(async (tx) => {
+    await withPullRequestLinkContext(tx, { via: "github_closed", reason: input.reason, userId: input.actorUserId ?? null });
     const changed = await tx.bug.updateMany({
       where: { id: bug.id, pullRequestUrl: input.pullRequestUrl, substatus: bug.substatus },
       data: { pullRequestUrl: null, pullRequestHeadSha: null },
@@ -119,6 +121,7 @@ export async function relinkReopenedPullRequest(pullRequestUrl: string): Promise
     });
     if (!bug || bug.isDeleted || bug.pullRequestUrl || !CLEAR_ON_CLOSE_FROM.includes(bug.substatus)) continue;
     const done = await prisma.$transaction(async (tx) => {
+      await withPullRequestLinkContext(tx, { via: "github_reopened", reason: "Reopened on GitHub." });
       const changed = await tx.bug.updateMany({ where: { id: bug.id, pullRequestUrl: null, substatus: bug.substatus }, data: { pullRequestUrl } });
       if (changed.count !== 1) return false;
       await tx.bugActivity.create({

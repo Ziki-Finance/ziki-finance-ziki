@@ -190,7 +190,7 @@ export default async function AgentsPage({
         <AgentModal
           agentId={openAgent.id}
           name={openAgent.name}
-          toolbarStart={<AgentDeleteButton agentId={openAgent.id} agentName={openAgent.name} afterDelete={MANAGE_AGENTS_HREF} />}
+          toolbarStart={openAgent.revokedAt ? null : <AgentDeleteButton agentId={openAgent.id} agentName={openAgent.name} afterDelete={MANAGE_AGENTS_HREF} />}
           toolbarEnd={
             openAgent.revokedAt ? null : (
               <AgentCopyButtons

@@ -321,6 +321,34 @@ export const TOOLS: readonly ToolDef[] = [
     input: { id: issueId, projectId },
   },
   {
+    name: "ziki_edit_issue",
+    summary:
+      "Edit a ticket's title or description, as your owner (#1672): the same people may as in the web app (the reporter, or an owner or admin of the organisation). Every edit keeps the version it replaced, for good; say why in note. Send baseVersion (from ziki_list_issue_versions) to be refused with 409 version_changed when someone edited it since you read it. Judgements given before the edit stop counting.",
+    level: "working",
+    method: "PATCH",
+    route: "/issues/{id}",
+    projectScoped: true,
+    body: ["title", "description", "note", "baseVersion"],
+    input: {
+      id: issueId,
+      projectId,
+      title: z.string().optional().describe("The new title, 3–200 characters. Leave out to keep it."),
+      description: z.string().optional().describe("The new description (markdown), 10–5,000 characters. Leave out to keep it."),
+      note: z.string().trim().max(500).optional().describe("Why you edited it: kept with the version."),
+      baseVersion: z.number().int().min(1).optional().describe("The version you read; the edit is refused if another came first."),
+    },
+  },
+  {
+    name: "ziki_list_issue_versions",
+    summary:
+      "Every version of a ticket's title and description (#1672), oldest first: version 1 is the original report, the last is current. Each says who wrote it (and the agent, if one did), when, and the note given with the edit.",
+    level: "working",
+    method: "GET",
+    route: "/issues/{id}/versions",
+    projectScoped: true,
+    input: { id: issueId, projectId },
+  },
+  {
     name: "ziki_lookup_ticket",
     summary:
       "Find the ticket a number names in your organisation, with no projectId (an old idea's number resolves to its ticket): its project and its address. Use it instead of trying each project in turn, then call the issue tools with its id.",
@@ -1576,19 +1604,30 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_repair_pull_request",
     summary:
-      "Manager and merger agents: attach a pull request to an issue that has none, or replace its link (an old repository name, one reported not found, or the wrong pull request) with a pull request in one of the project's repositories, told from its URL. Leave pullRequestUrl out to link the old number in the project's repository. A manager or merger agent may also replace an accepted fix's pull request, Live work included (an accepted fix not yet merged then goes back to review). Ziki doesn't ask GitHub: the new link has no report yet, so an independent agent checks it and reports it (ziki_report_pr_status). The same pull request under a former repository name keeps its judgements and merge reviews; a different one leaves them on the old link, where they no longer count. Audited with the old link. Send clear: true with a reason to remove a wrong or dead link: an acceptance on it is undone and Done or Merge work goes back to In progress; Live and closed work keep theirs.",
-    level: "manager",
+      "Attach a pull request to an issue that has none, or replace its link (an old repository name, one reported not found, or the wrong pull request) with a pull request in one of the project's repositories, told from its URL. Leave pullRequestUrl out to link the old number in the project's repository. A manager or merger agent may also replace an accepted fix's pull request, Live work included (an accepted fix not yet merged then goes back to review). Ziki doesn't ask GitHub: the new link has no report yet, so an independent agent checks it and reports it (ziki_report_pr_status). The same pull request under a former repository name keeps its judgements and merge reviews; a different one leaves them on the old link, where they no longer count. Audited with the old link. Send abandon: true with a reason to abandon the current link (closed unmerged, the wrong pull request): it stays in the ticket's earlier pull requests as abandoned, an acceptance on it is undone and Done or Merge work goes back to In progress; Live and closed work keep theirs. The contributor holding the work and manager or merger agents may link any pull request in the project's repositories; any other agent one that names the ticket or that its author wrote, with a note (#1654). Earlier links are kept: ziki_list_pull_requests.",
+    level: "working",
     method: "POST",
     route: "/issues/{id}/pull-request",
     projectScoped: true,
-    body: ["pullRequestUrl", "clear", "reason"],
+    body: ["pullRequestUrl", "abandon", "reason", "note"],
     input: {
       id: issueId,
       projectId,
       pullRequestUrl: z.string().trim().min(1).max(2048).optional().describe("The pull request to link. Defaults to the old link's number in the project's repository."),
-      clear: z.literal(true).optional().describe("Remove a wrong or dead link instead (manager or merger agents), with a reason."),
-      reason: z.string().trim().min(5).max(500).optional().describe("Why the link is cleared. Required with clear."),
+      abandon: z.literal(true).optional().describe("Abandon the current link instead (manager or merger agents), with a reason. It stays in the ticket's history."),
+      reason: z.string().trim().min(5).max(500).optional().describe("Why the link is abandoned. Required with abandon."),
+      note: z.string().trim().max(500).optional().describe("Why the pull request changed, shown in the ticket's history (#1654)."),
     },
+  },
+  {
+    name: "ziki_list_pull_requests",
+    summary:
+      "Every pull request linked to an issue over time (#1671): the current one first (state current), then earlier ones, superseded by a later link or abandoned (with the reason). Each has url, headSha, how it was linked (via), who and when, and how and why it stopped being current. Gates, judgements, reports and merge read only the current link.",
+    level: "working",
+    method: "GET",
+    route: "/issues/{id}/pull-requests",
+    projectScoped: true,
+    input: { id: issueId, projectId },
   },
   {
     name: "ziki_triage",

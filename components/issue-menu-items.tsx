@@ -8,7 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { assignBugAction, selfAssignBugAction } from "@/app/actions/issues";
 import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
 import { claimForMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
-import { ownerMoveIssueAction, ownerReopenWorkAction } from "@/app/actions/owner-moves";
+import { moveIssueToProjectAction, ownerMoveIssueAction, ownerReopenWorkAction } from "@/app/actions/owner-moves";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 
 /**
@@ -296,6 +296,93 @@ export function CloseIssueItem({ bugId }: { bugId: string }) {
 
 const fieldClass =
   "w-full resize-y rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none";
+
+/**
+ * #1678: move the ticket to another project of the organisation, with an optional reason. Its number, history,
+ * comments, claim and pull request go with it; the page then opens at the ticket's new address. A pull request
+ * outside the new project's repositories is called out, so it can be relinked from Pull request on the page.
+ */
+export function MoveToProjectItem({ bugId, projects }: { bugId: string; projects: { id: string; name: string }[] }) {
+  const [projectId, setProjectId] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const toast = useToast();
+  const router = useRouter();
+  const projectFieldId = useId();
+  const reasonId = useId();
+  return (
+    <MenuForm label="Move to project…" icon={<><path d="M3 7h6l2 2h10v10H3z" /><path d="m13 14 3-3-3-3M8 11h8" /></>}>
+      {(close) => (
+        <form
+          data-testid="issue-move-project"
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!projectId) {
+              setError("Pick the project to move it to.");
+              return;
+            }
+            setError(null);
+            startTransition(async () => {
+              const result = await moveIssueToProjectAction(bugId, projectId, reason);
+              if ("error" in result) {
+                setError(result.error);
+                return;
+              }
+              toast(
+                result.pullRequestOutside
+                  ? `Moved to ${result.projectName}. Its pull request is in the old project's repository: relink it under Pull request.`
+                  : `Moved to ${result.projectName}.`,
+              );
+              close();
+              router.push(result.href);
+            });
+          }}
+        >
+          <p className="m-0 text-zk-text2">Its number, history, comments, claim and pull request move with it.</p>
+          <label htmlFor={projectFieldId} className="flex flex-col gap-1 text-xs text-zk-muted">
+            Move to
+            <select
+              id={projectFieldId}
+              value={projectId}
+              onChange={(event) => setProjectId(event.target.value)}
+              className="w-full rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none"
+            >
+              <option value="">Pick a project…</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label htmlFor={reasonId} className="flex flex-col gap-1 text-xs text-zk-muted">
+            Why? (optional, shown in the history)
+            <textarea
+              id={reasonId}
+              value={reason}
+              maxLength={2000}
+              rows={2}
+              onChange={(event) => setReason(event.target.value)}
+              className={fieldClass}
+            />
+          </label>
+          <ErrorLine error={error} />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" disabled={pending} onClick={close} className="px-3 py-1.5 text-xs">
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={pending} className="px-3 py-1.5 text-xs">
+              {pending ? "Moving…" : "Move"}
+            </Button>
+          </div>
+        </form>
+      )}
+    </MenuForm>
+  );
+}
+
 
 /**
  * The owner reopens delivered, merged or Live work with a reason (#784): a summary of at most two sentences, a full

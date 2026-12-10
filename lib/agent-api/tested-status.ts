@@ -10,6 +10,7 @@ import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { sameCommit } from "@/lib/github/commit-sha";
 import { recordSendBack } from "@/lib/send-backs";
 import { checksFor, countsWithProof, loadCard, loadProofRules, NO_CHECKS, type IssueChecks, type TestCard } from "@/lib/proof";
+import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 /**
  * The Delivered step's rule (#delivered-step). Once the agent holding the
@@ -289,6 +290,7 @@ export async function refreshJudgedStatus(
         payload: { claimId: claim.id, issueId: bugId, beneficiaryUserId: claim.beneficiaryUserId, reason: "judged_not_good" },
       });
     }
+    await withPullRequestLinkContext(db, { via: "judged_not_good", reason: "Judged not good to merge: back to Open.", userId: actorUserId });
     await db.bug.update({
       where: { id: bugId },
       data: { ...moveTo("open"), assigneeId: null, pullRequestUrl: null, pullRequestHeadSha: null },

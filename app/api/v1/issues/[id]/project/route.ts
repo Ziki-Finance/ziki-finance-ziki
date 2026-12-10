@@ -10,7 +10,9 @@ import { agentMoveIssueToProject } from "@/lib/agent-api/move-project";
  *   { "toProjectId": "…", "reason": "…" }
  *
  * Its number stays and the old address redirects.
- * 200 `{ issueId, number, fromProjectId, projectId }`. 409 `same_project`; 404 `project_not_found`.
+ * 200 `{ issueId, number, fromProjectId, projectId, pullRequest }`: `pullRequest` is `{ url, inProjectRepository }` or
+ * null; relink one outside the new project's repositories. 409 `same_project`; 404 `project_not_found`. People move
+ * from the ticket's ⋯ menu (#1678).
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;

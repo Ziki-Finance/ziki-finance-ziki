@@ -52,6 +52,7 @@ export function EditableIssueDescription({
   const [showFull, setShowFull] = useState(false);
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
+  const [note, setNote] = useState("");
   const [editorUploading, setEditorUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -66,6 +67,7 @@ export function EditableIssueDescription({
   const handleCancel = () => {
     setTitle(initialTitle);
     setDescription(initialDescription);
+    setNote("");
     setError(null);
     setIsEditing(false);
   };
@@ -78,6 +80,7 @@ export function EditableIssueDescription({
     const formData = new FormData();
     formData.set("title", title);
     formData.set("description", description);
+    if (note.trim()) formData.set("note", note.trim());
 
     startTransition(async () => {
       const result = await editBugContentAction(bugId, formData);
@@ -85,6 +88,7 @@ export function EditableIssueDescription({
         setError(result.error);
       } else {
         setIsEditing(false);
+        setNote("");
         router.refresh();
       }
     });
@@ -185,6 +189,22 @@ export function EditableIssueDescription({
               rows={6}
               disabled={pending}
               placeholder="Steps to reproduce, expected vs actual, environment…"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label htmlFor="edit-issue-note" className="text-xs font-medium text-zk-text2">
+              Why the change? <span className="font-normal text-zk-muted">(optional, kept with this version)</span>
+            </label>
+            <input
+              id="edit-issue-note"
+              type="text"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+              maxLength={500}
+              disabled={pending}
+              placeholder="Clarified the steps to reproduce"
+              className="w-full rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
             />
           </div>
 

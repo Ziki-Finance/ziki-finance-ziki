@@ -22,6 +22,7 @@ import {
   type ExistingRevert,
   type TakeItBackView,
 } from "@/lib/take-it-back";
+import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 type ViewIssue = {
   id: string;
@@ -318,6 +319,11 @@ export async function reopenOriginalAfterRevert(
   const next = reopenedFromRevert(original);
   if (!next) return null;
 
+  await withPullRequestLinkContext(tx, {
+    via: "taken_back",
+    reason: `Taken back: revert issue #${revert?.number ?? "?"} merged.`,
+    userId: typeof meta?.requestedById === "string" ? meta.requestedById : null,
+  });
   await tx.bug.update({
     where: { id: original.id },
     data: {

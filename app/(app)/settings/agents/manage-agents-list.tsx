@@ -7,7 +7,7 @@ import { AGENT_LEVEL_LABELS } from "@/lib/agents/levels";
 import { agentModalHref } from "@/lib/header-nav";
 import { AgentFullFigure } from "@/components/agent-avatar";
 import { RelativeTime } from "@/components/relative-time";
-import { AgentDeleteButton } from "./agent-controls";
+import { AgentsListMenu } from "./agents-list-menu";
 import { AgentActivationButton } from "./agent-activation-button";
 import {
   agentsMutedClass,
@@ -65,8 +65,13 @@ export function ManageAgentsList({
   currentProject: { id: string; name: string } | null;
 }) {
   const [query, setQuery] = useState("");
+  // #1700: deleted agents can no longer do anything, so they stay out of the way until asked for (the ⋯ menu).
+  const [showDeleted, setShowDeleted] = useState(false);
+  const deletedCount = agents.filter((agent) => agent.revokedAt).length;
 
   const visible = agents.filter((agent) => {
+    // Deleted agents show on their own, when asked for.
+    if (Boolean(agent.revokedAt) !== showDeleted) return false;
     if (!query.trim()) return true;
     const q = query.trim().toLowerCase();
     return (
@@ -99,7 +104,22 @@ export function ManageAgentsList({
           />
         </label>
       </div>
-      <div className="flex justify-end">{addButton}</div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {showDeleted ? (
+          <p className="m-0 text-sm font-semibold text-zk-text2">
+            Deleted agents ({deletedCount}){" "}
+            <button type="button" onClick={() => setShowDeleted(false)} className="ml-1 font-bold text-zk-accent hover:underline">
+              Back to your agents
+            </button>
+          </p>
+        ) : (
+          <span />
+        )}
+        <div className="flex items-center gap-2">
+          {addButton}
+          <AgentsListMenu deletedCount={deletedCount} showDeleted={showDeleted} onToggleDeleted={() => setShowDeleted((now) => !now)} />
+        </div>
+      </div>
 
       {legacyCount > 0 ? (
         <div className="rounded-panel border border-zk-warn-bd bg-zk-warn-bg/50 px-4 py-3 text-sm text-zk-warn-fg">
@@ -115,7 +135,11 @@ export function ManageAgentsList({
 
       {visible.length === 0 ? (
         <p className={`${agentsMutedClass} ${agentsSurface} p-6`}>
-          {agents.length === 0 ? "No agents yet." : "No agents match your search."}
+          {showDeleted
+            ? query.trim() ? "No deleted agents match your search." : "No deleted agents."
+            : query.trim() && agents.length > deletedCount
+              ? "No agents match your search."
+              : "No agents yet."}
         </p>
       ) : (
         // A grid of cards: each agent standing on the left, its connection and projects beside it.
@@ -140,7 +164,7 @@ export function ManageAgentsList({
                   </Link>
                   {agent.revokedAt ? (
                     <span className="inline-flex items-center rounded-full bg-zk-bad-bg px-2.5 py-0.5 text-xs font-bold text-zk-bad-fg">
-                      Revoked
+                      Deleted
                     </span>
                   ) : null}
                 </div>
@@ -198,11 +222,9 @@ export function ManageAgentsList({
                   ))}
                 </dl>
 
-                {/* Above the stretched link: bring it into the project you are in, or delete a revoked agent. */}
+                {/* Above the stretched link: bring it into the project you are in. */}
                 <div className="relative z-10 mt-auto flex flex-wrap items-center gap-2 pt-1">
-                  {agent.revokedAt ? (
-                    <AgentDeleteButton agentId={agent.id} agentName={agent.name} />
-                  ) : currentProject && organisation && !agent.inCurrentProject && !agent.activeHere ? (
+                  {agent.revokedAt ? null : currentProject && organisation && !agent.inCurrentProject && !agent.activeHere ? (
                     <AgentActivationButton
                       agentId={agent.id}
                       agentName={agent.name}

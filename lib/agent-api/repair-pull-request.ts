@@ -17,6 +17,7 @@ import { moveTo } from "@/lib/issue-substatus";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { githubClientFor } from "@/lib/github/client";
+import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 /**
  * Repairing or updating a pull request link (#repair-pr-link, #edit-pr-link).
@@ -48,19 +49,19 @@ export const repairPullRequestSchema = z
     /** The pull request to link. Defaults to the old link's number in the project's repository. */
     pullRequestUrl: z.string().trim().min(1).max(2048).optional(),
     projectId: z.string().trim().min(1).max(191).optional(),
-    /** #clear-pr-link: a manager agent removes a wrong or dead link, with the reason. */
-    clear: z.literal(true).optional(),
+    /** #1671: a manager agent abandons the current link (closed unmerged, the wrong pull request), with the reason. */
+    abandon: z.literal(true).optional(),
     reason: z.string().trim().min(5).max(500).optional(),
     /** #1654: why the pull request changed, shown in the ticket's history. */
     note: z.string().trim().max(500).optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
-    if (body.clear && body.pullRequestUrl !== undefined) {
-      ctx.addIssue({ code: "custom", path: ["clear"], message: "Send either clear or a pullRequestUrl, not both." });
+    if (body.abandon && body.pullRequestUrl !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["abandon"], message: "Send either abandon or a pullRequestUrl, not both." });
     }
-    if (body.clear && !body.reason) {
-      ctx.addIssue({ code: "custom", path: ["reason"], message: "Say why the link is cleared (reason, 5 to 500 characters)." });
+    if (body.abandon && !body.reason) {
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "Say why the link is abandoned (reason, 5 to 500 characters)." });
     }
   });
 
@@ -82,7 +83,7 @@ export type RepairError =
 export type RepairResult =
   | {
       status: 200;
-      body: { cleared: true; issueId: string; previousPullRequestUrl: string; substatus: string };
+      body: { abandoned: true; issueId: string; previousPullRequestUrl: string; substatus: string };
     }
   | {
       status: 200;
@@ -171,7 +172,7 @@ export async function repairPullRequestLink(
 
   // #1654: any agent may swap the link to a pull request that is its own or that names the ticket; checked once the
   // new address is known, below.
-  const selfSwap = !isContributor && !hasLevel(agent.level, "manager") && !input.clear && input.pullRequestUrl !== undefined;
+  const selfSwap = !isContributor && !hasLevel(agent.level, "manager") && !input.abandon && input.pullRequestUrl !== undefined;
   if (!isContributor && !selfSwap) {
     if (!hasLevel(agent.level, "manager")) {
       return fail(403, "insufficient_level", "Only a manager or merger agent, or the contributor who submitted the pull request, can repair or update a pull request link. Any agent may link a pull request it wrote, or one that names this ticket (#number), with pullRequestUrl.");
@@ -183,7 +184,10 @@ export async function repairPullRequestLink(
   }
 
   const previous = bug.pullRequestUrl;
-  if (input.clear) return clearPullRequestLink(agent, scope, bug, input.reason ?? "");
+  if (input.abandon) {
+    if (!hasLevel(agent.level, "manager")) return fail(403, "insufficient_level", "Only a manager or merger agent can abandon a pull request link.");
+    return abandonPullRequestLink(agent, scope, bug, input.reason ?? "");
+  }
   // #attach-pr: an issue with no pull request is given one by naming it.
   if (!previous && !named) return fail(409, "no_pull_request", "This issue has no linked pull request. Name the one to attach (pullRequestUrl).");
 
@@ -244,6 +248,7 @@ export async function repairPullRequestLink(
       : undefined;
 
   const moved = await prisma.$transaction(async (tx) => {
+    await withPullRequestLinkContext(tx, { via: samePullRequest ? "repair" : "link", reason: input.note ?? null, userId: agent.ownerId, agentId: agent.agentId });
     // Only from the link read above: someone may have linked another since.
     const changed = await tx.bug.updateMany({
       where: { id: bug.id, pullRequestUrl: previous },
@@ -355,26 +360,28 @@ export async function repairPullRequestLink(
 }
 
 /**
- * #clear-pr-link: a manager or merger agent removes an issue's wrong or dead pull request link (one in the wrong
- * repository, or closed without merging), with the reason. Any standing acceptance bound to it is undone; delivered
- * or merging work goes back to In progress, as it has nothing left to judge or merge. Live and closed work keep
- * their link. Judgements and reviews stay on the old address.
+ * #1671 (was #clear-pr-link): abandon the ticket's current pull request link (one in the wrong repository, or closed
+ * without merging), with the reason. Only a manager or merger agent does it, through the API; people see it on the
+ * ticket page. The link stays in the ticket's history as abandoned, with the reason, and the ticket has no current
+ * link. Any standing acceptance bound to it is undone; delivered or merging work goes back to In progress, as it has
+ * nothing left to judge or merge. Live and closed work keep their link. Judgements and reviews stay on the old address.
  */
-async function clearPullRequestLink(
+async function abandonPullRequestLink(
   agent: AgentContext,
   scope: { organisationId: string; projectId: string },
   bug: { id: string; status: string; substatus: string; pullRequestUrl: string | null },
   reason: string,
 ): Promise<RepairResult> {
-  if (!hasLevel(agent.level, "manager")) return fail(403, "insufficient_level", "Only a manager or merger agent can clear a pull request link.");
   const previous = bug.pullRequestUrl;
-  if (!previous) return fail(409, "no_pull_request", "This issue has no linked pull request to clear.");
+  if (!previous) return fail(409, "no_pull_request", "This issue has no current pull request link to abandon.");
   if (bug.status === "resolved" || bug.status === "closed") {
     return fail(409, "status_changed", "Live and closed work keep their pull request link. Relink it to the right pull request instead.");
   }
+  const actorUserId = agent.ownerId;
   const backToWork = bug.status === "done" || bug.status === "merge";
   const gate = await acceptedFixGate(bug.id, previous);
-  const cleared = await prisma.$transaction(async (tx) => {
+  const abandoned = await prisma.$transaction(async (tx) => {
+    await withPullRequestLinkContext(tx, { via: "abandon", reason, userId: actorUserId, agentId: agent.agentId });
     const changed = await tx.bug.updateMany({
       where: { id: bug.id, pullRequestUrl: previous },
       data: { pullRequestUrl: null, pullRequestHeadSha: null, ...(backToWork ? moveTo("in_progress") : {}) },
@@ -386,27 +393,32 @@ async function clearPullRequestLink(
     await tx.bugActivity.create({
       data: {
         bugId: bug.id,
-        actorId: agent.ownerId,
+        actorId: actorUserId,
         type: "status_changed",
-        summary: `cleared the pull request link ${previous}: ${reason}`,
+        summary: `abandoned the pull request link ${previous}: ${reason}`,
         metadata: {
-          field: "pullRequestUrl", from: previous, to: null, reason, via: "manager_agent", agentId: agent.agentId,
+          field: "pullRequestUrl", from: previous, to: null, reason,
+          via: "manager_agent",
+          agentId: agent.agentId,
           ...(backToWork ? { substatus: { from: bug.substatus, to: "in_progress" } } : {}),
         },
       },
     });
-    await audit(agent, "issue.pull_request_cleared", `bug:${bug.id}`, { from: previous, reason, backToWork }, { bugId: bug.id, db: tx });
+    await audit(agent, "issue.pull_request_abandoned", `bug:${bug.id}`, { from: previous, reason, backToWork }, { bugId: bug.id, db: tx });
     await publish(tx, {
       organisationId: scope.organisationId,
       type: "issue.updated",
       actorAgentId: agent.agentId,
       bugId: bug.id,
-      payload: { issueId: bug.id, projectId: scope.projectId, changed: ["pullRequestUrl"], values: { pullRequestUrl: null }, previousPullRequestUrl: previous, reason, source: "agent", agentId: agent.agentId },
+      payload: {
+        issueId: bug.id, projectId: scope.projectId, changed: ["pullRequestUrl"], values: { pullRequestUrl: null },
+        previousPullRequestUrl: previous, abandoned: true, reason, source: "agent", agentId: agent.agentId,
+      },
     });
     return true;
   });
-  if (!cleared) return fail(409, "status_changed", "The issue's linked pull request changed while the request ran. Read it again and retry.");
-  return { status: 200, body: { cleared: true, issueId: bug.id, previousPullRequestUrl: previous, substatus: backToWork ? "in_progress" : bug.substatus } };
+  if (!abandoned) return fail(409, "status_changed", "The issue's linked pull request changed while the request ran. Read it again and retry.");
+  return { status: 200, body: { abandoned: true, issueId: bug.id, previousPullRequestUrl: previous, substatus: backToWork ? "in_progress" : bug.substatus } };
 }
 
 type GhPullSummary = { title: string | null; body: string | null; user: { login: string } | null; head: { ref: string } | null };

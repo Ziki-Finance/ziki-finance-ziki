@@ -20,6 +20,7 @@ import { deliverableText, marketingDeliveryBodySchema } from "@/lib/validations/
 import { linkAttachments, linkScreenshotUploads } from "@/lib/attachment-link";
 import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
 import { deliveryReceiptSchema, storedReceipt, type DeliveryReceipt } from "@/lib/delivery-receipt";
+import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 /**
  * Work delivered (#delivered-step): the In progress step's entry. The agent
@@ -457,6 +458,7 @@ export async function deliverWork(
     // Screenshots uploaded to Ziki: until linked, only the deliverer's owner could open them.
     await linkScreenshotUploads(tx, { links: [...beforeScreenshots, ...screenshots], uploaderId: agent.ownerId, bugId: bug.id });
 
+    if (!marketing) await withPullRequestLinkContext(tx, { via: "delivery", userId: agent.ownerId, agentId: agent.agentId });
     await tx.bug.update({
       where: { id: bug.id },
       data: {

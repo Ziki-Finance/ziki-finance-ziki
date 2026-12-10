@@ -27,6 +27,8 @@ vi.mock("@/lib/auth-helpers", () => ({
 }));
 
 vi.mock("@/lib/organisation-access", () => ({
+  // The edit checks the editor's role in the issue's own organisation (lib/issue-content-edit.ts).
+  organisationAccessFor: vi.fn(async () => ({ membershipRole: "member", admin: false })),
   currentOrganisationAccess: vi.fn(async () => ({
     organisationId: "organisation-zedu",
     organisationName: "Zedu",
@@ -72,7 +74,7 @@ const db = vi.hoisted(() => {
     bug: { update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn(async () => ({ substatus: "open" })) },
     delivery: { updateMany: vi.fn() },
     bugActivity: { create: vi.fn() },
-    bugRevision: { create: vi.fn() },
+    bugRevision: { create: vi.fn(), count: vi.fn(async () => 0) },
     testVerdict: { updateMany: vi.fn(async () => ({ count: 0 })) },
     agentAuditEvent: { update: vi.fn() },
     $queryRaw: vi.fn(async () => [{
@@ -93,6 +95,7 @@ const db = vi.hoisted(() => {
       category: { findMany: vi.fn(async () => []) },
       issueType: { findMany: vi.fn(async () => [] as { id: string; name: string }[]) },
       user: { findMany: vi.fn() },
+      bugRevision: { count: vi.fn(async () => 0) },
       agentAuditEvent: { findFirst: vi.fn() },
       pullRequestReport: { findFirst: vi.fn() },
       // #security-findings: none of these issues is a private finding.
@@ -235,6 +238,8 @@ describe("agent structure edit history (#589)", () => {
         title: "Original Title",
         description: "Original Description",
         editedById: "editor-1",
+        editedByAgentId: "agent-1",
+        note: "Structured from the report.",
       },
     });
     expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({

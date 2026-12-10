@@ -13,6 +13,10 @@ export type RevisionRow = {
   description: string;
   editedAt: Date;
   editedBy: { name: string } | null;
+  /** #1672: the agent that made the edit, for its owner (`editedBy`). */
+  editedByAgent?: { name: string } | null;
+  /** #1672: why the edit was made. */
+  note?: string | null;
 };
 
 export type IssueVersion = {
@@ -21,6 +25,10 @@ export type IssueVersion = {
   title: string;
   description: string;
   author: string;
+  /** The agent that wrote this version, for `author`; null for a person's own edit or the report. */
+  agent: string | null;
+  /** Why this version was written, as its editor said. */
+  note: string | null;
   at: Date;
   isCurrent: boolean;
 };
@@ -42,6 +50,8 @@ export function buildVersions(
       number: i + 1,
       ...content,
       author: madeBy ? (madeBy.editedBy?.name ?? DELETED_EDITOR) : current.reporterName,
+      agent: madeBy?.editedByAgent?.name ?? null,
+      note: madeBy?.note ?? null,
       at: madeBy ? madeBy.editedAt : current.createdAt,
       isCurrent: i === contents.length - 1,
     };

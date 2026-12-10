@@ -12,6 +12,47 @@ import { revalidateIssue } from "@/lib/revalidate-issue";
 import { workflowFor } from "@/lib/workflow";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { ownerApproveTicket, ownerRejectTicket } from "@/lib/ticket-review";
+import { moveIssueToProject } from "@/lib/agent-api/move-project";
+import { canMoveTicketsBetweenProjects } from "@/lib/move-permission";
+import { issueHref } from "@/lib/issue-ref";
+
+export type MoveToProjectResult =
+  | { ok: true; href: string; projectName: string; pullRequestOutside: boolean }
+  | { error: string };
+
+/**
+ * Move a ticket to another project of its organisation from its ⋯ menu (#1678), with an optional reason. The number,
+ * history, comments, claim and pull request go with it (lib/agent-api/move-project.ts, shared with the agent route).
+ * Answers the ticket's new address, and whether its pull request is outside the new project's repositories.
+ */
+export async function moveIssueToProjectAction(bugId: string, toProjectId: string, reason: string): Promise<MoveToProjectResult> {
+  const user = await requireUser();
+  const bug = await prisma.bug.findFirst({ where: { id: bugId, isDeleted: false }, select: { organisationId: true } });
+  if (!bug) return { error: "Issue not found" };
+  if (!(await canMoveTicketsBetweenProjects(user.id, user.role, bug.organisationId))) {
+    return { error: "Only people in this organisation can move its tickets." };
+  }
+  let moved;
+  try {
+    moved = await moveIssueToProject({ organisationId: bug.organisationId, bugId, toProjectId, reason, actor: { kind: "person", userId: user.id } });
+  } catch (error) {
+    if (error instanceof IssueApiError) return { error: error.message };
+    console.error("[move-project] failed", error);
+    return { error: "That didn't work. Please try again." };
+  }
+  const project = await prisma.project.findUnique({
+    where: { id: moved.projectId },
+    select: { name: true, slug: true, organisation: { select: { slug: true } } },
+  });
+  revalidatePath("/[org]/[project]", "layout");
+  revalidateIssue();
+  return {
+    ok: true,
+    href: project ? issueHref({ number: moved.number, project }) : "/",
+    projectName: project?.name ?? "the other project",
+    pullRequestOutside: moved.pullRequest ? !moved.pullRequest.inProjectRepository : false,
+  };
+}
 
 export type OwnerMoveResult = { ok: true } | { error: string };
 

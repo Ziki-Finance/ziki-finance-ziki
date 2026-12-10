@@ -283,7 +283,7 @@ describe("Live · Confirmed (#live-confirmed)", () => {
     bugFindFirst.mockResolvedValue(issue);
     projectFindFirst.mockResolvedValue({ id: "desktop", name: "Desktop" });
 
-    expect(await agentMoveIssueToProject(worker, scope, "bug-1", body)).toEqual({ issueId: "bug-1", number: 7, fromProjectId: "web", projectId: "desktop" });
+    expect(await agentMoveIssueToProject(worker, scope, "bug-1", body)).toEqual({ issueId: "bug-1", number: 7, fromProjectId: "web", projectId: "desktop", pullRequest: null });
     expect(bugUpdateMany).toHaveBeenCalledWith({ where: { id: "bug-1", projectId: "web" }, data: { projectId: "desktop" } });
     expect(activityCreateMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({ actorId: "owner-1", summary: "moved this issue from Web to Desktop", metadata: expect.objectContaining({ field: "project", from: "Web", to: "Desktop" }) })],

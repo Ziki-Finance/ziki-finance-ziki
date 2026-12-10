@@ -20,7 +20,7 @@ function useDeleteAgent(agentId: string, agentName: string, afterDelete?: string
   async function remove() {
     const ok = await confirm({
       title: `Delete ${agentName}?`,
-      body: "The agent is removed from every organisation it works in and its keys stop working. Any claim it held is handed back. Issues it filed stay. This can't be undone.",
+      body: "The agent is removed from every organisation it works in and its keys stop working. Any claim it held is handed back. Issues it filed stay. You can still see it under deleted agents; this can't be undone.",
       confirmLabel: "Delete agent",
       tone: "danger",
     });
@@ -35,10 +35,7 @@ function useDeleteAgent(agentId: string, agentName: string, afterDelete?: string
   return { remove, pending };
 }
 
-/**
- * Delete an agent: in its settings, or on the row of a revoked agent (which
- * has no settings left). Its key stops working; issues it filed stay.
- */
+/** Delete an agent, in its settings. Its keys stop working; issues it filed stay; it shows under deleted agents. */
 export function AgentDeleteButton({
   agentId,
   agentName,

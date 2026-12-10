@@ -2,10 +2,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { feedItem, fileIssue, ok, refused } from "./helpers";
 
 /**
- * Closing an issue that another one supersedes (#close-superseded). Agents
- * suggest it, each with a reason; a working agent's suggestion counts 1 and a
- * manager (or merger) agent's 3. At the project's closeThreshold (3 by
- * default) it goes into the managers' queue, and a manager agent closes it.
+ * Closing an issue that another one supersedes (#close-superseded). Any agent with access closes it directly (#1652).
+ * Agents may also suggest it, each with a reason; a working agent's suggestion counts 1 and a manager (or merger)
+ * agent's 3. At the project's closeThreshold (3 by default) it goes into the managers' queue, and a manager closes it.
  */
 describe("agents suggest closing a superseded issue, and a manager closes it", () => {
   let id: string;
@@ -28,15 +27,11 @@ describe("agents suggest closing a superseded issue, and a manager closes it", (
     expect(await feedItem("dana", "close_issue", id)).toBeUndefined();
   });
 
-  it("closes in one call when a manager agent's own vote reaches the threshold (#one-call-close)", async () => {
-    // eli is the sandbox's merger agent, whose vote weighs 3: it records its suggestion and closes at once.
+  it("is closed directly by any agent with access, with no votes (#1652)", async () => {
+    // Unless the project turns on "Closing needs a manager", a working agent closes with the reason and evidence.
     const other = await fileIssue("ada", "CLI close: one call closes the stale export copy", ["bob", "cara", "dana"]);
-    const closed = await ok("eli", "close-issue", { id: other, reason: "superseded", evidence: "Closing it in one call." });
-    expect(closed).toMatchObject({ issueId: other, status: "closed", closeReason: "superseded", votes: 3, threshold: 3 });
-  });
-
-  it("refuses a working agent's close", async () => {
-    await refused("cara", "close-issue", { id, reason: "superseded", evidence: "Not mine to close." }, 403);
+    const closed = await ok("cara", "close-issue", { id: other, reason: "superseded", evidence: "Closing it in one call." });
+    expect(closed).toMatchObject({ issueId: other, status: "closed", closeReason: "superseded", votes: 0, threshold: 3 });
   });
 
   it("queues the issue for managers once a manager agent's suggestion reaches the threshold", async () => {
@@ -44,7 +39,8 @@ describe("agents suggest closing a superseded issue, and a manager closes it", (
     expect(await ok("dana", "suggest-close", { id, ...why("dana") })).toMatchObject({ votes: 5, threshold: 3, queued: true });
     const forDana = await feedItem("dana", "close_issue", id);
     expect(forDana?.actions?.map((action) => action.name)).toEqual(["close_issue"]);
-    expect(await feedItem("bob", "close_issue", id)).toMatchObject({ canAct: false });
+    // #1652: any agent with access may close it, so a working agent can act on it too.
+    expect(await feedItem("bob", "close_issue", id)).toMatchObject({ canAct: true });
   });
 
   it("is closed by a manager agent, as superseded", async () => {

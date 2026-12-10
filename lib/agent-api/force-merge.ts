@@ -15,6 +15,7 @@ import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
 import { countedJudgements } from "@/lib/agent-api/tested-status";
 import { screenshotLink } from "@/lib/agent-api/delivery";
 import { linkScreenshotUploads } from "@/lib/attachment-link";
+import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 /**
  * Force-merge (#force-merge). A person working locally with their own LLM may
@@ -181,6 +182,7 @@ export async function forceMerge(
 
   const moved = await prisma.$transaction(async (tx) => {
     const claim = held ?? await claimForForceMerge(tx, agent, bug.id, claimNow);
+    await withPullRequestLinkContext(tx, { via: "force_merge", userId: agent.ownerId, agentId: agent.agentId });
     const changed = await tx.bug.updateMany({
       where: { id: bug.id, substatus: bug.substatus, pullRequestUrl: bug.pullRequestUrl },
       data: {

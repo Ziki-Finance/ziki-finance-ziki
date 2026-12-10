@@ -143,7 +143,7 @@ describe("pairing an agent (#431)", () => {
     expect(resubmitted.get("instructions")).toBe("Focus on desktop bugs.");
   });
 
-  it("lists the agents to revoke while at the cap, and not once this one is approved", async () => {
+  it("lists the agents to delete while at the cap, and not once this one is approved", async () => {
     pairAgentAction.mockReset();
     pairAgentAction.mockResolvedValue({ ok: true, step: "done", name: "Ada's Claude" });
     render(
@@ -156,10 +156,10 @@ describe("pairing an agent (#431)", () => {
         limitAgents={[{ id: "a1", name: "Old bot", model: null, lastActiveAt: null, claimsLast30Days: 0 }]}
       />,
     );
-    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
     await screen.findByText("Agent approved");
-    expect(screen.queryByRole("button", { name: "Revoke" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
   it("formats the pairing code and won't continue until it is valid", () => {
