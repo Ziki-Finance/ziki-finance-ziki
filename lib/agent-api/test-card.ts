@@ -58,7 +58,7 @@ export async function getTestCard(agent: AgentContext, issueRef: string) {
 /** Rows are written on delivered product work, by anyone but the agent that delivered it, while the organisation has checks. */
 async function writableCard(bug: Prisma.BugGetPayload<{ select: typeof bugSelect }>) {
   if (bug.track === "marketing" || bug.status !== "done" || !bug.pullRequestUrl) {
-    throw fail(409, "not_delivered", "A test card is drawn up on delivered work: the issue must be Done · Requires review or Accepted.");
+    throw fail(409, "not_delivered", "A test card is drawn up on delivered work: the issue must be Delivered · Requires review or Accepted.");
   }
   const card = await loadCard(prisma, bug);
   if (!card.on) throw fail(409, "checks_off", "This organisation has no checks set, so its issues have no test card.");

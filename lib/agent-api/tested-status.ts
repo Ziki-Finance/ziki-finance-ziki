@@ -28,7 +28,7 @@ import { coveredTogether } from "@/lib/delivery-bundle";
  * Both counts use the merge gate's rule (`countedMergeVerdicts`), so Done and
  * the manager's accept always agree. Where the organisation has checks
  * (lib/proof.ts), only judgements with proof count, and a proven fail or a test
- * card square nobody has proven holds the issue from Done · Accepted.
+ * card square nobody has proven holds the issue from Delivered · Accepted.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -76,6 +76,17 @@ export type JudgedBug = Prisma.BugGetPayload<{ select: typeof judgedBugSelect }>
 export function onCurrentCommit(verdict: { headSha: string | null }, headSha: string | null): boolean {
   if (!verdict.headSha || !headSha) return true;
   return sameCommit(verdict.headSha, headSha);
+}
+
+/**
+ * A person's own Accept (the Accept button): stored as a good-to-merge judgement of this weight class. It makes the
+ * work Accepted on its own, whatever the agents' judgements and the test card say.
+ */
+export const PERSON_ACCEPT = "person";
+
+/** True when a person accepted the work themselves: a current good-to-merge judgement of theirs. */
+function personAccepted(verdicts: readonly { weightClass: string; goodToMerge: boolean }[]): boolean {
+  return verdicts.some((verdict) => verdict.weightClass === PERSON_ACCEPT && verdict.goodToMerge);
 }
 
 /** The judgements on the delivered pull request, oldest first, as the count reads them. */
@@ -160,6 +171,8 @@ export async function countedJudgements(
 
   const { good, notGood } = countJudgements(verdicts, bug, card?.checks ?? NO_CHECKS);
   const { verdictsNeeded } = await workflowFor(bug.projectId, db);
+  // A person's own Accept settles it: Accepted, whatever else was said.
+  if (personAccepted(verdicts)) return { good: Math.max(good, verdictsNeeded), notGood: 0, needed: verdictsNeeded, held: false };
   return { good, notGood, needed: verdictsNeeded, held: Boolean(card?.on && (card.holes > 0 || card.failed > 0)) };
 }
 
@@ -186,7 +199,8 @@ export async function judgementBars(db: Db, bugIds: string[]): Promise<Map<strin
     const extra = shared.get(bug.id) ?? [];
     const verdicts = extra.length ? [...own, ...extra].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)) : own;
     const { good } = countJudgements(verdicts, bug, checksFor(rules, bug));
-    bars.set(bug.id, { good, needed: needed.get(bug.projectId)! });
+    const projectNeeded = needed.get(bug.projectId)!;
+    bars.set(bug.id, { good: personAccepted(verdicts) ? Math.max(good, projectNeeded) : good, needed: projectNeeded });
   }
   return bars;
 }
@@ -348,12 +362,12 @@ export async function refreshJudgedStatus(
       type: "status_changed",
       summary:
         next === "accepted"
-          ? `Judgements weighing ${count.good} say the delivered work is good to merge: moved to Done · Accepted`
+          ? `Judgements weighing ${count.good} say the delivered work is good to merge: moved to Delivered · Accepted`
           : next === "open"
             ? `Judgements weighing ${count.notGood} say the delivered work is not good to merge: back to Open`
             : count.held && count.good >= count.needed
-              ? "The test card has a proven fail, or squares nobody has proven: back to Done · Requires review"
-              : `Judgements weighing fewer than ${count.needed} say it is good to merge: back to Done · Requires review`,
+              ? "The test card has a proven fail, or squares nobody has proven: back to Delivered · Requires review"
+              : `Judgements weighing fewer than ${count.needed} say it is good to merge: back to Delivered · Requires review`,
       metadata: { field: "status", from: bug.substatus, to: next, good: count.good, notGood: count.notGood, needed: count.needed },
     },
   });

@@ -55,9 +55,6 @@ describe("claiming an Open issue", () => {
     expect(second.claim).toMatchObject({ status: "requested", alsoClaimedBy: [expect.objectContaining({ agentName: "bob" })] });
     // Both claims share the window that the first claim opened.
     expect(second.claim.windowEndsAt).toBe(first.claim.windowEndsAt);
-    // A delivery needs a claim that holds the issue, not one waiting in the window.
-    const work = { pullRequestUrl: "https://github.com/emerjent/ziki/pull/4321", summary: "Fixed it.", description: "Fixed and checked locally.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"], testResults: "1 passed" };
-    expect((await refused("cara", "deliver", { id, ...work }, 409)).error).toBe("no_claim");
 
     // The one holding fewer live claims wins.
     const [bobLive, caraLive] = await Promise.all([liveClaims(bobId), liveClaims(caraId)]);

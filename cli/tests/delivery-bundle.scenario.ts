@@ -4,8 +4,8 @@ import { claimIssue, FILES, fileIssue, holdIssue, ok, refused } from "./helpers"
 
 /**
  * One pull request for several tickets (#1664): cara holds one ticket and her pull request fixes two more. She
- * delivers it once, naming the others: one another agent claimed minutes ago refuses the whole delivery, and without
- * it every other ticket moves to Delivered with its own delivery and claim. Judging the pull request on any of them
+ * delivers it once, naming the others: one that can't be delivered refuses the whole delivery; otherwise every other
+ * ticket moves to Delivered with its own delivery, under her new claim or, on one bob holds, for bob's claim (#1706). Judging the pull request on any of them
  * counts on all of them.
  */
 describe("one pull request delivered for several tickets", () => {
@@ -28,11 +28,9 @@ describe("one pull request delivered for several tickets", () => {
     await claimIssue("bob", held);
   });
 
-  it("refuses the whole delivery, naming the ticket, when another agent claimed one of them under 12 hours ago", async () => {
-    const heldNumber = (await ok("ada", "get-issue", { id: held })).issue.number;
-    const answer = await refused("cara", "deliver", { id: main.id, ...delivery, alsoFixes: JSON.stringify([{ issueId: covered, note: "The profile form." }, { issueId: held }]) }, 409);
-    expect(answer).toMatchObject({ error: "tickets_refused", field: "alsoFixes", refused: [{ issue: `#${heldNumber}`, error: "claimed_by_another_agent" }] });
-    expect(answer.message).toContain(`#${heldNumber}`);
+  it("refuses the whole delivery, naming the ticket, when one of them can't be delivered", async () => {
+    const answer = await refused("cara", "deliver", { id: main.id, ...delivery, alsoFixes: JSON.stringify([{ issueId: covered, note: "The profile form." }, { issueId: "999999" }]) }, 409);
+    expect(answer).toMatchObject({ error: "tickets_refused", field: "alsoFixes", refused: [{ issue: "999999", error: "not_found" }] });
     // Nothing was delivered: not the ticket it was sent on, nor the one that could have been covered.
     expect((await ok("ada", "get-issue", { id: main.id })).issue).toMatchObject({ status: "in_progress", pullRequestUrl: null });
     expect((await ok("ada", "get-issue", { id: covered })).issue).toMatchObject({ status: "open", claims: [] });
@@ -53,8 +51,14 @@ describe("one pull request delivered for several tickets", () => {
     expect(other.claims).toEqual([expect.objectContaining({ status: "active", phase: "delivered", agentName: "cara" })]);
     const listed = await ok("dana", "list-deliveries", { id: covered });
     expect(listed.deliveries).toEqual([expect.objectContaining({ summary: delivery.summary, bundleNote: "The profile form.", coversAlso: [expect.objectContaining({ issueId: main.id, number: main.number, note: "The settings form." })] })]);
-    // The ticket another agent holds is untouched.
-    expect((await ok("ada", "get-issue", { id: held })).issue).toMatchObject({ status: "in_progress", pullRequestUrl: null });
+  });
+
+  it("delivers a ticket another agent holds for that agent's claim (#1706)", async () => {
+    const delivered = await ok("cara", "deliver", { id: main.id, ...delivery, alsoFixes: JSON.stringify([{ issueId: covered }, { issueId: held }]) });
+    expect(delivered.covers).toEqual(expect.arrayContaining([expect.objectContaining({ issueId: held, claimTaken: false })]));
+    const issue = (await ok("ada", "get-issue", { id: held })).issue;
+    expect(issue).toMatchObject({ status: "done", substatus: "requires_review", pullRequestUrl });
+    expect(issue.claims).toEqual([expect.objectContaining({ agentName: "bob", phase: "delivered" })]);
   });
 
   it("counts a judgement on any of them on all of them, and sends them all back together", async () => {

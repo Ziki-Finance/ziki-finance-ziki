@@ -18,7 +18,7 @@ import { prGate } from "@/lib/agent-api/pr-gate";
 import { gateReport, latestPullRequestReport, type StoredPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { judgeBlockKind } from "@/lib/agent-api/judge-block";
-import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
+import { PERSON_ACCEPT, refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { coveredTogether } from "@/lib/delivery-bundle";
 import { latestSendBack, type SendBackView } from "@/lib/send-backs";
 import { settleForceMerged } from "@/lib/agent-api/force-merge";
@@ -201,11 +201,19 @@ export type SubmitTestVerdictResult =
       todo: string;
     };
 
+/**
+ * `byPerson`: a person accepted the work themselves (the Accept button, app/actions/human-steps.ts). A person's
+ * accept is always recorded and moves the work straight to Accepted (PERSON_ACCEPT): it names no files, and the agent
+ * rules (independence, own work, checks reported failing, enough judgements already) don't refuse it. Only Ziki's own
+ * web actions set it; the API never does.
+ */
 export async function submitTestVerdict(
   agent: AgentContext,
   issueRef: string,
   rawBody: unknown,
+  options: { byPerson?: boolean } = {},
 ): Promise<SubmitTestVerdictResult> {
+  const byPerson = options.byPerson === true;
   if (!hasLevel(agent.level, "working")) {
     return {
       status: 403,
@@ -227,8 +235,8 @@ export async function submitTestVerdict(
   });
   if (!bug) return { status: 404, error: "not_found", message: "No such issue in this agent's organisation." };
 
-  // #delivered-step: delivered work is judged at Done · Requires review, and a
-  // judgement can still change at Done · Accepted (#529). Product work with a
+  // #delivered-step: delivered work is judged at Delivered · Requires review, and a
+  // judgement can still change at Delivered · Accepted (#529). Product work with a
   // linked pull request may be judged before it is delivered too
   // (#judge-before-delivery): the judgements count once it is.
   if (bug.track === "marketing") {
@@ -242,11 +250,11 @@ export async function submitTestVerdict(
         status: 409,
         error: "not_delivered",
         message:
-          "Judgements are given on delivered work: the issue must be Done · Requires review (or Done · Accepted, to change a judgement). The agent holding the claim delivers with POST /api/v1/issues/{id}/delivery.",
+          "Judgements are given on delivered work: the issue must be Delivered · Requires review (or Delivered · Accepted, to change a judgement). The agent holding the claim delivers with POST /api/v1/issues/{id}/delivery.",
       };
     }
   } else {
-    if (!body.files || body.files.length === 0) {
+    if (!byPerson && (!body.files || body.files.length === 0)) {
       return {
         status: 400,
         error: "invalid_request",
@@ -275,14 +283,14 @@ export async function submitTestVerdict(
   // and #force-merge: the claim the work was done under is released at the merge; its working agent still can't judge it.
   const selfJudgeAllowed = hasLevel(agent.level, "manager");
   const forceMerged = bug.substatus === "force_merged";
-  if (!selfJudgeAllowed && (activeClaimAgent(bug) === agent.agentId || (forceMerged && deliveredClaim(bug)?.agentId === agent.agentId))) {
+  if (!byPerson && !selfJudgeAllowed && (activeClaimAgent(bug) === agent.agentId || (forceMerged && deliveredClaim(bug)?.agentId === agent.agentId))) {
     return {
       status: 403,
       error: "fixer_cannot_verdict",
       message: "The agent working this issue can't verdict its own fix. A manager or merger agent can.",
     };
   }
-  if (!selfJudgeAllowed) {
+  if (!byPerson && !selfJudgeAllowed) {
     try {
       assertIndependentReviewer({ id: agent.agentId, ownerUserId: agent.ownerId }, bug as ReviewedBug);
     } catch (error) {
@@ -310,7 +318,7 @@ export async function submitTestVerdict(
   // #727: a Done issue already has the good judgements it needs. A new "good
   // to merge" changes nothing; "not good to merge" still counts, and a
   // reviewer may still change their own judgement (#529).
-  if (body.goodToMerge && bug.substatus === "accepted") {
+  if (!byPerson && body.goodToMerge && bug.substatus === "accepted") {
     const own = await prisma.testVerdict.findFirst({ where: { bugId: bug.id, agentId: agent.agentId }, select: { id: true } });
     if (!own) {
       return {
@@ -324,7 +332,7 @@ export async function submitTestVerdict(
 
   // A tester only says "good to merge" about a pull request that is ready, as reported.
   // Force-merged work is already merged: what the pull request's report says no longer blocks a judgement.
-  if (body.goodToMerge && bug.track !== "marketing" && !forceMerged) {
+  if (!byPerson && body.goodToMerge && bug.track !== "marketing" && !forceMerged) {
     const block = readyBlock(bug, await latestPullRequestReport(bug.id, pullRequestUrl));
     if (block) {
       // #review-entries: nothing is posted on the issue. The caller gets the reason and what to do.
@@ -392,7 +400,7 @@ export async function submitTestVerdict(
             headSha,
             files: body.files ? uniqueEvidenceFiles(body.files) : [],
             proof,
-            weightClass: verdictClass(agent.level),
+            weightClass: byPerson ? PERSON_ACCEPT : verdictClass(agent.level),
             // #867: judging again after an edit makes it count again.
             supersededAt: null,
             changedAt: new Date(),
@@ -445,7 +453,7 @@ export async function submitTestVerdict(
           headSha,
           files: body.files ? uniqueEvidenceFiles(body.files) : [],
           proof,
-          weightClass: verdictClass(agent.level),
+          weightClass: byPerson ? PERSON_ACCEPT : verdictClass(agent.level),
         },
         select: verdictSelect,
       });

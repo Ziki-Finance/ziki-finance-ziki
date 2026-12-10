@@ -62,7 +62,7 @@ import { sameCommit } from "@/lib/github/commit-sha";
  * issue Live (`finalizeResolved`).
  *
  * Marketing work (#M-API-5) has no pull request, merge or deploy (D1): a
- * manager's accept moves it from Done · Accepted straight to Live · Published.
+ * manager's accept moves it from Delivered · Accepted straight to Live · Published.
  */
 
 export const mergeBugSelect = {
@@ -334,7 +334,7 @@ async function reviewFix(
       status: 409,
       error: "not_ready",
       missing: "verdicts",
-      message: "Marketing work can be reviewed once its reviewers approve it (Done · Accepted).",
+      message: "Marketing work can be reviewed once its reviewers approve it (Delivered · Accepted).",
     };
   }
 
@@ -360,7 +360,7 @@ async function reviewFix(
     };
   }
   if (marketing) {
-    // D1: a manager accepts Done · Accepted marketing work straight to Live ·
+    // D1: a manager accepts Delivered · Accepted marketing work straight to Live ·
     // Published. No confirmation or pull request gate, and no
     // deployment reports to wait for.
     if (bug.substatus !== "accepted") {
@@ -368,7 +368,7 @@ async function reviewFix(
         status: 409,
         error: "not_ready",
         missing: "verdicts",
-        message: "Marketing work can be accepted once its reviewers approve it (Done · Accepted).",
+        message: "Marketing work can be accepted once its reviewers approve it (Delivered · Accepted).",
       };
     }
     const { reviewers, weight } = await countedMarketingReviewers(bug, claim);
@@ -401,7 +401,7 @@ async function reviewFix(
           status: 409,
           error: "not_ready",
           missing: "verdicts",
-          message: "Marketing work can be accepted once its reviewers approve it (Done · Accepted).",
+          message: "Marketing work can be accepted once its reviewers approve it (Delivered · Accepted).",
         };
       }
       // Marketing work has no pull request, so its review names neither one nor a head commit.
@@ -882,7 +882,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
           status: 409,
           error: "not_ready",
           missing: "verdicts",
-          message: "Marketing work can be reviewed once its reviewers approve it (Done · Accepted).",
+          message: "Marketing work can be reviewed once its reviewers approve it (Delivered · Accepted).",
         };
       }
 

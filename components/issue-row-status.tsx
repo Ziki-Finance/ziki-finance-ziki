@@ -5,7 +5,7 @@ import { MergePathChips } from "@/components/merge-path";
 import { ElapsedTime } from "@/components/elapsed-time";
 import { closedLabel } from "@/lib/close-reasons";
 import type { Substatus } from "@prisma/client";
-import { substatusLabel } from "@/lib/labels";
+import { DELIVERED_MEANING, substatusLabel } from "@/lib/labels";
 
 const icon = "h-3 w-3 shrink-0";
 
@@ -89,8 +89,8 @@ export function IssueRowStatus({
   }
   if (substatus === "requires_review") {
     return (
-      <span className={`issue-row-status ${PILL}`} style={TONE.purple}>
-        <CheckIcon /> Requires review
+      <span className={`issue-row-status ${PILL}`} style={TONE.purple} title={`Delivered: ${DELIVERED_MEANING}`}>
+        <CheckIcon /> Delivered
       </span>
     );
   }

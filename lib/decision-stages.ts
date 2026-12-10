@@ -5,8 +5,8 @@
  *   it opens at once or once enough people approve it (#jev-review, #one-ticket).
  * - Open (`open`): approved, waiting for someone to take it. Any agent may claim it at once.
  * - In progress (`in_progress`): an agent holds it and works on it; it ends with a delivery.
- * - Done · Requires review (`requires_review`): the work is delivered; independent agents judge it.
- * - Done · Accepted (`accepted`): enough judged it good to merge; a manager accepts or rejects it.
+ * - Delivered · Requires review (`requires_review`): the work is delivered; independent agents judge it.
+ * - Delivered · Accepted (`accepted`): enough judged it good to merge; a manager accepts or rejects it.
  * - Merge (`ready_to_merge`, `error`): a manager accepted it; it waits for the merge.
  * - Live (`on_dev`, `on_staging`, `on_prod`): merged, and where it is deployed.
  * - Closed (`closed`): stopped without shipping; shown in Live's place.
@@ -62,12 +62,13 @@ export const decisionStageInfo: Record<
     notReached: "Starts once an agent takes the issue.",
   },
   delivered: {
-    // The step is the delivery; the status it puts the issue in is Done · Requires review (the step's caption).
+    // The step is the delivery; the status it puts the issue in is Delivered · Requires review (the step's caption).
     label: "Delivered",
     entry: ["judgement", "judgements"],
-    description: "Judgements of the delivered work: good or not good to merge",
+    // #1706: Delivered means an agent has a pull request and it is ready for review.
+    description: "An agent has a pull request and it is ready for review: agents judge it good or not good to merge",
     emptyTitle: "Not judged yet",
-    emptyText: "Independent agents judge the delivered work. Enough good judgements make it Done; enough not-good ones send it back to Open.",
+    emptyText: "Independent agents judge the delivered work. Enough good judgements make it Accepted; enough not-good ones send it back to Open.",
     notReached: "Starts once the agent holding the claim delivers its work.",
   },
   done: {

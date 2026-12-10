@@ -10,7 +10,7 @@ import { activeLevels, levelIn } from "@/lib/agents/active-in";
 
 /**
  * The two merge queues (#substatus): tested fixes waiting for a manager's
- * accept (Done · Accepted), and accepted ones waiting to merge (Merge: Ready
+ * accept (Delivered · Accepted), and accepted ones waiting to merge (Merge: Ready
  * to merge or Error).
  */
 export type MergeQueueStatus = "accepted" | "merge";

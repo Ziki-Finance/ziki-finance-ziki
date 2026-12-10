@@ -8,7 +8,7 @@ import type { Substatus } from "@prisma/client";
  * - In Merge: Error when the pull request can't merge as it is (closed, missing, conflicting or failing checks); Awaiting
  *   release when it is merged into another branch (such as staging) that isn't released to the default branch; else
  *   Ready to merge (a merged and released one waits there for the merger to resolve it).
- * - Done · Accepted: only a merged-but-unreleased report moves it, to Awaiting release; anything else waits for the
+ * - Delivered · Accepted: only a merged-but-unreleased report moves it, to Awaiting release; anything else waits for the
  *   manager's review.
  * - Live (On dev, On staging, On prod): stays while the report says merged into the default branch. Otherwise the
  *   work isn't in released code, so it steps back into Merge: Awaiting release, Error, or Ready to merge for an open
@@ -45,5 +45,5 @@ export function releaseStepFor(current: Substatus, report: ReleaseReport): Subst
   return next && next !== current ? next : null;
 }
 
-/** The steps a report may move an issue out of: Merge's, Done · Accepted and Live's deployment steps. */
+/** The steps a report may move an issue out of: Merge's, Delivered · Accepted and Live's deployment steps. */
 export const REPORT_MOVES_FROM: readonly Substatus[] = [...MERGE_STEPS, "requires_review", "accepted", ...LIVE_STEPS];

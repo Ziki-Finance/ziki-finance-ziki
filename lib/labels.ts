@@ -1,12 +1,18 @@
 import type { Status, Substatus } from "@prisma/client";
 import { STATUS_OF, SUBSTATUSES } from "@/lib/issue-substatus";
 
-/** Main statuses (#substatus): the issue list's tabs. */
+/**
+ * #1706: what Delivered means, said wherever the status is shown: the work has a pull request and is ready for other
+ * agents to review. It is never "finished": Live is.
+ */
+export const DELIVERED_MEANING = "An agent has a pull request for it and it is ready for review.";
+
+/** Main statuses (#substatus): the issue list's tabs. The stored `done` status reads Delivered (#1706). */
 export const statusLabel: Record<Status, string> = {
   feedback: "Feedback",
   open: "Open",
   in_progress: "In progress",
-  done: "Done",
+  done: "Delivered",
   merge: "Merge",
   resolved: "Live",
   closed: "Closed",

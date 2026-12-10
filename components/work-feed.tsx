@@ -39,6 +39,8 @@ export type WorkFeedItem = {
   projectName: string | null;
   /** Who is on it, or who it is for. */
   who: string | null;
+  /** #1706: the pull request delivered, linked from the card on delivered and live work. */
+  pullRequestUrl?: string | null;
   /** The row's thumbnail: the files on it, else the delivery's screenshots (links) of how it looks now. */
   files: { id: string; name: string; type: string; size: number }[];
   screenshots: string[];
@@ -150,7 +152,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
    * The Work Feed's sections (#work-feed-sections), top to bottom: each its title, a line on what it holds, how many,
    * a few cards, and a link to all of it. Given instead of `items`.
    */
-  groups?: { key: string; title: string; count: number; items: WorkFeedItem[]; moreHref: string | null }[];
+  groups?: { key: string; title: string; count: number; items: WorkFeedItem[]; moreHref: string | null; hint?: string | null }[];
   title: string;
   /** The tabs and the Status filter, at the top right. */
   toolbar?: React.ReactNode;
@@ -208,6 +210,8 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                 <div className="flex min-w-0 items-center gap-1.5">
                   <WorkFeedSectionTitle id={`work-feed-${group.key}`} count={group.count}>{group.title}</WorkFeedSectionTitle>
                   {groupActions[group.key] ?? null}
+                  {/* #1706: what the section means, in one line (Delivered: a pull request, ready for review). */}
+                  {group.hint ? <span className="truncate text-[12px] text-zk-muted max-sm:hidden">{group.hint}</span> : null}
                 </div>
                 {group.moreHref ? (
                   <Link href={group.moreHref} className={`ml-auto shrink-0 text-[11.5px] leading-none text-zk-muted hover:text-zk-text ${focus}`}>
@@ -254,6 +258,8 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                         </span>
                       </span>
                     </Link>
+                    {/* #1706: delivered work shows its pull request is attached, and opens it. */}
+                    {item.pullRequestUrl && (item.kind === "delivered" || item.kind === "live") ? <PullRequestChip url={item.pullRequestUrl} /> : null}
                     {/* On the right, one thing: the progress bar on work being worked on (accepted and merging work
                         included, though it was delivered), else Approve on delivered work, Approve on live work, else
                         its status. */}
@@ -580,9 +586,9 @@ function JustDelivered({ by }: { by: string | null }) {
 }
 
 /**
- * Delivered work's one label (#work-feed): Approve judges it good to merge through your agent, the same judgement as
- * the issue page's, while it waits for that; once approved it reads Approved. Viewing what was delivered is in the
- * opened card's preview.
+ * Delivered work's one label (#work-feed): Accept, while it waits for review, moves it straight to Accepted: your own
+ * accept, recorded as a good-to-merge judgement through your agent and never refused. Once accepted it reads Accepted.
+ * Viewing what was delivered is in the opened card's preview.
  */
 function DeliveredActions({ item, className = "" }: { item: WorkFeedItem; className?: string }) {
   const [pending, start] = useTransition();
@@ -603,12 +609,12 @@ function DeliveredActions({ item, className = "" }: { item: WorkFeedItem; classN
         {done ? (
           <span className={button} style={PILL_TONES.green}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
-            Approved
+            Accepted
           </span>
         ) : item.canApprove ? (
           <button type="button" onClick={approve} disabled={pending} className={RAISED}>
             <ThumbsUp />
-            {pending ? "Approving…" : "Approve"}
+            {pending ? "Accepting…" : "Accept"}
           </button>
         ) : null}
       </div>
@@ -730,3 +736,21 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
   );
 }
 
+
+/** #1706: the pull request attached to delivered work, as a small link that opens it on GitHub. */
+function PullRequestChip({ url }: { url: string }) {
+  const number = /\/pull\/(\d+)/.exec(url)?.[1];
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      data-testid="feed-pull-request"
+      title={`Pull request attached: ${url}`}
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md border border-zk-border px-1.5 py-0.5 text-[12px] font-semibold text-zk-accent hover:bg-zk-chip ${focus}`}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3"><path fill="currentColor" d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm0 2.122a2.25 2.25 0 1 0-1.5 0v5.256a2.25 2.25 0 1 0 1.5 0V5.372ZM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm7.5-.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm-.75-2.122V6A2.5 2.5 0 0 0 8.5 3.5H7.56l1.22-1.22a.75.75 0 0 0-1.06-1.06l-2.5 2.5a.75.75 0 0 0 0 1.06l2.5 2.5a.75.75 0 0 0 1.06-1.06L7.56 5H8.5a1 1 0 0 1 1 1v3.378a2.25 2.25 0 1 0 1.5 0Z"/></svg>
+      {number ? `PR #${number}` : "Pull request"}
+    </a>
+  );
+}

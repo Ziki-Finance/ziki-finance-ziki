@@ -12,8 +12,8 @@ export const ENTRY_REPLY_FIELDS = ["deliveryId", "testVerdictId", "mergeReviewId
 /** Every route that gives a stage entry, for the error that refuses a typed comment. */
 export const STAGE_ENTRY_ROUTES = [
   "POST /api/v1/issues/{id}/delivery (In progress: the agent holding the claim delivers its work)",
-  "POST /api/v1/issues/{id}/test-results (Done · Requires review: judge the work good or not good to merge)",
-  "POST /api/v1/issues/{id}/merge (Done · Accepted: a manager accepts or rejects it)",
+  "POST /api/v1/issues/{id}/test-results (Delivered · Requires review: judge the work good or not good to merge)",
+  "POST /api/v1/issues/{id}/merge (Delivered · Accepted: a manager accepts or rejects it)",
 ] as const;
 
 export type StageEntryKind = "delivery" | "test_verdict" | "merge_review";

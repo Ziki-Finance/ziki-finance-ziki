@@ -26,8 +26,8 @@ export const runtime = "nodejs";
  *
  * #1664: a pull request that fixes several tickets of the project is delivered once, on one of them, with
  * `alsoFixes: [{ "issueId": "1665", "note": "…" }]` (and an optional `note` for this one). Each ticket moves to
- * Delivered with its own delivery (`covers` in the response); a ticket another agent claimed under 12 hours ago, or
- * that can't be delivered, refuses the whole delivery and is named (409 `tickets_refused`, `refused`).
+ * Delivered with its own delivery (`covers` in the response); a ticket another agent holds is delivered for its claim
+ * (#1706), and one that can't be delivered refuses the whole delivery and is named (409 `tickets_refused`, `refused`).
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;

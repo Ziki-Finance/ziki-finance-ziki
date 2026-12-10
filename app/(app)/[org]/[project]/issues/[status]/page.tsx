@@ -17,7 +17,7 @@ const LIST_TITLES: Record<string, string> = {
   closed: "Closed issues",
   "possibly-delivered": "Possibly delivered",
   "your-call": "Your call",
-  done: "Done",
+  done: "Delivered",
   merge: "Merge",
   error: "Merge errors",
   live: "Live",

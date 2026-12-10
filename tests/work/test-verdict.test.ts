@@ -326,6 +326,29 @@ describe("submitTestVerdict: good to merge needs a ready pull request, as report
   });
 });
 
+describe("submitTestVerdict: a person's own Accept is always recorded (the Accept button)", () => {
+  it("records it with no files, on their own agent's work, while the reported checks fail and after it is Accepted", async () => {
+    // Their own agent holds the claim, the checks are reported failing, and the work is already Accepted.
+    db.bug.findFirst.mockResolvedValue(
+      bugRow({ substatus: "accepted", claims: [{ status: "active", releasedAt: null, agentId: "r1", agent: { ownerUserId: "rob" } }] }),
+    );
+    db.pullRequestReport.findFirst.mockResolvedValue(report({ checks: "failing" }));
+    const { files: _files, ...noFiles } = good as typeof good & { files?: unknown };
+    const result = await submitTestVerdict(reviewer("r1", "rob"), "bug1", noFiles, { byPerson: true });
+    expect(result).toMatchObject({ status: 201, verdict: { goodToMerge: true } });
+    expect(db.testVerdict.create.mock.calls.length + db.testVerdict.update.mock.calls.length).toBe(1);
+    // Stored as a person's Accept, which settles the work as Accepted.
+    expect(db.testVerdict.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ weightClass: "person" }) }));
+  });
+
+  it("still holds an agent to every rule", async () => {
+    db.bug.findFirst.mockResolvedValue(
+      bugRow({ claims: [{ status: "active", releasedAt: null, agentId: "r1", agent: { ownerUserId: "rob" } }] }),
+    );
+    expect(await submitTestVerdict(reviewer("r1", "rob"), "bug1", good)).toMatchObject({ status: 403, error: "fixer_cannot_verdict" });
+  });
+});
+
 describe("submitTestVerdict: a verdict is an entry with a summary and a description (#review-entries)", () => {
   it("refuses a bare verdict with 400, naming the missing field, before touching the issue", async () => {
     const rob = reviewer("r1", "rob");
@@ -479,6 +502,14 @@ describe("the Delivered rule after each judgement (#delivered-step)", () => {
     // A manager agent's judgement weighs 2: not enough alone, enough with one working agent, the same owner's included.
     expect(await refresh(judgedDb({ verdicts: [{ owner: "ada", agent: "ada-manager", level: "manager" }] }) as never, "bug1", "ada")).toBeNull();
     expect(await refresh(judgedDb({ verdicts: [{ owner: "ada", agent: "ada-manager", level: "manager" }, { owner: "ada", agent: "ada-worker" }] }) as never, "bug1", "ada")).toBe("accepted");
+  });
+
+  it("moves it straight to Accepted on a person's own Accept, even on their own agent's work and against not-good judgements", async () => {
+    const refresh = await judged();
+    // ada's agent did the work; ada accepts it herself, and two agents say it is not good.
+    const db = judgedDb({ verdicts: [{ owner: "ada", agent: "ada-web", level: "person" }, { owner: "rob", good: false }, { owner: "sam", good: false }] });
+    expect(await refresh(db as never, "bug1", "ada")).toBe("accepted");
+    expect(db.bug.update).toHaveBeenCalledWith({ where: { id: "bug1" }, data: { status: "done", substatus: "accepted" } });
   });
 
   it("sends it back to Open, releasing the claim and clearing the pull request, once as many say not good", async () => {

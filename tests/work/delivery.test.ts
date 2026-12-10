@@ -80,6 +80,8 @@ function issue(overrides: { reporterId?: string } = {}) {
     projectId: "p1",
     status: "in_progress", substatus: "in_progress",
     pullRequestUrl: PR,
+    // #1706: the linked pull request is credited to the issue's assignee.
+    assigneeId: "ada",
     project: { repoUrl: "https://github.com/emerjent/ziki" },
   });
   db.prisma.bug.findUnique.mockResolvedValue({
@@ -160,15 +162,15 @@ describe("deliverWork: any agent delivers a linked pull request on its author's 
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("delivering a different pull request is the agent's own work, so it needs a claim (#claims)", async () => {
-    expect(await deliverWork(agent("working"), "bug1", { ...body("https://github.com/emerjent/ziki/pull/700"), confirmOtherPullRequests: true })).toMatchObject({ status: 409, error: "no_claim" });
-    expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
+  it("delivering a different pull request is the agent's own work: the delivery claims the issue for it (#1706)", async () => {
+    expect(await deliverWork(agent("working"), "bug1", { ...body("https://github.com/emerjent/ziki/pull/700"), confirmOtherPullRequests: true })).toMatchObject({ status: 201 });
+    expect(db.tx.issueClaim.create).toHaveBeenCalledWith({ data: expect.objectContaining({ bugId: "bug1", agentId: "agent-dana", beneficiaryUserId: "dana", status: "active", deliveredAt: expect.any(Date) }) });
+    expect(db.tx.delivery.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "dana" }) }));
   });
 
-  it("the credited person's own agent delivers it as their own work, under a claim", async () => {
-    expect(await deliverWork(agent("working", "ada"), "bug1", body())).toMatchObject({ status: 409, error: "no_claim" });
-    db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "claim-ada", beneficiaryUserId: "ada" });
+  it("the credited person's own agent delivers it as their own work, claiming it (#1706)", async () => {
     expect(await deliverWork(agent("working", "ada"), "bug1", body())).toMatchObject({ status: 201 });
+    expect(db.tx.issueClaim.create).toHaveBeenCalledWith({ data: expect.objectContaining({ agentId: "agent-ada", beneficiaryUserId: "ada" }) });
     expect(db.tx.delivery.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "ada" }) }));
   });
 
@@ -672,38 +674,56 @@ describe("deliverWork: the delivery receipt (#delivery-receipt)", () => {
   });
 });
 
-describe("deliverWork: only under a claim (#claims)", () => {
-  const issue = (status: "open" | "in_progress") =>
-    db.prisma.bug.findFirst.mockResolvedValue({ id: "bug1", projectId: "p1", status, substatus: status, pullRequestUrl: null, project: { repoUrl: "https://github.com/emerjent/ziki" } });
+describe("deliverWork: any agent delivers, on behalf of any other (#1706)", () => {
+  const issue = (status: "open" | "in_progress" | "feedback") =>
+    db.prisma.bug.findFirst.mockResolvedValue({ id: "bug1", projectId: "p1", status, substatus: status, pullRequestUrl: null, assigneeId: null, project: { repoUrl: "https://github.com/emerjent/ziki" } });
   beforeEach(() => {
     vi.clearAllMocks();
     db.prisma.issueClaim.findFirst.mockResolvedValue(null);
     db.prisma.issueClaim.findMany.mockResolvedValue([]);
     db.prisma.reviewOffer.findFirst.mockResolvedValue(null);
     db.prisma.pullRequestReport.findFirst.mockResolvedValue(null);
+    db.prisma.agentAuditEvent.findFirst.mockResolvedValue(null);
     db.prisma.delivery.findMany.mockResolvedValue([{ id: "d1", agentId: "agent-dana", beneficiaryUserId: "dana", summary: "s", description: "d", pullRequestUrl: PR, headSha: null, screenshots: [], testResults: null, createdAt: new Date(), updatedAt: new Date(), agent: { name: "dana's agent" }, beneficiary: { name: "Dana" }, replies: [] }]);
     db.tx.delivery.findUnique.mockResolvedValue(null);
     db.tx.delivery.create.mockResolvedValue({ id: "d1" });
-    mocks.strandedDelivery.mockResolvedValue(null);
   });
 
-  it("refuses an agent without a claim, Open or held by another agent, and takes nothing over", async () => {
+  it("delivers an Open or In progress issue nobody holds, claiming it with the delivery", async () => {
     for (const status of ["open", "in_progress"] as const) {
+      vi.clearAllMocks();
+      db.tx.delivery.create.mockResolvedValue({ id: "d1" });
       issue(status);
-      expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 409, error: "no_claim" });
+      expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
+      expect(db.tx.issueClaim.create).toHaveBeenCalledWith({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "dana", status: "active", deliveredAt: expect.any(Date) }) });
+      expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "done", substatus: "requires_review" }) }));
     }
-    expect(db.prisma.$transaction).not.toHaveBeenCalled();
-    expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
-    expect(db.tx.issueClaim.updateMany).not.toHaveBeenCalled();
   });
 
-  it("delivers under the agent's claim, stopping its clocks, and moves the issue to Requires review", async () => {
+  it("delivers for another agent's claim: credited to the person it works for, stopping that claim's clocks", async () => {
     issue("in_progress");
-    db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "claim-dana", beneficiaryUserId: "dana" });
+    // No claim of its own; bob's agent holds the issue.
+    db.prisma.issueClaim.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "claim-bob", beneficiaryUserId: "bob" });
     expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
-    expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-dana" }, data: { deliveredAt: expect.any(Date) } });
+    expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-bob" }, data: { deliveredAt: expect.any(Date) } });
+    expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
+    expect(db.tx.delivery.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent-dana", beneficiaryUserId: "bob" }) }));
+    expect(mocks.audit).toHaveBeenCalledWith(expect.anything(), "issue.delivered", "bug:bug1", expect.objectContaining({ onBehalfOf: true, creditedUserId: "bob" }), expect.anything());
+  });
+
+  it("delivers under the agent's own claim, stopping its clocks, and moves the issue to Requires review", async () => {
+    issue("in_progress");
+    db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "claim-dana", beneficiaryUserId: "dana", claimedAt: new Date("2026-12-01T10:00:00Z") });
+    expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 201 });
+    expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-dana" }, data: { status: "active", claimedAt: new Date("2026-12-01T10:00:00Z"), deliveredAt: expect.any(Date) } });
     expect(db.tx.issueClaim.create).not.toHaveBeenCalled();
     expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "requires_review" }) }));
+  });
+
+  it("refuses a ticket still waiting for approval", async () => {
+    issue("feedback");
+    expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 409, error: "not_deliverable" });
+    expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
 });
 

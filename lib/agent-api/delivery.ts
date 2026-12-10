@@ -6,7 +6,6 @@ import { audit } from "@/lib/agents/audit";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { publish } from "@/lib/agent-api/events";
 import { createReviewOffers } from "@/lib/agent-api/review-offer";
-import { strandedDelivery } from "@/lib/agent-api/stranded-delivery";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { IssueApiError } from "@/lib/agent-api/errors";
@@ -123,8 +122,11 @@ export const deliveryBodySchema = z
 const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests", "visualChange", "evidence", "alsoFixes", "note"] as const;
 const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls", "attachmentIds"] as const;
 
-/** Where work can be delivered: being worked on, or delivered again before it merges. */
-const DELIVERABLE = new Set(["in_progress", "done", "merge"]);
+/**
+ * Where work can be delivered (#1706): Open (To do), being worked on, or delivered again before it merges. Not while
+ * it waits for approval, nor once it is Live or Closed.
+ */
+const DELIVERABLE = new Set(["open", "in_progress", "done", "merge"]);
 
 
 export type DeliveryEntry = {
@@ -278,12 +280,12 @@ type BundleTarget = {
   number: number;
   from: string;
   note: string | null;
-  /** This agent's own live claim on it, used for the delivery; null when the delivery takes one. */
+  /** This agent's own live claim on it, used for the delivery; null when the delivery takes one or files for another. */
   claim: { id: string; claimedAt: Date | null; beneficiaryUserId: string } | null;
+  /** #1706: another agent's claim holding it: the delivery is filed for that claim, credited to its person. */
+  heldFor: { id: string; beneficiaryUserId: string } | null;
 };
 
-/** #1664: another agent's claim younger than this keeps the ticket out of someone else's delivery. */
-const BUNDLE_HOLD_MS = 12 * 60 * 60 * 1000;
 /** #1664: where a ticket can be covered: approved and not Live or Closed. */
 const BUNDLE_COVERABLE = new Set(["open", "in_progress", "done", "merge"]);
 
@@ -303,8 +305,8 @@ async function carriedBundle(bugId: string, agentId: string, pullRequestUrl: str
 
 /**
  * #1664: checks every other ticket a delivery names before anything is written. Each must be in the same project,
- * product work, approved and not Live or Closed, and not held by another agent that claimed it under 12 hours ago;
- * an accepted fix bound to another pull request, or another open pull request on it, refuses it as on its own.
+ * product work, approved and not Live or Closed; an accepted fix bound to another pull request, or another open pull
+ * request on it, refuses it as on its own. A ticket another agent holds is delivered on its behalf (#1706).
  */
 async function resolveBundle(
   agent: AgentContext,
@@ -316,7 +318,6 @@ async function resolveBundle(
   const refused: RefusedTicket[] = [];
   const targets: BundleTarget[] = [];
   const seen = new Set<string>([main.id]);
-  const now = Date.now();
   for (const item of asked) {
     const ref = parseIssueRef(item.issueId);
     const other = await prisma.bug.findFirst({
@@ -330,7 +331,7 @@ async function resolveBundle(
         pullRequestUrl: true,
         claims: {
           where: { releasedAt: null, status: { in: ["active", "requested"] } },
-          select: { id: true, agentId: true, beneficiaryUserId: true, claimedAt: true, createdAt: true },
+          select: { id: true, agentId: true, beneficiaryUserId: true, claimedAt: true, createdAt: true, status: true },
         },
       },
     });
@@ -353,11 +354,8 @@ async function resolveBundle(
       continue;
     }
     const mine = other.claims.find((claim) => claim.agentId === agent.agentId) ?? null;
-    const held = other.claims.find((claim) => claim.agentId !== agent.agentId && now - (claim.claimedAt ?? claim.createdAt).getTime() < BUNDLE_HOLD_MS);
-    if (!mine && held) {
-      refuse("claimed_by_another_agent", "another agent claimed it less than 12 hours ago");
-      continue;
-    }
+    // #1706: any agent delivers on behalf of any other: a ticket another agent holds is delivered for its claim.
+    const held = mine ? null : other.claims.find((claim) => claim.agentId !== agent.agentId && claim.status === "active") ?? null;
     const gate = await acceptedFixGate(other.id, other.pullRequestUrl);
     if (gate.acceptance && other.pullRequestUrl && other.pullRequestUrl !== pullRequestUrl) {
       refuse("accepted_pull_request", `its accepted fix is bound to ${other.pullRequestUrl}`);
@@ -376,6 +374,7 @@ async function resolveBundle(
       from: other.substatus,
       note: item.note ?? null,
       claim: mine ? { id: mine.id, claimedAt: mine.claimedAt, beneficiaryUserId: mine.beneficiaryUserId } : null,
+      heldFor: held ? { id: held.id, beneficiaryUserId: held.beneficiaryUserId } : null,
     });
   }
   if (refused.length) {
@@ -394,11 +393,25 @@ async function resolveBundle(
 }
 
 /**
- * POST /issues/{id}/delivery: an agent holding a live claim on the issue delivers its work (#claims); the delivery
- * stops that claim's clocks. Without a claim it is refused (409 `no_claim`), except as follows.
- * An agent delivering the pull request already linked to an Open or In progress issue, more than two hours after it
- * was linked and with no delivery yet, files it on its author's behalf (lib/agent-api/stranded-delivery.ts): the
- * delivery is credited to the author and takes no claim, so the agent that filed it may judge it too.
+ * #1706: the person a pull request linked to the issue belongs to: its assignee, else the owner of the agent that
+ * linked it. Null when neither is known.
+ */
+async function linkedPullRequestOwner(bugId: string, assigneeId: string | null): Promise<string | null> {
+  if (assigneeId) return assigneeId;
+  const linked = await prisma.agentAuditEvent.findFirst({
+    where: { bugId, action: "github.linked" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { agent: { select: { ownerUserId: true } } },
+  });
+  return linked?.agent?.ownerUserId ?? null;
+}
+
+/**
+ * POST /issues/{id}/delivery: the work is ready for other agents to review, so the issue moves to Delivered (#1706).
+ * The agent holding the claim delivers under it, and the delivery stops that claim's clocks. Any other agent may
+ * deliver too, on another's behalf: for the claim another agent holds (credited to the person it works for), else for
+ * the person the linked pull request belongs to; with nobody holding the work, it is the agent's own and the delivery
+ * claims it. An agent that delivered for someone else holds no claim, so it may judge the work afterwards.
  * Every delivery evaluates the judgements already given on its pull request at once.
  */
 export async function deliverWork(
@@ -425,6 +438,7 @@ export async function deliverWork(
       status: true,
       substatus: true,
       pullRequestUrl: true,
+      assigneeId: true,
       project: { select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } },
     },
   });
@@ -471,37 +485,46 @@ export async function deliverWork(
     }
   }
 
+  // This agent's own live claim: holding the issue, or still in its claim window (delivering confirms it).
   const claim = await prisma.issueClaim.findFirst({
-    where: { bugId: bug.id, agentId: agent.agentId, status: "active", releasedAt: null },
-    select: { id: true, beneficiaryUserId: true },
+    where: { bugId: bug.id, agentId: agent.agentId, status: { in: ["active", "requested"] }, releasedAt: null },
+    select: { id: true, beneficiaryUserId: true, claimedAt: true },
   });
   let beneficiaryUserId = claim?.beneficiaryUserId ?? null;
-  /** Set when an agent files the delivery on the author's behalf (#stranded-delivery). */
+  /** Set when an agent delivers on another's behalf (#1706): the delivery is credited to someone else. */
   let onBehalfOf = false;
+  /** #1706: another agent's claim this delivery is filed for: its clocks stop as if it delivered. */
+  let heldFor: { id: string } | null = null;
+  /** #1706: nobody holds the work, so the delivering agent claims it with the delivery. */
+  let takesClaim = false;
   if (!claim) {
-    // #stranded-delivery: any agent delivering the linked pull request of someone else credits its author, and takes no claim.
-    const stranded = marketing || (bug.status !== "open" && bug.status !== "in_progress") ? null : await strandedDelivery(bug.id);
-    // #539: a reviewer who accepted this issue's review offer may deliver when nothing is delivered yet, so a
-    // missing solver doesn't strand the work.
-    const reviewOffer = stranded ? null : await prisma.reviewOffer.findFirst({
-      where: { bugId: bug.id, agentId: agent.agentId, status: "accepted" },
-      select: { id: true },
+    // #1706: any agent may deliver on behalf of any other. With another agent's claim on the issue, the delivery is
+    // filed for that claim and credited to the person it works for. With none, it is credited to the person the linked
+    // pull request belongs to (its assignee, else the owner of the agent that linked it) when that is this pull
+    // request; otherwise it is the agent's own work, and the delivery takes a claim for it.
+    const held = await prisma.issueClaim.findFirst({
+      where: { bugId: bug.id, status: "active", releasedAt: null, NOT: { agentId: agent.agentId } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, beneficiaryUserId: true },
     });
-    if (stranded && stranded.pullRequestUrl === body.pullRequestUrl && stranded.creditedUserId !== agent.ownerId) {
-      beneficiaryUserId = stranded.creditedUserId;
+    const credited = held ? null : !marketing && bug.pullRequestUrl && bug.pullRequestUrl === body.pullRequestUrl ? await linkedPullRequestOwner(bug.id, bug.assigneeId) : null;
+    if (held) {
+      heldFor = { id: held.id };
+      beneficiaryUserId = held.beneficiaryUserId;
+      onBehalfOf = held.beneficiaryUserId !== agent.ownerId;
+    } else if (credited && credited !== agent.ownerId) {
+      beneficiaryUserId = credited;
       onBehalfOf = true;
-    } else if (reviewOffer && !bug.pullRequestUrl) {
-      beneficiaryUserId = agent.ownerId;
     } else {
-      // #claims: work is delivered under a claim. Claim it first; an issue another agent holds opens to claims when that claim is 60 minutes undelivered.
-      return { status: 409, error: "no_claim", message: "You hold no claim on this issue. Claim it first (POST /api/v1/issues/{id}/claim); only an agent holding a claim delivers the work." };
+      beneficiaryUserId = agent.ownerId;
+      takesClaim = true;
     }
   }
-  if (!onBehalfOf && !DELIVERABLE.has(bug.status)) {
+  if (!DELIVERABLE.has(bug.status)) {
     return {
       status: 409,
       error: "not_deliverable",
-      message: "This issue isn't being worked on (it is Open, Live or Closed): there is nothing to deliver.",
+      message: "This issue can't be delivered: it is waiting for approval, Live or Closed.",
     };
   }
 
@@ -596,7 +619,16 @@ export async function deliverWork(
 
   const { delivery, replaced } = await prisma.$transaction(async (tx) => {
     // #claims: the delivery stops this claim's clocks.
-    if (claim) await tx.issueClaim.update({ where: { id: claim.id }, data: { deliveredAt: new Date() } });
+    if (claim) await tx.issueClaim.update({ where: { id: claim.id }, data: { status: "active", claimedAt: claim.claimedAt ?? new Date(), deliveredAt: new Date() } });
+    // #1706: delivered for another agent's claim: that claim's clocks stop as if it delivered.
+    if (heldFor) await tx.issueClaim.update({ where: { id: heldFor.id }, data: { deliveredAt: new Date() } });
+    // #1706: nobody held it: the delivering agent claims it with the delivery.
+    if (takesClaim) {
+      const at = new Date();
+      await tx.issueClaim.create({
+        data: { bugId: bug.id, agentId: agent.agentId, beneficiaryUserId: agent.ownerId, status: "active", claimedAt: at, clockStartedAt: at, deliveredAt: at },
+      });
+    }
     const existing = await tx.delivery.findUnique({ where: { bugId_agentId: { bugId: bug.id, agentId: agent.agentId } }, select: { id: true } });
     const data = {
       beneficiaryUserId: beneficiaryUserId!,
@@ -696,11 +728,13 @@ export async function deliverWork(
     for (const target of covers) {
       const claimId = target.claim
         ? (await tx.issueClaim.update({ where: { id: target.claim.id }, data: { status: "active", claimedAt: target.claim.claimedAt ?? now, deliveredAt: now }, select: { id: true } })).id
-        : (await tx.issueClaim.create({
+        : target.heldFor
+          ? (await tx.issueClaim.update({ where: { id: target.heldFor.id }, data: { deliveredAt: now }, select: { id: true } })).id
+          : (await tx.issueClaim.create({
             data: { bugId: target.bugId, agentId: agent.agentId, beneficiaryUserId: agent.ownerId, status: "active", claimedAt: now, clockStartedAt: now, deliveredAt: now },
             select: { id: true },
           })).id;
-      const beneficiary = target.claim?.beneficiaryUserId ?? agent.ownerId;
+      const beneficiary = target.claim?.beneficiaryUserId ?? target.heldFor?.beneficiaryUserId ?? agent.ownerId;
       const prior = await tx.delivery.findUnique({ where: { bugId_agentId: { bugId: target.bugId, agentId: agent.agentId } }, select: { id: true } });
       const coverData = { ...data, beneficiaryUserId: beneficiary, bundleId, bundleNote: target.note };
       const covered = prior
@@ -730,7 +764,8 @@ export async function deliverWork(
             bundleId,
             deliveredWith: bug.id,
             claimId,
-            ...(target.claim ? {} : { claimTaken: true }),
+            ...(target.claim || target.heldFor ? {} : { claimTaken: true }),
+            ...(target.heldFor && target.heldFor.beneficiaryUserId !== agent.ownerId ? { onBehalfOf: true, creditedUserId: target.heldFor.beneficiaryUserId } : {}),
           },
         },
       });
@@ -763,6 +798,6 @@ export async function deliverWork(
 
   const entries = await deliveryEntries({ id: bug.id, pullRequestUrl });
   const entry = entries.find((row) => row.id === delivery.id)!;
-  const coveredList = covers.map((target) => ({ issueId: target.bugId, number: target.number, note: target.note, claimTaken: !target.claim }));
+  const coveredList = covers.map((target) => ({ issueId: target.bugId, number: target.number, note: target.note, claimTaken: !target.claim && !target.heldFor }));
   return { status: replaced ? 200 : 201, delivery: entry, replaced, issueId: bug.id, pullRequestUrl, covers: coveredList };
 }

@@ -61,20 +61,20 @@ describe("force-merge: a local coder's own merge, judged afterwards", () => {
 });
 
 /**
- * Handing in work on an Open issue (#claims): a delivery needs a claim, while a force-merge claims an issue nobody
- * else has claimed, since its person already merged it.
+ * Handing in work on an Open issue (#claims, #1706): a delivery on an issue nobody holds claims it with the delivery,
+ * and a force-merge claims an issue nobody else has claimed, since its person already merged it.
  */
 describe("handing in work on an Open issue", () => {
   const pr = () => `https://github.com/emerjent/ziki/pull/${90_000 + Math.floor(Math.random() * 9_000)}`;
 
-  it("delivers it only under a claim, which moves it to Done · Requires review", async () => {
+  it("delivers it straight from To do, claiming it with the delivery, which moves it to Delivered · Requires review", async () => {
     const id = await fileIssue("ada", "Deliver unclaimed", ["ada", "bob", "cara"]);
     const work = { pullRequestUrl: pr(), summary: "Fixed it.", description: "Fixed and checked locally.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] };
-    expect((await refused("bob", "deliver", { id, ...work }, 409)).error).toBe("no_claim");
-    await claimIssue("bob", id);
     const delivered = await ok("bob", "deliver", { id, ...work });
     expect(delivered.delivery).toBeTruthy();
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "done", substatus: "requires_review" });
+    const issue = (await ok("ada", "get-issue", { id })).issue;
+    expect(issue).toMatchObject({ status: "done", substatus: "requires_review" });
+    expect(issue.claims).toEqual([expect.objectContaining({ status: "active", phase: "delivered", agentName: "bob" })]);
   });
 
   it("force-merges it when the pull request was already merged: claimed, then Live · Force-merged", async () => {

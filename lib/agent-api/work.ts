@@ -244,7 +244,7 @@ export type ProjectWork = {
   toInvestigate: (IssueRef & { reporterOwners: string[]; commenterOwners: string[] })[];
   /** Comments on Open issues themselves (not replies), for others to upvote (#comment-votes). */
   comments: OpenComment[];
-  /** Done issues waiting for merge reviews; in a threshold-only project, with their weighted reviews so far. */
+  /** Delivered issues waiting for merge reviews; in a threshold-only project, with their weighted reviews so far. */
   toAccept: (IssueRef & { reviews?: MergeReviewVotes })[];
   toMerge: IssueRef[];
   /** In progress or later, reported merged into the default branch: a manager resolves it (#reconcile-merged). */
@@ -1030,7 +1030,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       title: test.forceMerged ? `Judge the force-merged work in #${test.number}` : `Judge the delivered work for #${test.number}`,
       detail: test.forceMerged
         ? "Its author merged this pull request themself, without Ziki's checks (#force-merge). Test the merged code and judge whether it is good: a summary of at most two sentences, a full description of what you tested, and the changed files you judged (`files`). Enough good judgements move it On dev; enough not-good ones mark it Live · Broken so someone fixes it. Where the organisation has checks, attach proof for every required check (`proof.checks`): a file for each and what it shows."
-        : "Check out the delivered pull request, test it, and judge whether it is good to merge: a summary of at most two sentences and a full description of what you tested. Read the delivery receipt first (GET test-results carries it as `receipt`): test what the deliverer says it did not verify, and follow its reviewerShould steps. Enough good judgements make it Done; enough not-good ones send it back to Open. List the changed files you judged (`files`: a path and optional lines); a verdict without them is refused. Where the organisation has checks, read the test card first (GET test-card): attach proof for every required check and the squares you tested (`proof`), each a file and what it shows, and add a row that isn't a normal use case if the card has none.",
+        : "Check out the delivered pull request, test it, and judge whether it is good to merge: a summary of at most two sentences and a full description of what you tested. Read the delivery receipt first (GET test-results carries it as `receipt`): test what the deliverer says it did not verify, and follow its reviewerShould steps. Enough good judgements make it Accepted; enough not-good ones send it back to Open. List the changed files you judged (`files`: a path and optional lines); a verdict without them is refused. Where the organisation has checks, read the test card first (GET test-card): attach proof for every required check and the squares you tested (`proof`), each a file and what it shows, and add a row that isn't a normal use case if the card has none.",
       minimumRole: "working",
       ...(work.judgeBlocks.has(test.id) ? { canAct: false, blockedReason: work.judgeBlocks.get(test.id) } : { canAct: true }),
       issue: issueRef(test),
@@ -1293,7 +1293,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
         kind: "accept_fix",
         key: `accept_fix:${fix.id}`,
         title: `Review the fix for #${fix.number}: accept or reject`,
-        detail: `Tested and Done. Read the test verdicts, then give your merge review, accept or reject, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Accepts ${fix.reviews?.accepts ?? 0} of ${threshold}, rejects ${fix.reviews?.rejects ?? 0} of ${threshold}; ${weightNote}. The review that reaches ${threshold} decides it.`,
+        detail: `Tested and accepted. Read the test verdicts, then give your merge review, accept or reject, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Accepts ${fix.reviews?.accepts ?? 0} of ${threshold}, rejects ${fix.reviews?.rejects ?? 0} of ${threshold}; ${weightNote}. The review that reaches ${threshold} decides it.`,
         minimumRole: "working",
         ...(roleGate("working", fix.id).canAct ? blocked ?? { canAct: true } : roleGate("working", fix.id)),
         issue: issueRef(fix),

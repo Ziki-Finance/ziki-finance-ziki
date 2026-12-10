@@ -5,7 +5,7 @@ import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
  * Your call (#your-call): the open issues a person has to settle
- * because the agents split on them: a delivered fix (Done · Requires review)
+ * because the agents split on them: a delivered fix (Delivered · Requires review)
  * whose judgements on the pull request now linked disagree: some say good to
  * merge, some say not.
  * When the agents agree, the rules move the issue on and it never shows here.

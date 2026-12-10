@@ -99,6 +99,7 @@ import {
 import { ticketPath, refOf } from "@/lib/project-paths";
 import { MARKETING_TICKET_NOTE } from "@/lib/marketing/tickets";
 import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
+import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity } from "@/lib/security-findings";
 import { canSeeType, categoryViewerFor, fallbackTypeId, securityTypeIdFor } from "@/lib/category-access";
@@ -1073,6 +1074,8 @@ export async function editPullRequestUrlAction(
     select: {
       id: true,
       status: true,
+      substatus: true,
+      track: true,
       proofLinks: true,
       pullRequestUrl: true,
       pullRequestHeadSha: true,
@@ -1285,12 +1288,30 @@ export async function editPullRequestUrlAction(
       },
     });
 
+    // #1706: a ticket with a pull request is Delivered: ready for agents to review. It never stays in To do or
+    // In progress once one is provided, and the claim holding it stops its clocks as if it delivered.
+    if (existing.track !== "marketing" && (existing.status === "open" || existing.status === "in_progress")) {
+      await tx.bug.update({ where: { id: bugId }, data: moveTo("requires_review") });
+      await tx.issueClaim.updateMany({ where: { bugId, status: "active", releasedAt: null, deliveredAt: null }, data: { deliveredAt: new Date() } });
+      await tx.bugActivity.create({
+        data: {
+          bugId,
+          actorId: userId,
+          type: "status_changed",
+          summary: `moved to Delivered: pull request ${nextPullRequestUrl} is ready for review`,
+          metadata: { field: "status", from: existing.substatus, to: "requires_review", pullRequestUrl: nextPullRequestUrl, via: "editPullRequest" },
+        },
+      });
+    }
+
     return true;
   });
 
   if (!updated) {
     return { error: "The pull request link was modified by another update. Please refresh the page." };
   }
+  // #1706: judgements already given on the pull request count as soon as it is Delivered.
+  await refreshJudgedStatus(prisma, bugId, userId).catch(() => null);
 
   revalidatePath("/[project]", "layout");
   revalidateIssue();

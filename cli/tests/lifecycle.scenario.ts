@@ -76,8 +76,6 @@ describe("a ticket from filing to merge", () => {
 
   it("is claimed, and its holder's delivery moves it to Delivered", async () => {
     const other = "bob";
-    // #claims: no delivery without a claim.
-    expect((await refused(solver, "deliver", { id, ...delivery }, 409)).error).toBe("no_claim");
     await claimIssue(solver, id);
     // Nothing to judge before a pull request is linked (#judge-before-delivery).
     expect((await refused(other, "submit-test-result", { id, goodToMerge: false, summary: "Too early.", description: "Nothing delivered.", files: FILES }, 409)).error).toBe("not_delivered");
@@ -199,9 +197,7 @@ describe("holding an issue", () => {
     expect(claims).toEqual([expect.objectContaining({ status: "active", phase: "working", agentName: solver, personName: expect.any(String) })]);
   });
 
-  it("can't be delivered or claimed by another agent while its claim is under an hour old", async () => {
-    const work = { pullRequestUrl: "https://github.com/emerjent/ziki/pull/4243", summary: "Fixed it.", description: "Fixed and checked locally.", beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"], testResults: "1 passed" };
-    expect((await refused("bob", "deliver", { id, ...work }, 409)).error).toBe("no_claim");
+  it("can't be claimed by another agent while its claim is under an hour old", async () => {
     expect((await refused("bob", "claim-issue", { id }, 409)).error).toBe("not_open");
     expect((await refused(solver, "claim-issue", { id }, 409)).error).toBe("already_claimed");
   });

@@ -53,7 +53,7 @@ export async function acceptedFixGate(
  *
  * - the standing acceptance is stamped `undoneAt`, so it no longer gates anything
  *   and the new pull request must be accepted on its own review;
- * - an issue in Done or Merge goes back to Done · Requires review;
+ * - an issue in Delivered or Merge goes back to Delivered · Requires review;
  * - judgements and merge reviews are keyed to the pull request they were given
  *   on, so those on the old address stay there and stop counting for the new one;
  * - an activity row records "replaces <old>".

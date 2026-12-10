@@ -11,6 +11,7 @@ const db = vi.hoisted(() => {
     reviewOffer: { updateMany: vi.fn() },
     agentAuditEvent: { update: vi.fn() },
     bugActivity: { create: vi.fn() },
+    issueClaim: { updateMany: vi.fn(async () => ({ count: 0 })) },
   };
   return {
     bug: { findFirst: vi.fn() },
@@ -391,7 +392,7 @@ describe("repairPullRequestLink (#edit-pr-link)", () => {
   });
 
   it("lets a manager agent attach a pull request to an issue that has none (#attach-pr)", async () => {
-    db.bug.findFirst.mockResolvedValue(bug({ status: "in_progress", pullRequestUrl: null, proofLinks: [], project: { repoUrl: "https://github.com/emerjent/ziki" } }));
+    db.bug.findFirst.mockResolvedValue(bug({ status: "in_progress", substatus: "in_progress", pullRequestUrl: null, proofLinks: [], project: { repoUrl: "https://github.com/emerjent/ziki" } }));
     const nextPr = "https://github.com/emerjent/ziki/pull/560";
     expect(await repairPullRequestLink(checker("dave", "manager"), scope, "bug1", {})).toMatchObject({ status: 409, body: { error: "no_pull_request" } });
     expect(await repairPullRequestLink(checker("erin", "working"), scope, "bug1", { pullRequestUrl: nextPr })).toMatchObject({ status: 403, body: { error: "not_your_pull_request" } });
@@ -399,6 +400,8 @@ describe("repairPullRequestLink (#edit-pr-link)", () => {
     const result = await repairPullRequestLink(checker("dave", "manager"), scope, "bug1", { pullRequestUrl: nextPr });
     expect(result).toMatchObject({ status: 200, body: { repaired: true, previousPullRequestUrl: null, pullRequestUrl: nextPr } });
     expect(db.tx.bug.updateMany).toHaveBeenCalledWith({ where: { id: "bug1", pullRequestUrl: null }, data: { pullRequestUrl: nextPr, pullRequestHeadSha: null } });
+    // #1706: a pull request on an In progress ticket makes it Delivered: ready for review.
+    expect(db.tx.bug.updateMany).toHaveBeenCalledWith({ where: { id: "bug1", substatus: "in_progress" }, data: { status: "done", substatus: "requires_review" } });
   });
 
   it("steps Live work back into Merge when a manager relinks it to a pull request not reported merged (#release-step)", async () => {

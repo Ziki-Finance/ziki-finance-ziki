@@ -112,6 +112,7 @@ import { liveCheck, liveConfirmLabel, liveFactLabel, type LiveCheck } from "@/li
 import { latestPullRequestReports } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { IssueRowStatus } from "@/components/issue-row-status";
+import { DELIVERED_MEANING } from "@/lib/labels";
 import { mergePathOf } from "@/lib/merge-history";
 import { IssuesToolsToggle } from "@/components/issues-tools-toggle";
 import { LoadError } from "@/components/load-error";
@@ -176,7 +177,7 @@ const OVERVIEW_STATES = ["open", "in_progress", "done", "merge", "resolved"] as 
 const FEED_PAGE_SIZE = 30;
 /**
  * The Work Feed's sections (#work-feed-sections), top to bottom: In Progress (work under way, stalled work included,
- * each stalled card saying why), Todo (open, nobody on it yet) and Done (every delivered stage, from Requires review to
+ * each stalled card saying why), Todo (open, nobody on it yet) and Delivered (every delivered stage, from Requires review to
  * Live work waiting for your approval). `?section=` shows one of them in full.
  */
 const OVERVIEW_SECTION_PARAM = "section";
@@ -184,7 +185,8 @@ const FEED_SECTIONS = [
   { key: "active", title: "In Progress" },
   // Open issues nobody holds yet: waiting to be confirmed or for an agent to take it (#work-feed-waiting).
   { key: "waiting", title: "Todo" },
-  { key: "needs", title: "Done" },
+  // #1706: Delivered: an agent has a pull request and it is ready for review (every delivered step up to Live).
+  { key: "needs", title: "Delivered" },
 ] as const;
 type FeedSection = (typeof FEED_SECTIONS)[number]["key"];
 /** One section's statuses in full (`?step=`), in pipeline order: its steps bar under the breadcrumbs filters by one. */
@@ -706,7 +708,7 @@ export async function IssuesList({
   const overviewSection: FeedSection | null = overviewTab === "all" ? FEED_SECTIONS.find(({ key }) => key === sectionParam)?.key ?? null : null;
   const stepParam = toSingleQueryParam(params[OVERVIEW_STEP_PARAM]);
   const overviewStep: Substatus | null = overviewSection ? FEED_SECTION_STEPS[overviewSection].find((step) => step === stepParam) ?? null : null;
-  type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[] };
+  type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[]; hint?: string | null };
   const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>() };
   // Human Review (#ideas-section): everything still at the idea stage, the ideas Jev held for review included, this project's open ideas newest first,
   // each with Approve while you may review it (#jev-review; marked once you approved it). The one the chat just filed flashes there.
@@ -782,7 +784,7 @@ export async function IssuesList({
             select: { status: true, claimedAt: true, clockStartedAt: true, deliveredAt: true, windowEndsAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true, pausedAt: true } } },
             take: 1,
           },
-          substatus: true, liveConfirmedAt: true,
+          substatus: true, liveConfirmedAt: true, pullRequestUrl: true,
           // The newest delivery: its screenshots (the row's thumbnail) and who it was delivered for.
           deliveries: { orderBy: { updatedAt: "desc" }, take: 1, select: { screenshots: true, beneficiary: { select: { name: true } } } },
         } satisfies Prisma.BugSelect;
@@ -811,6 +813,8 @@ export async function IssuesList({
             lastChange: row.activities[0] ? { by: row.activities[0].actor?.name ?? null, what: ACTIVITY_LABELS[row.activities[0].type] } : null,
             projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
             who: row.claims[0]?.agent?.name ?? row.claims[0]?.beneficiary?.name ?? row.assignee?.name ?? null,
+            // #1706: the pull request attached, linked from the card.
+            pullRequestUrl: row.pullRequestUrl,
             // Where it is, said on the card in one word with its colour and icon ("Broken", not "Live · Broken").
             substatus: row.substatus,
             progress,
@@ -879,7 +883,8 @@ export async function IssuesList({
               const items = rows.map((row) => toItem(row, key));
               // The newest delivery tops Needs your OK, celebrated (#just-delivered).
               if (key === "needs" && items[0]) items[0] = { ...items[0], justDelivered: true };
-              return { key, title, count, items };
+              // #1706: the Delivered section says what Delivered means.
+              return { key, title, count, items, hint: key === "needs" ? DELIVERED_MEANING : null };
             }));
             return { items: [], groups, total: 0, page: 1, counts, steps: new Map<Substatus, number>() };
           }

@@ -14,6 +14,7 @@ import { acceptedFixGate, releaseAcceptedFix } from "@/lib/accepted-fix";
 import { latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { releaseStepFor } from "@/lib/agent-api/release-step";
 import { moveTo } from "@/lib/issue-substatus";
+import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { githubClientFor } from "@/lib/github/client";
@@ -283,6 +284,23 @@ export async function repairPullRequestLink(
         })
       ).count;
     }
+    // #1706: a ticket with a pull request is Delivered: ready for agents to review. Linking one to a ticket in To do or
+    // In progress moves it there, and the claim holding it stops its clocks as if it delivered.
+    if (bug.track !== "marketing" && (bug.status === "open" || bug.status === "in_progress")) {
+      const delivered = await tx.bug.updateMany({ where: { id: bug.id, substatus: bug.substatus }, data: moveTo("requires_review") });
+      if (delivered.count) {
+        await tx.issueClaim.updateMany({ where: { bugId: bug.id, status: "active", releasedAt: null, deliveredAt: null }, data: { deliveredAt: new Date() } });
+        await tx.bugActivity.create({
+          data: {
+            bugId: bug.id,
+            actorId: agent.ownerId,
+            type: "status_changed",
+            summary: `moved to Delivered: pull request ${next} is ready for review`,
+            metadata: { field: "status", from: bug.substatus, to: "requires_review", via: "pull_request_linked", pullRequestUrl: next },
+          },
+        });
+      }
+    }
     // Live work relinked to another pull request is only Live while that one is merged into the default branch
     // (#release-step): with no report yet, or one saying otherwise, it steps back into Merge for agents to check.
     if (!samePullRequest && (bug.substatus === "on_dev" || bug.substatus === "on_staging" || bug.substatus === "on_prod")) {
@@ -344,6 +362,8 @@ export async function repairPullRequestLink(
     return counts;
   });
   if (!moved) return fail(409, "status_changed", "The issue's linked pull request changed while the request ran. Read it again and retry.");
+  // #1706: judgements already given on the pull request count as soon as it is Delivered.
+  await refreshJudgedStatus(prisma, bug.id, agent.ownerId).catch(() => null);
 
   return {
     status: 200,
