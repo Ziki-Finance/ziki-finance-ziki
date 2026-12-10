@@ -1769,7 +1769,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     ) : null}
                     {timelineDeliveries.length > 0 ? (
                       <TimelineStep>
-                        <DeliveriesPanel at={firstAt(timelineDeliveries)} bugId={bug.id} deliveries={timelineDeliveries} canReply={!bug.isDeleted && delivering} sentBack={Boolean(deliveredBanner?.sentBack)} />
+                        <DeliveriesPanel at={firstAt(timelineDeliveries)} bugId={bug.id} deliveries={timelineDeliveries} issueBase={`/${org}/${projectSlug}`} canReply={!bug.isDeleted && delivering} sentBack={Boolean(deliveredBanner?.sentBack)} />
                       </TimelineStep>
                     ) : null}
                     {latestClaim ? (

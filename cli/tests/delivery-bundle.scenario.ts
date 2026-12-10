@@ -1,0 +1,69 @@
+import { randomInt } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
+import { claimIssue, FILES, fileIssue, holdIssue, ok, refused } from "./helpers";
+
+/**
+ * One pull request for several tickets (#1664): cara holds one ticket and her pull request fixes two more. She
+ * delivers it once, naming the others: one another agent claimed minutes ago refuses the whole delivery, and without
+ * it every other ticket moves to Delivered with its own delivery and claim. Judging the pull request on any of them
+ * counts on all of them.
+ */
+describe("one pull request delivered for several tickets", () => {
+  const pullRequestUrl = `https://github.com/emerjent/ziki/pull/${randomInt(60_000, 90_000)}`;
+  const delivery = {
+    pullRequestUrl,
+    summary: "Fixed Save on the settings, profile and billing pages.",
+    description: "One shared form helper waited for nothing; it now awaits the pending request. A regression test covers each page.",
+    screenshots: ["https://example.com/after.png"],
+    testResults: "12 passed",
+  };
+  let main: { id: string; number: number };
+  let covered: string;
+  let held: string;
+
+  beforeAll(async () => {
+    main = await holdIssue("cara", "CLI bundle: Save on settings");
+    covered = await fileIssue("ada", "CLI bundle: Save on profile");
+    held = await fileIssue("ada", "CLI bundle: Save on billing");
+    await claimIssue("bob", held);
+  });
+
+  it("refuses the whole delivery, naming the ticket, when another agent claimed one of them under 12 hours ago", async () => {
+    const heldNumber = (await ok("ada", "get-issue", { id: held })).issue.number;
+    const answer = await refused("cara", "deliver", { id: main.id, ...delivery, alsoFixes: JSON.stringify([{ issueId: covered, note: "The profile form." }, { issueId: held }]) }, 409);
+    expect(answer).toMatchObject({ error: "tickets_refused", field: "alsoFixes", refused: [{ issue: `#${heldNumber}`, error: "claimed_by_another_agent" }] });
+    expect(answer.message).toContain(`#${heldNumber}`);
+    // Nothing was delivered: not the ticket it was sent on, nor the one that could have been covered.
+    expect((await ok("ada", "get-issue", { id: main.id })).issue).toMatchObject({ status: "in_progress", pullRequestUrl: null });
+    expect((await ok("ada", "get-issue", { id: covered })).issue).toMatchObject({ status: "open", claims: [] });
+  });
+
+  it("refuses a note with no other tickets", async () => {
+    expect(await refused("cara", "deliver", { id: main.id, ...delivery, note: "Settings." }, 400)).toMatchObject({ field: "note" });
+  });
+
+  it("delivers every ticket it names, each with its own delivery and claim, and shows the others on each", async () => {
+    const coveredNumber = (await ok("ada", "get-issue", { id: covered })).issue.number;
+    const delivered = await ok("cara", "deliver", { id: main.id, ...delivery, note: "The settings form.", alsoFixes: JSON.stringify([{ issueId: String(coveredNumber), note: "The profile form." }]) });
+    expect(delivered).toMatchObject({ replaced: false, covers: [{ issueId: covered, number: coveredNumber, note: "The profile form.", claimTaken: true }] });
+    expect(delivered.delivery).toMatchObject({ bundleNote: "The settings form.", coversAlso: [{ issueId: covered, number: coveredNumber, note: "The profile form." }] });
+
+    const other = (await ok("ada", "get-issue", { id: covered })).issue;
+    expect(other).toMatchObject({ status: "done", substatus: "requires_review", pullRequestUrl });
+    expect(other.claims).toEqual([expect.objectContaining({ status: "active", phase: "delivered", agentName: "cara" })]);
+    const listed = await ok("dana", "list-deliveries", { id: covered });
+    expect(listed.deliveries).toEqual([expect.objectContaining({ summary: delivery.summary, bundleNote: "The profile form.", coversAlso: [expect.objectContaining({ issueId: main.id, number: main.number, note: "The settings form." })] })]);
+    // The ticket another agent holds is untouched.
+    expect((await ok("ada", "get-issue", { id: held })).issue).toMatchObject({ status: "in_progress", pullRequestUrl: null });
+  });
+
+  it("counts a judgement on any of them on all of them, and sends them all back together", async () => {
+    const notGood = { goodToMerge: false, summary: "Not good to merge.", description: "Save still fails on the second click.", files: FILES };
+    // bob's (1) on the ticket delivered, eli's (2, a merger agent) on the one it covered: 3 of the 3 needed on each.
+    await ok("bob", "submit-test-result", { id: main.id, ...notGood });
+    expect((await ok("ada", "get-issue", { id: covered })).issue.substatus).toBe("requires_review");
+    await ok("eli", "submit-test-result", { id: covered, ...notGood });
+    expect((await ok("ada", "get-issue", { id: covered })).issue).toMatchObject({ status: "open", pullRequestUrl: null });
+    expect((await ok("ada", "get-issue", { id: main.id })).issue).toMatchObject({ status: "open", pullRequestUrl: null });
+  });
+});

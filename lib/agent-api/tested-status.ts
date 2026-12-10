@@ -11,6 +11,7 @@ import { sameCommit } from "@/lib/github/commit-sha";
 import { recordSendBack } from "@/lib/send-backs";
 import { checksFor, countsWithProof, loadCard, loadProofRules, NO_CHECKS, type IssueChecks, type TestCard } from "@/lib/proof";
 import { withPullRequestLinkContext } from "@/lib/pull-request-links";
+import { coveredTogether } from "@/lib/delivery-bundle";
 
 /**
  * The Delivered step's rule (#delivered-step). Once the agent holding the
@@ -148,8 +149,10 @@ export async function countedJudgements(
     });
     verdicts = allVerdicts.filter((v) => judgementCounts(bug.track, v, delivery));
   } else {
+    // #1664: judging a pull request delivered for several tickets counts on every ticket it covers.
+    const covered = await coveredTogether(db, bugId, bug.pullRequestUrl);
     verdicts = await db.testVerdict.findMany({
-      where: { bugId, pullRequestUrl: bug.pullRequestUrl, supersededAt: null },
+      where: { bugId: covered.length ? { in: [bugId, ...covered] } : bugId, pullRequestUrl: bug.pullRequestUrl, supersededAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: judgementSelect,
     });
@@ -171,18 +174,57 @@ export async function judgementBars(db: Db, bugIds: string[]): Promise<Map<strin
   if (!bugIds.length) return bars;
   const bugs = await db.bug.findMany({
     where: { id: { in: bugIds }, status: "done", track: { in: ["product", "security"] }, pullRequestUrl: { not: null } },
-    select: { ...judgedBugSelect, testVerdicts: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { ...judgementSelect, pullRequestUrl: true } } },
+    select: { ...judgedBugSelect, testVerdicts: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { ...judgementSelect, pullRequestUrl: true, id: true, createdAt: true } } },
   });
   if (!bugs.length) return bars;
   const rules = await loadProofRules(db, bugs[0].organisationId);
   const needed = new Map<string, number>();
+  const shared = await sharedVerdicts(db, bugs);
   for (const bug of bugs) {
     if (!needed.has(bug.projectId)) needed.set(bug.projectId, (await workflowFor(bug.projectId, db)).verdictsNeeded);
-    const verdicts = bug.testVerdicts.filter((v) => v.pullRequestUrl === bug.pullRequestUrl);
+    const own = bug.testVerdicts.filter((v) => v.pullRequestUrl === bug.pullRequestUrl);
+    const extra = shared.get(bug.id) ?? [];
+    const verdicts = extra.length ? [...own, ...extra].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)) : own;
     const { good } = countJudgements(verdicts, bug, checksFor(rules, bug));
     bars.set(bug.id, { good, needed: needed.get(bug.projectId)! });
   }
   return bars;
+}
+
+/**
+ * #1664: for the listed issues whose pull request was delivered for several tickets, the judgements on that pull
+ * request given on the other tickets it covers. Two queries for the whole page, none when nothing is bundled.
+ */
+async function sharedVerdicts<B extends { id: string; pullRequestUrl: string | null }>(db: Db, bugs: B[]) {
+  const shared = new Map<string, (Judgement & { pullRequestUrl: string | null; id: string; createdAt: Date })[]>();
+  const bundled = await db.delivery.findMany({
+    where: { bugId: { in: bugs.map((bug) => bug.id) }, bundleId: { not: null } },
+    select: { bugId: true, bundleId: true, pullRequestUrl: true },
+  });
+  if (!bundled.length) return shared;
+  const siblings = await db.delivery.findMany({
+    where: { bundleId: { in: bundled.map((row) => row.bundleId!) }, bug: { isDeleted: false } },
+    select: { bugId: true, bundleId: true, pullRequestUrl: true, bug: { select: { pullRequestUrl: true } } },
+  });
+  const coveredBy = new Map<string, Set<string>>();
+  for (const bug of bugs) {
+    const own = bundled.filter((row) => row.bugId === bug.id && row.pullRequestUrl === bug.pullRequestUrl);
+    const others = siblings.filter((row) => own.some((mine) => mine.bundleId === row.bundleId) && row.bugId !== bug.id && row.pullRequestUrl === bug.pullRequestUrl && (row.bug.pullRequestUrl === bug.pullRequestUrl || row.bug.pullRequestUrl === null));
+    if (others.length) coveredBy.set(bug.id, new Set(others.map((row) => row.bugId)));
+  }
+  if (!coveredBy.size) return shared;
+  const ids = [...new Set([...coveredBy.values()].flatMap((set) => [...set]))];
+  const verdicts = await db.testVerdict.findMany({
+    where: { bugId: { in: ids }, supersededAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { ...judgementSelect, pullRequestUrl: true, bugId: true, id: true, createdAt: true },
+  });
+  for (const bug of bugs) {
+    const covered = coveredBy.get(bug.id);
+    if (!covered) continue;
+    shared.set(bug.id, verdicts.filter((v) => covered.has(v.bugId) && v.pullRequestUrl === bug.pullRequestUrl));
+  }
+  return shared;
 }
 
 /**

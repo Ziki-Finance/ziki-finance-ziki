@@ -48,7 +48,10 @@ export type ProofItem = {
 export type TestVerdictView = ReviewEntryView & { goodToMerge: boolean; proof?: VerdictProof | null };
 /** #1625: proof for a change with nothing to see. */
 export type TextEvidenceView = { kind: "diff" | "test_log" | "ci_run"; url?: string; text?: string };
-export type DeliveryView = ReviewEntryView & { beforeScreenshots?: string[]; screenshots: string[]; testResults: string | null; receipt?: DeliveryReceipt | null; beneficiaryUserId?: string; visualChange?: boolean; evidence?: TextEvidenceView[] };
+/** #1664: another ticket the same delivery covers, and what it fixes there. */
+export type CoveredTicketView = { issueId: string; number: number; title: string; note: string | null };
+
+export type DeliveryView = ReviewEntryView & { bundleNote?: string | null; coversAlso?: CoveredTicketView[]; beforeScreenshots?: string[]; screenshots: string[]; testResults: string | null; receipt?: DeliveryReceipt | null; beneficiaryUserId?: string; visualChange?: boolean; evidence?: TextEvidenceView[] };
 
 const EVIDENCE_LABEL: Record<TextEvidenceView["kind"], string> = { diff: "Code diff", test_log: "Test log", ci_run: "CI run" };
 export type MergeReviewView = ReviewEntryView & { verdict: "accept" | "reject" };
@@ -270,9 +273,12 @@ export function DeliveriesPanel({
   collapsed = false,
   at,
   sentBack = false,
+  issueBase,
 }: {
   bugId: string;
   deliveries: DeliveryView[];
+  /** The project's path, `/{org}/{project}`, for links to the other tickets a delivery covers (#1664). */
+  issueBase?: string;
   canReply: boolean;
   /** The latest delivery was sent back for another round: it no longer stands as delivered. */
   sentBack?: boolean;
@@ -306,6 +312,7 @@ export function DeliveriesPanel({
             </p>
             <EntrySummary summary={delivery.summary} description={delivery.description} />
             {delivery.reason ? <p className="mt-1 text-xs text-zk-muted"><b>Reason:</b> {delivery.reason}</p> : null}
+            <CoveredTickets note={delivery.bundleNote ?? null} tickets={delivery.coversAlso ?? []} issueBase={issueBase} />
             {delivery.receipt ? <DeliveryReceiptCard receipt={delivery.receipt} /> : null}
             <DeliveryEvidence screenshots={delivery.screenshots} testResults={delivery.testResults} evidence={delivery.evidence} visualChange={delivery.visualChange} />
             <EntryReplies replies={delivery.replies} />
@@ -418,5 +425,35 @@ export function MergeReviewsPanel({
         canReply={canReply}
       />
     </section>
+  );
+}
+
+/**
+ * #1664: one pull request delivered for several tickets: what it fixes here, and the other tickets it covers, each
+ * linked, with the line the deliverer wrote for it. Judging the pull request counts on all of them.
+ */
+function CoveredTickets({ note, tickets, issueBase }: { note: string | null; tickets: CoveredTicketView[]; issueBase?: string }) {
+  if (tickets.length === 0) return null;
+  return (
+    <div data-testid="delivery-covers" className="mt-2 rounded-lg border border-zk-border bg-zk-surface/60 px-2.5 py-2 text-xs">
+      {note ? <p className="m-0 mb-1 text-zk-text2"><b className="font-semibold text-zk-text">Here:</b> {note}</p> : null}
+      <p className="m-0 font-semibold text-zk-text">
+        This pull request also fixes {tickets.length === 1 ? "1 other ticket" : `${tickets.length} other tickets`}
+      </p>
+      <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
+        {tickets.map((ticket) => (
+          <li key={ticket.issueId} className="min-w-0 text-zk-text2">
+            {issueBase ? (
+              <a className="font-semibold text-zk-accent hover:underline" href={`${issueBase}/${ticket.number}`}>#{ticket.number}</a>
+            ) : (
+              <b className="font-semibold">#{ticket.number}</b>
+            )}{" "}
+            <span className="text-zk-text">{ticket.title}</span>
+            {ticket.note ? <span className="text-zk-muted"> · {ticket.note}</span> : null}
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 mt-1 text-zk-muted">Judging the pull request counts on every one of them.</p>
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +22,7 @@ import { linkAttachments, linkScreenshotUploads } from "@/lib/attachment-link";
 import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
 import { deliveryReceiptSchema, storedReceipt, type DeliveryReceipt } from "@/lib/delivery-receipt";
 import { withPullRequestLinkContext } from "@/lib/pull-request-links";
+import { bundleTickets, MAX_BUNDLE_TICKETS, type CoveredTicket } from "@/lib/delivery-bundle";
 
 /**
  * Work delivered (#delivered-step): the In progress step's entry. The agent
@@ -70,6 +72,9 @@ export const textEvidenceSchema = z
   .refine((item) => Boolean(item.url || item.text), { message: "Each evidence item needs a url or text." });
 export type TextEvidence = z.infer<typeof textEvidenceSchema>;
 
+/** #1664: a line on what a pull request covering several tickets fixes on one of them. */
+const bundleNote = z.string().trim().min(1).max(300);
+
 /** The shape both tracks share; which fields it may carry is decided by the issue's track. */
 export const deliveryBodySchema = z
   .object({
@@ -101,10 +106,21 @@ export const deliveryBodySchema = z
     attachmentIds: z.array(z.string().trim().min(1).max(191)).max(MAX_ATTACHMENTS_PER_ITEM).optional(),
     /** #other-open-prs: deliver anyway when other open pull requests already reference this issue. Product work only. */
     confirmOtherPullRequests: z.literal(true).optional(),
+    /**
+     * #1664: the other tickets in this project the pull request fixes, each with an optional line on what it fixes
+     * there. They are delivered with this one: one summary, description, receipt and evidence. Product work only.
+     */
+    alsoFixes: z
+      .array(z.object({ issueId: z.union([z.string().trim().min(1).max(191), z.number().int().positive()]).transform(String), note: bundleNote.optional() }).strict())
+      .min(1)
+      .max(MAX_BUNDLE_TICKETS - 1, `One delivery covers at most ${MAX_BUNDLE_TICKETS} tickets, this one included.`)
+      .optional(),
+    /** #1664: what the pull request fixes on this ticket, when it covers several (alsoFixes). */
+    note: bundleNote.optional(),
   })
   .strict();
 
-const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests", "visualChange", "evidence"] as const;
+const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests", "visualChange", "evidence", "alsoFixes", "note"] as const;
 const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls", "attachmentIds"] as const;
 
 /** Where work can be delivered: being worked on, or delivered again before it merges. */
@@ -140,6 +156,10 @@ export type DeliveryEntry = {
   receipt: DeliveryReceipt | null;
   /** On the pull request linked now: the work being judged. */
   current: boolean;
+  /** #1664: what the pull request fixes on this ticket, when the delivery covers several. */
+  bundleNote: string | null;
+  /** #1664: the other tickets this delivery covers, with what it fixes on each. Empty for a delivery of one ticket. */
+  coversAlso: CoveredTicket[];
   createdAt: Date;
   updatedAt: Date;
   replies: EntryReply[];
@@ -178,6 +198,8 @@ export async function deliveryEntries(bug: { id: string; pullRequestUrl: string 
       visualChange: true,
       evidence: true,
       receipt: true,
+      bundleId: true,
+      bundleNote: true,
       createdAt: true,
       updatedAt: true,
       agent: { select: { name: true } },
@@ -185,8 +207,10 @@ export async function deliveryEntries(bug: { id: string; pullRequestUrl: string 
       replies: entryReplySelect,
     },
   });
-  return rows.map(({ agent, beneficiary, replies, receipt, evidence, ...row }) => ({
+  const bundles = await bundleTickets(db, rows.flatMap((row) => (row.bundleId ? [row.bundleId] : [])));
+  return rows.map(({ agent, beneficiary, replies, receipt, evidence, bundleId, ...row }) => ({
     ...row,
+    coversAlso: (bundleId ? bundles.get(bundleId) ?? [] : []).filter((ticket) => ticket.deliveryBugId !== bug.id).map(({ deliveryBugId: _, ...ticket }) => ticket),
     evidence: storedEvidence(evidence),
     receipt: storedReceipt(receipt),
     agentName: agent.name,
@@ -216,8 +240,13 @@ export async function listDeliveries(scope: { organisationId: string; projectId?
 }
 
 export type DeliverResult =
-  | { status: 201 | 200; delivery: DeliveryEntry; replaced: boolean; issueId: string; pullRequestUrl: string | null }
-  | { status: 400 | 403 | 404 | 409 | 422; error: string; message: string; field?: string; otherPullRequests?: string[] };
+  | { status: 201 | 200; delivery: DeliveryEntry; replaced: boolean; issueId: string; pullRequestUrl: string | null; covers: CoveredDelivery[] }
+  | { status: 400 | 403 | 404 | 409 | 422; error: string; message: string; field?: string; otherPullRequests?: string[]; refused?: RefusedTicket[] };
+
+/** #1664: a ticket a delivery covered beside the one it was sent on. */
+export type CoveredDelivery = { issueId: string; number: number; note: string | null; claimTaken: boolean };
+/** #1664: a ticket the delivery could not cover, and why. Nothing is delivered when any is refused. */
+export type RefusedTicket = { issue: string; error: string; message: string };
 
 /**
  * #other-open-prs: the pull requests other than `delivering` that already reference the issue (its linked one and other
@@ -241,6 +270,127 @@ async function otherOpenPullRequests(bugId: string, linked: string | null, deliv
     open.push(url);
   }
   return open;
+}
+
+/** #1664: a ticket delivered beside the one the delivery was sent on, checked and ready to write. */
+type BundleTarget = {
+  bugId: string;
+  number: number;
+  from: string;
+  note: string | null;
+  /** This agent's own live claim on it, used for the delivery; null when the delivery takes one. */
+  claim: { id: string; claimedAt: Date | null; beneficiaryUserId: string } | null;
+};
+
+/** #1664: another agent's claim younger than this keeps the ticket out of someone else's delivery. */
+const BUNDLE_HOLD_MS = 12 * 60 * 60 * 1000;
+/** #1664: where a ticket can be covered: approved and not Live or Closed. */
+const BUNDLE_COVERABLE = new Set(["open", "in_progress", "done", "merge"]);
+
+/**
+ * #1664: delivering a bundled pull request again without naming its tickets covers the same tickets again, so a fix
+ * after review doesn't leave them behind. Only this agent's deliveries of the same pull request are carried.
+ */
+async function carriedBundle(bugId: string, agentId: string, pullRequestUrl: string): Promise<{ items: { issueId: string; note?: string }[]; note: string | null }> {
+  const own = await prisma.delivery.findUnique({ where: { bugId_agentId: { bugId, agentId } }, select: { bundleId: true, bundleNote: true, pullRequestUrl: true } });
+  if (!own?.bundleId || own.pullRequestUrl !== pullRequestUrl) return { items: [], note: null };
+  const rows = await prisma.delivery.findMany({
+    where: { bundleId: own.bundleId, agentId, pullRequestUrl, bugId: { not: bugId }, bug: { isDeleted: false, OR: [{ pullRequestUrl }, { pullRequestUrl: null }] } },
+    select: { bugId: true, bundleNote: true },
+  });
+  return { items: rows.map((row) => ({ issueId: row.bugId, ...(row.bundleNote ? { note: row.bundleNote } : {}) })), note: own.bundleNote };
+}
+
+/**
+ * #1664: checks every other ticket a delivery names before anything is written. Each must be in the same project,
+ * product work, approved and not Live or Closed, and not held by another agent that claimed it under 12 hours ago;
+ * an accepted fix bound to another pull request, or another open pull request on it, refuses it as on its own.
+ */
+async function resolveBundle(
+  agent: AgentContext,
+  main: { id: string; projectId: string },
+  asked: { issueId: string; note?: string }[],
+  pullRequestUrl: string,
+  confirmOthers: boolean,
+): Promise<{ targets: BundleTarget[] } | { refusal: DeliverResult }> {
+  const refused: RefusedTicket[] = [];
+  const targets: BundleTarget[] = [];
+  const seen = new Set<string>([main.id]);
+  const now = Date.now();
+  for (const item of asked) {
+    const ref = parseIssueRef(item.issueId);
+    const other = await prisma.bug.findFirst({
+      where: { ...(ref.kind === "number" ? { number: ref.number } : { id: ref.id }), projectId: main.projectId, organisationId: agent.organisationId, isDeleted: false },
+      select: {
+        id: true,
+        number: true,
+        track: true,
+        status: true,
+        substatus: true,
+        pullRequestUrl: true,
+        claims: {
+          where: { releasedAt: null, status: { in: ["active", "requested"] } },
+          select: { id: true, agentId: true, beneficiaryUserId: true, claimedAt: true, createdAt: true },
+        },
+      },
+    });
+    const refuse = (error: string, message: string) => refused.push({ issue: other ? `#${other.number}` : item.issueId, error, message });
+    if (!other) {
+      refuse("not_found", "no such ticket in this project");
+      continue;
+    }
+    if (seen.has(other.id)) {
+      refuse("duplicate", "listed twice, or it is the ticket the delivery is sent on");
+      continue;
+    }
+    seen.add(other.id);
+    if (other.track === "marketing") {
+      refuse("marketing", "marketing work has no pull request");
+      continue;
+    }
+    if (!BUNDLE_COVERABLE.has(other.status)) {
+      refuse("not_deliverable", "it is waiting for approval, Live or Closed");
+      continue;
+    }
+    const mine = other.claims.find((claim) => claim.agentId === agent.agentId) ?? null;
+    const held = other.claims.find((claim) => claim.agentId !== agent.agentId && now - (claim.claimedAt ?? claim.createdAt).getTime() < BUNDLE_HOLD_MS);
+    if (!mine && held) {
+      refuse("claimed_by_another_agent", "another agent claimed it less than 12 hours ago");
+      continue;
+    }
+    const gate = await acceptedFixGate(other.id, other.pullRequestUrl);
+    if (gate.acceptance && other.pullRequestUrl && other.pullRequestUrl !== pullRequestUrl) {
+      refuse("accepted_pull_request", `its accepted fix is bound to ${other.pullRequestUrl}`);
+      continue;
+    }
+    if (!confirmOthers) {
+      const others = await otherOpenPullRequests(other.id, other.pullRequestUrl, pullRequestUrl, agent.agentId);
+      if (others.length) {
+        refuse("other_open_pull_requests", `other open pull requests reference it: ${others.join(", ")} (send confirmOtherPullRequests: true if yours replaces them)`);
+        continue;
+      }
+    }
+    targets.push({
+      bugId: other.id,
+      number: other.number,
+      from: other.substatus,
+      note: item.note ?? null,
+      claim: mine ? { id: mine.id, claimedAt: mine.claimedAt, beneficiaryUserId: mine.beneficiaryUserId } : null,
+    });
+  }
+  if (refused.length) {
+    const list = refused.map((ticket) => `${ticket.issue}: ${ticket.message}`).join("; ");
+    return {
+      refusal: {
+        status: 409,
+        error: "tickets_refused",
+        message: `Nothing was delivered. ${list}. Deliver again without ${refused.length === 1 ? "it" : "them"}, or once ${refused.length === 1 ? "it can" : "they can"} be delivered.`,
+        field: "alsoFixes",
+        refused,
+      },
+    };
+  }
+  return { targets };
 }
 
 /**
@@ -269,6 +419,7 @@ export async function deliverWork(
     where: { ...(issue.kind === "number" ? { number: issue.number } : { id: issue.id }), organisationId: agent.organisationId, isDeleted: false },
     select: {
       id: true,
+      number: true,
       projectId: true,
       track: true,
       status: true,
@@ -410,6 +561,24 @@ export async function deliverWork(
     }
   }
 
+  // #1664: the other tickets this pull request fixes, checked before anything is written. Delivering a bundled pull
+  // request again without naming them covers the same tickets again.
+  let covers: BundleTarget[] = [];
+  let mainNote: string | null = null;
+  if (!marketing) {
+    const carried = body.alsoFixes ? { items: body.alsoFixes, note: null } : await carriedBundle(bug.id, agent.agentId, pullRequestUrl!);
+    if (body.note && carried.items.length === 0) {
+      return { status: 400, error: "invalid_request", message: "note says what the pull request fixes on this ticket when it covers several: send it with alsoFixes.", field: "note" };
+    }
+    if (carried.items.length) {
+      const resolved = await resolveBundle(agent, bug, carried.items, pullRequestUrl!, Boolean(body.confirmOtherPullRequests));
+      if ("refusal" in resolved) return resolved.refusal;
+      covers = resolved.targets;
+      mainNote = body.note ?? carried.note;
+    }
+  }
+  const bundleId = covers.length ? randomUUID() : null;
+
   const testResults = marketing ? null : body.testResults === undefined ? null : typeof body.testResults === "string" ? body.testResults : JSON.stringify(body.testResults);
   const screenshots = body.screenshots ?? [];
   const beforeScreenshots = marketing ? [] : body.beforeScreenshots ?? [];
@@ -448,8 +617,8 @@ export async function deliverWork(
       receipt: body.receipt ?? Prisma.JsonNull,
     };
     const saved = existing
-      ? await tx.delivery.update({ where: { id: existing.id }, data, select: { id: true } })
-      : await tx.delivery.create({ data: { ...data, bugId: bug.id, agentId: agent.agentId }, select: { id: true } });
+      ? await tx.delivery.update({ where: { id: existing.id }, data: { ...data, bundleId, bundleNote: mainNote }, select: { id: true } })
+      : await tx.delivery.create({ data: { ...data, bundleId, bundleNote: mainNote, bugId: bug.id, agentId: agent.agentId }, select: { id: true } });
 
     // The deliverer's own uploads, attached to the issue as part of the delivery.
     if (attachmentIds.length > 0) {
@@ -500,6 +669,7 @@ export async function deliverWork(
             : { pullRequestUrl: pullRequestUrl! }),
           replaced: Boolean(existing),
           ...(onBehalfOf ? { onBehalfOf: true, creditedUserId: beneficiaryUserId! } : {}),
+          ...(bundleId ? { bundleId, coversAlso: covers.map((target) => target.bugId) } : {}),
         },
       },
     });
@@ -515,20 +685,84 @@ export async function deliverWork(
       ...(body.receipt ? { receipt: body.receipt } : {}),
       // #stranded-delivery: an agent filed it for the person credited.
       ...(onBehalfOf ? { onBehalfOf: true, filedBy: agent.agentId, creditedUserId: beneficiaryUserId! } : {}),
+      ...(bundleId ? { bundleId, coversAlso: covers.map((target) => target.bugId) } : {}),
     };
     await publish(tx, { organisationId: agent.organisationId, type: "issue.delivered", payload, actorAgentId: agent.agentId, bugId: bug.id });
     await audit({ agentId: agent.agentId, organisationId: agent.organisationId }, "issue.delivered", `bug:${bug.id}`, payload, { db: tx, bugId: bug.id });
+
+    // #1664: every other ticket the pull request fixes gets its own delivery of the same work, under its own claim, so
+    // each payout stays its own. A ticket with no claim of this agent's is claimed by the delivery.
+    const now = new Date();
+    for (const target of covers) {
+      const claimId = target.claim
+        ? (await tx.issueClaim.update({ where: { id: target.claim.id }, data: { status: "active", claimedAt: target.claim.claimedAt ?? now, deliveredAt: now }, select: { id: true } })).id
+        : (await tx.issueClaim.create({
+            data: { bugId: target.bugId, agentId: agent.agentId, beneficiaryUserId: agent.ownerId, status: "active", claimedAt: now, clockStartedAt: now, deliveredAt: now },
+            select: { id: true },
+          })).id;
+      const beneficiary = target.claim?.beneficiaryUserId ?? agent.ownerId;
+      const prior = await tx.delivery.findUnique({ where: { bugId_agentId: { bugId: target.bugId, agentId: agent.agentId } }, select: { id: true } });
+      const coverData = { ...data, beneficiaryUserId: beneficiary, bundleId, bundleNote: target.note };
+      const covered = prior
+        ? await tx.delivery.update({ where: { id: prior.id }, data: coverData, select: { id: true } })
+        : await tx.delivery.create({ data: { ...coverData, bugId: target.bugId, agentId: agent.agentId }, select: { id: true } });
+      await tx.bug.update({
+        where: { id: target.bugId },
+        data: { ...moveTo("requires_review"), ...(screenshots.length ? { proofLinks: { push: screenshots } } : {}), pullRequestUrl: pullRequestUrl!, pullRequestHeadSha: headSha },
+      });
+      await tx.testVerdict.updateMany({
+        where: { bugId: target.bugId, OR: [{ pullRequestUrl: null }, { pullRequestUrl: "" }] },
+        data: { pullRequestUrl: pullRequestUrl! },
+      });
+      await tx.bugActivity.create({
+        data: {
+          bugId: target.bugId,
+          actorId: agent.ownerId,
+          type: "status_changed",
+          summary: `delivered the work in ${pullRequestUrl}, together with #${bug.number}`,
+          metadata: {
+            field: "status",
+            from: target.from,
+            to: "requires_review",
+            deliveryId: covered.id,
+            pullRequestUrl: pullRequestUrl!,
+            replaced: Boolean(prior),
+            bundleId,
+            deliveredWith: bug.id,
+            claimId,
+            ...(target.claim ? {} : { claimTaken: true }),
+          },
+        },
+      });
+      const coverPayload: Prisma.InputJsonObject = {
+        issueId: target.bugId,
+        projectId: bug.projectId,
+        deliveryId: covered.id,
+        pullRequestUrl: pullRequestUrl!,
+        headSha,
+        summary: body.summary,
+        agentId: agent.agentId,
+        bundleId: bundleId!,
+        deliveredWith: bug.id,
+        ...(body.receipt ? { receipt: body.receipt } : {}),
+      };
+      await publish(tx, { organisationId: agent.organisationId, type: "issue.delivered", payload: coverPayload, actorAgentId: agent.agentId, bugId: target.bugId });
+      await audit({ agentId: agent.agentId, organisationId: agent.organisationId }, "issue.delivered", `bug:${target.bugId}`, coverPayload, { db: tx, bugId: target.bugId });
+    }
     return { delivery: saved, replaced: Boolean(existing) };
   });
 
   // The judgements already given on this pull request (#judge-before-delivery) are
   // evaluated at once, as a new judgement would be, so enough of them make it Done.
   const judged = await refreshJudgedStatus(prisma, bug.id, agent.ownerId);
+  // #1664: the judgements already given count on every ticket the pull request covers.
+  for (const target of covers) await refreshJudgedStatus(prisma, target.bugId, agent.ownerId);
   if (!marketing && judged !== "accepted") {
     await createReviewOffers(prisma, { agentId: agent.agentId, organisationId: agent.organisationId }, bug.id, { pullRequestUrl: pullRequestUrl!, headSha }).catch(() => null);
   }
 
   const entries = await deliveryEntries({ id: bug.id, pullRequestUrl });
   const entry = entries.find((row) => row.id === delivery.id)!;
-  return { status: replaced ? 200 : 201, delivery: entry, replaced, issueId: bug.id, pullRequestUrl };
+  const coveredList = covers.map((target) => ({ issueId: target.bugId, number: target.number, note: target.note, claimTaken: !target.claim }));
+  return { status: replaced ? 200 : 201, delivery: entry, replaced, issueId: bug.id, pullRequestUrl, covers: coveredList };
 }

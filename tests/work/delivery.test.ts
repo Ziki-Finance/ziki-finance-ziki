@@ -25,7 +25,7 @@ const db = vi.hoisted(() => {
       reviewOffer: { findFirst: vi.fn() },
       agentAuditEvent: { findFirst: vi.fn() },
       pullRequestReport: { findFirst: vi.fn() },
-      delivery: { findMany: vi.fn(), findFirst: vi.fn(async () => null) },
+      delivery: { findMany: vi.fn(), findFirst: vi.fn(async () => null), findUnique: vi.fn(async () => null) },
       attachment: { count: vi.fn() },
       $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     },

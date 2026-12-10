@@ -19,6 +19,7 @@ import { gateReport, latestPullRequestReport, type StoredPullRequestReport } fro
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
 import { judgeBlockKind } from "@/lib/agent-api/judge-block";
 import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
+import { coveredTogether } from "@/lib/delivery-bundle";
 import { latestSendBack, type SendBackView } from "@/lib/send-backs";
 import { settleForceMerged } from "@/lib/agent-api/force-merge";
 import { deliveredClaim, verdictClass } from "@/lib/agent-api/merge-verdicts";
@@ -476,7 +477,10 @@ export async function submitTestVerdict(
     // #deeper-testing: a card rated too easy gets a row of a kind it doesn't have yet.
     if (body.proof?.rating === "too_easy") await suggestRowAfterRating(prisma, bug.id);
     // #delivered-step: enough independent judgements move it to Done, or back to Open.
+    // #1664: a pull request delivered for several tickets is judged on all of them.
+    const covered = await coveredTogether(prisma, bug.id, pullRequestUrl);
     const moved = await refreshJudgedStatus(prisma, bug.id, agent.ownerId);
+    for (const other of covered) await refreshJudgedStatus(prisma, other, agent.ownerId);
     // #1621: a verdict that sent the work back says why and what clears it.
     const sentBack = moved === "open" || moved === "in_progress" ? await latestSendBack(prisma, bug.id) : null;
     // #force-merge: enough judgements move force-merged work On dev, or mark it Live · Broken.

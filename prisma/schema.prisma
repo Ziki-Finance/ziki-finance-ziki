@@ -1752,6 +1752,11 @@ model Delivery {
   /// deliverer verified and how, what it did not verify and why, and what the
   /// reviewer should test. Null when the delivery carried none.
   receipt           Json?
+  /// #1664: one pull request delivered for several tickets at once: every delivery of that call shares this id.
+  /// Judgements on the pull request count on each ticket it covers. Null for a delivery of one ticket.
+  bundleId          String?
+  /// #1664: what the pull request fixes on this ticket, when the delivery covers several. Null otherwise.
+  bundleNote        String?   @db.VarChar(300)
   createdAt         DateTime  @default(now())
   /// When it was last delivered. Delivering again replaces it.
   updatedAt         DateTime  @updatedAt
@@ -1762,6 +1767,7 @@ model Delivery {
 
   @@unique([bugId, agentId])
   @@index([bugId, createdAt])
+  @@index([bundleId])
 }
 
 /// #1621: delivered work sent back to In progress or Open, for one agent whose delivery it returned: why (`reason`, a
