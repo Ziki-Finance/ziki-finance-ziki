@@ -45,9 +45,6 @@ export type WorkFeedItem = {
   /** The row's thumbnail: the files on it, else the delivery's screenshots (links) of how it looks now. */
   files: { id: string; name: string; type: string; size: number }[];
   screenshots: string[];
-  canVerify: boolean;
-  /** Already judged good to merge: Verify shows as done. */
-  verified: boolean;
   /** Live work nobody has confirmed yet: "Looks fine" moves it to Delivered (#live-confirmed). */
   canConfirm: boolean;
   /** Live work someone confirmed (Live · Confirmed). */
@@ -71,7 +68,7 @@ export type WorkFeedItem = {
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
 /**
- * A card's action button (Verify, Confirm), styled as the ideas list's original button (#idea-path): solid green,
+ * A card's action button (Confirm), styled as the ideas list's original button (#idea-path): solid green,
  * raised, small bold text after a thumbs-up, with a hover and a press, unlike the flat pills that only say where
  * something is.
  */
@@ -127,7 +124,7 @@ export function StatusBadge({ substatus, className = "" }: { substatus: Substatu
 /**
  * The Overview's list (#work-feed): its title with the tabs and the Status filter on top, then a white card per piece
  * of work, newest first (the Work Feed mixes its statuses): who is on it, its title, its number, project and when it
- * last moved, and a pill on the right with its status, or Verify on delivered work. Clicking a card opens the issue.
+ * last moved, and a pill on the right with its status, or Confirm on delivered work. Clicking a card opens the issue.
  */
 /** Work Feed sections shown above New ideas (#work-feed-sections): In Progress. */
 const FIRST_GROUPS = new Set(["active"]);
@@ -262,7 +259,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                     {/* #1706: delivered work shows its pull request is attached, and opens it. */}
                     {item.pullRequestUrl && (item.kind === "delivered" || item.kind === "live") ? <PullRequestChip url={item.pullRequestUrl} /> : null}
                     {/* On the right, one thing: the progress bar on work being worked on (accepted and merging work
-                        included, though it was delivered), else Verify on delivered work, Confirm on live work, else
+                        included, though it was delivered), else Confirm on delivered or live work, else
                         its status. */}
                     {item.stalledSince ? (
                       <StalledLabel item={item} className="max-sm:hidden" />
@@ -482,7 +479,7 @@ function StalledLabel({ item, className = "" }: { item: WorkFeedItem; className?
   );
 }
 
-/** Above an Verify or Confirm: the one-word state the work is in, small, in its colour and with its icon. */
+/** Above a Confirm: the one-word state the work is in, small, in its colour and with its icon. */
 function StateLine({ substatus }: { substatus: Substatus }) {
   const badge = STATUS_BADGE[substatus];
   return (

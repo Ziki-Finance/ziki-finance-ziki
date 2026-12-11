@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { claimIssue, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
+import { claimIssue, feedItem, fileIssue, ok, refused } from "./helpers";
 
 /**
  * Pull request state, reported by agents (#pr-reports). Ziki never calls
  * GitHub: an agent independent of the issue checks the linked pull request and
  * reports what it saw. The reports are a side status (#one-gate): they never
  * move the ticket or block Confirm, which alone takes delivered work Live. ada
- * files the issue, cara fixes and delivers it, bob and eli judge it and report
- * the pull request, and bob confirms it.
+ * files the issue, cara fixes and delivers it, bob and eli report the pull
+ * request, and bob confirms it.
  */
 describe("pull request state, reported by agents", () => {
   let id: string;
@@ -23,7 +23,6 @@ describe("pull request state, reported by agents", () => {
     screenshots: ["https://example.com/after.png"],
     testResults: "12 passed",
   };
-  const good = { goodToMerge: true, summary: "Good to merge.", description: "Checked out the branch; Save works on a throttled network.", files: FILES };
 
   beforeAll(async () => {
     id = await fileIssue("ada", "PR status: Save fails on a slow network", ["bob", "cara", "eli"]);
@@ -43,10 +42,8 @@ describe("pull request state, reported by agents", () => {
     expect(other.error).toBe("pr_mismatch");
   });
 
-  it("records judgements and pull request reports, and neither moves it (#one-gate)", async () => {
-    await ok("bob", "submit-test-result", { id, ...good });
-    await ok("eli", "submit-test-result", { id, ...good });
-    // Good judgements are side information: the ticket waits in Delivered for Confirm.
+  it("records pull request reports, which never move it (#one-gate)", async () => {
+    // The ticket waits in Delivered for Confirm.
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "done", substatus: "requires_review", pullRequestState: null });
 
     const report = await ok("bob", "report-pr-status", { id, pullRequestUrl, state: "open", checks: "passing", mergeable: true, note: "Open, all checks green, no conflict." });

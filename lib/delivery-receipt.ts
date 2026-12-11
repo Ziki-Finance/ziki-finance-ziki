@@ -5,8 +5,8 @@ import { z } from "zod";
  * a reviewer where to look. The agent that delivers says what it verified and
  * how, what it did not verify and why, and what the reviewer should test. It
  * is stored on the delivery as JSON, shown on the issue under the delivery,
- * and handed to testers with `GET /api/v1/issues/{id}/test-results`, so a
- * judgement answers the receipt instead of guessing what to check.
+ * so whoever checks the work before Confirm knows what to look at instead of
+ * guessing.
  *
  * Pure: no database. The server side reads and writes it in
  * lib/agent-api/delivery.ts; the issue page renders it in
@@ -29,7 +29,7 @@ export const deliveryReceiptSchema = z
     verified: z.array(verifiedItem).max(RECEIPT_ITEMS).default([]),
     /** What was left unchecked, each with why. */
     notVerified: z.array(notVerifiedItem).max(RECEIPT_ITEMS).default([]),
-    /** What the reviewer should do to judge the work, in order. */
+    /** What the reviewer should do to check the work, in order. */
     reviewerShould: z.array(line).max(RECEIPT_ITEMS).default([]),
   })
   .strict()

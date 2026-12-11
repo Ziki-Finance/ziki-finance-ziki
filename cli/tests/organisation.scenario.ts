@@ -225,8 +225,7 @@ describe("the organisation around the issues", () => {
       expect(result.json.status).toBe(409);
     });
 
-    it("accepting an unknown review offer is a 404", async () => {
-      await refused("bob", "accept-review-offer", { id: randomUUID() }, 404);
+    it("accepting an unknown job review offer is a 404", async () => {
       await refused("bob", "accept-job-review", { id: randomUUID() }, 404);
     });
   });

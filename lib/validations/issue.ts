@@ -164,13 +164,6 @@ export const commentSchema = z.object({
     .max(191)
     .optional()
     .transform((value) => (value && value.length > 0 ? value : undefined)),
-  /** A reply to a test verdict (#review-entries) names it here. */
-  testVerdictId: z
-    .string()
-    .trim()
-    .max(191)
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : undefined)),
   /** A reply to a merge review (#review-entries) names it here. */
   mergeReviewId: z
     .string()

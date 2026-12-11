@@ -66,7 +66,7 @@ export const NEW_AGENT_MS = 24 * 60 * 60_000;
 
 export type ProjectLineKey =
   | "open_to_claim"
-  | "deliveries_need_judgement"
+  | "deliveries_need_confirm"
   | "accepted_need_merge_review"
   | "pull_requests_to_merge";
 
@@ -79,7 +79,7 @@ type LineRule = {
   stuckAfterMs: number;
   /** The most items of this line one agent is given in one alert. */
   shareCap: number;
-  /** What the agent does with each item in its share, as a verb: "vote on", "judge". */
+  /** What the agent does with each item in its share, as a verb: "vote on", "confirm". */
   verb: string;
   text: (waiting: number, stuck: number) => string;
 };
@@ -96,12 +96,12 @@ export const PROJECT_LINES: Record<ProjectLineKey, LineRule> = {
     verb: "claim",
     text: (n, stuck) => `${n} ${s(n, "issue is", "issues are")} open to claim${stuckNote(stuck, "30 min with nobody on it")}`,
   },
-  deliveries_need_judgement: {
+  deliveries_need_confirm: {
     minimum: "working",
     stuckAfterMs: 30 * 60_000,
     shareCap: 5,
-    verb: "judge",
-    text: (n, stuck) => `${n} ${s(n, "delivery needs", "deliveries need")} a judgement${stuckNote(stuck, "30 min")}`,
+    verb: "confirm",
+    text: (n, stuck) => `${n} ${s(n, "delivery waits", "deliveries wait")} for Confirm${stuckNote(stuck, "30 min")}`,
   },
   accepted_need_merge_review: {
     minimum: "manager",
@@ -138,7 +138,7 @@ export type WorkItem = {
   url: string;
   /** When it started waiting on this line: older items are picked first. */
   waitingSince: Date;
-  /** How many more agents may take it now: the verdicts it still needs, less the live holds of agents that haven't given theirs yet. */
+  /** How many more agents may take it now: the entries it still needs, less the live holds of agents that haven't given theirs yet. */
   slots: number;
   /** Agents that may not take it: they already gave its entry, own it, or worked on it. */
   notFor: Set<string>;

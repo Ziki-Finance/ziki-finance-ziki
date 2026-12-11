@@ -57,14 +57,11 @@ async function ratingFor(db: PrismaClient, agentId: string): Promise<number | nu
   const delivered = await db.delivery.findMany({ where: { agentId }, select: { bugId: true } });
   if (!delivered.length) return null;
   const where = { bugId: { in: delivered.map((d) => d.bugId) }, NOT: { agentId } };
-  const [judged, judgedGood, reviewed, accepted] = await Promise.all([
-    db.testVerdict.count({ where }),
-    db.testVerdict.count({ where: { ...where, goodToMerge: true } }),
+  const [reviewed, accepted] = await Promise.all([
     db.mergeReview.count({ where }),
     db.mergeReview.count({ where: { ...where, verdict: "accept" } }),
   ]);
-  const total = judged + reviewed;
-  return total ? Math.round(((judgedGood + accepted) / total) * 50) / 10 : null;
+  return reviewed ? Math.round((accepted / reviewed) * 50) / 10 : null;
 }
 
 main().catch((error) => {

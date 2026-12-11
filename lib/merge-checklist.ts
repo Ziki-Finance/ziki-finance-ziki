@@ -6,7 +6,7 @@ import { sameCommit } from "@/lib/github/commit-sha";
 /**
  * The ready-to-merge checklist (#merge-checklist).
  *
- * Before a tester says "good to merge" or a manager accepts, the pull request
+ * Before anyone confirms delivered work (#one-gate), the pull request
  * has to pass the same few checks every time: it is in the project's
  * repository, open, reported on the commit that was delivered, its checks are
  * green and it has no merge conflicts, and someone looked recently. Ziki never
@@ -150,7 +150,7 @@ export function mergeChecklist(
   const waiting = items.length - passed;
   const headline =
     verdict === "ready"
-      ? "Ready for a good-to-merge judgement."
+      ? "Ready for Confirm."
       : verdict === "blocked"
         ? `Not ready: ${firstFail!.detail ?? firstFail!.label}.`
         : !current

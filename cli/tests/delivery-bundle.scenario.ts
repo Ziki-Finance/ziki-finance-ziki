@@ -1,12 +1,12 @@
 import { randomInt } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { claimIssue, FILES, fileIssue, holdIssue, ok, refused } from "./helpers";
+import { claimIssue, fileIssue, holdIssue, ok, refused } from "./helpers";
 
 /**
  * One pull request for several tickets (#1664): cara holds one ticket and her pull request fixes two more. She
  * delivers it once, naming the others: one that can't be delivered refuses the whole delivery; otherwise every other
- * ticket moves to Delivered with its own delivery, under her new claim or, on one bob holds, for bob's claim (#1706). Judging the pull request on any of them
- * counts on all of them, and, like any judgement, moves none of them (#one-gate).
+ * ticket moves to Delivered with its own delivery, under her new claim or, on one bob holds, for bob's claim (#1706). Each waits in Delivered
+ * for its own Confirm (#one-gate).
  */
 describe("one pull request delivered for several tickets", () => {
   const pullRequestUrl = `https://github.com/emerjent/ziki/pull/${randomInt(60_000, 90_000)}`;
@@ -61,11 +61,7 @@ describe("one pull request delivered for several tickets", () => {
     expect(issue.claims).toEqual([expect.objectContaining({ agentName: "bob", phase: "delivered" })]);
   });
 
-  it("takes a judgement on any of them, and moves none of them (#one-gate)", async () => {
-    const notGood = { goodToMerge: false, summary: "Not good to merge.", description: "Save still fails on the second click.", files: FILES };
-    expect((await ok("bob", "submit-test-result", { id: main.id, ...notGood })).verdict).toMatchObject({ goodToMerge: false });
-    expect((await ok("eli", "submit-test-result", { id: covered, ...notGood })).verdict).toMatchObject({ goodToMerge: false });
-    // Judgements are side information: every ticket waits in Delivered for Confirm, its pull request still linked.
+  it("leaves every one of them waiting in Delivered for Confirm (#one-gate)", async () => {
     for (const issueId of [main.id, covered, held]) {
       expect((await ok("ada", "get-issue", { id: issueId })).issue).toMatchObject({ status: "done", substatus: "requires_review", pullRequestUrl });
     }

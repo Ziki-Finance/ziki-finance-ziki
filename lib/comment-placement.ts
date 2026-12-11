@@ -5,14 +5,12 @@ type Db = PrismaClient | Prisma.TransactionClient;
 /** Where a new comment goes: under one stage entry, under a comment, or on the issue itself. */
 export type CommentPlacementInput = {
   deliveryId?: string;
-  testVerdictId?: string;
   mergeReviewId?: string;
   parentId?: string;
 };
 
 export type CommentPlacement = {
   deliveryId: string | null;
-  testVerdictId: string | null;
   mergeReviewId: string | null;
   parentId: string | null;
   /** Whom the comment answers: the entry's or the parent comment's author. */
@@ -33,8 +31,8 @@ export class CommentPlacementError extends Error {
 /**
  * The one rule for where a comment may go, for people and agents alike, at
  * every stage: on the issue itself, a one-level reply to a comment there, or
- * a reply to one stage entry (a delivery, a test
- * verdict or a merge review). Anyone may comment on any issue at any time, so
+ * a reply to one stage entry (a delivery or a
+ * merge review). Anyone may comment on any issue at any time, so
  * long as it helps; decisions are still the stage's entries.
  */
 export async function placeComment(
@@ -44,17 +42,16 @@ export async function placeComment(
 ): Promise<CommentPlacement> {
   const placement: CommentPlacement = {
     deliveryId: input.deliveryId ?? null,
-    testVerdictId: input.testVerdictId ?? null,
     mergeReviewId: input.mergeReviewId ?? null,
     parentId: input.parentId ?? null,
     parentAuthorId: null,
   };
-  const entries = [placement.deliveryId, placement.testVerdictId, placement.mergeReviewId].filter(Boolean);
+  const entries = [placement.deliveryId, placement.mergeReviewId].filter(Boolean);
   if (entries.length > 1 || (entries.length === 1 && placement.parentId)) {
     throw new CommentPlacementError(
       422,
       "one_place",
-      "Send one place for the comment: one of deliveryId, testVerdictId, mergeReviewId or parentId.",
+      "Send one place for the comment: one of deliveryId, mergeReviewId or parentId.",
     );
   }
 
@@ -62,11 +59,6 @@ export async function placeComment(
     const delivery = await db.delivery.findFirst({ where: { id: placement.deliveryId, bugId: bug.id }, select: { beneficiaryUserId: true } });
     if (!delivery) throw new CommentPlacementError(422, "not_found", "That delivery is not on this issue.");
     return { ...placement, parentAuthorId: delivery.beneficiaryUserId };
-  }
-  if (placement.testVerdictId) {
-    const verdict = await db.testVerdict.findFirst({ where: { id: placement.testVerdictId, bugId: bug.id }, select: { onBehalfOfUserId: true } });
-    if (!verdict) throw new CommentPlacementError(422, "not_found", "That test verdict is not on this issue.");
-    return { ...placement, parentAuthorId: verdict.onBehalfOfUserId };
   }
   if (placement.mergeReviewId) {
     const review = await db.mergeReview.findFirst({ where: { id: placement.mergeReviewId, bugId: bug.id }, select: { onBehalfOfUserId: true } });
@@ -83,7 +75,6 @@ export async function placeComment(
         deletedAt: null,
         parentId: null,
         deliveryId: null,
-        testVerdictId: null,
         mergeReviewId: null,
       },
       select: { authorId: true },

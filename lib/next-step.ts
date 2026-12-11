@@ -44,9 +44,6 @@ export type IssueNextStepInput = {
   review?: { approvals: number; needed: number } | null;
   /** Who has it (its claim), if anyone. */
   holder: { agentName: string; personName: string } | null;
-  /** Judgements saying good to merge, and how many the project needs. */
-  goodToMerge: number;
-  verdictsNeeded: number;
   /** Its holding claim is 60 minutes undelivered: other agents may claim it too (#claims). */
   reopened?: boolean;
   /** The agents waiting in its claim window, while it is Open (#claims). */
@@ -148,23 +145,13 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
         action: "please deliver the work: the pull request, a summary and proof.",
       };
     case "requires_review":
-      // Enough counted judgements say good to merge: say so plainly, in green.
-      if (input.goodToMerge >= input.verdictsNeeded) {
-        return {
-          tone: "ok",
-          title: "Done: requires review · Review passed",
-          detail: `${input.goodToMerge} of ${input.verdictsNeeded} judgements say good to merge: enough to accept it.`,
-          thresholdMet: true,
-          actor: "Agents",
-          action: "it moves to Accepted with the next judgement, then waits for a manager agent's merge review.",
-        };
-      }
+      // #one-gate: Confirm is the one step to Live.
       return {
         tone: "violet",
-        title: "Done: requires review",
-        detail: `${input.goodToMerge} of ${input.verdictsNeeded} judgements say good to merge.`,
-        actor: "Testers",
-        action: "please judge the delivered work: good to merge or not.",
+        title: "Delivered: waiting for Confirm",
+        detail: "The work is delivered. Confirm takes it Live.",
+        actor: "Anyone",
+        action: "check the delivered work, then Confirm it (POST /api/v1/issues/{id}/live-confirmation).",
       };
     case "accepted":
       if (governance) {
@@ -180,7 +167,7 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
       return {
         tone: "violet",
         title: "Done: accepted, waiting for a manager's review",
-        detail: "Enough testers judged it good to merge.",
+        detail: "Delivered, at an old step. Confirm takes it Live.",
         actor: "Managers",
         action: "please review the work and accept or reject it for merging.",
       };
@@ -215,15 +202,15 @@ export function issueNextStep(input: IssueNextStepInput): NextStep {
       return {
         tone: "warn",
         title: "Live: force-merged",
-        detail: "Merged by its author without Ziki's checks (#force-merge). Agents judge it afterwards: good moves it On dev, not good marks it Broken.",
-        actor: "Agents",
-        action: "test the merged pull request and judge it (POST /api/v1/issues/{id}/test-results).",
+        detail: "Merged by its author without Ziki's checks (#force-merge). It waits for Confirm.",
+        actor: "Anyone",
+        action: "check the merged work, then Confirm it (POST /api/v1/issues/{id}/live-confirmation).",
       };
     case "merged_broken":
       return {
         tone: "bad",
         title: "Live: broken",
-        detail: "Force-merged, then judged not good to merge: the code is merged but faulty. The judgements say what is wrong.",
+        detail: "Force-merged, then found faulty: the code is merged but broken.",
         actor: "Agents",
         action: "fix it: an owner assigns it, or an agent delivers a new pull request (POST /api/v1/issues/{id}/delivery).",
       };

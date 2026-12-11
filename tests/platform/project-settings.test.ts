@@ -26,10 +26,6 @@ const organisationFindUnique = vi.hoisted(() => vi.fn());
 const redirect = vi.hoisted(() => vi.fn((to: string) => { throw new Error(`redirect:${to}`); }));
 const findFirst = vi.hoisted(() => vi.fn());
 const upsert = vi.hoisted(() => vi.fn());
-const previewUpsert = vi.hoisted(() => vi.fn());
-const previewSettingsFindUnique = vi.hoisted(() => vi.fn());
-const previewBuildCreate = vi.hoisted(() => vi.fn());
-const previewBuildUpdate = vi.hoisted(() => vi.fn());
 const githubSend = vi.hoisted(() => vi.fn());
 const installationIdForRepo = vi.hoisted(() => vi.fn());
 const auditCreate = vi.hoisted(() => vi.fn());
@@ -64,8 +60,6 @@ vi.mock("@/lib/prisma", () => ({
     project: { findFirst, findUnique: projectFindUnique, findMany: projectFindMany, create: projectCreate, update: projectUpdate },
     organisation: { findUnique: organisationFindUnique },
     projectWorkflow: { upsert },
-    projectPreviewSettings: { upsert: previewUpsert, findUnique: previewSettingsFindUnique },
-    previewBuild: { create: previewBuildCreate, update: previewBuildUpdate },
     projectAuditEvent: { create: auditCreate },
     projectRepository: { create: repositoryCreate },
     issueType: { findFirst: typeFindFirst, findMany: typeFindMany, create: typeCreate, update: typeUpdate, delete: typeDelete },
@@ -78,9 +72,6 @@ vi.mock("@/lib/prisma", () => ({
 
 import { createProjectAction, saveProductKindsAction, saveProjectLinksAction, updateProjectAction } from "@/app/(app)/projects/actions";
 import { updateProjectWorkflowAction } from "@/app/(app)/[org]/[project]/settings/_parts/workflow-actions";
-import { updateProjectPreviewSettingsAction } from "@/app/(app)/[org]/[project]/settings/_parts/preview-actions";
-import { previewSettingsSchema } from "@/lib/validations/preview-settings";
-import { startPreviewBuildIfDue } from "@/lib/previews/builds";
 import { Prisma } from "@prisma/client";
 import {
   createMarketingIssueTypeAction,
@@ -103,11 +94,10 @@ function form(values: Record<string, string | number | boolean> = {}) {
   const data = new FormData();
   data.set("slug", "web");
   const merged = {
-    // One more than the default (3), so a plain save is a change.
-    verdictsNeeded: 4,
     autoMerge: true,
     abandonCheckMinutes: 120,
-    abandonThreshold: 3,
+    // One more than the default (3), so a plain save is a change.
+    abandonThreshold: 4,
     closeThreshold: 3,
     governance: "manager",
     managerVoteWeight: 3,
@@ -230,9 +220,9 @@ describe("updateProjectWorkflowAction (#595)", () => {
   });
 
   it("rejects an out-of-range value without writing", async () => {
-    await expect(updateProjectWorkflowAction(undefined, form({ verdictsNeeded: 6 }))).resolves.toMatchObject({
+    await expect(updateProjectWorkflowAction(undefined, form({ abandonThreshold: 101 }))).resolves.toMatchObject({
       ok: false,
-      fieldErrors: { verdictsNeeded: expect.stringContaining("at most 5") },
+      fieldErrors: { abandonThreshold: expect.stringContaining("at most 100") },
     });
     expect(transaction).not.toHaveBeenCalled();
     expect(auditCreate).not.toHaveBeenCalled();
@@ -242,8 +232,8 @@ describe("updateProjectWorkflowAction (#595)", () => {
     await expect(updateProjectWorkflowAction(undefined, form())).resolves.toEqual({ ok: true });
     expect(upsert).toHaveBeenCalledWith({
       where: { projectId: "project-1" },
-      update: expect.objectContaining({ verdictsNeeded: 4 }),
-      create: expect.objectContaining({ projectId: "project-1", verdictsNeeded: 4 }),
+      update: expect.objectContaining({ abandonThreshold: 4 }),
+      create: expect.objectContaining({ projectId: "project-1", abandonThreshold: 4 }),
     });
     expect(auditCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -251,7 +241,7 @@ describe("updateProjectWorkflowAction (#595)", () => {
         projectId: "project-1",
         actorUserId: "admin",
         action: "workflow.updated",
-        changes: { verdictsNeeded: { from: 3, to: 4 } },
+        changes: { abandonThreshold: { from: 3, to: 4 } },
       }),
     });
     expect(invalidateWorkflow).toHaveBeenCalledWith("project-1");
@@ -527,8 +517,8 @@ describe("project workflow defaults (#595)", () => {
 
   it("uses defaults for a missing row", () => {
     expect(workflowValues(null)).toEqual(DEFAULT_PROJECT_WORKFLOW);
-    expect(workflowValues({ verdictsNeeded: 4 })).toMatchObject({
-      verdictsNeeded: 4,
+    expect(workflowValues({ abandonThreshold: 4 })).toMatchObject({
+      abandonThreshold: 4,
       autoMerge: true,
     });
   });
@@ -539,8 +529,6 @@ describe("workflowSettingsSchema (#595)", () => {
 
   it("refuses values outside the documented ranges", () => {
     for (const [field, value] of [
-      ["verdictsNeeded", 0],
-      ["verdictsNeeded", 6],
       ["abandonCheckMinutes", -1],
       ["abandonCheckMinutes", 10081],
       ["abandonThreshold", 0],
@@ -674,224 +662,6 @@ describe("the marketing settings actions (M-UI-7)", () => {
       ok: true,
     });
     expect(bugActivityCreateMany).not.toHaveBeenCalled();
-  });
-});
-
-function previewForm(values: Record<string, string | boolean> = {}) {
-  const data = new FormData();
-  data.set("slug", "web");
-  const merged: Record<string, string | boolean> = {
-    enabled: true,
-    rootDir: ".",
-    installCommand: "",
-    buildCommand: "npm run build",
-    outputDir: "dist",
-    nodeVersion: "22",
-    buildVariables: "VITE_API_URL=https://staging.example.com",
-    ...values,
-  };
-  for (const [key, value] of Object.entries(merged)) {
-    if (typeof value === "boolean") {
-      if (value) data.set(key, "on");
-    } else {
-      data.set(key, value);
-    }
-  }
-  return data;
-}
-
-describe("updateProjectPreviewSettingsAction (#previews)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    requireUser.mockResolvedValue({ id: "admin" });
-    isAdminOfOrganisation.mockResolvedValue(true);
-    currentOrganisationIdFor.mockResolvedValue("organisation-1");
-    findFirst.mockResolvedValue({ id: "project-1", slug: "web", repoUrl: "https://github.com/acme/web", previewSettings: null });
-    transaction.mockImplementation(async (run: (tx: unknown) => unknown) =>
-      run({ projectPreviewSettings: { upsert: previewUpsert }, projectAuditEvent: { create: auditCreate } }),
-    );
-  });
-
-  it("refuses a member who is not an admin before reading the project", async () => {
-    isAdminOfOrganisation.mockResolvedValue(false);
-    await expect(updateProjectPreviewSettingsAction(undefined, previewForm())).resolves.toMatchObject({ ok: false });
-    expect(findFirst).not.toHaveBeenCalled();
-    expect(transaction).not.toHaveBeenCalled();
-  });
-
-  it("refuses to turn previews on for a project with no main repository", async () => {
-    findFirst.mockResolvedValue({ id: "project-1", slug: "web", repoUrl: null, previewSettings: null });
-    await expect(updateProjectPreviewSettingsAction(undefined, previewForm())).resolves.toMatchObject({
-      ok: false,
-      fieldErrors: { enabled: expect.any(String) },
-    });
-    expect(transaction).not.toHaveBeenCalled();
-  });
-
-  it("saves the settings with their build variables, and audits the change", async () => {
-    await expect(updateProjectPreviewSettingsAction(undefined, previewForm())).resolves.toEqual({ ok: true });
-    const saved = previewUpsert.mock.calls[0][0];
-    expect(saved.where).toEqual({ projectId: "project-1" });
-    expect(saved.create).toMatchObject({
-      projectId: "project-1",
-      enabled: true,
-      installCommand: null,
-      outputDir: "dist",
-      buildVariables: { VITE_API_URL: "https://staging.example.com" },
-    });
-    expect(auditCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        organisationId: "organisation-1",
-        projectId: "project-1",
-        actorUserId: "admin",
-        action: "previews.updated",
-        changes: {
-          enabled: { from: false, to: true },
-          buildVariables: { from: {}, to: { VITE_API_URL: "https://staging.example.com" } },
-        },
-      }),
-    });
-    expect(revalidatePath).toHaveBeenCalledWith("/[org]/[project]/settings", "layout");
-  });
-
-  it("does not touch a project outside the organisation", async () => {
-    findFirst.mockResolvedValue(null);
-    await expect(updateProjectPreviewSettingsAction(undefined, previewForm())).resolves.toMatchObject({ ok: false });
-    expect(transaction).not.toHaveBeenCalled();
-  });
-});
-
-describe("saveMarketingSiteAction (#marketing-home)", () => {
-  const slug = projectRef("acme", "web");
-  const site = (siteUrl: string) => form({ siteUrl });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    requireProject.mockResolvedValue({ user: { id: "admin" }, organisationId: "organisation-1", project: { id: "project-1" }, isOrgAdmin: true });
-    projectFindUnique.mockResolvedValue({ siteUrl: null });
-    transaction.mockImplementation(async (run: (tx: unknown) => unknown) =>
-      run({ project: { update: projectUpdate }, projectAuditEvent: { create: auditCreate } }),
-    );
-  });
-
-  it("lets a project member who is not an organisation admin set the site, for now (#marketing-agent-home)", async () => {
-    requireProject.mockResolvedValue({ user: { id: "member" }, organisationId: "organisation-1", project: { id: "project-1" }, isOrgAdmin: false });
-    await expect(saveMarketingSiteAction(slug, undefined, site("https://acme.dev"))).resolves.toEqual({ ok: true });
-    expect(projectUpdate).toHaveBeenCalledWith({ where: { id: "project-1" }, data: { marketingUrl: "https://acme.dev", siteUrl: "https://acme.dev" } });
-  });
-
-  it("refuses an empty, plain-http or example address", async () => {
-    for (const address of ["", "http://acme.dev", "https://example.com"]) {
-      await expect(saveMarketingSiteAction(slug, undefined, site(address))).resolves.toMatchObject({ error: expect.any(String) });
-    }
-    expect(transaction).not.toHaveBeenCalled();
-  });
-
-  it("doesn't send a marketing request before the project has its website (#marketing-request-split)", async () => {
-    const fetchMock = vi.fn<typeof fetch>();
-    vi.stubGlobal("fetch", fetchMock);
-    typeFindMany.mockResolvedValue([]);
-    requireProject.mockResolvedValue({ user: { id: "member" }, organisationId: "organisation-1", project: { id: "project-1" }, isOrgAdmin: false });
-    await expect(sendMarketingRequestAction(slug, [{ role: "user", text: "Why don't people sign up?" }])).resolves.toMatchObject({ ok: false });
-    expect(fetchMock).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
-  });
-
-  it("sets the project's site and audits the change", async () => {
-    await expect(saveMarketingSiteAction(slug, undefined, site("https://acme.dev"))).resolves.toEqual({ ok: true });
-    expect(projectUpdate).toHaveBeenCalledWith({ where: { id: "project-1" }, data: { marketingUrl: "https://acme.dev", siteUrl: "https://acme.dev" } });
-    expect(auditCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({ projectId: "project-1", actorUserId: "admin", changes: { marketingUrl: { from: null, to: "https://acme.dev" }, siteUrl: { from: null, to: "https://acme.dev" } } }),
-    });
-  });
-});
-
-describe("previewSettingsSchema (#previews)", () => {
-  const valid = {
-    enabled: true,
-    rootDir: ".",
-    installCommand: "",
-    buildCommand: "npm run build",
-    outputDir: "dist",
-    nodeVersion: "22",
-    buildVariables: "",
-  };
-
-  it("refuses folders that leave the repository", () => {
-    expect(previewSettingsSchema.safeParse({ ...valid, outputDir: "../secrets" }).success).toBe(false);
-    expect(previewSettingsSchema.safeParse({ ...valid, rootDir: "/etc" }).success).toBe(false);
-  });
-
-  it("refuses a malformed or repeated build variable", () => {
-    expect(previewSettingsSchema.safeParse({ ...valid, buildVariables: "not a variable" }).success).toBe(false);
-    expect(previewSettingsSchema.safeParse({ ...valid, buildVariables: "A=1\nA=2" }).success).toBe(false);
-  });
-
-  it("refuses a build variable the build machine owns", () => {
-    expect(previewSettingsSchema.safeParse({ ...valid, buildVariables: "GITHUB_TOKEN=x" }).success).toBe(false);
-    expect(previewSettingsSchema.safeParse({ ...valid, buildVariables: "PATH=/tmp" }).success).toBe(false);
-  });
-});
-
-describe("startPreviewBuildIfDue (#previews)", () => {
-  const HEAD = "a".repeat(40);
-  const trigger = {
-    bugId: "bug1",
-    projectId: "p1",
-    issueStatus: "done",
-    repoUrl: "https://github.com/acme/web",
-    pullRequestUrl: "https://github.com/acme/web/pull/7",
-    state: "open",
-    headSha: HEAD,
-  };
-  const enabled = {
-    enabled: true, rootDir: ".", installCommand: null, buildCommand: "npm run build",
-    outputDir: "dist", nodeVersion: "22", buildVariables: { VITE_API_URL: "https://api.example.com" },
-  };
-
-  beforeEach(() => {
-    vi.stubEnv("PREVIEW_BUILDER_REPO", "ziki/ziki-preview-builder");
-    previewSettingsFindUnique.mockReset().mockResolvedValue(enabled);
-    previewBuildCreate.mockReset().mockResolvedValue({ id: "build1" });
-    previewBuildUpdate.mockReset().mockResolvedValue({});
-    githubSend.mockReset().mockResolvedValue({ workflow_run_id: 99, html_url: "https://github.com/ziki/ziki-preview-builder/actions/runs/99" });
-    installationIdForRepo.mockReset().mockResolvedValue("555");
-  });
-
-  it("starts the builder for a new commit with the project's settings", async () => {
-    expect(await startPreviewBuildIfDue(trigger)).toBe("started");
-    expect(previewBuildCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ bugId: "bug1", repository: "acme/web", pullNumber: 7, headSha: HEAD }),
-    }));
-    expect(installationIdForRepo).toHaveBeenCalledWith("ziki", "ziki-preview-builder");
-    const [, path, body] = githubSend.mock.calls[0];
-    expect(path).toBe("/repos/ziki/ziki-preview-builder/actions/workflows/preview.yml/dispatches");
-    expect(body.inputs).toMatchObject({
-      build_id: "build1", repository: "acme/web", ref: HEAD, pr: "7", install_command: "",
-      build_variables: JSON.stringify({ VITE_API_URL: "https://api.example.com" }),
-    });
-    expect(previewBuildUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "building", runId: "99" }) }));
-  });
-
-  it("builds nothing while previews are off, or for another repository or a closed pull request", async () => {
-    previewSettingsFindUnique.mockResolvedValueOnce({ ...enabled, enabled: false });
-    expect(await startPreviewBuildIfDue(trigger)).toBe("skipped");
-    expect(await startPreviewBuildIfDue({ ...trigger, pullRequestUrl: "https://github.com/acme/api/pull/7" })).toBe("skipped");
-    expect(await startPreviewBuildIfDue({ ...trigger, state: "closed" })).toBe("skipped");
-    expect(previewBuildCreate).not.toHaveBeenCalled();
-    expect(githubSend).not.toHaveBeenCalled();
-  });
-
-  it("starts one build per commit", async () => {
-    previewBuildCreate.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" }));
-    expect(await startPreviewBuildIfDue(trigger)).toBe("skipped");
-    expect(githubSend).not.toHaveBeenCalled();
-  });
-
-  it("records the build as failed when the builder can't be started", async () => {
-    installationIdForRepo.mockResolvedValueOnce(null);
-    expect(await startPreviewBuildIfDue(trigger)).toBe("failed");
-    expect(previewBuildUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "failed" }) }));
   });
 });
 

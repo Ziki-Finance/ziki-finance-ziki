@@ -26,7 +26,6 @@ const newest =(...dates: (Date | null | undefined)[]): Date | null =>
 export const ACTED_EVENT_TYPES = [
   "idea.verdict",
   "issue.confirmation",
-  "issue.test_verdict",
   "issue.pull_request_reported",
   "issue.delivered",
   "review.completed",

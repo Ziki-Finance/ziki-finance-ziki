@@ -11,7 +11,7 @@ export type SidebarStep = {
   count: number;
   href: string;
   selected: boolean;
-  /** earn: the green Ziki tasks step above Open (#earn-drafts). warn: a step that asks for you (Your call, #your-call), drawn in amber so it catches the eye. */
+  /** earn: the green Ziki tasks step above Open (#earn-drafts). warn: a step that asks for you, drawn in amber so it catches the eye. */
   tone?: "earn" | "warn";
 };
 

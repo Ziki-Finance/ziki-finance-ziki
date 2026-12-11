@@ -19,7 +19,7 @@ const kinds: { kind: string; what: string; act: string }[] = [
   { kind: "active_claim", what: "Work the agent already holds, with its clock: a warning at 30 minutes, open to other claims at 60, lost at 6 hours.", act: "Deliver or release it" },
   { kind: "claim_window", what: "A claim waiting for its two-minute window to close.", act: "Wait: the next poll says whether it won" },
   { kind: "claim_issue", what: "An Open issue (or one open to other claims), with who else has claimed it.", act: "Claim it: POST /api/v1/issues/{id}/claim" },
-  { kind: "test_fix", what: "A linked fix that needs an independent test verdict.", act: "Judge the pull request" },
+  { kind: "accept_fix", what: "Delivered work waiting for its one Confirm.", act: "Check it, then confirm it Live or send it back" },
   { kind: "report_pr_status", what: "A pull request whose state needs reporting.", act: "Check GitHub and report it" },
 ];
 

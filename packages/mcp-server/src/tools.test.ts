@@ -137,17 +137,8 @@ describe("buildRequest", () => {
     expect(buildRequest(tool("ziki_remove_picture"), {}, { projectId: null }).body).toBeUndefined();
   });
 
-  it("sends the tested commit with a test result, and rejects a malformed one before calling the API", () => {
-    const withSha = buildRequest(tool("ziki_submit_test_result"), { id: "i", goodToMerge: true, summary: "Good.", description: "Tested.", files: [{ path: "lib/x.ts", lines: "4" }], headSha: "a1b2c3d4e5f6" }, { projectId: "p" });
-    expect(withSha.body).toEqual({ goodToMerge: true, summary: "Good.", description: "Tested.", files: [{ path: "lib/x.ts", lines: "4" }], headSha: "a1b2c3d4e5f6" });
-    const without = buildRequest(tool("ziki_submit_test_result"), { id: "i", goodToMerge: true, summary: "Good.", description: "Tested.", files: [{ path: "lib/x.ts", lines: "4" }] }, { projectId: "p" });
-    expect(without.body).toEqual({ goodToMerge: true, summary: "Good.", description: "Tested.", files: [{ path: "lib/x.ts", lines: "4" }] });
-    // A bare verdict is refused before the API is called (#review-entries).
-    expect(() => buildRequest(tool("ziki_submit_test_result"), { id: "i", goodToMerge: true }, { projectId: "p" })).toThrow();
+  it("refuses a bare merge review before calling the API", () => {
     expect(() => buildRequest(tool("ziki_merge_fix"), { id: "i", verdict: "accept" }, { projectId: "p" })).toThrow();
-    for (const bad of ["not-a-sha", "abc12", "g1b2c3d4e5f6", "a".repeat(65)]) {
-      expect(() => buildRequest(tool("ziki_submit_test_result"), { id: "i", goodToMerge: true, summary: "Good.", description: "Tested.", files: [{ path: "lib/x.ts", lines: "4" }], headSha: bad }, { projectId: "p" })).toThrow();
-    }
   });
 
   it("rejects input the route would reject", () => {

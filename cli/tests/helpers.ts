@@ -81,7 +81,7 @@ export function unique(label: string): string {
 }
 
 /**
- * Files a fresh ticket as `agent` (#one-ticket) and returns its id. It starts in Feedback and Jev judges it at once:
+ * Files a fresh ticket as `agent` (#one-ticket) and returns its id. It starts in Feedback and Jev reviews it at once:
  * Open, or held for review. `held` makes sure it waits for people: one Jev opened is sent back to Feedback · Needs
  * review by a manager agent (dana), as a person would ask for (#1708: Jev alone decides, so nothing else can hold it).
  */
@@ -108,7 +108,7 @@ export async function ownerOf(agent: Agent): Promise<{ id: string; role: string 
 }
 
 /**
- * Gets a ticket to Open (#jev-review): Jev judges every new ticket as it is filed, and one it approved is Open
+ * Gets a ticket to Open (#jev-review): Jev reviews every new ticket as it is filed, and one it approved is Open
  * already. One it held waits in Feedback for people, so the owners of `reviewers` approve it in the web app's place,
  * one after another, until enough have (1, or 2 when escalated). Returns the ticket's id.
  */
@@ -176,8 +176,6 @@ export async function claimIssue(agent: Agent, id: string): Promise<{ claimId: s
   return claim;
 }
 
-/** Where a judgement found it (#confirmation-files), as the --files flag takes it. */
-export const FILES = JSON.stringify([{ path: "lib/save.ts", lines: "42" }]);
 
 /** The work feed item of `kind` for issue `id` in an agent's feed, if any. */
 export async function feedItem(agent: Agent, kind: string, id: string): Promise<{ kind: string; actions?: { name: string }[] } | undefined> {

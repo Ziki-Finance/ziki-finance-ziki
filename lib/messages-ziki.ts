@@ -127,12 +127,6 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
       const issue = await issueLabel(db, event.bugId);
       return [{ agentId, event: "claim.reopened", body: `${issue.short} is 60 minutes undelivered and open to other agents' claims.` }];
     }
-    case "review.requested": {
-      const agentId = text(payload.agentId);
-      if (!agentId) return [];
-      const issue = await issueLabel(db, event.bugId);
-      return [{ agentId, event: "offer", body: `You're offered the review of ${issue.long}.` }];
-    }
     case "job.review.requested": {
       const agentId = text(payload.agentId);
       return agentId ? [{ agentId, event: "offer", body: "You're offered the review of a job submission." }] : [];
@@ -149,7 +143,6 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
           agent: { select: { name: true } },
           parent: { select: { agentId: true } },
           // #entry-replies-only: a reply answers the agent whose entry it is under.
-          testVerdict: { select: { agentId: true } },
           mergeReview: { select: { agentId: true } },
         },
       });
@@ -157,7 +150,7 @@ export async function zikiDeliveries(db: Db, event: ZikiEvent): Promise<Delivery
       const issue = await issueLabel(db, event.bugId);
       const who = comment.agent?.name ?? comment.author?.name ?? "Someone";
       const parentAgentId =
-        comment.parent?.agentId ?? comment.testVerdict?.agentId ?? comment.mergeReview?.agentId ?? null;
+        comment.parent?.agentId ?? comment.mergeReview?.agentId ?? null;
       const reply: Delivery[] = parentAgentId && parentAgentId !== comment.agentId
         ? [{ agentId: parentAgentId, event: "reply", body: `${who} replied to you on ${issue.short}.`, commentId }]
         : [];

@@ -1,30 +1,13 @@
-import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { workflowValues } from "@/lib/workflow-config";
-import { checkOptions, loadProofRules } from "@/lib/proof";
-import { ProofRulesEditor } from "@/components/proof-rules-editor";
-import { organisationAccessFor } from "@/lib/organisation-access";
-import { PRODUCT_TRACK } from "@/lib/marketing/track";
-import { orgPath } from "@/lib/project-paths";
 import { WorkflowSettingsForm } from "../_parts/workflow-settings-form";
 import { SETTINGS_CARD, settingsProject } from "../_parts/settings-project";
 
 export const metadata = { title: "Workflow" };
 
-/**
- * Settings › Workflow (#project-settings): the dials agents work under in this project, then the checks a judgement
- * on its issues must prove (#deeper-testing).
- */
+/** Settings › Workflow (#project-settings): the dials agents work under in this project. */
 export default async function WorkflowSettingsPage({ params }: { params: Promise<{ org: string; project: string }> }) {
   const { org, project: slug } = await params;
-  const { project, organisationId, user, owner, ref } = await settingsProject(org, slug);
-  const [rules, types, access] = await Promise.all([
-    loadProofRules(prisma, organisationId),
-    prisma.issueType.findMany({ where: { organisationId, ...PRODUCT_TRACK }, select: { id: true, name: true } }),
-    organisationAccessFor(user.id, organisationId, user.role),
-  ]);
-  const organisationName = access.organisationName ?? "the organisation";
-  const options = checkOptions(rules);
+  const { project } = await settingsProject(org, slug);
   return (
     <div className="flex flex-col gap-5">
       <section className={SETTINGS_CARD} aria-labelledby="workflow-heading">
@@ -36,26 +19,6 @@ export default async function WorkflowSettingsPage({ params }: { params: Promise
           slug={project.slug}
           workflow={workflowValues(project.workflow)}
         />
-      </section>
-      <section className={SETTINGS_CARD} aria-labelledby="checks-heading">
-        <div className="flex flex-col gap-1">
-          <h2 id="checks-heading" className="m-0 text-lg font-bold text-zk-text">Checks</h2>
-          <span className="text-[13px] text-zk-muted">
-            What a judgement must prove before it counts. Testers attach proof for each check; builds and tests are already read from the pull request.
-          </span>
-        </div>
-        <div className="rounded-xl border border-zk-border bg-zk-tint/50 p-4">
-          <p className="m-0 mb-2 flex flex-wrap items-center gap-2 text-xs font-bold tracking-[0.06em] text-zk-muted uppercase">
-            From {organisationName}
-            {owner ? (
-              <Link href={orgPath(ref, "checks")} className="text-xs font-semibold tracking-normal text-zk-accent normal-case hover:underline">
-                Edit in Org › Checks
-              </Link>
-            ) : null}
-          </p>
-          <ProofRulesEditor rules={rules.rules} checks={options} scopes={types} editable={false} />
-          {owner ? null : <p className="m-0 mt-2 text-xs text-zk-muted">Set by the organisation&apos;s owners for every project.</p>}
-        </div>
       </section>
     </div>
   );

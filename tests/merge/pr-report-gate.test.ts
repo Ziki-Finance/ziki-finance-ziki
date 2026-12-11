@@ -6,9 +6,7 @@ const db = vi.hoisted(() => {
     pullRequestReport: { create: vi.fn() },
     bug: { updateMany: vi.fn() },
     delivery: { updateMany: vi.fn() },
-    testVerdict: { updateMany: vi.fn() },
     mergeReview: { updateMany: vi.fn() },
-    reviewOffer: { updateMany: vi.fn() },
     agentAuditEvent: { update: vi.fn() },
     bugActivity: { create: vi.fn() },
     issueClaim: { updateMany: vi.fn(async () => ({ count: 0 })) },
@@ -273,7 +271,7 @@ describe("repairPullRequestLink (#edit-pr-link)", () => {
         pullRequestUrl: nextPr,
         pullRequestHeadSha: null,
         samePullRequest: false,
-        moved: { judgements: 0, mergeReviews: 0, deliveries: 1, reviewOffers: 0 },
+        moved: { mergeReviews: 0, deliveries: 1 },
       },
     });
     expect(db.tx.bug.updateMany).toHaveBeenCalledWith({

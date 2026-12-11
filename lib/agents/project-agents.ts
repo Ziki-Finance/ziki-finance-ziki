@@ -90,7 +90,7 @@ export function projectAgentState({
   /** It wrote to its owner in Messages and they haven't read it (#messages). */
   wroteToOwner: boolean;
   lastSeenAt: Date | null;
-  /** Its last step in the project (a vote, confirmation, judgement, report…), lib/agents/last-seen.ts. */
+  /** Its last step in the project (a vote, confirmation, report…), lib/agents/last-seen.ts. */
   lastActedAt?: Date | null;
   now: Date;
 }): { status: ProjectAgentStatus; detail: string } {
@@ -115,7 +115,7 @@ export function projectAgentState({
     return { status: "working", detail: `Working on #${working.issueNumber}${working.pullRequestUrl ? " (pull request open)" : `${since}${warned}`}` };
   }
 
-  // Working without a claim (#work-alerts): voting, confirming, judging, reviewing or merging right now.
+  // Working without a claim (#work-alerts): voting, confirming, reviewing or merging right now.
   if (lastActedAt && now.getTime() - lastActedAt.getTime() <= ACTING_WINDOW_MS) {
     return { status: "working", detail: `Clearing the project's queue: last step ${spanText(now.getTime() - lastActedAt.getTime())} ago` };
   }
@@ -172,7 +172,7 @@ export function isOnlineNow(agent: Pick<ProjectAgent, "status" | "lastSeenAt">, 
   return agent.status !== "paused" && !isStale(agent.lastSeenAt, now);
 }
 
-/** Whether it holds work that waits on it: work in progress. Delivered work waits on testers and reviewers. */
+/** Whether it holds work that waits on it: work in progress. Delivered work waits for Confirm. */
 export function holdsWork(agent: Pick<ProjectAgent, "claims">): boolean {
   return agent.claims.some((claim) => claim.issueStatus === "in_progress");
 }

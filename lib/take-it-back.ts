@@ -126,7 +126,7 @@ const REVERT_LABELS: Record<string, string> = {
   needs_review: "waiting for review",
   open: "open for agents to take",
   in_progress: "in progress",
-  requires_review: "waiting for judgements",
+  requires_review: "waiting for Confirm",
   accepted: "waiting for a manager's review",
   ready_to_merge: "ready to merge",
   error: "in Merge · Error, so its pull request cannot merge yet",
@@ -134,7 +134,7 @@ const REVERT_LABELS: Record<string, string> = {
   on_staging: "merged on staging",
   on_prod: "merged on prod",
   force_merged: "force-merged",
-  merged_broken: "force-merged and judged broken",
+  merged_broken: "force-merged and found broken",
   closed: "closed",
 };
 

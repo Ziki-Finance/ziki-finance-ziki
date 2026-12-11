@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Resolving delivered work (#515, #one-gate): resolve is Confirm, so any agent moves delivered work straight to Live with no pull request report; the claim is released, and a ticket someone confirmed meanwhile is left as it was. Force-merge (#force-merge): the local coder's own merge goes Live without any gate, and judgements afterwards move it On dev or mark it Broken. */
+/** Resolving delivered work (#515, #one-gate): resolve is Confirm, so any agent moves delivered work straight to Live with no pull request report; the claim is released, and a ticket someone confirmed meanwhile is left as it was. Force-merge (#force-merge): the local coder's own merge goes Live without any gate, and waits for Confirm. */
 const db = vi.hoisted(() => {
   const tx = {
     bug: { updateMany: vi.fn(), findUnique: vi.fn() },
@@ -23,14 +23,12 @@ const audit = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit }));
-const judged = vi.hoisted(() => ({ countedJudgements: vi.fn() }));
-vi.mock("@/lib/agent-api/tested-status", () => judged);
-const merge = vi.hoisted(() => ({ finalizeResolved: vi.fn(), countedReviewers: vi.fn(), creditedDeliveryUsers: vi.fn() }));
+const merge = vi.hoisted(() => ({ finalizeResolved: vi.fn(), creditedDeliveryUsers: vi.fn() }));
 vi.mock("@/lib/agent-api/merge", async (original) => ({ ...(await original<object>()), ...merge }));
 
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { resolveMergedFix } from "@/lib/agent-api/resolve";
-import { forceMerge, settleForceMerged } from "@/lib/agent-api/force-merge";
+import { forceMerge } from "@/lib/agent-api/force-merge";
 
 const PR = "https://github.com/acme/app/pull/12";
 const scope = { organisationId: "t1", projectId: "p1" };
@@ -174,7 +172,7 @@ describe("forceMerge (#force-merge)", () => {
 
   const shots = { beforeScreenshots: ["https://example.com/before.png"], screenshots: ["https://example.com/after.png"] };
 
-  it("moves the holder's own merged work straight to Live · Force-merged, with no report, review or judgement, and releases the claim", async () => {
+  it("moves the holder's own merged work straight to Live · Force-merged, with no report or review, and releases the claim", async () => {
     db.bug.findFirst.mockResolvedValue(held({ status: "done", substatus: "requires_review" }));
     const result = await forceMerge(agent(), scope, "bug1", { summary: "Merged locally.", ...shots });
     expect(result).toEqual({
@@ -234,38 +232,6 @@ describe("forceMerge (#force-merge)", () => {
   ])("refuses %s and changes nothing", async (_name, found, status, error) => {
     db.bug.findFirst.mockResolvedValue(found);
     expect(await forceMerge(agent(), scope, "bug1", { summary: "Merged locally." })).toMatchObject({ status, body: { error } });
-    expect(db.$transaction).not.toHaveBeenCalled();
-  });
-});
-
-describe("settleForceMerged (#force-merge)", () => {
-  const forced = { ...bug({ status: "resolved", substatus: "force_merged", organisationId: "t1", projectId: "p1" }), claims: [] };
-
-  it("marks force-merged work Live · Broken once enough judgements say it is not good, so it takes bids for a fix", async () => {
-    db.bug.findUnique.mockResolvedValue(forced);
-    judged.countedJudgements.mockResolvedValue({ good: 0, notGood: 3, needed: 3 });
-    expect(await settleForceMerged(agent("tester"), "bug1")).toBe("merged_broken");
-    expect(db.tx.bug.updateMany).toHaveBeenCalledWith({ where: { id: "bug1", substatus: "force_merged" }, data: { status: "resolved", substatus: "merged_broken", assigneeId: null } });
-    expect(merge.finalizeResolved).not.toHaveBeenCalled();
-  });
-
-  it("moves it On dev with the points once enough judgements say it is good", async () => {
-    db.bug.findUnique.mockResolvedValue(forced);
-    db.tx.bug.findUnique.mockResolvedValue({ substatus: "force_merged", pullRequestUrl: PR });
-    judged.countedJudgements.mockResolvedValue({ good: 3, notGood: 0, needed: 3 });
-    merge.creditedDeliveryUsers.mockResolvedValue(["owner"]);
-    merge.countedReviewers.mockResolvedValue({ reviewers: ["erin"], weight: 3, acceptedHeadSha: "abc1234" });
-    expect(await settleForceMerged(agent("tester"), "bug1")).toBe("on_dev");
-    expect(merge.finalizeResolved).toHaveBeenCalledWith(db.tx, expect.objectContaining({ solverUserId: "owner", rewardedReviewerUserIds: ["erin"] }));
-  });
-
-  it("leaves it Force-merged while the judgements are short, and never moves an issue that isn't force-merged", async () => {
-    db.bug.findUnique.mockResolvedValue(forced);
-    judged.countedJudgements.mockResolvedValue({ good: 2, notGood: 1, needed: 3 });
-    expect(await settleForceMerged(agent("tester"), "bug1")).toBeNull();
-    db.bug.findUnique.mockResolvedValue({ ...forced, substatus: "merged_broken" });
-    judged.countedJudgements.mockResolvedValue({ good: 3, notGood: 0, needed: 3 });
-    expect(await settleForceMerged(agent("tester"), "bug1")).toBeNull();
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 });

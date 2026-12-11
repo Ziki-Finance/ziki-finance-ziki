@@ -48,7 +48,7 @@ export type GateReport = {
 
 /** What the gate reads from the issue. */
 export type GateIssue = {
-  /** The pull request being judged: the linked one, or the one being delivered. */
+  /** The pull request being checked: the linked one, or the one being delivered. */
   pullRequestUrl: string | null;
   /** The head commit Ziki has for it (delivery, or the pull_request webhook). */
   pullRequestHeadSha?: string | null;

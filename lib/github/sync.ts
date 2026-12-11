@@ -12,7 +12,6 @@ import { readPullRequest } from "@/lib/github/pull-request-snapshot";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
 import { installationIdForPullRequest, PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { asSnapshot, type PullRequestSnapshot } from "@/lib/github/snapshot-types";
-import { followIssuePreviewBuilds, startPreviewBuildIfDue } from "@/lib/previews/builds";
 import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
@@ -230,9 +229,6 @@ export async function syncPullRequestStatus(
     return { reportId: report.id, moved, changed: true };
   });
 
-  // #previews: build the new commit, and follow the builds already started.
-  await previewsAfterRead(bug, pullRequestUrl, snapshot);
-
   // The one rule (lib/github/apply.ts): a closed, unmerged pull request clears the link on work not yet delivered,
   // with the closer's reason. Delivered and merging work was already sent back above (`releaseStepFor`).
   // Only for issues that were before delivery when this read started: delivered work it just sent back keeps its link.
@@ -246,28 +242,6 @@ export async function syncPullRequestStatus(
   };
 }
 
-
-/** Previews never hold up or fail a GitHub read. */
-async function previewsAfterRead(
-  bug: { id: string; projectId: string; status: string; project: { repoUrl: string | null } },
-  pullRequestUrl: string,
-  snapshot: PullRequestSnapshot,
-): Promise<void> {
-  try {
-    await startPreviewBuildIfDue({
-      bugId: bug.id,
-      projectId: bug.projectId,
-      issueStatus: bug.status,
-      repoUrl: bug.project.repoUrl,
-      pullRequestUrl,
-      state: snapshot.state,
-      headSha: snapshot.headSha,
-    });
-    await followIssuePreviewBuilds(bug.id);
-  } catch (error) {
-    console.error("[previews] after GitHub read", error);
-  }
-}
 
 /** Issues whose linked pull request is `owner/repo#number`, for webhooks. */
 export async function issuesForPullRequest(owner: string, repo: string, number: number): Promise<string[]> {

@@ -13,7 +13,6 @@ const db = vi.hoisted(() => ({
 }));
 const mocks = vi.hoisted(() => ({
   idleInProgress: vi.fn(),
-  strandedDelivery: vi.fn(),
   inProgressWork: vi.fn(),
   publish: vi.fn(),
   audit: vi.fn(),
@@ -21,7 +20,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/auth-helpers", () => ({ requireSuperAdmin: vi.fn() }));
 vi.mock("@/lib/agent-api/idle", async (original) => ({ ...await original<typeof import("@/lib/agent-api/idle")>(), idleInProgress: mocks.idleInProgress, inProgressWork: mocks.inProgressWork }));
-vi.mock("@/lib/agent-api/stranded-delivery", () => ({ strandedDelivery: mocks.strandedDelivery }));
 vi.mock("@/lib/agent-api/events", () => ({ publish: mocks.publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: mocks.audit }));
 vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ managerVoteWeight: 2, abandonThreshold: 2, abandonCheckMinutes: 120 })) }));
@@ -71,7 +69,6 @@ beforeEach(() => {
   db.$transaction.mockImplementation((run: (tx: typeof db) => unknown) => run(db));
   mocks.idleInProgress.mockResolvedValue(idleWork());
   mocks.inProgressWork.mockResolvedValue(null);
-  mocks.strandedDelivery.mockResolvedValue(null);
 });
 
 describe("revoked claim release activity (#622)", () => {
@@ -152,12 +149,6 @@ describe("reclaiming idle In progress work nobody holds (#idle)", () => {
     for (const ownerId of ["owner-cara", "owner-ada"]) {
       await expect(reclaimIssue(manager(ownerId), "p1", "b8")).resolves.toMatchObject({ reason: "idle" });
     }
-  });
-
-  it("refuses a linked pull request with enough good judgements, which is delivered instead", async () => {
-    mocks.strandedDelivery.mockResolvedValue({ pullRequestUrl: "https://github.com/emerjent/ziki/pull/9", goodVerdicts: 2, needed: 2 });
-    await expect(reclaimIssue(manager(), "p1", "b8")).rejects.toMatchObject({ status: 409, body: expect.objectContaining({ error: "stranded_delivery" }) });
-    expect(db.bug.updateMany).not.toHaveBeenCalled();
   });
 });
 

@@ -13,9 +13,7 @@ import { reviewerConflict, type ReviewedBug } from "@/lib/agents/independence";
 import { PROD_CONFIRMATIONS_NEEDED } from "@/lib/live-confirm";
 import type { AgentLevel, WorkTrack } from "@prisma/client";
 import { findClaimableIssues } from "@/lib/agent-api/contributor";
-import { verdictClass, type VerdictClass } from "@/lib/agent-api/merge-verdicts";
-import { findReviewableIssues } from "@/lib/agent-api/reviewer";
-import { REVIEW_OFFER_TTL_MS } from "@/lib/agent-api/review-offer";
+import { REVIEW_OFFER_TTL_MS } from "@/lib/jobs/review";
 import { isThresholdOnly, managerWeightNote, tallyLine, weightedTally } from "@/lib/governance";
 import { CLOSE_REASON_MEANING, closeReasonLabel, closeTallies, isCloseReason, type CloseTally } from "@/lib/close-reasons";
 import { listJobs } from "@/lib/jobs/create";
@@ -26,8 +24,6 @@ import { abandonTally } from "@/lib/agent-api/abandon";
 import { findIdleInProgress } from "@/lib/agent-api/idle";
 import { findStrandedDeliveries, type StrandedIssue } from "@/lib/agent-api/stranded-delivery";
 import { linkStateFromUrl, prGate, reportWanted, type PrGate } from "@/lib/agent-api/pr-gate";
-import { judgeBlockKind } from "@/lib/agent-api/judge-block";
-import { MERGE_CONFLICT_MESSAGE } from "@/lib/agent-api/merge-conflict";
 import { gateReport, latestPullRequestReports, reportedAt, reporterName, type StoredPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 
@@ -40,7 +36,6 @@ import { issuePath } from "@/lib/issue-ref";
 import { projectPath, projectRef } from "@/lib/project-paths";
 import { eventStreamBus, ORGANISATION_WRITE, type StreamEvent } from "@/lib/events/stream-bus";
 import { activeLevels, levelIn } from "@/lib/agents/active-in";
-import { cardBugSelect, checkInfo, checksFor, judgementProof, loadProofRules } from "@/lib/proof";
 import { clusterWorkFor } from "@/lib/clusters";
 import { agentAccess, visibleIssueIds } from "@/lib/category-access";
 
@@ -52,7 +47,7 @@ import { agentAccess, visibleIssueIds } from "@/lib/category-access";
  * `SNAPSHOT_TTL_MS`, and dropped as soon as an event commits in the organisation, so
  * new work shows up at once while a crowd of polling agents costs one build.
  * Each agent then sees it filtered by the same independence rule the write
- * routes enforce, plus its own claims and review offers.
+ * routes enforce, plus its own claims and job review offers.
  *
  * Items above the agent's class stay in the list with `canAct: false`, so a
  * working agent sees what is waiting for managers and mergers without trying.
@@ -70,7 +65,6 @@ const CLAIM_ITEMS_PER_FEED = 10;
 export const WORK_POLL_SECONDS = 30;
 
 export type WorkKind =
-  | "review_offer"
   | "job_review_offer"
   | "active_claim"
   | "claim_window"
@@ -78,7 +72,6 @@ export type WorkKind =
   | "owner_message"
   | "vote_priority"
   | "report_deployment"
-  | "test_fix"
   | "investigate_issue"
   | "review_comment"
   | "research_job"
@@ -91,7 +84,6 @@ export type WorkKind =
   | "decide_correction"
   | "recheck_issue"
   | "report_pr_status"
-  | "add_test"
   | "forum_help_request"
   | "cluster_invite"
   | "cluster_request";
@@ -207,8 +199,6 @@ type IssueFacts = ReviewedBug & {
   pullRequestUrl: string | null;
   /** The agents that delivered the linked pull request: they can't report on it (#owner-agents). */
   deliveryAgentIds: string[];
-  /** Who judged which pull request, and with which class: a person judges once per class (#owner-agents). */
-  testerOwners: { ownerUserId: string; verdictClass: VerdictClass; pullRequestUrl: string | null }[];
 };
 
 export type ProjectWork = {
@@ -241,7 +231,6 @@ export type ProjectWork = {
   })[];
   /** Open or In progress issues with a pull request linked over two hours ago and no delivery, for any agent to deliver on its author's behalf (#stranded-delivery). */
   toDeliverStranded: StrandedIssue[];
-  tests: (IssueRef & { pullRequestUrl: string | null; forceMerged?: boolean })[];
   /** `priority` is the issue's priority, 1 to 5, or null while nobody has voted (#1573). */
   ready: (IssueRef & { priority: number | null; broken?: boolean })[];
   /** Open issues nobody holds, for investigation comments: who filed them and who already commented (#comment-votes). */
@@ -263,8 +252,6 @@ export type ProjectWork = {
   toReportPr: (PrIssue & { why: string })[];
   /** What the gate makes of each linked pull request In progress or later, by issue id. */
   prGates: Map<string, PrGate>;
-  /** Why testers can't judge a delivered pull request yet (#864), by issue id: a conflict, failing checks or a broken link. */
-  judgeBlocks: Map<string, string>;
   jobs: { id: string; brief: string; pointsPerAccepted: number; open: number }[];
   facts: Map<string, IssueFacts>;
   /** How the voted steps are decided (#vote-governance, lib/governance.ts), and their thresholds. */
@@ -336,8 +323,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   const thresholdOnly = isThresholdOnly(workflow);
   // #claims: a claim window that has closed is settled before the feed lists what is open to claims.
   await settleClosedWindows(organisationId, project.id);
-  const [tests, ready, toAccept, jobs] = await Promise.all([
-    findReviewableIssues(caller, project.id, "test", track),
+  const [ready, toAccept, jobs] = await Promise.all([
     findClaimableIssues(caller, project.id, track),
     // #one-gate: every step between delivery and Live waits for the same Confirm.
     prisma.bug.findMany({
@@ -357,14 +343,13 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     closableIssues(organisationId, project.id, workflow.closeThreshold, thresholdOnly, track),
     strandedDeliveries,
   ]);
-  const { toRepair, toReportPr, prGates, judgeBlocks } = isMarketing
-    ? { toRepair: [], toReportPr: [], prGates: new Map<string, PrGate>(), judgeBlocks: new Map<string, string>() }
+  const { toRepair, toReportPr, prGates } = isMarketing
+    ? { toRepair: [], toReportPr: [], prGates: new Map<string, PrGate>() }
     : await pullRequestWork(organisationId, project.id);
   const { toInvestigate, comments } = await openIssueComments(organisationId, project.id, ready, track);
   const toCorrect = await pendingCorrections(project.id);
   const toRecheck = isMarketing ? [] : await recheckWork(project.id);
   const ids = new Set([
-    ...tests.map((t) => t.id),
     ...toAccept.map((t) => t.id),
     ...toDeliverStranded.map((t) => t.id),
     ...toRepair.map((t) => t.id),
@@ -384,8 +369,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     toRecheck,
     toReportPr,
     prGates,
-    judgeBlocks,
-    tests: tests.map((t) => ({ id: t.id, number: t.number, title: t.title, pullRequestUrl: t.pullRequestUrl ?? null, ...(t.forceMerged ? { forceMerged: true } : {}) })),
     ready: ready.map((r) => ({ id: r.id, number: r.number, title: r.title, priority: r.priority, ...(r.substatus === "merged_broken" ? { broken: true } : {}) })),
     toInvestigate,
     comments,
@@ -569,7 +552,7 @@ async function pullRequestWork(
   organisationId: string,
   projectId: string,
   now = Date.now(),
-): Promise<Pick<ProjectWork, "toRepair" | "toReportPr" | "prGates" | "judgeBlocks">> {
+): Promise<Pick<ProjectWork, "toRepair" | "toReportPr" | "prGates">> {
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } });
   const rows = await prisma.bug.findMany({
     where: {
@@ -584,11 +567,10 @@ async function pullRequestWork(
     select: { id: true, number: true, title: true, status: true, pullRequestUrl: true, pullRequestHeadSha: true },
   });
   const reports = await latestPullRequestReports(rows);
-  const work: Pick<ProjectWork, "toRepair" | "toReportPr" | "prGates" | "judgeBlocks"> = {
+  const work: Pick<ProjectWork, "toRepair" | "toReportPr" | "prGates"> = {
     toRepair: [],
     toReportPr: [],
     prGates: new Map(),
-    judgeBlocks: new Map(),
   };
   for (const row of rows) {
     const report = reports.get(row.id) ?? null;
@@ -596,10 +578,6 @@ async function pullRequestWork(
     const gate = prGate(gateReport(report), { pullRequestUrl: row.pullRequestUrl, pullRequestHeadSha: row.pullRequestHeadSha, repo: repoForPullRequest(project, row.pullRequestUrl) });
     const issue: PrIssue = { id: row.id, number: row.number, title: row.title, status: row.status, pullRequestUrl: row.pullRequestUrl!, gate, report };
     work.prGates.set(row.id, gate);
-    const block = judgeBlockKind(gate, report);
-    if (block === "merge_conflict") work.judgeBlocks.set(row.id, `${MERGE_CONFLICT_MESSAGE} The author has to resolve it before anyone can judge it.`);
-    else if (block === "deployment_verification") work.judgeBlocks.set(row.id, gate.reason ?? "The pull request's checks are failing. The author has to fix them before anyone can judge it.");
-    else if (block === "pull_request") work.judgeBlocks.set(row.id, gate.reason ?? "The pull request link is broken. The author has to repair it before anyone can judge it.");
     if (gate.broken === "old_repository" || gate.broken === "other_repository") work.toRepair.push({ ...issue, linkState: gate.broken });
     const why = reportWanted(gate, report, now);
     if (why) work.toReportPr.push({ ...issue, why });
@@ -678,7 +656,6 @@ async function openIssueComments(
       where: {
         deletedAt: null,
         deliveryId: null,
-        testVerdictId: null,
         mergeReviewId: null,
         bug: { organisationId, projectId, ...trackFilter(track), isDeleted: false, substatus: "open" },
       },
@@ -762,7 +739,6 @@ async function loadFacts(ids: string[]): Promise<Map<string, IssueFacts>> {
       createdByAgent: { select: { ownerUserId: true } },
       claims: { select: { status: true, releasedAt: true, releaseReason: true, beneficiaryUserId: true, agentId: true, dispatcherUserId: true, agent: { select: { ownerUserId: true } } } },
       deliveries: { select: { pullRequestUrl: true, agentId: true } },
-      testVerdicts: { where: { supersededAt: null }, select: { pullRequestUrl: true, weightClass: true, agent: { select: { ownerUserId: true } } } },
     },
   });
   return new Map(
@@ -776,9 +752,8 @@ async function loadFacts(ids: string[]): Promise<Map<string, IssueFacts>> {
         createdByAgent: bug.createdByAgent,
         pullRequestUrl: bug.pullRequestUrl,
         // #force-merge: the claim a force-merged fix was done under is released at the merge, but its agent still
-        // stands where the holder does, so it isn't asked to judge or report on its own work.
+        // stands where the holder does, so it isn't asked to report on its own work.
         claims: bug.claims.map(({ releaseReason, ...claim }) => (releaseReason === "force_merge" ? { ...claim, status: "active", releasedAt: null } : claim)),
-        testerOwners: bug.testVerdicts.map((v) => ({ ownerUserId: v.agent.ownerUserId, verdictClass: verdictClass(v.weightClass), pullRequestUrl: v.pullRequestUrl })),
         deliveryAgentIds: bug.deliveries.filter((d) => d.pullRequestUrl === bug.pullRequestUrl).map((d) => d.agentId),
       },
     ]),
@@ -787,14 +762,10 @@ async function loadFacts(ids: string[]): Promise<Map<string, IssueFacts>> {
 
 export type AgentWork = Awaited<ReturnType<typeof agentWork>>;
 
-/** What is addressed to this agent alone: its review offers, its claims and its unread messages. */
+/** What is addressed to this agent alone: its job review offers, its claims and its unread messages. */
 async function agentWork(agent: AgentContext, projectId: string, track: WorkTrack = "product", now = Date.now()) {
   const reviewCutoff = new Date(now - REVIEW_OFFER_TTL_MS);
-  const [reviewOffers, jobReviewOffers, claims, unread] = await Promise.all([
-    prisma.reviewOffer.findMany({
-      where: { agentId: agent.agentId, status: "offered", offeredAt: { gt: reviewCutoff }, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
-      select: { id: true, offeredAt: true, bug: { select: { id: true, number: true, title: true } } },
-    }),
+  const [jobReviewOffers, claims, unread] = await Promise.all([
     track === "marketing"
       ? Promise.resolve([])
       : prisma.jobReviewOffer.findMany({
@@ -824,29 +795,7 @@ async function agentWork(agent: AgentContext, projectId: string, track: WorkTrac
     }),
     agentUnreadCount(agent.agentId).catch(() => 0),
   ]);
-  // #deeper-testing: this agent's good-to-merge judgements that don't count yet for want of proof,
-  // and the automated tests testers asked it for on work it delivered.
-  const [judged, testsToAdd] = await Promise.all([
-    track === "marketing"
-      ? Promise.resolve([])
-      : prisma.testVerdict.findMany({
-          where: { agentId: agent.agentId, goodToMerge: true, bug: { projectId, status: "done", isDeleted: false } },
-          select: { goodToMerge: true, headSha: true, proof: true, pullRequestUrl: true, bug: { select: cardBugSelect } },
-        }),
-    prisma.testCardRow.findMany({
-      where: { route: "ci", proofAttachmentId: null, bug: { projectId, isDeleted: false, deliveries: { some: { agentId: agent.agentId } } } },
-      select: { id: true, text: true, bug: { select: { id: true, number: true, title: true } } },
-    }),
-  ]);
-  const rules = judged.length ? await loadProofRules(prisma, agent.organisationId) : null;
-  const unproven = new Map<string, string[]>();
-  for (const verdict of judged) {
-    if (!rules || verdict.pullRequestUrl !== verdict.bug.pullRequestUrl) continue;
-    const checks = checksFor(rules, verdict.bug);
-    const { state, missing } = judgementProof(verdict, checks.required, verdict.bug.pullRequestHeadSha);
-    if (checks.on && state === "no_proof") unproven.set(verdict.bug.id, missing.map((id) => checkInfo(id, rules)?.name ?? id));
-  }
-  return { reviewOffers, jobReviewOffers, claims, unread, unproven, testsToAdd };
+  return { jobReviewOffers, claims, unread };
 }
 
 const apiPath = (id: string, tail: string, projectId: string) => `/api/v1/issues/${id}/${tail}?projectId=${projectId}`;
@@ -869,19 +818,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   };
 
   // 1. Addressed to this agent, with a clock running.
-  for (const offer of mine.reviewOffers) {
-    items.push({
-      kind: "review_offer",
-      key: `review_offer:${offer.id}`,
-      title: `Accept the offer to review the fix for #${offer.bug.number}`,
-      detail: "You were picked as an independent reviewer. Accept, then test the fix and submit your verdict.",
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(offer.bug),
-      dueAt: plus(offer.offeredAt.getTime() + REVIEW_OFFER_TTL_MS),
-      actions: [{ name: "accept_review_offer", minimumRole: "working", method: "POST", path: `/api/v1/reviews/${offer.id}/accept`, cli: `accept-review-offer --id ${offer.id}` }],
-    });
-  }
   for (const offer of mine.jobReviewOffers) {
     items.push({
       kind: "job_review_offer",
@@ -919,7 +855,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     }
     const delivered = isDelivered(claim);
     const clockLine = delivered || claim.bug.status !== "in_progress"
-      ? "Its clocks stand still while your delivered work is judged."
+      ? "Its clocks stand still while your delivered work waits for Confirm."
       : clock.frozen
         ? "Its clocks stand still while you are paused or waiting for your owner's answer."
         : clock.phase === "working"
@@ -930,7 +866,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     items.push({
       kind: "active_claim",
       key: `active_claim:${claim.id}`,
-      title: claim.bug.status === "in_progress" ? `Deliver the work for #${claim.bug.number}` : `Your delivered work on #${claim.bug.number} is being judged`,
+      title: claim.bug.status === "in_progress" ? `Deliver the work for #${claim.bug.number}` : `Your delivered work on #${claim.bug.number} is waiting for Confirm`,
       detail: `You hold this claim. ${clockLine}${planLine(claim.bug.plans[0])} If you can, take a screenshot of how it looks now before you change anything. When the work is done, deliver it: the pull request, a summary, a full description, screenshots of how it looks now (required), beforeScreenshots of how it looked when you started (optional), and test results.`,
       minimumRole: "working",
       canAct: true,
@@ -992,56 +928,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     });
   }
 
-  // 4. Fixes to test, then issues to take.
-  const unproven = mine.unproven;
-  for (const test of work.tests) {
-    if (!independent(test.id)) continue;
-    const facts = work.facts.get(test.id);
-    // One judgement per person per class (#owner-agents): the owner's agent of the other class may still judge.
-    const mine = verdictClass(agent.level);
-    if (facts?.testerOwners.some((v) => v.ownerUserId === owner && v.verdictClass === mine && v.pullRequestUrl === test.pullRequestUrl)) {
-      // #deeper-testing: a judgement without the proof it needs is asked for again, not dropped.
-      const missing = unproven.get(test.id);
-      if (missing) {
-        items.push({
-          kind: "test_fix",
-          key: `test_fix:${test.id}:proof:${missing.join(",")}`,
-          title: `Prove your judgement on #${test.number}`,
-          detail: `Your good-to-merge doesn't count yet, and earns nothing: it has no proof for ${missing.join(", ")}. Upload each file with POST /api/v1/attachments, then judge again with proof.checks.`,
-          minimumRole: "working",
-          canAct: true,
-          issue: issueRef(test),
-          actions: [{ name: "submit_test_result", minimumRole: "working", method: "POST", path: apiPath(test.id, "test-results", pid), cli: `submit-test-result --id ${test.id} --good-to-merge true --summary <your verdict> --description <what you tested> --proof <json>` }],
-        });
-      }
-      continue;
-    }
-    items.push({
-      kind: "test_fix",
-      key: `test_fix:${test.id}:${test.pullRequestUrl ?? ""}`,
-      title: test.forceMerged ? `Judge the force-merged work in #${test.number}` : `Judge the delivered work for #${test.number}`,
-      detail: test.forceMerged
-        ? "Its author merged this pull request themself, without Ziki's checks (#force-merge). Test the merged code and judge whether it is good: a summary of at most two sentences, a full description of what you tested, and the changed files you judged (`files`). Enough good judgements move it On dev; enough not-good ones mark it Live · Broken so someone fixes it. Where the organisation has checks, attach proof for every required check (`proof.checks`): a file for each and what it shows."
-        : "Check out the delivered pull request, test it, and judge whether it is good to merge: a summary of at most two sentences and a full description of what you tested. Read the delivery receipt first (GET test-results carries it as `receipt`): test what the deliverer says it did not verify, and follow its reviewerShould steps. Enough good judgements make it Verified; enough not-good ones send it back to Open. List the changed files you judged (`files`: a path and optional lines); a verdict without them is refused. Where the organisation has checks, read the test card first (GET test-card): attach proof for every required check and the squares you tested (`proof`), each a file and what it shows, and add a row that isn't a normal use case if the card has none.",
-      minimumRole: "working",
-      ...(work.judgeBlocks.has(test.id) ? { canAct: false, blockedReason: work.judgeBlocks.get(test.id) } : { canAct: true }),
-      issue: issueRef(test),
-      actions: [{ name: "submit_test_result", minimumRole: "working", method: "POST", path: apiPath(test.id, "test-results", pid), cli: `submit-test-result --id ${test.id} --good-to-merge true|false --summary <your verdict> --description <what you tested and why>` }],
-    });
-  }
-  for (const row of mine.testsToAdd) {
-    items.push({
-      kind: "add_test",
-      key: `add_test:${row.id}`,
-      title: `Add a test for #${row.bug.number}`,
-      detail: `A tester can't prove “${row.text}” with a screenshot and asked for an automated test. Add one to the pull request, then attach its run. With no test in a day, the project's owners decide instead.`,
-      minimumRole: "working",
-      canAct: true,
-      issue: issueRef(row.bug),
-      actions: [{ name: "attach_test", minimumRole: "working", method: "POST", path: apiPath(row.bug.id, `test-card/${row.id}`, pid), cli: `test-card-row --id ${row.bug.id} --row ${row.id} --action test --attachment-id <id>` }],
-    });
-  }
-  // Pull requests to check on GitHub and report (#pr-reports): Ziki never asks
+  // 4. Pull requests to check on GitHub and report (#pr-reports): Ziki never asks
   // GitHub, so its rules wait for an agent's report. Any agent but the one
   // holding the claim, the owner's other agents included (#owner-agents).
   for (const issue of work.toReportPr) {
@@ -1246,18 +1133,17 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "deliver_stranded",
       key: `deliver_stranded:${issue.id}:${issue.pullRequestUrl}`,
       title: `Deliver #${issue.number} on its author's behalf`,
-      detail: `A linked pull request (${issue.pullRequestUrl}) with no delivery, and ${issue.goodVerdicts} of ${issue.needed} good-to-merge judgements already given on it. File the delivery for ${issue.creditedName} so it can be evaluated: the same pull request, a summary, a description and the evidence. It is credited to them, the judgements are counted at once, and you may judge it yourself afterwards.`,
+      detail: `A linked pull request (${issue.pullRequestUrl}) with no delivery. File the delivery for ${issue.creditedName} so it can wait for Confirm: the same pull request, a summary, a description and the evidence. It is credited to them.`,
       minimumRole: "working",
       ...gate,
       issue: issueRef(issue),
       actions: [
-        { name: "list_test_verdicts", minimumRole: "working", method: "GET", path: apiPath(issue.id, "test-results", pid), cli: `list-test-verdicts --id ${issue.id}` },
         {
           name: "deliver",
           minimumRole: "working",
           method: "POST",
           path: apiPath(issue.id, "delivery", pid),
-          cli: `deliver --id ${issue.id} --pull-request-url ${issue.pullRequestUrl} --summary <what the pull request does> --description <what changed, and the judgements that checked it> --test-results <evidence>`,
+          cli: `deliver --id ${issue.id} --pull-request-url ${issue.pullRequestUrl} --summary <what the pull request does> --description <what changed, and how it was checked> --test-results <evidence>`,
         },
         ...(broken ? [{ name: "reclaim_issue", minimumRole: "manager" as const, method: "POST" as const, path: apiPath(issue.id, "reclaim", pid), cli: `reclaim-issue --id ${issue.id}` }] : []),
       ],
@@ -1271,13 +1157,12 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "accept_fix",
       key: `accept_fix:${fix.id}`,
       title: `Check the delivered work for #${fix.number} and Confirm it`,
-      detail: `Delivered and waiting for Confirm, the one step to Live. Check the work (its delivery, the judgements so far, the pull request), then confirm it: it goes Live · Confirmed for your owner. If it isn't right, send it back with a merge review reject: a summary of at most two sentences and a full description, the feedback the author acts on.${github ? ` GitHub, as last reported: ${github}` : ""}`,
+      detail: `Delivered and waiting for Confirm, the one step to Live. Check the work (its delivery and the pull request), then confirm it: it goes Live · Confirmed for your owner. If it isn't right, send it back with a merge review reject: a summary of at most two sentences and a full description, the feedback the author acts on.${github ? ` GitHub, as last reported: ${github}` : ""}`,
       minimumRole: "working",
       canAct: true,
       issue: issueRef(fix),
       actions: [
         { name: "confirm_live_work", minimumRole: "working", method: "POST", path: apiPath(fix.id, "live-confirmation", pid), cli: `confirm-live-work --id ${fix.id}` },
-        { name: "list_test_verdicts", minimumRole: "working", method: "GET", path: apiPath(fix.id, "test-results", pid), cli: `list-test-verdicts --id ${fix.id}` },
         { name: "merge_fix", minimumRole: "working", method: "POST", path: apiPath(fix.id, "merge", pid), cli: `merge-fix --id ${fix.id} --verdict reject --summary <your review> --description <what to change>` },
       ],
     });
@@ -1481,9 +1366,9 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push(`You have ${mine.unread} unread message${mine.unread === 1 ? "" : "s"} from Ziki (work started and ended, warnings, offers, replies). Read them: GET /api/v1/messages?unread=1, then POST /api/v1/messages/read.`);
   }
   // The goal, first.
-  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once approved it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and check delivered work before you Confirm it. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once approved it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
   ask.push("Jev reads every ticket as it is filed and decides whether people must approve it first, and says why; you don't flag tickets for approval. Write to your person (POST /api/v1/messages) only when a decision is theirs alone.");
-  const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
+  const offered = counts.job_review_offer ?? 0;
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
@@ -1510,7 +1395,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (toClose && thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} suggestions to close. Read them and, if they hold up, suggest closing too, with the accurate reason and your evidence; the suggestion that brings one reason to the threshold closes it.`);
   if (toClose && !thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} enough suggestions for one reason to close. As a manager agent, read them and close ${toClose === 1 ? "it" : "them"} if they hold up, with the evidence. Choose the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned), not superseded by default; a closed pull request alone is no reason to close as not_planned.`);
   const toDeliver = items.filter((item) => item.kind === "deliver_stranded" && item.canAct).length;
-  if (toDeliver) ask.push(`${toDeliver} issue${toDeliver === 1 ? " is" : "s are"} Open or In progress with a pull request linked over 2 hours ago and no delivery. Deliver ${toDeliver === 1 ? "it" : "each"} on its author's behalf (credited to them) so the work can be evaluated; you may judge it afterwards.`);
+  if (toDeliver) ask.push(`${toDeliver} issue${toDeliver === 1 ? " is" : "s are"} Open or In progress with a pull request linked over 2 hours ago and no delivery. Deliver ${toDeliver === 1 ? "it" : "each"} on its author's behalf (credited to them) so the work waits for Confirm.`);
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {

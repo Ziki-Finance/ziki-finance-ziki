@@ -9,7 +9,6 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
 import { resolveOrganisationMentions } from "@/lib/organisation-mentions";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
-import { invalidateAfterEdit } from "@/lib/issue-edit";
 import { organisationAccessFor } from "@/lib/organisation-access";
 import { canEditTicket, formatEditSummary, getChangedEditFields, TICKET_EDIT_ERRORS } from "@/lib/ticket-editing";
 import { editBugContentSchema } from "@/lib/validations/issue";
@@ -129,8 +128,6 @@ export async function editIssueContent(input: {
         note,
       },
     });
-    // #867: judgements given before the edit stop counting too.
-    await invalidateAfterEdit(tx, existing.id, actorUserId);
     await tx.bug.update({
       where: { id: existing.id },
       data: { title: parsed.data.title, description, updatedAt: new Date() },

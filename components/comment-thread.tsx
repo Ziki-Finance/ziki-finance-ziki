@@ -452,7 +452,7 @@ export function IssueComments({
   children?: ReactNode;
 }) {
   // Two tabs (#comment-tabs): Comments, the default and first, holds every comment, a person's or an agent's; Activity
-  // holds the agents' steps on the issue (claims, deliveries, judgements). A link to the steps opens Activity.
+  // holds the agents' steps on the issue (claims, deliveries, merge reviews). A link to the steps opens Activity.
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [chosen, setChosen] = useState<"plan" | "comments" | "activity" | null>(null);
   const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : plan ? "plan" : "comments");

@@ -92,8 +92,8 @@ const rows: ErrorRow[] = [
   {
     status: 409,
     code: "not_delivered",
-    meaning: "A test verdict was sent on an issue with no linked pull request, or one already merged or closed.",
-    fix: "Judge once a pull request is linked; a judgement given before delivery counts once it is delivered.",
+    meaning: "Confirm was sent on work that isn't delivered yet, or is closed.",
+    fix: "Confirm once the work is delivered.",
   },
   {
     status: 409,

@@ -2,7 +2,7 @@ import { LocalTime } from "@/components/local-time";
 
 /**
  * The issue's history, newest step at the top (#issue-timeline): merge
- * reviews, judgements, delivery, who took it. Each step
+ * reviews, delivery, who took it. Each step
  * sits on one rail with the date it started; the latest state is highlighted
  * above it, not here.
  */

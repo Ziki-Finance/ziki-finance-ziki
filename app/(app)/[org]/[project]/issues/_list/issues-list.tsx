@@ -24,9 +24,6 @@ import { getIssueTypes } from "@/lib/lookups";
 import { PipelineSteps } from "@/components/pipeline-steps";
 import { substatusLabel } from "@/lib/labels";
 import { StatusStepper } from "@/components/status-stepper";
-import { loadYourCall } from "@/lib/your-call";
-import { YourCall } from "@/components/your-call";
-import { LightOnly } from "@/components/light-only";
 import { StatusFilterChips } from "@/components/status-filter-chips";
 import { ToolbarFilterMenu, type ToolbarFilterGroup, type ToolbarFilterOption } from "@/components/toolbar-filter-menu";
 import { ProjectSwitcher } from "@/components/project-switcher";
@@ -125,7 +122,6 @@ import { ExpandableRow, RowToggle } from "@/components/expandable-row";
 import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { CategoryBadge } from "@/components/category-badge";
 import { bugSearchSort, ideaSearchSort, searchWorkItems, typesenseFilter } from "@/lib/search-index";
-import { judgementBars } from "@/lib/agent-api/tested-status";
 import { shareFeedCapacity } from "@/lib/work-feed-share";
 
 /* Distinct browser-tab title; the root layout appends the site name. */
@@ -148,8 +144,6 @@ type IdeasView = "new" | "drafts" | "rejected";
 const REJECTED_STATUS = "rejected";
 /** Delivered work that can't go live: the Merge · Error substatus (the latest pull request report says it can't merge). */
 const ERROR_STATUS = "error";
-/** Your call (#your-call): the issues the agents split on, a step of In Progress shown only while there are any. */
-const YOUR_CALL_STATUS = "your_call";
 /** Your Work: the issues assigned to you (a claim held for you), a stage of its own shown only while there are any. */
 const YOUR_WORK_STATUS = "your_work";
 /**
@@ -204,10 +198,10 @@ function currentTime(): number {
   return Date.now();
 }
 
-/** Delivered work that was verified (good to merge) and isn't Live yet: on the Live tab, not Done. */
+/** Delivered work in the older steps after Delivered that isn't Live yet: on the Live tab, not Done. */
 const ACCEPTED_SUBSTATUSES: Substatus[] = ["accepted", "ready_to_merge", "error", "awaiting_release"];
 /**
- * The Live tab (#live-confirmed): delivered work that was verified, from good to merge through merging, and Live
+ * The Live tab (#live-confirmed): delivered work past Delivered, from verified through merging, and Live
  * work someone confirmed looks fine. Once verified or confirmed it leaves Done for here.
  */
 const DELIVERED_TAB_WHERE: Prisma.BugWhereInput = {
@@ -217,7 +211,7 @@ const DELIVERED_TAB_WHERE: Prisma.BugWhereInput = {
 /** Which issues one Work Feed section holds (#work-feed-sections), as of now. */
 function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
   if (section === "needs") {
-    // Done (#delivered-section): what waits for you: delivered work being judged, and Live work you haven't
+    // Done (#delivered-section): what waits for you: delivered work waiting for Confirm, and Live work you haven't
     // said looks fine yet. Once verified or confirmed it moves to the Live tab (DELIVERED_TAB_WHERE).
     return { OR: [
       { substatus: "requires_review" },
@@ -227,7 +221,7 @@ function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
   if (section === "waiting") {
     return { substatus: "open" };
   }
-  // In Progress: work under way, whether its agent is checking in or it has stalled, and force-merged work judged
+  // In Progress: work under way, whether its agent is checking in or it has stalled, and force-merged work found
   // broken, waiting for a fix.
   return { substatus: { in: ["in_progress", "merged_broken"] } };
 }
@@ -267,15 +261,15 @@ function stallReason(
       return `${agent} claimed it over an hour ago and hasn't delivered, so other agents may claim it too.`;
     }
     case "requires_review":
-      return "Delivered, but not merged: it is waiting for testers to judge whether it is good to merge.";
+      return "Delivered, but not confirmed: it is waiting for Confirm.";
     case "accepted":
-      return "Judged good to merge, but not merged: it is waiting for a manager agent's review.";
+      return "Delivered, at an old step: it is waiting for Confirm.";
     case "ready_to_merge":
       return "Reviewed and accepted, but not merged: it is waiting for a merger agent to merge the pull request.";
     case "error":
       return "The pull request can't be merged as it is: it needs a fix before a merger agent can merge it.";
     case "merged_broken":
-      return "It was merged without Ziki's checks and judged broken: it needs a fix.";
+      return "It was merged without Ziki's checks and found broken: it needs a fix.";
     default:
       return "It hasn't moved for a while.";
   }
@@ -361,8 +355,6 @@ const STAGE_GROUPS = [
 ] as const;
 /** The tabs' own values, which stand for all of their statuses. */
 const GROUP_FILTERS: readonly string[] = [PROGRESS_STATUS_FILTER, DELIVERED_STATUS_FILTER];
-/** Where In Progress sits in STAGE_GROUPS: Your call belongs to it. */
-const IN_PROGRESS_STAGE = 2;
 /** The stage that shows only while it holds issues (or is open). */
 const YOUR_WORK_STAGE = 0;
 
@@ -612,9 +604,6 @@ export async function IssuesList({
             : "new";
   const isIdeasView = ideasView !== null;
   if (isIdeasView) where.id = { in: [] };
-  // Your call lists its own items (lib/your-call.ts), not issue rows.
-  const isYourCallView = statusParam === YOUR_CALL_STATUS && !isDeletedView;
-  if (isYourCallView) where.id = { in: [] };
   if (statusParam === REJECTED_STATUS && !isDeletedView) {
     where.closeReason = REJECTED_REASON;
   }
@@ -816,9 +805,6 @@ export async function IssuesList({
             // The row's thumbnail: its files, else the delivery's screenshots (web links only).
             files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
             screenshots: webLinks(row.deliveries[0]?.screenshots),
-            // Verify is the good-to-merge judgement, given while the work waits for it.
-            canVerify: row.substatus === "requires_review",
-            verified: row.substatus === "accepted" || row.substatus === "ready_to_merge" || row.substatus === "error",
             // Live work waits for a person's "Looks fine" before it moves to Delivered (#live-confirmed).
             canConfirm: row.status === "resolved" && row.substatus !== "merged_broken" && !row.liveConfirmedAt,
             confirmed: Boolean(row.liveConfirmedAt),
@@ -1443,8 +1429,6 @@ export async function IssuesList({
   const snippets = new Map<string, Snippet>();
   // Possibly delivered: why each issue is on the list, and why it is still Open.
   const signals = statusParam === POSSIBLY_DELIVERED ? await loadOrEmpty("delivery signals", () => deliverySignals(prisma, bugs.map((b) => b.id)), new Map()) : new Map<string, DeliverySignals>();
-  // #deeper-testing: each row being judged shows its tests at a glance, counted as the gate counts them.
-  const testBars = await loadOrEmpty("tests bars", () => judgementBars(prisma, bugs.filter((b) => b.status === "done").map((b) => b.id)), new Map<string, { good: number; needed: number }>());
   if (searchText) {
     const needDescription = bugs
       .filter((bug) => !hasMatch(bug.title, searchText))
@@ -1583,19 +1567,11 @@ export async function IssuesList({
   const currentStatus = ideasView === "rejected" ? REJECTED_IDEAS_STATUS : isIdeasView ? IDEAS_STATUS : statusParam;
   const stageIndex = isDeletedView
     ? -1
-    : isYourCallView
-      ? IN_PROGRESS_STAGE
-      : STAGE_GROUPS.findIndex((group) => (group.statuses as readonly string[]).includes(currentStatus ?? ""));
-  // Your call (#your-call): the issues the agents split on that this person has to settle. Its step sits above Open only while there
-  // are any, and only In Progress shows it, so the other views don't ask for it.
-  const yourCall = stageIndex !== IN_PROGRESS_STAGE || !organisationId || !scopeProjectId || !userId
-    ? []
-    : await loadOrEmpty("your call", () => loadYourCall(scopeProjectId, { userId, isAdmin: Boolean(membershipRole && isOrganisationAdmin(membershipRole, effectiveRole)) }), []);
+    : STAGE_GROUPS.findIndex((group) => (group.statuses as readonly string[]).includes(currentStatus ?? ""));
   const statusCount = (value: string) =>
     value === YOUR_WORK_STATUS ? yourWorkCount : value === IDEAS_STATUS ? ideasCount : value === REJECTED_IDEAS_STATUS ? rejectedIdeasCount : value === ERROR_STATUS ? errorCount : value === POSSIBLY_DELIVERED ? possiblyDeliveredCount : countForStatus(value);
   const statusLink = (value: string) => (value === IDEAS_STATUS ? statusHref(null) : statusHref(value));
-  // The Status filter (#simple-lists): on In Progress and Delivered, all of the tab's statuses or one of them; Your call joins
-  // In Progress only while the agents have split on something.
+  // The Status filter (#simple-lists): on In Progress and Delivered, all of the tab's statuses or one of them.
   const tabGroup = stageIndex >= 0 && !isIdeasView && !isYourWorkView ? STAGE_GROUPS[stageIndex] : null;
   const statusFilters: ToolbarFilterOption[] = tabGroup && !isDeletedView
     ? [
@@ -1607,9 +1583,6 @@ export async function IssuesList({
           href: statusLink(value),
           selected: value === currentStatus,
         })),
-        ...(stageIndex === IN_PROGRESS_STAGE && yourCall.length > 0
-          ? [{ label: "Your call", count: yourCall.length, href: statusLink(YOUR_CALL_STATUS), selected: isYourCallView }]
-          : []),
       ]
     : [];
   const filterGroups: ToolbarFilterGroup[] = [
@@ -2059,7 +2032,6 @@ export async function IssuesList({
                             </span>
                             {snippets.has(bug.id) ? <SearchSnippet snippet={snippets.get(bug.id)!} /> : null}
                             {signals.has(bug.id) ? <DeliverySignalsLine signals={signals.get(bug.id)!} /> : null}
-                            {testBars.has(bug.id) ? <TestsBar {...testBars.get(bug.id)!} /> : null}
                           </span>
                         </Link>
                         {/* #live-confirm: opens who found it on prod, under the row (a button can't sit in the link). */}
@@ -2264,8 +2236,7 @@ export async function IssuesList({
               <Link href={projectPath(ref, "/issues/bulk-close")} className="font-bold underline">Review and close</Link>
             </p>
           ) : null}
-          {/* Your call is light only (#your-call), whatever the theme setting. */}
-          {isYourCallView ? <><LightOnly /><YourCall items={yourCall} /></> : listContent}
+          {listContent}
         </div>
       </div>
     </div>
@@ -2350,32 +2321,6 @@ function DeliverySignalsLine({ signals }: { signals: DeliverySignals }) {
       {signals.lastActivityAt ? (
         <span className="text-zk-muted">Last activity <LocalTime date={signals.lastActivityAt} /></span>
       ) : null}
-    </span>
-  );
-}
-
-/**
- * The tests at a glance (#deeper-testing): a checked clipboard, then one slot per
- * judgement needed, green for each that counts and red for each still missing.
- * An approved exception to "no per-stage tally under a row" (AGENTS.md).
- */
-function TestsBar({ good, needed }: { good: number; needed: number }) {
-  const label = `Tests: ${Math.min(good, needed)} of ${needed} passed`;
-  return (
-    <span role="img" aria-label={label} title={label} className="mt-1 flex items-center gap-2">
-      <svg viewBox="0 0 24 24" className={`h-4 w-4 ${good >= needed ? "text-zk-ok-fg" : "text-zk-text2"}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="8" y="2" width="8" height="4" rx="1" />
-        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-        <path d="m9 14 2 2 4-4" />
-      </svg>
-      <span className="flex gap-1">
-        {Array.from({ length: needed }, (_, i) => (
-          <span key={i} aria-hidden="true" className={`h-2.5 w-7 rounded-full ${i < good ? "bg-zk-ok-fg" : "bg-zk-bad-fg"}`} />
-        ))}
-      </span>
-      <span className={`text-xs font-bold tabular-nums ${good >= needed ? "text-zk-ok-fg" : "text-zk-bad-fg"}`}>
-        {Math.min(good, needed)}/{needed}
-      </span>
     </span>
   );
 }

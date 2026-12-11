@@ -15,9 +15,9 @@ export const STATUS_BADGE: Record<Substatus, { label: string; tone: PillTone; ic
   open: { label: "Open", tone: "orange", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z" },
   // An agent is on it: a half-filled circle.
   in_progress: { label: "Working", tone: "blue", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 2v20" },
-  // Delivered, being judged: an eye.
+  // Delivered, waiting for Confirm: an eye.
   requires_review: { label: "Review", tone: "teal", icon: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },
-  // Judged good to merge: a tick in a circle.
+  // Verified: a tick in a circle.
   accepted: { label: "Verified", tone: "green", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" },
   // Accepted by a manager, ready to merge: a merge.
   ready_to_merge: { label: "Mergeable", tone: "purple", icon: "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9" },
@@ -32,9 +32,9 @@ export const STATUS_BADGE: Record<Substatus, { label: string; tone: PillTone; ic
   on_prod: { label: "Live", tone: "green", icon: "M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1zM12 15l-3-3a22 22 0 0 1 2-3.9A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2zM9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5" },
   // Marketing work that is out: a globe.
   published: { label: "Published", tone: "green", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" },
-  // Merged by its author without Ziki's checks, judged afterwards: a lightning bolt.
+  // Merged by its author without Ziki's checks, waiting for Confirm: a lightning bolt.
   force_merged: { label: "Force-merged", tone: "orange", icon: "M13 2 3 14h9l-1 8 10-12h-9z" },
-  // Force-merged and judged not good: a cross in a circle.
+  // Force-merged and found broken: a cross in a circle.
   merged_broken: { label: "Broken", tone: "red", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM15 9l-6 6M9 9l6 6" },
   // Closed: a box.
   closed: { label: "Closed", tone: "grey", icon: "M21 8v13H3V8M1 3h22v5H1zM10 12h4" },

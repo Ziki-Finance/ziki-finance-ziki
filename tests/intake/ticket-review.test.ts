@@ -47,6 +47,8 @@ const db = vi.hoisted(() => ({
   issueReview: { findUnique: vi.fn(), create: vi.fn(), findMany: vi.fn() },
   membership: { findUnique: vi.fn() },
   projectMembership: { findUnique: vi.fn() },
+  // #1721: approval reads the claims taken while it waited (none here, so it opens).
+  issueClaim: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
 }));
 const publish = vi.hoisted(() => vi.fn());
 const budget = vi.hoisted(() => ({

@@ -12,7 +12,7 @@ datasource db {
 /// the step within it; the issue list's tabs are the main statuses.
 /// - open: requires_confirmation (a converted idea being confirmed), open (waiting for someone to take it)
 /// - in_progress: in_progress (a claim holds it)
-/// - done: requires_review (delivered, being judged), accepted (judged good to merge, waiting for a manager's review)
+/// - done: requires_review (delivered, waiting for Confirm), accepted (an old step, no longer entered)
 /// - merge: ready_to_merge (a manager accepted it), error (its pull request can't merge as reported)
 /// - resolved (Live): on_dev, on_staging, on_prod (where agents report it is deployed), published (marketing work a manager accepted)
 /// - closed: closed
@@ -50,9 +50,9 @@ enum Substatus {
   on_prod
   published
   /// Live · Force-merged (#force-merge): the local coder merged it themself, outside
-  /// Ziki's checks. Agents judge it afterwards: good moves it On dev, not good to merged_broken.
+  /// Ziki's checks. It waits for Confirm like delivered work.
   force_merged
-  /// Live · Broken (#force-merge): force-merged, then judged not good. Merged but
+  /// Live · Broken (#force-merge): force-merged, then found faulty. Merged but
   /// faulty, so it waits for a fix like an Open issue.
   merged_broken
   closed
@@ -320,10 +320,8 @@ model User {
   claims                      IssueClaim[]
   dispatchedClaims            IssueClaim[]                  @relation("ClaimDispatcher")
   deliveries                  Delivery[]                    @relation("DeliveryBeneficiary")
-  testVerdicts                TestVerdict[]
   mergeReviews                MergeReview[]                 @relation("MergeReviewOnBehalfOf")
   pullRequestReports          PullRequestReport[]           @relation("PullRequestReportOnBehalfOf")
-  reviewOffers                ReviewOffer[]
   pointEntries                PointEntry[]
   pointDisputes               PointDispute[]                @relation("DisputeOpener")
   pointDisputesResolved       PointDispute[]                @relation("DisputeResolver")
@@ -426,7 +424,6 @@ model IssueType {
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   bugs           Bug[]
-  proofRules     ProofRule[]
   /// A marketing type's assets (#marketing-assets): the landing pages, videos and so on its work is about.
   assets         MarketingAsset[]
 
@@ -437,7 +434,6 @@ model IssueType {
 
 model Bug {
   coinEntries               CoinEntry[]
-  previewBuilds             PreviewBuild[]
   pullRequestLinkRepairs    PullRequestLinkRepair[]
   /// #1671: every pull request linked to it over time; exactly one is current while it has a link.
   pullRequestLinks          IssuePullRequestLink[]
@@ -559,11 +555,8 @@ model Bug {
   reopens                   IssueReopen[]
   /// #694: feedback on exact lines of its linked pull request.
   lineComments              LineComment[]
-  testVerdicts              TestVerdict[]
-  testCardRows              TestCardRow[]
   mergeReviews              MergeReview[]
   pullRequestReports        PullRequestReport[]
-  reviewOffers              ReviewOffer[]
   pointEntries              PointEntry[]
   pointDisputes             PointDispute[]
   idempotencyKeys           IdempotencyKey[]
@@ -709,7 +702,7 @@ model BugRevision {
   @@index([bugId, editedAt])
 }
 
-/// A plain reply to one stage entry (#entry-replies-only): testVerdictId or
+/// A plain reply to one stage entry (#entry-replies-only): deliveryId or
 /// mergeReviewId is set on a new one.
 /// Comments with none are from before; they show read-only as earlier comments.
 model Comment {
@@ -746,9 +739,6 @@ model Comment {
   /// Set on a reply to a delivery (#delivered-step).
   deliveryId    String?
   delivery      Delivery?    @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
-  /// Set on a reply to a test verdict (#review-entries).
-  testVerdictId String?
-  testVerdict   TestVerdict? @relation(fields: [testVerdictId], references: [id], onDelete: Cascade)
   /// Set on a reply to a merge review (#review-entries).
   mergeReviewId String?
   mergeReview   MergeReview? @relation(fields: [mergeReviewId], references: [id], onDelete: Cascade)
@@ -761,7 +751,6 @@ model Comment {
   @@index([bugId, createdAt])
   @@index([parentId])
   @@index([deliveryId])
-  @@index([testVerdictId])
   @@index([mergeReviewId])
   @@index([authorId, bodyHash, createdAt])
 }
@@ -938,8 +927,6 @@ model Organisation {
   projectAuditEvents                 ProjectAuditEvent[]
   jobs                               Job[]
   secretAlerts                       SecretAlert[]
-  proofRules                         ProofRule[]
-  proofChecks                        ProofCheck[]
   forumPosts                         ForumPost[]
   forumOffers                        ForumOffer[]
   messageThreads                     MessageThread[]
@@ -1010,8 +997,6 @@ model Project {
   jobs                    Job[]
   agentEvents             AgentEvent[]
   workflow                ProjectWorkflow?
-  previewSettings         ProjectPreviewSettings?
-  previewBuilds           PreviewBuild[]
   mistakes                AgentMistake[]
   notes                   ProjectNotes?
   brief                   ProjectBrief?
@@ -1055,7 +1040,6 @@ model ProjectRepository {
 /// falls back to the defaults in lib/workflow-config.ts.
 model ProjectWorkflow {
   projectId           String            @id
-  verdictsNeeded      Int               @default(3)
   autoMerge           Boolean           @default(true)
   /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
   ideaThreshold       Int               @default(3)
@@ -1078,58 +1062,6 @@ model ProjectWorkflow {
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
   project             Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-}
-
-/// How Ziki builds pull request previews of the project's main repository
-/// (#previews): a frontend built to static files and uploaded to Ziki's
-/// Cloudflare Pages account. Off until an owner or admin turns it on, because
-/// previews are public links. No row means the defaults below.
-model ProjectPreviewSettings {
-  projectId      String   @id
-  enabled        Boolean  @default(false)
-  /// The folder to build in, relative to the repository root.
-  rootDir        String   @default(".")
-  /// Null: detected from the lock file.
-  installCommand String?
-  buildCommand   String   @default("npm run build")
-  /// The build's output folder, relative to rootDir.
-  outputDir      String   @default("dist")
-  nodeVersion    String   @default("22")
-  /// Name to value, set while building. Public: built into the frontend code.
-  buildVariables Json     @default("{}")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-}
-
-/// One preview build of a pull request commit (#previews): Ziki started the
-/// preview builder (PREVIEW_BUILDER_REPO) for it and follows the run. One per
-/// issue and commit, so seeing the same commit again starts nothing.
-model PreviewBuild {
-  id          String    @id @default(cuid())
-  projectId   String
-  bugId       String
-  /// The pull request's repository, owner/name.
-  repository  String
-  pullNumber  Int
-  headSha     String
-  /// queued (dispatched, no run seen yet), building, ready or failed.
-  status      String    @default("queued")
-  /// The builder's workflow run, once known.
-  runId       String?
-  runUrl      String?
-  /// The pull request's preview address, once ready.
-  url         String?
-  /// Why it failed, in a sentence.
-  error       String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  completedAt DateTime?
-  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  bug         Bug       @relation(fields: [bugId], references: [id], onDelete: Cascade)
-
-  @@unique([bugId, headSha])
-  @@index([status, updatedAt])
 }
 
 /// A route, role, and viewport slice for exploratory testing (#619).
@@ -1437,11 +1369,8 @@ model Agent {
   sendBacks                   SendBack[]
   issueReopens                IssueReopen[]
   lineComments                LineComment[]
-  testVerdicts                TestVerdict[]
-  testCardRows                TestCardRow[]
   mergeReviews                MergeReview[]
   pullRequestReports          PullRequestReport[]
-  reviewOffers                ReviewOffer[]
   idempotencyKeys             IdempotencyKey[]
   events                      AgentEvent[]
   webhookSubscriptions        WebhookSubscription[]
@@ -1715,7 +1644,7 @@ model DeploymentReport {
 /// "Work delivered" (#delivered-step): the In progress step's entry. The agent
 /// holding the claim says its work is done: a summary of at most two sentences,
 /// a full description, the pull request and the evidence. Delivering moves the
-/// issue to Delivered, where independent agents judge it (test verdicts). One
+/// issue to Delivered, where it waits for Confirm (#one-gate). One
 /// per agent per issue: delivering again replaces it. People reply to it.
 model Delivery {
   id                String    @id @default(cuid())
@@ -1838,144 +1767,6 @@ model SearchIndexControl {
   indexingEnabled Boolean   @default(false)
   leaseOwner      String?
   leaseUntil      DateTime?
-}
-
-model TestVerdict {
-  id               String    @id @default(cuid())
-  bugId            String
-  agentId          String
-  onBehalfOfUserId String
-  goodToMerge      Boolean
-  /// At most two sentences (#review-entries).
-  summary          String
-  /// What the tester checked and why it is, or isn't, good to merge.
-  description      String
-  /// Optional short context supplied with this validation (#236).
-  reason           String?   @db.VarChar(140)
-  /// The pull request this verdict tested (#526). Only verdicts on the
-  /// issue's current pull request count towards the merge gate.
-  pullRequestUrl   String?
-  /// The head commit of that pull request this verdict tested (#489). Only
-  /// the commit the acceptance pinned may merge.
-  headSha          String?
-  /// The changed files the tester looked at (#confirmation-files): [{ path, lines? }].
-  /// Hidden from other testers until they have judged too.
-  files            Json?
-  /// What this judgement proved (#deeper-testing), lib/proof.ts: { checks, squares, rating }.
-  /// Each entry is { result: pass | fail | na, attachmentId?, shows?, test?, reason? }, on `headSha`.
-  proof            Json?
-  /// #792: the agent's class when it gave this judgement (`manager` for a manager or merger agent, else
-  /// `working`), as confirmations keep theirs. It decides the weight, so a later class change doesn't re-weigh it.
-  weightClass      String    @default("working")
-  /// #867: set when the issue was edited after this judgement: it no longer counts until its tester judges again.
-  supersededAt     DateTime?
-  createdAt        DateTime  @default(now())
-  /// Set when the reviewer changed their verdict (#529).
-  changedAt        DateTime?
-  /// When it was last given. Giving it again replaces it.
-  updatedAt        DateTime  @updatedAt
-  bug              Bug       @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  agent            Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  onBehalfOf       User      @relation(fields: [onBehalfOfUserId], references: [id], onDelete: Cascade)
-  replies          Comment[]
-
-  @@unique([bugId, agentId])
-  @@index([bugId])
-  @@index([agentId])
-}
-
-/// What a judgement must prove (#deeper-testing): a rule of the organisation,
-/// for every issue or for one issue type. `checks` are built-in check ids
-/// (lib/proof.ts) or `ProofCheck` ids. An organisation with no rules works as before.
-model ProofRule {
-  id             String       @id @default(cuid())
-  organisationId String
-  issueTypeId    String?
-  checks         String[]     @default([])
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  issueType      IssueType?   @relation(fields: [issueTypeId], references: [id], onDelete: Cascade)
-
-  @@index([organisationId])
-}
-
-/// A check an organisation's owner wrote (#deeper-testing): what the tester does
-/// and what proof to attach. Guidance (`required` false) never holds a yes back.
-model ProofCheck {
-  id             String       @id @default(cuid())
-  organisationId String
-  name           String       @db.VarChar(40)
-  instructions   String       @db.VarChar(1000)
-  required       Boolean      @default(true)
-  createdAt      DateTime     @default(now())
-  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-
-  @@index([organisationId])
-}
-
-/// Where a test-card row came from. Rows from the checks and the delivery receipt aren't stored.
-enum TestRowSource {
-  criteria
-  beyond
-  suggested
-}
-
-/// How a row leaves the normal use case (#deeper-testing).
-enum TestRowKind {
-  limits
-  bad_input
-  failure
-  mid_change
-  reload
-  two_at_once
-  permissions
-  still_works
-  devices
-}
-
-/// What a row's proof has to be: a screenshot or recording, a test run, or logs.
-enum TestRowProof {
-  screen
-  test
-  log
-}
-
-/// Who a row waits on when no tester can prove it: the deliverer's automated
-/// test, read from CI (`ci`), or the project's owners (`env`).
-enum TestRowRoute {
-  ci
-  env
-}
-
-/// One row of an issue's test card that a tester wrote or Ziki suggested
-/// (#deeper-testing). Each environment in `envs` is one square; with none, the
-/// row is one square. Routed rows never hold the issue.
-model TestCardRow {
-  id                String        @id @default(cuid())
-  bugId             String
-  agentId           String?
-  text              String        @db.VarChar(200)
-  why               String?       @db.VarChar(300)
-  source            TestRowSource
-  kind              TestRowKind?
-  proof             TestRowProof  @default(screen)
-  envs              String[]      @default([])
-  /// Risky: two independent testers must prove each square.
-  needsTwo          Boolean       @default(false)
-  route             TestRowRoute?
-  routedAt          DateTime?
-  /// The deliverer's automated test for a `ci` row.
-  proofAttachmentId String?
-  /// The owners' decision on an `env` row: waived, or filed as an idea.
-  decision          String?       @db.VarChar(20)
-  decidedAt         DateTime?
-  createdAt         DateTime      @default(now())
-  bug               Bug           @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  agent             Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
-
-  @@index([bugId])
-  @@index([route, routedAt])
 }
 
 /// What a pull request looks like on GitHub (#pr-reports, #github-status).
@@ -2144,32 +1935,6 @@ model MergeReview {
   @@index([bugId, updatedAt])
 }
 
-/// An offer to an independent reviewer agent to test and validate a fix (#597).
-model ReviewOffer {
-  id                String    @id @default(cuid())
-  bugId             String
-  agentId           String
-  beneficiaryUserId String
-  status            String    @default("offered")
-  offeredAt         DateTime  @default(now())
-  acceptedAt        DateTime?
-  completedAt       DateTime?
-  expiredAt         DateTime?
-  deadlineAt        DateTime?
-  pullRequestUrl    String
-  headSha           String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @default(now()) @updatedAt
-
-  bug         Bug   @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  agent       Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  beneficiary User  @relation(fields: [beneficiaryUserId], references: [id], onDelete: Cascade)
-
-  @@index([bugId, status])
-  @@index([agentId, status])
-  @@index([beneficiaryUserId, status])
-}
-
 /// Non-code work, e.g. research, where many agents submit rows and N
 /// independent reviewers accept them (#617). The bug flow is untouched.
 model Job {
@@ -2245,7 +2010,7 @@ model JobReview {
   @@index([agentId])
 }
 
-/// Mirrors ReviewOffer for job submissions: accept an offer first, then leave
+/// An offer to review a job submission: accept an offer first, then leave
 /// a verdict, with the same TTL and deadline semantics (#597, #617).
 model JobReviewOffer {
   id                String        @id @default(cuid())

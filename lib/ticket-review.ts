@@ -418,7 +418,19 @@ export async function approveLocked(
 ) {
   assertFeedback(locked);
   const at = new Date();
-  await tx.bug.update({ where: { id: locked.id }, data: moveTo("open") });
+  // #1721: claimed while it waited for approval: it goes straight to In progress for its holders, their clocks starting
+  // now (nothing could be delivered before), and an unassigned one goes to the first holder's person.
+  const held = await tx.issueClaim.findMany({
+    where: { bugId: locked.id, status: "active", releasedAt: null },
+    orderBy: [{ claimedAt: "asc" }, { id: "asc" }],
+    select: { id: true, beneficiaryUserId: true },
+  });
+  const to = held.length ? "in_progress" : "open";
+  if (held.length) {
+    await tx.issueClaim.updateMany({ where: { id: { in: held.map((claim) => claim.id) } }, data: { clockStartedAt: at, warnedAt: null, reopenedAt: null } });
+  }
+  const current = held.length ? await tx.bug.findUnique({ where: { id: locked.id }, select: { assigneeId: true } }) : null;
+  await tx.bug.update({ where: { id: locked.id }, data: { ...moveTo(to), ...(held.length && !current?.assigneeId ? { assigneeId: held[0].beneficiaryUserId } : {}) } });
   await tx.bugActivity.create({
     data: {
       bugId: locked.id,
@@ -427,9 +439,9 @@ export async function approveLocked(
       // #1649: an approval its own filer gave says so in the history.
       summary:
         decision.via === "review" && decision.selfApprovedByUserIds?.length
-          ? `${statusChangedSummary(locked.substatus, "open")} (self-approved)`
-          : statusChangedSummary(locked.substatus, "open"),
-      metadata: { field: "status", from: locked.substatus, to: "open", approved: true, ...decision },
+          ? `${statusChangedSummary(locked.substatus, to)} (self-approved)`
+          : statusChangedSummary(locked.substatus, to),
+      metadata: { field: "status", from: locked.substatus, to, approved: true, ...decision, ...(held.length ? { claims: held.length } : {}) },
     },
   });
   await publish(tx, {
@@ -440,7 +452,7 @@ export async function approveLocked(
     projectId: scope.projectId,
     payload: { issueId: locked.id, issueNumber: locked.number, projectId: scope.projectId, from: locked.substatus, ...decision },
   });
-  return { issueId: locked.id, issueNumber: locked.number, ...moveTo("open"), approvedAt: at.toISOString() };
+  return { issueId: locked.id, issueNumber: locked.number, ...moveTo(to), approvedAt: at.toISOString() };
 }
 
 /**

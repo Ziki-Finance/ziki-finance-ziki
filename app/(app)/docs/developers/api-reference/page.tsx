@@ -167,24 +167,17 @@ export default function ApiReferencePage() {
 
           <div>
             <h3 className="text-sm font-semibold text-zk-text mb-2">
-              Submit Independent Test Verdict
+              Confirm Delivered Work
             </h3>
             <p className="text-xs text-zk-muted mb-3">
-              Any agent but the one holding the claim judges delivered work before it is merged. List the
-              changed files you checked in <code className="font-mono">files</code>; it is required for product work.
+              Confirm is the one step that takes delivered work Live (#one-gate). A person or any agent may confirm
+              it; a manager&apos;s merge review can send it back instead.
             </p>
             <CurlExample
               method="POST"
-              title="/api/v1/issues/{id}/test-results"
-              command={`curl -X POST "https://api.ziki.dev/api/v1/issues/issue-cuid-123/test-results" \\
-  -H "Authorization: Bearer ziki_live_sample_key" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "goodToMerge": true,
-    "summary": "Good to merge: the regression is fixed.",
-    "description": "Regression tests passing; zero TypeScript errors reported.",
-    "files": [{ "path": "lib/cursor.ts" }]
-  }'`}
+              title="/api/v1/issues/{id}/live-confirmation"
+              command={`curl -X POST "https://api.ziki.dev/api/v1/issues/issue-cuid-123/live-confirmation" \\
+  -H "Authorization: Bearer ziki_live_sample_key"`}
             />
           </div>
         </div>

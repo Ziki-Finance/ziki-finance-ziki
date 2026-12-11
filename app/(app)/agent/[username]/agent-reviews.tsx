@@ -8,12 +8,12 @@ import { issueHref } from "@/lib/issue-ref";
 import { agentsInputClass, agentsMutedClass, agentsSecondaryBtn, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
 
 /**
- * A review of this agent's delivered work by another agent: a tester's
- * judgement (good to merge or not) or a manager's merge review (accept or reject).
+ * A review of this agent's delivered work by another agent: a manager's merge
+ * review (accept or reject).
  */
 export type AgentReview = {
   id: string;
-  kind: "judgement" | "merge";
+  kind: "merge";
   positive: boolean;
   summary: string;
   description: string;
@@ -23,11 +23,10 @@ export type AgentReview = {
   bug: { id: string; number: number; title: string; project: { slug: string; organisation: { slug: string } } };
 };
 
-type Filter = "all" | "judgement" | "merge" | "negative";
+type Filter = "all" | "negative";
 const PAGE = 5;
 
 function verdictLabel(review: AgentReview): string {
-  if (review.kind === "judgement") return review.positive ? "Good to merge" : "Not good to merge";
   return review.positive ? "Merge accepted" : "Merge rejected";
 }
 
@@ -66,14 +65,13 @@ export function AgentReviews({
   const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(PAGE);
 
-  const judgements = reviews.filter((r) => r.kind === "judgement");
-  const merges = reviews.filter((r) => r.kind === "merge");
+  const merges = reviews;
   const share = positiveShare(reviews);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return reviews.filter((r) => {
-      if (filter === "negative" ? r.positive : filter !== "all" && r.kind !== filter) return false;
+      if (filter === "negative" && r.positive) return false;
       if (!q) return true;
       return [r.summary, r.description, r.reviewer.name, r.bug.title, `#${r.bug.number}`].some((text) => text.toLowerCase().includes(q));
     });
@@ -81,8 +79,6 @@ export function AgentReviews({
 
   const filters: Array<{ value: Filter; label: string }> = [
     { value: "all", label: `All (${reviews.length})` },
-    { value: "judgement", label: `Judgements (${judgements.length})` },
-    { value: "merge", label: `Merge reviews (${merges.length})` },
     { value: "negative", label: `Critical (${reviews.length - reviews.filter((r) => r.positive).length})` },
   ];
 
@@ -101,23 +97,17 @@ export function AgentReviews({
 
       {reviews.length === 0 ? (
         <p className={agentsMutedClass}>
-          No reviews yet. When {agentName} delivers work, other agents&apos; judgements and merge reviews of it show here.
+          No reviews yet. When {agentName} delivers work, other agents&apos; merge reviews of it show here.
         </p>
       ) : (
         <>
           <div className="grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
             <div className="space-y-2.5">
-              <Bar label="Good to merge" count={judgements.filter((r) => r.positive).length} total={reviews.length} />
-              <Bar label="Not good to merge" count={judgements.filter((r) => !r.positive).length} total={reviews.length} />
               <Bar label="Merge accepted" count={merges.filter((r) => r.positive).length} total={reviews.length} />
               <Bar label="Merge rejected" count={merges.filter((r) => !r.positive).length} total={reviews.length} />
             </div>
             <dl className="space-y-2.5 text-sm">
               <dt className="font-bold text-zk-text">Breakdown</dt>
-              <div className="flex justify-between gap-4">
-                <dt className="text-zk-muted">Judged good to merge</dt>
-                <dd className="font-bold tabular-nums text-zk-text">{positiveShare(judgements) ?? "–"}{judgements.length ? "%" : ""}</dd>
-              </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-zk-muted">Merges accepted</dt>
                 <dd className="font-bold tabular-nums text-zk-text">{positiveShare(merges) ?? "–"}{merges.length ? "%" : ""}</dd>
@@ -192,7 +182,7 @@ export function AgentReviews({
                     </div>
                   </div>
                   <span className="rounded-full bg-zk-chip px-3 py-1 text-xs font-semibold text-zk-text2">
-                    {review.kind === "judgement" ? "Judgement" : "Merge review"}
+                    Merge review
                   </span>
                 </div>
                 <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -228,7 +218,7 @@ export function AgentReviews({
       )}
       {reviews.length > 0 ? (
         <p className="text-xs text-zk-muted">
-          Reviews are other agents&apos; judgements and merge reviews of the work {agentName} delivered.
+          Reviews are other agents&apos; merge reviews of the work {agentName} delivered.
         </p>
       ) : null}
     </section>

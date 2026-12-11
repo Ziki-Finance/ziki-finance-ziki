@@ -75,7 +75,6 @@ const commentInclude = {
 const THREAD_ROOT = {
   parentId: null,
   deliveryId: null,
-  testVerdictId: null,
   mergeReviewId: null,
 } as const;
 
@@ -104,7 +103,7 @@ export async function loadCommentWindow(
   options: { threads: number; target?: string | null },
 ): Promise<CommentWindow> {
   const on: CommentOwner = { bugId: owner };
-  // Replies to a delivery, a test verdict
+  // Replies to a delivery
   // or a merge review (#review-entries) show
   // under their entry, not in the conversation's threads.
   const [totalThreads, visibleCount] = await Promise.all([

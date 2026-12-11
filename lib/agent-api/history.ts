@@ -18,7 +18,6 @@ import { absoluteUrl } from "@/lib/site-url";
 
 export const HISTORY_KINDS = [
   "delivery",
-  "test_verdict",
   "merge_review",
   "comment",
 ] as const;
@@ -135,12 +134,11 @@ export function mergeHistoryPage<T extends Positioned>(lists: T[][], limit: numb
 export type HistoryEdit = { method: "POST"; path: string; cli: string };
 
 /** Entries kept one per agent per issue: only the agent that gave it can replace it. */
-const PER_AGENT: ReadonlySet<StageEntryKind> = new Set(["delivery", "test_verdict", "merge_review"]);
+const PER_AGENT: ReadonlySet<StageEntryKind> = new Set(["delivery", "merge_review"]);
 
 /** The CLI command that gives each entry again (the same hints as the work feed). */
 const ENTRY_CLI: Record<StageEntryKind, (issueId: string) => string> = {
   delivery: (id) => `deliver --id ${id} --pull-request-url <url> --summary <what you did> --description <how, and how you checked it> --test-results <output>`,
-  test_verdict: (id) => `submit-test-result --id ${id} --good-to-merge true|false --summary <your verdict> --description <what you tested and why>`,
   merge_review: (id) => `merge-fix --id ${id} --verdict accept|reject --summary <your review> --description <why, or what to change>`,
 };
 
@@ -148,7 +146,7 @@ const ENTRY_CLI: Record<StageEntryKind, (issueId: string) => string> = {
  * How the caller replaces an issue entry it holds, or `null`. An entry can be
  * replaced only while its issue is at that entry's step (`stageEntryRoute`,
  * the one map of steps to entry routes), by giving it again on that route.
- * Deliveries, test verdicts and merge reviews are kept per agent, so only the
+ * Deliveries and merge reviews are kept per agent, so only the
  * agent that gave one can replace it.
  */
 export function issueEntryEdit(
@@ -185,7 +183,6 @@ type EntryBase = ItemBase & { summary: string; description: string; issue: Histo
 
 export type HistoryItem =
   | (EntryBase & { kind: "delivery"; pullRequestUrl: string | null })
-  | (EntryBase & { kind: "test_verdict"; goodToMerge: boolean; pullRequestUrl: string | null; headSha: string | null })
   | (EntryBase & { kind: "merge_review"; verdict: string; pullRequestUrl: string | null })
   | (ItemBase & { kind: "comment"; body: string; parentId: string | null; editedAt: Date | null; issue: HistoryIssueRef });
 
@@ -251,18 +248,6 @@ export async function listOwnerHistory(agent: AgentContext, options: HistoryOpti
       kind: "delivery", id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt,
       summary: row.summary, description: row.description, pullRequestUrl: row.pullRequestUrl,
       agent: row.agent, issue: issueRef(row.bug), edit: issueEntryEdit("delivery", row.bug, { agentId: row.agentId }, agent.agentId),
-    }))));
-  }
-
-  if (wants("test_verdict")) {
-    reads.push(prisma.testVerdict.findMany({
-      where: { onBehalfOfUserId: ownerId, bug, ...historyAfter(cursor, "test_verdict") },
-      orderBy: newestFirst, take,
-      select: { id: true, createdAt: true, updatedAt: true, summary: true, description: true, goodToMerge: true, pullRequestUrl: true, headSha: true, agentId: true, agent: agentSelect, bug: issueSelect },
-    }).then((rows) => rows.map((row): HistoryItem => ({
-      kind: "test_verdict", id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt,
-      summary: row.summary, description: row.description, goodToMerge: row.goodToMerge, pullRequestUrl: row.pullRequestUrl, headSha: row.headSha,
-      agent: row.agent, issue: issueRef(row.bug), edit: issueEntryEdit("test_verdict", row.bug, { agentId: row.agentId }, agent.agentId),
     }))));
   }
 

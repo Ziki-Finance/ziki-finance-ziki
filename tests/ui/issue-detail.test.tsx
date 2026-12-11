@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The issue page's stage panels: judgements and merge reviews with their replies. */
+/** The issue page's stage panels: merge reviews with their replies. */
 const mocks = vi.hoisted(() => ({ addComment: vi.fn(), editPullRequestUrl: vi.fn(), switchWorkspace: vi.fn(), takeItBack: vi.fn() }));
 vi.mock("@/app/(app)/organisations/issue-switch-action", () => ({ switchIssueWorkspaceAction: mocks.switchWorkspace }));
 vi.mock("@/app/actions/take-it-back", () => ({ takeItBackAction: mocks.takeItBack }));
@@ -22,7 +22,7 @@ vi.mock("@/app/actions/issues", () => ({
 const decisionActions = vi.hoisted(() => ({ respond: vi.fn(async () => ({ ok: true as const })), agree: vi.fn(async () => ({ ok: true as const })) }));
 vi.mock("@/app/actions/your-decision", () => ({ respondToCloseAction: decisionActions.respond, agreeWithCloseAction: decisionActions.agree }));
 
-import { MergeReviewsPanel, TestVerdictsPanel, type MergeReviewView, type TestVerdictView } from "@/components/issue-review-entries";
+import { MergeReviewsPanel, type MergeReviewView } from "@/components/issue-review-entries";
 import { TakeItBackPanel } from "@/components/take-it-back";
 import { takeItBackReasonError, takeItBackState, type TakeItBackView } from "@/lib/take-it-back";
 import { IssueOrganisationSwitch } from "@/components/issue-organisation-hint";
@@ -39,27 +39,13 @@ import { decisionFor, type DecisionIssue, type DecisionSuggestion } from "@/lib/
 
 const PR = "https://github.com/emerjent/ziki/pull/42";
 
-const verdict: TestVerdictView = {
-  id: "tv1",
-  agentName: "Bob's Claude",
-  by: "Bob",
-  goodToMerge: false,
-  summary: "Not good to merge: Save still fails.",
-  description: "Clicked Save twice on the PR head in Safari; the second click does nothing.",
-  pullRequestUrl: PR,
-  headSha: "abc1234def",
-  current: true,
-  updatedAt: new Date("2026-10-29T10:00:00Z"),
-  replies: [{ id: "r1", body: "Which Safari version?", authorName: "Ada", agentName: null, createdAt: new Date("2026-10-29T11:00:00Z") }],
-};
-
 const review: MergeReviewView = {
   id: "mr1",
   agentName: "Dana's Claude",
   by: "Dana",
   verdict: "accept",
   summary: "Accept: small and tested.",
-  description: "Two independent testers verified the head commit.",
+  description: "Checked the head commit on the branch.",
   pullRequestUrl: PR,
   headSha: "0123456789",
   current: false,
@@ -88,38 +74,6 @@ describe("shared issue workspace switch", () => {
     await user.click(button);
     await waitFor(() => expect(mocks.switchWorkspace).toHaveBeenCalledTimes(2));
     window.history.replaceState(null, "", "/");
-  });
-});
-
-describe("TestVerdictsPanel (#review-entries)", () => {
-  it("shows each verdict's chip, agent, owner, summary, description, pull request and replies", () => {
-    render(<TestVerdictsPanel bugId="bug1" verdicts={[verdict]} canReply />);
-    expect(screen.getByRole("heading", { name: /Judgements/ })).toBeInTheDocument();
-    expect(screen.getByText("Not good to merge")).toBeInTheDocument();
-    expect(screen.getByText("Bob's Claude")).toBeInTheDocument();
-    expect(screen.getByText("for Bob")).toBeInTheDocument();
-    expect(screen.getByText(verdict.summary)).toBeInTheDocument();
-    expect(screen.getByText(verdict.description)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "PR #42" })).toHaveAttribute("href", PR);
-    expect(screen.getByText(/abc1234/)).toBeInTheDocument();
-    expect(screen.getByText("Which Safari version?")).toBeInTheDocument();
-    expect(screen.queryByText("Earlier code")).toBeNull();
-  });
-
-  it("replies to a verdict with a plain comment naming it", async () => {
-    mocks.addComment.mockResolvedValue({ ok: true });
-    const user = userEvent.setup();
-    render(<TestVerdictsPanel bugId="bug1" verdicts={[verdict]} canReply />);
-    await user.click(screen.getByRole("button", { name: "Reply" }));
-    const form = screen.getByRole("form", { name: "Reply to this judgement" });
-    await user.type(form.querySelector("textarea")!, "Safari 18.");
-    await user.click(screen.getAllByRole("button", { name: "Reply" }).at(-1)!);
-    await waitFor(() => expect(mocks.addComment).toHaveBeenCalledTimes(1));
-    const [bugId, data] = mocks.addComment.mock.calls[0] as [string, FormData];
-    expect(bugId).toBe("bug1");
-    expect(data.get("testVerdictId")).toBe("tv1");
-    expect(data.get("body")).toBe("Safari 18.");
-    expect(data.get("type")).toBeNull();
   });
 });
 
@@ -428,7 +382,7 @@ describe("Marketing task detail (M-UI-4)", () => {
           agentPaused: false,
         }]}
         deliveries={[]}
-        reviews={[]}
+        reviewsCount={0}
         commentsSlot={<div data-testid="comments-content">Comments Content</div>}
         commentsCount={2}
         canReply={true}

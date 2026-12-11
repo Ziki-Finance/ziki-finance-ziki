@@ -12,7 +12,7 @@ export type ClaimableIssue = {
   projectId: string;
   priority: number | null;
   createdAt: Date;
-  /** Open, or merged_broken: force-merged and judged faulty (#force-merge). */
+  /** Open, or merged_broken: force-merged and found broken (#force-merge). */
   substatus: Substatus;
 };
 
@@ -55,7 +55,7 @@ export async function findClaimableIssues(
 
   return prisma.bug.findMany({
     where: {
-      // Open, or Live · Broken: force-merged and judged faulty, waiting for a fix (#force-merge).
+      // Open, or Live · Broken: force-merged and found broken, waiting for a fix (#force-merge).
       OR: [{ status: "open", substatus: "open" }, { status: "resolved", substatus: "merged_broken" }],
       isDeleted: false,
       organisationId: agent.organisationId,

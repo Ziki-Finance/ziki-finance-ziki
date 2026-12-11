@@ -2,7 +2,7 @@
  * Loads the local Ziki fixtures (local-ziki.json, made by generate.ts) into
  * the local database: a "Demo" organisation with tickets over every status and
  * substatus (Feedback, held for review, Open, through to Live and Closed), and
- * their claims, deliveries, judgements, merge reviews, pull request reports,
+ * their claims, deliveries, merge reviews, pull request reports,
  * comments, importance marks and history. Marketing tickets come on top, in
  * every marketing state, with their task types.
  *
@@ -154,7 +154,6 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     await table("issueReview", fx.issueReviews ?? []);
     await table("issueClaim", fx.claims);
     await table("delivery", fx.deliveries);
-    await table("testVerdict", fx.testVerdicts);
     await table("mergeReview", fx.mergeReviews);
     await table("pullRequestReport", fx.pullRequestReports);
     // Replies after the comments they answer.

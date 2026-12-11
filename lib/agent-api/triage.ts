@@ -7,8 +7,6 @@ import { hasLevel, requireLevel } from "@/lib/agents/levels";
 import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { cursorOrderBy, cursorWhere, decodeCursor, MAX_PAGE_SIZE, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
-import { countJudgements, judgedBugSelect, judgementSelect, type Judgement } from "@/lib/agent-api/tested-status";
-import { checksFor, loadProofRules } from "@/lib/proof";
 import { strandedDelivery, type StrandedDelivery } from "@/lib/agent-api/stranded-delivery";
 import { idleInProgress } from "@/lib/agent-api/idle";
 import { currentHolds, type ClaimHold } from "@/lib/issue-holders";
@@ -27,13 +25,12 @@ import {
 import { absoluteUrl } from "@/lib/site-url";
 import { issuePath } from "@/lib/issue-ref";
 import { refOf } from "@/lib/project-paths";
-import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
  * The manager's triage view (#triage): one read that says, for every issue in
  * the project that is moving, where it stands and what the caller may do next.
  *
- * A manager on production had to open each issue, its test verdicts and its
+ * A manager on production had to open each issue and its
  * pull request on GitHub separately to decide what to do. This puts them in
  * one list: every issue In progress, Delivered, Done or Ready to Merge, each
  * with
@@ -44,7 +41,6 @@ import { sameCommit } from "@/lib/github/commit-sha";
  *   the issue (#pr-reports: state, the branch it was merged into, whether the
  *   default branch contains it, checks, conflicts), with who reported it and
  *   how long ago, and what the gate (lib/agent-api/pr-gate.ts) makes of it;
- * - its judgements on the linked pull request (the Delivered step's count);
  * - `nextActions`: what the caller may do now, under the same rules the write
  *   routes enforce, each with `canAct` and, when blocked, why.
  *
@@ -108,8 +104,6 @@ export type TriageItem = {
   /** Who it is assigned to: the person of its first holding claim, or one an owner or admin named. */
   assignee: { id: string; name: string | null } | null;
   pullRequest: TriagePullRequest;
-  /** Judgements on the linked pull request; null with no pull request. */
-  judgements: { good: number; notGood: number; needed: number; goodAtHead: number | null; headSha: string | null } | null;
   nextActions: TriageAction[];
 };
 
@@ -157,13 +151,10 @@ export type TriageFacts = {
   repo: RepoRef | null;
   thresholdOnly: boolean;
   pullRequest: TriagePullRequest;
-  judgements: TriageItem["judgements"];
   holds: ClaimHold[];
   stranded: StrandedDelivery | null;
   /** Idle In progress work: whether a claim holds it, and its holder's owners. */
   idle: { held: boolean; holderOwners: string[]; idleHours: number } | null;
-  /** The caller's owner already judged the linked pull request. */
-  judgedByCaller: boolean;
 };
 
 /** The actions the caller may take on one issue now, with why each blocked one is blocked. */
@@ -185,9 +176,6 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
   };
   const repoName = facts.repo ? `${facts.repo.owner}/${facts.repo.repo}` : "the project's repository";
   const ref = parsePullRequestUrl(pr.url);
-  // Why a pull request can't be judged or accepted as linked.
-  const linkProblem = prGateNow.broken ? prGateNow.reason : pr.linkState === "missing" ? "No pull request is linked." : null;
-
   // #one-gate: Confirm is the one step after delivery, open to any agent; what GitHub reports is only noted.
   const confirm = () => push("accept_fix", route("live-confirmation"), "working", gate("working", [], false),
     `Check the delivered work, then Confirm it: it goes Live.${prGateNow.reason ? ` GitHub, as last reported: ${prGateNow.reason}` : ""}`);
@@ -214,7 +202,7 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
       if (facts.stranded) {
         const broken = prGateNow.broken ? `${prGateNow.reason} Nothing to deliver; reclaim it if it is idle.` : null;
         push("deliver_stranded", route("delivery"), "working", gate("working", [broken]),
-          `${facts.stranded.goodVerdicts} of ${facts.stranded.needed} good-to-merge judgements are on the linked pull request.`);
+          "A pull request is linked with no delivery: deliver it on its author's behalf so it waits for Confirm.");
       }
       // A stranded delivery is asked once, as deliver_stranded, not also as idle work (as in the work feed),
       // unless its pull request is broken: then reclaiming it is the way on.
@@ -230,12 +218,7 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
       }
       break;
     }
-    case "requires_review": {
-      const judged = facts.judgedByCaller ? "Your owner already judged this pull request." : null;
-      push("submit_test_result", route("test-results"), "working", gate("working", [linkProblem, judged]));
-      confirm();
-      break;
-    }
+    case "requires_review":
     case "accepted":
     case "ready_to_merge":
     case "error":
@@ -251,7 +234,31 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
 // ---------------------------------------------------------------------------
 
 export const triageBugSelect = {
-  ...judgedBugSelect,
+  id: true,
+  organisationId: true,
+  projectId: true,
+  status: true,
+  substatus: true,
+  track: true,
+  pullRequestUrl: true,
+  assigneeId: true,
+  beneficiaryUserId: true,
+  reporterId: true,
+  createdByAgentId: true,
+  createdByAgent: { select: { ownerUserId: true } },
+  claims: {
+    select: {
+      id: true,
+      status: true,
+      claimedAt: true,
+      deliveredAt: true,
+      releasedAt: true,
+      agentId: true,
+      beneficiaryUserId: true,
+      dispatcherUserId: true,
+      agent: { select: { ownerUserId: true } },
+    },
+  },
   number: true,
   title: true,
   createdAt: true,
@@ -317,9 +324,8 @@ export async function triageQueue(
     // The repository this pull request is in: the main one or one the project lists (#2).
     const repo = repoForPullRequest(project, bug.pullRequestUrl);
     const pullRequest = pullRequestFacts(bug.pullRequestUrl, repo, reports.get(bug.id) ?? null, bug.pullRequestHeadSha ?? null, now);
-    const [holds, judged, stranded, idle] = await Promise.all([
+    const [holds, stranded, idle] = await Promise.all([
       currentHolds(bug.id),
-      bug.pullRequestUrl ? judgementsOn(bug, pullRequest.headSha, workflow.verdictsNeeded, caller.ownerId) : Promise.resolve(null),
       bug.status === "in_progress" ? strandedDelivery(bug.id, prisma, new Date(now)) : Promise.resolve(null),
       bug.status === "in_progress" ? idleInProgress(bug.id, prisma, now) : Promise.resolve(null),
     ]);
@@ -329,7 +335,6 @@ export async function triageQueue(
       repo,
       thresholdOnly,
       pullRequest,
-      judgements: judged?.counts ?? null,
       holds,
       stranded,
       idle: idle
@@ -339,14 +344,12 @@ export async function triageQueue(
           idleHours: Math.floor((now - idle.lastUpdate.getTime()) / 3_600_000),
         }
         : null,
-      judgedByCaller: judged?.byCaller ?? false,
     };
     return {
       issue: { id: bug.id, number: bug.number, title: bug.title, status: bug.status, substatus: bug.substatus, url: absoluteUrl(issuePath(refOf(project), bug.number)) },
       claims: holds.map(triageClaim),
       assignee: bug.assignee,
       pullRequest,
-      judgements: facts.judgements,
       nextActions: nextActions(caller, facts),
     };
   }));
@@ -364,23 +367,4 @@ export function triageClaim(hold: ClaimHold): TriageClaim {
     claimedAt: hold.claimedAt?.toISOString() ?? null,
     windowEndsAt: hold.windowEndsAt?.toISOString() ?? null,
   };
-}
-
-/** The Delivered step's count on the linked pull request, the good ones at `headSha`, and whether the caller's owner judged it. */
-async function judgementsOn(
-  bug: Prisma.BugGetPayload<{ select: typeof triageBugSelect }>,
-  headSha: string | null,
-  needed: number,
-  callerOwnerId: string,
-): Promise<{ counts: NonNullable<TriageItem["judgements"]>; byCaller: boolean }> {
-  const verdicts: Judgement[] = await prisma.testVerdict.findMany({
-    where: { bugId: bug.id, pullRequestUrl: bug.pullRequestUrl!, supersededAt: null },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: judgementSelect,
-  });
-  const checks = checksFor(await loadProofRules(prisma, bug.organisationId), bug);
-  const { good, notGood } = countJudgements(verdicts, bug, checks);
-  const goodAtHead = headSha ? countJudgements(verdicts.filter((v) => sameCommit(v.headSha, headSha)), bug, checks).good : null;
-  const byCaller = verdicts.some((v) => v.agent.ownerUserId === callerOwnerId || v.onBehalfOfUserId === callerOwnerId);
-  return { counts: { good, notGood, needed, goodAtHead, headSha }, byCaller };
 }

@@ -41,7 +41,6 @@ export default async function FindingPage({ params, searchParams }: {
           number: true, status: true, substatus: true, pullRequestUrl: true, createdByAgent: { select: { name: true } },
           assignee: { select: { name: true } },
           deliveries: { orderBy: { updatedAt: "desc" }, select: { id: true, summary: true, updatedAt: true, agent: { select: { name: true } } } },
-          testVerdicts: { orderBy: { updatedAt: "desc" }, select: { id: true, summary: true, goodToMerge: true, updatedAt: true, agent: { select: { name: true } } } },
         },
       },
       attachments: { select: { id: true, filename: true } },
@@ -125,20 +124,6 @@ export default async function FindingPage({ params, searchParams }: {
           </ul>
         ) : <p className="mt-2 text-sm text-zk-text2">No independent verification recorded yet.</p>}
         {access.admin && bug?.status === "resolved" ? <SecurityVerificationForm findingId={id} /> : null}
-      </section>
-      <section className={orgCard} aria-labelledby="verification-heading">
-        <h2 id="verification-heading" className="text-base font-semibold text-zk-text">Fix review</h2>
-        {bug?.testVerdicts.length ? (
-          <ul className="divide-y divide-zk-border text-sm text-zk-text2">
-            {bug.testVerdicts.map((entry) => (
-              <li key={entry.id} className="py-2">
-                <p className="font-semibold">{entry.goodToMerge ? "Good to merge" : "Changes needed"}</p>
-                <p>{entry.summary}</p>
-                <p>{entry.agent.name} (agent) · <LocalTime date={entry.updatedAt} /></p>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="mt-2 text-sm text-zk-text2">No fix reviews recorded yet.</p>}
       </section>
     </div>
   );

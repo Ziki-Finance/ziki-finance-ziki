@@ -3,9 +3,8 @@ import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { hasLevel } from "@/lib/agents/levels";
 import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
-import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
+import { deliveredClaim } from "@/lib/agent-api/delivered-claim";
 import {
-  countedReviewers,
   creditedDeliveryUsers,
   finalizeResolved,
   mergeBugSelect,
@@ -80,7 +79,6 @@ export type ReconcileResult =
         /** The report the resolve relied on, with who filed it. */
         pullRequestState: PullRequestStateView;
         solverUserId: string | null;
-        rewardedReviewerUserIds: string[];
       };
     }
   | { status: 403 | 404 | 409 | 422; body: { error: ReconcileError; message: string } };
@@ -137,7 +135,7 @@ export async function reconcileMergedWork(
   // Who is credited and paid: the same rules as an accept.
   const claim = deliveredClaim(bug);
   const credited = await creditedDeliveryUsers(bug, claim);
-  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim);
+  const acceptedHeadSha = bug.pullRequestHeadSha ?? null;
   const solverUserId = claim?.beneficiaryUserId ?? credited[0] ?? bug.assigneeId ?? null;
   const linkedPullRequest = bug.pullRequestUrl;
 
@@ -151,7 +149,6 @@ export async function reconcileMergedWork(
       bug,
       claim,
       solverUserId,
-      rewardedReviewerUserIds: reviewers,
       acceptedHeadSha,
       mergeCommitSha: merged.mergeCommitSha,
       record: { via: RECONCILE_VIA, reconciled: true, mergedInto: merged.mergedInto, pullRequestReportId: merged.id, reportedByAgentId: merged.agentId },
@@ -175,7 +172,6 @@ export async function reconcileMergedWork(
       mergedInto: merged.mergedInto,
       pullRequestState: pullRequestStateView(merged)!,
       solverUserId,
-      rewardedReviewerUserIds: reviewers,
     },
   };
 }

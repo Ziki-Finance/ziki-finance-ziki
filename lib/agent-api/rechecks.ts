@@ -10,11 +10,11 @@ import { parseIssueRef, resolveIssueRef } from "@/lib/issue-ref";
 
 /**
  * Re-checking open issues after related code changed (#853). Ziki never reads GitHub, so it works from what agents
- * recorded: the files each confirmation says an open issue is in (#confirmation-files), and the files the testers of
- * a fix looked at. When a fix goes Live, every issue still at Open whose confirmed files overlap the fix's files gets
+ * recorded: the files each confirmation says an open issue is in (#confirmation-files), and the files recorded
+ * against a fix. When a fix goes Live, every issue still at Open whose confirmed files overlap the fix's files gets
  * a `recheck_issue` work item. An agent re-checks the issue on the current code and reports one result, with its
- * evidence; the reports stay on the issue for whoever closes it. The overlapping paths aren't shown: confirmation and
- * judgement files stay hidden as before.
+ * evidence; the reports stay on the issue for whoever closes it. The overlapping paths aren't shown: confirmation
+ * files stay hidden as before.
  */
 export const RECHECK_RESULTS = ["still_reproducible", "possibly_fixed", "no_longer_reproducible", "feature_unused"] as const;
 export type RecheckResult = (typeof RECHECK_RESULTS)[number];

@@ -4,7 +4,6 @@ import { audit } from "@/lib/agents/audit";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import { idleInProgress } from "@/lib/agent-api/idle";
-import { strandedDelivery } from "@/lib/agent-api/stranded-delivery";
 import { issueChangePayload } from "@/lib/agent-api/web-events";
 import { requireLevel } from "@/lib/agents/levels";
 import { reviewerConflict, ReviewerNotIndependentError } from "@/lib/agents/independence";
@@ -36,9 +35,7 @@ export async function reclaimIssue(agent: AgentContext, projectId: string, issue
 /**
  * #idle: a manager agent takes idle In progress work that nobody holds back to
  * Open (lib/agent-api/idle.ts). Any manager (or merger) agent may, the owner's
- * own included (#owner-agents), except the agent holding the claim. A linked
- * pull request with enough good judgements is delivered instead
- * (deliver_stranded), never reclaimed. The issue
+ * own included (#owner-agents), except the agent holding the claim. The issue
  * goes to Open with no assignee, the activity log and an `issue.updated` event
  * record it with the reason `idle`, and the pull request link, if any, stays.
  */
@@ -61,11 +58,6 @@ async function reclaimIdleIssue(
   if (conflict) {
     const message = new ReviewerNotIndependentError(conflict).message;
     throw new IssueApiError(403, message, { error: "not_independent", message });
-  }
-  const stranded = await strandedDelivery(row.id);
-  if (stranded && stranded.goodVerdicts >= stranded.needed) {
-    const message = "Its linked pull request has enough good judgements: deliver it on its author's behalf instead of reclaiming it.";
-    throw new IssueApiError(409, message, { error: "stranded_delivery", message });
   }
 
   const result = await prisma.$transaction(async (tx) => {

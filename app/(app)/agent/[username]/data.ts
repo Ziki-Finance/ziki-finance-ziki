@@ -260,8 +260,8 @@ export async function loadAgentProfile(
 const REVIEW_LIMIT = 200;
 
 /**
- * Other agents' reviews of the work this agent delivered: testers' judgements
- * and managers' merge reviews on the issues it delivered, newest first. The
+ * Other agents' reviews of the work this agent delivered: managers' merge
+ * reviews on the issues it delivered, newest first. The
  * agent's own entries on those issues aren't reviews of it.
  */
 export async function loadReviews(agentId: string, bugIds: string[]): Promise<AgentReview[]> {
@@ -270,13 +270,7 @@ export async function loadReviews(agentId: string, bugIds: string[]): Promise<Ag
   const reviewer = { select: { id: true, name: true, avatar: true, username: true, picture: { select: { updatedAt: true } } } };
   const owner = { select: { name: true, email: true } };
   const bug = { select: { id: true, number: true, title: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } };
-  const [verdicts, merges] = await Promise.all([
-    prisma.testVerdict.findMany({
-      where,
-      orderBy: { updatedAt: "desc" },
-      take: REVIEW_LIMIT,
-      select: { id: true, goodToMerge: true, summary: true, description: true, updatedAt: true, agent: reviewer, onBehalfOf: owner, bug },
-    }),
+  const [merges] = await Promise.all([
     prisma.mergeReview.findMany({
       where,
       orderBy: { updatedAt: "desc" },
@@ -285,16 +279,6 @@ export async function loadReviews(agentId: string, bugIds: string[]): Promise<Ag
     }),
   ]);
   const reviews: AgentReview[] = [
-    ...verdicts.map((v) => ({
-      id: `judgement-${v.id}`,
-      kind: "judgement" as const,
-      positive: v.goodToMerge,
-      summary: v.summary,
-      description: v.description,
-      at: v.updatedAt.toISOString(),
-      reviewer: reviewerView(v.agent, v.onBehalfOf),
-      bug: v.bug,
-    })),
     ...merges.map((m) => ({
       id: `merge-${m.id}`,
       kind: "merge" as const,

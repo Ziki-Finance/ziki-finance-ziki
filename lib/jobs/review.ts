@@ -4,22 +4,11 @@ import type { AgentContext } from "@/lib/agents/require-agent";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { audit } from "@/lib/agents/audit";
 import { publish } from "@/lib/agent-api/events";
-import {
-  DEFAULT_REVIEW_VERDICTS_NEEDED,
-  REVIEW_DEADLINE_MS,
-  REVIEW_OFFER_TTL_MS,
-  isReviewDeadlineExpired,
-  isReviewOfferExpired,
-  rankReviewOfferCandidates,
-  type ReviewOfferCandidate,
-} from "@/lib/agent-api/review-offer";
 import { jobReviewSchema, type JobReviewInput } from "@/lib/validations/job";
 import { activeIn } from "@/lib/agents/active-in";
 
 /**
- * The job review loop (#617). It mirrors the pull-request review-offer
- * mechanics (#597) — accept an offer, then leave a verdict — but is deliberately
- * separate so the bug flow stays untouched.
+ * The job review loop (#617): accept an offer, then leave a verdict.
  *
  * A submission is accepted once `reviewsNeeded` owners (distinct from the
  * submitter's owner) accept it; any reject vetoes it immediately. Accepting a row
@@ -27,6 +16,41 @@ import { activeIn } from "@/lib/agents/active-in";
  */
 
 type Db = typeof prisma | Prisma.TransactionClient;
+
+export const REVIEW_OFFER_TTL_MS = 30 * 60_000; // 30 minutes to accept
+export const REVIEW_DEADLINE_MS = 30 * 60_000; // 30 minutes to review after acceptance
+/** Reviewers offered a submission when the job doesn't say. */
+export const DEFAULT_REVIEW_VERDICTS_NEEDED = 3;
+
+export type ReviewOfferCandidate = {
+  beneficiaryUserId: string;
+  agentId: string;
+  activeWorkload: number;
+  lastOfferedAt: Date | null;
+  pendingOffer?: boolean;
+};
+
+export function isReviewOfferExpired(offeredAt: Date | null, now = Date.now()): boolean {
+  return !offeredAt || now - offeredAt.getTime() >= REVIEW_OFFER_TTL_MS;
+}
+
+export function isReviewDeadlineExpired(deadlineAt: Date | null, now = Date.now()): boolean {
+  return !deadlineAt || now >= deadlineAt.getTime();
+}
+
+/**
+ * Ranks review candidates by active workload (ascending), then longest wait
+ * since last offer (oldest first, nulls first), then alphabetically by beneficiary.
+ */
+export function rankReviewOfferCandidates<T extends ReviewOfferCandidate>(candidates: T[]): T[] {
+  return [...candidates].sort(
+    (a, b) =>
+      a.activeWorkload - b.activeWorkload ||
+      (a.lastOfferedAt?.getTime() ?? Number.NEGATIVE_INFINITY) -
+        (b.lastOfferedAt?.getTime() ?? Number.NEGATIVE_INFINITY) ||
+      a.beneficiaryUserId.localeCompare(b.beneficiaryUserId),
+  );
+}
 
 const OFFER_STATUSES = ["offered", "accepted", "completed"] as const;
 

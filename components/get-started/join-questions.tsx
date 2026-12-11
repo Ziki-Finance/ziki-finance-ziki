@@ -30,7 +30,7 @@ import { STRENGTH_OPTIONS, type FirstThing, type JoinAgent, type Strength } from
  * work Ziki picked out for it, to start on all, some or later.
  *
  * Without one: what you're good at, then one real thing to do yourself (an idea
- * to review there and then, an issue to confirm, work to judge, or a request).
+ * to review there and then, delivered work to confirm, or a request).
  *
  * Finishing or closing marks it asked on the membership, so it isn't asked
  * again on any device. The agent steps reuse the agent page's own actions.
@@ -662,16 +662,16 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                     </button>
                   </div>
                 </>
-              ) : firstThing?.kind === "judge" ? (
+              ) : firstThing?.kind === "confirm" ? (
                 <>
                   {heading("Here's your\nfirst thing")}
-                  {lead("This work was just delivered. Try it and say whether it's good to merge.")}
+                  {lead("This work was just delivered and waits for Confirm. Try it, and confirm it when it works.")}
                   <div className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5">
                     <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zk-muted">Issue #{firstThing.number}</p>
                     <p className="m-0 mt-1 text-lg font-bold leading-snug text-zk-text">{firstThing.title}</p>
                   </div>
                   <Link href={firstThing.href} onClick={close} className={`${PRIMARY_BUTTON} mt-4`}>
-                    Open it and judge
+                    Open it and check it
                   </Link>
                 </>
               ) : firstThing?.kind === "request" ? (

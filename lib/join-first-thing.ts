@@ -6,16 +6,16 @@ import type { FirstThing, Strength } from "@/lib/join-questions";
 import { categoryViewerForUserId, issueAccessWhere } from "@/lib/category-access";
 import { needsMyReviewWhere } from "@/lib/idea-review-rows";
 
-type Kind = "idea" | "judge" | "request";
+type Kind = "idea" | "confirm" | "request";
 
 /**
  * What to look for first for a member without an agent, from what they're good
- * at (#join-questions): a coder or reviewer judges delivered work, and everyone else reviews a ticket waiting in
+ * at (#join-questions): a coder or reviewer checks delivered work waiting for Confirm, and everyone else reviews a ticket waiting in
  * Feedback (#jev-review, #one-ticket). The request box is always last, since it is always there.
  */
 export function firstThingOrder(strengths: readonly Strength[]): Kind[] {
   const order: Kind[] = [];
-  if (strengths.includes("review") || strengths.includes("code") || strengths.includes("testing")) order.push("judge");
+  if (strengths.includes("review") || strengths.includes("code") || strengths.includes("testing")) order.push("confirm");
   order.push("idea", "request");
   return [...new Set(order)];
 }
@@ -45,9 +45,9 @@ async function find(kind: Kind, organisationId: string, userId: string): Promise
       ? { kind: "idea", ideaId: idea.id, number: idea.number, title: idea.title, summary: idea.summary, href: ticketPath(refOf(idea.project), idea.number) }
       : null;
   }
-  if (kind === "judge") {
+  if (kind === "confirm") {
     const issue = await prisma.bug.findFirst({
-      where: issueWhere(organisationId, userId, { substatus: "requires_review", testVerdicts: { none: { onBehalfOfUserId: userId } } }),
+      where: issueWhere(organisationId, userId, { substatus: "requires_review" }),
       orderBy: { createdAt: "desc" },
       select: { number: true, title: true, project: projectSelect },
     });

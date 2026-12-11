@@ -19,7 +19,6 @@ const claimFindMany = vi.hoisted(() => vi.fn());
 const claimUpdateMany = vi.hoisted(() => vi.fn());
 const activityCreateMany = vi.hoisted(() => vi.fn());
 const organisationAccessFor = vi.hoisted(() => vi.fn());
-const submitTestVerdict = vi.hoisted(() => vi.fn());
 const webAgentFor = vi.hoisted(() => vi.fn());
 const heldByMyAgent = vi.hoisted(() => vi.fn());
 const membershipFindFirst = vi.hoisted(() => vi.fn());
@@ -66,7 +65,6 @@ vi.mock("@/lib/revalidate-issue", () => ({ revalidateIssue: vi.fn() }));
 vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: auditEvent }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn(), issueChangePayload: vi.fn(() => ({})) }));
-vi.mock("@/lib/agent-api/test-verdict", () => ({ submitTestVerdict }));
 vi.mock("@/lib/web-agent", () => ({ webAgentFor, heldByMyAgent }));
 // Confirm's side effects have their own cases; here the move, the record and the GitHub warning are checked.
 vi.mock("@/lib/agent-api/claims", async (importOriginal) => ({
@@ -121,7 +119,7 @@ describe("owner moves (#owner-control)", () => {
     expect(ownerMove("on_prod", "requires_review")).toBeNull();
     expect(ownerMove("open", "on_dev")).toBeNull();
     expect(ownerMove("open", "on_prod")).toBeNull();
-    // Force-merged work: the owner can judge it working (Confirm) or broken without waiting for agents.
+    // Force-merged work: the owner can confirm it working or mark it broken.
     expect(ownerMove("force_merged", "on_prod")).toMatchObject({ confirmsWork: true });
     expect(ownerMove("force_merged", "merged_broken")).not.toBeNull();
     expect(ownerMove("merged_broken", "on_dev")).not.toBeNull();

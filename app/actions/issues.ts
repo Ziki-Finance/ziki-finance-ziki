@@ -99,7 +99,6 @@ import {
 import { ticketPath, refOf } from "@/lib/project-paths";
 import { MARKETING_TICKET_NOTE } from "@/lib/marketing/tickets";
 import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
-import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { entrySubstatus } from "@/lib/marketing/track";
 import { createFinding, isSecuritySeverity } from "@/lib/security-findings";
 import { canSeeType, categoryViewerFor, fallbackTypeId, securityTypeIdFor } from "@/lib/category-access";
@@ -1196,7 +1195,7 @@ export async function editPullRequestUrlAction(
   const latestReport = !samePullRequest
     ? await latestPullRequestReport(bugId, nextPullRequestUrl)
     : null;
-  // #725: link work still to be judged. A pull request already reported merged would resolve the issue on code
+  // #725: link work still to be confirmed. A pull request already reported merged would resolve the issue on code
   // nobody delivered or tested for it.
   if (latestReport?.state === "merged") {
     return fieldError("pullRequestUrl", "That pull request is already merged. Link the open pull request that fixes this issue.");
@@ -1310,8 +1309,6 @@ export async function editPullRequestUrlAction(
   if (!updated) {
     return { error: "The pull request link was modified by another update. Please refresh the page." };
   }
-  // #1706: judgements already given on the pull request count as soon as it is Delivered.
-  await refreshJudgedStatus(prisma, bugId, userId).catch(() => null);
 
   revalidatePath("/[project]", "layout");
   revalidateIssue();
@@ -1341,7 +1338,6 @@ export async function addCommentAction(
   const parsed = commentSchema.safeParse({
     body: formData.get("body"),
     deliveryId: formData.get("deliveryId") || undefined,
-    testVerdictId: formData.get("testVerdictId") || undefined,
     mergeReviewId: formData.get("mergeReviewId") || undefined,
     parentId: formData.get("parentId") || undefined,
   });
@@ -1394,7 +1390,7 @@ export async function addCommentAction(
     if (error instanceof CommentPlacementError) return { error: error.message };
     throw error;
   }
-  const { deliveryId, testVerdictId, mergeReviewId, parentId } = placement;
+  const { deliveryId, mergeReviewId, parentId } = placement;
 
   // #603: only agents in this issue's organisation can be mentioned.
   const agents = await mentionedAgents(prisma, bug.organisationId, parsed.data.body);
@@ -1407,7 +1403,6 @@ export async function addCommentAction(
         authorId: userId,
         body: normalizedBody,
         deliveryId,
-        testVerdictId,
         mergeReviewId,
         parentId,
       },

@@ -14,7 +14,7 @@ export type EntryReplyView = {
 
 /**
  * The plain replies under one stage entry (a confirmation, a delivery,
- * a judgement or a merge review), oldest first. Each sits in its own box on a
+ * or a merge review), oldest first. Each sits in its own box on a
  * line that comes down from the entry and turns into it, so it reads as a
  * reply to the entry above, not part of it.
  */

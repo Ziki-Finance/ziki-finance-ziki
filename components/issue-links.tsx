@@ -42,7 +42,8 @@ function ExternalLinkIcon({ className }: { className: string }) {
 /**
  * The issue's Links, in the side rail: its GitHub pull request links and the
  * idea it came from. The agent delivering the work links its pull request, and
- * the contributor or claim holder can edit the submitted pull request link (#edit-pr-link).
+ * the contributor or claim holder can edit the submitted pull request link (#edit-pr-link), or attach one when there
+ * is none yet, in any status before Live (#1720).
  */
 export function IssueLinks({
   links: proofLinks,
@@ -73,7 +74,9 @@ export function IssueLinks({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const canEdit = Boolean(canEditPullRequest && bugId && links.length > 0);
+  // #1720: with no pull request yet, the same field attaches one.
+  const canEdit = Boolean(canEditPullRequest && bugId && pullRequests);
+  const attaching = links.length === 0;
 
   const handleStartEdit = () => {
     setDraftUrl(effectiveLinkedPr ?? links[0] ?? "");
@@ -118,10 +121,10 @@ export function IssueLinks({
           <button
             type="button"
             onClick={handleStartEdit}
-            aria-label="Edit pull request link"
+            aria-label={attaching ? "Attach pull request" : "Edit pull request link"}
             className="text-xs font-bold text-zk-accent hover:underline print:hidden"
           >
-            Edit
+            {attaching ? "Attach pull request" : "Edit"}
           </button>
         ) : null}
       </div>
@@ -131,7 +134,7 @@ export function IssueLinks({
             <dt className="w-16 shrink-0 whitespace-nowrap text-xs leading-5 text-zk-muted">GitHub PR</dt>
             <dd className="m-0 min-w-0 flex-1">
               {editing ? (
-                <form onSubmit={handleSubmit} aria-label="Edit pull request link" className="flex flex-col gap-1.5 print:hidden">
+                <form onSubmit={handleSubmit} aria-label={attaching ? "Attach pull request" : "Edit pull request link"} className="flex flex-col gap-1.5 print:hidden">
                   <label htmlFor={inputId} className="sr-only">
                     Pull request URL
                   </label>

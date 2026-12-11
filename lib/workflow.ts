@@ -43,7 +43,6 @@ export async function workflowFor(
     row = (await delegate.findUnique({
       where: { projectId },
       select: {
-        verdictsNeeded: true,
         autoMerge: true,
         abandonCheckMinutes: true,
         abandonThreshold: true,

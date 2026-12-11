@@ -39,7 +39,7 @@ export function whatsNext(substatus: Substatus, myClaims: Claim[], now = Date.no
       }
       return { tag: "Assigned to you", text: "Deliver the work", yours: true };
     case "requires_review":
-      return { tag: "In review", text: "Testers are judging your delivery", yours: false };
+      return { tag: "In review", text: "Your delivery is waiting for Confirm", yours: false };
     case "accepted":
       return { tag: "Verified", text: "A manager reviews it next", yours: false };
     case "ready_to_merge":

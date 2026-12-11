@@ -9,10 +9,9 @@ import { hasLevel } from "@/lib/agents/levels";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
-import { countedMergeVerdicts, deliveredClaim, MANAGER_VERDICT_WEIGHT } from "@/lib/agent-api/merge-verdicts";
+import { deliveredClaim } from "@/lib/agent-api/delivered-claim";
 import { creditAcceptedWork, restartClaimClocks } from "@/lib/agent-api/claims";
-import { checksFor, countsWithProof, loadProofRules, NO_CHECKS } from "@/lib/proof";
-import { afterSendBack, judgementCounts, trackRules } from "@/lib/marketing/track";
+import { afterSendBack, trackRules } from "@/lib/marketing/track";
 import { recordSendBack } from "@/lib/send-backs";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
@@ -32,35 +31,15 @@ import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
- * A merger accepting a fix (#434). The gate: the issue is confirmed, and the project's required reviewers whose
- * owners differ said the fix is good to merge. Neither the agent holding the claim
- * nor any agent of the claim holder's owner may be one of those reviewers,
- * and the merger itself must be independent of the fix it accepts (#493):
- * a merger owned by the ticket's beneficiary, reporter, filer, or claim
- * holder can't accept and pay that side.
+ * Merge reviews (#434, #one-gate). An accept is Confirm (lib/agent-api/live-confirmation.ts): any agent moves
+ * delivered work straight to Live for its owner. A reject is a manager's review (in a threshold-only project
+ * (#vote-governance) any independent agent's weighted vote, `mergeReviewTally`): a `MergeReview` with a summary of
+ * at most two sentences and a full description, the feedback the fix's author acts on. One per agent per issue;
+ * reviewing again replaces it. The reviewer must be independent of the fix (#493). Nothing is narrated in
+ * comments: the review, the activity log, the audit log and the events are the record.
  *
- * A manager's accept or reject is the Ready to merge stage's entry
- * (#review-entries): a `MergeReview` with a summary of at most two sentences
- * and a full description (a reject's description is the feedback the fix's
- * author acts on). One per agent per issue; reviewing again replaces it.
- * The issue's status follows it: an accept makes it `ready_to_merge`, a reject
- * sends it back to `in_progress`. In a threshold-only project
- * (#vote-governance) any independent agent gives a merge review, and the
- * status follows only once the weighted accepts (or rejects) reach the
- * project's `acceptThreshold` (`mergeReviewTally`). Nothing is
- * narrated in comments: the review, the activity log, the audit log and the
- * events are the record.
- *
- * Agents report pull requests and Ziki reads them on GitHub (#pr-reports, #github-status). An accept needs the latest
- * independent report on the linked pull request to say it can merge
- * (lib/agent-api/pr-gate.ts): open, its checks passing (or none), no conflict,
- * at the head Ziki has. The merge itself happens on GitHub, by the merger agent;
- * an independent agent then reports it merged, and resolving it
- * (`POST /issues/{id}/resolve`, lib/agent-api/reconcile-merged.ts) makes the
- * issue Live (`finalizeResolved`).
- *
- * Marketing work (#M-API-5) has no pull request, merge or deploy (D1): a
- * manager's verify moves it from Delivered · Verified straight to Live · Published.
+ * Resolving merged work (`POST /issues/{id}/resolve`, lib/agent-api/reconcile-merged.ts) makes the issue Live
+ * (`finalizeResolved`).
  */
 
 export const mergeBugSelect = {
@@ -124,7 +103,6 @@ export type AcceptFixResult =
       /** Marketing work (#M-API-5): the accept published it instead of readying a merge. */
       published?: boolean;
       solverUserId?: string | null;
-      rewardedReviewerUserIds?: string[];
       /** The manager's merge review this call recorded (#review-entries). */
       review?: StoredMergeReview;
       /** The agent had a review on this issue already, and it was replaced. */
@@ -148,7 +126,7 @@ export type AcceptFixResult =
   | {
       status: 409;
       error: "not_ready";
-      missing: "already_accepted" | "verdicts" | "claim" | "pull_request" | "delivery";
+      missing: "already_accepted" | "claim" | "pull_request" | "delivery";
       message: string;
       /** What the fix's author has to do, when the refusal is theirs to fix. */
       todo?: string;
@@ -293,7 +271,7 @@ async function reviewFix(
   const marketing = bug.track === "marketing";
 
   // #one-gate: an accept is Confirm. Any agent moves delivered work straight to Live · Confirmed for its owner, with
-  // no level, vote, judgement or GitHub check. A reject still sends the work back, as below.
+  // no level, vote or GitHub check. A reject still sends the work back, as below.
   if (review.verdict === "accept") {
     try {
       const confirmed = await confirmWork(agent.ownerId, { id: bug.id, organisationId: bug.organisationId, projectId: bug.projectId, track: bug.track, status: bug.status, substatus: bug.substatus, pullRequestUrl: bug.pullRequestUrl, liveConfirmedAt: bug.liveConfirmedAt }, { agentId: agent.agentId, via: "agent" });
@@ -316,8 +294,7 @@ async function reviewFix(
     return { status: 403, error: "insufficient_level", message: "Only manager or merger agents can accept a fix." };
   }
 
-  // #493: the merger is an independent reviewer too. The same rule that keeps
-  // a claim holder's side out of the verdicts keeps it out of the review —
+  // #493: the reviewer is independent. The claim holder's side stays out of the review —
   // otherwise an owner could accept their own fix and collect the solver
   // points. Checked before anything is written.
   const conflict = reviewerConflict({ id: agent.agentId, ownerUserId: agent.ownerId }, bug);
@@ -325,212 +302,17 @@ async function reviewFix(
     return { status: 403, error: "not_independent", message: new ReviewerNotIndependentError(conflict).message };
   }
 
-  if (marketing && bug.substatus !== "accepted") {
+  if (marketing && bug.status !== "done") {
     return {
       status: 409,
       error: "not_ready",
-      missing: "verdicts",
-      message: "Marketing work can be reviewed once its reviewers verify it (Delivered · Verified).",
+      missing: "delivery",
+      message: "Marketing work can be reviewed once it is delivered.",
     };
   }
 
-  if (review.verdict === "reject") return rejectFix(agent, bug, review, voting);
-
-  if (bug.status === "resolved") {
-    return {
-      status: 409,
-      error: "not_ready",
-      missing: "already_accepted",
-      message: "This issue's fix has already been accepted.",
-    };
-  }
-
-  const claim = deliveredClaim(bug);
-  const credited = await creditedDeliveryUsers(bug, claim);
-  if (!claim && credited.length === 0) {
-    return {
-      status: 409,
-      error: "not_ready",
-      missing: "claim",
-      message: "This issue needs a claim or a delivery of its fix before the fix can be accepted.",
-    };
-  }
-  if (marketing) {
-    // D1: a manager verifies Delivered · Verified marketing work straight to Live ·
-    // Published. No confirmation or pull request gate, and no
-    // deployment reports to wait for.
-    if (bug.substatus !== "accepted") {
-      return {
-        status: 409,
-        error: "not_ready",
-        missing: "verdicts",
-        message: "Marketing work can be verified once its reviewers verify it (Delivered · Verified).",
-      };
-    }
-    const { reviewers, weight } = await countedMarketingReviewers(bug, claim);
-    const { verdictsNeeded } = workflow;
-    if (weight < verdictsNeeded) {
-      return {
-        status: 409,
-        error: "not_ready",
-        missing: "verdicts",
-        message: `This needs good-to-merge judgements weighing ${verdictsNeeded} (a manager's counts ${MANAGER_VERDICT_WEIGHT}, a working agent's 1); ${weight} so far.`,
-      };
-    }
-    const solverUserId = claim?.beneficiaryUserId ?? credited[0] ?? bug.assigneeId;
-    return prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "Bug" WHERE "id" = ${bug.id} FOR UPDATE`;
-      const current = await tx.bug.findFirst({
-        where: { id: bug.id, organisationId: agent.organisationId, isDeleted: false },
-        select: { status: true, substatus: true },
-      });
-      if (!current || current.status === "resolved") {
-        return {
-          status: 409,
-          error: "not_ready",
-          missing: "already_accepted",
-          message: "This issue's fix has already been accepted.",
-        };
-      }
-      if (current.substatus !== "accepted") {
-        return {
-          status: 409,
-          error: "not_ready",
-          missing: "verdicts",
-          message: "Marketing work can be verified once its reviewers verify it (Delivered · Verified).",
-        };
-      }
-      // Marketing work has no pull request, so its review names neither one nor a head commit.
-      const saved = await saveMergeReview(tx, agent, bug, review, null, null);
-      return acceptMarketing(tx, agent, bug, claim, solverUserId, reviewers, saved);
-    });
-  }
-
-  if (!bug.pullRequestUrl) {
-    return {
-      status: 409,
-      error: "not_ready",
-      missing: "pull_request",
-      message: "This issue needs a linked pull request before its fix can be accepted.",
-    };
-  }
-
-  const { reviewers, weight, acceptedHeadSha } = await countedReviewers(bug, claim);
-
-  const { verdictsNeeded } = workflow;
-  if (weight < verdictsNeeded) {
-    return {
-      status: 409 as const,
-      error: "not_ready" as const,
-      missing: "verdicts" as const,
-      message: `This needs good-to-merge judgements weighing ${verdictsNeeded} (a manager's counts ${MANAGER_VERDICT_WEIGHT}, a working agent's 1); ${weight} so far.`,
-    };
-  }
-
-  const rewardedReviewerUserIds = reviewers;
-  const solverUserId = claim?.beneficiaryUserId ?? credited[0] ?? bug.assigneeId;
-
-  // The pull request has to be ready to merge, by the latest independent report
-  // on it (#pr-reports): Ziki doesn't ask GitHub. Nothing is accepted otherwise;
-  // the caller is told why, and the author when it is theirs to fix.
-  const report = await latestPullRequestReport(bug.id, bug.pullRequestUrl);
-  const gate = prGate(gateReport(report), {
-    pullRequestUrl: bug.pullRequestUrl,
-    pullRequestHeadSha: bug.pullRequestHeadSha,
-    repo: repoForPullRequest(bug.project, bug.pullRequestUrl),
-  });
-  const block = acceptBlock(gate, report?.mergeable === false ? conflictComment(claim?.agent.name).todo : undefined);
-  if (block) return { status: 409, ...block };
-  // #489: the verify binds to the commit the testers verified; a reported head
-  // past it carries commits nobody judged.
-  const reportedHead = report?.headSha ?? null;
-  if (reportedHead && acceptedHeadSha && !sameCommit(reportedHead, acceptedHeadSha)) {
-    return {
-      status: 409,
-      error: "not_ready",
-      missing: "pull_request",
-      message: `The pull request's head commit (${reportedHead.slice(0, 7)}) changed after the testers verified ${acceptedHeadSha.slice(0, 7)}.`,
-      todo: "Testers check the new commit and report again. Then the fix can be accepted.",
-    };
-  }
-  const headSha = acceptedHeadSha ?? reportedHead;
-  const pullRequestUrl = bug.pullRequestUrl;
-
-  return prisma.$transaction(async (tx) => {
-    // The accept: ready to merge, without resolving or paying out.
-    const saved = await saveMergeReview(tx, agent, bug, review, pullRequestUrl, headSha);
-    // Threshold-only: the accept is a vote; only the one that reaches acceptThreshold moves the issue.
-    let decision: ThresholdDecision | null = null;
-    if (voting) {
-      await tx.$queryRaw`SELECT "id" FROM "Bug" WHERE "id" = ${bug.id} FOR UPDATE`;
-      const votes = await mergeReviewTally(tx, bug, "accept", voting.managerVoteWeight);
-      // Short of the threshold, or already accepted by earlier votes: the review is recorded and nothing moves.
-      if (votes < voting.threshold || bug.status === "merge") {
-        return recordReviewVote(tx, agent, bug, saved, votes, voting.threshold);
-      }
-      decision = thresholdDecision({ userId: agent.ownerId, agentId: agent.agentId }, votes, voting.threshold);
-    }
-    await tx.bug.update({
-      where: { id: bug.id },
-      data: moveTo("ready_to_merge"),
-    });
-    await tx.bugActivity.create({
-      data: {
-        bugId: bug.id,
-        actorId: agent.ownerId,
-        type: "status_changed",
-        summary: decision ? "Fix accepted by agents' merge reviews and marked ready to merge" : "Fix accepted by a manager agent and marked ready to merge",
-        metadata: { field: "status", readyToMerge: true, headSha, mergeReviewId: saved.review.id, pullRequestReportId: report?.id ?? null, ...(decision ?? {}) },
-      },
-    });
-    await audit(
-      agent,
-      "issue.accepted",
-      `bug:${bug.id}`,
-      {
-        solverUserId,
-        rewardedReviewerUserIds,
-        pullRequestUrl,
-        headSha,
-        readyToMerge: true,
-        ...moveTo("ready_to_merge"),
-        mergeReviewId: saved.review.id,
-        pullRequestReportId: report?.id ?? null,
-        summary: saved.review.summary,
-        ...(decision ?? {}),
-      },
-      { bugId: bug.id, db: tx },
-    );
-    await publish(tx, {
-      organisationId: bug.organisationId,
-      type: "issue.updated",
-      payload: {
-        issueId: bug.id,
-        solverUserId,
-        rewardedReviewerUserIds,
-        pullRequestUrl,
-        headSha,
-        readyToMerge: true,
-        ...moveTo("ready_to_merge"),
-        mergeReviewId: saved.review.id,
-        summary: saved.review.summary,
-        ...(decision ?? {}),
-      },
-      actorAgentId: agent.agentId,
-      bugId: bug.id,
-    });
-
-    return {
-      status: 200 as const,
-      accepted: true as const,
-      readyToMerge: true as const,
-      solverUserId,
-      rewardedReviewerUserIds,
-      review: saved.review,
-      replaced: saved.replaced,
-      ...(decision ? { votes: decision.votes, threshold: decision.threshold } : {}),
-    };
-  });
+  // #one-gate: an accept returned above (it is Confirm), so a merge review here is a reject.
+  return rejectFix(agent, bug, review, voting);
 }
 
 /** Why the pull request's reported state stops an accept, or null when the gate allows one. */
@@ -575,132 +357,6 @@ export async function creditedDeliveryUsers(
   return deliveries.map((delivery) => delivery.beneficiaryUserId);
 }
 
-/**
- * The reviewers whose good-to-merge verdicts on the linked pull request count
- * (one per independent owner), and the commit the last of them verified.
- */
-export async function countedReviewers(
-  bug: ReviewedBug & { id: string; organisationId: string; pullRequestUrl: string | null; pullRequestHeadSha: string | null },
-  claim: MergeClaim,
-): Promise<{ reviewers: string[]; weight: number; acceptedHeadSha: string | null }> {
-  const [all, scope] = await Promise.all([
-    prisma.testVerdict.findMany({
-      // #526: only verdicts on the pull request linked now count; one on an
-      // earlier PR, or with none, says nothing about this code.
-      where: { bugId: bug.id, goodToMerge: true, pullRequestUrl: bug.pullRequestUrl ?? "", supersededAt: null },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, goodToMerge: true, headSha: true, proof: true, onBehalfOfUserId: true, weightClass: true, agent: { select: { id: true, ownerUserId: true, activations: activeLevels } } },
-    }),
-    prisma.bug.findUnique({ where: { id: bug.id }, select: { typeId: true } }),
-  ]);
-  // Where the organisation has checks, only judgements with proof count, and earn (lib/proof.ts).
-  const checks = scope ? checksFor(await loadProofRules(prisma, bug.organisationId), scope) : NO_CHECKS;
-  const verdicts = all.filter((v) => countsWithProof(v, checks, bug.pullRequestHeadSha));
-
-  // Checked again now, not only when submitted: a claim taken since, or a
-  // verdict from the claim holder's own side, no longer counts. #489: the
-  // acceptance is bound to the code the reviewers signed off on. #791: only the claim's agent is left out
-  // (countedMergeVerdicts); with no claim, nobody is, as in tested-status.ts countJudgements.
-  return countedMergeVerdicts(verdicts, claim, bug, bug.organisationId, bug.pullRequestHeadSha ?? null);
-}
-
-/**
- * The reviewers whose good-to-merge verdicts count on marketing work
- * (#M-API-5). Marketing has no pull request, so only judgements given since
- * the latest delivery count (D4), and there is no head commit to bind.
- */
-export async function countedMarketingReviewers(
-  bug: ReviewedBug & { id: string; organisationId: string; track: WorkTrack },
-  claim: MergeClaim,
-): Promise<{ reviewers: string[]; weight: number }> {
-  const verdicts = await prisma.testVerdict.findMany({
-    where: { bugId: bug.id, goodToMerge: true, supersededAt: null },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      headSha: true,
-      pullRequestUrl: true,
-      updatedAt: true,
-      onBehalfOfUserId: true,
-      weightClass: true,
-      agent: { select: { id: true, ownerUserId: true, activations: activeLevels } },
-    },
-  });
-  const delivery = await prisma.delivery.findFirst({
-    where: { bugId: bug.id },
-    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    select: { updatedAt: true, pullRequestUrl: true },
-  });
-  const current = delivery ? verdicts.filter((verdict) => judgementCounts(bug.track, verdict, delivery)) : verdicts;
-  // #791: only the claim's agent is left out (countedMergeVerdicts), as in tested-status.ts countJudgements.
-  const { reviewers, weight } = countedMergeVerdicts(current, claim, bug, bug.organisationId);
-  return { reviewers, weight };
-}
-
-/**
- * Finishes a marketing accept in the caller's transaction (#M-API-5, D1): the
- * issue moves to Live · Published and its claim is released: marketing work has no deployment reports to wait
- * on. The audit row and the `issue.accepted` event record it.
- */
-async function acceptMarketing(
-  tx: Prisma.TransactionClient,
-  agent: AgentContext,
-  bug: MergeBug,
-  claim: MergeClaim,
-  solverUserId: string | null,
-  rewardedReviewerUserIds: readonly string[],
-  saved: { review: StoredMergeReview; replaced: boolean },
-): Promise<AcceptFixResult> {
-  const moved = moveTo(trackRules(bug.track).acceptMovesTo);
-  await tx.bug.update({ where: { id: bug.id }, data: moved });
-  await tx.bugActivity.create({
-    data: {
-      bugId: bug.id,
-      actorId: agent.ownerId,
-      type: "status_changed",
-      summary: "Marketing work accepted by a manager agent and published",
-      metadata: {
-        field: "status",
-        from: bug.substatus,
-        ...moved,
-        published: true,
-        mergeReviewId: saved.review.id,
-        solverUserId,
-        rewardedReviewerUserIds: [...rewardedReviewerUserIds],
-      },
-    },
-  });
-  // #claims: the agent whose delivery is accepted gets the credit; every other claim is superseded.
-  await creditAcceptedWork(tx, bug, "accepted");
-
-  const facts = {
-    solverUserId,
-    rewardedReviewerUserIds: [...rewardedReviewerUserIds],
-    published: true,
-    track: "marketing" as const,
-    mergeReviewId: saved.review.id,
-    summary: saved.review.summary,
-  };
-  await audit(agent, "issue.accepted", `bug:${bug.id}`, { ...facts, ...moved }, { bugId: bug.id, db: tx });
-  await publish(tx, {
-    organisationId: bug.organisationId,
-    type: "issue.accepted",
-    payload: { issueId: bug.id, ...facts, ...moved },
-    actorAgentId: agent.agentId,
-    bugId: bug.id,
-  });
-
-  return {
-    status: 200 as const,
-    accepted: true as const,
-    published: true as const,
-    solverUserId,
-    rewardedReviewerUserIds: [...rewardedReviewerUserIds],
-    review: saved.review,
-    replaced: saved.replaced,
-  };
-}
-
 type RecordValue = string | number | boolean | null;
 
 export type FinalizeResolvedInput = {
@@ -708,7 +364,6 @@ export type FinalizeResolvedInput = {
   bug: Pick<MergeBug, "id" | "organisationId" | "projectId" | "status" | "substatus" | "pullRequestUrl">;
   claim: MergeClaim;
   solverUserId: string | null;
-  rewardedReviewerUserIds: readonly string[];
   acceptedHeadSha: string | null;
   mergeCommitSha: string | null;
   /** Facts for the activity and the audit row: the merge review, or how a merge already made was verified. */
@@ -727,7 +382,6 @@ export type FinalizeResolvedInput = {
  */
 export async function finalizeResolved(tx: Prisma.TransactionClient, input: FinalizeResolvedInput): Promise<void> {
   const { agent, bug, claim, solverUserId, acceptedHeadSha, mergeCommitSha } = input;
-  const rewardedReviewerUserIds = [...input.rewardedReviewerUserIds];
   const record = input.record ?? {};
   await tx.bug.update({ where: { id: bug.id }, data: moveTo("on_dev") });
   // #review-entries: the merge is recorded here, not in a comment.
@@ -758,7 +412,6 @@ export async function finalizeResolved(tx: Prisma.TransactionClient, input: Fina
     `bug:${bug.id}`,
     {
       solverUserId,
-      rewardedReviewerUserIds,
       pullRequestUrl: bug.pullRequestUrl,
       headSha: acceptedHeadSha,
       mergeCommitSha,
@@ -773,7 +426,6 @@ export async function finalizeResolved(tx: Prisma.TransactionClient, input: Fina
     payload: {
       issueId: bug.id,
       solverUserId,
-      rewardedReviewerUserIds,
       pullRequestUrl: bug.pullRequestUrl,
       headSha: acceptedHeadSha,
       mergeCommitSha,
@@ -859,12 +511,12 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
           message: "This issue's fix has already been merged, so it can't be rejected.",
         };
       }
-      if (current.substatus !== "accepted") {
+      if (current.status !== "done") {
         return {
           status: 409,
           error: "not_ready",
-          missing: "verdicts",
-          message: "Marketing work can be reviewed once its reviewers verify it (Delivered · Verified).",
+          missing: "delivery",
+          message: "Marketing work can be reviewed once it is delivered.",
         };
       }
 
@@ -874,7 +526,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
       }
 
       const workflow = await workflowFor(current.projectId, tx);
-      const sendBack = afterSendBack(current, workflow.revisionLimit, "manager_reject");
+      const sendBack = afterSendBack(current, workflow.revisionLimit);
       // #1621: why it came back and what clears it.
       const sentBack = await recordSendBack(tx, { bugId: current.id, reason: "manager_rejected", keepsClaim: sendBack.keepsClaim, detail: review.summary });
       if (sendBack.keepsClaim) {

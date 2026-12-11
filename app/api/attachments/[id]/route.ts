@@ -58,8 +58,8 @@ export async function GET(
           })
         : false,
     );
-    // #one-ticket: a ticket still in Feedback isn't approved yet, so its own files aren't public, as an idea's weren't.
-    const isPublicProject = bug.project?.visibility === "public" && attachment.bug?.status !== "feedback";
+    // #1721: a ticket's files follow its project's visibility, in Feedback too.
+    const isPublicProject = bug.project?.visibility === "public";
     if (!isOrgMember && !isProjectMember && !isPublicProject && user.role !== "super_admin") {
       return notFound();
     }

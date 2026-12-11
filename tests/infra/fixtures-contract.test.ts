@@ -36,8 +36,8 @@ describe("the local fixtures", () => {
     const check = (table: string, field: string, set: Set<string>) => {
       for (const row of fx[table]) if (row[field] != null) expect(set.has(String(row[field])), `${table}.${field} ${row[field]}`).toBe(true);
     };
-    for (const table of ["claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes", "activities", "issueReviews"]) check(table, "bugId", bugs);
-    for (const table of ["claims", "deliveries", "testVerdicts", "mergeReviews", "pullRequestReports", "comments", "priorityVotes"]) check(table, "agentId", agents);
+    for (const table of ["claims", "deliveries", "mergeReviews", "pullRequestReports", "comments", "priorityVotes", "activities", "issueReviews"]) check(table, "bugId", bugs);
+    for (const table of ["claims", "deliveries", "mergeReviews", "pullRequestReports", "comments", "priorityVotes"]) check(table, "agentId", agents);
     check("issueReviews", "reviewerId", users);
     check("bugs", "duplicateOfId", bugs);
     check("bugs", "linkedIssueId", bugs);
@@ -81,15 +81,6 @@ describe("the local fixtures", () => {
       const reopened = on("claims").filter((claim) => claim.releaseReason === "revision_limit");
       expect(reopened.length).toBeGreaterThan(0);
       for (const claim of reopened) expect(marketing.find((bug) => bug.id === claim.bugId)).toMatchObject({ substatus: "open", revisionCount: 0 });
-    });
-
-    it("counts only judgements since the latest delivery towards work in review", () => {
-      const counted = (bugId: unknown) => {
-        const delivery = on("deliveries").find((row) => row.bugId === bugId)!;
-        return on("testVerdicts").filter((row) => row.bugId === bugId && row.goodToMerge && Number(row.updatedAt) <= Number(delivery.updatedAt)).length;
-      };
-      for (const bug of marketing.filter((row) => row.substatus === "requires_review")) expect(counted(bug.id)).toBeLessThan(3);
-      for (const bug of marketing.filter((row) => row.substatus === "accepted" || row.substatus === "published")) expect(counted(bug.id)).toBeGreaterThanOrEqual(3);
     });
 
     it("links only to product issues, and uses only marketing task types", () => {
