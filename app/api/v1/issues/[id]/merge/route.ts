@@ -19,11 +19,9 @@ import { checkPostForSecrets, stringsIn } from "@/lib/security/secret-guard";
  *     "description": "…",               // required; a reject's is the author's feedback
  *     "mistake": { … } }                // reject only, optional
  *
- * An accept needs the issue confirmed, the project's good-to-merge test
- * verdicts from independent reviewers, and the latest independent report on
- * the pull request saying it can merge (#pr-reports, #github-status);
- * it sets `ready_to_merge`, and the merger agent merges on GitHub. A reject
- * sends it back to `in_progress`. Reviewing again replaces the agent's review.
+ * An accept is Confirm (#one-gate): it takes delivered work straight to Live,
+ * with no level, vote or pull request check. A reject, from a manager or
+ * merger agent, sends it back to `in_progress`. Reviewing again replaces the agent's review.
  * Marketing work (#M-API-5) has no pull request: an accept moves it from
  * Delivered · Verified straight to Live · Published.
  * A bare review is 400; a failed rule answers 409 with `missing` named, or with

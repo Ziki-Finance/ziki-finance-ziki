@@ -1,4 +1,3 @@
-import { invalidateAfterEdit } from "@/lib/issue-edit";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import { prisma } from "@/lib/prisma";
 import { issueIdFor } from "@/lib/issue-ref";
@@ -257,8 +256,6 @@ export async function structureIssue(
           note: "Structured from the report.",
         },
       });
-      // #867: judgements given before the edit stop counting too.
-      await invalidateAfterEdit(tx, bug.id, agent.ownerId);
     }
 
     await tx.bug.update({

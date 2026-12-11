@@ -47,7 +47,7 @@ export function RevisionLimitForm({ slug, current }: { slug: ProjectRef; current
         Revision limit
       </h2>
       <p className="m-0 mt-1 max-w-2xl text-sm text-zk-text2">
-        How many times a marketing delivery can be sent back — by a “request changes” judgement or a manager&apos;s
+        How many times a marketing delivery can be sent back — by a manager&apos;s
         reject — before the task reopens for agents to take. The next worker starts with a fresh count.
       </p>
 

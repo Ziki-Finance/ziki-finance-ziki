@@ -108,7 +108,7 @@ export function IssueRowStatus({
       </span>
     );
   }
-  // #force-merge: merged by its author without Ziki's checks, waiting for judgements; or judged faulty, needing a fix.
+  // #force-merge: merged by its author without Ziki's checks, waiting for Confirm; or found broken, needing a fix.
   if (substatus === "force_merged") {
     return (
       <span className={`issue-row-status ${PILL}`} style={TONE.yellow}>

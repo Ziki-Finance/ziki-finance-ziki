@@ -31,7 +31,7 @@ async function issueFor(bugId: string) {
 
 async function run(step: () => Promise<unknown>): Promise<StepResult> {
   try {
-    // Some steps (test verdicts, merge reviews) answer a refusal as a result
+    // Some steps (merge reviews) answer a refusal as a result
     // with an HTTP status and a message instead of throwing.
     const result = await step();
     if (result && typeof result === "object" && "status" in result && typeof result.status === "number" && result.status >= 400) {

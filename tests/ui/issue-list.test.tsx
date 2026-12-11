@@ -101,19 +101,12 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-// A person's answer on Your call is posted through the ordinary comment action: here it only records what it was given.
 vi.mock("@/lib/idea-structuring", () => ({ structureIdea: vi.fn(async (input: unknown) => input) }));
-vi.mock("@/app/actions/issues", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/app/actions/issues")>()), addCommentAction: vi.fn(async () => ({ ok: true })) }));
-// Your call (#your-call) asks the database for the split issues on every view (for its step's count): the layout tests below read the list's own queries, so it gets an empty answer here.
-vi.mock("@/lib/your-call", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/your-call")>()), loadYourCall: vi.fn(async () => []) }));
 
 import { IssuesList } from "@/app/(app)/[org]/[project]/issues/_list/issues-list";
 import { requireProject } from "@/lib/project-route";
 import { organisationAccessFor } from "@/lib/organisation-access";
-import { answerFrom, urgencyOf, type UrgencySignals } from "@/lib/your-call";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
-import { addCommentAction } from "@/app/actions/issues";
-import { answerYourCallAction } from "@/app/actions/your-call";
 import { projectRef } from "@/lib/project-paths";
 
 const BUG = {
@@ -467,127 +460,6 @@ describe("agents dock settings", () => {
     expect(readPrefs().hidden).toEqual(["agent-1"]);
     expect((await load()).readPrefs().hidden).toEqual([]);
     vi.unstubAllGlobals();
-  });
-});
-
-/** Your call (#your-call): how urgent an issue the agents split on is, and why. */
-describe("Your call urgency", () => {
-  const NOW = new Date("2026-11-03T12:00:00Z").getTime();
-  const days = (n: number) => new Date(NOW + n * 24 * 60 * 60 * 1000);
-  const issue = (over: Partial<UrgencySignals>): UrgencySignals => ({ isBoosted: false, priority: null, since: days(-1), ...over });
-
-  it("is Critical when boosted or priority 5, and says why", () => {
-    expect(urgencyOf(issue({ isBoosted: true }), NOW)).toEqual({ urgency: "critical", reasons: ["Boosted"] });
-    expect(urgencyOf(issue({ priority: 5 }), NOW).urgency).toBe("critical");
-  });
-
-  it("is High for priority 4 or a long split, Medium for priority 3, and Low otherwise", () => {
-    expect(urgencyOf(issue({ priority: 4 }), NOW).urgency).toBe("high");
-    expect(urgencyOf(issue({ since: days(-9) }), NOW)).toEqual({ urgency: "high", reasons: ["Split for 9 days"] });
-    expect(urgencyOf(issue({ priority: 3 }), NOW).urgency).toBe("medium");
-    expect(urgencyOf(issue({ priority: 1 }), NOW).urgency).toBe("low");
-    expect(urgencyOf(issue({}), NOW).urgency).toBe("low");
-  });
-});
-
-/** Your call (#your-call): what a person's plain answer sends to the agents, and who may give it. */
-describe("Your call answers", () => {
-  const posted = () => (vi.mocked(addCommentAction).mock.calls.at(-1)![1] as FormData).get("body") as string;
-  const issue = (over: Record<string, unknown> = {}) => ({ reporterId: "dave", beneficiaryUserId: "dave", substatus: "requires_review", ...over });
-
-  beforeEach(() => {
-    vi.mocked(addCommentAction).mockClear();
-    bugFindFirst.mockResolvedValue(issue());
-  });
-
-  it("posts a yes or a no as a comment that starts with the decision line, with the note after it", async () => {
-    expect(await answerYourCallAction("bug-1", "merge", "yes", "  Keep it simple.  ")).toEqual({ ok: true });
-    expect(posted()).toBe("**Decision from the owner:** Yes, the fix is ready. Please go ahead and merge it.\n\nKeep it simple.");
-    await answerYourCallAction("bug-1", "merge", "no", "");
-    expect(posted()).toBe("**Decision from the owner:** No, the fix is not ready yet. Please do not merge it.");
-  });
-
-  it("is only for the person the issue is for or an admin, and only while the agents are still split", async () => {
-    bugFindFirst.mockResolvedValue(issue({ reporterId: "ann", beneficiaryUserId: "ann" }));
-    expect(await answerYourCallAction("bug-1", "merge", "yes", "")).toEqual({ error: "Only the person this issue is for, or an admin, can answer for it." });
-    expect(addCommentAction).not.toHaveBeenCalled();
-    vi.mocked(currentOrganisationAccess).mockResolvedValueOnce({ membershipRole: "admin" } as never);
-    expect(await answerYourCallAction("bug-1", "merge", "yes", "")).toEqual({ ok: true });
-    bugFindFirst.mockResolvedValue(issue({ substatus: "open" }));
-    expect(await answerYourCallAction("bug-1", "merge", "yes", "")).toEqual({ error: "The agents are no longer split on this one." });
-    bugFindFirst.mockResolvedValue(null);
-    expect(await answerYourCallAction("gone", "merge", "yes", "")).toEqual({ error: "Issue not found" });
-  });
-
-  it("refuses anything but yes or no, and tells the person if the comment could not be posted", async () => {
-    expect(await answerYourCallAction("bug-1", "merge", "maybe" as never, "")).toEqual({ error: "Pick yes or no." });
-    expect(addCommentAction).not.toHaveBeenCalled();
-    vi.mocked(addCommentAction).mockResolvedValueOnce({ error: "Issue not found" });
-    expect(await answerYourCallAction("bug-1", "merge", "no", "")).toEqual({ error: "Issue not found" });
-  });
-
-  it("reads an answer back only from a decision comment, in the words it was posted with", () => {
-    expect(answerFrom("confirm", "**Decision from the owner:** Yes, this is a real problem. Please go ahead and fix it.")).toBe("yes");
-    expect(answerFrom("confirm", "**Decision from the owner:** No, leave it. Please do not work on this.\n\nBecause.")).toBe("no");
-    expect(answerFrom("merge", "**Decision from the owner:** Yes, the fix is ready. Please go ahead and merge it.")).toBe("yes");
-    expect(answerFrom("merge", "**Decision from the owner:** Yes, this is a real problem. Please go ahead and fix it.")).toBeNull();
-    expect(answerFrom("confirm", "Decision from the owner: Yes, this is a real problem. Please go ahead and fix it.")).toBeNull();
-  });
-});
-
-/** Your call (#your-call): which issues a person sees and what counts as the agents splitting. */
-describe("Your call list", () => {
-  const T = (minutes: number) => new Date(Date.UTC(2026, 10, 3, 12, minutes));
-  const PR = "https://github.com/acme/web/pull/1";
-  const verdict = (over: Record<string, unknown>) => ({
-    goodToMerge: true, summary: "Looks fine.", pullRequestUrl: PR, headSha: "head2", createdAt: T(1), changedAt: null, updatedAt: T(1),
-    agentId: "a1", onBehalfOfUserId: "tess", agent: { name: "Tess's agent", ownerUserId: "tess" }, ...over,
-  });
-  const decision = (authorId: string, at: number) => ({ authorId, body: "**Decision from the owner:** Yes, the fix is ready. Please go ahead and merge it.", createdAt: T(at) });
-  const issue = (over: Record<string, unknown> = {}) => ({
-    id: "bug-9", number: 9, title: "Fix the header", summary: null, substatus: "requires_review", pullRequestUrl: PR, pullRequestHeadSha: "head2", updatedAt: T(0),
-    priority: null, priorityVoteCount: 0, isBoosted: false, reporterId: "dave", beneficiaryUserId: "dave", project: { slug: "acme", organisation: { slug: "zedu" } },
-    deliveries: [{ beneficiaryUserId: "carl", pullRequestUrl: PR }], comments: [],
-    testVerdicts: [verdict({}), verdict({ goodToMerge: false, agentId: "a2", onBehalfOfUserId: "ben", agent: { name: "Ben's agent", ownerUserId: "ben" }, createdAt: T(5), updatedAt: T(5) })],
-    confirmations: [], ...over,
-  });
-  const load = async (issues: unknown[], viewer = { userId: "dave", isAdmin: false }) => {
-    findMany.mockResolvedValueOnce(issues as never);
-    const real = await vi.importActual<typeof import("@/lib/your-call")>("@/lib/your-call");
-    return real.loadYourCall("p1", viewer);
-  };
-
-  it("asks only for the issues the person filed, or every issue for an admin", async () => {
-    await load([]);
-    expect(findMany.mock.calls.at(-1)![0].where).toMatchObject({ OR: [{ reporterId: "dave" }, { beneficiaryUserId: "dave" }] });
-    await load([], { userId: "root", isAdmin: true });
-    expect(findMany.mock.calls.at(-1)![0].where).not.toHaveProperty("OR");
-  });
-
-  it("lists a fix only when judgements on its current commit split, leaving out old commits and the people who delivered it", async () => {
-    expect(await load([issue()])).toHaveLength(1);
-    // A verdict on an earlier pull request link says nothing about this one.
-    const otherLink = issue({ testVerdicts: [verdict({}), verdict({ goodToMerge: false, pullRequestUrl: "https://github.com/acme/web/pull/0", agentId: "a2", onBehalfOfUserId: "ben", agent: { name: "Ben's agent", ownerUserId: "ben" } })] });
-    expect(await load([otherLink])).toHaveLength(0);
-    const oldCommit = issue({ testVerdicts: [verdict({}), verdict({ goodToMerge: false, headSha: "head1", agentId: "a2", onBehalfOfUserId: "ben", agent: { name: "Ben's agent", ownerUserId: "ben" } })] });
-    expect(await load([oldCommit])).toHaveLength(0);
-    const byDeliverer = issue({ testVerdicts: [verdict({}), verdict({ goodToMerge: false, agentId: "a3", onBehalfOfUserId: "carl", agent: { name: "Carl's agent", ownerUserId: "carl" } })] });
-    expect(await load([byDeliverer])).toHaveLength(0);
-  });
-
-  it("counts a changed verdict from when it changed", async () => {
-    const changed = issue({ testVerdicts: [verdict({ createdAt: T(1), changedAt: T(9) }), verdict({ goodToMerge: false, agentId: "a2", onBehalfOfUserId: "ben", agent: { name: "Ben's agent", ownerUserId: "ben" }, createdAt: T(5) })] });
-    const [item] = await load([changed]);
-    expect(item!.since).toEqual(T(9));
-  });
-
-  it("takes an answer only from the viewer or the person the issue is for, given after the split", async () => {
-    const [none] = await load([issue({ comments: [decision("mallory", 20)] })]);
-    expect(none!.answer).toBeNull();
-    const [early] = await load([issue({ comments: [decision("dave", 2)] })]);
-    expect(early!.answer).toBeNull();
-    const [answered] = await load([issue({ comments: [decision("dave", 20)] })]);
-    expect(answered!.answer).toBe("yes");
   });
 });
 

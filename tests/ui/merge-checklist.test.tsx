@@ -17,7 +17,7 @@ const MOCK_CHECKLIST: MergeChecklist = {
   passed: 6,
   total: 6,
   verdict: "ready",
-  headline: "Ready for a good-to-merge judgement.",
+  headline: "Ready for Confirm.",
   reportedAt: new Date("2026-11-06T10:00:00Z"),
 };
 
@@ -32,7 +32,7 @@ describe("MergeChecklistCard (#merge-checklist)", () => {
 
   it("displays the one-line verdict headline", () => {
     render(<MergeChecklistCard checklist={MOCK_CHECKLIST} />);
-    expect(screen.getByTestId("merge-checklist-headline").textContent).toBe("Ready for a good-to-merge judgement.");
+    expect(screen.getByTestId("merge-checklist-headline").textContent).toBe("Ready for Confirm.");
   });
 
   it("lists all manual tester checks", () => {

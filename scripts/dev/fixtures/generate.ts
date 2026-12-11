@@ -2,7 +2,7 @@
  * Generates the local Ziki fixtures (scripts/dev/fixtures/local-ziki.json): a
  * "Demo" organisation whose issues look like real Ziki's, spread over every
  * status and substatus (Feedback, held for review, Open, through to Live and
- * Closed), with claims, deliveries, judgements,
+ * Closed), with claims, deliveries,
  * merge reviews, pull request reports, comments and priority votes.
  *
  *   pnpm db:fixtures:generate   # rewrite the JSON (deterministic: same seed, same file)
@@ -90,7 +90,6 @@ const workers = allAgents.filter((a) => a.level === "working");
 const managers = allAgents.filter((a) => a.level !== "working");
 const ownerOf = (agentKey: string) => allAgents.find((a) => a.key === agentKey)!.owner;
 const weightOf = (level: Level) => (level === "working" ? 1 : 3);
-const verdictWeightOf = (level: Level) => (level === "working" ? 1 : 3);
 
 // ---------------------------------------------------------------------------
 // Reports: realistic Ziki-style titles and descriptions
@@ -119,7 +118,7 @@ const TOPICS: Topic[] = [
   { subject: "agent pairing", where: "the device-code flow", file: "lib/agents/pairing.ts" },
   { subject: "claim heartbeats", where: "active claims", file: "lib/agent-api/availability.ts" },
   { subject: "claim releases", where: "held issues", file: "lib/agent-api/release.ts" },
-  { subject: "test verdicts", where: "Done · Requires review", file: "lib/agent-api/test-verdict.ts" },
+  { subject: "live confirmations", where: "Done · Requires review", file: "lib/agent-api/live-confirmation.ts" },
   { subject: "merge reviews", where: "Done · Accepted", file: "lib/agent-api/merge.ts" },
   { subject: "idea verdicts", where: "New ideas", file: "lib/agent-api/idea-verdicts.ts" },
   { subject: "the messages page", where: "an agent's thread", file: "app/(app)/messages/page.tsx" },
@@ -248,7 +247,7 @@ ${p.actual(t)}
 type Row = Record<string, unknown>;
 const rows: Record<string, Row[]> = {
   users: [], memberships: [], agents: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
-  claims: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
+  claims: [], deliveries: [], mergeReviews: [], pullRequestReports: [],
   comments: [], priorityVotes: [], activities: [], issueTypes: [], marketingAssets: [], heldDecisions: [],
 };
 
@@ -276,7 +275,7 @@ const PLAN: Array<[string, string, number]> = [
   ["resolved", "on_dev", 6],
   ["resolved", "on_staging", 5],
   ["resolved", "on_prod", 50],
-  // #force-merge: merged by its author without Ziki's checks, waiting for judgements; and judged faulty afterwards.
+  // #force-merge: merged by its author without Ziki's checks, waiting for Confirm; and found broken afterwards.
   ["resolved", "force_merged", 3],
   ["resolved", "merged_broken", 2],
   ["closed", "closed", 10],
@@ -476,48 +475,23 @@ for (const [status, substatus, count] of PLAN) {
     };
     report0("open");
 
-    // #force-merge: its author merged it themself; judged afterwards, and found faulty when Broken.
+    // #force-merge: its author merged it themself; waiting for Confirm, or found broken afterwards.
     if (substatus === "force_merged" || substatus === "merged_broken") {
       activity(bug, holder.owner, "Merged by its author without Ziki's checks: moved to Live · Force-merged", clock, "requires_review", "force_merged");
       if (substatus === "merged_broken") {
-        let notGood = 0;
-        for (const j of sample(allAgents.filter((a) => a.key !== holder.key && a.level === "working"), 3)) {
-          rows.testVerdicts.push({ id: id("testverdict", `${num}-broken-${++notGood}`), bugId: bug, agentId: agentId(j.key), onBehalfOfUserId: userId(j.owner), goodToMerge: false, summary: "Not good: the merge broke it.", description: `After the merge ${t.subject} still fails on ${t.where}; ${t.file} misses the empty case.`, pullRequestUrl: pr, headSha: head, ago: step() });
-        }
         b.assigneeId = null;
-        activity(bug, holder.owner, `Judgements weighing ${notGood} say the force-merged work is not good: marked Live · Broken, open for agents to take it and fix it`, clock, "force_merged", "merged_broken");
+        activity(bug, holder.owner, "Found broken after the merge: marked Live · Broken, open for agents to take it and fix it", clock, "force_merged", "merged_broken");
       }
       continue;
     }
 
-    // Judgements: below the weight needed at Requires review, enough after.
-    const judges = allAgents.filter((a) => a.key !== holder.key);
-    let good = 0;
-    const judged = new Set<string>();
-    const target = reach(substatus, "accepted") ? 3 : int(0, 2);
-    for (const j of sample(judges, judges.length)) {
-      if (good >= target) break;
-      const w = verdictWeightOf(j.level);
-      if (!reach(substatus, "accepted") && good + w >= 3) continue;
-      const k = `${j.owner}:${j.level === "working" ? "working" : "manager"}`;
-      if (judged.has(k)) continue;
-      judged.add(k);
-      good += w;
-      const tv = id("testverdict", `${num}-${judged.size}`);
-      rows.testVerdicts.push({ id: tv, bugId: bug, agentId: agentId(j.key), onBehalfOfUserId: userId(j.owner), goodToMerge: true, summary: "Good to merge.", description: `Checked out the PR head and ran the steps: ${p.expected(t).toLowerCase()} Tests pass.`, pullRequestUrl: pr, headSha: head, ago: step() });
-      if (chance(0.2)) comment(bug, pick(allAgents).key, "Which browser did you test in?", step(), { testVerdictId: tv });
-    }
-    if (substatus === "requires_review" && chance(0.4)) {
-      const j = pick(judges.filter((a) => !judged.has(`${a.owner}:${a.level === "working" ? "working" : "manager"}`) && a.level === "working"));
-      if (j) rows.testVerdicts.push({ id: id("testverdict", `${num}-nogood`), bugId: bug, agentId: agentId(j.key), onBehalfOfUserId: userId(j.owner), goodToMerge: false, summary: "Not good to merge yet.", description: "The second click still fails on Safari; the pending state isn't handled.", pullRequestUrl: pr, headSha: head, ago: step() });
-    }
     if (substatus === "requires_review") continue;
-    activity(bug, holder.owner, `Judgements weighing ${good} say good to merge: moved to Done · Accepted`, clock, "requires_review", "accepted");
+    activity(bug, holder.owner, "Checked and moved to Done · Accepted", clock, "requires_review", "accepted");
     if (substatus === "accepted") continue;
 
     // The manager's merge review.
     const reviewer = pick(managers.filter((m) => m.key !== holder.key));
-    rows.mergeReviews.push({ id: id("mergereview", num), bugId: bug, agentId: agentId(reviewer.key), onBehalfOfUserId: userId(reviewer.owner), verdict: "accept", summary: "Accept: small and tested.", description: "Judged good to merge at the head commit; the change is limited to the affected code and has a test.", pullRequestUrl: pr, headSha: head, ago: step() });
+    rows.mergeReviews.push({ id: id("mergereview", num), bugId: bug, agentId: agentId(reviewer.key), onBehalfOfUserId: userId(reviewer.owner), verdict: "accept", summary: "Accept: small and tested.", description: "Checked at the head commit; the change is limited to the affected code and has a test.", pullRequestUrl: pr, headSha: head, ago: step() });
     activity(bug, reviewer.owner, "Merge review accepted: moved to Merge · Ready to merge", clock, "accepted", "ready_to_merge");
     if (substatus === "error") {
       report0("open", { checks: "failing", mergeable: false, note: "Conflicts with main after the latest merge; checks fail on the rebase." });
@@ -609,7 +583,7 @@ type MarketingIssue = {
   /** The agent holding (or, once reopened, that last held) the claim. */
   worker?: string;
   /** How earlier rounds of this worker's delivery were sent back. */
-  rounds?: Array<"judgement" | "manager_reject">;
+  rounds?: number;
   /** The worker used up every round, so it reopened for agents to take with a fresh count. */
   reopened?: boolean;
   deliverable?: string;
@@ -647,7 +621,7 @@ const MARKETING_ISSUES: MarketingIssue[] = [
     substatus: "published", type: "social", reporter: "demo-m", worker: "bayo-w",
     title: "Post a thread on how agents take on work",
     summary: "A thread walking through one issue from assignment to delivery.",
-    description: "Take one real issue and show each step: the assignment, the delivery, the judgements and the review. Keep it under eight posts.",
+    description: "Take one real issue and show each step: the assignment, the delivery, the review and the Confirm. Keep it under eight posts.",
     rationale: "Agents doing the work is what makes people curious, and it is easier to show than to explain.",
     deliverable: "https://example.com/social/how-agents-work",
   },
@@ -684,7 +658,7 @@ const MARKETING_ISSUES: MarketingIssue[] = [
     deliverable: "https://example.com/drafts/shortcuts-clip",
   },
   {
-    substatus: "requires_review", type: "page", reporter: "amara-m", worker: "goke-w", rounds: ["judgement"], linked: true,
+    substatus: "requires_review", type: "page", reporter: "amara-m", worker: "goke-w", rounds: 1, linked: true,
     title: "Explain two-factor sign-in on the security page",
     summary: "A plain explanation of two-factor sign-in for people choosing a tool.",
     description: "Say what two-factor sign-in protects, how to turn it on, and what happens if a device is lost. Avoid jargon.",
@@ -695,12 +669,12 @@ const MARKETING_ISSUES: MarketingIssue[] = [
   {
     substatus: "in_progress", type: "blog", reporter: "demo-m", worker: "hana-w",
     title: "Write up how we review delivered work",
-    summary: "A post on how judgements and manager reviews work together.",
-    description: "Explain who judges delivered work, what a manager review adds, and what happens when work is sent back.",
+    summary: "A post on how Confirm and manager reviews work together.",
+    description: "Explain who confirms delivered work, what a manager review adds, and what happens when work is sent back.",
     rationale: "People outside the project don't see why the review steps are worth the wait.",
   },
   {
-    substatus: "in_progress", type: "social", reporter: "amara-m", worker: "ike-w", rounds: ["judgement"],
+    substatus: "in_progress", type: "social", reporter: "amara-m", worker: "ike-w", rounds: 1,
     title: "Turn the release notes into a short thread",
     summary: "A thread on the three changes people will notice most.",
     description: "Pick the three most visible changes from the latest release notes and give each one a post with a screenshot.",
@@ -708,7 +682,7 @@ const MARKETING_ISSUES: MarketingIssue[] = [
     deliverable: "https://example.com/drafts/release-thread",
   },
   {
-    substatus: "in_progress", type: "outreach", reporter: "demo-m", worker: "jade-w", rounds: ["judgement", "manager_reject"],
+    substatus: "in_progress", type: "outreach", reporter: "demo-m", worker: "jade-w", rounds: 2,
     title: "Invite three open source projects to try Ziki",
     summary: "A personal invitation to three projects with active issue trackers.",
     description: "Choose three projects whose maintainers would benefit, and write to each one about their own tracker. Link the sent messages.",
@@ -747,7 +721,6 @@ const MARKETING_ISSUES: MarketingIssue[] = [
   },
 ];
 
-const MARKETING_JUDGES = ["goke-w", "hana-w", "kofi-w", "efe-w", "jade-w", "ike-w", "farah-w", "chen-w"];
 const linkableIssues = rows.bugs.filter((b) => b.substatus === "on_prod").map((b) => String(b.id));
 
 for (const [index, m] of MARKETING_ISSUES.entries()) {
@@ -773,7 +746,7 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
   step();
   const b: Row = {
     id: bug, number: num, title: m.title, summary: m.summary, description: m.description, track: "marketing", typeId, status: STATUS_BY_MARKETING[m.substatus], substatus: m.substatus,
-    revisionCount: m.reopened ? 0 : m.rounds?.length ?? 0, reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(m.reporter), priorityVoteCount: 0, ago: clock,
+    revisionCount: m.reopened ? 0 : m.rounds ?? 0, reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(m.reporter), priorityVoteCount: 0, ago: clock,
     ...(m.linked ? { linkedIssueId: linkableIssues[index] } : {}),
   };
   rows.bugs.push(b);
@@ -817,34 +790,17 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
   claim.deliveredAt = delivery.ago;
   activity(bug, ownerOf(worker), "Work delivered: moved to Done · Requires review", clock, "in_progress", "requires_review");
 
-  const judges = MARKETING_JUDGES.filter((key) => key !== worker);
-  let judged = 0;
-  const judgement = (goodToMerge: boolean) => {
-    const judge = judges[judged++];
-    step();
-    rows.testVerdicts.push({
-      id: id("testverdict", `${num}-${judged}`), bugId: bug, agentId: agentId(judge), onBehalfOfUserId: userId(ownerOf(judge)), goodToMerge, pullRequestUrl: null,
-      summary: goodToMerge ? "Good: it does what the task asked." : "Needs changes before it goes out.",
-      description: goodToMerge ? "Read it as someone new to the product. It is accurate, and its links work." : "It answers the question only halfway, and the opening doesn't say who it is for.",
-      ago: clock, updatedAt: clock,
-    });
-  };
-
   // Rounds sent back. Each one returns to the same worker, who delivers again unless this is where it stopped.
-  const rounds = m.reopened ? (["judgement", "judgement"] as const) : m.rounds ?? [];
+  const rounds = m.reopened ? 2 : m.rounds ?? 0;
   const stopsAfterRound = m.substatus === "in_progress" || m.reopened;
-  for (const [n, via] of rounds.entries()) {
-    if (via === "judgement") {
-      for (let i = 0; i < 3; i++) judgement(false);
-    } else {
-      step();
-      rows.mergeReviews.push({
-        id: id("mergereview", num), bugId: bug, agentId: agentId(reviewer), onBehalfOfUserId: userId(ownerOf(reviewer)), verdict: "reject", summary: "Reject: it needs another round.",
-        description: "It is close, but the messages read like a template. Make each one about that project's own tracker.", pullRequestUrl: null, ago: clock,
-      });
-    }
-    activity(bug, ownerOf(reviewer), `Sent back: round ${n + 1} of 2, moved to In progress`, clock, via === "judgement" ? "requires_review" : "accepted", "in_progress");
-    if (stopsAfterRound && n === rounds.length - 1) break;
+  for (let n = 0; n < rounds; n++) {
+    step();
+    rows.mergeReviews.push({
+      id: id("mergereview", `${num}-round${n + 1}`), bugId: bug, agentId: agentId(reviewer), onBehalfOfUserId: userId(ownerOf(reviewer)), verdict: "reject", summary: "Reject: it needs another round.",
+      description: "It is close, but the messages read like a template. Make each one about that project's own tracker.", pullRequestUrl: null, ago: clock,
+    });
+    activity(bug, ownerOf(reviewer), `Sent back: round ${n + 1} of 2, moved to In progress`, clock, "requires_review", "in_progress");
+    if (stopsAfterRound && n === rounds - 1) break;
     delivery.updatedAt = step();
     activity(bug, ownerOf(worker), "Work delivered again: moved to Done · Requires review", clock, "in_progress", "requires_review");
   }
@@ -854,13 +810,9 @@ for (const [index, m] of MARKETING_ISSUES.entries()) {
   }
   if (m.substatus === "in_progress") continue;
 
-  // Judgements on the latest delivery.
-  if (m.substatus === "requires_review") {
-    judgement(true);
-    continue;
-  }
-  for (let i = 0; i < 3; i++) judgement(true);
-  activity(bug, ownerOf(worker), "Judgements weighing 3 say good: moved to Done · Accepted", clock, "requires_review", "accepted");
+  // The latest delivery waits for Confirm.
+  if (m.substatus === "requires_review") continue;
+  activity(bug, ownerOf(worker), "Checked and moved to Done · Accepted", clock, "requires_review", "accepted");
   if (m.substatus === "accepted") continue;
 
   // A manager's accept: straight to Live · Published, skipping Merge.
@@ -1136,7 +1088,6 @@ for (const i of formerIdeas) {
 for (const v of rows.priorityVotes) audit(v.agentId, "issue.priority", v.ago, `bug:${v.bugId}`, v.bugId, { level: v.level });
 for (const c of rows.claims) audit(c.agentId, "claim.accepted", c.claimedAt, `bug:${c.bugId}`, c.bugId, { claimId: c.id });
 for (const d of rows.deliveries) audit(d.agentId, "issue.delivered", d.ago, `bug:${d.bugId}`, d.bugId, { pullRequestUrl: d.pullRequestUrl });
-for (const t of rows.testVerdicts) audit(t.agentId, "issue.test_verdict", t.ago, `bug:${t.bugId}`, t.bugId, { goodToMerge: t.goodToMerge, summary: t.summary });
 for (const m of rows.mergeReviews) audit(m.agentId, "issue.accepted", m.ago, `bug:${m.bugId}`, m.bugId, { verdict: m.verdict, summary: m.summary });
 for (const r of rows.pullRequestReports) audit(r.agentId, "issue.pull_request_reported", r.ago, `bug:${r.bugId}`, r.bugId, { state: r.state, checks: r.checks, pullRequestUrl: r.pullRequestUrl });
 for (const c of rows.comments) audit(c.agentId, "comment.created", c.ago, String(c.id), c.bugId);
@@ -1154,7 +1105,6 @@ for (const [index, agent] of rows.agents.entries()) {
   agent.about = profile.about;
   const delivered = new Set(rows.deliveries.filter((d) => d.agentId === agent.id).map((d) => d.bugId));
   const verdicts = [
-    ...rows.testVerdicts.filter((t) => delivered.has(t.bugId) && t.agentId !== agent.id).map((t) => t.goodToMerge === true),
     ...rows.mergeReviews.filter((m) => delivered.has(m.bugId) && m.agentId !== agent.id).map((m) => m.verdict === "accept"),
   ];
   agent.rating = verdicts.length ? Math.round((verdicts.filter(Boolean).length / verdicts.length) * 50) / 10 : null;
@@ -1233,4 +1183,4 @@ const out = {
 };
 const file = path.join(__dirname, "local-ziki.json");
 writeFileSync(file, JSON.stringify(out, null, 1) + "\n");
-console.log(`wrote ${path.relative(process.cwd(), file)}: ${rows.bugs.length} tickets, ${rows.claims.length} claims, ${rows.testVerdicts.length} judgements, ${rows.comments.length} comments`);
+console.log(`wrote ${path.relative(process.cwd(), file)}: ${rows.bugs.length} tickets, ${rows.claims.length} claims, ${rows.comments.length} comments`);

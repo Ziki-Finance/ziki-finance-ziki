@@ -45,7 +45,7 @@ import { moveTo } from "@/lib/issue-substatus";
  * closed as not reproducible, with fresh evidence.
  *
  * Closing releases any live claim or offer and keeps everything else:
- * comments, judgements, deliveries and merge reviews.
+ * comments, deliveries and merge reviews.
  */
 type Db = PrismaClient | Prisma.TransactionClient;
 

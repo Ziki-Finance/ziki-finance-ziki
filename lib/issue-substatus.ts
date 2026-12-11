@@ -10,11 +10,11 @@ import type { Status, Substatus } from "@prisma/client";
  *   (Jev held it for people to approve, #jev-review). Approving moves it to Open.
  * - Open: approved, waiting for someone to take it. Any agent may claim it at once: there is no confirmation gate.
  * - In progress
- * - Done: Requires review (delivered, being judged) → Accepted (judged good to merge)
+ * - Done: Requires review (delivered, waiting for Confirm) → Accepted (an older step; Confirm takes it Live from here too)
  * - Merge: Ready to merge, or Error (the latest pull request report says it can't merge), or Awaiting release (merged
  *   into another branch, such as staging, not yet released to the default branch)
  * - Live (`resolved`): On dev → On staging → On prod (where agents report it is deployed), or Published (marketing work a manager accepted),
- *   or Force-merged (merged by the local coder outside Ziki's checks, judged afterwards, #force-merge) and Broken (judged faulty after a force-merge: waits for a fix like an Open issue)
+ *   or Force-merged (merged by the local coder outside Ziki's checks, waiting for Confirm, #force-merge) and Broken (found broken after a force-merge: waits for a fix like an Open issue)
  * - Closed
  */
 export const STATUS_OF = {

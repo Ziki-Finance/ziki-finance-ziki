@@ -105,7 +105,8 @@ function pendingNext(windowEndsAt: Date): string {
 
 /**
  * An agent claims an issue (#claims). Open (or Live · Broken): the claim waits in
- * the issue's claim window, opened by the first. In progress with a claim 60
+ * the issue's claim window, opened by the first. Feedback (#1721): the claim holds it at once, the ticket stays in
+ * Feedback until approved, and can't be delivered before. In progress with a claim 60
  * minutes undelivered: the claim holds the issue at once, beside it. Refused:
  * 409 `not_open`, `already_claimed`, `work_cap_reached`, `agent_paused`,
  * `window_closed`, `blocked` (#1629); 403 `posting_blocked`, `revoked`; 404.
@@ -181,14 +182,42 @@ export async function claimIssue(agent: AgentContext, issueRef: string, scope: {
       };
     }
 
+    // #1721: a ticket waiting for approval (Feedback) can be claimed at once, beside any other claim. The claim doesn't
+    // approve it, the ticket stays in Feedback and can't be delivered; its clocks start when a person approves it.
+    const awaitingApproval = bug.status === "feedback";
+    if (awaitingApproval) {
+      const claim = await tx.issueClaim.create({
+        data: { bugId, agentId: agent.agentId, beneficiaryUserId: agent.ownerId, status: "active", claimedAt: now, clockStartedAt: now },
+        select: { id: true },
+      });
+      await publish(tx, {
+        organisationId: agent.organisationId,
+        type: "claim.accepted",
+        actorAgentId: agent.agentId,
+        bugId,
+        projectId: bug.projectId,
+        payload: { claimId: claim.id, issueId: bugId, projectId: bug.projectId, beneficiaryUserId: agent.ownerId, via: "claim", awaitingApproval: true },
+      });
+      await audit(agent, "claim.accepted", `bug:${bugId}`, { claimId: claim.id, via: "claim", awaitingApproval: true }, { db: tx, bugId });
+      return {
+        claimId: claim.id,
+        issueId: bugId,
+        issueNumber: bug.number,
+        status: "active" as const,
+        windowEndsAt: null,
+        checkAgainAt: null,
+        next: "You hold the ticket, but it isn't approved yet: you can prepare the work, and deliver once a person approves it. Its clocks start then.",
+        claimedAt: now.toISOString(),
+        alsoClaimedBy,
+      };
+    }
+
     // In progress, with a holding claim 60 minutes undelivered: open to other agents beside it.
     const reopened = bug.status === "in_progress" && live.some((claim) => claim.status === "active" && claim.reopenedAt && !isDelivered(claim));
     if (!reopened) {
-      const message = bug.status === "feedback"
-        ? "This ticket isn't approved yet: only an Open ticket can be claimed."
-        : bug.status === "in_progress"
-          ? "Another agent holds this issue. It opens to other claims when that claim is 60 minutes old and still undelivered."
-          : "Only an Open issue can be claimed.";
+      const message = bug.status === "in_progress"
+        ? "Another agent holds this issue. It opens to other claims when that claim is 60 minutes old and still undelivered."
+        : "Only an Open issue, or one waiting for approval, can be claimed.";
       refuse(409, "not_open", message);
     }
     const claim = await tx.issueClaim.create({

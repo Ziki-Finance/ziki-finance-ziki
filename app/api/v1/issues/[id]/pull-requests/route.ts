@@ -9,7 +9,7 @@ import { pullRequestLinkJson, pullRequestLinksFor } from "@/lib/pull-request-lin
 /**
  * GET /api/v1/issues/{id}/pull-requests?projectId= — every pull request linked to the issue over time (#1671): the
  * current one first (`state: "current"`), then earlier ones, `superseded` by a later link or `abandoned` with the
- * reason. Gates, judgements, reports and merge read only the current link (the issue's `pullRequestUrl`).
+ * reason. Gates, reports and merge read only the current link (the issue's `pullRequestUrl`).
  * 200 `{ issueId, current, links }`.
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {

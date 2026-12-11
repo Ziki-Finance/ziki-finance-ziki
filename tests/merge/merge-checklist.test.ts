@@ -38,7 +38,7 @@ describe("mergeChecklist (#merge-checklist)", () => {
     expect(list.passed).toBe(6);
     expect(list.total).toBe(6);
     expect(list.verdict).toBe("ready");
-    expect(list.headline).toBe("Ready for a good-to-merge judgement.");
+    expect(list.headline).toBe("Ready for Confirm.");
     expect(list.items.every((it) => it.state === "pass")).toBe(true);
   });
 

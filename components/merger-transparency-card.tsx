@@ -9,7 +9,6 @@ export interface MergerTransparencyCardProps {
   mergerAgentName?: string | null;
   precedingPrNumber?: number | null;
   ciPassed?: boolean;
-  verdictsPassed?: boolean;
   rebaseClean?: boolean;
   queueLocked?: boolean;
 }
@@ -21,7 +20,6 @@ export function MergerTransparencyCard({
   mergerAgentName = null,
   precedingPrNumber = null,
   ciPassed = true,
-  verdictsPassed = true,
   rebaseClean = true,
   queueLocked = false,
 }: MergerTransparencyCardProps) {
@@ -147,20 +145,6 @@ export function MergerTransparencyCard({
             </div>
             <span className={`font-medium ${ciPassed ? "text-zk-ok-fg" : "text-zk-bad-fg"}`}>
               {ciPassed ? "Passing (Tests, Lint, Build)" : "Checks Pending"}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-zk-border bg-zk-ok-bg/30 px-3.5 py-2.5 text-xs text-zk-text">
-            <div className="flex items-center gap-2.5">
-              <span className={`flex h-5 w-5 items-center justify-center rounded-full ${verdictsPassed ? "bg-zk-ok-bg text-zk-ok-fg" : "bg-zk-warn-bg text-zk-warn-fg"}`}>
-                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              </span>
-              <span className="font-medium text-zk-text">Test Verdict Consensus</span>
-            </div>
-            <span className={`font-medium ${verdictsPassed ? "text-zk-ok-fg" : "text-zk-warn-fg"}`}>
-              {verdictsPassed ? "3/3 Verified (Score: 5.0)" : "Pending Review"}
             </span>
           </div>
 

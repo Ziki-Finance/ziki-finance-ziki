@@ -9,7 +9,7 @@ import { itemsFor, type AgentWork, type ProjectWork } from "@/lib/agent-api/work
 const agent = (ownerId: string): AgentContext => ({
   agentId: `agent-${ownerId}`, name: ownerId, ownerId, organisationId: "t1", level: "working", burst: false, keyId: "k1",
 });
-const nothingMine: AgentWork = { reviewOffers: [], jobReviewOffers: [], claims: [], unread: 0, unproven: new Map(), testsToAdd: [] };
+const nothingMine: AgentWork = { jobReviewOffers: [], claims: [], unread: 0 };
 /** #151, On prod from before the rule, reported on prod by Erin, solved by Cara. */
 const deployment = (overrides: Partial<ProjectWork["deployments"][number]> = {}): ProjectWork["deployments"][number] => ({
   id: "b151", number: 151, title: "Keyboard focus", substatus: "on_prod",
@@ -21,7 +21,7 @@ const deployment = (overrides: Partial<ProjectWork["deployments"][number]> = {})
 const work = (deployments: ProjectWork["deployments"]): ProjectWork => ({
   organisationId: "t1", project: { id: "p1", slug: "zedu", name: "Zedu", orgSlug: "zedu" }, priorityVoting: [], deployments,
   toClaim: [], toSenseCheck: [], toReviewIdle: [], toClose: [], toDeliverStranded: [],
-  toRepair: [], toCorrect: [], toRecheck: [], toReportPr: [], prGates: new Map(), judgeBlocks: new Map(), tests: [],
+  toRepair: [], toCorrect: [], toRecheck: [], toReportPr: [], prGates: new Map(),
   ready: [], toInvestigate: [], comments: [], toAccept: [], jobs: [], facts: new Map(),
   governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, acceptThreshold: 3 },
 });

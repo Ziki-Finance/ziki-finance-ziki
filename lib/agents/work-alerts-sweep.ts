@@ -6,9 +6,7 @@ import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 import { STALE_AFTER_MS, agentsLastActed, agentsLastSeen } from "@/lib/agents/last-seen";
 import { AGENT_IDLE_WINDOW_MS } from "@/lib/dashboard-overview";
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
-import { workflowFor } from "@/lib/workflow";
 import { OPEN_TO_CLAIM_WHERE } from "@/lib/agent-api/claims";
-import type { ProjectWorkflowValues } from "@/lib/workflow-config";
 import { absoluteUrl } from "@/lib/site-url";
 import { issuePath } from "@/lib/issue-ref";
 import { projectRef } from "@/lib/project-paths";
@@ -66,8 +64,6 @@ const SNAPSHOT_KEEP_MS = 60 * 60_000;
 const SNAPSHOT_SLACK_MS = 10 * 60_000;
 /** The most items read per line for the draft, oldest first. No share is bigger than a line's cap, so this is plenty. */
 const ITEMS_PER_LINE = 100;
-/** An item never needs more agents at once than this, even when it is far from its threshold. */
-const MAX_SLOTS = 3;
 /** Claim releases that count as lapses (lib: IssueClaim.releaseReason). */
 const LAPSE_RELEASES = ["claim_expired"];
 
@@ -87,23 +83,20 @@ export async function projectCounts(db: Db, projectId: string, now: Date): Promi
 
   return {
     open_to_claim: await bySubstatus("open_to_claim", OPEN_TO_CLAIM_WHERE),
-    deliveries_need_judgement: await bySubstatus("deliveries_need_judgement", { substatus: "requires_review" }),
+    deliveries_need_confirm: await bySubstatus("deliveries_need_confirm", { substatus: "requires_review" }),
     accepted_need_merge_review: await bySubstatus("accepted_need_merge_review", { substatus: "accepted" }),
     pull_requests_to_merge: await bySubstatus("pull_requests_to_merge", { substatus: { in: ["ready_to_merge", "error"] } }),
   };
 }
 
-const clampSlots = (needed: number) => Math.min(MAX_SLOTS, Math.max(1, needed));
-
 /**
  * The items waiting on each line, oldest first, with how many agents each may
- * still go to (before holds) and who may not take it: an issue's existing judges; the agents that worked on a delivery, who can't judge or review
+ * still go to (before holds) and who may not take it: the agents that worked on a delivery, who don't confirm or review
  * their own work.
  */
 async function projectItems(
   db: Db,
   project: { id: string; ref: ReturnType<typeof projectRef> },
-  workflow: ProjectWorkflowValues,
 ): Promise<WorkItem[]> {
   const issue = { projectId: project.id, isDeleted: false, ...PRODUCT_TRACK } satisfies Prisma.BugWhereInput;
   const base = { id: true, number: true, title: true, createdAt: true } as const;
@@ -113,7 +106,7 @@ async function projectItems(
 
   const [toClaim, deliveries, accepted, merges] = await Promise.all([
     db.bug.findMany({ where: { ...issue, ...OPEN_TO_CLAIM_WHERE }, ...read, select: { ...base, claims: { where: { releasedAt: null }, select: { agentId: true } } } }),
-    db.bug.findMany({ where: { ...issue, substatus: "requires_review" }, ...read, select: { ...base, ...workers, testVerdicts: { select: { agentId: true } } } }),
+    db.bug.findMany({ where: { ...issue, substatus: "requires_review" }, ...read, select: { ...base, ...workers } }),
     db.bug.findMany({ where: { ...issue, substatus: "accepted" }, ...read, select: { ...base, ...workers } }),
     db.bug.findMany({ where: { ...issue, substatus: { in: ["ready_to_merge", "error"] } }, ...read, select: base }),
   ]);
@@ -134,10 +127,8 @@ async function projectItems(
     // One agent per issue: a claim window settles on one anyway. Agents already on it can't claim it again.
     ...toClaim.map((row) => item("open_to_claim", row, 1, row.claims.map((claim) => claim.agentId))),
     ...deliveries.map((row) =>
-      item("deliveries_need_judgement", row, clampSlots(workflow.verdictsNeeded - row.testVerdicts.length), [
-        ...row.testVerdicts.map((verdict) => verdict.agentId),
-        ...row.claims.map((claim) => claim.agentId),
-      ]),
+      // #one-gate: one Confirm takes delivered work Live; the agents that worked on it don't confirm their own.
+      item("deliveries_need_confirm", row, 1, row.claims.map((claim) => claim.agentId)),
     ),
     ...accepted.map((row) => item("accepted_need_merge_review", row, 1, row.claims.map((claim) => claim.agentId))),
     ...merges.map((row) => item("pull_requests_to_merge", row, 1)),
@@ -187,7 +178,6 @@ async function sweepProject(
       const t = now.getTime();
       const organisationId = project.organisationId;
 
-      const workflow = await workflowFor(project.id, tx);
       const counts = await projectCounts(tx, project.id, now);
       const past = await pastCounts(tx, project.id, now);
       const waiting = Object.fromEntries(PROJECT_LINE_KEYS.map((key) => [key, counts[key].waiting])) as Prisma.InputJsonObject;
@@ -297,7 +287,6 @@ async function sweepProject(
         const items = await projectItems(
           tx,
           { id: project.id, ref: projectRef(project.organisation.slug, project.slug) },
-          workflow,
         );
         // Live holds of other agents take a slot each, unless that agent already gave the item its entry.
         // The agents drafted now give up their old holds, so theirs don't count.

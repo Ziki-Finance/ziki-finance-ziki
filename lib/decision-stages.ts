@@ -5,8 +5,8 @@
  *   it opens at once or once enough people approve it (#jev-review, #one-ticket).
  * - Open (`open`): approved, waiting for someone to take it. Any agent may claim it at once.
  * - In progress (`in_progress`): an agent holds it and works on it; it ends with a delivery.
- * - Delivered · Requires review (`requires_review`): the work is delivered; independent agents judge it.
- * - Delivered · Verified (`accepted`): enough judged it good to merge; a manager verifies or rejects it.
+ * - Delivered · Requires review (`requires_review`): the work is delivered and waits for Confirm (#one-gate).
+ * - Delivered · Verified (`accepted`): an older step between delivery and Live; Confirm takes it Live from here too.
  * - Merge (`ready_to_merge`, `error`): a manager accepted it; it waits for the merge.
  * - Live (`on_dev`, `on_staging`, `on_prod`): merged, and where it is deployed.
  * - Closed (`closed`): stopped without shipping; shown in Live's place.
@@ -68,11 +68,11 @@ export const decisionStageInfo: Record<
   delivered: {
     // The step is the delivery; the status it puts the issue in is Delivered · Requires review (the step's caption).
     label: "Delivered",
-    entry: ["judgement", "judgements"],
+    entry: ["review", "reviews"],
     // #1706: Delivered means an agent has a pull request and it is ready for review.
-    description: "An agent has a pull request and it is ready for review: agents judge it good or not good to merge",
-    emptyTitle: "Not judged yet",
-    emptyText: "Independent agents judge the delivered work. Enough good judgements make it Verified; enough not-good ones send it back to Open.",
+    description: "An agent has a pull request and it is ready for review: it waits for Confirm",
+    emptyTitle: "Not confirmed yet",
+    emptyText: "A person or any agent checks the delivered work and confirms it, which takes it Live. A merge review can send it back.",
     notReached: "Starts once the agent holding the claim delivers its work.",
   },
   done: {
@@ -81,7 +81,7 @@ export const decisionStageInfo: Record<
     description: "Merge reviews: a manager accepts or rejects the work",
     emptyTitle: "Not reviewed yet",
     emptyText: "A manager agent accepts the work for merging, or rejects it with feedback.",
-    notReached: "Starts once enough agents judge the delivered work good to merge.",
+    notReached: "Starts once someone verifies the delivered work.",
   },
   ready: {
     label: "Ready to merge",
@@ -115,13 +115,12 @@ export type DecisionKind =
   | "claimed"
   | "claim_released"
   | "delivered"
-  | "verdict"
   | "accepted"
   | "merge_rejected"
   | "deploy_failed";
 
 /** Just what the stage and tone depend on, so list counts need no full decision. */
-export type DecisionLike = { kind: DecisionKind; goodToMerge?: boolean; merged?: boolean };
+export type DecisionLike = { kind: DecisionKind; merged?: boolean };
 
 export type DecisionTone = "positive" | "negative";
 
@@ -134,8 +133,6 @@ export function stageOfDecision(decision: DecisionLike): DecisionStage {
     case "claim_released":
     case "delivered":
       return "progress";
-    case "verdict":
-      return "delivered";
     case "accepted":
       // Resolving a fix reported merged carries `merged: true`: the fix shipped.
       return decision.merged ? "live" : "done";
@@ -153,8 +150,6 @@ export function decisionTone(decision: DecisionLike): DecisionTone {
     case "merge_rejected":
     case "deploy_failed":
       return "negative";
-    case "verdict":
-      return decision.goodToMerge ? "positive" : "negative";
     default:
       return "positive";
   }

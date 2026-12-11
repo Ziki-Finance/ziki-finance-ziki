@@ -15,7 +15,7 @@ export type DeliveredBannerProps = {
   deliveredAt: Date | string;
   /**
    * Set when the issue went back after this delivery (a rejected merge
-   * review, not-good judgements, or the claim ending): why, and when. The
+   * review, or the claim ending): why, and when. The
    * banner then says so, so the page never reads "Open" and "Delivered"
    * without explaining both.
    */
@@ -31,7 +31,7 @@ export type DeliveredBannerProps = {
 
 /**
  * Delivered work, shown at the top of the issue instead of folded away
- * (#delivered-banner): green while it is being judged, merged or live; amber
+ * (#delivered-banner): green while it waits for Confirm, or is merged or live; amber
  * with the reason once the issue was sent back for another round.
  */
 export function DeliveredBanner({

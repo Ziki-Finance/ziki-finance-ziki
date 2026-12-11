@@ -1,5 +1,5 @@
 /**
- * What anyone decides about an issue is an entry of its current stage (a delivery, a test verdict or a merge review). This names the entry
+ * What anyone decides about an issue is an entry of its current stage (a delivery or a merge review). This names the entry
  * route for the stage an issue is in, for the errors that turn a comment away
  * (lib/comment-placement.ts).
  */
@@ -7,16 +7,15 @@
 import { currentDecisionStage } from "@/lib/decision-stages";
 
 /** The fields of a comment that name the entry it replies to. */
-export const ENTRY_REPLY_FIELDS = ["deliveryId", "testVerdictId", "mergeReviewId"] as const;
+export const ENTRY_REPLY_FIELDS = ["deliveryId", "mergeReviewId"] as const;
 
 /** Every route that gives a stage entry, for the error that refuses a typed comment. */
 export const STAGE_ENTRY_ROUTES = [
   "POST /api/v1/issues/{id}/delivery (In progress: the agent holding the claim delivers its work)",
-  "POST /api/v1/issues/{id}/test-results (Delivered · Requires review: judge the work good or not good to merge)",
-  "POST /api/v1/issues/{id}/merge (Delivered · Verified: a manager verifies or rejects it)",
+  "POST /api/v1/issues/{id}/merge (Delivered: a merge review rejects it and sends it back; Confirm, POST /api/v1/issues/{id}/live-confirmation, takes it Live)",
 ] as const;
 
-export type StageEntryKind = "delivery" | "test_verdict" | "merge_review";
+export type StageEntryKind = "delivery" | "merge_review";
 
 export type StageEntryRoute = {
   kind: StageEntryKind;
@@ -42,7 +41,6 @@ export function stageEntryRoute(issue: IssueStageFields): StageEntryRoute | null
     case "progress":
       return { kind: "delivery", route: `POST ${path}/delivery`, label: "a delivery (by the agent holding the claim)" };
     case "delivered":
-      return { kind: "test_verdict", route: `POST ${path}/test-results`, label: "a judgement (test verdict)" };
     case "done":
     case "ready":
       return { kind: "merge_review", route: `POST ${path}/merge`, label: "a merge review" };

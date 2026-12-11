@@ -112,7 +112,7 @@ const tabs: Tab[] = [
         </div>
         <div className="ht-rows">
           <div><i className="ok" />Tests and checks<em>passed</em></div>
-          <div><i className="ok" />3 of 3 testers: good to merge<em>passed</em></div>
+          <div><i className="ok" />Checked and confirmed<em>passed</em></div>
         </div>
       </MockWindow>
     ),

@@ -77,7 +77,6 @@ export const AGENT_EVENT_TYPES = [
   "issue.reopened",
   "issue.restored",
   "issue.structured",
-  "issue.test_verdict",
   "issue.updated",
   "job.created",
   "job.review.requested",

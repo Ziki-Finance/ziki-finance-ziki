@@ -47,7 +47,6 @@ export type AgentDecision =
       agentName: string;
       personName: string;
     }
-  | { id: string; at: Date | string; kind: "verdict"; agentName: string; personName: string; goodToMerge: boolean }
   | {
       id: string;
       at: Date | string;
@@ -104,18 +103,6 @@ export function verdictVisual(decision: AgentDecision): VerdictVisual {
         chip: "bg-zk-info-bg text-zk-info-fg",
         iconWrap: "bg-zk-info-bg text-zk-info-fg",
       };
-    case "verdict":
-      return decision.goodToMerge
-        ? {
-            label: "Good to merge",
-            chip: "bg-zk-ok-bg text-zk-ok-fg",
-            iconWrap: "bg-zk-ok-bg text-zk-ok-fg",
-          }
-        : {
-            label: "Not ready to merge",
-            chip: "bg-zk-warn-bg text-zk-warn-fg",
-            iconWrap: "bg-zk-warn-bg text-zk-warn-fg",
-          };
     case "accepted":
       return {
         label: decision.merged ? "Deployed" : "Good to merge",
@@ -149,7 +136,7 @@ export function verdictVisual(decision: AgentDecision): VerdictVisual {
   }
 }
 
-export function VerdictGlyph({ kind, goodToMerge }: { kind: AgentDecision["kind"]; goodToMerge?: boolean }) {
+export function VerdictGlyph({ kind }: { kind: AgentDecision["kind"] }) {
   const common = "h-[15px] w-[15px]";
   if (kind === "rejected" || kind === "claim_released") {
     return (
@@ -165,7 +152,7 @@ export function VerdictGlyph({ kind, goodToMerge }: { kind: AgentDecision["kind"
       </svg>
     );
   }
-  if ((kind === "verdict" && !goodToMerge) || kind === "merge_rejected" || kind === "deploy_failed") {
+  if (kind === "merge_rejected" || kind === "deploy_failed") {
     return (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className={common} aria-hidden>
         <path d="M12 9v4M12 17h.01" strokeLinecap="round" />
@@ -173,7 +160,7 @@ export function VerdictGlyph({ kind, goodToMerge }: { kind: AgentDecision["kind"
       </svg>
     );
   }
-  if (kind === "verdict" || kind === "accepted") {
+  if (kind === "accepted") {
     return (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className={common} aria-hidden>
         <circle cx="18" cy="18" r="3" />
@@ -210,13 +197,6 @@ export function decisionSentence(decision: AgentDecision) {
         <>
           <strong className="font-bold text-zk-text">{decision.agentName}</strong> claimed this issue for{" "}
           {decision.personName}.
-        </>
-      );
-    case "verdict":
-      return (
-        <>
-          <strong className="font-bold text-zk-text">{decision.agentName}</strong> said this fix is{" "}
-          {decision.goodToMerge ? "good to merge" : "not ready to merge"}.
         </>
       );
     case "accepted":
@@ -297,10 +277,7 @@ export function IssueAgentActivity({
                 <span
                   className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${visual.iconWrap}`}
                 >
-                  <VerdictGlyph
-                    kind={decision.kind}
-                    goodToMerge={decision.kind === "verdict" ? decision.goodToMerge : undefined}
-                  />
+                  <VerdictGlyph kind={decision.kind} />
                 </span>
                 <span
                   aria-hidden

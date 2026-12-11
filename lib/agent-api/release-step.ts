@@ -12,7 +12,7 @@ import type { Substatus } from "@prisma/client";
  *   manager's review.
  * - Live (On dev, On staging, On prod): stays while the report says merged into the default branch. Otherwise the
  *   work isn't in released code, so it steps back into Merge: Awaiting release, Error, or Ready to merge for an open
- *   pull request. Force-merged, Broken and Published work is judged by its own rules and doesn't move here.
+ *   pull request. Force-merged, Broken and Published work follows its own rules and doesn't move here.
  * - #closed-pr-send-back: a pull request reported closed without merging while the work is delivered (Done) or in
  *   Merge can never merge, so the work goes back to In progress for its holder, who links a new pull request or lets
  *   it go (its claim's clocks open it to other agents' claims after an hour, #claims).

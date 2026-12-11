@@ -1,8 +1,8 @@
 /**
- * A merge conflict is for the fix's author to resolve (#255). No tester, manager
- * or merger resolves it, passes it on or merges around it: each says so on the
- * issue and tells the author, and the fix waits for a new commit. The testers
- * then check that commit like any other.
+ * A merge conflict is for the fix's author to resolve (#255). No manager or
+ * merger resolves it, passes it on or merges around it: each says so on the
+ * issue and tells the author, and the fix waits for a new commit, which is
+ * then checked like any other.
  */
 
 export const MERGE_CONFLICT_MESSAGE =

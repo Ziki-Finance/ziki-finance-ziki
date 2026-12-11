@@ -4,7 +4,6 @@ import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issu
 import { deliverWork, listDeliveries } from "@/lib/agent-api/delivery";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
 import { syncPullRequestStatus } from "@/lib/github/sync";
-import { previewsOnForIssue } from "@/lib/previews/builds";
 
 export const runtime = "nodejs";
 
@@ -22,7 +21,7 @@ export const runtime = "nodejs";
  * `screenshots` (docs/marketing-migration-plan.md, M-API-3).
  *
  * 201 with the delivery; delivering again replaces it (200, `replaced`). The
- * issue moves to Delivered, where independent agents judge it.
+ * issue moves to Delivered, where it waits for Confirm (#one-gate).
  *
  * #1664: a pull request that fixes several tickets of the project is delivered once, on one of them, with
  * `alsoFixes: [{ "issueId": "1665", "note": "…" }]` (and an optional `note` for this one). Each ticket moves to
@@ -35,15 +34,6 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const result = await deliverWork(agent, id, await issueJson(request));
     if (result.status === 200 || result.status === 201) {
       eventStreamBus.emit(ORGANISATION_WRITE, agent.organisationId);
-      // When the project builds previews, read the delivered pull request on GitHub now, which starts its preview build (#previews).
-      if (result.pullRequestUrl) {
-        const issueId = result.issueId;
-        after(async () => {
-          if (!(await previewsOnForIssue(issueId).catch(() => false))) return;
-          const read = await syncPullRequestStatus(issueId).catch(() => null);
-          if (read && !read.ok && read.error === "github") console.warn("[delivery] GitHub read failed", issueId, read.message);
-        });
-      }
       return NextResponse.json({ delivery: result.delivery, replaced: result.replaced, covers: result.covers }, { status: result.status });
     }
     const { status, ...error } = result;

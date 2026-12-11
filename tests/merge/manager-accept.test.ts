@@ -2,31 +2,12 @@ import { entrySubstatus, trackRules } from "@/lib/marketing/track";
 import type { AgentLevel } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Merge reviews (#434, #493, #one-gate): an accept is Confirm, so any agent moves delivered work straight to Live with no level, judgement or pull request gate; a reject is still a manager's review that sends the work back. */
-type VerdictRow = {
-  id: string;
-  bugId: string;
-  goodToMerge: boolean;
-  onBehalfOfUserId: string;
-  pullRequestUrl: string | null;
-  headSha?: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  agent: { id: string; ownerUserId: string; activations: { organisationId: string; level: "working" | "manager" | "merger" }[] };
-};
-
-const state = vi.hoisted(() => ({
-  verdicts: [] as VerdictRow[],
-}));
+/** Merge reviews (#434, #493, #one-gate): an accept is Confirm, so any agent moves delivered work straight to Live with no level or pull request gate; a reject is still a manager's review that sends the work back. */
 
 const db = vi.hoisted(() => ({
   bug: { findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   bugActivity: { create: vi.fn(), findFirst: vi.fn() },
   comment: { create: vi.fn() },
-  testVerdict: { findMany: vi.fn() },
-  // #deeper-testing: no checks set, so every judgement counts as before.
-  proofRule: { findMany: async () => [] },
-  proofCheck: { findMany: async () => [] },
   mergeReview: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   pullRequestReport: { findFirst: vi.fn() },
   agentAuditEvent: { create: vi.fn(), findMany: vi.fn() },
@@ -59,7 +40,7 @@ import { resetWorkflowCache } from "@/lib/workflow";
 const PR = "https://github.com/Zedu-Endor/issue-tracker/pull/42";
 
 /** A written merge review (#review-entries): every call to /merge carries one. */
-const REVIEW = { verdict: "accept", summary: "Accept: small and tested.", description: "Two independent testers verified it on the linked commit." };
+const REVIEW = { verdict: "accept", summary: "Accept: small and tested.", description: "Checked it on the linked commit." };
 
 /** `acceptFix` with a written accept unless the test sends its own body. */
 function acceptFix(
@@ -126,30 +107,9 @@ function merger(id: string, ownerId: string, level: AgentLevel = "manager") {
   return { agentId: id, name: id, ownerId, organisationId: "organisation_zedu", level, burst: false, keyId: `key-${id}` };
 }
 
-function verdict(
-  agentId: string,
-  ownerId: string,
-  onBehalfOfUserId = ownerId,
-  pullRequestUrl: string | null = PR,
-  headSha: string | null = "linked-sha",
-) {
-  state.verdicts.push({
-    id: `v-${agentId}`,
-    bugId: "bug1",
-    goodToMerge: true,
-    pullRequestUrl,
-    headSha,
-    onBehalfOfUserId,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    agent: { id: agentId, ownerUserId: ownerId, activations: [] },
-  });
-}
-
 beforeEach(() => {
   vi.clearAllMocks();
   resetWorkflowCache();
-  state.verdicts = [];
   db.$transaction.mockImplementation((fn: (tx: unknown) => unknown) => fn(db));
   db.$queryRaw.mockResolvedValue([{ id: "bug1" }]);
   db.bug.findFirst.mockResolvedValue(bugRow());
@@ -177,11 +137,6 @@ beforeEach(() => {
   db.agentEvent.create.mockResolvedValue({ id: "e1" });
   db.webhookSubscription.findMany.mockResolvedValue([]);
   db.agentAuditEvent.findMany.mockResolvedValue([]);
-  db.testVerdict.findMany.mockImplementation(async ({ where }: { where: { pullRequestUrl?: string } }) =>
-    state.verdicts.filter(
-      (v) => v.bugId === "bug1" && v.goodToMerge && (where.pullRequestUrl === undefined || v.pullRequestUrl === where.pullRequestUrl),
-    ),
-  );
   db.bug.findMany.mockImplementation(async () => [{ ...bugRow(), projectId: "p1", reporterId: "ada" }]);
   db.projectWorkflow.findUnique.mockResolvedValue(null);
 });
@@ -190,7 +145,7 @@ beforeEach(() => {
 const delivered = (overrides: Record<string, unknown> = {}) => bugRow({ status: "done", substatus: "requires_review", ...overrides });
 
 describe("acceptFix: an accept is Confirm (#one-gate)", () => {
-  it("lets a working agent's accept confirm delivered work straight to Live, with no judgements or pull request report", async () => {
+  it("lets a working agent's accept confirm delivered work straight to Live, with no pull request report", async () => {
     db.bug.findFirst.mockResolvedValue(delivered());
     db.pullRequestReport.findFirst.mockResolvedValue(null);
 
@@ -210,8 +165,7 @@ describe("acceptFix: an accept is Confirm (#one-gate)", () => {
     expect(db.agentEvent.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ type: "issue.accepted", payload: expect.objectContaining({ status: "resolved", substatus: "on_prod", confirmed: true, via: "agent" }) }),
     }));
-    // No vote, judgement or GitHub check is read, and no merge review is written.
-    expect(db.testVerdict.findMany).not.toHaveBeenCalled();
+    // No vote or GitHub check is read, and no merge review is written.
     expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
     expect(db.mergeReview.create).not.toHaveBeenCalled();
   });
@@ -356,9 +310,6 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
   function marketingReady() {
     db.bug.findFirst.mockResolvedValue(marketingBug());
     db.bug.findUniqueOrThrow.mockResolvedValue({ reporterId: "poster" });
-    verdict("r1", "rob", "rob", null, null);
-    verdict("r2", "sam", "sam", null, null);
-    verdict("r3", "tia", "tia", null, null);
   }
 
   it("moves Done · Accepted to Live · Published, skipping Merge and the PR gate", async () => {
@@ -460,17 +411,17 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
     );
   });
 
-  it("does not reject marketing work before peer reviewers approve it", async () => {
+  it("lets a manager reject marketing work while it waits for Confirm (#1721)", async () => {
     db.bug.findFirst.mockResolvedValue(marketingBug({ status: "done", substatus: "requires_review", revisionCount: 0 }));
 
     const result = await acceptFix(merger("m1", "mo", "manager"), "bug1", {
       verdict: "reject",
-      summary: "Reject early.",
-      description: "Should be blocked.",
+      summary: "Not ready.",
+      description: "The landing copy misses the brief.",
     });
 
-    expect(result).toMatchObject({ status: 409, error: "not_ready", missing: "verdicts" });
-    expect(db.bug.update).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: 200, rejected: true });
+    expect(db.bug.update).toHaveBeenCalled();
   });
 
   it("refuses reject if concurrent change moved marketing work away from accepted before tx commits", async () => {
@@ -485,7 +436,7 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
       description: "Should fail in tx.",
     });
 
-    expect(result).toMatchObject({ status: 409, error: "not_ready", missing: "verdicts" });
+    expect(result).toMatchObject({ status: 409, error: "not_ready", missing: "delivery" });
     expect(db.bug.update).not.toHaveBeenCalled();
   });
 
@@ -527,7 +478,7 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
     const blocked = results.find((r) => r.status === 409);
 
     expect(success).toMatchObject({ status: 200, rejected: true });
-    expect(blocked).toMatchObject({ status: 409, error: "not_ready", missing: "verdicts" });
+    expect(blocked).toMatchObject({ status: 409, error: "not_ready", missing: "delivery" });
     expect(liveBug.substatus).toBe("in_progress");
     expect(liveBug.revisionCount).toBe(1);
   });

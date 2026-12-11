@@ -8,9 +8,9 @@ export const runtime = "nodejs";
 /**
  * POST /api/v1/issues/{id}/force-merge — record that the person working locally
  * merged their own pull request without Ziki's checks (#force-merge). Not gated
- * on judgements, reviews or pull request reports: the local
+ * on reviews or pull request reports: the local
  * coder's merge stands. Only the agent holding the issue may call it. The issue
- * moves to Live · Force-merged, where other agents judge it afterwards.
+ * moves to Live · Force-merged, where it waits for Confirm (#one-gate).
  * `pullRequestUrl` is required when no pull request is linked, and must be the
  * linked one when one is. Charged to the write budget.
  */

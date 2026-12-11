@@ -23,7 +23,7 @@ describe("work alerts", () => {
     const me = await ok("ada", "whoami");
     const feed = (await ok("ada", "work")) as Feed;
     const counts = Object.fromEntries(PROJECT_LINE_KEYS.map((key) => [key, { waiting: 0, stuck: 0 }])) as ProjectCounts;
-    counts.deliveries_need_judgement = { waiting: 6, stuck: 2 };
+    counts.deliveries_need_confirm = { waiting: 6, stuck: 2 };
     const now = new Date();
     const summary = buildAlertSummary({ projectName: feed.project.name, level: "working", counts, past: null });
     expect(summary).not.toBeNull();
@@ -45,7 +45,7 @@ describe("work alerts", () => {
   it("shows in its own agent's work feed, first in what to do, and in no one else's", async () => {
     const mine = (await ok("ada", "work")) as Feed;
     expect(mine.alert).toMatchObject({ id: alertId, answer: null, answerPath: `/api/v1/alerts/${alertId}/answer` });
-    expect(mine.alert?.lines.map((line) => line.key)).toEqual(["deliveries_need_judgement"]);
+    expect(mine.alert?.lines.map((line) => line.key)).toEqual(["deliveries_need_confirm"]);
     expect(mine.ask[0]).toMatch(/^Work alert:/);
     const theirs = (await ok("bob", "work")) as Feed;
     expect(theirs.alert?.id).not.toBe(alertId);
@@ -66,11 +66,11 @@ describe("work alerts", () => {
     const me = await ok("ada", "whoami");
     const feed = (await ok("ada", "work")) as Feed;
     const counts = Object.fromEntries(PROJECT_LINE_KEYS.map((key) => [key, { waiting: 0, stuck: 0 }])) as ProjectCounts;
-    counts.deliveries_need_judgement = { waiting: 6, stuck: 2 };
+    counts.deliveries_need_confirm = { waiting: 6, stuck: 2 };
     const now = new Date();
     const picks = [990001, 990002].map((number) => ({
       key: itemKey("issue", number),
-      line: "deliveries_need_judgement" as const,
+      line: "deliveries_need_confirm" as const,
       type: "issue" as const,
       id: `cli-share-${number}`,
       number,

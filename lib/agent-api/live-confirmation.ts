@@ -13,7 +13,7 @@ import { reopenOriginalAfterRevert } from "@/lib/take-it-back-server";
 /**
  * Confirm: the one gate after delivery (#one-gate). An agent delivers a ticket and it waits, unmerged, in Delivered;
  * a Confirm moves it straight to Live · Confirmed. Nothing else moves delivered work forward, and nothing blocks
- * Confirm: not judgements, merge reviews, deploy reports or what GitHub says. GitHub's state is a side status, kept
+ * Confirm: not merge reviews, deploy reports or what GitHub says. GitHub's state is a side status, kept
  * and shown on its own (pull request reports); a person who confirms while GitHub disagrees sees a short warning first
  * (`githubMismatch`), never a refusal.
  *
@@ -83,7 +83,8 @@ export async function confirmWork(
   bug: ConfirmBug,
   by: { agentId?: string | null; via: "person" | "agent" },
 ): Promise<LiveConfirmation> {
-  const live = bug.status === "resolved" && bug.substatus !== "merged_broken";
+  // A force-merged ticket is merged but not yet confirmed: like delivered work, its Confirm takes it Live (#one-gate).
+  const live = bug.status === "resolved" && bug.substatus !== "merged_broken" && bug.substatus !== "force_merged";
   if (!live && !CONFIRMABLE.has(bug.substatus)) {
     throw new IssueApiError(409, NOT_DELIVERED, { error: "not_delivered", message: NOT_DELIVERED, status: bug.status, substatus: bug.substatus });
   }

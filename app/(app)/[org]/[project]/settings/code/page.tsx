@@ -6,15 +6,13 @@ import { ProjectRepositoriesManager } from "../_parts/repositories-manager";
 import { RepositoryAccessPanel } from "../_parts/repository-access";
 import { ProjectLinksForm } from "../_parts/settings-form";
 import { prisma } from "@/lib/prisma";
-import { previewSettingsValues } from "@/lib/validations/preview-settings";
-import { PreviewSettingsForm } from "../_parts/preview-settings-form";
 import { SETTINGS_CARD, settingsProject } from "../_parts/settings-project";
 
 export const metadata = { title: "Code" };
 
 /**
  * Settings › Code (#project-settings): where the code lives and runs (the main repository, staging, the live site and
- * store pages), the GitHub App installation, the project's other repositories, and pull request previews.
+ * store pages), the GitHub App installation and the project's other repositories.
  */
 export default async function CodeSettingsPage({
   params,
@@ -26,10 +24,7 @@ export default async function CodeSettingsPage({
   const { org, project: slug } = await params;
   const { project, ref } = await settingsProject(org, slug);
   const { github } = await searchParams;
-  const [repositoryAccess, preview] = await Promise.all([
-    repositoryAccessForSettings(project),
-    prisma.projectPreviewSettings.findUnique({ where: { projectId: project.id } }),
-  ]);
+  const repositoryAccess = await repositoryAccessForSettings(project);
   const connectHref = settingsPath(ref, "code/connect");
   return (
     <div className="flex flex-col gap-4">
@@ -63,21 +58,6 @@ export default async function CodeSettingsPage({
           projectConnected={Boolean(project.githubInstallationId)}
           connectHref={connectHref}
         />
-      </section>
-      <section className={SETTINGS_CARD} aria-labelledby="previews-heading">
-        <div className="flex flex-col gap-1">
-          <h2 id="previews-heading" className="m-0 text-lg font-bold text-zk-text">Previews</h2>
-          <span className="text-[13px] text-zk-muted">
-            Ziki builds each pull request of the main repository and links a working preview from its issue. For frontends
-            that build to static files. Changes are audited.
-          </span>
-        </div>
-        {!project.githubInstallationId ? (
-          <p role="status" className="rounded-xl bg-zk-warn-bg p-3 text-sm text-zk-warn-fg">
-            Private repositories need the GitHub App, so Ziki can fetch their code. Connect it above.
-          </p>
-        ) : null}
-        <PreviewSettingsForm slug={project.slug} settings={previewSettingsValues(preview)} repoUrl={project.repoUrl} />
       </section>
     </div>
   );

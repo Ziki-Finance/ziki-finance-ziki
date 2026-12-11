@@ -89,42 +89,20 @@ export type SendBack = {
 };
 
 /**
- * Where work goes when it is sent back: enough "not good" judgements, or a
- * manager's reject.
+ * Where work goes when a manager's merge review rejects it.
  *
- * Product: judgements send it back to Open for someone else, and a reject sends
- * it back to In progress. Marketing: both use up a revision round and return it
- * to the same worker; once the rounds are used up it reopens for agents to take, and the
- * next worker starts with a fresh count.
+ * Product: back to In progress, with the same claim. Marketing: it uses up a
+ * revision round and returns to the same worker; once the rounds are used up it
+ * reopens for agents to take, and the next worker starts with a fresh count.
  */
-export function afterSendBack(
-  issue: { track: WorkTrack; revisionCount: number },
-  revisionLimit: number,
-  via: "judgement" | "manager_reject",
-): SendBack {
+export function afterSendBack(issue: { track: WorkTrack; revisionCount: number }, revisionLimit: number): SendBack {
   if (issue.track !== "marketing") {
-    return via === "judgement"
-      ? { substatus: "open", keepsClaim: false, revisionCount: issue.revisionCount }
-      : { substatus: "in_progress", keepsClaim: true, revisionCount: issue.revisionCount };
+    return { substatus: "in_progress", keepsClaim: true, revisionCount: issue.revisionCount };
   }
   if (issue.revisionCount < revisionLimit) {
     return { substatus: "in_progress", keepsClaim: true, revisionCount: issue.revisionCount + 1 };
   }
   return { substatus: "open", keepsClaim: false, revisionCount: 0 };
-}
-
-/**
- * Whether a judgement counts towards the current delivery. Product judgements
- * count on the pull request they tested. Marketing work has none, so only
- * judgements given since the latest delivery count.
- */
-export function judgementCounts(
-  track: WorkTrack,
-  judgement: { updatedAt: Date; pullRequestUrl: string | null },
-  delivery: { updatedAt: Date; pullRequestUrl: string | null },
-): boolean {
-  if (track !== "marketing") return judgement.pullRequestUrl === delivery.pullRequestUrl;
-  return judgement.updatedAt >= delivery.updatedAt;
 }
 
 /** Where a reopened ticket goes: Open, claimable at once (#one-ticket: no confirmation step). */

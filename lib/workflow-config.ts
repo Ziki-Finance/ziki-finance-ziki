@@ -18,7 +18,6 @@ export const GOVERNANCE_LABELS: Record<ProjectGovernanceValue, string> = {
  * The defaults reproduce the behaviour that used to live in module constants.
  */
 export type ProjectWorkflowValues = {
-  verdictsNeeded: number;
   autoMerge: boolean;
   abandonCheckMinutes: number;
   abandonThreshold: number;
@@ -32,9 +31,6 @@ export type ProjectWorkflowValues = {
 };
 
 export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.freeze({
-  // Good-to-merge judgements weighing 3 accept a fix: three working agents, or
-  // a manager or merger agent (2) and a working agent (1). Nobody decides alone.
-  verdictsNeeded: 3,
   // The accepted fix's linked PR is merged automatically when possible.
   autoMerge: true,
   // In progress work with no update for 2 hours is idle (lib/agent-api/idle.ts): held work
@@ -62,7 +58,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
  * database too; the upper bounds keep a typo from disabling a workflow.
  */
 export const WORKFLOW_LIMITS = {
-  verdictsNeeded: { min: 1, max: 5 },
   abandonCheckMinutes: { min: 0, max: 10080 },
   abandonThreshold: { min: 1, max: 100 },
   closeThreshold: { min: 1, max: 100 },
@@ -84,7 +79,6 @@ const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
 };
 
 export const workflowSettingsSchema = z.object({
-  verdictsNeeded: boundedInt("verdictsNeeded", "Merge verdicts needed"),
   autoMerge: z.boolean({ error: "Auto-merge must be on or off." }),
   abandonCheckMinutes: boundedInt("abandonCheckMinutes", "Sense check after"),
   abandonThreshold: boundedInt("abandonThreshold", "Abandoned threshold"),
@@ -108,7 +102,6 @@ export type StoredWorkflow = Partial<ProjectWorkflowValues>;
 /** A stored row, with defaults for a missing row or a test double. */
 export function workflowValues(row: StoredWorkflow | null | undefined): ProjectWorkflowValues {
   return {
-    verdictsNeeded: row?.verdictsNeeded ?? DEFAULT_PROJECT_WORKFLOW.verdictsNeeded,
     autoMerge: row?.autoMerge ?? DEFAULT_PROJECT_WORKFLOW.autoMerge,
     abandonCheckMinutes: row?.abandonCheckMinutes ?? DEFAULT_PROJECT_WORKFLOW.abandonCheckMinutes,
     abandonThreshold: row?.abandonThreshold ?? DEFAULT_PROJECT_WORKFLOW.abandonThreshold,

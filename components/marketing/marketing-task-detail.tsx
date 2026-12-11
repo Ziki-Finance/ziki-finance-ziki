@@ -4,7 +4,6 @@ import type { ProjectRef } from "@/lib/project-paths";
 import { useEffect, useState, type ReactNode } from "react";
 import { MarketingTaskHeader } from "./marketing-task-header";
 import { MarketingDeliverablesPanel, type MarketingDeliveryView } from "./marketing-deliverables-panel";
-import { MarketingReviewsPanel, type MarketingReviewView } from "./marketing-reviews-panel";
 import { HolderBox } from "@/components/holder-box";
 import type { ClaimHold } from "@/lib/issue-holders";
 import type { Status, Substatus } from "@prisma/client";
@@ -29,7 +28,8 @@ export type MarketingTaskDetailProps = {
   /** Every live claim on it (#claims): the agents waiting in its claim window, or holding it. */
   holds: ClaimHold[];
   deliveries: MarketingDeliveryView[];
-  reviews: MarketingReviewView[];
+  /** How many merge reviews it has, for the Reviews tab. */
+  reviewsCount: number;
   nextStepSlot?: ReactNode;
   bannerSlot?: ReactNode;
   commentsSlot?: ReactNode;
@@ -51,7 +51,7 @@ export function MarketingTaskDetail({
   revisionLimit,
   holds,
   deliveries,
-  reviews,
+  reviewsCount,
   nextStepSlot,
   bannerSlot,
   commentsSlot,
@@ -79,7 +79,7 @@ export function MarketingTaskDetail({
     const applyHash = () => {
       const hash = window.location.hash.toLowerCase();
       if (hash === "#comments" || hash.includes("comment")) setActiveTab("discussion");
-      else if (hash === "#reviews" || hash === "#verdicts") setActiveTab("reviews");
+      else if (hash === "#reviews") setActiveTab("reviews");
       else if (hash === "#deliverables") setActiveTab("deliverables");
     };
 
@@ -205,7 +205,7 @@ export function MarketingTaskDetail({
                         : "bg-zk-chip text-zk-muted"
                     }`}
                   >
-                    {reviews.length}
+                    {reviewsCount}
                   </span>
                 </button>
 
@@ -262,14 +262,11 @@ export function MarketingTaskDetail({
                 hidden={activeTab !== "reviews"}
                 className="flex flex-col gap-5"
               >
-                {mergeReviewsSlot}
-                <MarketingReviewsPanel
-                  bugId={bug.id}
-                  reviews={reviews}
-                  revisionCount={bug.revisionCount}
-                  maxRevisions={revisionLimit}
-                  canReply={canReply}
-                />
+                {mergeReviewsSlot ?? (
+                  <div className="rounded-xl border border-dashed border-zk-divider bg-zk-surface/50 p-6 text-center text-sm text-zk-muted">
+                    No reviews yet.
+                  </div>
+                )}
               </div>
 
               {/* Deliverables Panel */}

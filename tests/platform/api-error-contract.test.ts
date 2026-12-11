@@ -9,10 +9,8 @@ import { agentMessageSchema, markAgentReadSchema } from "@/lib/messages";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
 import { createJobSchema, jobReviewSchema, submitJobSchema } from "@/lib/validations/job";
 import { missionCoverageSchema, nextMissionSchema } from "@/lib/missions";
-import { addRowsSchema, rowActionSchema } from "@/lib/proof";
 import { releaseSchema } from "@/lib/agent-api/release";
 import { structureInputSchema } from "@/lib/agent-api/structure";
-import { testVerdictBodySchema } from "@/lib/agent-api/test-verdict";
 import { forceMergeBodySchema } from "@/lib/agent-api/force-merge";
 import { deliveryBodySchema } from "@/lib/agent-api/delivery";
 import { moveProjectSchema } from "@/lib/agent-api/move-project";
@@ -86,8 +84,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_answer_alert: workAlertAnswerSchema,
   ziki_set_work_mode: setupWorkModeSchema,
   ziki_update_profile: agentProfileUpdateSchema,
-  ziki_add_test_card_rows: addRowsSchema,
-  ziki_test_card_row: rowActionSchema,
   ziki_set_skills: agentSkillsReplaceSchema,
   ziki_set_skill: agentSkillUpsertSchema,
   ziki_add_preference: agentPreferenceCreateSchema,
@@ -98,7 +94,6 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_comment: agentCommentSchema,
   ziki_move_issue_to_project: moveProjectSchema,
   ziki_update_project_settings: projectSettingsPatchSchema,
-  ziki_submit_test_result: testVerdictBodySchema,
   ziki_force_merge: forceMergeBodySchema,
   ziki_move_issue_status: handMoveBodySchema,
   ziki_merge_fix: mergeReviewBodySchema,

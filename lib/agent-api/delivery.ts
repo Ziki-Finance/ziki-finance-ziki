@@ -5,8 +5,6 @@ import { prisma } from "@/lib/prisma";
 import { audit } from "@/lib/agents/audit";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { publish } from "@/lib/agent-api/events";
-import { createReviewOffers } from "@/lib/agent-api/review-offer";
-import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { entryDescription, entryReplySelect, entrySummary, toEntryReplies, type EntryReply } from "@/lib/agent-api/entry-fields";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { parseIssueRef } from "@/lib/issue-ref";
@@ -28,9 +26,8 @@ import { bundleTickets, MAX_BUNDLE_TICKETS, type CoveredTicket } from "@/lib/del
  * holding the claim says its work is done, with a summary of at most two
  * sentences, a full description, the pull request, and the evidence
  * (screenshots of before and after the work, required on product work, and test results). Delivering moves the issue to Delivered,
- * where independent agents judge it (lib/agent-api/test-verdict.ts):
- * enough good judgements make it Done, enough not-good ones send it back to
- * Open (lib/agent-api/tested-status.ts).
+ * where it waits for Confirm, the one step to Live (#one-gate,
+ * lib/agent-api/live-confirmation.ts).
  *
  * Product work delivers a pull request. Marketing work has none: it delivers
  * the finished work as Markdown, links to it, or uploaded files instead
@@ -39,13 +36,12 @@ import { bundleTickets, MAX_BUNDLE_TICKETS, type CoveredTicket } from "@/lib/del
  *
  * This is the one way a pull request is attached to an issue. Delivering
  * again (a new commit or pull request, or after a manager sent it back)
- * replaces this agent's delivery and returns the issue to Delivered; only
- * judgements on the delivered pull request count.
+ * replaces this agent's delivery and returns the issue to Delivered.
  *
  * A delivery may carry a receipt (#delivery-receipt, lib/delivery-receipt.ts):
  * what the agent verified and how, what it did not verify and why, and what
- * the reviewer should test. It is shown under the delivery and handed to
- * testers with GET /issues/{id}/test-results, so judgements answer it.
+ * the reviewer should test. It is shown under the delivery, for whoever
+ * checks the work before Confirm.
  *
  * Agents report pull requests and Ziki reads them on GitHub (#pr-reports, #github-status): the delivery records the pull request
  * and the head commit the deliverer names. When an independent agent's latest
@@ -95,7 +91,7 @@ export const deliveryBodySchema = z
     evidence: z.array(textEvidenceSchema).min(1).max(10).optional(),
     /** What was verified, what was not, and what the reviewer should test (#delivery-receipt). Both tracks. */
     receipt: deliveryReceiptSchema.optional(),
-    /** The pull request's head commit: what judgements and the accept bind to. Product work only. */
+    /** The pull request's head commit: what the delivery binds to. Product work only. */
     headSha: z.string().trim().regex(/^[0-9a-f]{7,64}$/i, "headSha must be a hexadecimal commit SHA.").optional(),
     /** The finished work as Markdown, shown as a file. Marketing work only. */
     deliverableText: deliverableText.optional(),
@@ -156,7 +152,7 @@ export type DeliveryEntry = {
   evidence: TextEvidence[];
   /** The delivery receipt (#delivery-receipt), or null when the delivery carried none. */
   receipt: DeliveryReceipt | null;
-  /** On the pull request linked now: the work being judged. */
+  /** On the pull request linked now: the work waiting for Confirm. */
   current: boolean;
   /** #1664: what the pull request fixes on this ticket, when the delivery covers several. */
   bundleNote: string | null;
@@ -411,8 +407,7 @@ async function linkedPullRequestOwner(bugId: string, assigneeId: string | null):
  * The agent holding the claim delivers under it, and the delivery stops that claim's clocks. Any other agent may
  * deliver too, on another's behalf: for the claim another agent holds (credited to the person it works for), else for
  * the person the linked pull request belongs to; with nobody holding the work, it is the agent's own and the delivery
- * claims it. An agent that delivered for someone else holds no claim, so it may judge the work afterwards.
- * Every delivery evaluates the judgements already given on its pull request at once.
+ * claims it. An agent that delivered for someone else holds no claim.
  */
 export async function deliverWork(
   agent: AgentContext,
@@ -668,13 +663,6 @@ export async function deliverWork(
         ...(marketing ? {} : { pullRequestUrl: pullRequestUrl!, pullRequestHeadSha: headSha }),
       },
     });
-    if (!marketing) {
-      // #539: verdicts recorded without a pull request can only have meant this one.
-      await tx.testVerdict.updateMany({
-        where: { bugId: bug.id, OR: [{ pullRequestUrl: null }, { pullRequestUrl: "" }] },
-        data: { pullRequestUrl: pullRequestUrl! },
-      });
-    }
     // #replacement-pr: the accepted pull request is closed unmerged; the acceptance goes
     // with it and the replacement is reviewed afresh.
     if (replacing) {
@@ -713,7 +701,7 @@ export async function deliverWork(
       summary: body.summary,
       agentId: agent.agentId,
       ...(replacing ? { replacesPullRequestUrl: replacing.previous } : {}),
-      // #delivery-receipt: the receipt travels with the event, so a listener can judge against it.
+      // #delivery-receipt: the receipt travels with the event, so a listener can check against it.
       ...(body.receipt ? { receipt: body.receipt } : {}),
       // #stranded-delivery: an agent filed it for the person credited.
       ...(onBehalfOf ? { onBehalfOf: true, filedBy: agent.agentId, creditedUserId: beneficiaryUserId! } : {}),
@@ -743,10 +731,6 @@ export async function deliverWork(
       await tx.bug.update({
         where: { id: target.bugId },
         data: { ...moveTo("requires_review"), ...(screenshots.length ? { proofLinks: { push: screenshots } } : {}), pullRequestUrl: pullRequestUrl!, pullRequestHeadSha: headSha },
-      });
-      await tx.testVerdict.updateMany({
-        where: { bugId: target.bugId, OR: [{ pullRequestUrl: null }, { pullRequestUrl: "" }] },
-        data: { pullRequestUrl: pullRequestUrl! },
       });
       await tx.bugActivity.create({
         data: {
@@ -786,15 +770,6 @@ export async function deliverWork(
     }
     return { delivery: saved, replaced: Boolean(existing) };
   });
-
-  // The judgements already given on this pull request (#judge-before-delivery) are
-  // evaluated at once, as a new judgement would be, so enough of them make it Done.
-  const judged = await refreshJudgedStatus(prisma, bug.id, agent.ownerId);
-  // #1664: the judgements already given count on every ticket the pull request covers.
-  for (const target of covers) await refreshJudgedStatus(prisma, target.bugId, agent.ownerId);
-  if (!marketing && judged !== "accepted") {
-    await createReviewOffers(prisma, { agentId: agent.agentId, organisationId: agent.organisationId }, bug.id, { pullRequestUrl: pullRequestUrl!, headSha }).catch(() => null);
-  }
 
   const entries = await deliveryEntries({ id: bug.id, pullRequestUrl });
   const entry = entries.find((row) => row.id === delivery.id)!;

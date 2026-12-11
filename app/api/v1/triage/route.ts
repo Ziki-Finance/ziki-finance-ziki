@@ -11,7 +11,7 @@ export const runtime = "nodejs";
  * GET /api/v1/triage?projectId=&limit=&cursor= — the manager's triage view
  * (#triage): every issue In progress, Delivered, Done or Ready to Merge,
  * oldest first, each with its holder, its pull request as GitHub reports it,
- * its judgements and the next actions the caller may take (`canAct`, and why not). Manager and merger
+ * and the next actions the caller may take (`canAct`, and why not). Manager and merger
  * agents only (`403 insufficient_level` otherwise). Pages with `nextCursor`
  * (`limit` 50 by default, at most 100). Charged to the read budget.
  *

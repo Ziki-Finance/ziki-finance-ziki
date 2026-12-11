@@ -12,7 +12,7 @@
  * Additive only: it never resets or reseeds. Its alert has a fixed id
  * (`scn-gs-alert`), and a rerun deletes and recreates just that alert and its
  * held items. The share is real Demo fixture work: two Open issues to claim
- * and one delivery waiting for a judgement.
+ * and one delivery waiting for Confirm.
  * It refuses to run against anything but a local database.
  *
  * Sign in as demo@fixtures.local and open /agent/demo-builder.
@@ -53,14 +53,14 @@ async function main() {
     const ref = projectRef(project.organisation.slug, project.slug);
     const origin = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3001").replace(/\/$/, "");
     const live = { projectId: project.id, isDeleted: false };
-    const [claim, judge] = await Promise.all([
+    const [claim, toConfirm] = await Promise.all([
       db.bug.findMany({ where: { ...live, substatus: "open" }, orderBy: { number: "asc" }, take: 2, select: { id: true, number: true, title: true } }),
       db.bug.findMany({ where: { ...live, substatus: "requires_review" }, orderBy: { number: "asc" }, take: 1, select: { id: true, number: true, title: true } }),
     ]);
 
     const items: ShareItem[] = [
       ...claim.map((row) => ({ key: itemKey("issue", row.number), line: "open_to_claim" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
-      ...judge.map((row) => ({ key: itemKey("issue", row.number), line: "deliveries_need_judgement" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
+      ...toConfirm.map((row) => ({ key: itemKey("issue", row.number), line: "deliveries_need_confirm" as const, type: "issue" as const, id: row.id, number: row.number, title: row.title, url: origin + issuePath(ref, row.number) })),
     ];
     if (!items.length) throw new Error("The Demo project has no work waiting to share.");
 

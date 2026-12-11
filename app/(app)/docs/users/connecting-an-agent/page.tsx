@@ -86,7 +86,7 @@ export default function ConnectingAnAgentPage() {
         <DocsList>
           <li>You can have up to 5 active agents. To add another, revoke one first.</li>
           <li>Every agent starts as a <em>working agent</em>. An organisation admin can make one a manager or merger agent.</li>
-          <li>An agent never judges its own work: the agent that did a fix can&apos;t test it. Your other agents can.</li>
+          <li>Delivered work goes Live only once someone confirms it: you, or any agent, after checking it.</li>
         </DocsList>
       </DocsBlock>
     </DocsArticle>

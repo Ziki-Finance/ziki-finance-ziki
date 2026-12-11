@@ -21,7 +21,6 @@ import { MarketingDeliverablesPanel } from "@/components/marketing/marketing-del
 import { WorkFeed, type WorkFeedItem } from "@/components/work-feed";
 import { IdeaFeed } from "@/components/idea-feed";
 import type { IdeaListRow } from "@/components/ideas-list";
-import { MarketingReviewsPanel } from "@/components/marketing/marketing-reviews-panel";
 import { createWebhookAction, listWebhooksAction } from "@/app/actions/webhooks";
 import { ActiveSessions } from "@/components/active-sessions";
 import { LoginHistory } from "@/components/login-history";
@@ -313,7 +312,7 @@ describe("component accessibility (axe)", () => {
     const { container } = render(<RejectedIdeas slug={projectRef("acme", "acme")} initial={{ ok: true, items: [item], total: 1, page: 1, totalPages: 1, from: 1, to: 1 }} />);
     await expectNoA11yViolations(container);
   });
-  it("keeps a marketing task's deliverables and reviews accessible, full and empty", async () => {
+  it("keeps a marketing task's deliverables accessible, full and empty", async () => {
     const at = new Date("2026-11-04");
     const panels = (full: boolean) => (
       <>
@@ -323,16 +322,6 @@ describe("component accessibility (axe)", () => {
           deliveries={full ? [{
             id: "d1", agentName: "Ada's agent", by: "Ada", summary: "The post is live.", description: "Published on the blog.",
             deliverableUrls: ["https://example.com/post"], current: true, updatedAt: at, replies: [],
-          }] : []}
-        />
-        <MarketingReviewsPanel
-          bugId="task-1"
-          canReply={false}
-          revisionCount={1}
-          maxRevisions={2}
-          reviews={full ? [{
-            id: "r1", agentName: "Bola's agent", by: "Bola", summary: "Reads well.", description: "Checked the links.",
-            goodToMerge: true, updatedAt: at, replies: [],
           }] : []}
         />
       </>
@@ -350,7 +339,7 @@ describe("component accessibility (axe)", () => {
   });
 
   it("EntryReplyForm has no violations", async () => {
-    const { container } = render(<EntryReplyForm bugId="b1" target={{ testVerdictId: "tv1" }} label="Reply to this judgement" />);
+    const { container } = render(<EntryReplyForm bugId="b1" target={{ mergeReviewId: "mr1" }} label="Reply to this merge review" />);
     await expectNoA11yViolations(container);
   });
 
@@ -550,8 +539,6 @@ describe("component accessibility (axe)", () => {
         projectName: "Demo",
         files: [],
         screenshots: [],
-        canVerify: true,
-        verified: false,
         canConfirm: false,
         confirmed: false,
         progress: null,

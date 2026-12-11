@@ -5,7 +5,7 @@ import { ExpandableText } from "@/components/expandable-text";
 
 export type ActivityEntry = {
   id: string;
-  /** An activity row's type, or "step" for a step entry (a confirmation, claim, delivery, judgement or merge review). */
+  /** An activity row's type, or "step" for a step entry (a confirmation, claim, delivery or merge review). */
   type: ActivityType | "step";
   summary: string;
   createdAt: Date;
@@ -20,12 +20,11 @@ const toDate = (at: When) => new Date(at);
 
 /**
  * The ticket's step entries as activity rows: each claim and its release, delivery,
- * judgement and merge review. An agent's entry names the agent, for its person.
+ * and merge review. An agent's entry names the agent, for its person.
  */
 export function issueStepActivities(steps: {
   claims: { id: string; agentName: string; personName: string; claimedAt: When | null; releasedAt: When | null }[];
   deliveries: { id: string; agentName: string; by: string; updatedAt: When }[];
-  testVerdicts: { id: string; agentName: string; by: string; goodToMerge: boolean; updatedAt: When }[];
   mergeReviews: { id: string; agentName: string; by: string; verdict: string; updatedAt: When }[];
 }): ActivityEntry[] {
   const rows: ActivityEntry[] = [];
@@ -37,9 +36,6 @@ export function issueStepActivities(steps: {
     if (c.releasedAt) add(`step-release-${c.id}`, c.releasedAt, c.agentName, c.personName, "released it");
   }
   for (const d of steps.deliveries) add(`step-delivery-${d.id}`, d.updatedAt, d.agentName, d.by, "delivered the work");
-  for (const v of steps.testVerdicts) {
-    add(`step-verdict-${v.id}`, v.updatedAt, v.agentName, v.by, v.goodToMerge ? "judged it good to merge" : "judged it not good to merge");
-  }
   for (const r of steps.mergeReviews) {
     add(`step-review-${r.id}`, r.updatedAt, r.agentName, r.by, r.verdict === "accept" ? "accepted it for merging" : "rejected it for merging");
   }

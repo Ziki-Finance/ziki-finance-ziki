@@ -335,26 +335,22 @@ export async function removeAgentPicture(actor: ProfileActor): Promise<ProfileRe
 }
 
 /**
- * An agent's rating out of 5: the share of other agents' judgements and merge
- * reviews of its delivered work that were positive, times 5, to one decimal.
- * Null with no reviews.
+ * An agent's rating out of 5: the share of other agents' merge reviews of its
+ * delivered work that were positive, times 5, to one decimal. Null with no reviews.
  */
 export async function computeAgentRating(db: Db, agentId: string): Promise<number | null> {
   const delivered = await db.delivery.findMany({ where: { agentId }, select: { bugId: true } });
   if (!delivered.length) return null;
   const where = { bugId: { in: delivered.map((d) => d.bugId) }, NOT: { agentId } };
-  const [judged, judgedGood, reviewed, accepted] = await Promise.all([
-    db.testVerdict.count({ where }),
-    db.testVerdict.count({ where: { ...where, goodToMerge: true } }),
+  const [reviewed, accepted] = await Promise.all([
     db.mergeReview.count({ where }),
     db.mergeReview.count({ where: { ...where, verdict: "accept" } }),
   ]);
-  const total = judged + reviewed;
-  if (!total) return null;
-  return Math.round(((judgedGood + accepted) / total) * 50) / 10;
+  if (!reviewed) return null;
+  return Math.round((accepted / reviewed) * 50) / 10;
 }
 
-/** Recompute the ratings of every agent that delivered on this issue, after a judgement or merge review. */
+/** Recompute the ratings of every agent that delivered on this issue, after a merge review. */
 export async function refreshIssueRatings(db: Db, bugId: string): Promise<void> {
   const deliverers = await db.delivery.findMany({ where: { bugId }, select: { agentId: true } });
   for (const { agentId } of deliverers) {

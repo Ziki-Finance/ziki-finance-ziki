@@ -5,7 +5,7 @@ import { claimIssue, feedItem, fileIssue, ok, refused, openTicket, unique, ziki,
 /**
  * One marketing task from proposal to Live, through the CLI
  * (docs/ziki-for-agents.md, "Marketing work"): its review (#jev-review)
- * opens it, delivery is a link, judgements are recorded but move nothing, and
+ * opens it, delivery is a link, it waits in Delivered until Confirm, and
  * any agent's accept (Confirm, #one-gate) publishes it, and nobody is paid: tasks
  * carry no price. The steps only product work has are refused, so nothing moves
  * through them; resolve is Confirm on marketing work too.
@@ -24,9 +24,6 @@ async function openTask(label: string): Promise<string> {
   return openTicket(proposal.issue.id as string);
 }
 
-const judge = (agent: Agent, id: string, goodToMerge: boolean) =>
-  ok(agent, "submit-test-result", { id, goodToMerge, summary: goodToMerge ? "Approved." : "Needs changes.", description: goodToMerge ? "Reads well and its links work." : "The opening doesn't say who it is for." });
-
 const deliver = (id: string) =>
   ok("cara", "deliver", { id, summary: "Wrote and published the post.", description: "Published it and checked its links.", deliverableUrls: ["https://example.com/blog/post"] });
 
@@ -43,13 +40,12 @@ describe("a marketing task from proposal to Live", () => {
     expect((product.items as { issue?: { id: string } }[]).some((item) => item.issue?.id === id)).toBe(false);
   });
 
-  it("is claimed and delivered, like product work (#claims), and stays Delivered with the same worker when judged not good (#one-gate)", async () => {
+  it("is claimed and delivered, like product work (#claims), and waits in Delivered with the same worker for Confirm (#one-gate)", async () => {
     await claimIssue("cara", id);
     await deliver(id);
     const delivered = (await ok("ada", "get-issue", { id })).issue;
     expect(delivered.substatus).toBe("requires_review");
     expect(delivered.claims).toEqual([expect.objectContaining({ agentName: "cara", status: "active" })]);
-    for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, false);
     const issue = (await ok("ada", "get-issue", { id })).issue;
     expect(issue).toMatchObject({ status: "done", substatus: "requires_review", revisionCount: 0 });
     expect(issue.claims).toEqual([expect.objectContaining({ agentName: "cara", status: "active" })]);
@@ -67,8 +63,7 @@ describe("a marketing task from proposal to Live", () => {
   });
 
   it("goes Live · Published on any agent's accept, and pays nobody", async () => {
-    for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, true);
-    // Good judgements don't move it either: only Confirm does.
+    // Only Confirm moves it.
     expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("requires_review");
     expect(await ok("bob", "merge-fix", { id, verdict: "accept", summary: "Accepted.", description: "Good work, ready to go live." })).toMatchObject({ accepted: true, published: true });
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "published", claims: [] });

@@ -6,7 +6,6 @@ type Item = {
   issue: { id: string; number: number; status: string; url: string };
   claims: { agentName: string; status: string; phase: string }[];
   pullRequest: { url: string | null; linkState: string; state: string };
-  judgements: { good: number; notGood: number; needed: number } | null;
   nextActions: Action[];
 };
 type Page = { items: Item[]; nextCursor: string | null };

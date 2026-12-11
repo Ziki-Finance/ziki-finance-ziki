@@ -14,7 +14,6 @@ import { acceptedFixGate, releaseAcceptedFix } from "@/lib/accepted-fix";
 import { latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { releaseStepFor } from "@/lib/agent-api/release-step";
 import { moveTo } from "@/lib/issue-substatus";
-import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { githubClientFor } from "@/lib/github/client";
@@ -36,13 +35,11 @@ import { withPullRequestLinkContext } from "@/lib/pull-request-links";
  * agent already reported it, so an independent agent checks it on GitHub and
  * reports it before anything that needs its state.
  *
- * Judgements (`TestVerdict`) and merge reviews count only on the linked pull
- * request. When the new link is the same pull request moved (the old link's
- * repository is a former name of this one, `FORMER_REPOSITORY_NAMES`, or this
- * repository, and the number is the same), they, the delivery and any review
- * offers move with it and keep counting. When it is a different pull request,
- * judgements and merge reviews stay on the old address and stop counting:
- * nobody judged the new code.
+ * Merge reviews and deliveries name the pull request they were given on. When
+ * the new link is the same pull request moved (the old link's repository is a
+ * former name of this one, `FORMER_REPOSITORY_NAMES`, or this repository, and
+ * the number is the same), they move with it. When it is a different pull
+ * request, merge reviews stay on the old address: nobody reviewed the new code.
  */
 
 export const repairPullRequestSchema = z
@@ -97,7 +94,7 @@ export type RepairResult =
         /** True when it is the same pull request under the repository's current name. */
         samePullRequest: boolean;
         /** Entries moved to the new address with it (zero for a different pull request). */
-        moved: { judgements: number; mergeReviews: number; deliveries: number; reviewOffers: number };
+        moved: { mergeReviews: number; deliveries: number };
       };
     }
   | { status: 403 | 404 | 409 | 422; body: { error: RepairError; message: string } };
@@ -238,7 +235,7 @@ export async function repairPullRequestLink(
     }
   }
 
-  // The same pull request keeps the head its judgements were given on; a
+  // The same pull request keeps the head its delivery was given on; a
   // different one refreshes from the latest report on the new link, or null
   // until someone reports it.
   const latestReport = !samePullRequest && prisma.pullRequestReport ? await latestPullRequestReport(bug.id, next) : null;
@@ -260,14 +257,12 @@ export async function repairPullRequestLink(
       },
     });
     if (changed.count !== 1) return null;
-    const counts = { judgements: 0, mergeReviews: 0, deliveries: 0, reviewOffers: 0 };
+    const counts = { mergeReviews: 0, deliveries: 0 };
     if (samePullRequest && previous) {
       const where = { bugId: bug.id, pullRequestUrl: previous };
       const data = { pullRequestUrl: next };
-      counts.judgements = (await tx.testVerdict.updateMany({ where, data })).count;
       counts.mergeReviews = (await tx.mergeReview.updateMany({ where, data })).count;
       counts.deliveries = (await tx.delivery.updateMany({ where, data })).count;
-      counts.reviewOffers = (await tx.reviewOffer.updateMany({ where, data })).count;
     } else if (previous && isContributor && tx.delivery) {
       counts.deliveries = (
         await tx.delivery.updateMany({
@@ -362,8 +357,6 @@ export async function repairPullRequestLink(
     return counts;
   });
   if (!moved) return fail(409, "status_changed", "The issue's linked pull request changed while the request ran. Read it again and retry.");
-  // #1706: judgements already given on the pull request count as soon as it is Delivered.
-  await refreshJudgedStatus(prisma, bug.id, agent.ownerId).catch(() => null);
 
   return {
     status: 200,
@@ -384,7 +377,7 @@ export async function repairPullRequestLink(
  * without merging), with the reason. Only a manager or merger agent does it, through the API; people see it on the
  * ticket page. The link stays in the ticket's history as abandoned, with the reason, and the ticket has no current
  * link. Any standing acceptance bound to it is undone; delivered or merging work goes back to In progress, as it has
- * nothing left to judge or merge. Live and closed work keep their link. Judgements and reviews stay on the old address.
+ * nothing left to confirm or merge. Live and closed work keep their link. Reviews stay on the old address.
  */
 async function abandonPullRequestLink(
   agent: AgentContext,

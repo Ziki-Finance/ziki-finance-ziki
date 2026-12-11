@@ -14,8 +14,8 @@ export const runtime = "nodejs";
  * number in the project's repository. Ziki doesn't ask GitHub whether it
  * exists: the new link has no report yet, so an independent agent checks it
  * and reports it (#pr-reports). The same pull request under a former
- * repository name keeps its judgements, merge reviews and delivery; a
- * different one leaves judgements and merge reviews on the old address. Audited as
+ * repository name keeps its merge reviews and delivery; a
+ * different one leaves merge reviews on the old address. Audited as
  * `issue.pull_request_repaired`, with the old address. A manager or merger agent may instead send
  * `{ abandon: true, reason }` (manager or merger) to abandon the current link: it stays in the ticket's history (#1671).
  *

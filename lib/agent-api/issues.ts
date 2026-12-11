@@ -271,8 +271,8 @@ export const issueSelect = {
   source: true, reviewApprovalsNeeded: true, vettedAt: true,
   // #544: whether a fix is linked, and at which commit. Without these a
   // reviewer cannot tell a linked fix from an unlinked one, and `proofLinks`
-  // is misleading because it is free text set at create/edit, not the field
-  // the verdict and merge gates read.
+  // is misleading because it is free text set at create/edit, not the
+  // linked pull request.
   pullRequestUrl: true,
   pullRequestHeadSha: true,
   // #live-confirmed: when someone confirmed the live work, and who (a person; a manager agent confirms for its owner).
@@ -417,7 +417,7 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
     where,
     select: { ...issueSelect, ...securitySelect, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
-      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
+      select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
       // #645: metadata only; agents read the bytes at `url` (#722).
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -486,7 +486,7 @@ export async function countAgentIssues(scope: Scope, params: URLSearchParams, db
 
 /** What a paged comment carries: the embedded read's fields plus who wrote it. */
 const commentSelect = {
-  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, testVerdictId: true, mergeReviewId: true, createdAt: true, editedAt: true, missingPaths: true,
+  id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, mergeReviewId: true, createdAt: true, editedAt: true, missingPaths: true,
   author: { select: { id: true, name: true } },
   agent: { select: { id: true, name: true } },
   _count: { select: { votes: true } },
@@ -599,7 +599,6 @@ ${body}`) : [];
         body,
         reason: input.reason ?? null,
         deliveryId: placement.deliveryId,
-        testVerdictId: placement.testVerdictId,
         mergeReviewId: placement.mergeReviewId,
         parentId: placement.parentId,
         bodyHash,
@@ -616,7 +615,6 @@ ${body}`) : [];
         reason: true,
         parentId: true,
         deliveryId: true,
-        testVerdictId: true,
         mergeReviewId: true,
         missingPaths: true,
         createdAt: true,

@@ -22,7 +22,6 @@ const FIELDS: Array<{
   label: string;
   hint: string;
 }> = [
-  { name: "verdictsNeeded", label: "Merge verdicts needed", hint: "Independent good-to-merge verdicts before a fix can be accepted." },
   {
     name: "abandonCheckMinutes",
     label: "Sense check after (minutes)",

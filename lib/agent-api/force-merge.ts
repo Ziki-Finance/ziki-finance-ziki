@@ -10,9 +10,6 @@ import { parsePullRequestUrl, sameRepo } from "@/lib/github/pull-request-url";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { moveTo } from "@/lib/issue-substatus";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
-import { countedReviewers, creditedDeliveryUsers, finalizeResolved, mergeBugSelect } from "@/lib/agent-api/merge";
-import { deliveredClaim } from "@/lib/agent-api/merge-verdicts";
-import { countedJudgements } from "@/lib/agent-api/tested-status";
 import { screenshotLink } from "@/lib/agent-api/delivery";
 import { linkScreenshotUploads } from "@/lib/attachment-link";
 import { withPullRequestLinkContext } from "@/lib/pull-request-links";
@@ -21,14 +18,12 @@ import { withPullRequestLinkContext } from "@/lib/pull-request-links";
  * Force-merge (#force-merge). A person working locally with their own LLM may
  * merge their own pull request themself, without waiting for Ziki's steps: they
  * have full power over their code, so nothing here is gated on confirmations,
- * judgements, reviews, pull request reports or a merger. Their agent records it
+ * reviews, pull request reports or a merger. Their agent records it
  * so the work is still on Ziki: `POST /api/v1/issues/{id}/force-merge` moves
  * the issue straight to Live · Force-merged.
  *
- * Other agents then judge the merged work afterwards (test-results, counted as
- * on any delivery): enough good judgements move it On dev and pay the points
- * (`settleForceMerged`), enough not-good ones mark it Live · Broken, where it
- * waits for a fix like an Open issue.
+ * Like delivered work, it then waits for Confirm (#one-gate), which takes it to
+ * Live · Confirmed.
  *
  * The agent holding a live claim on the issue force-merges it (#claims). An Open or In progress issue that nobody has a
  * claim on is claimed by the force-merge at once: the work is already merged, so there is nothing to race for. One
@@ -37,7 +32,7 @@ import { withPullRequestLinkContext } from "@/lib/pull-request-links";
  *
  * Screenshots (#1575): like a delivery, a force-merge shows the work before and after, as image links
  * (`beforeScreenshots`, `screenshots`), or says why there is nothing to see (`noVisualChange`: an API, a migration,
- * docs). They are kept as the agent's delivery on the issue, so the Work Feed, the opened card and the judges see them
+ * docs). They are kept as the agent's delivery on the issue, so the Work Feed, the opened card and whoever confirms it see them
  * exactly as for any delivery. An agent that already delivered the work with screenshots needn't send them again.
  */
 
@@ -222,7 +217,7 @@ export async function forceMerge(
       },
     });
     // The claim the work was done under stays on record (`deliveredClaim`), so
-    // the agent that did it can't judge it afterwards.
+    // the work keeps its credit and its history.
     const releasedAt = new Date();
     await tx.issueClaim.update({
       where: { id: claim.id },
@@ -259,66 +254,4 @@ export async function forceMerge(
     status: 200,
     body: { forceMerged: true, issueId: bug.id, previousStatus: bug.status, previousSubstatus: bug.substatus, ...moveTo("force_merged"), pullRequestUrl },
   };
-}
-
-/**
- * After a judgement on a force-merged issue: enough good judgements (the
- * Delivered step's count, `verdictsNeeded`) move it On dev and pay the points
- * as a reviewed merge does (`finalizeResolved`); enough not-good ones mark it
- * Live · Broken, where it waits for a fix. Acts only on Live ·
- * Force-merged; Broken stays Broken until a fix is merged. Returns the new
- * substatus, or null when nothing changed.
- */
-export async function settleForceMerged(agent: AgentContext, bugId: string): Promise<"on_dev" | "merged_broken" | null> {
-  const bug = await prisma.bug.findUnique({ where: { id: bugId }, select: mergeBugSelect });
-  if (!bug || bug.substatus !== "force_merged" || !bug.pullRequestUrl) return null;
-  const count = await countedJudgements(prisma, bugId);
-  if (!count) return null;
-  const next = count.good >= count.needed ? "on_dev" : count.notGood >= count.needed ? "merged_broken" : null;
-  if (!next) return null;
-
-  if (next === "merged_broken") {
-    const moved = await prisma.$transaction(async (tx) => {
-      const changed = await tx.bug.updateMany({ where: { id: bug.id, substatus: "force_merged" }, data: { ...moveTo("merged_broken"), assigneeId: null } });
-      if (changed.count !== 1) return false;
-      await tx.bugActivity.create({
-        data: {
-          bugId: bug.id,
-          actorId: agent.ownerId,
-          type: "status_changed",
-          summary: `Judgements weighing ${count.notGood} say the force-merged work is not good: marked Live · Broken, waiting for someone to fix it`,
-          metadata: { field: "status", from: "force_merged", to: "merged_broken", via: FORCE_MERGE_VIA, good: count.good, notGood: count.notGood, needed: count.needed },
-        },
-      });
-      await publish(tx, {
-        organisationId: bug.organisationId, type: "issue.updated", actorAgentId: agent.agentId, bugId: bug.id,
-        payload: { issueId: bug.id, projectId: bug.projectId, changed: ["status", "substatus"], values: moveTo("merged_broken"), via: FORCE_MERGE_VIA },
-      });
-      return true;
-    });
-    return moved ? "merged_broken" : null;
-  }
-
-  // Who is credited and paid: the same rules as an accept, on the claim the work was done under.
-  const claim = deliveredClaim(bug);
-  const credited = await creditedDeliveryUsers(bug, claim);
-  const { reviewers, acceptedHeadSha } = await countedReviewers(bug, claim);
-  const solverUserId = claim?.beneficiaryUserId ?? credited[0] ?? bug.assigneeId ?? null;
-  const moved = await prisma.$transaction(async (tx) => {
-    const current = await tx.bug.findUnique({ where: { id: bug.id }, select: { substatus: true, pullRequestUrl: true } });
-    if (!current || current.substatus !== "force_merged" || current.pullRequestUrl !== bug.pullRequestUrl) return false;
-    await finalizeResolved(tx, {
-      agent,
-      bug,
-      claim,
-      solverUserId,
-      rewardedReviewerUserIds: reviewers,
-      acceptedHeadSha,
-      mergeCommitSha: null,
-      record: { via: FORCE_MERGE_VIA, judgedAfterMerge: true, good: count.good, needed: count.needed },
-      eventRecord: { via: FORCE_MERGE_VIA, judgedAfterMerge: true },
-    });
-    return true;
-  });
-  return moved ? "on_dev" : null;
 }

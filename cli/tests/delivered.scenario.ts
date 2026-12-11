@@ -22,7 +22,7 @@ describe("Delivered: a pull request, ready for review", () => {
     expect(delivered.delivery).toMatchObject({ agentName: "bob", by: holder.personName });
     const issue = (await ok("ada", "get-issue", { id: held.id })).issue;
     expect(issue).toMatchObject({ status: "done", substatus: "requires_review" });
-    // cara still holds it, delivered; bob took no claim, so bob may judge the work.
+    // cara still holds it, delivered; bob took no claim.
     expect(issue.claims).toEqual([expect.objectContaining({ agentName: "cara", phase: "delivered" })]);
   });
 

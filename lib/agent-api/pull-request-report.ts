@@ -12,7 +12,6 @@ import { moveTo } from "@/lib/issue-substatus";
 import { REPORT_MOVES_FROM, releaseStepFor } from "@/lib/agent-api/release-step";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { sameCommit } from "@/lib/github/commit-sha";
-import { refreshJudgedStatus } from "@/lib/agent-api/tested-status";
 
 /**
  * Pull request reports (#pr-reports).
@@ -197,8 +196,8 @@ const fail = (status: 400 | 403 | 404 | 409, error: string, message: string, fie
  * holding the claim or that delivered the pull request reports what it saw on GitHub for the issue's linked pull request.
  * Each report is a new row; the latest one counts. An open pull request
  * reported at a head commit other than the one Ziki has records that head on
- * the issue (as the pull_request webhook does), so judgements and the accept
- * bind to the code that is there now.
+ * the issue (as the pull_request webhook does), so the delivered work names
+ * the code that is there now.
  */
 export async function reportPullRequestStatus(
   agent: AgentContext,
@@ -292,20 +291,17 @@ export async function reportPullRequestStatus(
     });
     if (headMoved) {
       await tx.bug.updateMany({ where: { id: bug.id, pullRequestUrl }, data: { pullRequestHeadSha: body.headSha } });
-      // #1619: judgements count only on the commit they were given on, so a new push is reviewed afresh. Work being
-      // judged (Done) is counted again on the new commit: an Accepted one goes back to Requires review, and testers
-      // see it in their work feed as work to judge.
+      // #1619: a new push to delivered work is recorded, so whoever confirms it knows the code changed.
       if (bug.status === "done" && bug.pullRequestHeadSha) {
         await tx.bugActivity.create({
           data: {
             bugId: bug.id,
             actorId: agent.ownerId,
             type: "edited",
-            summary: `A new commit (${String(body.headSha).slice(0, 7)}) was pushed to the pull request: judgements on earlier commits no longer count, and it is reviewed afresh`,
+            summary: `A new commit (${String(body.headSha).slice(0, 7)}) was pushed to the pull request`,
             metadata: { field: "pullRequestHeadSha", via: "head_moved", from: bug.pullRequestHeadSha, to: body.headSha ?? null },
           },
         });
-        await refreshJudgedStatus(tx, bug.id, agent.ownerId);
       }
     }
     // The latest report decides where work past review stands (#release-step): Ready to merge, Error or Awaiting

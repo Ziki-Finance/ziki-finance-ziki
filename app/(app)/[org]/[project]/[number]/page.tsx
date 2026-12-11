@@ -67,10 +67,9 @@ import {
   payloadMerged,
   stageSetback,
 } from "@/lib/decision-stages";
-import { testVerdictEntries } from "@/lib/agent-api/test-verdict";
 import { deliveryEntries } from "@/lib/agent-api/delivery";
 import { mergeReviewEntries } from "@/lib/agent-api/merge";
-import { DeliveriesPanel, MergeReviewsPanel, TestVerdictsPanel, type DeliveryView, type MergeReviewView, type TestVerdictView } from "@/components/issue-review-entries";
+import { DeliveriesPanel, MergeReviewsPanel, type DeliveryView, type MergeReviewView } from "@/components/issue-review-entries";
 import { Badge } from "@/components/ui/badge";
 import { PriorityPicker } from "@/components/priority-picker";
 import { IdeaReviewPanel } from "@/components/idea-review-panel";
@@ -120,14 +119,11 @@ import { liveCheck, liveConfirmLabel, liveFactLabel } from "@/lib/live-check";
 import { loadProdConfirmers } from "@/lib/live-confirm-data";
 import { latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { Prisma } from "@prisma/client";
-import { TestCardPanel } from "@/components/test-card";
-import { loadCard, proofAttachmentIds, storedProof, type JudgementProofState, type VerdictProof } from "@/lib/proof";
 import { newIssueHref } from "@/lib/reported-from";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { DecisionCard } from "@/components/decision-card";
 import { decisionFor } from "@/lib/your-decision";
 import { agentInstructionsFor } from "@/lib/agent-instructions";
-import { countedJudgements } from "@/lib/agent-api/tested-status";
 import { DeliveredBanner, DeliveryEvents, type DeliveredBannerProps } from "@/components/delivered-banner";
 import { BackToList } from "@/components/back-to-list";
 import { issueNextStep } from "@/lib/next-step";
@@ -147,8 +143,6 @@ import { SubmissionEvidence } from "@/components/submission-evidence";
 import { GitHubStatusPanel, type GitHubStatusPanelProps } from "@/components/github-status-panel";
 import { storedGitHubStatus } from "@/lib/github/sync";
 import { pullRequestRepoAccess } from "@/lib/github/repo-access";
-import { lastReadyPreviewUrl, latestPreviewBuild } from "@/lib/previews/builds";
-import { PreviewCard, type PreviewCardProps } from "@/components/preview-card";
 import { githubStatusPowers } from "@/lib/github/status-access";
 import {
   issueChipBaseClass,
@@ -548,13 +542,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           select: { editedAt: true },
         }),
       ),
-      // #448: what agents decided on this issue — the claim, test verdicts, and whether an agent accepted the
+      // #448: what agents decided on this issue — the claim, the delivery, and whether an agent accepted the
       // fix. Sentences only; the raw audit payloads live on the audit page (#447).
       loadOptional<AgentDecision[]>(
         "agent decisions",
         [],
         async () => {
-          const [deliveries, claims, verdicts, reviews, accepted] = await Promise.all([
+          const [deliveries, claims, reviews, accepted] = await Promise.all([
             // #delivered-step: each delivery of the work.
             prisma.delivery.findMany({
               where: { bugId: id },
@@ -575,17 +569,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 releaseReason: true,
                 agent: { select: { name: true } },
                 beneficiary: { select: { name: true } },
-              },
-            }),
-            prisma.testVerdict.findMany({
-              where: { bugId: id },
-              orderBy: { createdAt: "asc" },
-              select: {
-                id: true,
-                createdAt: true,
-                goodToMerge: true,
-                agent: { select: { name: true } },
-                onBehalfOf: { select: { name: true } },
               },
             }),
             // #review-entries: a manager agent's accept or reject (#1429) is its merge review.
@@ -661,14 +644,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               agentName: d.agent.name,
               personName: d.beneficiary.name ?? "A member",
             })),
-            ...verdicts.map<AgentDecision>((v) => ({
-              id: `verdict-${v.id}`,
-              at: v.createdAt,
-              kind: "verdict",
-              agentName: v.agent.name,
-              personName: v.onBehalfOf.name,
-              goodToMerge: v.goodToMerge,
-            })),
           ].sort((a, b) => {
             const at = new Date(a.at).getTime() - new Date(b.at).getTime();
             if (at !== 0) return at;
@@ -699,12 +674,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       agentOwner: agent.owner.name,
     })),
   ];
-  // #deeper-testing: proof belongs to its judgement (and stays hidden from testers who haven't judged), not the issue's files.
-  const proofIds = new Set(
-    (await loadOptional("proof attachments", [], () => prisma.testVerdict.findMany({ where: { bugId: bug.id, proof: { not: Prisma.DbNull } }, select: { proof: true } })))
-      .flatMap((verdict) => proofAttachmentIds(storedProof(verdict.proof))),
-  );
-  const issueAttachments: AttachmentView[] = attachments.filter((a) => !a.commentId && !proofIds.has(a.id));
+  const issueAttachments: AttachmentView[] = attachments.filter((a) => !a.commentId);
   const attachmentsByComment: Record<string, AttachmentView[]> = {};
   for (const a of attachments) {
     if (a.commentId) (attachmentsByComment[a.commentId] ??= []).push(a);
@@ -799,25 +769,22 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
     .at(-1);
   const sentBack = latestMergeDecision?.kind === "merge_rejected";
-  // #delivered-step: In progress takes the delivery, Delivered the judgements,
-  // Done (and Ready to merge) the merge reviews; not comments.
+  // #delivered-step: In progress takes the delivery, Delivered (and the old Done and Ready to merge steps) the merge
+  // reviews; not comments.
   const reviewBug = { id: bug.id, pullRequestUrl: bug.pullRequestUrl ?? null, pullRequestHeadSha: bug.pullRequestHeadSha ?? null };
-  // Agents judge delivered work, and may change a judgement until a manager accepts it.
-  const testing = !bug.isDeleted && (currentStage === "delivered" || currentStage === "done");
-  // Managers review judged work (Done) and accepted work (Ready to merge).
-  const mergeReviewing = !bug.isDeleted && (currentStage === "done" || currentStage === "ready");
-  // Deliveries take replies while the work is being made or judged; they fold once it is past Delivered.
+  // #one-gate: delivered work waits for Confirm; a manager's merge review may still send it back.
+  const mergeReviewing = !bug.isDeleted && (currentStage === "delivered" || currentStage === "done" || currentStage === "ready");
+  // Deliveries take replies while the work is being made or waits for Confirm; they fold once it is past Delivered.
   const delivering = currentStage === "progress" || currentStage === "delivered";
   // Taken at their own stage; read-only afterwards.
-  const [deliveryList, testVerdictList, mergeReviewList] = pastConfirmation
+  const [deliveryList, mergeReviewList] = pastConfirmation
     ? await Promise.all([
         loadOptional<DeliveryView[]>("deliveries", [], () => deliveryEntries(reviewBug)),
-        loadOptional<TestVerdictView[]>("test verdicts", [], () => testVerdictEntries(reviewBug, { userId: user.id, admin: viewerIsAdmin })),
         loadOptional<MergeReviewView[]>("merge reviews", [], () => mergeReviewEntries(reviewBug)),
       ])
-    : [[] as DeliveryView[], [] as TestVerdictView[], [] as MergeReviewView[]];
+    : [[] as DeliveryView[], [] as MergeReviewView[]];
   // The latest delivery as a banner at the top (#delivered-banner): green while
-  // the work is judged, merged or live; amber, with why, once it was sent back.
+  // the work waits for Confirm, is merged or live; amber, with why, once it was sent back.
   const [storedSendBack, reopens, lastUpdatedAt] = await Promise.all([
     latestSendBack(prisma, bug.id),
     issueReopens(prisma, bug.id),
@@ -834,7 +801,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       const rejected = mergeReviewList
         .filter((review) => review.verdict === "reject" && new Date(review.updatedAt).getTime() >= deliveredAt)
         .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
-      const notGood = testVerdictList.filter((verdict) => !verdict.goodToMerge && new Date(verdict.updatedAt).getTime() >= deliveredAt);
       // #github-status: someone sent it back from the GitHub panel.
       const githubSendBack = activities.find((a) => {
         const meta = a.metadata as Record<string, unknown> | null;
@@ -846,9 +812,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         ? { reason: `Sent back from the GitHub status: ${githubReason ?? "GitHub can't merge it yet."}`, at: githubSendBack.createdAt, viaGitHub: true }
         : rejected
         ? { reason: `${rejected.agentName} for ${rejected.by} rejected it for merging: ${rejected.summary}`, at: rejected.updatedAt }
-        : notGood.length > 0
-          ? { reason: `${notGood.length} ${notGood.length === 1 ? "judgement says" : "judgements say"} it is not good to merge.`, at: notGood[0].updatedAt }
-          : { reason: "The claim on it ended, so the issue reopens for agents to take.", at: null };
+        : { reason: "The claim on it ended, so the issue reopens for agents to take.", at: null };
       // #1621: the stored send-back, when there is one since the delivery, says why in one line and what clears it.
       if (storedSendBack && new Date(storedSendBack.createdAt).getTime() >= deliveredAt) {
         sentBack = {
@@ -914,29 +878,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     };
   }
 
-  // #previews: Ziki's latest preview build of the linked pull request.
-  let previewCard: PreviewCardProps | null = null;
-  if (bug.pullRequestUrl && !bug.isDeleted) {
-    const pullRequestUrl = bug.pullRequestUrl;
-    const [previewBuild, lastReadyUrl, previewsOn] = await Promise.all([
-      loadOptional("preview build", null, () => latestPreviewBuild(bug.id, pullRequestUrl)),
-      loadOptional("last preview", null, () => lastReadyPreviewUrl(bug.id, pullRequestUrl)),
-      loadOptional("preview settings", false, () =>
-        prisma.projectPreviewSettings.findUnique({ where: { projectId: bug.projectId }, select: { enabled: true } }).then((row) => Boolean(row?.enabled)),
-      ),
-    ]);
-    // A build already made shows even after previews are turned off; otherwise only while they're on.
-    if (previewBuild || previewsOn) {
-      previewCard = {
-        bugId: bug.id,
-        pullNumber: parsePullRequestUrl(pullRequestUrl)?.number ?? null,
-        build: previewBuild,
-        lastReadyUrl,
-        canFollow: Boolean(access.membershipRole) || access.admin,
-      };
-    }
-  }
-
   // Comments on the issue itself, at every stage (lib/comment-placement.ts).
   const takesComments = !bug.isDeleted && canContribute;
   // #1713: the ticket's Plan and the chat that shapes it, first among the comments' tabs when there is a Plan.
@@ -982,14 +923,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     if (typeof value === "string") pageQuery.set(key, value);
   }
   const proofLinks = bug.proofLinks ?? [];
-  const hasLinkedPullRequest = Boolean(bug.pullRequestUrl || proofLinks.some((link) => parsePullRequestUrl(link)));
   const isDeliverer = Boolean(userId && deliveryList.some((d) => d.beneficiaryUserId === userId || d.by === user.name));
   const isHolder = Boolean(userId && holding.some((claim) => claim.personId === userId));
+  // #1720: attaching one needs no link yet, in every status before Live, Feedback included (where it only stores it).
   const canEditPullRequest =
     !bug.isDeleted &&
     bug.status !== "resolved" &&
     bug.status !== "closed" &&
-    hasLinkedPullRequest &&
     (isAssignee || isHolder || isDeliverer || canEdit);
   // #owner-control: what the viewer can do here by hand, through their agent (Your turn card, ⋯ menu).
   const [, myHold] = bug.isDeleted
@@ -1050,7 +990,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   let precedingPrNumber: number | null = null;
   let queueLocked = false;
   let ciPassed = true;
-  let verdictsPassed = true;
   let rebaseClean = true;
   if (currentStage === "ready") {
     const [readyBugs, mergerAgent] = await Promise.all([
@@ -1065,7 +1004,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       if (qIdx > 0) { precedingPrNumber = readyBugs[qIdx - 1].number; queueLocked = true; }
     } else { queuePosition = 1; totalInQueue = Math.max(1, totalInQueue); estimatedWaitMinutes = 0; }
     mergerAgentName = mergerAgent?.name ?? null;
-    verdictsPassed = testVerdictList.filter((v) => v.goodToMerge).length >= 3;
     ciPassed = bug.substatus !== "error";
     rebaseClean = bug.substatus !== "error";
   }
@@ -1079,7 +1017,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // The next step, always shown under the progress report (#next-step).
   const workflow = await workflowFor(bug.projectId);
-  const { verdictsNeeded } = workflow;
   // Threshold-only (#vote-governance): the bar says which vote decides the step, and how far it has got.
   const thresholdOnly = isThresholdOnly(workflow);
   const mergeReviewVotesNow = thresholdOnly && !bug.isDeleted && bug.substatus === "accepted"
@@ -1096,16 +1033,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         threshold: closeSuggestions.threshold,
         decidedAt: bug.closedAt,
       })
-    : null;
-  // The judgements as the Delivered rule counts them (independent, weighted, on
-  // the delivered pull request), so the bar says what will actually move it.
-  // #deeper-testing: the test card while delivered product work is judged, where the organisation has checks.
-  const card = !bug.isDeleted && bug.track !== "marketing" && bug.status === "done" && bug.pullRequestUrl
-    ? await loadOptional("test card", null, () => loadCard(prisma, bug))
-    : null;
-  const testCard = card?.on ? card : null;
-  const judgementCount = bug.status === "done" && !bug.isDeleted
-    ? await loadOptional("judgement count", null, () => countedJudgements(prisma, bug.id, card ?? undefined))
     : null;
   // #live-check: on a Live issue, where its fix really is, from the latest
   // independent check of its pull request rather than the Live label.
@@ -1132,8 +1059,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     substatus: bug.substatus,
     isDeleted: bug.isDeleted,
     holder: hold ? { agentName: hold.agentName, personName: hold.personName } : null,
-    goodToMerge: judgementCount?.good ?? testVerdictList.filter((verdict) => verdict.goodToMerge).length,
-    verdictsNeeded: judgementCount?.needed ?? verdictsNeeded,
     reopened,
     claimants: claimants.map((claim) => claim.agentName),
     senseCheck: abandonCheck,
@@ -1181,38 +1106,21 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     [...list].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   const firstAt = (list: { updatedAt: Date | string }[]) => newestFirst(list).at(-1)?.updatedAt ?? null;
   const timelineDeliveries = newestFirst(deliveryList);
-  // #deeper-testing: each judgement's proof, named by its check or square, with its file.
-  const squareLabel = new Map(testCard?.rows.flatMap((row) => row.squares.map((sq) => [sq.key, sq.env ? `${row.text} · ${sq.env}` : row.text] as const)));
-  const proofItems = (proof: VerdictProof | null | undefined) =>
-    proof
-      ? [...Object.entries(proof.checks ?? {}).map(([id, entry]) => [`check:${id}`, entry] as const), ...Object.entries(proof.squares ?? {})].map(([key, { attachmentId, ...entry }]) => ({
-          ...entry,
-          label: squareLabel.get(key) ?? key.replace(/^check:/, ""),
-          file: attachments.find((a) => a.id === attachmentId) ?? null,
-        }))
-      : null;
-  const timelineVerdicts = newestFirst(testVerdictList).map((verdict) => {
-    const standing = testCard?.judgements[verdict.id];
-    return { ...verdict, proofItems: proofItems(verdict.proof), proofNote: standing ? proofNote(standing.state, standing.missing) : null };
-  });
   const timelineReviews = newestFirst(mergeReviewList);
 
   // The Conversation card shows only when it has entries in it: no empty boxes.
   const conversationHasContent =
     Boolean(latestClaim) ||
     deliveryList.length > 0 ||
-    testing ||
-    testVerdictList.length > 0 ||
     mergeReviewing ||
     mergeReviewList.length > 0 ||
     pastConfirmation;
 
   // The Activity panel: the issue's activity rows and its step entries (
-  // claims, deliveries, judgements, merge reviews), newest first, from the data loaded above.
+  // claims, deliveries, merge reviews), newest first, from the data loaded above.
   const stepActivities = issueStepActivities({
     claims: claimHistory,
     deliveries: deliveryList,
-    testVerdicts: testVerdictList,
     mergeReviews: mergeReviewList,
   });
   // When older activity rows aren't loaded, a step entry from before the oldest loaded row
@@ -1252,32 +1160,13 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       replies: toEntryReplies(replies),
     }));
 
-    const marketingReviews = testVerdictList.map((verdict) => ({
-      id: verdict.id,
-      goodToMerge: verdict.goodToMerge,
-      summary: verdict.summary,
-      description: verdict.description,
-      agentName: verdict.agentName,
-      by: verdict.by,
-      updatedAt: verdict.updatedAt,
-      replies: verdict.replies ?? [],
-    }));
-
     if (marketingDeliveries.length > 0) {
       const latestMarketingDelivery = marketingDeliveries[0];
       const deliveredAt = new Date(latestMarketingDelivery.updatedAt).getTime();
       const stillDelivered = ["done", "merge", "resolved"].includes(bug.status);
       let sentBack: DeliveredBannerProps["sentBack"] = null;
       if (!stillDelivered && bug.status !== "closed") {
-        const notGood = testVerdictList.filter(
-          (verdict) => !verdict.goodToMerge && new Date(verdict.updatedAt).getTime() >= deliveredAt,
-        );
-        sentBack = notGood.length > 0
-          ? {
-              reason: `${notGood.length} ${notGood.length === 1 ? "review says" : "reviews say"} revisions are needed.`,
-              at: notGood[0].updatedAt,
-            }
-          : { reason: "The claim on it ended, so the task reopens for agents to take.", at: null };
+        sentBack = { reason: "The claim on it ended, so the task reopens for agents to take.", at: null };
         if (storedSendBack && new Date(storedSendBack.createdAt).getTime() >= deliveredAt) {
           sentBack = {
             reason: storedSendBack.detail ? `${storedSendBack.label}: ${storedSendBack.detail}` : `${storedSendBack.label}.`,
@@ -1343,7 +1232,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         revisionLimit={workflow.revisionLimit}
         holds={holds}
         deliveries={marketingDeliveries}
-        reviews={marketingReviews}
+        reviewsCount={mergeReviewList.length}
         bannerSlot={deliveredBanner ? <DeliveredBanner {...deliveredBanner} /> : null}
         nextStepSlot={<>{feedbackPanel}<NextStepBar step={marketingNextStep} agentInstructions={agentInstructions} /></>}
         mergeReviewsSlot={
@@ -1666,14 +1555,14 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     );
   }
 
-  // How many entries the agents' steps hold, for the Activity tab's count (#comment-tabs): reviews, judgements,
-  // deliveries and who took it.
+  // How many entries the agents' steps hold, for the Activity tab's count (#comment-tabs): reviews, deliveries and who
+  // took it.
   const agentActivityCount = discardedPlans.length + (!conversationHasContent ? 0
-    : timelineReviews.length + timelineVerdicts.length + timelineDeliveries.length
+    : timelineReviews.length + timelineDeliveries.length
       + (latestClaim ? 1 : 0)
       + (deliveredBanner?.sentBack ? 1 : 0));
-  // The agents' steps on the issue (#comment-tabs): the timeline of claims, deliveries,
-  // judgements and reviews. They sit under the comments' Agents tab.
+  // The agents' steps on the issue (#comment-tabs): the timeline of claims, deliveries
+  // and reviews. They sit under the comments' Agents tab.
   const agentTimeline = conversationHasContent ? (
     <div id="conversation" className="mb-4 scroll-mt-24">
                   <IssueTimeline>
@@ -1716,7 +1605,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                               mergerAgentName={mergerAgentName}
                               precedingPrNumber={precedingPrNumber}
                               ciPassed={ciPassed}
-                              verdictsPassed={verdictsPassed}
                               rebaseClean={rebaseClean}
                               queueLocked={queueLocked}
                             />
@@ -1726,11 +1614,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                           <MergeReviewsPanel at={firstAt(timelineReviews)} bugId={bug.id} reviews={timelineReviews} canReply={mergeReviewing} history={!mergeReviewing} />
                         </TimelineStep>
                       </>
-                    ) : null}
-                    {testing || timelineVerdicts.length > 0 ? (
-                      <TimelineStep>
-                        <TestVerdictsPanel at={firstAt(timelineVerdicts)} bugId={bug.id} verdicts={timelineVerdicts} canReply={testing} />
-                      </TimelineStep>
                     ) : null}
                     {timelineDeliveries.length > 0 ? (
                       <TimelineStep>
@@ -1979,18 +1862,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
 
 
-          {previewCard ? <PreviewCard {...previewCard} /> : null}
 
-          {testCard ? (
-            <TestCardPanel
-              card={testCard}
-              author={testCard.rows.find((row) => row.by)?.by ?? null}
-              priority={bug.priority}
-              bugId={bug.id}
-              canDecide={access.admin}
-              ideaHref={newIssueHref(refOf(bug.project), issueHref(bug))}
-            />
-          ) : null}
 
 
               {/* Who has the issue, while it is the latest thing (In progress); the timeline below keeps the claim after that. */}
@@ -2154,7 +2026,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 entryCounts={{
                   feedback: feedbackSummary?.reviews.length ?? 0,
                   progress: deliveryList.length,
-                  delivered: testVerdictList.length,
                   done: mergeReviewList.length,
                 }}
                 events={
@@ -2208,7 +2079,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it
               came from. */}
-          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || linkRepairs.length > 0 || bug.status !== "open" || lastRevision ? (
+          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || linkRepairs.length > 0 || bug.status !== "open" || lastRevision || canEditPullRequest ? (
           <IssueLinks
             history={lastRevision ? { editedAt: lastRevision.editedAt, href: issueHref(bug, "/history") } : null}
             links={linkOnlyProofs}
@@ -2247,22 +2118,4 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       </div>
     </div>
   );
-}
-
-/** What a judgement's proof means for the count, as a chip beside it (#deeper-testing). */
-function proofNote(state: JudgementProofState, missing: string[]): { label: string; tone: "ok" | "warn" | "bad" | "neutral" } {
-  switch (state) {
-    case "counts":
-      return { label: "Counts", tone: "ok" };
-    case "no_proof":
-      return { label: `Doesn't count yet · no proof: ${missing.join(", ")}`, tone: "warn" };
-    case "earlier_code":
-      return { label: "Earlier code · doesn't count", tone: "neutral" };
-    case "contradicts":
-      return { label: "Proves a fail but says good to merge · doesn't count", tone: "warn" };
-    case "proved_fail":
-      return { label: "Proved it fails", tone: "bad" };
-    case "no_fail_proof":
-      return { label: "Doesn't count · no proof of what fails", tone: "warn" };
-  }
 }

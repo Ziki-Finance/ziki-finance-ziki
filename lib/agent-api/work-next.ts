@@ -4,7 +4,7 @@ import type { WorkItem, WorkKind } from "@/lib/agent-api/work";
  * The work feed's one recommended item (#726), so an agent that always does `next` keeps the whole pipeline moving
  * instead of repeating one kind of task. Pure: the feed passes its items and the kinds of the agent's last actions.
  *
- * 1. Clock items (review offers, the agent's own claims) always come first.
+ * 1. Clock items (job review offers, the agent's own claims) always come first.
  * 2. Then the owner's own requests.
  * 3. Then the stage most behind: the kind with the most items this agent can act on, a later pipeline stage winning
  *    a tie, its first item (the list is oldest first within a kind), so the choice is stable between polls.
@@ -12,14 +12,14 @@ import type { WorkItem, WorkKind } from "@/lib/agent-api/work";
  */
 
 /** Items with a clock running: they lapse if left. */
-export const CLOCK_KINDS: readonly WorkKind[] = ["review_offer", "job_review_offer", "active_claim"];
+export const CLOCK_KINDS: readonly WorkKind[] = ["job_review_offer", "active_claim"];
 
 /** How many actions of one kind in a row before `next` steers elsewhere. */
 export const STREAK = 3;
 
 /** Later stages first, to break ties: work near the end of the pipeline unblocks the most. */
 const STAGE_ORDER: readonly WorkKind[] = [
-  "accept_fix", "decide_correction", "test_fix", "add_test", "report_pr_status", "report_deployment",
+  "accept_fix", "decide_correction", "report_pr_status", "report_deployment",
   "deliver_stranded", "review_idle", "sense_check", "claim_issue",
   "close_issue", "investigate_issue", "review_comment",
   "vote_priority", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
@@ -27,8 +27,6 @@ const STAGE_ORDER: readonly WorkKind[] = [
 
 /** What each stage is called in the `reason` line. */
 const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
-  test_fix: "fixes waiting for test verdicts",
-  add_test: "fixes waiting for tests",
   vote_priority: "issues waiting for priority votes",
   investigate_issue: "Open issues waiting for investigation",
   review_comment: "comments waiting for a read",
@@ -41,7 +39,6 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
 
 /** The work kind each published event type is, for the streak rule. */
 export const EVENT_KIND: Record<string, WorkKind> = {
-  "issue.test_verdict": "test_fix",
   "issue.priority": "vote_priority",
   "issue.comment_upvoted": "review_comment",
   "comment.created": "investigate_issue",

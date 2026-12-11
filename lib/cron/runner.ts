@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { logger } from "@/lib/logger";
 import { sweepJobReviewOffers } from "@/lib/jobs/review";
-import { sweepReviewOffers } from "@/lib/agent-api/review-offer";
 import { sweepClaims } from "@/lib/agent-api/claims";
 import { dispatchDueDeliveries } from "@/lib/webhooks/deliver";
 import { pruneAgentRows, type AgentRetentionCounts } from "@/lib/agent-retention";
@@ -13,11 +12,9 @@ import { processSearchOutbox, pruneProcessedSearchOutbox } from "@/lib/search-in
 import { scheduleGitHubSweeps } from "@/lib/github/sweep";
 import { drainJobs, pruneDoneJobs } from "@/lib/jobs/queue";
 import { JOB_HANDLERS } from "@/lib/jobs/handlers";
-import { followPreviewBuilds } from "@/lib/previews/builds";
 import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { retryPendingWithdrawals } from "@/lib/coins/withdraw";
 import { sweepFallback } from "@/lib/security-checks/fallback";
-import { sweepTesting } from "@/lib/agent-api/testing-sweep";
 import { sweepWorkAlerts, type WorkAlertSweepResult } from "@/lib/agents/work-alerts-sweep";
 import { sweepFinance } from "@/lib/finance/sweep";
 import { sweepAssetCompletion } from "@/lib/marketing/asset-completion";
@@ -58,7 +55,6 @@ export type PlatformSweepsResult = {
     finance: { status: "ok" | "error"; advanced?: number; queued?: number; error?: string };
     workAlerts: { status: "ok" | "error"; error?: string } & Partial<WorkAlertSweepResult>;
     jobReviewOffers: { status: "ok" | "error"; expired?: number; offered?: number; error?: string };
-    reviewOffers: { status: "ok" | "error"; expired?: number; error?: string };
     claims: { status: "ok" | "error"; settled?: number; warned?: number; reopened?: number; expired?: number; error?: string };
     securityChecks: {
       status: "ok" | "error";
@@ -72,7 +68,6 @@ export type PlatformSweepsResult = {
       error?: string;
     };
     orphanedIssues: { status: "ok" | "error"; reopened?: number; error?: string };
-    testing: { status: "ok" | "error"; toOwners?: number; reminded?: number; error?: string };
     pipelineCleanup: { status: "ok" | "error"; error?: string } & Partial<PipelineSweepResult>;
     draftStructuring: {
       status: "ok" | "error";
@@ -87,7 +82,6 @@ export type PlatformSweepsResult = {
     };
     assetCompletion: { status: "ok" | "error"; rated?: number; skipped?: number; error?: string };
     githubStatus: { status: "ok" | "error"; sweepsQueued?: number; ran?: number; failed?: number; pruned?: number; error?: string };
-    previews: { status: "ok" | "error"; checked?: number; failed?: number; error?: string };
     withdrawals: { status: "ok" | "error"; checked?: number; sent?: number; waiting?: number; returned?: number; error?: string };
     deliveries: { status: "ok" | "error"; processed?: number; error?: string };
     retention: {
@@ -126,16 +120,13 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         finance: { status: "ok" },
         workAlerts: { status: "ok" },
         jobReviewOffers: { status: "ok" },
-        reviewOffers: { status: "ok" },
         claims: { status: "ok" },
         securityChecks: { status: "ok" },
         orphanedIssues: { status: "ok" },
-        testing: { status: "ok" },
         pipelineCleanup: { status: "ok" },
         draftStructuring: { status: "ok" },
         assetCompletion: { status: "ok" },
         githubStatus: { status: "ok" },
-        previews: { status: "ok" },
         withdrawals: { status: "ok" },
         deliveries: { status: "ok" },
         retention: { status: "ok" },
@@ -166,19 +157,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       };
     }
 
-    // 1c. PR Review Offers (#592)
-    try {
-      const res = await sweepReviewOffers();
-      recordSweepSuccess("reviewOffers");
-      result.sweeps.reviewOffers = { status: "ok", expired: res.expired };
-    } catch (err) {
-      recordSweepFailure("reviewOffers", err);
-      result.sweeps.reviewOffers = {
-        status: "error",
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
-
     // 2. Claims (#claims): settle closed claim windows, move claims along their clocks.
     try {
       const res = await sweepClaims();
@@ -201,16 +179,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     } catch (err) {
       recordSweepFailure("securityChecks", err);
       result.sweeps.securityChecks = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
-    // 2a. Deeper testing (#deeper-testing): rows past their day, reminders to agents that judge without proof.
-    try {
-      const res = await sweepTesting();
-      recordSweepSuccess("testing");
-      result.sweeps.testing = { status: "ok", ...res };
-    } catch (err) {
-      recordSweepFailure("testing", err);
-      result.sweeps.testing = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
     // 2b. Issues that have no claim for the stale-claim sweep to find (#623).
@@ -280,16 +248,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       result.sweeps.githubStatus = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
-    // 3a. Preview builds (#previews): follow the builder's unfinished runs.
-    try {
-      const res = await followPreviewBuilds();
-      recordSweepSuccess("previews");
-      result.sweeps.previews = { status: "ok", ...res };
-    } catch (err) {
-      recordSweepFailure("previews", err);
-      result.sweeps.previews = { status: "error", error: err instanceof Error ? err.message : String(err) };
-    }
-
     // 3b. Ziks withdrawals (#ziki-coins): send again the ones Stripe wasn't ready to pay yet.
     try {
       const res = await retryPendingWithdrawals();
@@ -350,7 +308,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     logger.info("[cron] Platform sweeps finished", {
       workAlerts: result.sweeps.workAlerts,
       jobReviewOffers: result.sweeps.jobReviewOffers,
-      reviewOffers: result.sweeps.reviewOffers,
       claims: result.sweeps.claims,
       orphanedIssues: result.sweeps.orphanedIssues,
       draftStructuring: result.sweeps.draftStructuring,

@@ -51,14 +51,14 @@ export async function castCommentVote(input: CastInput): Promise<CommentVoteResu
       where: { id: found.id },
       select: {
         id: true, bugId: true, authorId: true, agentId: true, deletedAt: true,
-        deliveryId: true, testVerdictId: true, mergeReviewId: true,
+        deliveryId: true, mergeReviewId: true,
         agent: { select: { ownerUserId: true } },
         bug: { select: { number: true, substatus: true, organisationId: true, projectId: true, isDeleted: true } },
       },
     });
     const owner = comment?.bug ?? null;
     if (!comment || !owner || comment.deletedAt || owner.isDeleted) throw new IssueApiError(404, "Comment not found.");
-    if (comment.deliveryId || comment.testVerdictId || comment.mergeReviewId) {
+    if (comment.deliveryId || comment.mergeReviewId) {
       throw new IssueApiError(409, "Only comments on the issue itself take upvotes, not replies under an entry.");
     }
     if (input.voterUserId === comment.authorId || input.voterUserId === comment.agent?.ownerUserId) {

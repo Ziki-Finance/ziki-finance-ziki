@@ -2,9 +2,9 @@ import type { ChecklistState, MergeChecklist } from "@/lib/merge-checklist";
 
 /**
  * The ready-to-merge checklist in the issue's side rail (#merge-checklist):
- * what the latest pull request report says about each check a tester or
- * manager looks at before "good to merge", plus the checks only a person or
- * agent trying the fix can do. Read-only: judgements are still given the
+ * what the latest pull request report says about each check someone looks at
+ * before confirming delivered work, plus the checks only a person or agent
+ * trying the fix can do. Read-only: Confirm and merge reviews are still given the
  * usual way (POST /api/v1/issues/{id}/test-results).
  */
 
@@ -30,14 +30,14 @@ const HEADLINE_TONE: Record<MergeChecklist["verdict"], string> = {
   waiting: "bg-zk-chip text-zk-text2",
 };
 
-/** What a tester checks by trying the fix; no report can say these. */
+/** What whoever confirms checks by trying the fix; no report can say these. */
 export const MANUAL_CHECKS = [
   "The fix works when tried",
   "Looks right at phone width, in light and dark",
   "Follows the project's rules (PR template, scope)",
 ] as const;
 
-export function MergeChecklistCard({ checklist, testCard = false }: { checklist: MergeChecklist; /** The issue has a test card (#deeper-testing). */ testCard?: boolean }) {
+export function MergeChecklistCard({ checklist }: { checklist: MergeChecklist }) {
   const percent = Math.round((checklist.passed / checklist.total) * 100);
   return (
     <section aria-labelledby="merge-checklist-heading" data-testid="merge-checklist" className="flex flex-col gap-3 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
@@ -79,25 +79,15 @@ export function MergeChecklistCard({ checklist, testCard = false }: { checklist:
       </div>
 
       <div className="border-t border-zk-divider pt-2.5">
-        <h3 className="m-0 text-[11px] font-bold uppercase tracking-[0.06em] text-zk-muted">Testers also check</h3>
-        {testCard ? (
-          <p className="m-0 mt-1.5 text-xs leading-5 text-zk-text2">
-            On the{" "}
-            <a href="#test-card" className="font-semibold text-zk-accent hover:underline">
-              test card
-            </a>
-            , with proof for each square.
-          </p>
-        ) : (
-          <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
-            {MANUAL_CHECKS.map((check) => (
-              <li key={check} className="flex items-start gap-2 text-xs leading-5 text-zk-text2">
-                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-zk-muted" />
-                {check}
-              </li>
-            ))}
-          </ul>
-        )}
+        <h3 className="m-0 text-[11px] font-bold uppercase tracking-[0.06em] text-zk-muted">Also check by trying it</h3>
+        <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+          {MANUAL_CHECKS.map((check) => (
+            <li key={check} className="flex items-start gap-2 text-xs leading-5 text-zk-text2">
+              <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-zk-muted" />
+              {check}
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
