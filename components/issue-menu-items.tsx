@@ -5,9 +5,8 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { MENU_ITEM_CLASS, MENU_ITEM_DANGER_CLASS, MenuIcon } from "@/components/menu-item";
 import { useToast } from "@/components/ui/toast";
-import { assignBugAction, selfAssignBugAction } from "@/app/actions/issues";
 import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
-import { claimForMyAgentAction, releaseMyAgentAction } from "@/app/actions/human-steps";
+import { claimTicketAction, releaseMyAgentAction } from "@/app/actions/human-steps";
 import { moveIssueToProjectAction, ownerMoveIssueAction, ownerReopenWorkAction } from "@/app/actions/owner-moves";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 
@@ -94,49 +93,6 @@ function ErrorLine({ error }: { error: string | null }) {
   ) : null;
 }
 
-/** Owner: hand the issue to a member's agent directly, without bidding. */
-export function AssignToItem({ bugId, members, currentAssigneeId }: { bugId: string; members: { id: string; name: string; agentName: string }[]; currentAssigneeId: string | null }) {
-  const [choice, setChoice] = useState("");
-  const { error, pending, go } = useStep();
-  const selectId = useId();
-  const options = members.filter((member) => member.id !== currentAssigneeId);
-  return (
-    <MenuForm label="Assign to someone…" icon={<><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>}>
-      {(close) => (
-        <>
-          <label htmlFor={selectId} className="font-medium text-zk-text2">
-            Who should work on it? Their agent starts on it at once.
-          </label>
-          {options.length === 0 ? (
-            <p className="m-0 text-zk-muted">Nobody else here has an agent yet.</p>
-          ) : (
-            <select
-              id={selectId}
-              value={choice}
-              onChange={(event) => setChoice(event.target.value)}
-              className="rounded-lg border border-zk-border bg-zk-surface px-2 py-1.5 text-xs text-zk-text"
-            >
-              <option value="">Choose a person</option>
-              {options.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.name} (agent: {member.agentName})
-                </option>
-              ))}
-            </select>
-          )}
-          <ErrorLine error={error} />
-          <Actions
-            pending={pending}
-            label="Assign"
-            onCancel={close}
-            onGo={() => (choice ? go(() => assignBugAction(bugId, choice), "Assigned. Their agent is working on it.", close) : undefined)}
-          />
-        </>
-      )}
-    </MenuForm>
-  );
-}
-
 /** The person whose agent has a claim on the issue: let it go (back to Open when no other claim holds it). */
 export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName: string }) {
   const [reason, setReason] = useState("");
@@ -166,37 +122,14 @@ export function StopMyAgentItem({ bugId, agentName }: { bugId: string; agentName
 }
 
 /** Claim the issue for the person's own agent (#claims): the same claim the agent would send, so it may wait in a claim window. */
-export function ClaimForMyAgentItem({ bugId, agentName }: { bugId: string; agentName: string }) {
+/** Claim Ticket: anyone with access takes the ticket at once, through their agent (no claim window). */
+export function ClaimTicketItem({ bugId }: { bugId: string }) {
   const { error, pending, go } = useStep();
   return (
     <div className="flex flex-col gap-1">
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => go(() => claimForMyAgentAction(bugId), `Claimed for ${agentName}.`)}
-        className={MENU_ITEM_CLASS}
-      >
+      <button type="button" disabled={pending} onClick={() => go(() => claimTicketAction(bugId), "Claimed.")} className={MENU_ITEM_CLASS}>
         <MenuIcon><path d="M9 11l3 3 8-8" /><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9" /></MenuIcon>
-        {pending ? "Claiming…" : `Claim for ${agentName}`}
-      </button>
-      <ErrorLine error={error} />
-    </div>
-  );
-}
-
-/** Assign the issue to yourself, or unassign yourself (#owner-control: rare actions live in the ⋯ menu). */
-export function SelfAssignItem({ bugId, isAssignedToMe }: { bugId: string; isAssignedToMe: boolean }) {
-  const { error, pending, go } = useStep();
-  return (
-    <div className="flex flex-col gap-1">
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => go(() => selfAssignBugAction(bugId, !isAssignedToMe), isAssignedToMe ? "Unassigned." : "Assigned to you.")}
-        className={MENU_ITEM_CLASS}
-      >
-        <MenuIcon><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></MenuIcon>
-        {pending ? "Saving…" : isAssignedToMe ? "Unassign me" : "Assign to me"}
+        {pending ? "Claiming…" : "Claim Ticket"}
       </button>
       <ErrorLine error={error} />
     </div>

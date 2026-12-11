@@ -7,9 +7,11 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { confirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { submitTestVerdict } from "@/lib/agent-api/test-verdict";
 import { releaseClaim } from "@/lib/agent-api/release";
-import { claimIssue } from "@/lib/agent-api/claims";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { revalidateIssue } from "@/lib/revalidate-issue";
+import { publish } from "@/lib/agent-api/events";
+import { isWaitingForWork, moveTo } from "@/lib/issue-substatus";
+import { statusChangedSummary } from "@/lib/activity-log";
 
 /**
  * Steps a person takes from the issue page through their own agent
@@ -110,14 +112,69 @@ export async function releaseMyAgentAction(bugId: string, reason: string): Promi
 }
 
 /**
- * Claim it for my agent (#claims): the same claim the agent sends (POST /issues/{id}/claim), so it waits in the
- * issue's claim window like any other, and is refused for the same reasons (a paused agent, its work caps).
+ * Claim Ticket, from the ticket page: anyone with access to the project takes the ticket at once, through their agent.
+ * No claim window: the claim holds it now, with its clocks running, beside any other live claim. An Open (or Live ·
+ * Broken) ticket moves to In progress, and an unassigned one is assigned to them.
  */
-export async function claimForMyAgentAction(bugId: string): Promise<StepResult> {
+export async function claimTicketAction(bugId: string): Promise<StepResult> {
   const user = await requireUser();
-  const bug = await issueFor(bugId);
-  if (!bug) return { error: "Issue not found" };
+  const bug = await prisma.bug.findFirst({
+    where: { id: bugId, isDeleted: false },
+    select: { id: true, number: true, organisationId: true, projectId: true, status: true, substatus: true, assigneeId: true },
+  });
+  if (!bug) return { error: "Ticket not found" };
+  const [membership, projectMember] = await Promise.all([
+    prisma.membership.findUnique({ where: { organisationId_userId: { organisationId: bug.organisationId, userId: user.id } }, select: { id: true } }),
+    prisma.projectMembership.findUnique({ where: { projectId_userId: { projectId: bug.projectId, userId: user.id } }, select: { id: true } }),
+  ]);
+  if (!membership && !projectMember) return { error: "Only people in this project can claim its tickets." };
+  if (bug.status === "closed" || bug.status === "resolved") return { error: "This ticket is finished; there is nothing to claim." };
   const agent = await webAgentFor(user.id, bug.organisationId);
   if (!agent) return { error: NO_AGENT };
-  return run(() => claimIssue(agent, bug.id, { projectId: bug.projectId }));
+
+  try {
+    const claimed = await prisma.$transaction(async (tx) => {
+      const mine = await tx.issueClaim.findFirst({
+        where: { bugId: bug.id, agentId: agent.agentId, releasedAt: null, status: { in: ["requested", "active"] } },
+        select: { id: true, status: true },
+      });
+      const now = new Date();
+      if (mine?.status === "active") return false;
+      const claim = mine
+        ? await tx.issueClaim.update({ where: { id: mine.id }, data: { status: "active", claimedAt: now, clockStartedAt: now } })
+        : await tx.issueClaim.create({
+            data: { bugId: bug.id, beneficiaryUserId: user.id, agentId: agent.agentId, status: "active", claimedAt: now, clockStartedAt: now },
+          });
+      if (isWaitingForWork(bug.substatus)) {
+        await tx.bug.update({ where: { id: bug.id }, data: { ...moveTo("in_progress"), ...(bug.assigneeId ? {} : { assigneeId: user.id }) } });
+        await tx.bugActivity.create({
+          data: {
+            bugId: bug.id,
+            actorId: user.id,
+            type: "status_changed",
+            summary: statusChangedSummary(bug.substatus, "in_progress"),
+            metadata: { field: "status", from: bug.substatus, to: "in_progress", via: "claim_ticket", claimId: claim.id },
+          },
+        });
+      } else if (!bug.assigneeId) {
+        await tx.bug.update({ where: { id: bug.id }, data: { assigneeId: user.id } });
+      }
+      await publish(tx, {
+        organisationId: bug.organisationId,
+        type: "claim.accepted",
+        actorAgentId: agent.agentId,
+        bugId: bug.id,
+        projectId: bug.projectId,
+        payload: { claimId: claim.id, issueId: bug.id, projectId: bug.projectId, beneficiaryUserId: user.id, via: "claim_ticket" },
+      });
+      return true;
+    });
+    if (!claimed) return { error: "You already have this ticket." };
+  } catch (error) {
+    console.error("[claim-ticket] failed", error);
+    return { error: "That didn't work. Please try again." };
+  }
+  revalidatePath("/[org]/[project]", "layout");
+  revalidateIssue();
+  return { ok: true };
 }

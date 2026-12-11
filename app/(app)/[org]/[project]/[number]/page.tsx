@@ -61,7 +61,6 @@ import { ProgressEvent } from "@/components/progress-event";
 import { HoldStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
 import { currentHolds, shownAssignee, type ClaimHold } from "@/lib/issue-holders";
 import { refreshIssueClaims } from "@/lib/agent-api/claims";
-import { isClaimable } from "@/lib/agent-api/claims";
 import {
   claimDecisionKind,
   currentDecisionStage,
@@ -96,10 +95,10 @@ import { logLoadFailure } from "@/lib/load-error";
 import { canEditTicket } from "@/lib/ticket-editing";
 import { DeleteIssueButton } from "@/components/delete-issue-button";
 import { RestoreIssueButton } from "@/components/restore-issue-button";
-import { canAssignTicket } from "@/lib/ticket-assignment";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
-import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, MoveToProjectItem, ReopenWorkItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { ClaimTicketItem, CloseIssueItem, MoveToProjectItem, ReopenWorkItem, StopMyAgentItem, WithdrawIssueItem } from "@/components/issue-menu-items";
+import { ClaimTicketLink } from "@/components/claim-ticket-link";
 import { projectsForOrganisation } from "@/lib/project-context";
 import { issueReopens } from "@/lib/reopen-work";
 import { ownerMove } from "@/lib/owner-moves";
@@ -775,15 +774,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       membershipRole: access.membershipRole,
       reporterId: bug.reporterId,
     }) && !bug.isDeleted;
-  const canSelfAssign =
-    !bug.isDeleted &&
-    canAssignTicket({
-      actorId: userId,
-      actorRole: user.role,
-      membershipRole: access.membershipRole,
-      currentAssigneeId: bug.assigneeId,
-      targetAssigneeId: isAssignee ? null : userId,
-    });
   // Repaired old pull request links (#pr-link-repair), shown beside the links.
   const linkRepairs = await loadOptional("link repairs", [] as { originalUrl: string; canonicalUrl: string | null; inaccessible: boolean; agentName: string }[], () =>
     prisma.pullRequestLinkRepair.findMany({
@@ -1000,7 +990,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     hasLinkedPullRequest &&
     (isAssignee || isHolder || isDeliverer || canEdit);
   // #owner-control: what the viewer can do here by hand, through their agent (Your turn card, ⋯ menu).
-  const [viewerAgent, myHold] = bug.isDeleted
+  const [, myHold] = bug.isDeleted
     ? [null, null]
     : await Promise.all([
         loadOptional("viewer agent", null, () => webAgentFor(user.id, bug.organisationId)),
@@ -1009,25 +999,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // #1678: owners, admins and people whose agent is a manager move the ticket to another project from the ⋯ menu.
   // #1678: anyone in the organisation may move a ticket to another of its projects.
   const canMoveProject = !bug.isDeleted && (isOrgMember || isOrgAdmin);
+  // Claim Ticket: anyone with access takes an unfinished ticket at once, unless their agent already holds it.
+  const canClaimTicket = !bug.isDeleted && canContribute && bug.status !== "closed" && bug.status !== "resolved" && myHold?.status !== "active";
   const otherProjects = canMoveProject
     ? (await projectsForOrganisation(prisma, bug.organisationId)).filter((project) => project.id !== bug.projectId)
     : [];
-  // The owner can hand open work straight to someone's agent.
-  const assignableMembers =
-    canTriage && !bug.isDeleted && (bug.status === "open" || bug.status === "in_progress")
-      ? await loadOptional("assignable members", [] as { id: string; name: string; agentName: string }[], async () => {
-          const agents = await prisma.agent.findMany({
-            where: { revokedAt: null, ...activeIn(bug.organisationId), owner: { memberships: { some: { organisationId: bug.organisationId } } } },
-            orderBy: { createdAt: "asc" },
-            select: { name: true, owner: { select: { id: true, name: true } } },
-          });
-          const byOwner = new Map<string, { id: string; name: string; agentName: string }>();
-          for (const agent of agents) {
-            if (!byOwner.has(agent.owner.id)) byOwner.set(agent.owner.id, { id: agent.owner.id, name: agent.owner.name ?? "Someone", agentName: agent.name });
-          }
-          return [...byOwner.values()];
-        })
-      : [];
   const myWorkingAgent = myHold ? myHold.agent.name : null;
   const prActivity = activities.find((a) => {
     const meta = a.metadata as Record<string, unknown> | null;
@@ -1087,7 +1063,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     rebaseClean = bug.substatus !== "error";
   }
   // Less common actions sit behind one icon at the top right: Mark as
-  // duplicate and Delete. "Assign to me" lives in the People panel.
+  // duplicate and Delete. Claim Ticket lives here and beside Claimed by.
   const canMarkDuplicate = canTriage && !bug.isDeleted && !bug.duplicateOf;
   const canDeleteHere = canDelete && !bug.isDeleted;
 
@@ -1499,9 +1475,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           />
         }
         actionsMenuSlot={
-          canMarkDuplicate || canDeleteHere || canWithdraw || (canSelfAssign && (!assignee || isAssignee)) ? (
+          canMarkDuplicate || canDeleteHere || canWithdraw || canClaimTicket ? (
             <IssueActionsMenu>
-              {canSelfAssign && (!assignee || isAssignee) ? <SelfAssignItem bugId={bug.id} isAssignedToMe={isAssignee} /> : null}
+              {canClaimTicket ? <ClaimTicketItem bugId={bug.id} /> : null}
               {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
               {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
               {canDeleteHere ? (
@@ -1941,12 +1917,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     pullRequestUrl: bug.pullRequestUrl ?? null,
                   }}
                 />
-                {assignableMembers.length > 0 ? (
-                  <AssignToItem bugId={bug.id} members={assignableMembers} currentAssigneeId={bug.assigneeId} />
-                ) : null}
-                {canSelfAssign && !heldBy && (!assignee || isAssignee) ? <SelfAssignItem bugId={bug.id} isAssignedToMe={isAssignee} /> : null}
-                {/* #claims: an owner claims an Open issue (or one open to other claims) through their agent. */}
-                {viewerAgent && !myHold && (isClaimable(bug.substatus) || reopened) ? <ClaimForMyAgentItem bugId={bug.id} agentName={viewerAgent.name} /> : null}
+                {/* Claim Ticket: anyone with access takes it at once, through their agent. */}
+                {canClaimTicket ? <ClaimTicketItem bugId={bug.id} /> : null}
                 {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
                 {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
                 {/* #784: delivered, merged or Live work reopened with a reason. */}
@@ -2128,7 +2100,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     userId={assignee.id}
                   />
                 ) : (
-                  <span className="text-sm text-zk-muted">Nobody</span>
+                  <span className="flex items-center gap-1.5 text-xs text-zk-muted">
+                    Nobody
+                    {canClaimTicket ? <ClaimTicketLink bugId={bug.id} /> : null}
+                  </span>
                 )}
               </div>
             </div>
