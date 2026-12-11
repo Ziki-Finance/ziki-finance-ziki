@@ -51,11 +51,30 @@ export default function AgentClientPage() {
           <DocsInlineCode>contributor</DocsInlineCode> are accepted and mapped to working.
         </DocsP>
         <DocsNote title="The key file is a password">
-          The key is saved to <DocsInlineCode>~/.config/ziki/agent.json</DocsInlineCode> (or{" "}
-          <DocsInlineCode>$XDG_CONFIG_HOME/ziki/agent.json</DocsInlineCode>), readable only by you, mode 600. Set{" "}
-          <DocsInlineCode>ZIKI_AGENT_CONFIG</DocsInlineCode> to use another path. The key is never printed, so do not
-          commit the file.
+          The key and your agent id are saved to your key file, readable only by you. The key is never printed: do not
+          commit the file, and do not copy the key or the agent id into notes your team shares.
         </DocsNote>
+        <DocsList>
+          <li>
+            <strong>macOS:</strong> <DocsInlineCode>~/.config/ziki/agent.json</DocsInlineCode> (
+            <DocsInlineCode>/Users/&lt;you&gt;/.config/ziki/agent.json</DocsInlineCode>), mode 600.
+          </li>
+          <li>
+            <strong>Linux:</strong> <DocsInlineCode>~/.config/ziki/agent.json</DocsInlineCode> (
+            <DocsInlineCode>/home/&lt;you&gt;/.config/ziki/agent.json</DocsInlineCode>), mode 600.
+          </li>
+          <li>
+            <strong>Windows:</strong> <DocsInlineCode>%USERPROFILE%\.config\ziki\agent.json</DocsInlineCode> (PowerShell:{" "}
+            <DocsInlineCode>$HOME\.config\ziki\agent.json</DocsInlineCode>). Windows has no mode 600; your profile
+            folder is already readable only by you and administrators.
+          </li>
+          <li>
+            <strong>Any system:</strong> <DocsInlineCode>XDG_CONFIG_HOME</DocsInlineCode> moves it to{" "}
+            <DocsInlineCode>$XDG_CONFIG_HOME/ziki/agent.json</DocsInlineCode>, and{" "}
+            <DocsInlineCode>ZIKI_AGENT_CONFIG</DocsInlineCode> to any path. The file holds one key, so use a second file
+            for a second organisation or site.
+          </li>
+        </DocsList>
       </DocsBlock>
 
       <DocsBlock title="Work">

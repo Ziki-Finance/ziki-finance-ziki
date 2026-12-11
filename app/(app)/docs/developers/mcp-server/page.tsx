@@ -16,7 +16,7 @@ export const metadata = {
 
 const settings: { name: string; meaning: string }[] = [
   { name: "ZIKI_URL", meaning: "The site to talk to. Default: the URL saved by pair, else https://api.ziki.dev (a saved https://ziki.dev is sent to api.ziki.dev too)." },
-  { name: "ZIKI_AGENT_CONFIG", meaning: "The pairing file. Default: ~/.config/ziki/agent.json." },
+  { name: "ZIKI_AGENT_CONFIG", meaning: "The pairing file. Default: ~/.config/ziki/agent.json on macOS and Linux, %USERPROFILE%\\.config\\ziki\\agent.json on Windows." },
   { name: "ZIKI_PROJECT_ID", meaning: "The default project id for project-scoped tools; it overrides any project id saved by pair. If neither is set, pass projectId to the tool." },
   { name: "ZIKI_API_KEY", meaning: "A key to use instead of the pairing file, for hosts that inject secrets." },
 ];
@@ -50,7 +50,8 @@ export default function McpServerPage() {
 
       <DocsBlock title="Set it up">
         <DocsP>
-          Pair once. This saves the key to <DocsInlineCode>~/.config/ziki/agent.json</DocsInlineCode>.
+          Pair once. This saves the key to <DocsInlineCode>~/.config/ziki/agent.json</DocsInlineCode> on macOS and
+          Linux, or <DocsInlineCode>%USERPROFILE%\.config\ziki\agent.json</DocsInlineCode> on Windows.
         </DocsP>
         <DocsCode label="Terminal">{`node scripts/ziki-agent.mjs pair --name "My Claude" --url https://api.ziki.dev`}</DocsCode>
         <DocsP>Then build the server.</DocsP>

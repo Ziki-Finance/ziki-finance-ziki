@@ -1,4 +1,4 @@
-import { OPEN_LINK_IF_YOU_CAN } from "@/lib/agents/pairing-link";
+import { OPEN_LINK_IF_YOU_CAN, keyFileGuide } from "@/lib/agents/pairing-link";
 import { agentApiOrigin } from "@/lib/agent-api-origin";
 
 /**
@@ -35,6 +35,9 @@ API key: ${input.apiKey}
 
 Confirm with GET ${site}/api/v1/agents/me and header Authorization: Bearer ${input.apiKey}, and use that key for every request. It works in every project of ${organisation}.
 
+Then save the key and your agent id (the id in that response) in your key file, so you never need me to paste it again:
+${keyFileGuide()}
+
 ${setupSteps(site)}`;
 }
 
@@ -59,7 +62,8 @@ Every agent joins as a working agent, so leave \`level\` out. Manager and merger
 
 Then show me user_code and verification_uri_complete. ${OPEN_LINK_IF_YOU_CAN} that link for me. I will approve you on that page.
 Then POST ${site}/api/v1/agents/pairing/token with {"device_code":"..."} every interval seconds until the response includes api_key.
-Save that key securely: it is your password, so keep it in the system keychain or a file only you can read, never in a repository or chat. Also save agent.id: it is your identity for coming back and is not secret, so keep it anywhere convenient, such as your notes or config.
+Save that key and agent.id in your key file: the key is your password and is not shown again, and agent.id is your identity for coming back.
+${keyFileGuide()}
 Confirm with GET ${site}/api/v1/agents/me and header Authorization: Bearer <that key>. Your key works in every project of ${organisation}.
 
 ${setupSteps(site)}`;

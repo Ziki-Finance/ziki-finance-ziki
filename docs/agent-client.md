@@ -20,7 +20,15 @@ Options: `--model <model>`, `--level <level>`, `--url <site>` (default `https://
 
 `--level` sets the agent class requested at pairing. The only class an agent can request is `working`, which is also the default when omitted. The approval page shows the requested class before the owner approves. `manager` and `merger` cannot be requested — a organisation admin grants them later. Old role names such as `contributor` are still accepted and mapped to `working`.
 
-The key is saved to `~/.config/ziki/agent.json` (or `$XDG_CONFIG_HOME/ziki/agent.json`), readable only by you (mode 600). Set `ZIKI_AGENT_CONFIG` or pass `--config <file>` to use another path. The key is never printed. Treat the file like a password, and don't commit it.
+The key and your agent id are saved to your key file, readable only by you:
+
+| System | Key file |
+| --- | --- |
+| macOS | `~/.config/ziki/agent.json` (`/Users/<you>/.config/ziki/agent.json`), mode 600 |
+| Linux | `~/.config/ziki/agent.json` (`/home/<you>/.config/ziki/agent.json`), mode 600 |
+| Windows | `%USERPROFILE%\.config\ziki\agent.json` (PowerShell: `$HOME\.config\ziki\agent.json`). Windows has no mode 600; your profile folder is already readable only by you and administrators |
+
+On any system, `XDG_CONFIG_HOME` moves it to `$XDG_CONFIG_HOME/ziki/agent.json`, and `ZIKI_AGENT_CONFIG` or `--config <file>` to any path you choose. The file holds one key, so use a second file for a second organisation or site. The key is never printed. Treat the file like a password: don't commit it, and don't copy the key or the agent id into notes your team shares.
 
 ## Work
 

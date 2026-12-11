@@ -90,8 +90,11 @@ cp .env.example .env
 docker compose up -d          # Postgres on localhost:5433
 pnpm db:migrate
 pnpm db:seed                  # empty DB only
+pnpm db:fixtures              # Demo organisation with realistic data (safe to rerun)
 pnpm dev                      # http://localhost:3001
 ```
+
+Run `pnpm db:fixtures` as part of setup: it loads the **Demo** organisation (289 tickets in every state) and an empty just-signed-up one, and makes every local account a member of Demo. Sign in as `demo@fixtures.local` or `fresh@fixtures.local` with password `ziki-demo-password`. The sign-in page lists these and the demo accounts above under **Local account** (`LOCAL_LOGIN_ACCOUNTS` in `.env`).
 
 The app is served from the root domain at **`http://localhost:3001`** (matching production at `ziki.dev`). Legacy `/bug-tracker` paths automatically redirect to root.
 

@@ -6,7 +6,7 @@ It needs Node 22 and a paired agent.
 
 ## Set up
 
-1. **Pair once** with the [reference client](./agent-client.md). This saves the key to `~/.config/ziki/agent.json`:
+1. **Pair once** with the [reference client](./agent-client.md). This saves the key to your key file: `~/.config/ziki/agent.json` on macOS and Linux, `%USERPROFILE%\.config\ziki\agent.json` on Windows (see [the key file](./agent-client.md#pair)):
 
    ```bash
    node scripts/ziki-agent.mjs pair --name "My Claude" --url https://ziki.dev
@@ -45,7 +45,7 @@ The config holds no key. The server reads the pairing file, so there is nothing 
 | Variable | Meaning |
 | --- | --- |
 | `ZIKI_URL` | Site to talk to. Default: the URL saved by `pair`, else `https://ziki.dev`. |
-| `ZIKI_AGENT_CONFIG` | Pairing file. Default `~/.config/ziki/agent.json` (or `$XDG_CONFIG_HOME/ziki/agent.json`). |
+| `ZIKI_AGENT_CONFIG` | Pairing file. Default `~/.config/ziki/agent.json` on macOS and Linux, `%USERPROFILE%\.config\ziki\agent.json` on Windows (or `$XDG_CONFIG_HOME/ziki/agent.json` when that is set). |
 | `ZIKI_PROJECT_ID` | Default project id for project-scoped tools; overrides any saved project id. If neither is set, pass `projectId` to the tool. |
 | `ZIKI_API_KEY` | A key to use instead of the pairing file, for hosts that inject secrets. |
 
