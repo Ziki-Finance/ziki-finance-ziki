@@ -19,8 +19,7 @@ import {
 import { acceptShareLink, resetShareLink, revokeShareLink } from "@/lib/share-invites";
 import { prisma } from "@/lib/prisma";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
-import { invalidateAllWorkflows } from "@/lib/workflow";
-import { organisationApprovalsSchema, organisationReviewSchema } from "@/lib/workflow-config";
+import { organisationReviewSchema } from "@/lib/workflow-config";
 
 import { RATE_LIMIT_MESSAGE, consumeRateLimit } from "@/lib/rate-limit";
 import {
@@ -129,35 +128,7 @@ export async function renameOrganisationAction(formData: FormData): Promise<void
 }
 
 /**
- * The organisation's human approval settings (#human-approval-gate): its own rules, added to the defaults and before
- * each project's, and how many people approve a held idea or pull request in projects that set no count of their own.
- * Owners and admins.
- */
-export async function updateOrganisationHumanApprovalAction(formData: FormData): Promise<void> {
-  const user = await requireUser();
-  const organisationId = String(formData.get("organisationId") ?? "");
-  const organisation = await memberOrganisationById(prisma, user.id, organisationId);
-  if (!organisation) redirect("/organisations");
-  const back = await orgSettingsPath();
-  if (!(await isAdminOfOrganisation(user, organisationId))) {
-    redirect(`${back}?section=approval&error=${encodeURIComponent("Only owners and admins can change the human approval settings.")}`);
-  }
-  const rules = String(formData.get("humanApprovalRules") ?? "").trim();
-  if (rules.length > 8000) redirect(`${back}?section=approval&error=${encodeURIComponent("Human approval rules must be 8,000 characters or fewer.")}`);
-  const needed = organisationApprovalsSchema.safeParse(Number(formData.get("humanApprovalsNeeded")));
-  if (!needed.success) redirect(`${back}?section=approval&error=${encodeURIComponent(needed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
-  await prisma.organisation.update({
-    where: { id: organisationId },
-    data: { humanApprovalRules: rules || null, humanApprovalsNeeded: needed.data },
-  });
-  // Every project without its own count reads the organisation's.
-  invalidateAllWorkflows();
-  revalidatePath("/", "layout");
-  redirect(`${back}?section=approval&notice=${encodeURIComponent("Human approval settings saved.")}`);
-}
-
-/**
- * #jev-review: how many people (the filer may be one, #1643) approve an idea Jev held for review, and for escalated review.
+ * #jev-review: how many people (the filer may be one, #1643) verify an idea Jev held for review, and for escalated review.
  * A held idea keeps the count it was held with; a new count applies to ideas held from now on. Owners and admins.
  */
 export async function updateOrganisationReviewAction(formData: FormData): Promise<void> {
@@ -170,10 +141,10 @@ export async function updateOrganisationReviewAction(formData: FormData): Promis
     redirect(`${back}?section=review&error=${encodeURIComponent("Only owners and admins can change the ticket review settings.")}`);
   }
   const parsed = organisationReviewSchema.safeParse({
-    reviewApprovalsNeeded: Number(formData.get("reviewApprovalsNeeded")),
-    escalatedReviewApprovalsNeeded: Number(formData.get("escalatedReviewApprovalsNeeded")),
+    reviewVerificationsNeeded: Number(formData.get("reviewVerificationsNeeded")),
+    escalatedReviewVerificationsNeeded: Number(formData.get("escalatedReviewVerificationsNeeded")),
   });
-  if (!parsed.success) redirect(`${back}?section=review&error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
+  if (!parsed.success) redirect(`${back}?section=review&error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the number of verifications.")}`);
   await prisma.organisation.update({ where: { id: organisationId }, data: parsed.data });
   revalidatePath("/", "layout");
   redirect(`${back}?section=review&notice=${encodeURIComponent("Ticket review settings saved.")}`);

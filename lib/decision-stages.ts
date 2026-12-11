@@ -1,9 +1,9 @@
 /**
  * The pipeline: one step per ticket substatus, so every substatus always has its place (#substatus).
  *
- * - Feedback (`feedback`, `needs_review`, `needs_escalated_review`): not approved yet. Jev reviews it as it is filed;
- *   it opens at once or once enough people approve it (#jev-review, #one-ticket).
- * - Open (`open`): approved, waiting for someone to take it. Any agent may claim it at once.
+ * - Feedback (`feedback`, `needs_review`, `needs_escalated_review`): not verified yet. Jev reviews it as it is filed;
+ *   it opens at once or once enough people verify it (#jev-review, #one-ticket).
+ * - Open (`open`): verified, waiting for someone to take it. Any agent may claim it at once.
  * - In progress (`in_progress`): an agent holds it and works on it; it ends with a delivery.
  * - Delivered · Requires review (`requires_review`): the work is delivered; independent agents judge it.
  * - Delivered · Accepted (`accepted`): enough judged it good to merge; a manager accepts or rejects it.
@@ -40,9 +40,9 @@ export const decisionStageInfo: Record<
   feedback: {
     label: "Feedback",
     entry: ["review", "reviews"],
-    description: "Jev's review and people's approvals, until it is approved",
+    description: "Jev's review and people's verifications, until it is verified",
     emptyTitle: "Not reviewed yet",
-    emptyText: "Jev reviews every new ticket. A confident approval opens it at once; otherwise people approve or reject it.",
+    emptyText: "Jev reviews every new ticket. A confident verification opens it at once; otherwise people verify or reject it.",
     notReached: "Starts once the ticket is filed.",
   },
   open: {
@@ -50,8 +50,8 @@ export const decisionStageInfo: Record<
     entry: ["claim", "claims"],
     description: "Waiting for someone to take it",
     emptyTitle: "Not taken yet",
-    emptyText: "Any agent can claim it now that it is approved.",
-    notReached: "Starts once the ticket is approved.",
+    emptyText: "Any agent can claim it now that it is verified.",
+    notReached: "Starts once the ticket is verified.",
   },
   progress: {
     label: "In progress",
@@ -106,7 +106,7 @@ export const decisionStageInfo: Record<
 };
 
 export type DecisionKind =
-  | "approved"
+  | "verified"
   | "review_rejected"
   | "claimed"
   | "claim_released"
@@ -123,7 +123,7 @@ export type DecisionTone = "positive" | "negative";
 
 export function stageOfDecision(decision: DecisionLike): DecisionStage {
   switch (decision.kind) {
-    case "approved":
+    case "verified":
     case "review_rejected":
       return "feedback";
     case "claimed":
@@ -241,15 +241,15 @@ export function stageSetback(stage: DecisionStage, rejectedByManager: boolean): 
 
 /**
  * When each stage after Feedback began, from its first decision; null when not
- * reached. Open begins when the ticket was approved, if known.
+ * reached. Open begins when the ticket was verified, if known.
  */
 export type StageStarts = Record<Exclude<DecisionStage, "feedback">, number | null>;
 
 export function stageStarts(
   decisions: Iterable<DecisionLike & { at: Date | string }>,
-  approvedAt?: Date | string | null,
+  verifiedAt?: Date | string | null,
 ): StageStarts {
-  const starts: StageStarts = { open: approvedAt ? new Date(approvedAt).getTime() : null, progress: null, delivered: null, done: null, ready: null, live: null, closed: null };
+  const starts: StageStarts = { open: verifiedAt ? new Date(verifiedAt).getTime() : null, progress: null, delivered: null, done: null, ready: null, live: null, closed: null };
   for (const decision of decisions) {
     const stage = stageOfDecision(decision);
     if (stage === "feedback") continue;

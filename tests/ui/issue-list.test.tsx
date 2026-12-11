@@ -11,7 +11,7 @@ import type { ReactElement } from "react";
 const count = vi.hoisted(() => vi.fn());
 const findMany = vi.hoisted(() => vi.fn());
 // #one-ticket: Feedback tickets (the New tab's lists) are Bug rows too; the fake database below hands any query
-// for status feedback, or the closed-before-approval list, to these two, so the tests can tell them apart.
+// for status feedback, or the closed-before-verification list, to these two, so the tests can tell them apart.
 const ideaCount = vi.hoisted(() => vi.fn());
 const ideaFindMany = vi.hoisted(() => vi.fn());
 // Each idea's votes by opinion, to mark bad ideas red (#idea-rejected).
@@ -156,17 +156,15 @@ const IDEA = {
   closeEvidence: null,
   closedAt: null,
   jevEvaluatedAt: null,
-  humanApprovalKind: null,
   status: "feedback",
   // #jev-review: Jev held it for one more person.
   substatus: "needs_review",
-  reviewApprovalsNeeded: 1,
+  reviewVerificationsNeeded: 1,
   reporterId: "rita",
   beneficiaryUserId: null,
   createdByAgent: null,
   reviews: [],
   reporter: { name: "Rita Reporter" },
-  _count: { humanApprovals: 0 },
 };
 
 /** Renders `/zedu/acme/issues/<status>`, or `/zedu/acme/ideas` when no status is given. */
@@ -222,8 +220,8 @@ describe("issue list layout", () => {
     // A card unfolds in place for a quick glance; the whole idea is a link inside it.
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("Idea #12");
-    // New Ideas are the Overview's cards (#work-feed): a held idea offers Approve, with where its review stands (#jev-review).
-    expect(html).toMatch(/aria-label="Approve idea #12: Needs review \(0 of 1\)"/);
+    // New Ideas are the Overview's cards (#work-feed): a held idea offers Verify, with where its review stands (#jev-review).
+    expect(html).toMatch(/aria-label="Verify idea #12: Needs review \(0 of 1\)"/);
     expect(html).not.toContain("score 2/4");
     expect(html).not.toMatch(/click to mark important/);
     // No issue row matches an idea list.

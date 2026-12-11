@@ -30,7 +30,10 @@ export function ClockFace({
   caption,
   tone = "plain",
   refreshAt = null,
+  small = false,
 }: {
+  /** Small text on one line ("27 days, 8 hours"), as on the Status timeline; the caption is its tooltip. */
+  small?: boolean;
   /** ISO time it counts up from. */
   since: string;
   caption: string;
@@ -57,6 +60,15 @@ export function ClockFace({
 
   const span = now > 0 ? clockSpan(now - new Date(since).getTime()) : null;
   const warn = tone === "warn";
+
+  if (small) {
+    return (
+      <span data-testid="clock-face" role="timer" aria-live="off" title={caption} className={`whitespace-nowrap text-[12px] font-medium tabular-nums ${warn ? "text-zk-warn-fg" : "text-zk-muted"}`}>
+        {span ? span.map(({ count, unit }) => `${count} ${unit}`).join(", ") : "–"}
+        <span className="sr-only">: {caption}</span>
+      </span>
+    );
+  }
 
   return (
     <div data-testid="clock-face" className="flex flex-col items-center gap-1 py-1">

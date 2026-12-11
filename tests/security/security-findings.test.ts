@@ -18,7 +18,7 @@ const db = vi.hoisted(() => ({
   $extends: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-vi.mock("@/lib/workflow", () => ({ workflowFor: async () => ({ humanApprovalsNeeded: 1 }) }));
+vi.mock("@/lib/workflow", () => ({ workflowFor: async () => ({}) }));
 
 import {
   agentAccess,

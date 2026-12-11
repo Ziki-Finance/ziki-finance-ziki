@@ -37,8 +37,6 @@ import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackF
 import { IDEA_KINDS, IDEA_KIND_PARAM, WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, ideaKindOf, ideaKindWhere, parseIdeaKind, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
 import { ComingSoonPanel } from "@/components/coming-soon-panel";
 import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
-import { HeldIdeas, type HeldIdeaRow } from "@/components/held-ideas";
-import { HELD_FIRST, HELD_SELECT, approvalsNeededFor, heldKindOf, listHeldIdeas } from "@/lib/held-ideas";
 import { WORK_TAG_TONE, whatsNext } from "@/lib/whats-next";
 import { CLAIM_REOPEN_MS, claimClock, clockElapsed, type ClockInput } from "@/lib/claim-clock";
 import { IDEA_SORT_COOKIE, ISSUE_SORT_COOKIE, getIdeaOrderBy, parseIdeaSort } from "@/lib/list-sort";
@@ -155,8 +153,8 @@ const YOUR_CALL_STATUS = "your_call";
 /** Your Work: the issues assigned to you (a claim held for you), a stage of its own shown only while there are any. */
 const YOUR_WORK_STATUS = "your_work";
 /**
- * Project Overview's list tab: Work Feed (the default), `features` (Human Review: everything waiting for a person, the
- * ideas Jev held for review and the ones held for human approval) or `delivered`. The old Design Changes tab
+ * Project Overview's list tab: Work Feed (the default), `features` (Human Review: everything waiting for a person, one
+ * list, each ticket Jev held showing why, #1708) or `delivered`. The old Design Changes tab
  * (`view=design`) is part of Human Review now and opens it. `autotest`: agents testing the app on their own (Your App
  * only). `ideas`: Marketing only. Both say Coming soon for now.
  */
@@ -178,7 +176,7 @@ const FEED_PAGE_SIZE = 30;
 /**
  * The Work Feed's sections (#work-feed-sections), top to bottom: In Progress (work under way, stalled work included,
  * each stalled card saying why), Todo (open, nobody on it yet) and Delivered (every delivered stage, from Requires review to
- * Live work waiting for your approval). `?section=` shows one of them in full.
+ * Live work waiting for you to confirm it). `?section=` shows one of them in full.
  */
 const OVERVIEW_SECTION_PARAM = "section";
 const FEED_SECTIONS = [
@@ -206,21 +204,21 @@ function currentTime(): number {
   return Date.now();
 }
 
-/** Delivered work that was approved (good to merge) and isn't Live yet: on the Live tab, not Done. */
-const APPROVED_SUBSTATUSES: Substatus[] = ["accepted", "ready_to_merge", "error", "awaiting_release"];
+/** Delivered work that was accepted (good to merge) and isn't Live yet: on the Live tab, not Done. */
+const ACCEPTED_SUBSTATUSES: Substatus[] = ["accepted", "ready_to_merge", "error", "awaiting_release"];
 /**
- * The Live tab (#live-confirmed): delivered work that was approved, from good to merge through merging, and Live
- * work someone confirmed looks fine. Once approved it leaves Done for here.
+ * The Live tab (#live-confirmed): delivered work that was accepted, from good to merge through merging, and Live
+ * work someone confirmed looks fine. Once accepted or confirmed it leaves Done for here.
  */
 const DELIVERED_TAB_WHERE: Prisma.BugWhereInput = {
-  OR: [{ substatus: { in: APPROVED_SUBSTATUSES } }, { status: "resolved", liveConfirmedAt: { not: null } }],
+  OR: [{ substatus: { in: ACCEPTED_SUBSTATUSES } }, { status: "resolved", liveConfirmedAt: { not: null } }],
 };
 
 /** Which issues one Work Feed section holds (#work-feed-sections), as of now. */
 function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
   if (section === "needs") {
-    // Done (#delivered-section): what waits for your approval: delivered work being judged, and Live work you haven't
-    // said looks fine yet. Once approved it moves to the Live tab (DELIVERED_TAB_WHERE).
+    // Done (#delivered-section): what waits for you: delivered work being judged, and Live work you haven't
+    // said looks fine yet. Once accepted or confirmed it moves to the Live tab (DELIVERED_TAB_WHERE).
     return { OR: [
       { substatus: "requires_review" },
       { status: "resolved", substatus: { not: "merged_broken" }, liveConfirmedAt: null },
@@ -317,7 +315,7 @@ const OVERVIEW_TAB_ICONS: Record<OverviewTab, string> = {
 const tabShown = (tab: OverviewTab, area: string | null) => (tab === "autotest" ? !area : tab === "ideas" ? area === "marketing" : true);
 /** The tabs that say Coming soon, in place of a list. */
 const COMING_SOON: Partial<Record<OverviewTab, { title: string; description: string }>> = {
-  autotest: { title: "Autotest", description: "Agents will test your app on their own, the way a person would, and file what they find as Fixes and Features for you to approve." },
+  autotest: { title: "Autotest", description: "Agents will test your app on their own, the way a person would, and file what they find as Fixes and Features for you to verify." },
   ideas: { title: "Ideas", description: "Marketing ideas for your site will gather here, for you to pick the ones worth doing." },
 };
 function TabIcon({ tab }: { tab: OverviewTab }) {
@@ -330,8 +328,8 @@ function TabIcon({ tab }: { tab: OverviewTab }) {
 /** What each Overview list tab says while it is empty (the Coming soon tabs say that instead). */
 const OVERVIEW_EMPTY: Record<Exclude<OverviewTab, "autotest" | "ideas">, { title: string; description: string }> = {
   all: { title: "No work yet", description: "Tell the agents what you want done in the box above: it shows up here as they take it on." },
-  features: { title: "Nothing waiting for review", description: "New tickets, features and design changes that need a person's OK show up here, until they're approved and become issues." },
-  delivered: { title: "Nothing approved yet", description: "Delivered work moves here from Done once it's approved, and Live work once someone confirms it looks fine." },
+  features: { title: "Nothing waiting for review", description: "New tickets, features and design changes that need a person's OK show up here, until they're verified and become issues." },
+  delivered: { title: "Nothing accepted yet", description: "Delivered work moves here from Done once it's accepted, and Live work once someone confirms it looks fine." },
 };
 /** Work Feed: everything not closed, live included. */
 const ALL_WORK_STATUSES = ["open", "in_progress", "done", "merge", "resolved"] as const;
@@ -711,7 +709,7 @@ export async function IssuesList({
   type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[]; hint?: string | null };
   const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>() };
   // Human Review (#ideas-section): everything still at the idea stage, the ideas Jev held for review included, this project's open ideas newest first,
-  // each with Approve while you may review it (#jev-review; marked once you approved it). The one the chat just filed flashes there.
+  // each with Verify while you may review it (#jev-review; marked once you verified it). The one the chat just filed flashes there.
   // On the organisation-wide list (every project), every project's ideas.
   // External feedback is reviewed in its portal. Its converted issue enters the normal feed.
   const ideasToOkWhere: Prisma.BugWhereInput = {
@@ -723,49 +721,34 @@ export async function IssuesList({
   const ideasPage = Math.max(1, Number.parseInt(toSingleQueryParam(params.page) ?? "1", 10) || 1);
   const ideasShownWhere: Prisma.BugWhereInput = ideaKind ? { AND: [ideasToOkWhere, ideaKindWhere(ideaKind, categoryTypes)] } : ideasToOkWhere;
   const [justAdded, ideasToOkCount, ideasShownCount] = feedView && overviewTab === "features"
-    ? await loadOrEmpty("ideas to approve", () => Promise.all([
+    ? await loadOrEmpty("ideas to verify", () => Promise.all([
         db.bug.findMany({
           where: ideasShownWhere,
-          // Held ideas (#human-approval-gate) first, so they plainly block; then newest first.
-          orderBy: [HELD_FIRST, { createdAt: "desc" }, { id: "desc" }],
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           skip: (ideasPage - 1) * NEW_TICKETS_SHOWN,
           take: NEW_TICKETS_SHOWN,
           select: {
-            ...HELD_SELECT,
             id: true, number: true, title: true, typeId: true, createdAt: true, projectId: true, reporter: { select: { name: true } }, project: { select: { slug: true, organisation: { select: { slug: true } } } },
             // #idea-screenshot: its first image (not a comment's), shown as the card's picture.
             attachments: { where: { commentId: null, contentType: { startsWith: "image/" } }, orderBy: { createdAt: "asc" }, take: 1, select: { id: true, filename: true, contentType: true, size: true } },
             // #jev-review: its review, and whether it is yours to review.
-            substatus: true, reviewApprovalsNeeded: true,
+            substatus: true, reviewVerificationsNeeded: true,
             reviews: { select: { reviewerId: true, decision: true } },
+            jevResult: true,
           },
-        }).then(async (rows) => {
-          const needed = await approvalsNeededFor(rows.map((row) => row.projectId));
+        }).then((rows) => {
           return rows.map((row) => ({
             id: row.id, number: row.number, title: row.title, at: row.createdAt, by: row.reporter?.name ?? null, href: ticketPath(refOf(row.project), row.number),
             projectName: allProjects ? projectNames.get(row.projectId) ?? null : null,
             files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
             ...ideaReviewFields(row, userId ?? null),
             kind: ideaKindOf(row, categoryTypes),
-            held: heldKindOf(row, needed),
           }));
         }),
         db.bug.count({ where: ideasToOkWhere }),
         ideaKind ? db.bug.count({ where: ideasShownWhere }) : Promise.resolve(-1),
       ]).then(([rows, all, shown]) => [rows, all, shown < 0 ? all : shown] as [JustAddedIdea[], number, number]), [[], 0, 0] as [JustAddedIdea[], number, number])
     : [[] as JustAddedIdea[], 0, 0];
-  // Also on Human Review (#human-approval-gate): every idea held for human approval, of any kind, listed first.
-  const heldIdeas: HeldIdeaRow[] = feedView && overviewTab === "features"
-    ? await loadOrEmpty("ideas held for approval", async () => (await listHeldIdeas(
-        allProjects ? { organisationId: organisationId ?? "" } : { projectId: project.id },
-        userId ?? null,
-      )).map((idea) => ({
-        id: idea.id, number: idea.number, title: idea.title,
-        approvals: idea.approvals, rejections: idea.rejections, needed: idea.needed, href: idea.href,
-        projectName: allProjects ? projectNames.get(idea.projectId) ?? null : null,
-        myDecision: idea.myDecision,
-      })), [] as HeldIdeaRow[])
-    : [];
   // Marketing's assets (`?assets=1`, #marketing-assets): the inbox shows every asset in place of the tasks, so none load.
   const assetsView = Boolean(marketing) && toSingleQueryParam(params.assets) === "1";
   const feed = feedView && !assetsView
@@ -833,9 +816,9 @@ export async function IssuesList({
             // The row's thumbnail: its files, else the delivery's screenshots (web links only).
             files: row.attachments.map((file) => ({ id: file.id, name: file.filename, type: file.contentType, size: file.size })),
             screenshots: webLinks(row.deliveries[0]?.screenshots),
-            // Approve is the good-to-merge judgement, given while the work waits for it.
-            canApprove: row.substatus === "requires_review",
-            approved: row.substatus === "accepted" || row.substatus === "ready_to_merge" || row.substatus === "error",
+            // Accept is the good-to-merge judgement, given while the work waits for it.
+            canAccept: row.substatus === "requires_review",
+            accepted: row.substatus === "accepted" || row.substatus === "ready_to_merge" || row.substatus === "error",
             // Live work waits for a person's "Looks fine" before it moves to Delivered (#live-confirmed).
             canConfirm: row.status === "resolved" && row.substatus !== "merged_broken" && !row.liveConfirmedAt,
             confirmed: Boolean(row.liveConfirmedAt),
@@ -959,8 +942,7 @@ export async function IssuesList({
         where: { AND: [{ ...(allProjects ? { organisationId } : { projectId: project.id }), isDeleted: false }, DELIVERED_TAB_WHERE] },
       }), 0)
     : 0;
-  // What waits on the Human Review tab: open ideas waiting for a person's OK (#ideas-section), held ones
-  // (#human-approval-gate) among them.
+  // What waits on the Human Review tab: open ideas waiting for a person's OK (#ideas-section).
   const newTicketsCount = withOverviewLook
     ? justAdded.length > 0
       ? ideasToOkCount
@@ -1264,7 +1246,7 @@ export async function IssuesList({
   const liveChecks = await loadOrEmpty("live checks", () => loadLiveChecks(bugs.filter((bug) => bug.status === "resolved")), new Map<string, LiveCheck>());
   // #live-confirm: what each agent found, for the Live rows on this page, shown when a row is opened.
   const liveConfirmations = await loadOrEmpty("live confirmations", () => loadProdConfirmations(bugs.filter((bug) => liveChecks.has(bug.id)).map((bug) => bug.id)), new Map<string, ProdConfirmation[]>());
-  // #one-ticket: the New tab's lists read Feedback tickets (not approved yet), in the same organisation, project and
+  // #one-ticket: the New tab's lists read Feedback tickets (not verified yet), in the same organisation, project and
   // search scope as the other tabs. A draft is a person's ticket not yet written up in the standard headings.
   const ideaWhere: Prisma.BugWhereInput = {
     // Keep public feedback out of these lists, counts and categories: it is reviewed in its portal.
@@ -1289,7 +1271,7 @@ export async function IssuesList({
     ...(creatorId ? { AND: [{ reporterId: creatorId }] } : {}),
     ...(workCategory ? { AND: [ideaCategoryWhere(workCategory, categoryTypes)] } : {}),
   };
-  // Turned down before they were approved (#idea-rejected), with the same scope and search as new ones: closed as
+  // Turned down before they were verified (#idea-rejected), with the same scope and search as new ones: closed as
   // rejected, invalid or in the wrong project.
   const rejectedIdeaWhere: Prisma.BugWhereInput = { ...ideaWhere, status: "closed", closeReason: { in: ["rejected", "invalid", "wrong_project"] } };
   // #jev-review: Needs my review, the open ideas held for review that the viewer may still review (`?review=mine`).
@@ -1382,20 +1364,17 @@ export async function IssuesList({
           delete ideaRowWhere.OR;
           ideaRowWhere.id = { in: indexedIdeaIds };
         }
-        // Open ideas held for human approval (#human-approval-gate) lead, whatever the sort, so they plainly block.
-        const ideaOrderBy = ideasView === "rejected" ? getIdeaOrderBy(currentIdeaSort) : [HELD_FIRST, ...getIdeaOrderBy(currentIdeaSort)];
+        const ideaOrderBy = getIdeaOrderBy(currentIdeaSort);
         let rows = await db.bug.findMany({
           where: ideaRowWhere,
           orderBy: ideaOrderBy,
           skip: indexedIdeaIds ? 0 : ideaPagination.skip,
           take: indexedIdeaIds ? indexedIdeaIds.length : ideaPagination.take,
           select: {
-            ...HELD_SELECT,
             id: true, number: true, title: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true, priority: true, priorityVoteCount: true, intakeState: true, intakeAskedAt: true,
             status: true, closeReason: true, closeEvidence: true, closedAt: true, jevEvaluatedAt: true,
             ...IDEA_REVIEW_SELECT,
             reporter: { select: { name: true } },
-            _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
           },
         });
         let validatedRows = rows;
@@ -1416,14 +1395,12 @@ export async function IssuesList({
         }
         if (indexedIdeaIds && (forcePgIdeaFallback || validatedRows.length < Math.min(ideaPagination.take, Math.max(0, ideaPagination.totalCount - ideaPagination.skip)))) {
           rows = await db.bug.findMany({ where: originalIdeaWhere, orderBy: ideaOrderBy, skip: ideaPagination.skip, take: ideaPagination.take, select: {
-            ...HELD_SELECT,
             id: true, number: true, title: true, projectId: true, createdAt: true, updatedAt: true, summary: true, description: true, priority: true, priorityVoteCount: true, intakeState: true, intakeAskedAt: true,
             status: true, closeReason: true, closeEvidence: true, closedAt: true, jevEvaluatedAt: true,
             ...IDEA_REVIEW_SELECT,
-            reporter: { select: { name: true } }, _count: { select: { humanApprovals: { where: { decision: "approved" } } } },
+            reporter: { select: { name: true } },
           } });
         } else rows = validatedRows;
-        const approvalsNeeded = await approvalsNeededFor(rows.map((row) => row.projectId));
         const myIdeaVotes = await loadOrEmpty("idea priority votes", async () => userId
           ? new Map((await prisma.priorityVote.findMany({ where: { userId, agentId: null, bugId: { in: rows.map((row) => row.id) } }, select: { bugId: true, level: true } })).map((vote) => [vote.bugId!, vote.level] as const))
           : new Map<string, number>(), new Map<string, number>());
@@ -1445,7 +1422,7 @@ export async function IssuesList({
             review: review.review,
             canReview: review.canReview,
             myReview: review.myReview,
-            held: row.status === "feedback" && row.jevEvaluatedAt === null ? heldKindOf(row, approvalsNeeded) : null,
+            reviewCategory: review.reviewCategory,
             // #754: follow-up questions unanswered for 72 hours.
             waitingOnYou: isWaitingOnReporter(row.intakeState, row.intakeAskedAt),
             priority: { value: row.priority, votes: row.priorityVoteCount, yourVote: myIdeaVotes.get(row.id) ?? null, canVote: canContribute && row.status === "feedback" },
@@ -1810,7 +1787,7 @@ export async function IssuesList({
 
         {isNewIdeasView ? <div className="flex flex-wrap items-center justify-between gap-2">{overviewTabs}</div> : null}
         {isNewIdeasView ? (
-          // The Overview's New Ideas tab: the Work Feed's cards, with Approve on each idea you can still approve.
+          // The Overview's New Ideas tab: the Work Feed's cards, with Verify on each idea you can still verify.
           <IdeaFeed slug={ref} ideas={ideaRows} empty={qParam ? <p className="m-0 text-sm text-zk-muted">No new ideas match that search.</p> : <IdeasWelcome projectId={project.id} />} />
         ) : isIdeasView ? (
           <IdeasList
@@ -1848,11 +1825,10 @@ export async function IssuesList({
           <WorkFeed
             items={feed.items}
             groups={feed.groups?.map((group) => ({ ...group, moreHref: group.count > group.items.length ? sectionHref(group.key) : null }))}
-            // A held idea is listed once, in the held list above the rest.
-            justAdded={heldIdeas.length > 0 ? justAdded.filter((idea) => !heldIdeas.some((held) => held.id === idea.id)) : justAdded}
+            justAdded={justAdded}
             justAddedCount={ideasShownCount}
             // Marketing's assets (#marketing-assets): every asset, as grids, in place of the tasks.
-            lead={assetsView && marketing ? <AssetsGrid slug={ref} data={marketing.assets} /> : heldIdeas.length > 0 ? <HeldIdeas ideas={heldIdeas} /> : undefined}
+            lead={assetsView && marketing ? <AssetsGrid slug={ref} data={marketing.assets} /> : undefined}
             ideasTools={overviewTab === "features" ? (
               <>
                 {/* Fixes or Features: what kind of suggestion to list. */}

@@ -45,7 +45,7 @@ describe("RoleAccessBadge", () => {
     expect(can.textContent).toContain("Create and manage your agents");
 
     const cannot = screen.getByRole("list", { name: "You can't" });
-    expect(cannot.textContent).toContain("Approve tickets on their own");
+    expect(cannot.textContent).toContain("Verify tickets on their own");
     expect(cannot.textContent).toContain("Change organisation settings");
     expect(cannot.textContent).toContain("Invite or remove members");
   });

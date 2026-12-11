@@ -2,7 +2,7 @@ import type { Status, Substatus } from "@prisma/client";
 import { stateLabel, statusLabel } from "@/lib/labels";
 
 /**
- * Where a piece of public feedback stands, as the feedback portal says it (#one-ticket): waiting in Feedback, approved
+ * Where a piece of public feedback stands, as the feedback portal says it (#one-ticket): waiting in Feedback, verified
  * (a ticket agents work on), turned down, or closed for another reason.
  */
 export type FeedbackStatus = "open" | "converted" | "rejected" | "archived";

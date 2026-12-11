@@ -10,9 +10,9 @@ test("a report is a ticket in Feedback, on its own page, that people review inst
   await expect(page.getByRole("heading", { name: /Idea verdicts/i })).toHaveCount(0);
 });
 
-test("an Open issue has no confirmation step: the comment box only comments (#one-ticket)", async ({ page, uniq }) => {
+test("an Open issue has no confirmation step: the chat box only comments or plans (#one-ticket, #1713)", async ({ page, uniq }) => {
   await fileIssue(page, uniq("No confirmation check"));
-  const composer = page.getByTestId("issue-comments").getByRole("form", { name: "Add a comment" });
+  const composer = page.getByTestId("ticket-chat");
   await expect(composer).toBeVisible();
   await expect(composer.getByText("I confirm this issue")).toHaveCount(0);
   await expect(page.getByTestId("confirmations-as-comments")).toHaveCount(0);
@@ -37,9 +37,11 @@ test("an Open issue says nobody holds it and takes comments and replies; in prog
   await expect(page.getByTestId("holder-box")).toHaveCount(0);
 
   const comments = page.getByTestId("issue-comments");
+  const chat = page.getByTestId("ticket-chat");
   const body = `Same here on Firefox ${Date.now()}`;
-  await comments.getByRole("form", { name: "Add a comment" }).getByRole("textbox").fill(body);
-  await clickAndSave(page, comments.getByRole("button", { name: "Comment", exact: true }));
+  // #1713: one chat box on the ticket. With no LLM key here, Ziki posts what was said as a comment.
+  await chat.getByRole("textbox").fill(body);
+  await clickAndSave(page, chat.getByRole("button", { name: "Send", exact: true }));
   // The reply below quotes the comment, so match the comment itself: the first.
   await expect(comments.getByText(body).first()).toBeVisible();
 
@@ -59,5 +61,5 @@ test("an Open issue says nobody holds it and takes comments and replies; in prog
   await setStatus("in_progress");
   await page.reload();
   await expect(comments.getByText(body).first()).toBeVisible();
-  await expect(comments.getByRole("form", { name: "Add a comment" })).toHaveCount(1);
+  await expect(page.getByTestId("ticket-chat")).toHaveCount(1);
 });

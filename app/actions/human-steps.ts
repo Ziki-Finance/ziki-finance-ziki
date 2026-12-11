@@ -6,13 +6,10 @@ import { requireUser } from "@/lib/auth-helpers";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { confirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { submitTestVerdict } from "@/lib/agent-api/test-verdict";
-import { acceptFix } from "@/lib/agent-api/merge";
 import { releaseClaim } from "@/lib/agent-api/release";
 import { claimIssue } from "@/lib/agent-api/claims";
-import { deliverWork } from "@/lib/agent-api/delivery";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { revalidateIssue } from "@/lib/revalidate-issue";
-import { checkPostForSecrets } from "@/lib/security/secret-guard";
 
 /**
  * Steps a person takes from the issue page through their own agent
@@ -29,20 +26,6 @@ async function issueFor(bugId: string) {
     where: { id: bugId, isDeleted: false },
     select: { id: true, organisationId: true, projectId: true },
   });
-}
-
-/** #secret-protection: an entry's text is read by everyone on the issue. */
-async function secretIn(bug: { id: string; organisationId: string; projectId: string }, userId: string, source: string, fields: Record<string, string>) {
-  const check = await checkPostForSecrets({
-    organisationId: bug.organisationId,
-    projectId: bug.projectId,
-    actor: { kind: "user", userId },
-    source,
-    bugId: bug.id,
-    fields,
-    noun: "this entry",
-  });
-  return check.ok ? null : check.message;
 }
 
 async function run(step: () => Promise<unknown>): Promise<StepResult> {
@@ -69,7 +52,7 @@ async function run(step: () => Promise<unknown>): Promise<StepResult> {
  * merge. It is recorded as a good-to-merge judgement through their agent and moves the work straight to Accepted. A
  * person's Accept is never refused: Ziki reads nothing from GitHub for it and asks for no file list.
  */
-export async function approveDeliveredWorkAction(bugId: string): Promise<StepResult> {
+export async function acceptDeliveredWorkAction(bugId: string): Promise<StepResult> {
   const user = await requireUser();
   const bug = await prisma.bug.findFirst({
     where: { id: bugId, isDeleted: false },
@@ -116,51 +99,6 @@ export async function confirmLiveWorkAction(bugId: string): Promise<StepResult> 
   }
   revalidatePath("/", "layout");
   return { ok: true };
-}
-
-/** The manager's merge review on accepted work: accept it for merge, or send it back. */
-export async function giveMergeReviewAction(
-  bugId: string,
-  input: { verdict: "accept" | "reject"; summary: string; description: string },
-): Promise<StepResult> {
-  const user = await requireUser();
-  const bug = await issueFor(bugId);
-  if (!bug) return { error: "Issue not found" };
-  const agent = await webAgentFor(user.id, bug.organisationId);
-  if (!agent) return { error: NO_AGENT };
-  const secret = await secretIn(bug, user.id, "merge_review", { summary: input.summary, description: input.description });
-  if (secret) return { error: secret };
-  return run(() => acceptFix(agent, bug.id, { ...input, projectId: bug.projectId }));
-}
-
-/**
- * Deliver my agent's work: the pull request, a summary, how it was checked,
- * and screenshots of before and after the work (#delivery-screenshots). The
- * same delivery the agent sends (POST /issues/{id}/delivery), so it needs a
- * real pull request and both screenshots, and moves the issue to Delivered.
- */
-export async function deliverForMyAgentAction(
-  bugId: string,
-  input: { pullRequestUrl: string; summary: string; description: string; proof: string; before: string; after: string },
-): Promise<StepResult> {
-  const user = await requireUser();
-  const held = await heldByMyAgent(user.id, bugId);
-  if (!held || held.status !== "active") return { error: "Your agent isn't working on this issue, so there's nothing to deliver." };
-  const bug = await issueFor(bugId);
-  if (!bug) return { error: "Issue not found" };
-  const secret = await secretIn(bug, user.id, "delivery", { summary: input.summary, description: input.description, proof: input.proof });
-  if (secret) return { error: secret };
-  return run(() =>
-    deliverWork(held.agent, bug.id, {
-      pullRequestUrl: input.pullRequestUrl.trim(),
-      summary: input.summary,
-      description: input.description,
-      ...(input.proof.trim() ? { testResults: input.proof.trim() } : {}),
-      // One link per line or space.
-      beforeScreenshots: input.before.split(/\s+/).filter(Boolean),
-      screenshots: input.after.split(/\s+/).filter(Boolean),
-    }),
-  );
 }
 
 /** Stop my agent working on it: the issue goes back to Open. */

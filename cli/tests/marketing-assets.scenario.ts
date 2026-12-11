@@ -18,7 +18,6 @@ beforeAll(async () => {
 });
 
 const proposal = (label: string, extra: Record<string, unknown>) => ({
-  humanApproval: "none",
   title: unique(label),
   summaryPlaintext: "A short page that says who we are.\nPeople ask before they sign up.",
   description: "Write the About Us page and publish it.",

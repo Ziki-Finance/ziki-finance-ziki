@@ -27,7 +27,6 @@ beforeAll(async () => {
 describe("proposing a marketing task", () => {
   it("files a marketing ticket with its rationale and task type", async () => {
     const created = await ok("ada", "create-issue", {
-      humanApproval: "none",
       ...task("CLI marketing: launch post for the issue list"),
       track: "marketing",
       rationale: "People keep asking what changed, and a post answers them all at once.",
@@ -42,14 +41,14 @@ describe("proposing a marketing task", () => {
   });
 
   it("refuses a marketing ticket without a rationale, and a product ticket with one", async () => {
-    const missing = await refused("ada", "create-issue", { humanApproval: "none", ...task("CLI marketing: no rationale"), track: "marketing" }, 400);
+    const missing = await refused("ada", "create-issue", { ...task("CLI marketing: no rationale"), track: "marketing" }, 400);
     expect(missing).toMatchObject({ error: "invalid_request", field: "rationale" });
-    const product = await refused("ada", "create-issue", { humanApproval: "none", ...task("CLI marketing: product with rationale"), rationale: "Because." }, 400);
+    const product = await refused("ada", "create-issue", { ...task("CLI marketing: product with rationale"), rationale: "Because." }, 400);
     expect(product).toMatchObject({ error: "invalid_request", field: "rationale" });
   });
 
   it("refuses a marketing task type on a product ticket", async () => {
-    const wrong = await refused("ada", "create-issue", { humanApproval: "none", ...task("CLI marketing: type on product"), typeId: marketingTypeId }, 422);
+    const wrong = await refused("ada", "create-issue", { ...task("CLI marketing: type on product"), typeId: marketingTypeId }, 422);
     expect(wrong).toMatchObject({ error: "wrong_track" });
   });
 });
@@ -59,7 +58,6 @@ describe("listing issues by track", () => {
     const marker = unique("CLI track filter search");
     const productIssueId = await fileIssue("ada", `${marker} product`, ["bob", "cara", "eli"]);
     const proposal = await ok("ada", "create-issue", {
-      humanApproval: "none",
       ...task(`${marker} marketing`),
       track: "marketing",
       rationale: "A distinct marketing deliverable for this project.",

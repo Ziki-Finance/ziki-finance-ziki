@@ -72,7 +72,7 @@ describe("the work feed", () => {
     expect(bobs.ask.join(" ")).not.toMatch(/give_idea_verdict|convert_idea|confirm_issue/);
     // A ticket in Feedback is a ticket: it takes comments like any other.
     await ok("bob", "comment", { id, summary: "A short comment.", body: "A plain comment while it waits for review." });
-    // Approved, it is Open and claimable at once.
+    // Verified, it is Open and claimable at once.
     await openTicket(id);
     expect((await ok("cara", "get-issue", { id })).issue).toMatchObject({ status: "open", substatus: "open" });
   });

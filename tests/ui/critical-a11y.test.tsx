@@ -71,13 +71,13 @@ vi.mock("@/app/actions/ticket-review", () => ({
 }));
 vi.mock("@/app/actions/owner-moves", () => ({
   ownerMoveIssueAction: vi.fn(),
-  ownerApproveTicketAction: vi.fn(),
+  ownerVerifyTicketAction: vi.fn(),
   ownerRejectTicketAction: vi.fn(),
   ownerCloseFeedbackAction: vi.fn(),
   ownerReopenWorkAction: vi.fn(),
 }));
 vi.mock("@/app/actions/human-steps", () => ({
-  approveDeliveredWorkAction: vi.fn(),
+  acceptDeliveredWorkAction: vi.fn(),
   confirmLiveWorkAction: vi.fn(),
 }));
 vi.mock("@/app/(app)/[org]/[project]/settings/notes/actions", () => ({ voteNoteCommentAction: vi.fn() }));
@@ -550,8 +550,8 @@ describe("component accessibility (axe)", () => {
         projectName: "Demo",
         files: [],
         screenshots: [],
-        canApprove: true,
-        approved: false,
+        canAccept: true,
+        accepted: false,
         canConfirm: false,
         confirmed: false,
         progress: null,
@@ -584,7 +584,7 @@ describe("component accessibility (axe)", () => {
         body: "Full description of idea.",
         reporterName: "Dara",
         createdAt: new Date(),
-        review: { state: "needs_review", approvals: 0, needed: 1 },
+        review: { state: "needs_review", verifications: 0, needed: 1 },
         canReview: true,
         ref: projectRef("demo", "demo"),
       };

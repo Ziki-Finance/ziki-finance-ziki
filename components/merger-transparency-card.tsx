@@ -160,7 +160,7 @@ export function MergerTransparencyCard({
               <span className="font-medium text-zk-text">Test Verdict Consensus</span>
             </div>
             <span className={`font-medium ${verdictsPassed ? "text-zk-ok-fg" : "text-zk-warn-fg"}`}>
-              {verdictsPassed ? "3/3 Approved (Score: 5.0)" : "Pending Review"}
+              {verdictsPassed ? "3/3 Accepted (Score: 5.0)" : "Pending Review"}
             </span>
           </div>
 

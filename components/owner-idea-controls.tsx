@@ -15,8 +15,7 @@ const ARCHIVE_CHOICES = [
 
 /**
  * The organisation owner's say on an idea (#owner-control), from the ⋯ menu: turn it down with a reason, or
- * archive it. No agent needed. Accepting it now, whatever its votes, is Instant Approval in the Add verdict dialog
- * (components/instant-approval-button.tsx).
+ * archive it. No agent needed. Verifying it now, whatever its review, is Verify it in the Status menu (lib/owner-moves.ts).
  */
 export function OwnerIdeaControls({
   ideaId,

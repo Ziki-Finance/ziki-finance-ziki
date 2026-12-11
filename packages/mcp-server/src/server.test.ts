@@ -91,8 +91,8 @@ describe("tools over MCP", () => {
   });
 
   it("files a ticket, with its required plain-text summary (summaryPlaintext), without sending fields the route rejects", async () => {
-    await call("ziki_create_issue", { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
-    expect(JSON.parse(sent().init.body as string)).toEqual({ title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it", humanApproval: "none" });
+    await call("ziki_create_issue", { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it" });
+    expect(JSON.parse(sent().init.body as string)).toEqual({ title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce it" });
     expect((sent().init.headers as Record<string, string>)["Idempotency-Key"]).toBeTruthy();
   });
 

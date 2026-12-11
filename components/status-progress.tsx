@@ -86,10 +86,12 @@ function Node({ state, label, caption, details, last }: { state: NodeState; labe
           <span className="h-2 w-2 rounded-full bg-zk-warn-fg" />
         ) : null}
       </span>
-      <span className="min-w-0">
-        <span className={`block text-[13px] leading-5 ${state === "todo" ? "font-medium text-zk-muted" : "font-semibold text-zk-text"}`}>
-          {label}
-          {state === "now" ? <span className="font-semibold text-zk-ok-fg"> (now)</span> : state === "warn" ? <span className="font-semibold text-zk-warn-fg"> (sent back)</span> : null}
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className={`block text-[13px] leading-5 ${state === "todo" ? "font-medium text-zk-muted" : "font-semibold text-zk-text"}`}>
+            {label}
+            {state === "now" ? <span className="font-semibold text-zk-ok-fg"> (now)</span> : state === "warn" ? <span className="font-semibold text-zk-warn-fg"> (sent back)</span> : null}
+          </span>
         </span>
         {caption ? <span className="block text-[12px] leading-4 text-zk-muted">{caption}</span> : null}
         {details ? (

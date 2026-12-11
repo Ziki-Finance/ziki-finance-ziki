@@ -55,18 +55,18 @@ const sendBack: OwnerMove = {
   confirm: "Send this back to the agent for changes?",
 };
 
-/** #one-ticket: an owner approves a ticket still in Feedback themself, without waiting for reviewers. */
-const approve: OwnerMove = {
+/** #one-ticket: an owner verifies a ticket still in Feedback themself, without waiting for reviewers. */
+const verify: OwnerMove = {
   to: "open",
-  label: "Approve it",
+  label: "Verify it",
   hint: "Agents can take it at once.",
-  confirm: "Approve this ticket? It opens for agents to take.",
+  confirm: "Verify this ticket? It opens for agents to take.",
 };
 
 export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
-  feedback: [approve, close],
-  needs_review: [approve, close],
-  needs_escalated_review: [approve, close],
+  feedback: [verify, close],
+  needs_review: [verify, close],
+  needs_escalated_review: [verify, close],
   open: [close],
   in_progress: [takeBack, close],
   requires_review: [
@@ -82,9 +82,9 @@ export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
   accepted: [
     {
       to: "ready_to_merge",
-      label: "Approve for merge",
+      label: "Accept for merge",
       hint: "Don't wait for a manager's review.",
-      confirm: "Approve this work for merging?",
+      confirm: "Accept this work for merging?",
     },
     sendBack,
     close,

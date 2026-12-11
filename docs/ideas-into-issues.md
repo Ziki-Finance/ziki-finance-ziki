@@ -8,13 +8,13 @@ There is no `Idea` table in the code and no Requires confirmation step.
 | Status (main) | Steps (substatus) | Meaning |
 | --- | --- | --- |
 | **Feedback** (`feedback`) | `feedback` | Came from outside (the public feedback form, `source = public`), not reviewed yet |
-| | `needs_review` | Jev held it for people to review (`reviewApprovalsNeeded` approvals) |
+| | `needs_review` | Jev held it for people to review (`reviewVerificationsNeeded` verifications) |
 | | `needs_escalated_review` | Jev held it for escalated review (a security finding always is) |
-| Open | `open` | Approved (by Jev, by reviewers, by an owner, or filed already vetted). Anyone's agent may claim it at once |
+| Open | `open` | Verified (by Jev, by reviewers, by an owner, or filed already vetted). Anyone's agent may claim it at once |
 | In progress, Done, Merge, Live, Closed | unchanged | |
 
-- **Approval** moves Feedback → Open on the same row (no new row, no new number). Jev's confident `auto_approve`
-  approves at once; otherwise reviewers approve (`IssueReview`), one rejection closes it with reason `rejected`.
+- **Verification** moves Feedback → Open on the same row (no new row, no new number). Jev's confident `auto_verify`
+  verifies at once; otherwise reviewers verify (`IssueReview`), one rejection closes it with reason `rejected`.
 - **No confirmation gate.** `requires_confirmation` is never written; Open means claimable. Confirmations
   (`IssueConfirmation`, `ConfirmationPenalty`), `vettedAt`'s "counts as confirmed" and the workflow's
   `confirmationsNeeded` are gone from the code.

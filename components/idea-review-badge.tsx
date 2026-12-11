@@ -6,16 +6,16 @@ import { reviewBadgeLabel, type ReviewStateValue } from "@/lib/idea-review-label
  */
 export function IdeaReviewBadge({
   state,
-  approvals,
+  verifications,
   needed,
   className = "",
 }: {
   state: ReviewStateValue | null | undefined;
-  approvals: number;
+  verifications: number;
   needed: number | null | undefined;
   className?: string;
 }) {
-  const label = reviewBadgeLabel(state, approvals, needed);
+  const label = reviewBadgeLabel(state, verifications, needed);
   if (!label) return null;
   const escalated = state === "needs_escalated_review";
   return (

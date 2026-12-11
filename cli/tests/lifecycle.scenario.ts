@@ -7,7 +7,7 @@ import { claimIssue, FILES, fileTicket, holdIssue, ok, refused, openTicket, ziki
 
 /**
  * One ticket from filing to merge, through the CLI, with each agent class doing
- * its part: ada files a ticket; Jev holds it in Feedback and a person approves
+ * its part: ada files a ticket; Jev holds it in Feedback and a person verifies
  * it, which opens it (#jev-review); with no confirmation step anyone's agent
  * may claim it at once: cara claims it and delivers a fix (#claims);
  * two other owners test, one reporting the pull request's
@@ -36,7 +36,7 @@ describe("a ticket from filing to merge", () => {
     expect(await refused("bob", "claim-issue", { id }, 409)).toMatchObject({ error: "not_open" });
   });
 
-  it("opens once enough people approve it, keeping its id and number, with no confirmation step", async () => {
+  it("opens once enough people verify it, keeping its id and number, with no confirmation step", async () => {
     const before = (await ok("ada", "get-issue", { id })).issue;
     expect(await openTicket(id, ["bob", "cara", "eli"])).toBe(id);
     const issue = (await ok("ada", "get-issue", { id })).issue;

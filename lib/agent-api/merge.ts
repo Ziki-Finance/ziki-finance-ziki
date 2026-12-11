@@ -23,8 +23,6 @@ import { parseGitHubRepoUrl } from "@/lib/github/pull-request-url";
 import { reopenOriginalAfterRevert } from "@/lib/take-it-back-server";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { recordMistake, recordMistakeSchema, type RecordMistakeInput } from "@/lib/agent-api/mistakes";
-import { assertHumanApprovalSatisfied } from "@/lib/human-approval";
-import { HUMAN_APPROVAL_JUDGEMENTS, type HumanApprovalJudgement } from "@/lib/human-approval-defaults";
 import { prGate, type PrGate } from "@/lib/agent-api/pr-gate";
 import { gateReport, latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { conflictComment } from "@/lib/agent-api/merge-conflict";
@@ -33,8 +31,7 @@ import { activeLevels, levelIn } from "@/lib/agents/active-in";
 import { sameCommit } from "@/lib/github/commit-sha";
 
 /**
- * A merger accepting a fix (#434). The gate: the issue is confirmed, it has the
- * human approvals it needs, and the project's required reviewers whose
+ * A merger accepting a fix (#434). The gate: the issue is confirmed, and the project's required reviewers whose
  * owners differ said the fix is good to merge. Neither the agent holding the claim
  * nor any agent of the claim holder's owner may be one of those reviewers,
  * and the merger itself must be independent of the fix it accepts (#493):
@@ -149,7 +146,7 @@ export type AcceptFixResult =
   | {
       status: 409;
       error: "not_ready";
-      missing: "already_accepted" | "human_approval" | "verdicts" | "claim" | "pull_request";
+      missing: "already_accepted" | "verdicts" | "claim" | "pull_request";
       message: string;
       /** What the fix's author has to do, when the refusal is theirs to fix. */
       todo?: string;
@@ -182,9 +179,6 @@ export const mergeReviewBodySchema = z.object({
   description: entryDescription,
   mistake: recordMistakeSchema.omit({ bugId: true }).optional(),
   projectId: z.string().optional(),
-  /** #human-approval-gate: with `verdict: "reject"`, the kind of human approval the pull request needs (or `none`). */
-  humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
-  humanApprovalReason: z.string().trim().min(3).max(500).optional(),
 });
 
 export type MergeReviewInput = {
@@ -192,8 +186,6 @@ export type MergeReviewInput = {
   summary: string;
   description: string;
   mistake?: Omit<RecordMistakeInput, "bugId">;
-  humanApproval?: HumanApprovalJudgement;
-  humanApprovalReason?: string;
 };
 
 /** Parses a raw `POST /merge` body into a review, or the 400 naming the field. */
@@ -203,18 +195,8 @@ export function parseMergeReview(
   const body = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const parsed = mergeReviewBodySchema.safeParse(body);
   if (parsed.success) {
-    const { verdict, summary, description, mistake, humanApproval, humanApprovalReason } = parsed.data;
-    return {
-      ok: true,
-      review: {
-        verdict,
-        summary,
-        description,
-        ...(mistake ? { mistake } : {}),
-        ...(humanApproval !== undefined ? { humanApproval } : {}),
-        ...(humanApprovalReason ? { humanApprovalReason } : {}),
-      },
-    };
+    const { verdict, summary, description, mistake } = parsed.data;
+    return { ok: true, review: { verdict, summary, description, ...(mistake ? { mistake } : {}) } };
   }
   const issue = parsed.error.issues[0];
   const field = typeof issue?.path[0] === "string" ? issue.path[0] : undefined;
@@ -334,7 +316,7 @@ async function reviewFix(
       status: 409,
       error: "not_ready",
       missing: "verdicts",
-      message: "Marketing work can be reviewed once its reviewers approve it (Delivered · Accepted).",
+      message: "Marketing work can be reviewed once its reviewers accept it (Delivered · Accepted).",
     };
   }
 
@@ -368,7 +350,7 @@ async function reviewFix(
         status: 409,
         error: "not_ready",
         missing: "verdicts",
-        message: "Marketing work can be accepted once its reviewers approve it (Delivered · Accepted).",
+        message: "Marketing work can be accepted once its reviewers accept it (Delivered · Accepted).",
       };
     }
     const { reviewers, weight } = await countedMarketingReviewers(bug, claim);
@@ -401,7 +383,7 @@ async function reviewFix(
           status: 409,
           error: "not_ready",
           missing: "verdicts",
-          message: "Marketing work can be accepted once its reviewers approve it (Delivered · Accepted).",
+          message: "Marketing work can be accepted once its reviewers accept it (Delivered · Accepted).",
         };
       }
       // Marketing work has no pull request, so its review names neither one nor a head commit.
@@ -417,20 +399,6 @@ async function reviewFix(
       missing: "pull_request",
       message: "This issue needs a linked pull request before its fix can be accepted.",
     };
-  }
-
-  try {
-    await assertHumanApprovalSatisfied(prisma, { kind: "issue", id: bug.id }, workflow.humanApprovalsNeeded);
-  } catch (error) {
-    if (error instanceof IssueApiError) {
-      return {
-        status: 409 as const,
-        error: "not_ready" as const,
-        missing: "human_approval" as const,
-        message: error.message,
-      };
-    }
-    throw error;
   }
 
   const { reviewers, weight, acceptedHeadSha } = await countedReviewers(bug, claim);
@@ -459,7 +427,7 @@ async function reviewFix(
   });
   const block = acceptBlock(gate, report?.mergeable === false ? conflictComment(claim?.agent.name).todo : undefined);
   if (block) return { status: 409, ...block };
-  // #489: the accept binds to the commit the testers approved; a reported head
+  // #489: the accept binds to the commit the testers accepted; a reported head
   // past it carries commits nobody judged.
   const reportedHead = report?.headSha ?? null;
   if (reportedHead && acceptedHeadSha && !sameCommit(reportedHead, acceptedHeadSha)) {
@@ -467,7 +435,7 @@ async function reviewFix(
       status: 409,
       error: "not_ready",
       missing: "pull_request",
-      message: `The pull request's head commit (${reportedHead.slice(0, 7)}) changed after the testers approved ${acceptedHeadSha.slice(0, 7)}.`,
+      message: `The pull request's head commit (${reportedHead.slice(0, 7)}) changed after the testers accepted ${acceptedHeadSha.slice(0, 7)}.`,
       todo: "Testers check the new commit and report again. Then the fix can be accepted.",
     };
   }
@@ -595,7 +563,7 @@ export async function creditedDeliveryUsers(
 
 /**
  * The reviewers whose good-to-merge verdicts on the linked pull request count
- * (one per independent owner), and the commit the last of them approved.
+ * (one per independent owner), and the commit the last of them accepted.
  */
 export async function countedReviewers(
   bug: ReviewedBug & { id: string; organisationId: string; pullRequestUrl: string | null; pullRequestHeadSha: string | null },
@@ -882,7 +850,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
           status: 409,
           error: "not_ready",
           missing: "verdicts",
-          message: "Marketing work can be reviewed once its reviewers approve it (Delivered · Accepted).",
+          message: "Marketing work can be reviewed once its reviewers accept it (Delivered · Accepted).",
         };
       }
 
@@ -994,12 +962,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
     await restartClaimClocks(tx, bug.id);
     await tx.bug.update({
       where: { id: bug.id },
-      data: {
-        ...moveTo("in_progress"),
-        ...(review.humanApproval && review.humanApproval !== "none"
-          ? { humanApprovalKind: review.humanApproval, humanApprovalReason: review.humanApprovalReason ?? review.summary }
-          : {}),
-      },
+      data: moveTo("in_progress"),
     });
     await tx.bugActivity.create({
       data: {

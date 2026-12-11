@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
  * it at once: Open (claimable by anyone's agent) or held for people to review. With `alreadyVetted` and a `vettedNote`
  * it starts Open, held by this agent, In progress. The reporter is always the agent's owner (#494). Supply projectId
  * in the query or body and an Idempotency-Key header. Optional typeId or kind, proofLinks, attachmentIds,
- * acknowledgeSimilar, humanApproval, security.
+ * acknowledgeSimilar, security.
  */
 export async function POST(request: NextRequest) {
   return agentIssueRequest(request, "issues.create", "working", null, (agent) => createAgentTicket(agent, request));

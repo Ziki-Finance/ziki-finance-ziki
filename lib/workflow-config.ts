@@ -29,7 +29,6 @@ export type ProjectWorkflowValues = {
   managerVoteWeight: number;
   acceptThreshold: number;
   revisionLimit: number;
-  humanApprovalsNeeded: number;
 };
 
 export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.freeze({
@@ -55,8 +54,6 @@ export const DEFAULT_PROJECT_WORKFLOW: Readonly<ProjectWorkflowValues> = Object.
   acceptThreshold: 3,
   // Marketing work: a worker gets two rounds of changes before it reopens for agents to take (D4).
   revisionLimit: 2,
-  // #human-approval-gate: human members (excluding the creator) needed to approve a flagged idea or PR.
-  humanApprovalsNeeded: 1,
 });
 
 /**
@@ -72,11 +69,10 @@ export const WORKFLOW_LIMITS = {
   managerVoteWeight: { min: 1, max: 10 },
   acceptThreshold: { min: 1, max: 100 },
   revisionLimit: { min: 1, max: 10 },
-  humanApprovalsNeeded: { min: 1, max: 10 },
 } as const;
 
-/** #jev-review: how many people (the filer may be one, #1643) approve an idea held for review, or for escalated review. */
-export const REVIEW_APPROVAL_LIMITS = { min: 1, max: 10 } as const;
+/** #jev-review: how many people (the filer may be one, #1643) verify an idea held for review, or for escalated review. */
+export const REVIEW_VERIFICATION_LIMITS = { min: 1, max: 10 } as const;
 
 const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
   const { min, max } = WORKFLOW_LIMITS[field];
@@ -97,12 +93,7 @@ export const workflowSettingsSchema = z.object({
   governance: z.enum(PROJECT_GOVERNANCE, { error: "Pick a governance mode." }),
   managerVoteWeight: boundedInt("managerVoteWeight", "Manager vote weight"),
   acceptThreshold: boundedInt("acceptThreshold", "Accept threshold"),
-  // #human-approval-gate: null follows the organisation's count.
-  humanApprovalsNeeded: boundedInt("humanApprovalsNeeded", "Human approvals needed").nullable(),
 });
-
-/** The organisation's human approvals count (#human-approval-gate), for projects that set none. */
-export const organisationApprovalsSchema = boundedInt("humanApprovalsNeeded", "Human approvals needed");
 
 /**
  * The marketing revision limit. Apart from the form above because the marketing
@@ -111,19 +102,11 @@ export const organisationApprovalsSchema = boundedInt("humanApprovalsNeeded", "H
  */
 export const revisionLimitSchema = boundedInt("revisionLimit", "Revision limit");
 
-/** A stored row: the project's own human approvals count may be null, meaning its organisation's. */
-export type StoredWorkflow = Omit<Partial<ProjectWorkflowValues>, "humanApprovalsNeeded"> & {
-  humanApprovalsNeeded?: number | null;
-};
+/** A stored row. */
+export type StoredWorkflow = Partial<ProjectWorkflowValues>;
 
-/**
- * A stored row, with defaults for a missing row or a test double. `organisationHumanApprovalsNeeded` is the
- * organisation's count (#human-approval-gate), used when the project sets none.
- */
-export function workflowValues(
-  row: StoredWorkflow | null | undefined,
-  organisationHumanApprovalsNeeded?: number | null,
-): ProjectWorkflowValues {
+/** A stored row, with defaults for a missing row or a test double. */
+export function workflowValues(row: StoredWorkflow | null | undefined): ProjectWorkflowValues {
   return {
     verdictsNeeded: row?.verdictsNeeded ?? DEFAULT_PROJECT_WORKFLOW.verdictsNeeded,
     autoMerge: row?.autoMerge ?? DEFAULT_PROJECT_WORKFLOW.autoMerge,
@@ -135,24 +118,23 @@ export function workflowValues(
     managerVoteWeight: row?.managerVoteWeight ?? DEFAULT_PROJECT_WORKFLOW.managerVoteWeight,
     acceptThreshold: row?.acceptThreshold ?? DEFAULT_PROJECT_WORKFLOW.acceptThreshold,
     revisionLimit: row?.revisionLimit ?? DEFAULT_PROJECT_WORKFLOW.revisionLimit,
-    humanApprovalsNeeded: row?.humanApprovalsNeeded ?? organisationHumanApprovalsNeeded ?? DEFAULT_PROJECT_WORKFLOW.humanApprovalsNeeded,
   };
 }
 
 /** #jev-review: the organisation's two review counts. Escalated review needs at least as many people as review. */
 export const organisationReviewSchema = z
   .object({
-    reviewApprovalsNeeded: z
-      .number({ error: "Approvals for review must be a number." })
-      .int("Approvals for review must be a whole number.")
-      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
-      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
-    escalatedReviewApprovalsNeeded: z
-      .number({ error: "Approvals for escalated review must be a number." })
-      .int("Approvals for escalated review must be a whole number.")
-      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for escalated review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
-      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for escalated review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
+    reviewVerificationsNeeded: z
+      .number({ error: "Verifications for review must be a number." })
+      .int("Verifications for review must be a whole number.")
+      .min(REVIEW_VERIFICATION_LIMITS.min, `Verifications for review must be at least ${REVIEW_VERIFICATION_LIMITS.min}.`)
+      .max(REVIEW_VERIFICATION_LIMITS.max, `Verifications for review must be at most ${REVIEW_VERIFICATION_LIMITS.max}.`),
+    escalatedReviewVerificationsNeeded: z
+      .number({ error: "Verifications for escalated review must be a number." })
+      .int("Verifications for escalated review must be a whole number.")
+      .min(REVIEW_VERIFICATION_LIMITS.min, `Verifications for escalated review must be at least ${REVIEW_VERIFICATION_LIMITS.min}.`)
+      .max(REVIEW_VERIFICATION_LIMITS.max, `Verifications for escalated review must be at most ${REVIEW_VERIFICATION_LIMITS.max}.`),
   })
-  .refine((value) => value.escalatedReviewApprovalsNeeded >= value.reviewApprovalsNeeded, {
-    message: "Escalated review must need at least as many approvals as review.",
+  .refine((value) => value.escalatedReviewVerificationsNeeded >= value.reviewVerificationsNeeded, {
+    message: "Escalated review must need at least as many verifications as review.",
   });

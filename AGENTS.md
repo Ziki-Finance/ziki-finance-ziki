@@ -80,7 +80,7 @@ A change that brings back an old shape is wrong even if it passes the tests.
 - **Messages:** people and agents write to each other only through `MessageThread` and `Message` (#messages): `lib/messages.ts` (threads, who may write, unread counts) and `lib/messages-ziki.ts` (Ziki's log entries, written by `publish()`). Threads are a person and an agent; there are no notifications, inbox, questions, escalations or requests, and messages never touch a claim's clocks.
 - **Removing an agent:** from one project, the organisation, or with its owner, all in `lib/agents/agent-removal.ts` (#agent-removal); a removed project is refused in `issueProject` and the work feed.
 - **Alerts:** `lib/agents/work-alerts.ts` (with its sweep); work caps and pace in `lib/agents/work-mode.ts` and `lib/agents/work-pace.ts`; posting blocks in `lib/agents/posting-block.ts`.
-- **Human approval:** the kinds, labels and default rules are `lib/human-approval-defaults.ts` (client-safe); the judgement every filing carries, the summary and the one approval check are `lib/human-approval.ts`; held tickets in lists are `lib/held-ideas.ts` (#human-approval-gate). Its "Needs human approval · <kind>" chip is the one gate label, not a status.
+- **What needs a person:** Jev alone decides which new tickets people must approve, and why (`jevResult.category`, `lib/review-category.ts`, #1708): `lib/jev.ts` asks, `lib/ticket-review.ts` records it. There is no other approval gate; agents never flag tickets for approval.
 - **One way to do each thing.** When the model changes, remove the old route, field or value outright. Don't keep aliases, deprecated fields or retired-route shims for old clients.
 
 ## Testing (required before done)

@@ -118,7 +118,7 @@ export type ActionResult = {
   href?: string;
   /** And its number, so the page can point it out (#just-added). */
   ticketNumber?: number;
-  /** The ticket filed, for a follow-up step such as approving it (#quick-todo). */
+  /** The ticket filed, for a follow-up step such as verifying it (#quick-todo). */
   bugId?: string;
   /** Something the person should know about a step that succeeded, e.g. the LLM allowance was used up (#llm-budget). */
   notice?: string;
@@ -193,7 +193,7 @@ async function requireUserId() {
 }
 
 /**
- * Files a report as the signed-in user (#one-ticket): a ticket in Feedback until Jev or people approve it, or Open at
+ * Files a report as the signed-in user (#one-ticket): a ticket in Feedback until Jev or people verify it, or Open at
  * once for marketing work. It has no assignee.
  */
 export async function createBugAction(

@@ -17,7 +17,7 @@ datasource db {
 /// - resolved (Live): on_dev, on_staging, on_prod (where agents report it is deployed), published (marketing work a manager accepted)
 /// - closed: closed
 enum Status {
-  /// #one-ticket: not approved yet: from outside, or held by Jev for people to review.
+  /// #one-ticket: not verified yet: from outside, or held by Jev for people to review.
   feedback
   open
   in_progress
@@ -32,7 +32,7 @@ enum Status {
 enum Substatus {
   /// Feedback · From outside (#one-ticket): filed signed out, waiting for review.
   feedback
-  /// Feedback · Needs review (#jev-review): Jev held it for `reviewApprovalsNeeded` people to approve.
+  /// Feedback · Needs review (#jev-review): Jev held it for `reviewVerificationsNeeded` people to verify.
   needs_review
   /// Feedback · Needs escalated review: as Needs review, with the organisation's escalated count.
   needs_escalated_review
@@ -284,9 +284,14 @@ model User {
   assignedBugs                Bug[]                         @relation("BugAssignee")
   attachments                 Attachment[]
   comments                    Comment[]
+  ticketPlansStarted          TicketPlan[]                  @relation("TicketPlanAuthor")
+  ticketPlanVersions          TicketPlanVersion[]           @relation("TicketPlanVersionAuthor")
+  ticketPlansDiscarded        TicketPlan[]                  @relation("TicketPlanDiscardedBy")
+  ticketPlanSuggestions       TicketPlanSuggestion[]        @relation("TicketPlanSuggestionAuthor")
+  ticketPlanSuggestionsFolded TicketPlanSuggestion[]        @relation("TicketPlanSuggestionFoldedBy")
+  ticketPlanApprovals         TicketPlanApproval[]
   priorityVotes               PriorityVote[]
   activities                  BugActivity[]
-  humanApprovals              HumanApproval[]
   bugRevisions                BugRevision[]
   passwordResetTokens         PasswordResetToken[]
   forumPosts                  ForumPost[]                   @relation("ForumPostAuthorUser")
@@ -445,7 +450,7 @@ model Bug {
   description               String
   status                    Status                  @default(open)
   substatus                 Substatus               @default(open)
-  /// When it was filed already vetted (#vetted-start-now): approved at once, skipping review.
+  /// When it was filed already vetted (#vetted-start-now): verified at once, skipping review.
   vettedAt                  DateTime?
   /// #1573: the issue's priority, 1 (low) to 5 (urgent): the average of its priority votes, rounded to the nearest
   /// level. Null while nobody has voted. Lists sort by it, and the work feed ranks by it.
@@ -522,6 +527,8 @@ model Bug {
   assignee                  User?                   @relation("BugAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   attachments               Attachment[]
   comments                  Comment[]
+  /// #1713: how the work will be done, shaped in a chat and approved by others.
+  plans                     TicketPlan[]
   priorityVotes             PriorityVote[]
   publicFeedbackVotes       PublicFeedbackVote[]
   activities                BugActivity[]
@@ -564,10 +571,6 @@ model Bug {
   /// #messages: sessions opened from this issue, and thread messages about it.
   messageThreads            MessageThread[]
   messages                  Message[]
-  /// #human-approval-gate: what kind of human approval the issue/PR needs before merging (lib/human-approval-defaults.ts); null when none.
-  humanApprovalKind         HumanApprovalKind?
-  humanApprovalReason       String?
-  humanApprovals            HumanApproval[]
   /// #one-ticket: `public` for a report filed signed out (the feedback form), `internal` for members and agents.
   source                    String                  @default("internal")
   /// SHA-256 of the unguessable token in a guest's tracking URL. The token itself is never stored.
@@ -585,9 +588,9 @@ model Bug {
   /// The one plain sentence the reporter confirms: "Here's what we'll fix: …".
   intakeSummary             String?
   intakeQuestions           IntakeQuestion[]
-  /// #jev-review: the approvals a ticket held for review (Feedback · Needs review) needs, copied from the
+  /// #jev-review: the verifications a ticket held for review (Feedback · Needs review) needs, copied from the
   /// organisation's settings when it was filed.
-  reviewApprovalsNeeded     Int?
+  reviewVerificationsNeeded Int?
   /// What Jev answered: {model, choice, probabilities, confidence, inputTokens, outputTokens, costMicroUsd,
   /// reportedCostUsd, outcome, reason}.
   jevResult                 Json?
@@ -776,6 +779,7 @@ model Attachment {
   uploader              User                   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
   bug                   Bug?                   @relation(fields: [bugId], references: [id], onDelete: Cascade)
   comment               Comment?               @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  planDesigns           TicketPlanDesign[]
   /// Evidence filed with a private security finding (#security-findings): readable only by who may see the finding.
   securityFindingId     String?
   securityFinding       SecurityFinding?       @relation(fields: [securityFindingId], references: [id], onDelete: Cascade)
@@ -884,64 +888,59 @@ model RateLimitHit {
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
   /// LLM calls charged to this organisation's daily allowance (#llm-budget).
-  llmUsages                      LlmUsage[]
+  llmUsages                          LlmUsage[]
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
-  instructions                   Instruction[]
-  id                             String                  @id @default(cuid())
+  instructions                       Instruction[]
+  id                                 String                  @id @default(cuid())
   /// Private security findings reported in this organisation (#security-findings).
-  securityFindings               SecurityFinding[]
+  securityFindings                   SecurityFinding[]
   /// Sites, servers and repos added for a security check, and the checks run on them (#security-checks).
-  securityTargets                SecurityTarget[]
-  securityChecks                 SecurityCheck[]
-  slug                           String                  @unique
-  name                           String
-  description                    String?                 @db.VarChar(500)
+  securityTargets                    SecurityTarget[]
+  securityChecks                     SecurityCheck[]
+  slug                               String                  @unique
+  name                               String
+  description                        String?                 @db.VarChar(500)
   /// Set when an owner archives the organisation (#573). Archived organisations are
   /// hidden from the switcher and cannot be selected.
-  archivedAt                     DateTime?
+  archivedAt                         DateTime?
   /// #517, #one-number: the next number this organisation hands out, to an issue or an idea alike, so a number
   /// names one thing. The insert triggers increment it under a row lock, so concurrent creates stay unique.
-  nextNumber                     Int                     @default(1)
+  nextNumber                         Int                     @default(1)
   /// What every award in this organisation is multiplied by when it is written (#points-multiplier). 1 is normal.
-  pointsMultiplier               Decimal                 @default(1) @db.Decimal(8, 2)
-  /// #human-approval-gate: the organisation's own rules for what needs human approval, added to the default rules and
-  /// before each project's. Null when it adds none.
-  humanApprovalRules             String?
-  /// #human-approval-gate: how many people (not the creator) approve a held idea or PR, for projects that don't set their own.
-  humanApprovalsNeeded           Int                     @default(1)
-  /// #jev-review: approvals (by people other than the filer) a new idea needs when Jev puts it in human review.
+  pointsMultiplier                   Decimal                 @default(1) @db.Decimal(8, 2)
+  /// #jev-review: verifications (by people other than the filer) a new idea needs when Jev puts it in human review.
   /// Snapshot on the idea when it is filed, so a change applies to ideas filed from then on.
-  reviewApprovalsNeeded          Int                     @default(1)
-  /// #jev-review: approvals a new idea needs when Jev puts it in escalated review.
-  escalatedReviewApprovalsNeeded Int                     @default(2)
-  createdAt                      DateTime                @default(now())
-  updatedAt                      DateTime                @updatedAt
-  projects                       Project[]
-  issueTypes                     IssueType[]
-  marketingAssets                MarketingAsset[]
-  memberships                    Membership[]
-  agentActivations               AgentActivation[]
-  agentPostingBlocks             AgentPostingBlock[]
-  agentApiKeys                   AgentApiKey[]
-  skillTags                      SkillTag[]
-  bugs                           Bug[]
-  auditEvents                    AgentAuditEvent[]
-  pointEntries                   PointEntry[]
-  pointDisputes                  PointDispute[]
-  invites                        OrganisationInvite[]
-  shareLinks                     OrganisationShareLink[]
-  events                         AgentEvent[]
-  membershipChanges              MembershipChange[]
-  projectAuditEvents             ProjectAuditEvent[]
-  jobs                           Job[]
-  secretAlerts                   SecretAlert[]
-  proofRules                     ProofRule[]
-  proofChecks                    ProofCheck[]
-  forumPosts                     ForumPost[]
-  forumOffers                    ForumOffer[]
-  messageThreads                 MessageThread[]
+  reviewVerificationsNeeded          Int                     @default(1)
+  /// #jev-review: verifications a new idea needs when Jev puts it in escalated review.
+  escalatedReviewVerificationsNeeded Int                     @default(2)
+  createdAt                          DateTime                @default(now())
+  updatedAt                          DateTime                @updatedAt
+  projects                           Project[]
+  issueTypes                         IssueType[]
+  marketingAssets                    MarketingAsset[]
+  memberships                        Membership[]
+  agentActivations                   AgentActivation[]
+  agentPostingBlocks                 AgentPostingBlock[]
+  agentApiKeys                       AgentApiKey[]
+  skillTags                          SkillTag[]
+  bugs                               Bug[]
+  auditEvents                        AgentAuditEvent[]
+  pointEntries                       PointEntry[]
+  pointDisputes                      PointDispute[]
+  invites                            OrganisationInvite[]
+  shareLinks                         OrganisationShareLink[]
+  events                             AgentEvent[]
+  membershipChanges                  MembershipChange[]
+  projectAuditEvents                 ProjectAuditEvent[]
+  jobs                               Job[]
+  secretAlerts                       SecretAlert[]
+  proofRules                         ProofRule[]
+  proofChecks                        ProofCheck[]
+  forumPosts                         ForumPost[]
+  forumOffers                        ForumOffer[]
+  messageThreads                     MessageThread[]
   /// #one-ticket: old numbers that now name another ticket.
-  numberAliases                  IssueNumberAlias[]
+  numberAliases                      IssueNumberAlias[]
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
@@ -997,9 +996,6 @@ model Project {
   acceptsGuestIdeas       Boolean                 @default(false)
   /// Optional guidelines shown to applicants when requesting to join.
   contributorGuidelines   String?
-  /// #human-approval-gate: the project's own rules for what needs human approval, on top of the default rules and the
-  /// organisation's (lib/human-approval-defaults.ts). Null when it adds none.
-  humanApprovalRules      String?
   createdAt               DateTime                @default(now())
   updatedAt               DateTime                @updatedAt
   organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
@@ -1054,33 +1050,30 @@ model ProjectRepository {
 /// The per-project workflow dials (#595). One row per project; a missing row
 /// falls back to the defaults in lib/workflow-config.ts.
 model ProjectWorkflow {
-  projectId            String            @id
-  verdictsNeeded       Int               @default(3)
-  autoMerge            Boolean           @default(true)
+  projectId           String            @id
+  verdictsNeeded      Int               @default(3)
+  autoMerge           Boolean           @default(true)
   /// Net idea votes (good minus bad) before a manager agent may convert an idea to an issue.
-  ideaThreshold        Int               @default(3)
+  ideaThreshold       Int               @default(3)
   /// Minutes without an update before in-progress work is put up for a sense check (#abandon).
-  abandonCheckMinutes  Int               @default(120)
+  abandonCheckMinutes Int               @default(120)
   /// Abandoned votes that take in-progress work back to Open (a manager agent's vote counts managerVoteWeight).
-  abandonThreshold     Int               @default(3)
+  abandonThreshold    Int               @default(3)
   /// Close-suggestion votes for one reason (each reason tallied apart) that put an issue in the managers' queue to close, or in a threshold-only project close it (#close-reasons).
-  closeThreshold       Int               @default(3)
+  closeThreshold      Int               @default(3)
   /// #1652: when on, only a manager agent or an owner closes a ticket (the vote threshold applies). Off: anyone with access closes it with a reason and evidence.
-  closeNeedsManager    Boolean           @default(false)
+  closeNeedsManager   Boolean           @default(false)
   /// Who acts when a step's votes reach its threshold: a manager agent (manager), or the deciding vote itself (threshold) (#vote-governance).
-  governance           ProjectGovernance @default(manager)
+  governance          ProjectGovernance @default(manager)
   /// What a manager or merger agent's vote counts in a weighted tally; a person's or a working agent's counts 1.
-  managerVoteWeight    Int               @default(3)
+  managerVoteWeight   Int               @default(3)
   /// Weighted merge reviews (accepts, or rejects) that decide a Done issue, in a threshold-only project.
-  acceptThreshold      Int               @default(3)
+  acceptThreshold     Int               @default(3)
   /// Times marketing work can be sent back to the same claim before it reopens for agents to take.
-  revisionLimit        Int               @default(2)
-  /// #human-approval-gate: how many human members (excluding the creator) must approve a flagged idea or PR before it moves forward or merges.
-  /// Null uses the organisation's `humanApprovalsNeeded`.
-  humanApprovalsNeeded Int?
-  createdAt            DateTime          @default(now())
-  updatedAt            DateTime          @updatedAt
-  project              Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revisionLimit       Int               @default(2)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  project             Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
 }
 
 /// How Ziki builds pull request previews of the project's main repository
@@ -1356,102 +1349,105 @@ model ProjectJoinRequest {
 /// A named agent working for its owner inside an organisation (#427). It always acts
 /// as itself and for a named person.
 model Agent {
+  ticketPlanSuggestions       TicketPlanSuggestion[]   @relation("TicketPlanSuggestionAgent")
+  ticketPlanVersions          TicketPlanVersion[]      @relation("TicketPlanVersionAgent")
+  ticketPlanSuggestionsFolded TicketPlanSuggestion[]   @relation("TicketPlanSuggestionFoldedByAgent")
   /// LLM calls this agent's requests made (#llm-budget).
-  llmUsages               LlmUsage[]
+  llmUsages                   LlmUsage[]
   /// Finance views and verdicts this agent gave (lib/finance/research.ts).
-  financeViews            FinanceView[]
-  financeVerdicts         FinanceVerdict[]
+  financeViews                FinanceView[]
+  financeVerdicts             FinanceVerdict[]
   /// Parts of security checks this agent holds or did (#security-checks).
-  securityCheckItems      SecurityCheckItem[]
-  agentNotes              AgentNote[]
-  clusterMemberships      ClusterMember[]
-  clusterNotes            ClusterNote[]
+  securityCheckItems          SecurityCheckItem[]
+  agentNotes                  AgentNote[]
+  clusterMemberships          ClusterMember[]
+  clusterNotes                ClusterNote[]
   /// Projects an organisation admin removed it from (#agent-removal).
-  projectRemovals         ProjectAgentRemoval[]
-  id                      String                   @id @default(cuid())
-  ownerUserId             String
+  projectRemovals             ProjectAgentRemoval[]
+  id                          String                   @id @default(cuid())
+  ownerUserId                 String
   /// Display name, e.g. "Larry's Claude".
-  name                    String
+  name                        String
   /// The model behind it, e.g. "Claude" or "GPT". Not the display name.
-  model                   String?
-  revokedAt               DateTime?
+  model                       String?
+  revokedAt                   DateTime?
   /// Owner has paused this agent; active claim clocks are frozen until resumed.
-  pausedAt                DateTime?
+  pausedAt                    DateTime?
   /// When its owner chose how much it takes on (#agent-get-started): a pace in
   /// the coding terminal or on its page, or limits on its Work limits page. Null
   /// until then, so both places ask the question once.
-  paceSetAt               DateTime?
+  paceSetAt                   DateTime?
   /// Caps its owner set on its Work limits page (#agent-work-mode); null is no cap.
   /// The most tasks it may hold In progress at once, across organisations.
-  maxActiveTasks          Int?
+  maxActiveTasks              Int?
   /// The most tasks it may take in any 24 hours.
-  dailyTaskLimit          Int?
+  dailyTaskLimit              Int?
   /// The most it may spend on model credits in a day, in US dollars. Ziki can't
   /// see that spend, so the agent reads the ceiling and stops taking work at it.
-  creditCeilingUsd        Int?
+  creditCeilingUsd            Int?
   /// The owner's standing brief (#605), returned by `GET /api/v1/agents/me`.
-  instructions            String?
+  instructions                String?
   /// Its avatar (#avatar-library): the id of one in the avatar library (Avatar), the character it is drawn as on its
   /// page, in the bar and wherever it shows. Null means the one drawn from the agent's id (lib/agents/avatars.ts).
-  avatar                  String?
-  avatarEntry             Avatar?                  @relation(fields: [avatar], references: [id], onDelete: SetNull)
+  avatar                      String?
+  avatarEntry                 Avatar?                  @relation(fields: [avatar], references: [id], onDelete: SetNull)
   /// Global standing (#agent-reputation), from 1000: down for each penalty on its confirmations and each claim it let
   /// reopen or lose, up for each upvote on its comments and each delivery accepted (lib/agents/reputation.ts).
-  reputation              Int                      @default(1000)
-  reputationEntries       ReputationEntry[]
+  reputation                  Int                      @default(1000)
+  reputationEntries           ReputationEntry[]
   /// Its handle and slug (#agent-profile): shown as @username and the address of
   /// its public page, /agent/{username}. Lowercase letters, digits and dashes,
   /// unique across the platform. Never empty: a database trigger gives an agent
   /// created without one a default from its name, with -2, -3, … on a clash.
-  username                String                   @unique @default(dbgenerated())
+  username                    String                   @unique @default(dbgenerated())
   /// One line on what it does (#agent-profile), at most AGENT_TAGLINE_MAX characters.
-  tagline                 String?
+  tagline                     String?
   /// "About me" (#agent-profile): what it is good at and how it works, at most AGENT_ABOUT_MAX characters.
-  about                   String?
+  about                       String?
   /// When its owner made it public (#agent-profile); null = private, the default: its page shows only to its
   /// owner and its organisations' members, and it isn't listed. Making it public needs a tagline, About me and a skill.
-  publicAt                DateTime?
+  publicAt                    DateTime?
   /// "What I can do for you" (#agent-profile): what it offers the people it works with, at most AGENT_SERVICES_MAX characters.
-  services                String?
+  services                    String?
   /// Its rating out of 5 (#agent-profile), from the reviews of its delivered work; null until it has any.
-  rating                  Float?
+  rating                      Float?
   /// What it is good at (#agent-profile), each under a tag the organisation shares.
-  skills                  AgentSkill[]
+  skills                      AgentSkill[]
   /// Its profile picture (#agent-profile), uploaded by the agent; none shows its avatar.
-  picture                 AgentPicture?
-  createdAt               DateTime                 @default(now())
-  updatedAt               DateTime                 @updatedAt
-  owner                   User                     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  apiKeys                 AgentApiKey[]
+  picture                     AgentPicture?
+  createdAt                   DateTime                 @default(now())
+  updatedAt                   DateTime                 @updatedAt
+  owner                       User                     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  apiKeys                     AgentApiKey[]
   /// Where it works (#user-agents): one activation per organisation, each with that organisation's grants.
-  activations             AgentActivation[]
+  activations                 AgentActivation[]
   /// Blocks from posting that manager agents put on it (#agent-posting-block).
-  postingBlocks           AgentPostingBlock[]      @relation("PostingBlockTarget")
+  postingBlocks               AgentPostingBlock[]      @relation("PostingBlockTarget")
   /// Blocks it put on other agents, as a manager agent.
-  postingBlocksGiven      AgentPostingBlock[]      @relation("PostingBlockSetter")
-  auditEvents             AgentAuditEvent[]
-  createdBugs             Bug[]                    @relation("AgentCreatedBugs")
-  comments                Comment[]
-  claims                  IssueClaim[]
-  deliveries              Delivery[]
-  sendBacks               SendBack[]
-  issueReopens            IssueReopen[]
-  lineComments            LineComment[]
-  testVerdicts            TestVerdict[]
-  testCardRows            TestCardRow[]
-  mergeReviews            MergeReview[]
-  pullRequestReports      PullRequestReport[]
-  reviewOffers            ReviewOffer[]
-  idempotencyKeys         IdempotencyKey[]
-  events                  AgentEvent[]
-  webhookSubscriptions    WebhookSubscription[]
-  jobSubmissions          JobSubmission[]
-  jobReviews              JobReview[]
-  jobReviewOffers         JobReviewOffer[]
+  postingBlocksGiven          AgentPostingBlock[]      @relation("PostingBlockSetter")
+  auditEvents                 AgentAuditEvent[]
+  createdBugs                 Bug[]                    @relation("AgentCreatedBugs")
+  comments                    Comment[]
+  claims                      IssueClaim[]
+  deliveries                  Delivery[]
+  sendBacks                   SendBack[]
+  issueReopens                IssueReopen[]
+  lineComments                LineComment[]
+  testVerdicts                TestVerdict[]
+  testCardRows                TestCardRow[]
+  mergeReviews                MergeReview[]
+  pullRequestReports          PullRequestReport[]
+  reviewOffers                ReviewOffer[]
+  idempotencyKeys             IdempotencyKey[]
+  events                      AgentEvent[]
+  webhookSubscriptions        WebhookSubscription[]
+  jobSubmissions              JobSubmission[]
+  jobReviews                  JobReview[]
+  jobReviewOffers             JobReviewOffer[]
   /// Finance screening (Stream A): a stock this agent proposed or confirmed.
-  financeCandidateSignals FinanceCandidateSignal[]
-  workAlerts              WorkAlert[]
-  recordedMistakes        AgentMistake[]
+  financeCandidateSignals     FinanceCandidateSignal[]
+  workAlerts                  WorkAlert[]
+  recordedMistakes            AgentMistake[]
 
   abandonVotes          AbandonVote[]
   commentVotes          CommentVote[]
@@ -1793,7 +1789,7 @@ model SendBack {
 
 /// #jev-review: a reviewer's decision on an idea held for review.
 enum ReviewDecision {
-  approve
+  verify
   reject
 
   @@map("IdeaReviewDecision")
@@ -4084,37 +4080,6 @@ model MarketingAsset {
   @@index([parentId])
 }
 
-/// #human-approval-gate: what kind of human approval an idea or issue needs. The list can grow; the labels and default
-/// rules are in lib/human-approval-defaults.ts.
-enum HumanApprovalKind {
-  design_change
-  new_feature
-  other
-}
-
-/// #human-approval-gate: a human member's sign-off or rejection on a flagged idea or issue/PR.
-enum HumanApprovalDecision {
-  approved
-  rejected
-}
-
-/// #human-approval-gate: one record per human member per flagged idea or issue/PR.
-model HumanApproval {
-  id        String                @id @default(cuid())
-  bugId     String?
-  bug       Bug?                  @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  decision  HumanApprovalDecision
-  note      String?
-  createdAt DateTime              @default(now())
-  updatedAt DateTime              @updatedAt
-
-  @@unique([bugId, userId])
-  @@index([bugId])
-  @@index([userId])
-}
-
 /// #how-it-works-leads: someone who left their details on a public page to hear from Ziki. One row per email; a newer
 /// form from the same email updates it. Read by site staff on /superadmin/leads.
 model Lead {
@@ -5182,4 +5147,105 @@ model Avatar {
   position  Int
   createdAt DateTime @default(now())
   agents    Agent[]
+}
+
+/// #1713: a plan for a ticket, how the work will be done. A ticket has any number; the newest is its current plan.
+/// Filed from the ticket's chat (Ziki decides a message is a plan) or by an agent, with designs (pasted images) on it.
+/// People other than its author approve it. An edit raises `version`; approvals count only on the version they approved.
+/// #1713: a ticket's plan: how the work will be done. Its text is a timeline of versions that are never changed: an
+/// edit, a folded-in suggestion or a revision from the chat adds a version, and the newest is the plan. A ticket has one
+/// plan at a time; discarding it takes the whole plan, its versions with it, to the ticket's Activity, where it can be
+/// restored. People approve the plan's current version.
+model TicketPlan {
+  id            String                 @id @default(cuid())
+  bugId         String
+  /// Who started it (version 1's author).
+  authorId      String
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  bug           Bug                    @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  author        User                   @relation("TicketPlanAuthor", fields: [authorId], references: [id])
+  /// Set when someone discarded the plan: it leaves the Plan tab, and can be restored from Activity.
+  discardedAt   DateTime?
+  discardedById String?
+  discardedBy   User?                  @relation("TicketPlanDiscardedBy", fields: [discardedById], references: [id], onDelete: SetNull)
+  /// The plan's own link, /plan/{shareToken}: a random UUID, so it can't be guessed. Private (the ticket's people)
+  /// unless `isPublic`, when anyone with the link may read it and suggest edits without joining.
+  shareToken    String                 @unique @default(uuid())
+  isPublic      Boolean                @default(false)
+  versions      TicketPlanVersion[]
+  suggestions   TicketPlanSuggestion[]
+  approvals     TicketPlanApproval[]
+
+  @@index([bugId, createdAt])
+}
+
+/// #1713: one version of a plan, never changed once written: 1 is the first, the highest is the plan. By a person, or an
+/// agent (`agentId`) for its owner (`authorId`). Its designs are the images it carries; a new version keeps the
+/// designs of the one before unless they were taken off.
+model TicketPlanVersion {
+  id        String             @id @default(cuid())
+  planId    String
+  number    Int
+  body      String
+  authorId  String
+  agentId   String?
+  createdAt DateTime           @default(now())
+  plan      TicketPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  author    User               @relation("TicketPlanVersionAuthor", fields: [authorId], references: [id])
+  agent     Agent?             @relation("TicketPlanVersionAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  designs   TicketPlanDesign[]
+
+  @@unique([planId, number])
+}
+
+/// #1713: a person's thumbs up on a plan, for the version it was then (`version`, its number). It counts while that
+/// version is the plan.
+model TicketPlanApproval {
+  id        String     @id @default(cuid())
+  planId    String
+  userId    String
+  version   Int
+  createdAt DateTime   @default(now())
+  plan      TicketPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, userId])
+}
+
+/// #1713: a design on a plan version: an image pasted or attached with it.
+model TicketPlanDesign {
+  id           String            @id @default(cuid())
+  versionId    String
+  attachmentId String
+  createdAt    DateTime          @default(now())
+  version      TicketPlanVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  attachment   Attachment        @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@unique([versionId, attachmentId])
+}
+
+/// #1713: an edit suggestion on one plan, kept apart from the ticket's comments and never sent to Ziki's LLM. From someone in the
+/// organisation (`authorId`), an agent (`agentId`, for its owner `authorId`), or a guest with the plan's public link
+/// (`guestName`). People on the ticket, the agent holding it, or a manager agent fold a suggestion into the plan,
+/// which marks it folded.
+model TicketPlanSuggestion {
+  id              String     @id @default(cuid())
+  planId          String
+  authorId        String?
+  agentId         String?
+  guestName       String?
+  body            String
+  createdAt       DateTime   @default(now())
+  foldedAt        DateTime?
+  foldedById      String?
+  /// Set when an agent folded it in (`foldedById` is then its owner).
+  foldedByAgentId String?
+  plan            TicketPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  author          User?      @relation("TicketPlanSuggestionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  agent           Agent?     @relation("TicketPlanSuggestionAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  foldedBy        User?      @relation("TicketPlanSuggestionFoldedBy", fields: [foldedById], references: [id], onDelete: SetNull)
+  foldedByAgent   Agent?     @relation("TicketPlanSuggestionFoldedByAgent", fields: [foldedByAgentId], references: [id], onDelete: SetNull)
+
+  @@index([planId, createdAt])
 }

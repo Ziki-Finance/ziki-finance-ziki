@@ -20,11 +20,8 @@ const claimUpdateMany = vi.hoisted(() => vi.fn());
 const activityCreateMany = vi.hoisted(() => vi.fn());
 const organisationAccessFor = vi.hoisted(() => vi.fn());
 const submitTestVerdict = vi.hoisted(() => vi.fn());
-const acceptFix = vi.hoisted(() => vi.fn());
 const webAgentFor = vi.hoisted(() => vi.fn());
-const checkPostForSecrets = vi.hoisted(() => vi.fn());
 const heldByMyAgent = vi.hoisted(() => vi.fn());
-const deliverWork = vi.hoisted(() => vi.fn());
 const membershipFindFirst = vi.hoisted(() => vi.fn());
 const projectFindFirst = vi.hoisted(() => vi.fn());
 const currentOrganisationAccess = vi.hoisted(() => vi.fn());
@@ -67,14 +64,11 @@ vi.mock("@/lib/agent-api/events", () => ({ publish }));
 vi.mock("@/lib/agents/audit", () => ({ audit: auditEvent }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn(), issueChangePayload: vi.fn(() => ({})) }));
 vi.mock("@/lib/agent-api/test-verdict", () => ({ submitTestVerdict }));
-vi.mock("@/lib/agent-api/merge", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/agent-api/merge")>()), acceptFix }));
 vi.mock("@/lib/web-agent", () => ({ webAgentFor, heldByMyAgent }));
-vi.mock("@/lib/agent-api/delivery", () => ({ deliverWork }));
-vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets }));
 
 import { ownerMove } from "@/lib/owner-moves";
-import { ownerApproveTicketAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
-import { confirmLiveWorkAction, deliverForMyAgentAction, giveMergeReviewAction } from "@/app/actions/human-steps";
+import { ownerVerifyTicketAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
+import { confirmLiveWorkAction } from "@/app/actions/human-steps";
 import { agentConfirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { agentMoveIssueToProject } from "@/lib/agent-api/move-project";
 import { assignBugAction } from "@/app/actions/issues";
@@ -151,10 +145,10 @@ describe("owner moves (#owner-control)", () => {
     expect(bugUpdate).not.toHaveBeenCalled();
   });
 
-  it("only an owner or admin approves a Feedback ticket by hand", async () => {
+  it("only an owner or admin verifies a Feedback ticket by hand", async () => {
     bugFindFirst.mockResolvedValue({ id: "bug-1", number: 7, status: "feedback", organisationId: "org-1", projectId: "project-1" });
     organisationAccessFor.mockResolvedValue({ admin: false });
-    const result = await ownerApproveTicketAction("bug-1");
+    const result = await ownerVerifyTicketAction("bug-1");
     expect("error" in result).toBe(true);
     expect(bugUpdate).not.toHaveBeenCalled();
   });
@@ -201,40 +195,6 @@ describe("assigning an issue by hand (#owner-control)", () => {
   });
 });
 
-describe("acting through your agent (#owner-control)", () => {
-  it("shows the agent's refusal instead of reporting success", async () => {
-    bugFindFirst.mockResolvedValue({ id: "bug-1", organisationId: "org-1", projectId: "project-1" });
-    webAgentFor.mockResolvedValue({ agentId: "agent-1", name: "Builder", ownerId: "user-1", organisationId: "org-1", level: "working", burst: false, keyId: "web" });
-    checkPostForSecrets.mockResolvedValue({ ok: true });
-    acceptFix.mockResolvedValue({ status: 403, error: "fixer_cannot_review", message: "The agent that delivered can't review its own work." });
-    const result = await giveMergeReviewAction("bug-1", { verdict: "accept", summary: "Works.", description: "Tried it." });
-    expect(result).toEqual({ error: "The agent that delivered can't review its own work." });
-  });
-
-  it("needs an agent: a person without one can't review", async () => {
-    bugFindFirst.mockResolvedValue({ id: "bug-1", organisationId: "org-1", projectId: "project-1" });
-    webAgentFor.mockResolvedValue(null);
-    const result = await giveMergeReviewAction("bug-1", { verdict: "accept", summary: "Works.", description: "Tried it." });
-    expect("error" in result).toBe(true);
-    expect(acceptFix).not.toHaveBeenCalled();
-  });
-
-  it("delivers only while my agent holds the work, with the agent's own checks", async () => {
-    const work = { pullRequestUrl: "https://github.com/emerjent/ziki/pull/1", summary: "Done.", description: "Changed it.", proof: "Tests pass.", before: "https://example.com/before.png", after: "https://example.com/after.png" };
-    heldByMyAgent.mockResolvedValue(null);
-    expect("error" in (await deliverForMyAgentAction("bug-1", work))).toBe(true);
-    expect(deliverWork).not.toHaveBeenCalled();
-
-    const agent = { agentId: "agent-1", name: "Builder" };
-    heldByMyAgent.mockResolvedValue({ claimId: "claim-1", status: "active", projectId: "project-1", agent });
-    bugFindFirst.mockResolvedValue({ id: "bug-1", organisationId: "org-1", projectId: "project-1" });
-    checkPostForSecrets.mockResolvedValue({ ok: true });
-    deliverWork.mockResolvedValue({ status: 400, error: "invalid_request", message: "That is not a GitHub pull request URL." });
-    expect(await deliverForMyAgentAction("bug-1", work)).toEqual({ error: "That is not a GitHub pull request URL." });
-    expect(deliverWork).toHaveBeenCalledWith(agent, "bug-1", expect.objectContaining({ pullRequestUrl: work.pullRequestUrl, testResults: "Tests pass.", beforeScreenshots: [work.before], screenshots: [work.after] }));
-  });
-});
-
 describe("Live · Confirmed (#live-confirmed)", () => {
   beforeEach(() => vi.clearAllMocks());
   const live = { id: "bug-1", organisationId: "org-1", status: "resolved", substatus: "on_prod", liveConfirmedAt: null };
@@ -259,7 +219,7 @@ describe("Live · Confirmed (#live-confirmed)", () => {
     expect(bugUpdateMany).not.toHaveBeenCalled();
   });
 
-  it("a manager agent approves live work for its owner; a working agent can't", async () => {
+  it("a manager agent confirms live work for its owner; a working agent can't", async () => {
     const scope = { organisationId: "org-1", projectId: "project-1" };
     const manager = { agentId: "agent-m", ownerId: "owner-1", organisationId: "org-1", level: "manager" as const };
     bugFindFirst.mockResolvedValue(live);

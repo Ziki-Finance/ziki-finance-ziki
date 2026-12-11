@@ -4,7 +4,7 @@ import { reopenSubstatus, trackRules } from "@/lib/marketing/track";
 import { demoteBlockers } from "@/lib/agent-api/demote-issue";
 
 /** One ticket (#one-ticket): no confirmation step on either track, the marketing rationale, and demoting (#801). */
-describe("the tracks once a ticket is approved", () => {
+describe("the tracks once a ticket is verified", () => {
   it("opens product and marketing work alike: there is no confirmation step", () => {
     expect(trackRules("marketing").convertsTo).toBe("open");
     expect(trackRules("product").convertsTo).toBe("open");

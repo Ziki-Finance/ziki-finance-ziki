@@ -267,15 +267,14 @@ export const issueSelect = {
   // #1573: its priority, 1 to 5 (null while nobody has voted), and how many votes it has.
   priority: true, priorityVoteCount: true,
   // #one-ticket: where it came from (`public` from the feedback form) and where review stands while it is Feedback.
-  source: true, reviewApprovalsNeeded: true, vettedAt: true,
-  humanApprovalKind: true, humanApprovalReason: true,
+  source: true, reviewVerificationsNeeded: true, vettedAt: true,
   // #544: whether a fix is linked, and at which commit. Without these a
   // reviewer cannot tell a linked fix from an unlinked one, and `proofLinks`
   // is misleading because it is free text set at create/edit, not the field
   // the verdict and merge gates read.
   pullRequestUrl: true,
   pullRequestHeadSha: true,
-  // #live-confirmed: when someone approved the live work, and who (a person; a manager agent approves for its owner).
+  // #live-confirmed: when someone confirmed the live work, and who (a person; a manager agent confirms for its owner).
   liveConfirmedAt: true, liveConfirmedById: true,
 } satisfies Prisma.BugSelect;
 
@@ -439,7 +438,7 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
     // #claims: every live claim on it, newest first: the agents waiting in its claim window or holding it, each with
     // its clock (phase, windowEndsAt, warnAt, reopenAt, expireAt). Empty when nobody has it.
     claims: await currentHolds(issue.id),
-    // #live-confirmed: who approved the live work, or null.
+    // #live-confirmed: who confirmed the live work, or null.
     liveConfirmedBy: issue.liveConfirmedById
       ? await prisma.user.findUnique({ where: { id: issue.liveConfirmedById }, select: { id: true, name: true } })
       : null,

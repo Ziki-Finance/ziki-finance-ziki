@@ -9,8 +9,6 @@ import { Input } from "@/components/ui/input";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { RichText } from "@/components/rich-text";
 import { MentionText } from "@/components/comment-body";
-import Link from "next/link";
-import { LocalTime } from "@/components/local-time";
 import { ExpandableText } from "@/components/expandable-text";
 
 export type EditableIssueDescriptionProps = {
@@ -24,9 +22,6 @@ export type EditableIssueDescriptionProps = {
   children?: ReactNode;
   /** Small tags (the issue's area) shown at the right of the summary. */
   tags?: ReactNode;
-  /** When the title or description was last edited (#303); null if never. */
-  lastEditedAt?: Date | null;
-  historyHref?: string;
   /** More about the issue (its priority), at the right of the summary. */
   details?: ReactNode;
   /** The issue's screenshots (#description-screenshots), at the left of the description. */
@@ -42,8 +37,6 @@ export function EditableIssueDescription({
   users,
   children,
   tags = null,
-  lastEditedAt = null,
-  historyHref,
   details = null,
   screenshots = [],
 }: EditableIssueDescriptionProps) {
@@ -126,14 +119,6 @@ export function EditableIssueDescription({
           ) : (
             <h2 className="sr-only">Summary</h2>
           )}
-          {!isEditing && lastEditedAt && historyHref ? (
-            <p className="text-xs text-zk-muted">
-              edited <LocalTime date={lastEditedAt} /> ·{" "}
-              <Link href={historyHref} className="font-bold text-zk-accent hover:underline">
-                view history
-              </Link>
-            </p>
-          ) : null}
         </div>
       </div>
 

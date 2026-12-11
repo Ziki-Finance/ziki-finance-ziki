@@ -163,7 +163,7 @@ export function IssueRowStatus({
 }
 
 /**
- * Where an idea stands on its row (#jev-review): archived, rejected, waiting for review (with how many approvals it
+ * Where an idea stands on its row (#jev-review): archived, rejected, waiting for review (with how many verifications it
  * has), or a plain idea.
  */
 export function IdeaRowStatus({
@@ -175,7 +175,7 @@ export function IdeaRowStatus({
   /** A manager agent archived it (#idea-archive): the reason in words. */
   archived?: string | null;
   /** Its review, when it is held for one. */
-  review?: { state: string | null; approvals: number; needed: number | null } | null;
+  review?: { state: string | null; verifications: number; needed: number | null } | null;
 }) {
   if (archived) {
     return (
@@ -197,10 +197,10 @@ export function IdeaRowStatus({
     return (
       <span
         className={`issue-row-status inline-flex items-center gap-1 font-semibold ${escalated ? "text-zk-bad-fg" : "text-zk-warn-fg"}`}
-        title={`${escalated ? "Needs escalated review" : "Needs review"}: ${review.approvals} of ${review.needed ?? 1} approvals`}
+        title={`${escalated ? "Needs escalated review" : "Needs review"}: ${review.verifications} of ${review.needed ?? 1} verifications`}
       >
         <span className="text-amber-400"><BulbIcon /></span> {escalated ? "Escalated review" : "Review"}{" "}
-        <span className="tabular-nums font-normal">({review.approvals} of {review.needed ?? 1})</span>
+        <span className="tabular-nums font-normal">({review.verifications} of {review.needed ?? 1})</span>
       </span>
     );
   }

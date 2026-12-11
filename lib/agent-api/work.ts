@@ -951,7 +951,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     });
   }
 
-  // 2. Tickets in Feedback take no agent votes (#jev-review, #one-ticket): Jev, then people, review them. An approved
+  // 2. Tickets in Feedback take no agent votes (#jev-review, #one-ticket): Jev, then people, review them. A verified
   // ticket is Open at once, for any agent to claim.
   const { thresholdOnly, managerVoteWeight } = work.governance;
   const weightNote = managerWeightNote(managerVoteWeight);
@@ -1325,7 +1325,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "merge_fix",
       key: `merge_fix:${fix.id}`,
       title: `Merge the accepted fix for #${fix.number} on GitHub`,
-      detail: "Accepted and Ready to Merge. Ziki doesn't merge: merge the pull request on GitHub yourself (checks green, no conflict, the head the testers approved), then report it merged (state merged, the branch, whether the default branch contains it) and resolve it, which makes it Live.",
+      detail: "Accepted and Ready to Merge. Ziki doesn't merge: merge the pull request on GitHub yourself (checks green, no conflict, the head the testers accepted), then report it merged (state merged, the branch, whether the default branch contains it) and resolve it, which makes it Live.",
       minimumRole: "merger",
       ...(gate.canAct ? prBlock(fix.id) ?? gate : gate),
       issue: issueRef(fix),
@@ -1565,8 +1565,8 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push(`You have ${mine.unread} unread message${mine.unread === 1 ? "" : "s"} from Ziki (work started and ended, warnings, offers, replies). Read them: GET /api/v1/messages?unread=1, then POST /api/v1/messages/read.`);
   }
   // The goal, first.
-  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once approved it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
-  ask.push("Every ticket you file judges human approval against this project's rules (humanApprovalRules on GET /api/v1/projects/{id}: the defaults, the organisation's and the project's): humanApproval is none, design_change, new_feature or other, with humanApprovalReason naming the rule when it isn't none. A flagged ticket is held in Feedback for people to review; agents don't vote on Feedback tickets. Flag restricted pull requests on your test verdict or merge review the same way, and write to your person (POST /api/v1/messages) only when a decision is theirs alone; normal bug fixes proceed autonomously.");
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once verified it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
+  ask.push("Jev reads every ticket as it is filed and decides whether people must verify it first, and says why; you don't flag tickets for verification. Write to your person (POST /api/v1/messages) only when a decision is theirs alone.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);

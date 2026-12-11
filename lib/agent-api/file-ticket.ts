@@ -18,8 +18,6 @@ import { MAX_ATTACHMENTS_PER_ITEM, MAX_UPLOAD_BYTES, checkAttachment } from "@/l
 import { MULTIPART_OVERHEAD_BYTES, readLimitedMultipart } from "@/lib/attachment-body";
 import { createHash } from "node:crypto";
 import { holdVettedTicket, reviewNewTicket } from "@/lib/ticket-review";
-import { HUMAN_APPROVAL_JUDGEMENTS } from "@/lib/human-approval-defaults";
-import { requireHumanApprovalJudgement } from "@/lib/human-approval";
 import { structureIdea, type StructuringOutcome } from "@/lib/idea-structuring";
 import { budgetJson, linkLlmUsageToTicket, llmBudgetExhaustedMessage, llmBudgetFor, llmUpgradeUrl, microToUsd } from "@/lib/llm-budget";
 import { createFinding, SECURITY_SEVERITIES } from "@/lib/security-findings";
@@ -56,16 +54,8 @@ export const createTicketSchema = createBugSchema
     acknowledgeSimilar: z.unknown().optional(),
     /** The owner says this was already vetted elsewhere: it starts Open, held by this agent, In progress (needs `vettedNote`). */
     alreadyVetted: z.boolean().optional(),
-    /** Where and by whom it was approved, for example "Approved by Mark, sheet row 42". Shown on the issue. */
+    /** Where and by whom it was verified, for example "Verified by Mark, sheet row 42". Shown on the issue. */
     vettedNote: z.string().trim().min(5).max(300).optional(),
-    /**
-     * #human-approval-gate: the filer's judgement against the project's rules: `none`, or the kind of human approval
-     * the ticket needs (it is then held until enough people approve it). Required: filing without it is refused, with
-     * the rules in the error. Optional here only so that refusal can name the rules.
-     */
-    humanApproval: z.enum(HUMAN_APPROVAL_JUDGEMENTS).optional(),
-    /** Which rule applies; required when `humanApproval` isn't `none`. */
-    humanApprovalReason: z.string().trim().min(3).max(500).optional(),
     attachmentIds: attachmentIdsSchema,
     // Up to three plain lines a person can read at a glance (#report-summary). Named for its rule: plain text (#1669).
     summaryPlaintext: reportSummarySchema,
@@ -177,13 +167,7 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
   }
   const { track, rationale } = fields.value;
   assertVettedFields(input);
-  if (input.humanApproval && input.humanApproval !== "none" && input.alreadyVetted) {
-    const message = "A ticket that needs human approval cannot skip the gate with alreadyVetted.";
-    throw new IssueApiError(409, message, { error: "human_approval_required", message });
-  }
   const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
-  // #human-approval-gate: the filer judges the ticket against the rules.
-  const judgement = await requireHumanApprovalJudgement(input, scope.projectId);
   const beneficiaryUserId = agent.ownerId;
   const severity = input.security?.severity ?? null;
   // #idea-kind: a Fix or a Feature is filed under the organisation's type for it. #category-access: a security finding
@@ -209,8 +193,6 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
     // Product requests hash as they always did, so their keys keep replaying.
     ...(track === "marketing" ? { track, rationale } : {}),
     ...(input.alreadyVetted ? { alreadyVetted: true, vettedNote: input.vettedNote } : {}),
-    // A flag changes what is made, so a replay must send the same one; `none` hashes as before.
-    ...(judgement.kind ? { humanApproval: judgement.kind, humanApprovalReason: judgement.reason } : {}),
     // Files sent in this request hash by content, not by the ids they were just given (#722).
     ...(input.attachmentIds?.filter((id) => !uploaded.includes(id)).length
       ? { attachmentIds: [...new Set(input.attachmentIds.filter((id) => !uploaded.includes(id)))].sort() }
@@ -264,10 +246,9 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
           reporterId: beneficiaryUserId,
           beneficiaryUserId,
           createdByAgentId: agent.agentId,
-          // Already vetted: approved as it is filed. Otherwise Feedback until Jev (or people) approve it.
+          // Already vetted: verified as it is filed. Otherwise Feedback until Jev (or people) verify it.
           ...moveTo(vetted ? "open" : "needs_review"),
           ...(vetted ? { vettedAt: at } : {}),
-          ...(judgement.kind ? { humanApprovalKind: judgement.kind, humanApprovalReason: judgement.reason } : {}),
           activities: {
             create: {
               actorId: beneficiaryUserId,
@@ -378,10 +359,10 @@ async function llmJson(
   return { structured: false, skipped: skipped ?? "already_structured", usage: null, charged: false, budget };
 }
 
-/** alreadyVetted and vettedNote go together: a vetted ticket says where it was approved, and a note alone means nothing. */
+/** alreadyVetted and vettedNote go together: a vetted ticket says where it was verified, and a note alone means nothing. */
 export function assertVettedFields(input: { alreadyVetted?: boolean; vettedNote?: string }) {
   if (input.alreadyVetted && !input.vettedNote) {
-    const message = "Say where it was approved: send a vettedNote with alreadyVetted, for example \"Approved by Mark, sheet row 42\".";
+    const message = "Say where it was verified: send a vettedNote with alreadyVetted, for example \"Verified by Mark, sheet row 42\".";
     throw new IssueApiError(400, message, { error: "invalid_request", message, field: "vettedNote" });
   }
   if (input.vettedNote && !input.alreadyVetted) {

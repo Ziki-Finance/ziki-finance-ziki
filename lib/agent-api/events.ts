@@ -62,7 +62,7 @@ export const AGENT_EVENT_TYPES = [
   "comment.edited",
   "issue.abandon_voted",
   "issue.accepted",
-  "issue.approved",
+  "issue.verified",
   "issue.close_suggested",
   "issue.closed",
   "issue.comment_upvoted",

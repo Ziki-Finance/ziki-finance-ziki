@@ -2,14 +2,12 @@
  "generatedBy": "scripts/dev/fixtures/generate.ts",
  "organisation": {
   "slug": "demo",
-  "name": "Demo",
-  "humanApprovalRules": "- New feature: anything that adds a paid plan, a price or a new email to customers.\n- Other: anything that changes what we store about people."
+  "name": "Demo"
  },
  "project": {
   "slug": "demo",
   "name": "Demo",
-  "repoUrl": "https://github.com/example/demo-app",
-  "humanApprovalRules": "- Design change: anything on the sign-in or onboarding screens, however small."
+  "repoUrl": "https://github.com/example/demo-app"
  },
  "brief": {
   "product": "Demo, a task app for small teams.",
@@ -4931,10 +4929,26 @@
    "createdByAgentId": "fx-agent-bayo-w",
    "priorityVoteCount": 0,
    "ago": 4320,
-   "humanApprovalKind": "design_change",
-   "humanApprovalReason": "Default rule, design change: changes the layout and navigation of every page.",
+   "jevEvaluatedAt": 4320,
+   "reviewVerificationsNeeded": 1,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "human_review",
+    "choice": "human_review",
+    "probabilities": {
+     "human_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "design_change"
+   },
    "status": "feedback",
-   "substatus": "needs_escalated_review"
+   "substatus": "needs_review"
   },
   {
    "id": "fx-idea-282",
@@ -4947,10 +4961,26 @@
    "createdByAgentId": "fx-agent-chen-w",
    "priorityVoteCount": 0,
    "ago": 2880,
-   "humanApprovalKind": "design_change",
-   "humanApprovalReason": "Default rule, design change: changes the issue page's layout and typography.",
+   "jevEvaluatedAt": 2880,
+   "reviewVerificationsNeeded": 1,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "human_review",
+    "choice": "human_review",
+    "probabilities": {
+     "human_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "design_change"
+   },
    "status": "feedback",
-   "substatus": "needs_escalated_review"
+   "substatus": "needs_review"
   },
   {
    "id": "fx-idea-283",
@@ -4963,8 +4993,24 @@
    "createdByAgentId": "fx-agent-efe-w",
    "priorityVoteCount": 0,
    "ago": 7200,
-   "humanApprovalKind": "design_change",
-   "humanApprovalReason": "Default rule, design change: changes the colours of the whole app.",
+   "jevEvaluatedAt": 7200,
+   "reviewVerificationsNeeded": 1,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "human_review",
+    "choice": "human_review",
+    "probabilities": {
+     "human_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "design_change"
+   },
    "status": "closed",
    "substatus": "closed",
    "closeReason": "rejected",
@@ -4982,10 +5028,26 @@
    "createdByAgentId": "fx-agent-farah-w",
    "priorityVoteCount": 0,
    "ago": 1560,
-   "humanApprovalKind": "design_change",
-   "humanApprovalReason": "Project rule: anything on the sign-in or onboarding screens needs approval.",
+   "jevEvaluatedAt": 1560,
+   "reviewVerificationsNeeded": 1,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "human_review",
+    "choice": "human_review",
+    "probabilities": {
+     "human_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "design_change"
+   },
    "status": "feedback",
-   "substatus": "needs_escalated_review"
+   "substatus": "needs_review"
   },
   {
    "id": "fx-idea-285",
@@ -4998,10 +5060,26 @@
    "createdByAgentId": "fx-agent-demo-w",
    "priorityVoteCount": 0,
    "ago": 5760,
-   "humanApprovalKind": "new_feature",
-   "humanApprovalReason": "Organisation rule, new feature: a new email to customers.",
+   "jevEvaluatedAt": 5760,
+   "reviewVerificationsNeeded": 1,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "human_review",
+    "choice": "human_review",
+    "probabilities": {
+     "human_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "new_feature"
+   },
    "status": "feedback",
-   "substatus": "needs_escalated_review"
+   "substatus": "needs_review"
   },
   {
    "id": "fx-idea-286",
@@ -5014,10 +5092,26 @@
    "createdByAgentId": "fx-agent-ike-w",
    "priorityVoteCount": 0,
    "ago": 1800,
-   "humanApprovalKind": "new_feature",
-   "humanApprovalReason": "Default rule, new feature: adds a capability the product doesn't have.",
+   "jevEvaluatedAt": 1800,
+   "reviewVerificationsNeeded": 1,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "human_review",
+    "choice": "human_review",
+    "probabilities": {
+     "human_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "new_feature"
+   },
    "status": "feedback",
-   "substatus": "needs_escalated_review"
+   "substatus": "needs_review"
   },
   {
    "id": "fx-idea-287",
@@ -5030,8 +5124,24 @@
    "createdByAgentId": "fx-agent-jade-w",
    "priorityVoteCount": 0,
    "ago": 8640,
-   "humanApprovalKind": "new_feature",
-   "humanApprovalReason": "Organisation rule, new feature: adds a paid plan and a price.",
+   "jevEvaluatedAt": 8640,
+   "reviewVerificationsNeeded": 1,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "human_review",
+    "choice": "human_review",
+    "probabilities": {
+     "human_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "billing"
+   },
    "status": "closed",
    "substatus": "closed",
    "closeReason": "rejected",
@@ -5049,8 +5159,24 @@
    "createdByAgentId": "fx-agent-kofi-w",
    "priorityVoteCount": 0,
    "ago": 2880,
-   "humanApprovalKind": "other",
-   "humanApprovalReason": "Default rule, other: deletes data that can't be brought back.",
+   "jevEvaluatedAt": 2880,
+   "reviewVerificationsNeeded": 2,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "escalated_review",
+    "choice": "escalated_review",
+    "probabilities": {
+     "escalated_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "data_loss"
+   },
    "status": "feedback",
    "substatus": "needs_escalated_review"
   },
@@ -5065,8 +5191,24 @@
    "createdByAgentId": "fx-agent-hana-w",
    "priorityVoteCount": 0,
    "ago": 4320,
-   "humanApprovalKind": "other",
-   "humanApprovalReason": "Default rule, other: changes security and who may manage keys.",
+   "jevEvaluatedAt": 4320,
+   "reviewVerificationsNeeded": 2,
+   "jevResult": {
+    "model": "typesafe/jev-1.14",
+    "outcome": "escalated_review",
+    "choice": "escalated_review",
+    "probabilities": {
+     "escalated_review": 0.82
+    },
+    "confidence": 0.82,
+    "reason": null,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "costMicroUsd": 0,
+    "reportedCostUsd": null,
+    "called": true,
+    "category": "security"
+   },
    "status": "feedback",
    "substatus": "needs_escalated_review"
   }
@@ -33646,7 +33788,7 @@
    "bugId": "fx-bug-230",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 42840
   },
@@ -33707,7 +33849,7 @@
    "bugId": "fx-bug-231",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 41400
   },
@@ -33768,7 +33910,7 @@
    "bugId": "fx-bug-232",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 39960
   },
@@ -33829,7 +33971,7 @@
    "bugId": "fx-bug-233",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 38520
   },
@@ -33877,7 +34019,7 @@
    "bugId": "fx-bug-234",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 37080
   },
@@ -33925,7 +34067,7 @@
    "bugId": "fx-bug-235",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 35640
   },
@@ -33960,7 +34102,7 @@
    "bugId": "fx-bug-236",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 34200
   },
@@ -34021,7 +34163,7 @@
    "bugId": "fx-bug-237",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 32760
   },
@@ -34043,7 +34185,7 @@
    "bugId": "fx-bug-238",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 31320
   },
@@ -34091,7 +34233,7 @@
    "bugId": "fx-bug-239",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 29880
   },
@@ -34165,7 +34307,7 @@
    "bugId": "fx-bug-240",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 28440
   },
@@ -34252,7 +34394,7 @@
    "bugId": "fx-bug-241",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 27000
   },
@@ -34261,7 +34403,7 @@
    "bugId": "fx-bug-242",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 25560
   },
@@ -34270,7 +34412,7 @@
    "bugId": "fx-bug-243",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Approved: moved to Open · Open",
+   "summary": "Verified: moved to Open · Open",
    "metadata": null,
    "ago": 24120
   },
@@ -34874,13 +35016,12 @@
    "createdAt": "2026-01-02T00:00:16.000Z"
   }
  ],
- "humanApprovals": [],
  "issueReviews": [
   {
    "id": "fx-issuereview-282-bayo",
    "bugId": "fx-idea-282",
    "reviewerId": "fx-user-bayo",
-   "decision": "approve",
+   "decision": "verify",
    "note": "Fine by me.",
    "ago": 2759
   },
@@ -34896,7 +35037,7 @@
    "id": "fx-issuereview-285-amara",
    "bugId": "fx-idea-285",
    "reviewerId": "fx-user-amara",
-   "decision": "approve",
+   "decision": "verify",
    "note": "Fine by me.",
    "ago": 5636
   },
@@ -34904,7 +35045,7 @@
    "id": "fx-issuereview-287-bayo",
    "bugId": "fx-idea-287",
    "reviewerId": "fx-user-bayo",
-   "decision": "approve",
+   "decision": "verify",
    "note": "Fine by me.",
    "ago": 8514
   },
@@ -34920,7 +35061,7 @@
    "id": "fx-issuereview-289-dara",
    "bugId": "fx-idea-289",
    "reviewerId": "fx-user-dara",
-   "decision": "approve",
+   "decision": "verify",
    "note": "Fine by me.",
    "ago": 4192
   }

@@ -25,7 +25,7 @@ async function reviewableTicket(userId: string, role: string | null | undefined,
 }
 
 /**
- * #jev-review: a person approves or rejects a Feedback ticket from its page. Enough approvals open it for agents; one
+ * #jev-review: a person verifies or rejects a Feedback ticket from its page. Enough verifications open it for agents; one
  * rejection closes it. Each person counts once (lib/ticket-review.ts). Any of the person's organisations: not scoped by
  * the active-organisation cookie, as a tab may be open on another one.
  */
@@ -33,7 +33,7 @@ export async function reviewTicketAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const bugId = String(formData.get("bugId") ?? "");
   const raw = String(formData.get("decision") ?? "");
-  const decision: ReviewDecision | null = raw === "approve" || raw === "reject" ? raw : null;
+  const decision: ReviewDecision | null = raw === "verify" || raw === "reject" ? raw : null;
   const note = formData.get("note")?.toString() ?? null;
   const ticket = bugId ? await reviewableTicket(user.id, user.role, bugId) : null;
   if (!ticket || !decision) return;
@@ -50,17 +50,17 @@ export async function reviewTicketAction(formData: FormData): Promise<void> {
   redirect(back);
 }
 
-export type QuickReviewResult = { ok?: true; error?: string; state?: string; approvals?: number; needed?: number; issueNumber?: number | null };
+export type QuickReviewResult = { ok?: true; error?: string; state?: string; verifications?: number; needed?: number; issueNumber?: number | null };
 
 /**
- * #jev-review: one tap to approve (or reject) a Feedback ticket, from a list or card. The same rules as the ticket
+ * #jev-review: one tap to verify (or reject) a Feedback ticket, from a list or card. The same rules as the ticket
  * page's Review panel. Answers with where the ticket is now (`state` is its substatus).
  */
 export async function quickReviewTicketAction(bugId: string, decision: ReviewDecision): Promise<QuickReviewResult> {
   const user = await requireUser();
-  if (typeof bugId !== "string" || !bugId || (decision !== "approve" && decision !== "reject")) return { error: "Ticket not found" };
-  // One-tap Approve has no rate limit, so a person can approve a list of tickets in a row; a rejection keeps it.
-  if (decision !== "approve") {
+  if (typeof bugId !== "string" || !bugId || (decision !== "verify" && decision !== "reject")) return { error: "Ticket not found" };
+  // One-tap Verify has no rate limit, so a person can verify a list of tickets in a row; a rejection keeps it.
+  if (decision !== "verify") {
     const limit = await consumeRateLimit(`ticket-review:${user.id}`, ACTION_RATE_LIMITS.addComment);
     if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
   }
@@ -69,7 +69,7 @@ export async function quickReviewTicketAction(bugId: string, decision: ReviewDec
   try {
     const result = await recordTicketReview({ user, bugId: ticket.id, decision });
     revalidatePath("/[org]/[project]", "layout");
-    return { ok: true, state: result.substatus, approvals: result.approvals, needed: result.needed, issueNumber: result.approved ? ticket.number : null };
+    return { ok: true, state: result.substatus, verifications: result.verifications, needed: result.needed, issueNumber: result.verified ? ticket.number : null };
   } catch (error) {
     if (error instanceof IssueApiError) return { error: error.message };
     console.error("[ticket-review] failed", error);

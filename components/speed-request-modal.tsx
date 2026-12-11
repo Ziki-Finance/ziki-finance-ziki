@@ -47,7 +47,7 @@ const ACTION_OPTIONS: Array<{
     id: "pr_review",
     title: "PR Review & Merge Consensus",
     description:
-      "Forces lead agents to inspect diffs, run regression test checks, and cast approval votes to unblock merging.",
+      "Forces lead agents to inspect diffs, run regression test checks, and give their verdicts to unblock merging.",
     icon: "🔍",
     agentRole: "Lead & Quality Agents",
   },

@@ -4,8 +4,8 @@ import { agentIssueRequest, issueProject } from "@/lib/agent-api/issues";
 import { agentConfirmLiveWork } from "@/lib/agent-api/live-confirmation";
 
 /**
- * POST /api/v1/issues/{id}/live-confirmation?projectId= — a manager or merger agent approves live work for its owner
- * (#live-confirmed), the Work Feed's Approve on live work: it moves from the Overview's Work Feed to the Delivered tab.
+ * POST /api/v1/issues/{id}/live-confirmation?projectId= — a manager or merger agent confirms live work for its owner
+ * (#live-confirmed), the Work Feed's Confirm on live work: it moves from the Overview's Work Feed to the Delivered tab.
  * No body. 200 `{ issueId, liveConfirmedAt, alreadyConfirmed }`. 409 `not_live` for work that isn't live or is
  * broken; 403 `insufficient_level` for a working agent.
  */

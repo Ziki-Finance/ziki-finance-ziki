@@ -74,6 +74,8 @@ export function isPublicPath(
     // Shareable invite links (#444). Guests must see the organisation and
     // sign in with Google before the link is used; the page itself never
     // spends a use.
+    // A plan's own link (#1713): the page says whether it is public; a private plan asks you to sign in.
+    pathWithoutBase.startsWith("/plan/") ||
     pathWithoutBase === "/join" ||
     pathWithoutBase.startsWith("/join/") ||
     pathWithoutBase === "/discover" ||

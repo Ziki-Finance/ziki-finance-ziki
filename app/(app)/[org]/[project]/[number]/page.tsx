@@ -1,7 +1,5 @@
 import { MergerTransparencyCard } from "@/components/merger-transparency-card";
 import { latestSendBack } from "@/lib/send-backs";
-import { issueBlockers } from "@/lib/issue-blockers-server";
-import { IssueBlockersPanel } from "@/components/issue-blockers-panel";
 import { requireProject } from "@/lib/project-route";
 import Link from "next/link";
 import { ticketPath, issuesPath, projectRef, refOf, settingsPath } from "@/lib/project-paths";
@@ -56,7 +54,8 @@ import { FavoriteButton } from "@/components/favorite-button";
 import { StatusProgress, JevJudgementDetails } from "@/components/status-progress";
 import { jevJudgement } from "@/lib/jev-judgement";
 import { IssueComments } from "@/components/comment-thread";
-import { CommentComposer } from "@/components/comment-composer";
+import { DiscardedPlans, TicketChat, TicketPlans } from "@/components/ticket-plan";
+import { loadDiscardedPlans, loadPlan } from "@/lib/ticket-plan";
 import { ClaimClockBox } from "@/components/claim-clock-box";
 import { ProgressEvent } from "@/components/progress-event";
 import { HoldStep, IssueTimeline, StepTitle, TimelineStep, type HoldStepView } from "@/components/issue-timeline";
@@ -69,7 +68,6 @@ import {
   payloadMerged,
   stageSetback,
 } from "@/lib/decision-stages";
-import { messageableAgents } from "@/lib/messages";
 import { testVerdictEntries } from "@/lib/agent-api/test-verdict";
 import { deliveryEntries } from "@/lib/agent-api/delivery";
 import { mergeReviewEntries } from "@/lib/agent-api/merge";
@@ -101,13 +99,10 @@ import { RestoreIssueButton } from "@/components/restore-issue-button";
 import { canAssignTicket } from "@/lib/ticket-assignment";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
-import { YourTurnCard, type YourTurn } from "@/components/your-turn-card";
-import { getHumanApprovalSummary } from "@/lib/human-approval";
 import { AssignToItem, ClaimForMyAgentItem, CloseIssueItem, MoveToProjectItem, ReopenWorkItem, StopMyAgentItem, SelfAssignItem, WithdrawIssueItem } from "@/components/issue-menu-items";
 import { projectsForOrganisation } from "@/lib/project-context";
 import { issueReopens } from "@/lib/reopen-work";
 import { ownerMove } from "@/lib/owner-moves";
-import { clockActionFor } from "@/lib/clock-actions";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { CopyIssueSummaryButton } from "@/components/copy-issue-summary-button";
 import { EditableIssueDescription } from "@/components/editable-issue-description";
@@ -467,9 +462,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const takeItBack = await loadOptional("take it back", null, () =>
     takeItBackViewFor({ issue: bug, membershipRole: membership?.role, appRole: user.role }),
   );
-  // Once a ticket is approved (past Feedback, #one-ticket), the Conversation opens on who has it (its claims).
+  // Once a ticket is verified (past Feedback, #one-ticket), the Conversation opens on who has it (its claims).
   const pastConfirmation = bug.status !== "feedback";
-  const [holds, claimHistory, viewerAgents] = await Promise.all([
+  const [holds, claimHistory] = await Promise.all([
     pastConfirmation ? loadOptional<ClaimHold[]>("claims now", [], () => currentHolds(bug.id)) : Promise.resolve([] as ClaimHold[]),
     // Every claim, newest first: the timeline's Taken step (#issue-timeline) is the
     // newest, held or since released; the Activity panel lists each one and its release.
@@ -493,8 +488,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         releasedAt: claim.releasedAt,
       }));
     }),
-    // #messages: the viewer's agents here, to send the Clock card's prompt to.
-    loadOptional("viewer agents", [], () => messageableAgents(user.id, bug.organisationId)),
   ]);
   const latestClaim: HoldStepView | null = claimHistory[0] ?? null;
 
@@ -733,16 +726,16 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const myFeedbackReview = feedbackSummary?.reviews.find((row) => row.reviewerId === user.id) ?? null;
   const canReviewFeedback = Boolean(feedbackEligibility?.allowed) && !myFeedbackReview;
   const cannotReviewFeedback = myFeedbackReview
-    ? `You ${myFeedbackReview.decision === "approve" ? "approved" : "rejected"} it.`
+    ? `You ${myFeedbackReview.decision === "verify" ? "verified" : "rejected"} it.`
     : feedbackEligibility && !feedbackEligibility.allowed ? feedbackEligibility.message : null;
-  // #owner-control: an admin decides a Feedback ticket themself (approve, turn down, close as not needed).
+  // #owner-control: an admin decides a Feedback ticket themself (verify, turn down, close as not needed).
   const feedbackOwnerControls = inFeedback && viewerIsAdmin ? <OwnerIdeaControls ideaId={bug.id} ideaNumber={bug.number} /> : null;
   const feedbackPanel = inFeedback && feedbackSummary ? (
     <IdeaReviewPanel
       bugId={bug.id}
       state={bug.substatus}
       needed={feedbackSummary.needed}
-      approvals={feedbackSummary.approvals}
+      verifications={feedbackSummary.verifications}
       reviews={feedbackSummary.reviews}
       jev={feedbackSummary.jev}
       canReview={canReviewFeedback}
@@ -833,9 +826,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     : [[] as DeliveryView[], [] as TestVerdictView[], [] as MergeReviewView[]];
   // The latest delivery as a banner at the top (#delivered-banner): green while
   // the work is judged, merged or live; amber, with why, once it was sent back.
-  const [storedSendBack, blockers, reopens, lastUpdatedAt] = await Promise.all([
+  const [storedSendBack, reopens, lastUpdatedAt] = await Promise.all([
     latestSendBack(prisma, bug.id),
-    issueBlockers(bug.id),
     issueReopens(prisma, bug.id),
     // #1640: when it last changed, shown under who reported it.
     issueLastUpdatedAt(prisma, bug.id, bug.updatedAt).catch(() => bug.updatedAt),
@@ -955,6 +947,18 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // Comments on the issue itself, at every stage (lib/comment-placement.ts).
   const takesComments = !bug.isDeleted && canContribute;
+  // #1713: the ticket's Plan and the chat that shapes it, first among the comments' tabs when there is a Plan.
+  const [plan, discardedPlans] = await Promise.all([loadPlan(bug.id), loadDiscardedPlans(bug.id)]);
+  // #1713: discarded plans stay in Activity, where they can be restored.
+  const discardedPlansActivity = discardedPlans.length
+    ? <DiscardedPlans bugId={bug.id} plans={discardedPlans} canTakePart={takesComments} hasPlan={plan !== null} />
+    : null;
+  const planTab = plan
+    ? <TicketPlans bugId={bug.id} plan={plan} currentUserId={user.id} canTakePart={takesComments} />
+    : undefined;
+  // The ticket's chat (#1713), its own box above the comments and the one place to write on the ticket: Ziki posts a
+  // message as a comment or files it as a plan. Ziki's one chat widget.
+  const ticketChat = takesComments ? <TicketChat bugId={bug.id} me={{ name: user.name ?? null, image: user.image ?? null }} /> : null;
   const commentCount = comments.shownThreads + comments.hiddenThreads;
   // #489: the Admin label follows each person's role in this issue's
   // organisation, not their account-wide role, the same rule as admin powers.
@@ -996,12 +1000,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     hasLinkedPullRequest &&
     (isAssignee || isHolder || isDeliverer || canEdit);
   // #owner-control: what the viewer can do here by hand, through their agent (Your turn card, ⋯ menu).
-  const [viewerAgent, myHold, humanApproval] = bug.isDeleted
-    ? [null, null, null]
+  const [viewerAgent, myHold] = bug.isDeleted
+    ? [null, null]
     : await Promise.all([
         loadOptional("viewer agent", null, () => webAgentFor(user.id, bug.organisationId)),
         loadOptional("my agent's hold", null, () => heldByMyAgent(user.id, bug.id)),
-        loadOptional("human approval", null, () => getHumanApprovalSummary(prisma, { kind: "issue", id: bug.id })),
       ]);
   // #1678: owners, admins and people whose agent is a manager move the ticket to another project from the ⋯ menu.
   // #1678: anyone in the organisation may move a ticket to another of its projects.
@@ -1009,32 +1012,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const otherProjects = canMoveProject
     ? (await projectsForOrganisation(prisma, bug.organisationId)).filter((project) => project.id !== bug.projectId)
     : [];
-  const yourTurn: YourTurn | null = (() => {
-    if (bug.isDeleted) return null;
-    if (
-      humanApproval &&
-      humanApproval.required &&
-      !humanApproval.satisfied &&
-      user.id !== bug.reporterId &&
-      !humanApproval.approvedByUserIds.includes(user.id)
-    ) {
-      return {
-        kind: "human_approval",
-        label: humanApproval.label,
-        reason: humanApproval.reason,
-        approvals: humanApproval.approvalsCount,
-        needed: humanApproval.needed,
-      };
-    }
-    if (myHold && bug.substatus === "in_progress" && bug.track !== "marketing") {
-      return { kind: "deliver", agentName: myHold.agent.name };
-    }
-    if (!viewerAgent) return null;
-    if (bug.substatus === "accepted" && !isDeliverer && (viewerAgent.level === "manager" || viewerAgent.level === "merger")) {
-      return { kind: "review", agentName: viewerAgent.name };
-    }
-    return null;
-  })();
   // The owner can hand open work straight to someone's agent.
   const assignableMembers =
     canTriage && !bug.isDeleted && (bug.status === "open" || bug.status === "in_progress")
@@ -1446,8 +1423,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               summary={bug.summary}
               canEdit={canEdit}
               users={users}
-              lastEditedAt={lastRevision?.editedAt ?? null}
-              historyHref={issueHref(bug, "/history")}
               screenshots={descriptionScreenshots}
             >
 </EditableIssueDescription>
@@ -1455,7 +1430,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         }
         commentsCount={commentCount}
         commentsSlot={
-          takesComments || commentCount > 0 ? (
+          <>
+          {ticketChat}
+          {commentCount > 0 || planTab || discardedPlansActivity ? (
             <section
               id="comments"
               aria-label="Comments"
@@ -1463,7 +1440,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             >
               <IssueComments
                 count={commentCount}
-                composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
+                plan={planTab}
+                agentActivity={discardedPlansActivity ?? undefined}
+                agentActivityCount={discardedPlans.length}
+                composer={null}
                 replyBugId={takesComments ? bug.id : undefined}
                 reporterId={bug.reporterId}
                 comments={commentTree}
@@ -1505,7 +1485,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 <CommentPermalinkResolver />
               </Suspense>
             </section>
-          ) : null
+          ) : null}
+          </>
         }
         voteButtonSlot={
           <PriorityPicker
@@ -1680,6 +1661,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               linkedPullRequestUrl={bug.pullRequestUrl}
               pullRequests={false}
               repairs={linkRepairs}
+              history={lastRevision ? { editedAt: lastRevision.editedAt, href: issueHref(bug, "/history") } : null}
             />
 
 
@@ -1703,10 +1685,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
   // How many entries the agents' steps hold, for the Activity tab's count (#comment-tabs): reviews, judgements,
   // deliveries and who took it.
-  const agentActivityCount = !conversationHasContent ? 0
+  const agentActivityCount = discardedPlans.length + (!conversationHasContent ? 0
     : timelineReviews.length + timelineVerdicts.length + timelineDeliveries.length
       + (latestClaim ? 1 : 0)
-      + (deliveredBanner?.sentBack ? 1 : 0);
+      + (deliveredBanner?.sentBack ? 1 : 0));
   // The agents' steps on the issue (#comment-tabs): the timeline of claims, deliveries,
   // judgements and reviews. They sit under the comments' Agents tab.
   const agentTimeline = conversationHasContent ? (
@@ -1999,8 +1981,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             summary={bug.summary}
             canEdit={canEdit}
             users={users}
-            lastEditedAt={lastRevision?.editedAt ?? null}
-            historyHref={issueHref(bug, "/history")}
             screenshots={descriptionScreenshots}
           >
 </EditableIssueDescription>
@@ -2016,7 +1996,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
           <>
 
-          {yourTurn ? <YourTurnCard bugId={bug.id} turn={yourTurn} /> : null}
           {yourDecision ?<DecisionCard issueId={bug.id} decision={yourDecision} /> : null}
 
 
@@ -2043,7 +2022,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
 
 
               {/* Comments, with the agents' steps (claims, deliveries) under their Activity tab; every comment, a person's or an agent's, under Comments (#comment-tabs). */}
-              {takesComments || commentCount > 0 || agentTimeline ? (
+              {ticketChat}
+              {commentCount > 0 || agentTimeline || planTab || discardedPlansActivity ? (
                 <section
                   id="comments"
                   aria-label="Comments"
@@ -2051,9 +2031,10 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 >
                   <IssueComments
                     count={commentCount}
-                    agentActivity={agentTimeline}
+                    plan={planTab}
+                    agentActivity={agentTimeline || discardedPlansActivity ? <>{discardedPlansActivity}{agentTimeline}</> : undefined}
                     agentActivityCount={agentActivityCount}
-                    composer={takesComments ? <CommentComposer bugId={bug.id} /> : null}
+                    composer={null}
                     replyBugId={takesComments ? bug.id : undefined}
                     reporterId={bug.reporterId}
                     comments={commentTree}
@@ -2153,30 +2134,15 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             </div>
           </section>
 
-          {/* The claim clocks (#claims): where the issue stands on them, always. */}
-          {!bug.isDeleted ? (
-            <ClaimClockBox
-              bugId={bug.id}
-              status={bug.status}
-              substatus={bug.substatus}
-              stepSince={stepSince}
-              action={clockActionFor(bug.substatus, {
-                number: bug.number,
-                title: bug.title,
-                issueUrl: absoluteUrl(issueHref(bug)),
-                guideUrl: absoluteUrl(`/${bug.project.organisation.slug}/ziki.md`),
-                apiUrl: absoluteUrl(`/${bug.project.organisation.slug}/ziki-api.md`),
-              })}
-              holding={holding}
-              claimants={claimants}
-              agents={viewerAgents}
-              now={new Date()}
-            />
-          ) : null}
-
           {/* Status: workflow state, when it was opened, and whether it is an idea or an issue (#687). */}
           <section aria-label="Status" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
-            <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Status</h2>
+            {/* #claims: how long it has been at this step, on the heading's line. */}
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Status</h2>
+              {!bug.isDeleted ? (
+                <ClaimClockBox status={bug.status} substatus={bug.substatus} stepSince={stepSince} holding={holding} claimants={claimants} now={new Date()} />
+              ) : null}
+            </div>
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
               {bug.isDeleted ? (
                 <span className={`${issueChipBaseClass} bg-zk-bad-bg text-zk-bad-fg`}>Deleted</span>
@@ -2256,21 +2222,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             ) : null}
           </section>
 
-          {/* #1629: what it waits on (in any project) and what waits on it; an owner or admin links them. */}
-          {!bug.isDeleted && (blockers.blockedBy.length > 0 || blockers.blocking.length > 0 || isOrgAdmin) ? (
-            <IssueBlockersPanel
-              projectSlug={refOf(bug.project)}
-              issueId={bug.id}
-              blockedBy={blockers.blockedBy}
-              blocking={blockers.blocking}
-              canEdit={isOrgAdmin}
-            />
-          ) : null}
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it
               came from. */}
-          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || linkRepairs.length > 0 || bug.status !== "open" ? (
+          {linkOnlyProofs.length > 0 || bug.pullRequestUrl || linkRepairs.length > 0 || bug.status !== "open" || lastRevision ? (
           <IssueLinks
+            history={lastRevision ? { editedAt: lastRevision.editedAt, href: issueHref(bug, "/history") } : null}
             links={linkOnlyProofs}
             linkedPullRequestUrl={bug.pullRequestUrl}
             liveUrl={bug.status === "resolved" ? liveLink?.url ?? null : undefined}

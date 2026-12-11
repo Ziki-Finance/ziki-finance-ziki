@@ -1,16 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { unstable_rethrow, useRouter } from "next/navigation";
 import { createBugAction } from "@/app/actions/issues";
 import { askProjectChatAction } from "@/app/actions/project-chat";
 import { IDEA_ADDED_EVENT } from "@/lib/just-added";
 import type { ProjectRef } from "@/lib/project-paths";
-import { Avatar } from "@/components/avatar";
-import { ClaudeWorking } from "@/components/claude-working";
-import { ZikiMark } from "@/components/ziki-mark";
-import { Typed } from "@/components/typed-text";
 import { useChatAttachments } from "@/components/chat-attachments";
+import { ChatBox } from "@/components/chat-box";
 import { TOOL_BUTTON } from "@/lib/ui-style";
 
 /** The first line, as the idea's title: up to 120 characters, without Markdown marks. */
@@ -56,8 +53,6 @@ export function IdeaChat({
   onSent?: () => void;
 }) {
   const [open, setOpen] = useState(alwaysOpen);
-  // The empty state and the header may both hold a box on one page.
-  const boxId = useId();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -67,28 +62,7 @@ export function IdeaChat({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
   // The conversation with Ziki (#project-chat), oldest first; the page keeps it, the server doesn't.
-  const [turns, setTurns] = useState<{ role: "user" | "assistant"; text: string; activity?: string[] }[]>([]);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLOListElement>(null);
-  // Keep the newest message in view as it arrives and types itself out.
-  useEffect(() => {
-    const list = listRef.current;
-    const scroller = scrollRef.current;
-    if (!list || !scroller) return;
-    const toBottom = () => { scroller.scrollTop = scroller.scrollHeight; };
-    toBottom();
-    const observer = new ResizeObserver(toBottom);
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [turns.length]);
-
-  // Grow with the text, up to a few lines.
-  useEffect(() => {
-    const box = boxRef.current;
-    if (!box) return;
-    box.style.height = "auto";
-    box.style.height = `${Math.min(box.scrollHeight, 220)}px`;
-  }, [text, open]);
+  const [turns, setTurns] = useState<{ role: "user" | "assistant"; text: string; activity?: string[]; images?: string[] }[]>([]);
 
   // Escape closes; a click outside closes it while nothing is typed or attached.
   useEffect(() => {
@@ -138,7 +112,7 @@ export function IdeaChat({
   /** The project chat: send the conversation, show Ziki's reply, refresh what it set, file what it filed. */
   function talk(body: string) {
     const history = [...turns.map(({ role, text: said }) => ({ role, text: said })), { role: "user" as const, text: body }];
-    setTurns((previous) => [...previous, { role: "user", text: body }]);
+    setTurns((previous) => [...previous, { role: "user", text: body, images: files.previews }]);
     setText("");
     setError(null);
     startTransition(async () => {
@@ -215,138 +189,35 @@ export function IdeaChat({
       </button>
     </>
   );
-  const shownError = error ?? files.error;
-  // The conversation so far, above the box (#project-chat): Ziki on the left, you on the right, as a chat. Ziki's newest
-  // reply types itself out, as paper coming out of a typewriter.
-  // It sits on a sheet of white paper rising out of the box, as from a typewriter, which scrolls once it is tall and
-  // closes with ×.
-  const conversation = chatSlug && turns.length ? (
-    <div
-      className="zk-paper relative mx-auto mb-4 w-[calc(100%-1rem)] max-w-[820px] rounded-panel bg-zk-surface pb-3 shadow-none"
-      style={{ animation: "zk-sheet 0.45s ease-out both" }}
-    >
-      <style>{`
-/* The clips end past the edges, so they never cut off the drop shadows. */
-@keyframes zk-sheet { from { clip-path: inset(100% -80px -80px -80px); transform: translateY(14px) } to { clip-path: inset(-80px -80px -80px -80px); transform: translateY(0) } }
-@keyframes zk-paper { from { clip-path: inset(-40px -40px 100% -40px); transform: translateY(-6px) } to { clip-path: inset(-40px -40px -40px -40px); transform: translateY(0) } }
-@keyframes zk-caret { 50% { opacity: 0 } }
-@media (prefers-reduced-motion: reduce) { .zk-paper { animation: none !important } }
-`}</style>
-      <button
-        type="button"
-        onClick={() => setTurns([])}
-        aria-label="Close the chat"
-        title="Close"
-        className="absolute right-2 top-2 z-10 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-zk-muted transition hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-      </button>
-      <div ref={scrollRef} className="max-h-[300px] overflow-y-auto px-5 pb-4 pt-4">
-    <ol ref={listRef} aria-label="Conversation with Ziki" aria-live="polite" className="m-0 flex list-none flex-col gap-2.5 p-0 pr-6">
-      {turns.map((turn, index) => {
-        const mine = turn.role === "user";
-        const newest = index === turns.length - 1;
-        return (
-          <li key={index} className={`flex items-end gap-2 ${mine ? "flex-row-reverse" : ""}`}>
-            {mine ? (
-              <Avatar name={me?.name ?? "You"} image={me?.image ?? null} size="sm" className="mb-0.5 !h-6 !w-6 shadow-none" />
-            ) : (
-              <span aria-hidden="true" className="mb-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zk-text text-zk-surface shadow-none">
-                <ZikiMark className="h-3 w-auto" />
-              </span>
-            )}
-            <div
-              className={`zk-paper relative max-w-[75%] px-3 py-1.5 text-[13px] leading-relaxed shadow-none ${mine
-                ? "rounded-2xl rounded-br-[4px] bg-zk-text text-zk-surface"
-                : "rounded-2xl rounded-bl-[4px] bg-zk-chip text-zk-text"}`}
-              style={!mine && newest ? { animation: "zk-paper 0.5s ease-out both" } : undefined}
-            >
-              {/* The little tail on the bubble's bottom corner, toward who said it. */}
-              <span
-                aria-hidden="true"
-                className={`absolute bottom-0 h-3 w-3 ${mine ? "-right-1.5 bg-zk-text [clip-path:polygon(0_0,0_100%,100%_100%)]" : "-left-1.5 bg-zk-chip [clip-path:polygon(100%_0,0_100%,100%_100%)]"}`}
-              />
-              <span className="sr-only">{mine ? "You: " : "Ziki: "}</span>
-              {!mine && newest ? <Typed text={turn.text} /> : <span className="whitespace-pre-wrap">{turn.text}</span>}
-              {turn.activity?.length ? (
-                <ul className="m-0 mt-1.5 list-none p-0 text-[11.5px] text-zk-muted">
-                  {turn.activity.map((line) => <li key={line}>✓ {line}</li>)}
-                </ul>
-              ) : null}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-      </div>
-    </div>
-  ) : null;
+  // The box, and the conversation so far above it (#project-chat): Ziki's one chat widget (components/chat-box.tsx).
   const composer = (
-        <div
-          ref={panelRef}
-          role="group"
-          data-idea-chat-open=""
-          aria-label="Add a ticket"
-          // In the header bar, to the right of the Add Idea button, above the table: it takes
-          // the rest of the bar (its own row when there's no room) and the bar grows to hold it.
-          className={`min-w-0 flex-1 basis-72 ${className}`}
-        >
-          {conversation}
-          <div
-            role="presentation"
-            // A click anywhere in the box that isn't a control (the empty space under the text, beside +) puts the
-            // cursor in the text, ready to type.
-            onMouseDown={(event) => {
-              const target = event.target as HTMLElement;
-              if (target.closest("button, a, input, textarea, [role='menu']")) return;
-              event.preventDefault();
-              boxRef.current?.focus();
-            }}
-            className="relative z-[1] cursor-text rounded-panel border border-black/[0.06] bg-zk-surface px-4 pb-2.5 pt-3 shadow-none focus-within:border-electric-blue-strong/50"
-          >
-            <label htmlFor={boxId} className="sr-only">Your idea</label>
-            <textarea
-              id={boxId}
-              ref={boxRef}
-              rows={1}
-              value={text}
-              disabled={pending}
-              maxLength={5000}
-              placeholder={placeholder ?? "Describe it: what's wrong or missing, and what should happen…"}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  send();
-                }
-              }}
-              className="block max-h-[220px] min-h-[28px] w-full resize-none border-0 bg-transparent p-1 text-[14px] leading-6 text-zk-text placeholder:text-zk-muted focus:outline-none"
-            />
-            {files.chips}
-            {/* While the idea goes to Claude to be written up, show the work happening. */}
-            {pending ? <ClaudeWorking className="mt-2" /> : null}
-            {shownError ? <p role="alert" className="m-0 mt-1 px-1 text-xs text-zk-bad-fg">{shownError}</p> : null}
-            <div className="mt-2 flex items-center justify-between gap-2">
-              {/* + opens the menu: Attach files, Record screen, Capture area. */}
-              {files.controls}
-              <button
-                type="button"
-                onClick={send}
-                disabled={pending || files.uploading || !text.trim()}
-                aria-label={chatSlug ? "Send" : "Send ticket"}
-                title="Send"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30"
-              >
-                {pending ? (
-                  <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                ) : (
-                  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
-                )}
-              </button>
-            </div>
-          </div>
-          {files.dialog}
-        </div>
+    <ChatBox
+      turns={chatSlug ? turns.map((turn, index) => ({
+        key: index,
+        text: turn.text,
+        mine: turn.role === "user",
+        who: turn.role === "user" ? { name: me?.name ?? "You", image: me?.image ?? null } : null,
+        activity: turn.activity,
+        images: turn.images,
+      })) : []}
+      typeNewest
+      onClose={() => setTurns([])}
+      text={text}
+      onTextChange={setText}
+      onSend={send}
+      pending={pending}
+      error={error}
+      files={files}
+      boxRef={boxRef}
+      panelRef={panelRef}
+      // In the header bar, to the right of the Add Idea button, above the table: it takes the rest of the bar (its own
+      // row when there's no room) and the bar grows to hold it.
+      className={className}
+      ariaLabel="Add a ticket"
+      inputLabel="Your idea"
+      sendLabel={chatSlug ? "Send" : "Send ticket"}
+      placeholder={placeholder ?? "Describe it: what's wrong or missing, and what should happen…"}
+    />
   );
   if (!open) return button;
   if (alwaysOpen) return composer;

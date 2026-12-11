@@ -219,7 +219,7 @@ export async function createTakeItBack(input: {
       mergeCommitSha: read.mergeCommitSha,
     });
 
-    // The person asked for it, so it is approved at once (#one-ticket): Open, for agents to take.
+    // The person asked for it, so it is verified at once (#one-ticket): Open, for agents to take.
     const revert = await tx.bug.create({
       data: {
         title,

@@ -6,7 +6,7 @@ vi.mock("@/lib/public-feedback-ideas", () => ({ feedbackSubmitterName: () => "Re
 import { PublicFeedbackIdeas } from "@/components/public-feedback-ideas";
 import type { FeedbackIdea } from "@/lib/public-feedback-ideas";
 const ideas: FeedbackIdea[] = Array.from({ length: 9 }, (_, index) => ({
-  number: index + 1, title: `Report ${index + 1}`, summary: null, description: "Details", status: "open", reviewState: null, reviewApprovalsNeeded: null,
+  number: index + 1, title: `Report ${index + 1}`, summary: null, description: "Details", status: "open", reviewState: null, reviewVerificationsNeeded: null,
   createdAt: new Date(), updatedAt: new Date(), reporter: { name: "Reporter" }, publicSubmission: null,
   type: null, issue: null, project: { name: "Web", slug: "web", visibility: "public", organisation: { name: "Team", slug: "team" } }, _count: { reviews: 0 },
 }));
@@ -26,7 +26,7 @@ it("renders every server-paginated result and its pagination controls on the ful
 });
 
 it("shows where an idea held for review stands, and nothing once it is rejected (#jev-review)", () => {
-  const held = { ...ideas[0], reviewState: "needs_review" as const, reviewApprovalsNeeded: 1, _count: { reviews: 0 } };
+  const held = { ...ideas[0], reviewState: "needs_review" as const, reviewVerificationsNeeded: 1, _count: { reviews: 0 } };
   const html = renderToStaticMarkup(<PublicFeedbackIdeas orgSlug="team" ideas={[held]} />);
   expect(html).toContain("Needs review (0 of 1)");
   expect(html).not.toContain("vote");

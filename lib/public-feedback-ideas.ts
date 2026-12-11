@@ -10,12 +10,12 @@ import { feedbackStatusOf, type FeedbackStatus } from "@/lib/public-submission-s
  */
 export const feedbackTicketSelect = {
   number: true, title: true, summary: true, description: true,
-  status: true, substatus: true, closeReason: true, reviewApprovalsNeeded: true, createdAt: true, updatedAt: true,
+  status: true, substatus: true, closeReason: true, reviewVerificationsNeeded: true, createdAt: true, updatedAt: true,
   reporter: { select: { name: true } },
   publicSubmission: { select: { user: { select: { name: true } } } },
   type: { select: { name: true } },
   project: { select: { name: true, slug: true, visibility: true, organisation: { select: { name: true, slug: true } } } },
-  _count: { select: { reviews: { where: { decision: "approve" } } } },
+  _count: { select: { reviews: { where: { decision: "verify" } } } },
 } satisfies Prisma.BugSelect;
 
 type FeedbackTicketRow = Prisma.BugGetPayload<{ select: typeof feedbackTicketSelect }>;

@@ -5,7 +5,8 @@ import { AreaCropper } from "@/components/area-cropper";
 import { CaptureError, MAX_RECORDING_SECONDS, captureScreenFrame, startScreenRecording, type ScreenRecording } from "@/components/idea-capture";
 import { BASE_PATH } from "@/lib/base-path";
 
-type Upload = { key: string; name: string; id?: string; error?: string };
+/** `preview`: a local picture of an image, shown in the box and in the message it is sent with. */
+type Upload = { key: string; name: string; id?: string; error?: string; preview?: string };
 
 /**
  * A chat box's attachments, the same on Your App and Marketing (#idea-chat): + opens a menu with Attach files,
@@ -43,7 +44,8 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
   async function attach(files: FileList | File[] | null) {
     for (const file of Array.from(files ?? []).slice(0, 5)) {
       const key = `${file.name}-${Math.random().toString(36).slice(2)}`;
-      setUploads((list) => [...list, { key, name: file.name }]);
+      const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+      setUploads((list) => [...list, { key, name: file.name, preview }]);
       const body = new FormData();
       body.set("file", file);
       try {
@@ -158,13 +160,22 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
     </div>
   );
 
+  const remove = (key: string) => setUploads((list) => list.filter((x) => x.key !== key));
   const chips: ReactNode = uploads.length ? (
-    <ul className="m-0 mt-1 flex list-none flex-wrap gap-1.5 p-0">
-      {uploads.map((u) => (
+    <ul className="m-0 mt-1 flex list-none flex-wrap items-end gap-1.5 p-0">
+      {uploads.map((u) => u.preview ? (
+        // An image: a small preview, dimmed while it uploads.
+        <li key={u.key} className="relative" data-testid="chat-image-preview">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of the pasted image */}
+          <img src={u.preview} alt={u.name} className={`h-14 w-14 rounded-lg border object-cover ${u.error ? "border-zk-bad-fg" : "border-zk-border"} ${!u.id && !u.error ? "opacity-50" : ""}`} />
+          {u.error ? <span className="absolute inset-x-0 bottom-0 rounded-b-lg bg-zk-bad-bg px-1 text-[10px] text-zk-bad-fg">{u.error}</span> : null}
+          <button type="button" aria-label={`Remove ${u.name}`} onClick={() => remove(u.key)} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-zk-text text-[12px] leading-none text-zk-surface">×</button>
+        </li>
+      ) : (
         <li key={u.key} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ${u.error ? "bg-zk-bad-bg text-zk-bad-fg" : "bg-zk-chip text-zk-text2"}`}>
           <span className="max-w-48 truncate">{u.name}</span>
           {u.error ? <span>· {u.error}</span> : !u.id ? <span>· uploading…</span> : null}
-          <button type="button" aria-label={`Remove ${u.name}`} onClick={() => setUploads((list) => list.filter((x) => x.key !== u.key))} className="ml-0.5 rounded-full px-1 hover:bg-zk-border">×</button>
+          <button type="button" aria-label={`Remove ${u.name}`} onClick={() => remove(u.key)} className="ml-0.5 rounded-full px-1 hover:bg-zk-border">×</button>
         </li>
       ))}
     </ul>
@@ -194,14 +205,31 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
     /** How many files are attached or uploading. */
     count: uploads.length,
     ids: uploads.filter((u) => u.id).map((u) => u.id!),
+    /** The attached images' previews, to show in the message they are sent with. */
+    previews: uploads.filter((u) => u.id && u.preview).map((u) => u.preview!),
     uploading: uploads.some((u) => !u.id && !u.error),
     error,
     clear: () => {
       setUploads([]);
       setError(null);
     },
+    /** Take the attachments out of the box as a message is sent; `restore` puts them back if it fails. */
+    take: () => {
+      const taken = uploads;
+      setUploads([]);
+      setError(null);
+      return taken;
+    },
+    restore: (taken: Upload[]) => setUploads(taken),
     controls,
     chips,
     dialog,
+    /** Images (or files) pasted into the text box attach, as with +; pasted text is typed as usual. */
+    paste: (event: { clipboardData: DataTransfer | null; preventDefault: () => void }) => {
+      const pasted = Array.from(event.clipboardData?.files ?? []);
+      if (!pasted.length || disabled) return;
+      event.preventDefault();
+      void attach(pasted);
+    },
   };
 }

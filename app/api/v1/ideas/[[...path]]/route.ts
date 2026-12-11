@@ -5,7 +5,7 @@
 const GONE = {
   error: "gone",
   message:
-    "Ideas are now tickets. File with POST /api/v1/issues (or /api/v1/issues/llm-structured); list and read with GET /api/v1/issues (status=feedback for ones not approved yet); approve with POST /api/v1/issues/{id}/approve; close one that isn't needed with POST /api/v1/issues/{id}/close; withdraw with POST /api/v1/issues/{id}/withdraw. An old idea number names its ticket. See /llms.txt.",
+    "Ideas are now tickets. File with POST /api/v1/issues (or /api/v1/issues/llm-structured); list and read with GET /api/v1/issues (status=feedback for ones not verified yet); verify with POST /api/v1/issues/{id}/verify; close one that isn't needed with POST /api/v1/issues/{id}/close; withdraw with POST /api/v1/issues/{id}/withdraw. An old idea number names its ticket. See /llms.txt.",
 };
 
 function gone(request: Request): Response {

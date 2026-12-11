@@ -6,12 +6,11 @@ import { ORGANISATION_NAME_MAX } from "@/lib/organisations";
 import {
   renameOrganisationAction,
   setOrganisationArchivedAction,
-  updateOrganisationHumanApprovalAction,
   updateOrganisationReviewAction,
 } from "@/app/(app)/organisations/actions";
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_HUMAN_APPROVAL_RULES, HUMAN_APPROVAL_KIND_NAMES, HUMAN_APPROVAL_KINDS, NO_HUMAN_APPROVAL_RULE } from "@/lib/human-approval-defaults";
-import { REVIEW_APPROVAL_LIMITS, WORKFLOW_LIMITS } from "@/lib/workflow-config";
+import { REVIEW_CATEGORIES, REVIEW_CATEGORY_LABEL, REVIEW_CATEGORY_MEANING } from "@/lib/review-category";
+import { REVIEW_VERIFICATION_LIMITS } from "@/lib/workflow-config";
 import { loadOrg } from "./org-context";
 import { organisationUsageReport } from "@/lib/llm-budget";
 import { LlmUsageBreakdown, OrganisationLlmAllowance } from "@/components/llm-usage-report";
@@ -28,7 +27,6 @@ export const metadata: Metadata = { title: "Organisation settings" };
 const sections = {
   general: "Organisation details",
   usage: "LLM usage",
-  approval: "Human approval",
   review: "Ticket review",
   lifecycle: "Archive or delete",
 } as const;
@@ -56,8 +54,8 @@ function GeneralSection({ id, children }: {
 }
 
 /**
- * Rename, archive or delete the organisation: owners (and the site super admin) only. Its human approval rules and
- * count: owners and admins (#human-approval-gate).
+ * Rename, archive or delete the organisation: owners (and the site super admin) only. Ticket review counts: owners and
+ * admins.
  */
 export default async function OrgSettingsPage({
   searchParams,
@@ -68,35 +66,33 @@ export default async function OrgSettingsPage({
   if (!org) return null;
   const params = await searchParams;
   const requested = oneParam(params.section);
-  const section = requested === "usage" || requested === "approval" || requested === "review" ||
+  const section = requested === "usage" || requested === "review" ||
     (requested === "lifecycle" && org.owner) ? requested : "general";
   const base = orgPath(org.slug);
   const options: { label: string; href: string; current: boolean }[] = [
     { label: sections.general, href: base, current: section === "general" },
     { label: sections.usage, href: base + "?section=usage", current: section === "usage" },
-    { label: sections.approval, href: base + "?section=approval", current: section === "approval" },
     { label: sections.review, href: base + "?section=review", current: section === "review" },
   ];
   if (org.owner) {
     options.push({ label: sections.lifecycle, href: base + "?section=lifecycle", current: section === "lifecycle" });
   }
-  // #human-approval-gate: the organisation's own rules and approvals count.
-  const approval = section === "approval" || section === "review" ? await prisma.organisation.findUnique({
+  const verification = section === "review" ? await prisma.organisation.findUnique({
     where: { id: org.id },
-    select: { humanApprovalRules: true, humanApprovalsNeeded: true, reviewApprovalsNeeded: true, escalatedReviewApprovalsNeeded: true },
+    select: { reviewVerificationsNeeded: true, escalatedReviewVerificationsNeeded: true },
   }) : null;
   const reviewLevels = [
     {
-      name: "reviewApprovalsNeeded",
+      name: "reviewVerificationsNeeded",
       label: "Standard review",
       description: "For tickets Jev holds for review before opening.",
-      value: approval?.reviewApprovalsNeeded ?? 1,
+      value: verification?.reviewVerificationsNeeded ?? 1,
     },
     {
-      name: "escalatedReviewApprovalsNeeded",
+      name: "escalatedReviewVerificationsNeeded",
       label: "Escalated review",
       description: "For tickets Jev escalates. Use at least the standard review count.",
-      value: approval?.escalatedReviewApprovalsNeeded ?? 2,
+      value: verification?.escalatedReviewVerificationsNeeded ?? 2,
     },
   ];
   // #llm-budget: the organisation's daily LLM allowance and what it spent; who spent it, for owners and admins.
@@ -173,107 +169,11 @@ export default async function OrgSettingsPage({
         </GeneralSection>
       ) : null}
 
-      {section === "approval" ? (
-        <>
-          <GeneralSection id="approval">
-            <div className="mb-5 space-y-1">
-              <h3 className={SECTION_TITLE}>Organisation policy</h3>
-              <p className={SECTION_SUB}>Flagged ideas wait for human review. Set the default approval count for held pull requests.</p>
-            </div>
-            {org.admin ? (
-              <form action={updateOrganisationHumanApprovalAction} className="space-y-5">
-                <input type="hidden" name="organisationId" value={org.id} />
-                <div className="space-y-2">
-                  <label htmlFor="organisation-human-approval-rules" className="block text-sm font-semibold text-zk-text">
-                    Additional approval rules
-                  </label>
-                  <p id="approval-rules-help" className="text-sm text-zk-muted">
-                    These rules apply alongside Ziki’s defaults. Projects can add rules in Settings › Workflow.
-                  </p>
-                  <textarea
-                    id="organisation-human-approval-rules"
-                    name="humanApprovalRules"
-                    aria-describedby="approval-rules-help"
-                    defaultValue={approval?.humanApprovalRules ?? ""}
-                    maxLength={8000}
-                    rows={4}
-                    placeholder="Example: Require approval for changes to paid plans."
-                    className={FIELD_CONTROL + " block resize-y py-2"}
-                  />
-                </div>
-                <div className="flex flex-wrap items-start gap-3 rounded-control border border-zk-border bg-zk-bg p-4 sm:items-center sm:justify-between">
-                  <div className="min-w-0 flex-1 basis-52">
-                    <label htmlFor="organisation-human-approvals-needed" className="block text-sm font-semibold text-zk-text">
-                      Required approvals
-                    </label>
-                    <p id="approval-count-help" className="mt-1 text-sm text-zk-muted">
-                      Applies to held pull requests unless the project sets its own count. The author’s approval does not count.
-                    </p>
-                  </div>
-                  <input
-                    id="organisation-human-approvals-needed"
-                    name="humanApprovalsNeeded"
-                    aria-describedby="approval-count-help"
-                    type="number"
-                    inputMode="numeric"
-                    min={WORKFLOW_LIMITS.humanApprovalsNeeded.min}
-                    max={WORKFLOW_LIMITS.humanApprovalsNeeded.max}
-                    step={1}
-                    required
-                    defaultValue={approval?.humanApprovalsNeeded ?? 1}
-                    className={FIELD_CONTROL + " h-9 max-w-24 tabular-nums"}
-                  />
-                </div>
-                <div className="flex justify-end border-t border-zk-divider pt-4">
-                  <Button type="submit">Save approval settings</Button>
-                </div>
-              </form>
-            ) : (
-              <dl className="divide-y divide-zk-divider rounded-control border border-zk-border bg-zk-bg text-sm">
-                <div className="p-4">
-                  <dt className="font-semibold text-zk-text">Additional approval rules</dt>
-                  <dd className="mt-1 whitespace-pre-wrap wrap-anywhere text-zk-text2">
-                    {approval?.humanApprovalRules || "No additional rules."}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 p-4">
-                  <dt className="font-semibold text-zk-text">Required approvals</dt>
-                  <dd className="tabular-nums text-zk-text2">{approval?.humanApprovalsNeeded ?? 1}</dd>
-                </div>
-              </dl>
-            )}
-          </GeneralSection>
-          <details className="group rounded-panel border border-zk-border bg-zk-surface">
-            <summary className={"flex cursor-pointer list-none items-center justify-between gap-3 rounded-panel px-4 py-3 sm:px-6 [&::-webkit-details-marker]:hidden " + CONTROL_FOCUS}>
-              <span>
-                <span className="block text-sm font-semibold text-zk-text">Default approval rules</span>
-                <span className="block text-xs text-zk-muted">Apply to every project</span>
-              </span>
-              <svg aria-hidden="true" className="shrink-0 text-zk-muted group-open:rotate-180" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </summary>
-            <dl className="divide-y divide-zk-divider border-t border-zk-divider px-4 text-sm sm:px-6">
-              {HUMAN_APPROVAL_KINDS.map((kind) => (
-                <div key={kind} className="py-3">
-                  <dt className="font-semibold text-zk-text">{HUMAN_APPROVAL_KIND_NAMES[kind]}</dt>
-                  <dd className="mt-1 text-zk-text2">{DEFAULT_HUMAN_APPROVAL_RULES[kind]}</dd>
-                </div>
-              ))}
-              <div className="py-3">
-                <dt className="font-semibold text-zk-text">Routine changes</dt>
-                <dd className="mt-1 text-zk-text2 first-letter:uppercase">{NO_HUMAN_APPROVAL_RULE}</dd>
-              </div>
-            </dl>
-          </details>
-        </>
-      ) : null}
-
       {section === "review" ? (
         <GeneralSection id="review">
           <div className="space-y-1">
-            <h3 className={SECTION_TITLE}>Approvals required</h3>
-            <p className={SECTION_SUB}>Set how many people must approve a ticket before it moves from Feedback to Open.</p>
+            <h3 className={SECTION_TITLE}>Verifications required</h3>
+            <p className={SECTION_SUB}>Set how many people must verify a ticket before it moves from Feedback to Open.</p>
           </div>
           {org.admin ? (
             <form action={updateOrganisationReviewAction} className="mt-4">
@@ -291,8 +191,8 @@ export default async function OrgSettingsPage({
                       aria-describedby={name + "-description"}
                       type="number"
                       inputMode="numeric"
-                      min={REVIEW_APPROVAL_LIMITS.min}
-                      max={REVIEW_APPROVAL_LIMITS.max}
+                      min={REVIEW_VERIFICATION_LIMITS.min}
+                      max={REVIEW_VERIFICATION_LIMITS.max}
                       step={1}
                       required
                       defaultValue={value}
@@ -311,11 +211,30 @@ export default async function OrgSettingsPage({
               {reviewLevels.map(({ name, label, value }) => (
                 <div key={name} className="flex justify-between gap-3 py-4 text-sm">
                   <dt className="font-semibold text-zk-text">{label}</dt>
-                  <dd className="tabular-nums text-zk-text2">{value} {value === 1 ? "approval" : "approvals"}</dd>
+                  <dd className="tabular-nums text-zk-text2">{value} {value === 1 ? "verification" : "verifications"}</dd>
                 </div>
               ))}
             </dl>
           )}
+          <details className="group mt-5 rounded-panel border border-zk-border bg-zk-surface">
+            <summary className={"flex cursor-pointer list-none items-center justify-between gap-3 rounded-panel px-4 py-3 [&::-webkit-details-marker]:hidden " + CONTROL_FOCUS}>
+              <span>
+                <span className="block text-sm font-semibold text-zk-text">Why Jev holds a ticket</span>
+                <span className="block text-xs text-zk-muted">Jev reads every new ticket, and names one of these reasons when it holds it for a person</span>
+              </span>
+              <svg aria-hidden="true" className="shrink-0 text-zk-muted group-open:rotate-180" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </summary>
+            <dl className="divide-y divide-zk-divider border-t border-zk-divider px-4 text-sm">
+              {REVIEW_CATEGORIES.map((category) => (
+                <div key={category} className="py-3">
+                  <dt className="font-semibold text-zk-text">{REVIEW_CATEGORY_LABEL[category]}</dt>
+                  <dd className="mt-1 text-zk-text2">{REVIEW_CATEGORY_MEANING[category]}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
         </GeneralSection>
       ) : null}
 

@@ -6,14 +6,14 @@ import { parseIssueRef } from "@/lib/issue-ref";
 import type { AgentLevel } from "@prisma/client";
 
 /**
- * Live · Confirmed (#live-confirmed): someone looked at live work and says it is fine, the Work Feed's Approve on live
+ * Live · Confirmed (#live-confirmed): someone looked at live work and says it is fine, the Work Feed's Confirm on live
  * work. It moves the issue from the Overview's Work Feed to its Delivered tab, once, while it is live and not broken.
  * A person does it from the Work Feed; a manager or merger agent does it for its owner with
  * `POST /api/v1/issues/{id}/live-confirmation`. Either way it is recorded as the person's.
  */
 
 const NOT_FOUND = "Issue not found.";
-const NOT_LIVE = "Only live work that isn't broken can be approved.";
+const NOT_LIVE = "Only live work that isn't broken can be confirmed.";
 
 export type LiveConfirmation = { issueId: string; liveConfirmedAt: string; alreadyConfirmed: boolean };
 
@@ -24,7 +24,7 @@ export async function confirmLiveWork(userId: string, bug: { id: string; status:
   }
   if (bug.liveConfirmedAt) return { issueId: bug.id, liveConfirmedAt: bug.liveConfirmedAt.toISOString(), alreadyConfirmed: true };
   const at = new Date();
-  // Only the first approval counts: a second one at the same moment changes nothing.
+  // Only the first confirmation counts: a second one at the same moment changes nothing.
   const { count } = await prisma.bug.updateMany({ where: { id: bug.id, liveConfirmedAt: null }, data: { liveConfirmedAt: at, liveConfirmedById: userId } });
   if (count === 0) {
     const fresh = await prisma.bug.findUniqueOrThrow({ where: { id: bug.id }, select: { liveConfirmedAt: true } });
@@ -34,8 +34,8 @@ export async function confirmLiveWork(userId: string, bug: { id: string; status:
 }
 
 /**
- * `POST /api/v1/issues/{id}/live-confirmation` (manager): a manager or merger agent approves live work for its owner,
- * as the Work Feed's Approve does. 200 `{ issueId, liveConfirmedAt, alreadyConfirmed }`.
+ * `POST /api/v1/issues/{id}/live-confirmation` (manager): a manager or merger agent confirms live work for its owner,
+ * as the Work Feed's Confirm does. 200 `{ issueId, liveConfirmedAt, alreadyConfirmed }`.
  */
 export async function agentConfirmLiveWork(
   agent: { agentId: string; ownerId: string; organisationId: string; level: AgentLevel },
@@ -43,7 +43,7 @@ export async function agentConfirmLiveWork(
   issueRef: string,
 ): Promise<LiveConfirmation> {
   if (!hasLevel(agent.level, "manager")) {
-    const message = "Only a manager or merger agent can approve live work.";
+    const message = "Only a manager or merger agent can confirm live work.";
     throw new IssueApiError(403, message, { error: "insufficient_level", message });
   }
   const parsed = parseIssueRef(issueRef);

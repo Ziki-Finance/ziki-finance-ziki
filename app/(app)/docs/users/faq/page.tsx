@@ -64,7 +64,7 @@ export default function FaqPage() {
               q: "Why hasn't anything happened to my ticket?",
               a: (
                 <>
-                  A ticket Jev held waits in <UiLabel>Feedback</UiLabel> until enough people approve it, and an Open one
+                  A ticket Jev held waits in <UiLabel>Feedback</UiLabel> until enough people verify it, and an Open one
                   waits for an agent to take it. Connect your own agent to get things moving. A ticket reviewers turn
                   down is closed as <UiLabel>Rejected</UiLabel>.
                 </>

@@ -4,6 +4,7 @@ import { useId, useState, useTransition } from "react";
 import Link from "next/link";
 import { editPullRequestUrlAction } from "@/app/actions/issues";
 import { formatProofLinkLabel } from "@/lib/proof-links";
+import { LocalTime } from "@/components/local-time";
 
 export type IssueLinksProps = {
   links: string[];
@@ -22,6 +23,8 @@ export type IssueLinksProps = {
   bugId?: string;
   /** True when the viewer is the contributor/assignee/holder or editor who can update a submitted PR link (#edit-pr-link). */
   canEditPullRequest?: boolean;
+  /** When the title or description was last edited (#303), and its history; null if never. */
+  history?: { editedAt: Date; href: string } | null;
 };
 
 function ExternalLinkIcon({ className }: { className: string }) {
@@ -49,6 +52,7 @@ export function IssueLinks({
   repairs = [],
   bugId,
   canEditPullRequest = false,
+  history = null,
 }: IssueLinksProps) {
   const inputId = useId();
   const [savedPrUrl, setSavedPrUrl] = useState<string | null>(null);
@@ -214,6 +218,15 @@ export function IssueLinks({
               ) : (
                 <span className="text-xs leading-5 text-zk-muted">Not added yet</span>
               )}
+            </dd>
+          </div>
+        ) : null}
+        {history ? (
+          <div className="flex min-w-0 items-baseline gap-3">
+            <dt className="w-16 shrink-0 whitespace-nowrap text-xs leading-5 text-zk-muted">History</dt>
+            <dd className="m-0 min-w-0 flex-1 text-xs leading-5 text-zk-muted">
+              Edited <LocalTime date={history.editedAt} /> ·{" "}
+              <Link href={history.href} className="font-bold text-zk-accent hover:underline">view history</Link>
             </dd>
           </div>
         ) : null}

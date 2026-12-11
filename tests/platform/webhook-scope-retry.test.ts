@@ -124,13 +124,13 @@ describe("creating a webhook names what is wrong (#499, #500)", () => {
   };
 
   it("accepts a good URL with known event types", () => {
-    expect(createWebhookSchema.safeParse({ url: "https://example.com/hook", events: ["issue.approved"] }).success).toBe(true);
+    expect(createWebhookSchema.safeParse({ url: "https://example.com/hook", events: ["issue.verified"] }).success).toBe(true);
   });
 
   it("refuses a misspelled event type, naming the entry and listing the valid types", () => {
     const body = refuse({ url: "https://example.com/hook", events: ["issue.creatd"] });
     expect(body.field).toBe("events.0");
-    expect(body).toHaveProperty("validTypes", expect.arrayContaining(["issue.approved"]));
+    expect(body).toHaveProperty("validTypes", expect.arrayContaining(["issue.verified"]));
   });
 
   it("tells a bad URL, an empty event and an unknown field apart", () => {

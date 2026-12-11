@@ -31,7 +31,7 @@ function perDay(dates: Date[], now: number): number[] {
 }
 
 /**
- * The work page Overview's stat cards (#work-stats): tickets filed, tickets approved, work delivered and work gone live,
+ * The work page Overview's stat cards (#work-stats): tickets filed, tickets verified, work delivered and work gone live,
  * each this week against the week before, with a tick a day for the last four weeks. Product work in the
  * organisation, or one project of it.
  */
@@ -41,7 +41,7 @@ export async function readWorkStats({ organisationId, projectId }: { organisatio
   const ofBug: Prisma.BugWhereInput = { organisationId, ...PRODUCT_TRACK, isDeleted: false, ...(projectId ? { projectId } : {}) };
   const [ideas, opened, delivered, live] = await Promise.all([
     prisma.bug.findMany({ where: { ...ofBug, createdAt: { gte: since } }, select: { createdAt: true } }),
-    // #one-ticket: filed and approved (out of Feedback, not turned down).
+    // #one-ticket: filed and verified (out of Feedback, not turned down).
     prisma.bug.findMany({
       where: { ...ofBug, createdAt: { gte: since }, status: { not: "feedback" }, NOT: { closeReason: { in: ["rejected", "invalid", "wrong_project"] } } },
       select: { createdAt: true },
@@ -66,7 +66,7 @@ export async function readWorkStats({ organisationId, projectId }: { organisatio
   };
   return [
     stat("ideas", "Tickets filed", "New tickets this week", "#1b8ce8", ideas),
-    stat("opened", "Tickets approved", "Tickets opened for agents", "#ff5601", opened),
+    stat("opened", "Tickets verified", "Tickets opened for agents", "#ff5601", opened),
     stat("delivered", "Work delivered", "Deliveries by agents", "#ef0c78", delivered),
     stat("live", "Gone live", "Work that reached Live", "#17a673", live),
   ];

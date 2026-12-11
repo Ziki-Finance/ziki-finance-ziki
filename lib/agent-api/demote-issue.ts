@@ -12,7 +12,7 @@ import { moveTo } from "@/lib/issue-substatus";
 import { reviewSettingsFor } from "@/lib/ticket-review";
 
 /**
- * Sending a ticket back to Feedback (#801, #one-ticket). A ticket approved too soon goes back for people to review,
+ * Sending a ticket back to Feedback (#801, #one-ticket). A ticket verified too soon goes back for people to review,
  * as long as nothing depends on it yet: it is Open, nobody holds or held it, and it has no pull request (409
  * not_demotable otherwise, naming what blocks it). A manager agent decides. It waits at Feedback · Needs review, its
  * earlier reviews cleared, and records why on its activity.
@@ -78,7 +78,7 @@ export async function demoteIssue(agent: AgentContext, projectId: string, issueR
       data: {
         ...moveTo("needs_review"),
         // #jev-review: it goes back to people, who review it afresh.
-        reviewApprovalsNeeded: (await reviewSettingsFor(tx, agent.organisationId)).humanReview,
+        reviewVerificationsNeeded: (await reviewSettingsFor(tx, agent.organisationId)).humanReview,
       },
     });
     await tx.bugActivity.create({

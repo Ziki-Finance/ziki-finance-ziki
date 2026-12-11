@@ -45,18 +45,14 @@ const hex = (n: number) => Array.from({ length: n }, () => "0123456789abcdef"[in
 // ---------------------------------------------------------------------------
 
 export const FIXTURE_PREFIX = "fx";
-// #human-approval-gate: the organisation adds its own rules (one approval releases a held idea, the default); the
-// project adds a rule of its own.
 export const FIXTURE_ORGANISATION = {
   slug: "demo",
   name: "Demo",
-  humanApprovalRules: "- New feature: anything that adds a paid plan, a price or a new email to customers.\n- Other: anything that changes what we store about people.",
 };
 export const FIXTURE_PROJECT = {
   slug: "demo",
   name: "Demo",
   repoUrl: "https://github.com/example/demo-app",
-  humanApprovalRules: "- Design change: anything on the sign-in or onboarding screens, however small.",
 };
 export const FIXTURE_BRIEF = {
   product: "Demo, a task app for small teams.",
@@ -253,7 +249,7 @@ type Row = Record<string, unknown>;
 const rows: Record<string, Row[]> = {
   users: [], memberships: [], agents: [], ideas: [], ideaVerdicts: [], bugs: [], confirmations: [],
   claims: [], deliveries: [], testVerdicts: [], mergeReviews: [], pullRequestReports: [],
-  comments: [], priorityVotes: [], activities: [], issueTypes: [], marketingAssets: [], humanApprovals: [],
+  comments: [], priorityVotes: [], activities: [], issueTypes: [], marketingAssets: [], heldDecisions: [],
 };
 
 for (const p of PEOPLE) {
@@ -976,16 +972,16 @@ MARKETING_ASSETS.forEach((asset, index) => {
 });
 
 // ---------------------------------------------------------------------------
-// Tickets held for review (#jev-review): two or more of each kind, flagged with the rule that applies. Some have no
-// approvals, some 1 of the organisation's 2, and those a person rejected end up closed as rejected. Nobody here is the Demo owner's decision yet, so signing in as Demo shows Approve and Reject on the
-// Overview's Design Changes tab; one is the Demo owner's own (others approve it). No random draws, so the rows above
-// stay as they are.
+// Tickets Jev held for review (#jev-review), each with the reason Jev gave (#1708). Some have a verification already, and
+// those a person rejected end up closed as rejected. Signing in as Demo shows them on Human Review, each with its
+// reason; one is the Demo owner's own. No random draws, so the rows above stay as they are.
 // ---------------------------------------------------------------------------
 
-type HeldKind = "design_change" | "new_feature" | "other";
+// #1708: why Jev held it for a person.
+type HeldKind = "design_change" | "new_feature" | "billing" | "data_loss" | "security";
 const HELD_IDEAS: {
   title: string; summary: string; kind: HeldKind; rule: string; reporter: string; score: number;
-  flaggedBy: string[]; approvedBy?: string[]; rejectedBy?: string[]; ago: number;
+  flaggedBy: string[]; verifiedBy?: string[]; rejectedBy?: string[]; ago: number;
 }[] = [
   {
     title: "Move the project switcher into a left sidebar", summary: "The project switcher sits in the header and is easy to miss.\nA left sidebar would list every project at once.",
@@ -995,7 +991,7 @@ const HELD_IDEAS: {
   {
     title: "Give the issue page a larger header with the status chip beside the title", summary: "The status is small and sits under the title.\nA larger header would show where the issue is at a glance.",
     kind: "design_change", rule: "Default rule, design change: changes the issue page's layout and typography.", reporter: "chen-w", score: 3,
-    flaggedBy: ["amara-m"], approvedBy: ["bayo"], ago: 2 * DAY,
+    flaggedBy: ["amara-m"], verifiedBy: ["bayo"], ago: 2 * DAY,
   },
   {
     title: "Make the app dark by default", summary: "Most people on the team work in the evening.\nA dark theme by default would be easier on their eyes.",
@@ -1004,13 +1000,13 @@ const HELD_IDEAS: {
   },
   {
     title: "Redesign the sign-in page with a product screenshot", summary: "The sign-in page is a plain form.\nA screenshot beside it would show new people what they are signing up for.",
-    kind: "design_change", rule: "Project rule: anything on the sign-in or onboarding screens needs approval.", reporter: "farah-w", score: 0,
+    kind: "design_change", rule: "Project rule: anything on the sign-in or onboarding screens needs verification.", reporter: "farah-w", score: 0,
     flaggedBy: ["kofi-w"], ago: 26 * 60,
   },
   {
     title: "Send a weekly email digest of delivered work", summary: "People miss what was delivered while they were away.\nA weekly email would list it.",
     kind: "new_feature", rule: "Organisation rule, new feature: a new email to customers.", reporter: "demo-w", score: 3,
-    flaggedBy: ["amara-m"], approvedBy: ["amara"], ago: 4 * DAY,
+    flaggedBy: ["amara-m"], verifiedBy: ["amara"], ago: 4 * DAY,
   },
   {
     title: "Export the issue list to a spreadsheet", summary: "Team leads copy issues into spreadsheets by hand.\nAn export button would save them the work.",
@@ -1019,18 +1015,18 @@ const HELD_IDEAS: {
   },
   {
     title: "Add a paid plan with more projects", summary: "Bigger teams ask for more than three projects.\nA paid plan would let them have more.",
-    kind: "new_feature", rule: "Organisation rule, new feature: adds a paid plan and a price.", reporter: "jade-w", score: 3,
-    flaggedBy: ["dara-g"], approvedBy: ["bayo"], rejectedBy: ["efe"], ago: 6 * DAY,
+    kind: "billing", rule: "Organisation rule, new feature: adds a paid plan and a price.", reporter: "jade-w", score: 3,
+    flaggedBy: ["dara-g"], verifiedBy: ["bayo"], rejectedBy: ["efe"], ago: 6 * DAY,
   },
   {
     title: "Delete archived ideas after a year", summary: "Archived ideas pile up and slow the search.\nDeleting the ones older than a year would keep it quick.",
-    kind: "other", rule: "Default rule, other: deletes data that can't be brought back.", reporter: "kofi-w", score: 1,
+    kind: "data_loss", rule: "Default rule, other: deletes data that can't be brought back.", reporter: "kofi-w", score: 1,
     flaggedBy: ["goke-w"], ago: 2 * DAY,
   },
   {
     title: "Let agents rotate their own API keys", summary: "Rotating an agent's key needs its owner today.\nAgents could rotate their own when a key leaks.",
-    kind: "other", rule: "Default rule, other: changes security and who may manage keys.", reporter: "hana-w", score: 3,
-    flaggedBy: ["amara-m"], approvedBy: ["dara"], ago: 3 * DAY,
+    kind: "security", rule: "Default rule, other: changes security and who may manage keys.", reporter: "hana-w", score: 3,
+    flaggedBy: ["amara-m"], verifiedBy: ["dara"], ago: 3 * DAY,
   },
 ];
 for (const [index, held] of HELD_IDEAS.entries()) {
@@ -1041,7 +1037,7 @@ for (const [index, held] of HELD_IDEAS.entries()) {
   rows.ideas.push({
     id: ideaId, number: num, title: held.title, summary: held.summary, description, status: "open", score: held.score,
     reporterId: userId(reporter), beneficiaryUserId: userId(reporter), createdByAgentId: agentId(held.reporter),
-    humanApprovalKind: held.kind, humanApprovalReason: held.rule, ago: held.ago,
+    heldFor: held.kind, ago: held.ago,
   });
   // The flagging verdicts: the first one set the hold; each names the rule it applied.
   let left = held.score;
@@ -1053,17 +1049,17 @@ for (const [index, held] of HELD_IDEAS.entries()) {
     rows.ideaVerdicts.push({
       id: id("ideaverdict", `${num}-${n + 1}`), ideaId, onBehalfOfUserId: userId(agent.owner), agentId: agentId(key), opinion,
       votes: opinion === "neutral" ? 1 : votes, weightClass: agent.level === "working" ? "working" : "manager",
-      summary: opinion === "good" ? "Worth doing, once a person approves it." : "Could go either way; a person should decide.",
-      description: `${held.summary.replace("\n", " ")} It needs a person's approval first.`,
-      humanApproval: held.kind, humanApprovalReason: held.rule, ago: held.ago - (n + 1) * 30,
+      summary: opinion === "good" ? "Worth doing, once a person verifies it." : "Could go either way; a person should decide.",
+      description: `${held.summary.replace("\n", " ")} It needs a person's verification first.`,
+      ago: held.ago - (n + 1) * 30,
     });
   });
-  // People's decisions: approvals count toward the organisation's 2; a rejection keeps the idea held.
-  for (const [decision, people] of [["approved", held.approvedBy ?? []], ["rejected", held.rejectedBy ?? []]] as const) {
+  // People's decisions: verifications count toward the organisation's 2; a rejection keeps the idea held.
+  for (const [decision, people] of [["verified", held.verifiedBy ?? []], ["rejected", held.rejectedBy ?? []]] as const) {
     for (const person of people) {
-      rows.humanApprovals.push({
-        id: id("humanapproval", `${num}-${person}`), ideaId, userId: userId(person), decision,
-        note: decision === "approved" ? "Fine by me." : "Not now: it changes too much at once.",
+      rows.heldDecisions.push({
+        id: id("issuereview", `${num}-${person}`), ideaId, userId: userId(person), decision,
+        note: decision === "verified" ? "Fine by me." : "Not now: it changes too much at once.",
         ago: Math.max(5, held.ago - 120 - index),
       });
     }
@@ -1082,12 +1078,19 @@ for (const i of rows.ideas.filter((x) => x.status !== "converted")) {
     id: i.id, number: ++ticketNumber, title: i.title, summary: i.summary, description: i.description,
     ...(i.rationale ? { rationale: i.rationale } : {}), ...(i.track ? { track: i.track } : {}), ...(i.typeId ? { typeId: i.typeId } : {}), ...(i.assetId ? { assetId: i.assetId } : {}),
     reporterId: i.reporterId, beneficiaryUserId: i.beneficiaryUserId, createdByAgentId: i.createdByAgentId, priorityVoteCount: 0, ago: i.ago,
-    ...(i.humanApprovalKind ? { humanApprovalKind: i.humanApprovalKind, humanApprovalReason: i.humanApprovalReason } : {}),
+    // #1708: Jev held it for a person, and said why; a security or data-loss change for escalated review.
+    ...(i.heldFor ? (() => {
+      const level = i.heldFor === "security" || i.heldFor === "data_loss" ? "escalated_review" : "human_review";
+      return {
+        jevEvaluatedAt: i.ago, reviewVerificationsNeeded: level === "escalated_review" ? 2 : 1,
+        jevResult: { model: "typesafe/jev-1.14", outcome: level, choice: level, probabilities: { [level]: 0.82 }, confidence: 0.82, reason: null, inputTokens: 0, outputTokens: 0, costMicroUsd: 0, reportedCostUsd: null, called: true, category: i.heldFor },
+      };
+    })() : {}),
   };
   // Every fourth product one waiting un-held came in through the public feedback form: Feedback · Feedback.
-  const fromPublic = i.status === "open" && !i.humanApprovalKind && i.track !== "marketing" && ++publicFeedback % 4 === 1;
+  const fromPublic = i.status === "open" && !i.heldFor && i.track !== "marketing" && ++publicFeedback % 4 === 1;
   if (fromPublic) Object.assign(b, { status: "feedback", substatus: "feedback", source: "public" });
-  else if (i.status === "open") Object.assign(b, { status: "feedback", substatus: i.humanApprovalKind ? "needs_escalated_review" : "needs_review" });
+  else if (i.status === "open") Object.assign(b, { status: "feedback", substatus: i.heldFor === "security" || i.heldFor === "data_loss" ? "needs_escalated_review" : "needs_review" });
   else if (i.status === "rejected") Object.assign(b, { status: "closed", substatus: "closed", closeReason: "rejected", closedAt: i.rejectedAt });
   else Object.assign(b, { status: "closed", substatus: "closed", closeReason: ARCHIVE_TO_CLOSE[String(i.archiveReason)] ?? "invalid", closeEvidence: i.archiveEvidence, closedAt: i.archivedAt });
   rows.bugs.push(b);
@@ -1097,16 +1100,16 @@ for (const i of rows.ideas.filter((x) => x.status !== "converted")) {
 for (const b of rows.bugs) if (b.substatus === "requires_confirmation") Object.assign(b, { status: "open", substatus: "open" });
 for (const a of rows.activities) {
   if (a.summary === "Converted from an idea") a.summary = "Filed: in Feedback · Needs review";
-  else if (a.summary === "Converted from an idea: moved to Open · Open") a.summary = "Approved: moved to Open · Open";
+  else if (a.summary === "Converted from an idea: moved to Open · Open") a.summary = "Verified: moved to Open · Open";
 }
 rows.activities = rows.activities.filter((a) => !String(a.summary).startsWith("Confirmed:"));
 // People's decisions on a held ticket are its reviews (#jev-review). One rejection closes it, so the ticket a person
-// rejected is closed as rejected; the others wait in Feedback for the rest of their approvals.
-rows.issueReviews = rows.humanApprovals.map((h) => ({
-  id: String(h.id).replace("humanapproval", "issuereview"), bugId: h.ideaId, reviewerId: h.userId,
-  decision: h.decision === "approved" ? "approve" : "reject", note: h.note, ago: h.ago,
+// rejected is closed as rejected; the others wait in Feedback for the rest of their verifications.
+rows.issueReviews = rows.heldDecisions.map((h) => ({
+  id: h.id, bugId: h.ideaId, reviewerId: h.userId,
+  decision: h.decision === "verified" ? "verify" : "reject", note: h.note, ago: h.ago,
 }));
-rows.humanApprovals = [];
+delete rows.heldDecisions;
 for (const r of rows.issueReviews.filter((x) => x.decision === "reject")) {
   const b = rows.bugs.find((x) => x.id === r.bugId)!;
   Object.assign(b, { status: "closed", substatus: "closed", closeReason: "rejected", closeEvidence: r.note, closedAt: r.ago });

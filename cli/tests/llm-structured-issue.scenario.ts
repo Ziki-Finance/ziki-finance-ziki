@@ -13,7 +13,6 @@ const headed = "## Summary\nSave does nothing.\n\n## Problem\nPressing Save lose
 describe("filing a ticket through the LLM endpoint", () => {
   it("saves an already structured ticket as sent, uncharged, and reports the budget", async () => {
     const created = await ok("ada", "create-issue-llm-structured", {
-      humanApproval: "none",
       title: unique("CLI llm: save does nothing"),
       summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
       description: headed,
@@ -27,7 +26,6 @@ describe("filing a ticket through the LLM endpoint", () => {
 
   it("won't replay a key used on the plain endpoint: the two make different tickets", async () => {
     const flags = {
-      humanApproval: "none",
       title: unique("CLI llm: key reuse"),
       summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
       description: headed,

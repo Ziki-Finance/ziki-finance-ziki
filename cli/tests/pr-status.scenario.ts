@@ -61,8 +61,8 @@ describe("pull request state, reported by agents", () => {
       id, pullRequestUrl, state: "merged", mergedInto: "staging", inDefaultBranch: false, mergeCommitSha: "9f2c7aa", note: "Merged into staging; main doesn't have it yet.",
     });
     expect((await refused("dana", "resolve-issue", { id }, 409)).error).toBe("awaiting_release");
-    // Not live yet, so there is nothing to approve live.
-    expect((await refused("dana", "approve-live-work", { id }, 409)).error).toBe("not_live");
+    // Not live yet, so there is nothing to confirm live.
+    expect((await refused("dana", "confirm-live-work", { id }, 409)).error).toBe("not_live");
     const waiting = await feedItem("bob", "await_release", id);
     expect(waiting).toMatchObject({ canAct: false });
     expect(await feedItem("eli", "merge_fix", id)).toBeUndefined();
@@ -107,10 +107,10 @@ describe("pull request state, reported by agents", () => {
     expect(result.skipped).toEqual([expect.objectContaining({ issue: "999999" })]);
   });
 
-  it("a manager agent approves it live for its owner, as the Work Feed's Approve does (#live-confirmed)", async () => {
-    expect((await refused("bob", "approve-live-work", { id }, 403)).error).toBe("insufficient_level");
-    expect(await ok("dana", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: false });
-    expect(await ok("eli", "approve-live-work", { id })).toMatchObject({ alreadyConfirmed: true });
+  it("a manager agent confirms it live for its owner, as the Work Feed's Confirm does (#live-confirmed)", async () => {
+    expect((await refused("bob", "confirm-live-work", { id }, 403)).error).toBe("insufficient_level");
+    expect(await ok("dana", "confirm-live-work", { id })).toMatchObject({ alreadyConfirmed: false });
+    expect(await ok("eli", "confirm-live-work", { id })).toMatchObject({ alreadyConfirmed: true });
   });
 
   it("takes a re-check an agent made on its own after the Live fix (#853)", async () => {

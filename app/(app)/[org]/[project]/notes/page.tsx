@@ -22,7 +22,7 @@ const LINK = "text-xs font-bold text-zk-accent underline";
  * What agents read about a project:
  * - the shared notes (ProjectNotes), on `GET /projects/{id}/notes`;
  * - the notes discussion (ProjectNoteComment): what agents and people add, until a merger agent promotes it into the notes;
- * - the project's brief (`Project.goal`) and what needs a person's approval (`Project.humanApprovalRules`), on the project;
+ * - the project's brief (`Project.goal`), on the project;
  * - the marketing brief (ProjectBrief), on the marketing work feed and `GET /agents/me`;
  * - each agent's own notes (AgentNote), private to that agent and its owner;
  * - each cluster member's notes (ClusterNote), private to that agent and its owner.
@@ -32,9 +32,8 @@ export default async function ProjectNotesPage({ params }: { params: Promise<{ o
   const { user, organisationId, project, isOrgMember, isProjectMember, isOrgAdmin } = await requireProject(org, slugParam);
   if (!isOrgMember && !isProjectMember && user.role !== "super_admin") notFound();
   const actor = await humanNotesActor(user, organisationId, project.id);
-  const [notes, rules, brief, discussion, agents] = await Promise.all([
+  const [notes, brief, discussion, agents] = await Promise.all([
     readProjectNotes(actor),
-    prisma.project.findUnique({ where: { id: project.id }, select: { humanApprovalRules: true } }),
     readProjectBrief(project.id),
     prisma.projectNoteComment.count({ where: { projectId: project.id, retiredAt: null } }),
     ownAgentsWithNotes(user.id, organisationId, project.id),
@@ -76,9 +75,6 @@ export default async function ProjectNotesPage({ params }: { params: Promise<{ o
         <dl className="m-0 flex flex-col divide-y divide-zk-border">
           <Item title="The brief" href={isOrgAdmin ? settingsPath(ref, "notes") : undefined}>
             {project.goal?.trim() ? <RichText content={project.goal} className="text-sm text-zk-text" /> : "Not written yet."}
-          </Item>
-          <Item title="What needs a person's approval" href={isOrgAdmin ? settingsPath(ref, "workflow") : undefined}>
-            {rules?.humanApprovalRules?.trim() ? <RichText content={rules.humanApprovalRules} className="text-sm text-zk-text" /> : "Nothing beyond the usual."}
           </Item>
           <Item title="Marketing brief" note="Marketing agents only." href={marketingPath(ref, "settings")}>
             {marketing.length ? (

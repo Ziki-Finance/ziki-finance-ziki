@@ -8,7 +8,7 @@ import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
 import { IDEA_RAISED, IssueThumb, LightBulb, PILL } from "@/components/work-feed";
 import { cleanTitle } from "@/lib/issue-title";
-import { HumanApprovalChip } from "@/components/human-approval-chip";
+import { ReviewCategoryChip } from "@/components/review-category-chip";
 import { PILL_TONES } from "@/lib/pill-tones";
 import { reviewBadgeLabel } from "@/lib/idea-review-labels";
 import { ticketPath, type ProjectRef } from "@/lib/project-paths";
@@ -17,7 +17,7 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 /**
  * The Overview's New Ideas tab (#work-feed): the ideas as the Work Feed's cards, on the same gray inset. Each card has
- * a picture for its kind, the title, "Idea #n · project · who filed it · when", and on the right Approve (your review,
+ * a picture for its kind, the title, "Idea #n · project · who filed it · when", and on the right Verify (your review,
  * one tap) while the idea is held for review and you may review it (#jev-review), else where it stands. Clicking a card unfolds it in place for a
  * quick glance (its summary and description, and a link to the whole idea); clicking its head folds it.
  */
@@ -40,7 +40,7 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
           >
             <IssueThumb item={{ title: idea.title, files: [] }} />
             <span className="min-w-0 flex-1">
-              {idea.held ? <HumanApprovalChip kind={idea.held} className="mb-0.5" /> : null}
+              {idea.reviewCategory ? <ReviewCategoryChip category={idea.reviewCategory} className="mb-0.5" /> : null}
               <span className={`block text-[15px] font-semibold text-zk-text ${opened ? "" : "truncate"}`}>{cleanTitle(idea.title)}</span>
               <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
                 <span className="tabular-nums">Idea #{idea.number}</span>
@@ -79,7 +79,7 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
             ) : (
               <div className="flex items-center gap-4 rounded-2xl border border-zk-border bg-zk-surface px-5 py-4 transition hover:bg-zk-chip">
                 {head}
-                {/* On a phone the title needs the width: Approve shows once the card is opened. */}
+                {/* On a phone the title needs the width: Verify shows once the card is opened. */}
                 <IdeaAction idea={idea} className="max-sm:hidden" />
               </div>
             )}
@@ -90,9 +90,9 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
   );
 }
 
-/** A card's right: Approve while the viewer may review the held idea; else where the idea stands, as a pill. */
+/** A card's right: Verify while the viewer may review the held idea; else where the idea stands, as a pill. */
 function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: string }) {
-  const [approved, setApproved] = useState(idea.myReview === "approve");
+  const [verified, setVerified] = useState(idea.myReview === "verify");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -101,22 +101,22 @@ function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: s
   );
   if (idea.archived) return pill("Archived", "grey");
   if (idea.rejected) return pill("Rejected", "red");
-  if (approved) return pill("✓ Approved", "green");
-  const label = idea.review ? reviewBadgeLabel(idea.review.state, idea.review.approvals, idea.review.needed) : null;
+  if (verified) return pill("✓ Verified", "green");
+  const label = idea.review ? reviewBadgeLabel(idea.review.state, idea.review.verifications, idea.review.needed) : null;
   if (!idea.canReview) return label ? pill(label, idea.review?.state === "needs_escalated_review" ? "red" : "yellow") : null;
 
-  const approve = () => {
+  const verify = () => {
     setError(null);
-    setApproved(true);
+    setVerified(true);
     startTransition(async () => {
       let message: string | null;
       try {
-        message = (await quickReviewIdeaAction(idea.id, "approve"))?.error ?? null;
+        message = (await quickReviewIdeaAction(idea.id, "verify"))?.error ?? null;
       } catch {
         message = "Could not save that. Please try again.";
       }
       if (message) {
-        setApproved(false);
+        setVerified(false);
         setError(message);
       }
     });
@@ -125,14 +125,14 @@ function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: s
     <div className={`flex shrink-0 flex-col items-end gap-1 ${className}`}>
       <button
         type="button"
-        onClick={approve}
+        onClick={verify}
         disabled={pending}
-        aria-label={`Approve idea #${idea.number}${label ? `: ${label}` : ""}`}
-        // Approve Idea (#idea-approve): yellow with a light bulb, as in the Work Feed.
+        aria-label={`Verify idea #${idea.number}${label ? `: ${label}` : ""}`}
+        // Verify Idea (#idea-verify): yellow with a light bulb, as in the Work Feed.
         className={`${IDEA_RAISED} ${error ? "ring-2 ring-zk-bad-fg" : ""}`}
       >
         <LightBulb />
-        Approve Idea
+        Verify Idea
       </button>
       {error ? <p role="alert" className="m-0 max-w-[220px] text-[12px] text-zk-bad-fg">{error}</p> : null}
     </div>

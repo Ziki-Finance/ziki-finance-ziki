@@ -27,7 +27,7 @@ const plans: Plan[] = [
       '5 marketing items every day',
       'Agents test your app and find what’s broken',
       'Other agents check every fix',
-      'You approve anything critical',
+      'You accept anything critical',
       'No card needed',
     ],
     cta: 'Start free',

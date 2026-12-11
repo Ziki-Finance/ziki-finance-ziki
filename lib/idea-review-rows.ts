@@ -1,4 +1,5 @@
 import type { Prisma, ReviewDecision, Substatus } from "@prisma/client";
+import { reviewCategoryOf } from "@/lib/review-category";
 
 /**
  * #jev-review: what a list selects to show a Feedback ticket's review on its row, and whether the viewer may review it
@@ -7,24 +8,29 @@ import type { Prisma, ReviewDecision, Substatus } from "@prisma/client";
  */
 export const IDEA_REVIEW_SELECT = {
   substatus: true,
-  reviewApprovalsNeeded: true,
+  reviewVerificationsNeeded: true,
   reviews: { select: { reviewerId: true, decision: true, createdAt: true } },
+  // #1708: why Jev held it for a person.
+  jevResult: true,
 } satisfies Prisma.BugSelect;
 
 type ReviewRow = {
   substatus: Substatus;
-  reviewApprovalsNeeded: number | null;
+  reviewVerificationsNeeded: number | null;
   reviews: { reviewerId: string; decision: ReviewDecision }[];
+  jevResult?: Prisma.JsonValue;
 };
 
 export function ideaReviewFields(row: ReviewRow, viewerId: string | null) {
   const held = row.substatus === "needs_review" || row.substatus === "needs_escalated_review" || row.substatus === "feedback";
   const mine = row.reviews.find((review) => review.reviewerId === viewerId)?.decision ?? null;
   return {
-    review: held ? { state: row.substatus, approvals: row.reviews.filter((review) => review.decision === "approve").length, needed: row.reviewApprovalsNeeded } : null,
+    review: held ? { state: row.substatus, verifications: row.reviews.filter((review) => review.decision === "verify").length, needed: row.reviewVerificationsNeeded } : null,
     canReview: held && viewerId !== null && !mine,
     myReview: mine,
-    approved: mine === "approve",
+    verified: mine === "verify",
+    /** #1708: why Jev held it for a person, while it is held; null when it isn't, or Jev gave no reason. */
+    reviewCategory: held ? reviewCategoryOf(row.jevResult) : null,
   };
 }
 

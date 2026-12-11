@@ -78,7 +78,7 @@ export async function findSimilarIssues(
   title: string,
   /** Only work on this track counts: a marketing task never duplicates a product report. */
   track: WorkTrack = "product",
-  /** Count tickets still in Feedback (not approved yet) too: a second report of the same thing is a duplicate as well. */
+  /** Count tickets still in Feedback (not verified yet) too: a second report of the same thing is a duplicate as well. */
   includeFeedback = true,
   /** Leave out tickets this agent filed since this time (#1511). */
   ownRecent?: { agentId: string; since: Date },

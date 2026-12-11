@@ -247,13 +247,9 @@ vi.mock("@/lib/agents/agent-removal", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents/agent-removal")>()),
   isRemovedFromProject: vi.fn(async () => false),
 }));
-vi.mock("@/lib/human-approval", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/human-approval")>()),
-  requireHumanApprovalJudgement: vi.fn(async () => ({ kind: null, reason: null })),
-}));
 vi.mock("@/lib/marketing/assets", () => ({ assetForWork: vi.fn(async () => null) }));
 vi.mock("@/lib/attachment-link", () => ({ linkAttachments: vi.fn(async () => 0), attachmentIdsInMarkdown: () => [] }));
-vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({ humanApprovalsNeeded: 1 })) }));
+vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({})) }));
 // #jev-review: the new ticket's review is its own test (tests/intake/ticket-review.test.ts).
 vi.mock("@/lib/ticket-review", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ticket-review")>()),
@@ -331,7 +327,6 @@ const ticketBody = (overrides: Record<string, unknown> = {}) => ({
   title: typed.title,
   summaryPlaintext: "People want to download their activity as a CSV file.",
   description: typed.description,
-  humanApproval: "none",
   acknowledgeSimilar: true,
   ...overrides,
 });

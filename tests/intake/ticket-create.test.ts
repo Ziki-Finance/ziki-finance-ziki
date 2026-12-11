@@ -569,13 +569,13 @@ describe("issue suggestions by track", () => {
 // Structuring a ticket as it is submitted (#idea-intake) is charged to the organisation's LLM allowance, so its cases
 // live with the allowance's in tests/platform/llm-budget.test.ts.
 
-/** Already vetted: a ticket the owner says was approved elsewhere skips review, with a note. */
+/** Already vetted: a ticket the owner says was verified elsewhere skips review, with a note. */
 describe("already vetted tickets", () => {
-  it("takes alreadyVetted only with a note saying where it was approved, and a note only with alreadyVetted", () => {
+  it("takes alreadyVetted only with a note saying where it was verified, and a note only with alreadyVetted", () => {
     expect(() => assertVettedFields({})).not.toThrow();
-    expect(() => assertVettedFields({ alreadyVetted: true, vettedNote: "Approved by Mark, sheet row 42" })).not.toThrow();
+    expect(() => assertVettedFields({ alreadyVetted: true, vettedNote: "Verified by Mark, sheet row 42" })).not.toThrow();
     expect(() => assertVettedFields({ alreadyVetted: true })).toThrowError(/vettedNote/);
-    expect(() => assertVettedFields({ vettedNote: "Approved by Mark" })).toThrowError(/alreadyVetted/);
+    expect(() => assertVettedFields({ vettedNote: "Verified by Mark" })).toThrowError(/alreadyVetted/);
     const ticket = { title: "Add a CSV export", summaryPlaintext: "People want a CSV of the activity.", description: "People want their data as a CSV." };
     expect(createTicketSchema.safeParse({ ...ticket, alreadyVetted: "yes" }).success).toBe(false);
     expect(createTicketSchema.safeParse({ ...ticket, alreadyVetted: true, vettedNote: "ok" }).success).toBe(false);

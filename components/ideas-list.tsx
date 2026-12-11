@@ -1,6 +1,6 @@
 import { Fragment } from "react";
-import { HumanApprovalChip } from "@/components/human-approval-chip";
-import type { HumanApprovalKindValue } from "@/lib/human-approval-defaults";
+import { ReviewCategoryChip } from "@/components/review-category-chip";
+import type { ReviewCategory } from "@/lib/review-category";
 import Link from "next/link";
 import { WorkSegmentFoot, WorkSegmentHeading } from "@/components/work-segment";
 import type { WorkCategory } from "@/lib/work-category";
@@ -30,16 +30,16 @@ export type IdeaListRow = {
   rejected?: boolean;
   /** A manager agent archived it (#idea-archive): the reason in words, e.g. "Already implemented". */
   archived?: string | null;
-  /** #jev-review: where review left it, and its approvals so far. */
-  review?: { state: ReviewStateValue | null; approvals: number; needed: number | null } | null;
-  /** The viewer may approve or reject it now (it is held, it isn't theirs, they haven't reviewed it). */
+  /** #jev-review: where review left it, and its verifications so far. */
+  review?: { state: ReviewStateValue | null; verifications: number; needed: number | null } | null;
+  /** The viewer may verify or reject it now (it is held, it isn't theirs, they haven't reviewed it). */
   canReview?: boolean;
   /** The viewer's own review of it, if any. */
-  myReview?: "approve" | "reject" | null;
+  myReview?: "verify" | "reject" | null;
   /** The latest thing that happened to it: an edit, a review, a rejection or archiving. */
   lastUpdateAt?: Date;
-  /** #human-approval-gate: the kind an open idea is held for until enough people approve it; null when it isn't held. */
-  held?: HumanApprovalKindValue | null;
+  /** #1708: why Jev held it for a person, while it is held; null when it isn't, or Jev gave no reason. */
+  reviewCategory?: ReviewCategory | null;
   /** #754: its follow-up questions have waited on the reporter for 72 hours. */
   waitingOnYou?: boolean;
   /** #1573: its priority, its vote count, the viewer's own vote, and whether they may vote. */
@@ -49,7 +49,7 @@ export type IdeaListRow = {
 /**
  * The Ideas tab's New ideas, Drafted and Rejected ideas lists (#idea-table, #idea-rejected). Ideas are not issues: they
  * have their own pages (their numbers come from the issues' sequence), take priority votes like issues (#1573), and leave this list once they
- * become issues: at once when Jev approves them, or once enough people approve them in review (#jev-review).
+ * become issues: at once when Jev verifies them, or once enough people verify them in review (#jev-review).
  */
 export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort = DEFAULT_IDEA_SORT }: {
   slug: ProjectRef;
@@ -73,7 +73,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
       <div className="rounded-panel border border-zk-border bg-zk-surface px-4 py-12 text-center">
         <p className="font-bold text-zk-text">Nothing here right now.</p>
         <p className="mt-1.5 text-sm text-zk-muted">
-          {empty ?? "Tickets waiting for review show up here until enough people approve them."}
+          {empty ?? "Tickets waiting for review show up here until enough people verify them."}
         </p>
       </div>
     );
@@ -90,8 +90,8 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                   href={ticketPath(idea.ref ?? slug, idea.number)}
                   className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-electric-blue"
                 >
-                  {idea.held ? <HumanApprovalChip kind={idea.held} className="self-start" /> : null}
-                  {idea.review ? <IdeaReviewBadge state={idea.review.state} approvals={idea.review.approvals} needed={idea.review.needed} className="self-start" /> : null}
+                  {idea.reviewCategory ? <ReviewCategoryChip category={idea.reviewCategory} className="self-start" /> : null}
+                  {idea.review ? <IdeaReviewBadge state={idea.review.state} verifications={idea.review.verifications} needed={idea.review.needed} className="self-start" /> : null}
                   <span className="issues-row-title text-sm font-semibold leading-snug text-zk-text">{idea.title}</span>
                   <span className="issues-row-meta flex flex-wrap items-center gap-2 text-xs text-zk-muted">
                     <span className="font-mono tabular-nums">Idea #{idea.number}</span>
@@ -112,10 +112,10 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                     <PriorityPicker target={{ kind: "issue", id: idea.id }} priority={idea.priority.value} votes={idea.priority.votes} yourVote={idea.priority.yourVote} canVote={idea.priority.canVote} />
                   </span>
                 ) : null}
-                {/* Where it stands: review with its approvals, rejected or archived. */}
+                {/* Where it stands: review with its verifications, rejected or archived. */}
                 <span className="issues-status-cell hidden md:flex" style={{ width: 264, flexBasis: 264 }}>
                   <IdeaRowStatus rejected={idea.rejected} archived={idea.archived} review={idea.review} />
-                  {idea.myReview ? <span className="ml-2 text-xs text-zk-muted">You {idea.myReview === "approve" ? "approved" : "rejected"} it</span> : null}
+                  {idea.myReview ? <span className="ml-2 text-xs text-zk-muted">You {idea.myReview === "verify" ? "verified" : "rejected"} it</span> : null}
                 </span>
               </li>
   );

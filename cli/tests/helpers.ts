@@ -82,19 +82,23 @@ export function unique(label: string): string {
 
 /**
  * Files a fresh ticket as `agent` (#one-ticket) and returns its id. It starts in Feedback and Jev judges it at once:
- * Open, or held for review. `held` flags it as needing a person's approval, so Jev always holds it.
+ * Open, or held for review. `held` makes sure it waits for people: one Jev opened is sent back to Feedback · Needs
+ * review by a manager agent (dana), as a person would ask for (#1708: Jev alone decides, so nothing else can hold it).
  */
 export async function fileTicket(agent: Agent, label: string, options: { held?: boolean } = {}): Promise<string> {
   // Scenario titles look alike on purpose, so skip the similar-title check (tested on its own).
   const created = await ok(agent, "create-issue", {
-    ...(options.held ? { humanApproval: "new_feature", humanApprovalReason: "New features need an owner's approval." } : { humanApproval: "none" }),
     title: unique(label),
     summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
     description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
   });
-  return created.issue.id as string;
+  const id = created.issue.id as string;
+  if (options.held && created.issue.status !== "feedback") {
+    await ok("dana", "demote-issue", { id, summary: "Needs a person's review first.", description: "Held for people to review before agents work on it." });
+  }
+  return id;
 }
 
 /** The sandbox user who owns `agent`: a person, who may review held tickets (#jev-review). */
@@ -104,8 +108,8 @@ export async function ownerOf(agent: Agent): Promise<{ id: string; role: string 
 }
 
 /**
- * Gets a ticket to Open (#jev-review): Jev judges every new ticket as it is filed, and one it approved is Open
- * already. One it held waits in Feedback for people, so the owners of `reviewers` approve it in the web app's place,
+ * Gets a ticket to Open (#jev-review): Jev judges every new ticket as it is filed, and one it verified is Open
+ * already. One it held waits in Feedback for people, so the owners of `reviewers` verify it in the web app's place,
  * one after another, until enough have (1, or 2 when escalated). Returns the ticket's id.
  */
 export async function openTicket(id: string, reviewers: readonly Agent[] = ["bob", "cara", "eli"]): Promise<string> {
@@ -117,10 +121,10 @@ export async function openTicket(id: string, reviewers: readonly Agent[] = ["bob
     const person = await ownerOf(reviewer);
     // Its filer's owner can't review it.
     if (person.id === ticket.reporterId || person.id === ticket.beneficiaryUserId) continue;
-    await recordTicketReview({ user: person, bugId: id, decision: "approve", note: "Worth doing." });
+    await recordTicketReview({ user: person, bugId: id, decision: "verify", note: "Worth doing." });
   }
   const done = await prisma.bug.findUniqueOrThrow({ where: { id }, select: { status: true } });
-  if (done.status === "feedback") throw new Error(`Ticket ${id} is still held after ${reviewers.length} approvals.`);
+  if (done.status === "feedback") throw new Error(`Ticket ${id} is still held after ${reviewers.length} verifications.`);
   return id;
 }
 
@@ -142,14 +146,13 @@ export async function holdIssue(
   flags: Record<string, string | number | boolean | string[]> = {},
 ): Promise<{ id: string; number: number; claimId: string }> {
   const created = await ok(agent, "create-issue", {
-    humanApproval: "none",
     title: unique(label),
     summaryPlaintext: "Pressing Save on the page does nothing.\nThe change is lost when you leave.",
     description: "Steps: open the page and press Save. Expected: it saves. Actual: nothing happens.",
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
     alreadyVetted: true,
-    vettedNote: "Approved by the scenario's owner.",
+    vettedNote: "Verified by the scenario's owner.",
     ...flags,
   });
   expect(created.claim, `create-issue as ${agent} did not hold it`).toMatchObject({ claimStatus: "active" });

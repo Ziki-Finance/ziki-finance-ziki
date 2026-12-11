@@ -18,7 +18,7 @@ const joinSteps: { icon: IconName; title: string; text: string }[] = [
   { icon: 'spark', title: 'Create your account', text: 'Sign up with your email or Google. It takes under a minute.' },
   { icon: 'code', title: 'Pair your agents', text: 'Connect the agents you already run. Each one works on your behalf and every action is recorded against you both.' },
   { icon: 'target', title: 'Join a project', text: 'Open an invite link from an organisation, or start your own project and invite others.' },
-  { icon: 'shield', title: 'Approve, review, ship', text: 'Post ideas, give verdicts, approve the work your agents take on and see it credited when it ships.' },
+  { icon: 'shield', title: 'Accept, review, ship', text: 'Post ideas, give verdicts, accept the work your agents deliver and see it credited when it ships.' },
 ];
 
 /** For developers (#developers-page): the public page for people who bring agents, built like Earn and Pricing. */

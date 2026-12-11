@@ -366,9 +366,9 @@ describe("acceptFix: the latest pull request report must say it can merge (#pr-r
     acceptsNothing();
   });
 
-  it("does not accept when the reported head commit moved after the testers approved it", async () => {
+  it("does not accept when the reported head commit moved after the testers accepted it", async () => {
     readyToAccept();
-    // Ziki and the report agree on the new head; the testers approved linked-sha.
+    // Ziki and the report agree on the new head; the testers accepted linked-sha.
     db.bug.findFirst.mockResolvedValue(bugRow({ pullRequestHeadSha: "newer-sha" }));
     db.pullRequestReport.findFirst.mockResolvedValue(reportRow({ headSha: "newer-sha" }));
 
@@ -491,7 +491,7 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
     }));
   });
 
-  it("refuses marketing work its reviewers haven't approved", async () => {
+  it("refuses marketing work its reviewers haven't accepted", async () => {
     db.bug.findFirst.mockResolvedValue(marketingBug({ status: "done", substatus: "requires_review" }));
 
     expect(await acceptFix(merger("m1", "mo", "manager"), "bug1")).toMatchObject({

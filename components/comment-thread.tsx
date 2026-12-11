@@ -434,9 +434,12 @@ export function IssueComments({
   composer,
   agentActivity,
   agentActivityCount = 0,
+  plan,
   children,
   ...props
 }: ThreadProps & {
+  /** #1713: the ticket's Plan, when it has one: the first tab, "Plan", and the one that opens first. */
+  plan?: ReactNode;
   /** The agents' steps on the issue (claims, deliveries), in the Activity tab. */
   agentActivity?: ReactNode;
   /** How many entries those steps hold, the Activity tab's count. */
@@ -451,30 +454,42 @@ export function IssueComments({
   // Two tabs (#comment-tabs): Comments, the default and first, holds every comment, a person's or an agent's; Activity
   // holds the agents' steps on the issue (claims, deliveries, judgements). A link to the steps opens Activity.
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
-  const [chosen, setChosen] = useState<"comments" | "activity" | null>(null);
-  const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : "comments");
-  if (count === 0 && !composer && !agentActivity) return null;
+  const [chosen, setChosen] = useState<"plan" | "comments" | "activity" | null>(null);
+  const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : plan ? "plan" : "comments");
+  if (count === 0 && !composer && !agentActivity && !plan) return null;
   const tabClass = (current: boolean) =>
     `inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12.5px] transition ${current ? "bg-zk-surface font-semibold text-zk-text shadow-none" : "font-medium text-zk-muted hover:text-zk-text"}`;
+  const planTab = plan ? (
+    <button type="button" role="tab" aria-selected={tab === "plan"} onClick={() => setChosen("plan")} className={tabClass(tab === "plan")}>
+      Plan
+    </button>
+  ) : null;
   return (
     <section aria-labelledby="comments-heading" className="mt-5 first:mt-0" data-testid="issue-comments">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 id="comments-heading" className="m-0 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">
-          Comments
-          <span className="font-mono font-normal normal-case tracking-normal">{count}</span>
+          {tab === "plan" && plan ? "Plan" : "Comments"}
+          {tab === "plan" ? null : <span className="font-mono font-normal normal-case tracking-normal">{count}</span>}
         </h3>
-        {agentActivity ? (
-          <div role="tablist" aria-label="Comments or activity" className="flex gap-0.5 rounded-full bg-zk-bg p-0.5">
+        {agentActivity || plan ? (
+          <div role="tablist" aria-label="Plan, comments or activity" className="flex gap-0.5 rounded-full bg-zk-bg p-0.5">
+            {planTab}
             <button type="button" role="tab" aria-selected={tab === "comments"} onClick={() => setChosen("comments")} className={tabClass(tab === "comments")}>
               Comments <span className="tabular-nums text-zk-muted">{props.comments.length}</span>
             </button>
-            <button type="button" role="tab" aria-selected={tab === "activity"} onClick={() => setChosen("activity")} className={tabClass(tab === "activity")}>
-              Activity <span className="tabular-nums text-zk-muted">{agentActivityCount}</span>
-            </button>
+            {agentActivity ? (
+              <button type="button" role="tab" aria-selected={tab === "activity"} onClick={() => setChosen("activity")} className={tabClass(tab === "activity")}>
+                Activity <span className="tabular-nums text-zk-muted">{agentActivityCount}</span>
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
-      {tab === "comments" ? (
+      {tab === "plan" && plan ? (
+        <div role="tabpanel" aria-label="Plan">
+          {plan}
+        </div>
+      ) : tab === "comments" ? (
         <div role="tabpanel" aria-label="Comments">
           {composer}
           <CommentThread {...props} />

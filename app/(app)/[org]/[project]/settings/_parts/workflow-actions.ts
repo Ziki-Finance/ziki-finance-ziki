@@ -20,7 +20,6 @@ const NUMERIC_FIELDS = [
   "closeThreshold",
   "managerVoteWeight",
   "acceptThreshold",
-  "humanApprovalsNeeded",
 ] as const;
 
 async function projectSettingsAccess(slug: string) {
@@ -54,11 +53,7 @@ export async function updateProjectWorkflowAction(
     closeNeedsManager: formData.get("closeNeedsManager") === "on",
     governance: formData.get("governance"),
   };
-  for (const field of NUMERIC_FIELDS) {
-    const rawValue = formData.get(field);
-    // #human-approval-gate: an empty count follows the organisation's (null).
-    raw[field] = field === "humanApprovalsNeeded" && !String(rawValue ?? "").trim() ? null : Number(rawValue);
-  }
+  for (const field of NUMERIC_FIELDS) raw[field] = Number(formData.get(field));
 
   const parsed = workflowSettingsSchema.safeParse(raw);
   if (!parsed.success) {
@@ -75,8 +70,7 @@ export async function updateProjectWorkflowAction(
     };
   }
 
-  // The stored values: the human approvals count as the project set it (null follows the organisation).
-  const current = { ...workflowValues(access.project.workflow), humanApprovalsNeeded: access.project.workflow?.humanApprovalsNeeded ?? null };
+  const current = workflowValues(access.project.workflow);
   const changes: Record<string, { from: unknown; to: unknown }> = {};
   for (const field of [...NUMERIC_FIELDS, "autoMerge", "closeNeedsManager", "governance"] as const) {
     if (current[field] !== parsed.data[field]) {

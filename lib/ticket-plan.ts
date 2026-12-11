@@ -1,0 +1,381 @@
+import "server-only";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { askZikiLlm, type ZikiLlmMessage } from "@/lib/ziki-llm";
+import { linkAttachments } from "@/lib/attachment-link";
+import { logger } from "@/lib/logger";
+
+/**
+ * #1713: a ticket's plan and its chat. Whatever is typed in the ticket's chat goes to Ziki's LLM, which decides
+ * whether it is a comment (posted to Comments as typed) or a plan (the ticket's plan, or the next version of it, with
+ * any pasted images as its designs). A ticket has one plan at a time, in the Plan tab, and its text is a timeline of
+ * versions never changed once written: every edit adds one. People approve its current version with a thumbs up.
+ * Discarding takes the whole plan to Activity, where it can be restored.
+ */
+
+export const PLAN_MAX = 20_000;
+export const CHAT_MESSAGE_MAX = 5_000;
+
+export type PlanDesign = { id: string; filename: string; contentType: string; url: string };
+
+/** One version of a plan, as it was written. */
+export type PlanVersionView = { number: number; body: string; authorName: string; agentName: string | null; createdAt: Date; designs: PlanDesign[] };
+
+export type TicketPlanView = {
+  id: string;
+  /** The plan as it is: its newest version. */
+  version: number;
+  body: string;
+  authorName: string;
+  agentName: string | null;
+  updatedAt: Date;
+  designs: PlanDesign[];
+  /** Who started it, and when. */
+  startedBy: string;
+  createdAt: Date;
+  /** Every version, newest first; the first is the plan as it is. */
+  versions: PlanVersionView[];
+  /** Approvals of the current version. */
+  approvals: { userId: string; name: string; at: Date }[];
+  /** Set on a discarded plan: when, and by whom. */
+  discarded: { at: Date; by: string } | null;
+  /** Its own link (/plan/{shareToken}), and whether anyone with it may read the plan and suggest edits. */
+  shareToken: string;
+  isPublic: boolean;
+  /** Edit suggestions on this plan, oldest first: from people on the ticket, agents, or guests with its public link. */
+  suggestions: PlanSuggestion[];
+};
+
+export type PlanSuggestion = { id: string; body: string; by: string; from: "person" | "agent" | "guest"; at: Date; folded: { at: Date; by: string } | null };
+
+const SUGGESTION_SELECT = {
+  id: true, body: true, guestName: true, createdAt: true, foldedAt: true,
+  author: { select: { name: true } },
+  agent: { select: { name: true } },
+  foldedBy: { select: { name: true } },
+  foldedByAgent: { select: { name: true } },
+} as const;
+
+type Named = { name: string | null } | null;
+type SuggestionRow = { id: string; body: string; guestName: string | null; createdAt: Date; foldedAt: Date | null; author: Named; agent: Named; foldedBy: Named; foldedByAgent: Named };
+
+function suggestionView(c: SuggestionRow): PlanSuggestion {
+  return {
+    id: c.id,
+    body: c.body,
+    by: c.agent?.name ?? c.author?.name ?? c.guestName ?? "Guest",
+    from: c.agent ? "agent" : c.author ? "person" : "guest",
+    at: c.createdAt,
+    folded: c.foldedAt ? { at: c.foldedAt, by: c.foldedByAgent?.name ?? c.foldedBy?.name ?? "Someone" } : null,
+  };
+}
+
+export const PLAN_SUGGESTION_MAX = 4_000;
+export const GUEST_NAME_MAX = 60;
+
+/** The plan's own address, from its token. */
+export const planSharePath = (token: string) => `/plan/${token}`;
+
+export const attachmentUrl = (id: string) => `/api/attachments/${id}`;
+
+const DESIGN_SELECT = { orderBy: { createdAt: "asc" }, select: { attachment: { select: { id: true, filename: true, contentType: true } } } } as const;
+
+const PLAN_SELECT = {
+  id: true, createdAt: true, updatedAt: true, discardedAt: true, shareToken: true, isPublic: true,
+  author: { select: { name: true } },
+  discardedBy: { select: { name: true } },
+  versions: {
+    orderBy: { number: "desc" },
+    select: { number: true, body: true, createdAt: true, author: { select: { name: true } }, agent: { select: { name: true } }, designs: DESIGN_SELECT },
+  },
+  suggestions: { orderBy: { createdAt: "asc" }, select: SUGGESTION_SELECT },
+  approvals: { select: { userId: true, version: true, createdAt: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+} as const;
+
+type DesignRow = { attachment: { id: string; filename: string; contentType: string } };
+const designView = (designUrl: (id: string) => string) => ({ attachment: a }: DesignRow): PlanDesign => ({ id: a.id, filename: a.filename, contentType: a.contentType, url: designUrl(a.id) });
+
+type PlanRow = Awaited<ReturnType<typeof findPlans>>[number];
+const findPlans = (where: { bugId?: string; discardedAt?: null | { not: null }; shareToken?: string }) =>
+  prisma.ticketPlan.findMany({ where, orderBy: { createdAt: "desc" }, select: PLAN_SELECT });
+
+function planView(plan: PlanRow, designUrl: (id: string) => string = attachmentUrl): TicketPlanView | null {
+  const versions: PlanVersionView[] = plan.versions.map((v) => ({
+    number: v.number,
+    body: v.body,
+    authorName: v.author.name ?? "Someone",
+    agentName: v.agent?.name ?? null,
+    createdAt: v.createdAt,
+    designs: v.designs.map(designView(designUrl)),
+  }));
+  const current = versions[0];
+  if (!current) return null;
+  return {
+    id: plan.id,
+    version: current.number,
+    body: current.body,
+    authorName: current.authorName,
+    agentName: current.agentName,
+    updatedAt: current.createdAt,
+    designs: current.designs,
+    startedBy: plan.author.name ?? "Someone",
+    createdAt: plan.createdAt,
+    versions,
+    approvals: plan.approvals.filter((a) => a.version === current.number).map((a) => ({ userId: a.userId, name: a.user.name ?? "Someone", at: a.createdAt })),
+    discarded: plan.discardedAt ? { at: plan.discardedAt, by: plan.discardedBy?.name ?? "Someone" } : null,
+    shareToken: plan.shareToken,
+    isPublic: plan.isPublic,
+    suggestions: plan.suggestions.map(suggestionView),
+  };
+}
+
+/** The ticket's plan (a ticket has one at a time), or null when it has none. */
+export async function loadPlan(bugId: string): Promise<TicketPlanView | null> {
+  const [plan] = await findPlans({ bugId, discardedAt: null });
+  return plan ? planView(plan) : null;
+}
+
+/** The ticket's discarded plans, newest first, for its Activity. */
+export async function loadDiscardedPlans(bugId: string): Promise<TicketPlanView[]> {
+  return (await findPlans({ bugId, discardedAt: { not: null } })).map((plan) => planView(plan)).filter((plan): plan is TicketPlanView => plan !== null);
+}
+
+export class PlanError extends Error {}
+
+type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+/**
+ * Add a version to a plan: its text, by a person (or an agent for its owner). It keeps the designs of the version
+ * before, less `removeDesignIds`, and adds the images among `attachmentIds` (the author's own uploads). Answers its number.
+ */
+async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; removeDesignIds?: string[] }): Promise<number> {
+  const previous = await tx.ticketPlanVersion.findFirst({ where: { planId: input.planId }, orderBy: { number: "desc" }, select: { number: true, designs: { select: { attachmentId: true } } } });
+  const ids = [...new Set(input.attachmentIds ?? [])];
+  if (ids.length) await linkAttachments(tx, { ids, uploaderId: input.authorId, bugId: input.bugId });
+  // Only images now on this ticket: an id that wasn't the author's upload is left out.
+  const added = ids.length
+    ? (await tx.attachment.findMany({ where: { id: { in: ids }, bugId: input.bugId, contentType: { startsWith: "image/" } }, select: { id: true } })).map((a) => a.id)
+    : [];
+  const removed = new Set(input.removeDesignIds ?? []);
+  const designs = [...new Set([...(previous?.designs ?? []).map((d) => d.attachmentId).filter((id) => !removed.has(id)), ...added])];
+  const number = (previous?.number ?? 0) + 1;
+  await tx.ticketPlanVersion.create({
+    data: {
+      planId: input.planId,
+      number,
+      body: input.body.trim().slice(0, PLAN_MAX),
+      authorId: input.authorId,
+      agentId: input.agentId ?? null,
+      designs: designs.length ? { createMany: { data: designs.map((attachmentId) => ({ attachmentId })) } } : undefined,
+    },
+  });
+  await tx.ticketPlan.update({ where: { id: input.planId }, data: { updatedAt: new Date() } });
+  return number;
+}
+
+/**
+ * A plan from the chat or an agent: the ticket's plan when it has none, otherwise the next version of its plan. With
+ * `attachmentIds` (the author's own uploads) as designs. Answers whether it started the plan, and the version.
+ */
+export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[] }): Promise<{ started: boolean; version: number }> {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.ticketPlan.findFirst({ where: { bugId: input.bugId, discardedAt: null }, orderBy: { createdAt: "desc" }, select: { id: true } });
+    const planId = existing?.id ?? (await tx.ticketPlan.create({ data: { bugId: input.bugId, authorId: input.authorId }, select: { id: true } })).id;
+    const version = await addVersion(tx, { ...input, planId });
+    return { started: !existing, version };
+  });
+}
+
+async function planOn(bugId: string, planId?: string | null, discarded = false) {
+  const where = { bugId, discardedAt: discarded ? { not: null } : null };
+  const plan = await prisma.ticketPlan.findFirst({
+    where: planId ? { ...where, id: planId } : where,
+    orderBy: { createdAt: "desc" },
+    select: { id: true, versions: { orderBy: { number: "desc" }, take: 1, select: { number: true, body: true } } },
+  });
+  if (!plan) throw new PlanError(planId ? "Plan not found." : "This ticket has no plan yet.");
+  return { id: plan.id, version: plan.versions[0]?.number ?? 0, body: plan.versions[0]?.body ?? "" };
+}
+
+/** Edit the plan: a new version (the earlier ones stay as they were), so people approve it again. */
+export async function editPlan(bugId: string, input: { body: string; authorId: string; agentId?: string | null; planId?: string | null; removeDesignIds?: string[] }): Promise<number> {
+  const plan = await planOn(bugId, input.planId);
+  const body = input.body.trim();
+  if (!body) throw new PlanError("The plan can't be empty.");
+  if (body === plan.body.trim() && !input.removeDesignIds?.length) throw new PlanError("Nothing changed.");
+  return prisma.$transaction((tx) => addVersion(tx, { planId: plan.id, bugId, body, authorId: input.authorId, agentId: input.agentId, removeDesignIds: input.removeDesignIds }));
+}
+
+/** Discard the plan, every version with it: it leaves the Plan tab and stays in Activity, where it can be restored. */
+export async function discardPlan(bugId: string, planId: string, userId: string): Promise<void> {
+  const plan = await planOn(bugId, planId);
+  await prisma.ticketPlan.update({ where: { id: plan.id }, data: { discardedAt: new Date(), discardedById: userId } });
+}
+
+/** Bring a discarded plan back, as it was. A ticket has one plan at a time, so only while it has none. */
+export async function restorePlan(bugId: string, planId: string): Promise<void> {
+  const plan = await planOn(bugId, planId, true);
+  if (await prisma.ticketPlan.findFirst({ where: { bugId, discardedAt: null }, select: { id: true } })) {
+    throw new PlanError("This ticket already has a plan. Discard it first to restore this one.");
+  }
+  await prisma.ticketPlan.update({ where: { id: plan.id }, data: { discardedAt: null, discardedById: null } });
+}
+
+/** A person approves the plan's current version (its author too). */
+export async function approvePlan(bugId: string, planId: string, userId: string): Promise<void> {
+  const plan = await planOn(bugId, planId);
+  await prisma.ticketPlanApproval.upsert({
+    where: { planId_userId: { planId: plan.id, userId } },
+    create: { planId: plan.id, userId, version: plan.version },
+    update: { version: plan.version, createdAt: new Date() },
+  });
+}
+
+export async function withdrawPlanApproval(bugId: string, planId: string, userId: string): Promise<void> {
+  const plan = await planOn(bugId, planId);
+  await prisma.ticketPlanApproval.deleteMany({ where: { planId: plan.id, userId } });
+}
+
+const DecisionSchema = z.object({
+  kind: z.enum(["comment", "plan", "edit"]).describe("comment: context, a question, a report, a reply. plan: how the work should be done, or a change to the current plan. edit: only a change to the ticket's title or description, with nothing else to keep."),
+  reply: z.string().describe("One short sentence to the person: what you did with their message."),
+  title: z.string().nullable().describe("A new title for the ticket when the person asks to rename it or what they said makes the title wrong; otherwise null."),
+  description: z.string().nullable().describe("The ticket's whole revised description when what they said changes what the ticket asks for; otherwise null."),
+  plan: z.string().nullable().describe("When kind is plan: the whole plan in Markdown. Null for a comment."),
+});
+export type ChatDecision = z.infer<typeof DecisionSchema>;
+
+function decisionPrompt(ticket: { number: number; title: string; description: string }, current: string | null): string {
+  return [
+    "You sort what people and AI agents type in a software ticket's chat. Each message is either:",
+    "- a comment: context, a report, a question, an answer, a reply to someone. It is posted to the ticket's comments as typed.",
+    "- a plan: how the work should be done (an approach, steps, a design), or a change to the current plan. It becomes the",
+    "  ticket's plan, or the next version of it when it has one. Write the whole plan in concise Markdown: Approach, Steps,",
+    "  Out of scope, and Open questions while any remain. Keep what the person decided; don't invent decisions nobody made,",
+    "  list them as open questions. With a current plan, start from it and change only what they said. Images sent with a",
+    "  plan are its designs: refer to them as the attached designs.",
+    "When unsure, it is a comment. A request like \"draft a plan for this\" is a plan: draft it from the ticket.",
+    "",
+    "Whatever the kind, also decide whether the ticket itself should change:",
+    "- title: when the person asks to rename the ticket, or what they said makes its title wrong, give the new title",
+    "  (3 to 200 characters). Otherwise null.",
+    "- description: when what they said changes what the ticket asks for (a requirement, a size, a behaviour, the scope),",
+    "  give the whole revised description: the same structure, headings and wording, with only what they changed updated,",
+    "  10 to 5,000 characters. Otherwise null. A question, a report of what they saw, or a how-to-do-it detail that only",
+    "  belongs in the plan doesn't change the description.",
+    "A message that only renames the ticket or changes its description, and has nothing else to keep, is kind edit.",
+    "",
+    `Ticket #${ticket.number}, its title: ${ticket.title}`,
+    "",
+    "Its description:",
+    "",
+    ticket.description.slice(0, 8000),
+    "",
+    current ? `The current plan:\n\n${current.slice(0, 12000)}` : "The ticket has no plan yet.",
+  ].join("\n");
+}
+
+export type DecideOutcome = { ok: true; decision: ChatDecision } | { ok: false; error: string };
+
+/** Ask Ziki's LLM whether a chat message is a comment or a plan; the turns before it give it context. */
+export async function decideChatMessage(input: {
+  bugId: string;
+  organisationId: string;
+  userId: string;
+  agentId?: string | null;
+  text: string;
+  images: number;
+  history?: ZikiLlmMessage[];
+}): Promise<DecideOutcome> {
+  const ticket = await prisma.bug.findUnique({ where: { id: input.bugId }, select: { number: true, title: true, description: true } });
+  if (!ticket) return { ok: false, error: "Ticket not found." };
+  const current = await prisma.ticketPlanVersion.findFirst({ where: { plan: { bugId: input.bugId, discardedAt: null } }, orderBy: [{ plan: { createdAt: "desc" } }, { number: "desc" }], select: { body: true } });
+  const said = input.images ? `${input.text}\n\n(${input.images} image${input.images === 1 ? "" : "s"} attached)` : input.text;
+  const messages: ZikiLlmMessage[] = [...(input.history ?? []).slice(-10), { role: "user", content: said }];
+  while (messages.length && messages[0].role !== "user") messages.shift();
+  const outcome = await askZikiLlm({
+    actor: { organisationId: input.organisationId, userId: input.userId, agentId: input.agentId ?? null },
+    purpose: "ticket_chat",
+    label: "ticket-chat",
+    system: decisionPrompt({ ...ticket, description: ticket.description ?? "" }, current?.body ?? null),
+    messages,
+    schema: DecisionSchema,
+    maxTokens: 4000,
+    effort: "low",
+  });
+  if (outcome.status === "ok") {
+    const decision = outcome.value;
+    if (decision.kind === "plan" && !decision.plan?.trim()) return { ok: true, decision: { ...decision, kind: "comment" } };
+    return { ok: true, decision };
+  }
+  logger.warn("[ticket-chat] Ziki didn't decide", { status: outcome.status });
+  return {
+    ok: false,
+    error: outcome.status === "no_api_key" ? "Ziki's assistant isn't set up on this server (ZIKI_CLAUDE_API_KEY)."
+      : outcome.status === "budget_exhausted" ? "Today's AI allowance is used up."
+      : "Ziki couldn't read it right now.",
+  };
+}
+
+/** Make a plan's link public (anyone with it reads and suggests edits) or private again (the ticket's people only). */
+export async function setPlanPublic(bugId: string, planId: string, isPublic: boolean): Promise<void> {
+  const plan = await planOn(bugId, planId);
+  await prisma.ticketPlan.update({ where: { id: plan.id }, data: { isPublic } });
+}
+
+/**
+ * An edit suggestion on a plan, as written: never sent to Ziki's LLM. Someone on the ticket, an agent (for its owner
+ * `authorId`), or a named guest with the plan's public link. Answers its id.
+ */
+export async function addPlanSuggestion(input: { planId: string; body: string; authorId?: string | null; agentId?: string | null; guestName?: string | null }): Promise<string> {
+  const body = input.body.trim().slice(0, PLAN_SUGGESTION_MAX);
+  if (!body) throw new PlanError("Write your suggestion first.");
+  const guestName = input.authorId ? null : (input.guestName ?? "").trim().slice(0, GUEST_NAME_MAX);
+  if (!input.authorId && !guestName) throw new PlanError("Say who you are first.");
+  const made = await prisma.ticketPlanSuggestion.create({
+    data: { planId: input.planId, body, authorId: input.authorId ?? null, agentId: input.agentId ?? null, guestName },
+    select: { id: true },
+  });
+  return made.id;
+}
+
+/**
+ * Fold an edit suggestion into its plan: a new version adds it, as said and by whom, under "From edit suggestions", and
+ * it is marked folded. People approve the new version; edit the plan to work it in further. `by` is the person, or an
+ * agent and its owner.
+ */
+export async function foldPlanSuggestion(bugId: string, planId: string, suggestionId: string, by: { userId: string; agentId?: string | null }): Promise<void> {
+  const plan = await planOn(bugId, planId);
+  const comment = await prisma.ticketPlanSuggestion.findFirst({ where: { id: suggestionId, planId: plan.id }, select: { ...SUGGESTION_SELECT } });
+  if (!comment) throw new PlanError("Suggestion not found.");
+  if (comment.foldedAt) return;
+  const view = suggestionView(comment);
+  const current = plan;
+  const quoted = view.body.split("\n").map((line) => `> ${line}`).join("\n");
+  const entry = `${quoted}\n>\n> — ${view.by}${view.from === "person" ? "" : ` (${view.from})`}`;
+  const heading = "## From edit suggestions";
+  const body = current.body.includes(heading) ? `${current.body.trimEnd()}\n\n${entry}` : `${current.body.trimEnd()}\n\n${heading}\n\n${entry}`;
+  await prisma.$transaction(async (tx) => {
+    await addVersion(tx, { planId: plan.id, bugId, body, authorId: by.userId, agentId: by.agentId });
+    await tx.ticketPlanSuggestion.update({ where: { id: comment.id }, data: { foldedAt: new Date(), foldedById: by.userId, foldedByAgentId: by.agentId ?? null } });
+  });
+}
+
+export type SharedPlan = TicketPlanView & {
+  ticket: { id: string; number: number; title: string; projectId: string; organisationId: string; organisationName: string };
+};
+
+/** A plan by its link (#1713): not a discarded one, nor on a deleted ticket. Designs are served through the link. */
+export async function loadSharedPlan(token: string): Promise<SharedPlan | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(token)) return null;
+  const [row] = await findPlans({ shareToken: token, discardedAt: null });
+  if (!row) return null;
+  const bug = await prisma.ticketPlan.findUniqueOrThrow({
+    where: { id: row.id },
+    select: { bug: { select: { id: true, number: true, title: true, isDeleted: true, projectId: true, organisationId: true, organisation: { select: { name: true } } } } },
+  }).then((p) => p.bug);
+  if (bug.isDeleted || !bug.projectId) return null;
+  const view = planView(row, (id) => `/api/public/plans/${token}/designs/${id}`);
+  if (!view) return null;
+  return { ...view, ticket: { id: bug.id, number: bug.number, title: bug.title, projectId: bug.projectId, organisationId: bug.organisationId, organisationName: bug.organisation.name } };
+}

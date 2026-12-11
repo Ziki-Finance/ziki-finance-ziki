@@ -159,7 +159,7 @@ function publicIdeaDescription(input: Pick<PublicIdeaInput, "description" | "ste
   return sections.join("\n\n");
 }
 
-/** What a guest may see of the matches: approved tickets only. One still in Feedback is private until it is approved. */
+/** What a guest may see of the matches: verified tickets only. One still in Feedback is private until it is verified. */
 function publicMatches(matches: Awaited<ReturnType<typeof findSimilarIssues>>): PublicIdeaMatch[] {
   return matches.filter((match) => String(match.status) !== "feedback").map((match) => {
     return {
@@ -347,7 +347,7 @@ export async function createPublicIdea(
           source: "public",
           publicTrackingTokenHash: tokenHash,
           track: "product",
-          // #one-ticket: public feedback waits in Feedback until Jev or people approve it.
+          // #one-ticket: public feedback waits in Feedback until Jev or people verify it.
           ...moveTo("feedback"),
           activities: { create: { actorId: reporter.id, type: "created", summary: `Sent from the public feedback form: ${input.title}`, metadata: { source: "public" } } },
         },

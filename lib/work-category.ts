@@ -73,7 +73,7 @@ export function ideaCategoryWhere(category: WorkCategory, types: CategoryTypes):
 }
 
 /**
- * What a suggestion (a Feedback ticket, not approved yet) is, as people and agents see it: a Fix or a Feature. A design change
+ * What a suggestion (a Feedback ticket, not verified yet) is, as people and agents see it: a Fix or a Feature. A design change
  * counts as a Feature here (the Human Review tab lists those with the rest).
  */
 export type IdeaKind = "fix" | "feature";

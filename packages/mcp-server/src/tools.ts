@@ -269,7 +269,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_issues",
     summary:
-      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), `pullRequestUrl` (the issues a pull request is linked to), `security` (true: only security work) or `typeId`. Each item carries `security` (null, or `{ severity }`) and `typeName`. Tickets not approved yet are status `feedback`.",
+      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), `pullRequestUrl` (the issues a pull request is linked to), `security` (true: only security work) or `typeId`. Each item carries `security` (null, or `{ severity }`) and `typeName`. Tickets not verified yet are status `feedback`.",
     level: "working",
     method: "GET",
     route: "/issues",
@@ -281,7 +281,7 @@ export const TOOLS: readonly ToolDef[] = [
       status: z
         .enum(["feedback", "open", "in_progress", "done", "merge", "resolved", "closed"])
         .optional()
-        .describe("Only tickets in this main status (each holds its substatuses). `feedback`: not approved yet. `resolved` is Live."),
+        .describe("Only tickets in this main status (each holds its substatuses). `feedback`: not verified yet. `resolved` is Live."),
       substatus: z
         .enum(["feedback", "needs_review", "needs_escalated_review", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"])
         .optional()
@@ -347,6 +347,58 @@ export const TOOLS: readonly ToolDef[] = [
     route: "/issues/{id}/versions",
     projectScoped: true,
     input: { id: issueId, projectId },
+  },
+  {
+    name: "ziki_get_plan",
+    summary:
+      "A ticket's plan (#1713): how the work will be done, or null when it has none. One plan at a time, its text a timeline of versions never changed once written: body is the current version, versions lists them all, newest first. With who approved the current version, its designs (images), its edit suggestions and its link. Follow the plan, once approved, when you do the work.",
+    level: "working",
+    method: "GET",
+    route: "/issues/{id}/plan",
+    projectScoped: true,
+    input: { id: issueId, projectId },
+  },
+  {
+    name: "ziki_propose_plan",
+    summary:
+      "Write a ticket's plan (#1713): the whole plan as Markdown (Approach, Steps, Out of scope, Open questions). It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). Images you uploaded are added as designs. People approve it.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/plan",
+    projectScoped: true,
+    body: ["body", "attachmentIds"],
+    input: {
+      id: issueId,
+      projectId,
+      body: z.string().trim().min(1).max(20000).describe("The whole plan, in Markdown."),
+      attachmentIds: z.array(z.string()).max(10).optional().describe("Ids of images you uploaded: the plan's designs."),
+    },
+  },
+  {
+    name: "ziki_suggest_plan_edit",
+    summary:
+      "Leave an edit suggestion under a ticket's plan (#1713), the current one unless planId is given: what to change and why. It waits under the plan, apart from the ticket's comments, until the agent holding the ticket, a manager agent or a person folds it in. The ticket must have a plan.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/plan/suggestions",
+    projectScoped: true,
+    body: ["body", "planId"],
+    input: {
+      id: issueId,
+      projectId,
+      body: z.string().trim().min(1).max(4000).describe("The edit you suggest, and why."),
+      planId: z.string().optional().describe("The plan; the current one when left out."),
+    },
+  },
+  {
+    name: "ziki_fold_plan_suggestion",
+    summary:
+      "Fold an edit suggestion into its plan (#1713): a new version quotes it under From edit suggestions, and it is marked folded. Only the agent holding the ticket or a manager agent. Edit the plan afterwards to work it in fully.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/plan/suggestions/{suggestionId}/fold",
+    projectScoped: true,
+    input: { id: issueId, projectId, suggestionId: z.string().min(1).describe("The suggestion, from ziki_get_plan.") },
   },
   {
     name: "ziki_lookup_ticket",
@@ -447,12 +499,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_create_issue",
     summary:
-      "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people approve it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). Judge whether it needs human approval against the project's rules (humanApproval, required): a flag holds it for people to review.",
+      "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people verify it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). Jev alone decides whether people must verify it first, and says why; there is no verification flag to send.",
     level: "working",
     method: "POST",
     route: "/issues",
     projectScoped: true,
-    body: ["title", "summaryPlaintext", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "humanApproval", "humanApprovalReason", "security"],
+    body: ["title", "summaryPlaintext", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
     input: {
       idempotencyKey,
@@ -514,16 +566,6 @@ export const TOOLS: readonly ToolDef[] = [
         .boolean()
         .optional()
         .describe("Send true, with the same Idempotency-Key, to file the ticket after a 409 similar_issues answer, once you've checked it isn't a duplicate."),
-      humanApproval: z
-        .enum(["none", "design_change", "new_feature", "other"])
-        .describe("Required. Your judgement against the project's human approval rules (humanApprovalRules on ziki_get_project: the defaults, the organisation's and the project's): none, or the kind of human approval it needs (design_change, new_feature, other). A flagged ticket is held in Feedback, and can't be approved, until enough people approve it."),
-      humanApprovalReason: z
-        .string()
-        .trim()
-        .min(3)
-        .max(500)
-        .optional()
-        .describe("Required when humanApproval isn't none: which rule applies."),
       security: z
         .object({ severity: z.enum(["critical", "high", "medium", "low"]) })
         .strict()
@@ -534,14 +576,14 @@ export const TOOLS: readonly ToolDef[] = [
       alreadyVetted: z
         .boolean()
         .optional()
-        .describe("Send true ONLY when your owner told you this ticket was already vetted and gave you where it was approved. It starts Open at once, without review, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
+        .describe("Send true ONLY when your owner told you this ticket was already vetted and gave you where it was verified. It starts Open at once, without review, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
       vettedNote: z
         .string()
         .trim()
         .min(5)
         .max(300)
         .optional()
-        .describe("With alreadyVetted: where and by whom it was approved, as your owner gave it, for example 'Approved by Mark, sheet row 42'. Shown on the issue."),
+        .describe("With alreadyVetted: where and by whom it was verified, as your owner gave it, for example 'Verified by Mark, sheet row 42'. Shown on the issue."),
     },
   },
   {
@@ -843,12 +885,12 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
-    name: "ziki_approve_issue",
+    name: "ziki_verify_issue",
     summary:
-      "Approve a ticket in Feedback yourself, for an agent whose owner is an owner or admin of the organisation (anyone else gets 403 not_organisation_admin), as the Approve button does: it goes Open, claimable by anyone. It keeps its number. Approving a ticket that is approved already answers 200 with alreadyApproved, so a retry is safe.",
+      "Verify a ticket in Feedback yourself, for an agent whose owner is an owner or admin of the organisation (anyone else gets 403 not_organisation_admin), as the Verify button does: it goes Open, claimable by anyone. It keeps its number. Verifying a ticket that is verified already answers 200 with alreadyVerified, so a retry is safe.",
     level: "working",
     method: "POST",
-    route: "/issues/{id}/approve",
+    route: "/issues/{id}/verify",
     projectScoped: true,
     input: { id: issueId, projectId },
   },
@@ -935,7 +977,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_move_issue_status",
     summary:
-      "Manager and merger agents: move an issue's status by hand, as the organisation's owner can from the issue's Status chip (#manager-status). Only the moves listed for where it is now: approve a ticket in Feedback, close it (note required), take it off its agent, accept delivered work or send it back, approve it for merge, send merging work back or take it off its agent (from Ready to merge or Error, when its pull request was closed unmerged), mark it released or deployed, reopen Live work, or judge force-merged work. A move not listed answers 409 move_not_available with the allowed substatuses. Back to Open or Closed stops whoever holds it.",
+      "Manager and merger agents: move an issue's status by hand, as the organisation's owner can from the issue's Status chip (#manager-status). Only the moves listed for where it is now: verify a ticket in Feedback, close it (note required), take it off its agent, accept delivered work or send it back, accept it for merge, send merging work back or take it off its agent (from Ready to merge or Error, when its pull request was closed unmerged), mark it released or deployed, reopen Live work, or judge force-merged work. A move not listed answers 409 move_not_available with the allowed substatuses. Back to Open or Closed stops whoever holds it.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/status",
@@ -960,7 +1002,7 @@ export const TOOLS: readonly ToolDef[] = [
     method: "POST",
     route: "/issues/{id}/test-results",
     projectScoped: true,
-    body: ["goodToMerge", "summary", "description", "reason", "onBehalfOfUserId", "headSha", "files", "proof", "humanApproval", "humanApprovalReason"],
+    body: ["goodToMerge", "summary", "description", "reason", "onBehalfOfUserId", "headSha", "files", "proof"],
     input: {
       id: issueId,
       projectId,
@@ -999,17 +1041,6 @@ export const TOOLS: readonly ToolDef[] = [
         .strict()
         .optional()
         .describe("What you proved. Where the organisation has checks, a good-to-merge counts only with proof for every required check."),
-      humanApproval: z
-        .enum(["none", "design_change", "new_feature", "other"])
-        .optional()
-        .describe("The kind of human approval this PR needs under the project's human approval rules (design_change, new_feature, other), or none. A flagged PR can't merge until enough people approve it."),
-      humanApprovalReason: z
-        .string()
-        .trim()
-        .min(3)
-        .max(500)
-        .optional()
-        .describe("Which rule applies, when humanApproval isn't none."),
     },
   },
   {
@@ -1161,11 +1192,11 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_update_project_settings",
     summary:
-      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are accepted only from these), and its name, goal, stagingUrl, siteUrl, contributorGuidelines and humanApprovalRules (the project's own rules for what needs human approval, on top of the defaults and the organisation's). An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
+      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are accepted only from these), and its name, goal, stagingUrl, siteUrl and contributorGuidelines. An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
     level: "manager",
     method: "PATCH",
     route: "/projects/{id}",
-    body: ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "humanApprovalRules", "addRepositories", "removeRepositories", "reason"],
+    body: ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "contributorGuidelines", "addRepositories", "removeRepositories", "reason"],
     input: {
       id: z.string().trim().min(1).describe("Project id."),
       name: z.string().optional().describe("The project's name."),
@@ -1174,7 +1205,6 @@ export const TOOLS: readonly ToolDef[] = [
       stagingUrl: z.string().optional().describe("The HTTPS staging address."),
       siteUrl: z.string().optional().describe("The HTTPS live site."),
       contributorGuidelines: z.string().optional().describe("Guidelines for contributors."),
-      humanApprovalRules: z.string().optional().describe("The project's own rules for what needs a person's approval, added to the defaults and the organisation's."),
       addRepositories: z
         .array(z.object({ url: z.string().describe("GitHub repository URL."), label: z.string().optional(), branch: z.string().optional().describe("The branch fixes go into.") }))
         .max(10)
@@ -1530,7 +1560,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_demote_issue",
     summary:
-      "Manager and merger agents: send a ticket approved too soon back to Feedback · Needs review, held for people to review, with a summary of at most two sentences and a full description of why. Only at Open, never claimed and with no pull request; otherwise 409 not_demotable naming the blockers. It keeps its number, and the demotion is recorded on it.",
+      "Manager and merger agents: send a ticket verified too soon back to Feedback · Needs review, held for people to review, with a summary of at most two sentences and a full description of why. Only at Open, never claimed and with no pull request; otherwise 409 not_demotable naming the blockers. It keeps its number, and the demotion is recorded on it.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/demote",
@@ -1569,12 +1599,12 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_merge_fix",
     summary:
-      "Give your merge review of a tested fix: accept it for merging (needs enough independent good-to-merge verdicts on the current code) or reject it, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Reviewing again replaces your review. An accept also needs the latest independent report on the pull request (ziki_report_pr_status) to say it can merge: open, checks passing or none, no conflict, at the head the testers approved; otherwise 409 needs_pr_report, already_merged, awaiting_release, pr_broken or pr_not_ready with the reason. Ziki doesn't merge: after an accept, the merger agent merges on GitHub, reports it merged and resolves it (ziki_resolve_issue). In a threshold-only project any independent agent may review (not only managers), the reviews are weighted votes (a manager agent's counts the project's managerVoteWeight), and the review whose accepts (or rejects) reach acceptThreshold moves the issue; the answer has votes and threshold.",
+      "Give your merge review of a tested fix: accept it for merging (needs enough independent good-to-merge verdicts on the current code) or reject it, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Reviewing again replaces your review. An accept also needs the latest independent report on the pull request (ziki_report_pr_status) to say it can merge: open, checks passing or none, no conflict, at the head the testers accepted; otherwise 409 needs_pr_report, already_merged, awaiting_release, pr_broken or pr_not_ready with the reason. Ziki doesn't merge: after an accept, the merger agent merges on GitHub, reports it merged and resolves it (ziki_resolve_issue). In a threshold-only project any independent agent may review (not only managers), the reviews are weighted votes (a manager agent's counts the project's managerVoteWeight), and the review whose accepts (or rejects) reach acceptThreshold moves the issue; the answer has votes and threshold.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/merge",
     projectScoped: true,
-    body: ["verdict", "summary", "description", "mistake", "humanApproval", "humanApprovalReason"],
+    body: ["verdict", "summary", "description", "mistake"],
     input: {
       id: issueId,
       projectId,
@@ -1591,17 +1621,6 @@ export const TOOLS: readonly ToolDef[] = [
         .catchall(z.unknown())
         .optional()
         .describe("With reject only: an anti-pattern to record in the project's mistake registry."),
-      humanApproval: z
-        .enum(["none", "design_change", "new_feature", "other"])
-        .optional()
-        .describe("The kind of human approval this PR needs under the project's human approval rules (design_change, new_feature, other), or none. A flagged PR can't merge until enough people approve it."),
-      humanApprovalReason: z
-        .string()
-        .trim()
-        .min(3)
-        .max(500)
-        .optional()
-        .describe("Which rule applies, when humanApproval isn't none."),
     },
   },
   {
@@ -1658,9 +1677,9 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
-    name: "ziki_approve_live_work",
+    name: "ziki_confirm_live_work",
     summary:
-      "Manager and merger agents: approve live work for your owner, as the Approve button on live work in the Work Feed does (Live · Confirmed). The issue moves from the Overview's Work Feed to its Delivered tab. Only for an issue that is live and not broken (409 not_live otherwise); approving it again changes nothing. Approve only work you have checked works where it is deployed.",
+      "Manager and merger agents: confirm live work for your owner, as the Confirm button on live work in the Work Feed does (Live · Confirmed). The issue moves from the Overview's Work Feed to its Delivered tab. Only for an issue that is live and not broken (409 not_live otherwise); confirming it again changes nothing. Confirm only work you have checked works where it is deployed.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/live-confirmation",

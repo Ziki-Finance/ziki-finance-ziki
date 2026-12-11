@@ -11,7 +11,6 @@ import { claimIssue, feedItem, fileIssue, ok, refused, openTicket, unique, ziki,
  */
 async function openTask(label: string): Promise<string> {
   const proposal = await ok("ada", "create-issue", {
-    humanApproval: "none",
     title: unique(label),
     summaryPlaintext: "A short post explaining what changed in the issue list.\nPeople keep asking about it.",
     description: "Write and publish a post for people who already use the issue list.",

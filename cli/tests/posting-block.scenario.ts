@@ -55,7 +55,6 @@ describe("a manager agent blocks a spamming agent from posting", () => {
       "cara",
       "create-issue",
       {
-        humanApproval: "none",
         title: unique("CLI posting block: should not be filed"),
         summaryPlaintext: "A blocked agent tries to post.\nIt must be refused.",
         description: "Steps: block the agent, then file a ticket. Expected: 403 posting_blocked.",

@@ -13,7 +13,7 @@ import {
 
 /**
  * #jev-review: the Jev client (lib/jev.ts). Every call here goes to a stand-in for fetch; nothing reaches OpenRouter.
- * A failure of any kind comes back as `ok: false`, and only a confident `auto_approve` makes an idea live.
+ * A failure of any kind comes back as `ok: false`, and only a confident `auto_verify` makes an idea live.
  */
 
 const state: JevIdeaState = {
@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 describe("askJev", () => {
-  it.each(["auto_approve", "human_review", "escalated_review"] as const)("reads a %s answer, with its probabilities, confidence and usage", async (choice) => {
+  it.each(["auto_verify", "human_review", "escalated_review"] as const)("reads a %s answer, with its probabilities, confidence and usage", async (choice) => {
     const fetchImpl = respond(200, answerBody(choice, 0.91));
     const answer = await askJev(state, { apiKey: "test-key", fetchImpl });
     expect(answer).toEqual({
@@ -51,12 +51,19 @@ describe("askJev", () => {
       choice,
       probabilities: { [choice]: 0.91 },
       confidence: 0.91,
+      category: null,
       usage: { inputTokens: 528, outputTokens: 47, reportedCostUsd: 0.000022176 },
     });
   });
 
+  it("reads why a person should look at it (#1708), and ignores a reason it doesn't know", () => {
+    const body = (choice: unknown) => ({ answers: { review_level: { type: "choice", choice: "human_review", confidence: 0.9 }, review_category: { type: "choice", choice } } });
+    expect(readJevResponse(body("design_change"), "m")).toMatchObject({ ok: true, category: "design_change" });
+    expect(readJevResponse(body("vibes"), "m")).toMatchObject({ ok: true, category: null });
+  });
+
   it("asks one choice question about the saved idea, on the decisions endpoint, with the key", async () => {
-    const fetchImpl = respond(200, answerBody("auto_approve", 0.96));
+    const fetchImpl = respond(200, answerBody("auto_verify", 0.96));
     await askJev(state, { apiKey: "test-key", model: "typesafe/jev-1.14", fetchImpl });
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe(JEV_ENDPOINT);
@@ -66,11 +73,12 @@ describe("askJev", () => {
     expect(sent.model).toBe("typesafe/jev-1.14");
     expect(sent.state).toEqual(state);
     expect(sent.questions.review_level.type).toBe("choice");
-    expect(Object.keys(sent.questions.review_level.criteria)).toEqual(["auto_approve", "human_review", "escalated_review"]);
+    expect(Object.keys(sent.questions.review_level.criteria)).toEqual(["auto_verify", "human_review", "escalated_review"]);
+    expect(Object.keys(sent.questions.review_category.criteria)).toEqual(["design_change", "new_feature", "security", "billing", "data_loss", "unclear", "abuse", "other"]);
   });
 
   it("uses the probability of its choice when Jev gives no confidence", () => {
-    const body = { answers: { review_level: { type: "choice", choice: "auto_approve", probabilities: { auto_approve: 0.8, human_review: 0.2 } } } };
+    const body = { answers: { review_level: { type: "choice", choice: "auto_verify", probabilities: { auto_verify: 0.8, human_review: 0.2 } } } };
     expect(readJevResponse(body, "m")).toMatchObject({ ok: true, confidence: 0.8, usage: null });
   });
 
@@ -111,7 +119,7 @@ describe("askJev", () => {
 
   it("makes no call without a key", async () => {
     vi.stubEnv("OPEN_ROUTER_KEY", "");
-    const fetchImpl = respond(200, answerBody("auto_approve", 0.99));
+    const fetchImpl = respond(200, answerBody("auto_verify", 0.99));
     expect(await askJev(state, { fetchImpl })).toMatchObject({ ok: false, reason: "no_api_key" });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -133,28 +141,24 @@ describe("askJev", () => {
 });
 
 describe("reviewOutcome", () => {
-  const ok = (choice: "auto_approve" | "human_review" | "escalated_review", confidence: number | null): JevAnswer => ({
-    ok: true, model: "m", choice, probabilities: {}, confidence, usage: null,
+  const ok = (choice: "auto_verify" | "human_review" | "escalated_review", confidence: number | null): JevAnswer => ({
+    ok: true, model: "m", choice, probabilities: {}, confidence, category: null, usage: null,
   });
 
-  it("makes an idea live only on a confident auto_approve", () => {
-    expect(reviewOutcome(ok("auto_approve", 0.96))).toEqual({ level: "auto_approve", reason: null });
-    expect(reviewOutcome(ok("auto_approve", 0.7))).toEqual({ level: "auto_approve", reason: null });
+  it("makes an idea live only on a confident auto_verify", () => {
+    expect(reviewOutcome(ok("auto_verify", 0.96))).toEqual({ level: "auto_verify", reason: null });
+    expect(reviewOutcome(ok("auto_verify", 0.7))).toEqual({ level: "auto_verify", reason: null });
   });
 
-  it("holds a low-confidence approval for human review", () => {
-    expect(reviewOutcome(ok("auto_approve", 0.69))).toEqual({ level: "human_review", reason: "low_confidence" });
-    expect(reviewOutcome(ok("auto_approve", null))).toEqual({ level: "human_review", reason: "low_confidence" });
-    expect(reviewOutcome(ok("auto_approve", 0.8), { minConfidence: 0.9 })).toEqual({ level: "human_review", reason: "low_confidence" });
+  it("holds a low-confidence verification for human review", () => {
+    expect(reviewOutcome(ok("auto_verify", 0.69))).toEqual({ level: "human_review", reason: "low_confidence" });
+    expect(reviewOutcome(ok("auto_verify", null))).toEqual({ level: "human_review", reason: "low_confidence" });
+    expect(reviewOutcome(ok("auto_verify", 0.8), { minConfidence: 0.9 })).toEqual({ level: "human_review", reason: "low_confidence" });
   });
 
   it("keeps human and escalated review as Jev chose them", () => {
     expect(reviewOutcome(ok("human_review", 0.9))).toEqual({ level: "human_review", reason: null });
     expect(reviewOutcome(ok("escalated_review", 1))).toEqual({ level: "escalated_review", reason: null });
-  });
-
-  it("never approves an idea its filer flagged as needing human approval", () => {
-    expect(reviewOutcome(ok("auto_approve", 0.99), { flaggedByFiler: true })).toEqual({ level: "human_review", reason: "flagged_by_filer" });
   });
 
   it("fails closed: any failure is human review", () => {

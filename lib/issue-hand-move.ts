@@ -9,7 +9,7 @@ import { publish } from "@/lib/agent-api/events";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { HAND_CLOSE_REASONS, type HandCloseReason } from "@/lib/close-reasons";
-import { approveLocked, lockedTicket } from "@/lib/ticket-review";
+import { verifyLocked, lockedTicket } from "@/lib/ticket-review";
 import { IssueApiError } from "@/lib/agent-api/errors";
 
 /** The body of `POST /api/v1/issues/{id}/status` (#manager-status). */
@@ -59,16 +59,16 @@ export async function moveIssueByHand(
   if (trimmed.length > OWNER_NOTE_MAX) return fail(400, "note_too_long", `Keep the note under ${OWNER_NOTE_MAX} characters.`);
 
   const target = STATUS_OF[to];
-  // #one-ticket: approving a Feedback ticket is the one approval path (its event, the human approval gate).
+  // #one-ticket: verifying a Feedback ticket is the one verification path (its event).
   if (existing.status === "feedback" && target === "open") {
     try {
       await prisma.$transaction(async (tx) => {
         const scope = { organisationId: existing.organisationId, projectId: existing.projectId };
         const locked = await lockedTicket(tx, scope, bugId);
-        await approveLocked(tx, scope, locked, { userId: by.userId, agentId: by.agent?.id ?? null }, by.agent ? { via: "agent_approve" } : { via: "owner" });
+        await verifyLocked(tx, scope, locked, { userId: by.userId, agentId: by.agent?.id ?? null }, by.agent ? { via: "agent_verify" } : { via: "owner" });
       });
     } catch (error) {
-      if (error instanceof IssueApiError) return fail(error.status === 404 ? 404 : 409, "not_approved", error.message);
+      if (error instanceof IssueApiError) return fail(error.status === 404 ? 404 : 409, "not_verified", error.message);
       throw error;
     }
     return { ok: true, from: existing.substatus, to };

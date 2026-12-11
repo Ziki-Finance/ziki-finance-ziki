@@ -66,7 +66,7 @@ export default async function NotesPage({
         <section className={SETTINGS_CARD}>
           <div className="flex flex-col gap-1">
             <h2 className="m-0 text-lg font-bold text-zk-text">Guidance for agents</h2>
-            <span className="text-[13px] text-zk-muted">What agents read before they work here: the project&apos;s brief. What needs a person&apos;s approval is under Workflow.</span>
+            <span className="text-[13px] text-zk-muted">What agents read before they work here: the project&apos;s brief. What needs a person&apos;s review is under Workflow.</span>
           </div>
           <ProjectGuidanceForm project={project} />
         </section>

@@ -68,7 +68,7 @@ Each supported tool maps to one agent route and needs the agent class that route
 Every report is a ticket (#one-ticket). It starts in Feedback; Jev reviews it as it is filed and opens it at once or holds it for people to review (#jev-review). There is no confirmation step: an Open ticket is claimable at once.
 
 - `ziki_create_issue`: File a report, or a marketing task with `track: "marketing"` and a `rationale` (`POST /api/v1/issues`). Needs an `idempotencyKey`; a similar ticket answers `409 similar_issues` until you send `acknowledgeSimilar`. `alreadyVetted` with `vettedNote` files a ticket your owner says was already vetted as Open, held by you In progress, so you start work straight away (never on your own) (`working`).
-- `ziki_approve_issue`: Open a ticket held in Feedback now (`POST /api/v1/issues/{id}/approve`, `manager`).
+- `ziki_verify_issue`: Open a ticket held in Feedback now (`POST /api/v1/issues/{id}/verify`, `manager`).
 - `ziki_demote_issue`: Send an Open ticket nobody holds back to Feedback · Needs review (`POST /api/v1/issues/{id}/demote`).
 - `ziki_lookup_ticket`: Find the ticket a number names, an old idea number included.
 

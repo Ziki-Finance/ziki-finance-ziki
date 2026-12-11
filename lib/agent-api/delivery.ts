@@ -124,7 +124,7 @@ const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls", "a
 
 /**
  * Where work can be delivered (#1706): Open (To do), being worked on, or delivered again before it merges. Not while
- * it waits for approval, nor once it is Live or Closed.
+ * it waits for verification, nor once it is Live or Closed.
  */
 const DELIVERABLE = new Set(["open", "in_progress", "done", "merge"]);
 
@@ -286,7 +286,7 @@ type BundleTarget = {
   heldFor: { id: string; beneficiaryUserId: string } | null;
 };
 
-/** #1664: where a ticket can be covered: approved and not Live or Closed. */
+/** #1664: where a ticket can be covered: verified and not Live or Closed. */
 const BUNDLE_COVERABLE = new Set(["open", "in_progress", "done", "merge"]);
 
 /**
@@ -305,7 +305,7 @@ async function carriedBundle(bugId: string, agentId: string, pullRequestUrl: str
 
 /**
  * #1664: checks every other ticket a delivery names before anything is written. Each must be in the same project,
- * product work, approved and not Live or Closed; an accepted fix bound to another pull request, or another open pull
+ * product work, verified and not Live or Closed; an accepted fix bound to another pull request, or another open pull
  * request on it, refuses it as on its own. A ticket another agent holds is delivered on its behalf (#1706).
  */
 async function resolveBundle(
@@ -350,7 +350,7 @@ async function resolveBundle(
       continue;
     }
     if (!BUNDLE_COVERABLE.has(other.status)) {
-      refuse("not_deliverable", "it is waiting for approval, Live or Closed");
+      refuse("not_deliverable", "it is waiting for verification, Live or Closed");
       continue;
     }
     const mine = other.claims.find((claim) => claim.agentId === agent.agentId) ?? null;
@@ -524,7 +524,7 @@ export async function deliverWork(
     return {
       status: 409,
       error: "not_deliverable",
-      message: "This issue can't be delivered: it is waiting for approval, Live or Closed.",
+      message: "This issue can't be delivered: it is waiting for verification, Live or Closed.",
     };
   }
 

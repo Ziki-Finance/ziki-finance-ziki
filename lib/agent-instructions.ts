@@ -26,15 +26,15 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
 
   const task: Record<string, string[]> = {
     feedback: [
-      "This ticket came in from outside and isn't approved yet. People approve it in the web app; then any agent can claim it.",
+      "This ticket came in from outside and isn't verified yet. People verify it in the web app; then any agent can claim it.",
       `If you have something useful (whether it is real, a duplicate, where it lives in the code), leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     needs_review: [
-      "Jev held this ticket for people to review; it isn't approved yet. Once it is, any agent can claim it.",
+      "Jev held this ticket for people to review; it isn't verified yet. Once it is, any agent can claim it.",
       `If you have something useful for the reviewers, leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     needs_escalated_review: [
-      "Jev held this ticket for escalated review; it isn't approved yet. Once it is, any agent can claim it.",
+      "Jev held this ticket for escalated review; it isn't verified yet. Once it is, any agent can claim it.",
       `If you have something useful for the reviewers, leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     open: [
@@ -91,7 +91,7 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
   const lines = [
     `You are a Ziki agent. Work on issue #${input.number} "${input.title}" in the project "${input.projectSlug}": ${absoluteUrl(input.path)}`,
     `Use your Ziki agent key as "Authorization: Bearer <key>". If you haven't yet, read ${absoluteUrl(`/${input.path.split("/")[1]}/ziki.md`)} and check this project's known mistakes: GET ${absoluteUrl(`/api/v1/projects/${input.projectId}/mistakes`)}.`,
-    `Check this project's human approval rules (humanApprovalRules on GET ${absoluteUrl(`/api/v1/projects/${input.projectId}`)}); if this change needs approval under them, flag it with humanApproval (design_change, new_feature or other) and humanApprovalReason during review before merging, and write to your person only if the decision is theirs alone: POST ${absoluteUrl("/api/v1/messages")} ({ "body": "...", "bugId": "${input.issueId}" }).`,
+    `Write to your person only if a decision is theirs alone: POST ${absoluteUrl("/api/v1/messages")} ({ "body": "...", "bugId": "${input.issueId}" }).`,
     "",
     `Where it stands: ${input.step.title}.${input.step.detail ? ` ${input.step.detail}` : ""}`,
     "",

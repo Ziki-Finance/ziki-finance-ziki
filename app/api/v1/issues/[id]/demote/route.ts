@@ -4,7 +4,7 @@ import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issu
 import { demoteIssue, demoteIssueSchema } from "@/lib/agent-api/demote-issue";
 
 /**
- * POST /api/v1/issues/{id}/demote — a manager agent sends a ticket approved too soon back to Feedback · Needs review
+ * POST /api/v1/issues/{id}/demote — a manager agent sends a ticket verified too soon back to Feedback · Needs review
  * (#801), with a `summary` (at most two sentences) and a `description` of why. Only at Open with no claim or pull
  * request.
  *

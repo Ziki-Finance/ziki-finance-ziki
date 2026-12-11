@@ -1,0 +1,228 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { optionalUser, requireUser } from "@/lib/auth-helpers";
+import { headers } from "next/headers";
+import { canContributeToProject } from "@/lib/project-permissions";
+import { ACTION_RATE_LIMITS, RATE_LIMIT_MESSAGE, clientIpFrom, consumeRateLimit } from "@/lib/rate-limit";
+import { addCommentAction, editBugContentAction } from "@/app/actions/issues";
+import { CHAT_MESSAGE_MAX, PlanError, approvePlan, decideChatMessage, proposePlan, discardPlan, editPlan, restorePlan, setPlanPublic, addPlanSuggestion, foldPlanSuggestion, loadSharedPlan, planSharePath, withdrawPlanApproval } from "@/lib/ticket-plan";
+
+/**
+ * #1713: the ticket page's chat and plans. Anyone who may comment on the ticket may take part. What is typed in the
+ * chat goes to Ziki, which posts it as a comment or makes it the ticket's plan, or the plan's next version (with the
+ * pasted images as its designs).
+ */
+
+type Result = { ok: true } | { error: string };
+export type TicketChatResult =
+  | { ok: true; kind: "comment" | "plan" | "edit"; reply: string; edited?: ("title" | "description")[] }
+  | { error: string };
+
+async function ticketFor(bugId: string) {
+  const user = await requireUser();
+  const bug = await prisma.bug.findUnique({ where: { id: bugId }, select: { id: true, isDeleted: true, projectId: true, organisationId: true } });
+  if (!bug || bug.isDeleted) return { error: "Ticket not found." } as const;
+  if (!(await canContributeToProject(user, bug.projectId, bug.organisationId))) return { error: "You must be a member of this project." } as const;
+  return { user, bug } as const;
+}
+
+const refresh = () => revalidatePath("/[org]/[project]/[number]", "page");
+
+export async function chatWithTicketAction(
+  bugId: string,
+  text: string,
+  attachmentIds: string[] = [],
+  history: { role: "user" | "assistant"; text: string }[] = [],
+): Promise<TicketChatResult> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  const body = String(text ?? "").trim().slice(0, CHAT_MESSAGE_MAX);
+  if (!body) return { error: "Write a message first." };
+  const ids = Array.isArray(attachmentIds) ? attachmentIds.filter((id): id is string => typeof id === "string").slice(0, 10) : [];
+  const limit = await consumeRateLimit(`ticket-chat:${found.user.id}`, ACTION_RATE_LIMITS.addComment);
+  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+
+  const images = ids.length ? await prisma.attachment.count({ where: { id: { in: ids }, contentType: { startsWith: "image/" } } }) : 0;
+  const decided = await decideChatMessage({
+    bugId,
+    organisationId: found.bug.organisationId,
+    userId: found.user.id,
+    text: body,
+    images,
+    history: (Array.isArray(history) ? history : []).filter((t) => t && typeof t.text === "string").map((t) => ({ role: t.role === "assistant" ? "assistant" as const : "user" as const, content: t.text.slice(0, CHAT_MESSAGE_MAX) })),
+  });
+
+  // The ticket itself, when what was said changes it: its title, its description, or both (kept in its History).
+  const edited: ("title" | "description")[] = [];
+  let reply = decided.ok ? decided.decision.reply : "";
+  if (decided.ok && (decided.decision.title?.trim() || decided.decision.description?.trim())) {
+    const ticket = await prisma.bug.findUnique({ where: { id: bugId }, select: { title: true, description: true } });
+    const title = decided.decision.title?.trim() || ticket?.title || "";
+    const description = decided.decision.description?.trim() || ticket?.description || "";
+    const form = new FormData();
+    form.set("title", title);
+    form.set("description", description);
+    form.set("note", `From the chat: ${body.slice(0, 400)}`);
+    const result = await editBugContentAction(bugId, form);
+    if (result?.error) reply = `${reply} I couldn't update the ticket itself: ${result.error}`.trim();
+    else {
+      if (title !== ticket?.title) edited.push("title");
+      if (description !== ticket?.description) edited.push("description");
+    }
+  }
+  if (decided.ok && decided.decision.kind === "edit") {
+    if (!edited.length && !reply) return { error: "Nothing about the ticket changed." };
+    refresh();
+    return { ok: true, kind: "edit", reply: reply || "Updated the ticket.", edited };
+  }
+
+  if (decided.ok && decided.decision.kind === "plan") {
+    const made = await proposePlan({ bugId, body: decided.decision.plan!, authorId: found.user.id, attachmentIds: ids });
+    refresh();
+    return { ok: true, kind: "plan", reply: reply || (made.started ? "Made it the ticket's plan." : `Made it version ${made.version} of the plan.`), edited };
+  }
+
+  // A comment, or Ziki couldn't decide: post it as typed, so nothing is lost.
+  const form = new FormData();
+  form.set("body", body);
+  if (ids.length) form.set("attachmentIds", ids.join(","));
+  const posted = await addCommentAction(bugId, form);
+  if (posted?.error) return { error: posted.error };
+  refresh();
+  return {
+    ok: true,
+    kind: "comment",
+    reply: decided.ok ? reply || "Posted it as a comment." : `Posted it as a comment. ${decided.error}`,
+    edited,
+  };
+}
+
+/** Edit the plan: saved as a new version, with `removeDesignIds` taken off it. */
+export async function editPlanAction(bugId: string, planId: string, body: string, removeDesignIds: string[] = []): Promise<Result> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  if (!String(body ?? "").trim()) return { error: "The plan is empty." };
+  try {
+    await editPlan(bugId, { body: String(body), authorId: found.user.id, planId, removeDesignIds: Array.isArray(removeDesignIds) ? removeDesignIds.map(String) : [] });
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { ok: true };
+}
+
+export async function discardPlanAction(bugId: string, planId: string): Promise<Result> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  try {
+    await discardPlan(bugId, planId, found.user.id);
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { ok: true };
+}
+
+export async function restorePlanAction(bugId: string, planId: string): Promise<Result> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  try {
+    await restorePlan(bugId, planId);
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { ok: true };
+}
+
+export async function approvePlanAction(bugId: string, planId: string, approve: boolean): Promise<Result> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  try {
+    if (approve) await approvePlan(bugId, planId, found.user.id);
+    else await withdrawPlanApproval(bugId, planId, found.user.id);
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { ok: true };
+}
+
+async function planOnTicket(bugId: string, planId: string) {
+  return prisma.ticketPlan.findFirst({ where: { id: planId, bugId, discardedAt: null }, select: { id: true } });
+}
+
+/** #1713: make a plan's link public (anyone with it reads and suggests edits) or private again. */
+export async function setPlanPublicAction(bugId: string, planId: string, isPublic: boolean): Promise<Result> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  try {
+    await setPlanPublic(bugId, planId, Boolean(isPublic));
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** #1713: an edit suggestion on a plan from someone on the ticket, as written (never through Ziki's LLM). */
+export async function addPlanSuggestionAction(bugId: string, planId: string, body: string): Promise<Result> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  if (!(await planOnTicket(bugId, planId))) return { error: "Plan not found." };
+  const limit = await consumeRateLimit(`plan-suggestion:${found.user.id}`, ACTION_RATE_LIMITS.addComment);
+  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+  try {
+    await addPlanSuggestion({ planId, body: String(body ?? ""), authorId: found.user.id });
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** #1713: fold an edit suggestion into the plan (anyone on the ticket). */
+export async function foldPlanSuggestionAction(bugId: string, planId: string, suggestionId: string): Promise<Result> {
+  const found = await ticketFor(bugId);
+  if ("error" in found) return { error: found.error! };
+  try {
+    await foldPlanSuggestion(bugId, planId, suggestionId, { userId: found.user.id });
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  refresh();
+  return { ok: true };
+}
+
+/**
+ * #1713: an edit suggestion from the plan's own page. Someone on the ticket suggests as themself; anyone else only on a public
+ * plan, with a name, limited per address.
+ */
+export async function sharedPlanSuggestionAction(token: string, body: string, guestName: string): Promise<Result> {
+  const plan = await loadSharedPlan(String(token ?? ""));
+  if (!plan) return { error: "Plan not found." };
+  const user = await optionalUser();
+  const member = user ? await canContributeToProject(user, plan.ticket.projectId, plan.ticket.organisationId) : false;
+  if (!member && !plan.isPublic) return { error: "This plan is private." };
+  const who = member ? `plan-suggestion:${user!.id}` : `plan-guest:${clientIpFrom(await headers()) ?? "unknown"}`;
+  const limit = await consumeRateLimit(who, member ? ACTION_RATE_LIMITS.addComment : { max: 5, windowMs: 10 * 60 * 1000 });
+  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+  try {
+    await addPlanSuggestion({ planId: plan.id, body: String(body ?? ""), authorId: member ? user!.id : null, guestName: member ? null : String(guestName ?? "") });
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  revalidatePath(planSharePath(token));
+  refresh();
+  return { ok: true };
+}

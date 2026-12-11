@@ -97,7 +97,7 @@ describe("buildRequest", () => {
   });
 
   it("sends the idempotency key as a header, deriving a stable one unless given (#633)", () => {
-    const input = { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce", humanApproval: "none" as const };
+    const input = { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce" as const };
     const a = buildRequest(tool("ziki_create_issue"), input, { projectId: "p" });
     const b = buildRequest(tool("ziki_create_issue"), input, { projectId: "p" });
     expect(a.headers?.["Idempotency-Key"]).toBeTruthy();
@@ -111,7 +111,7 @@ describe("buildRequest", () => {
   it("lets a caller repeat an identical action on purpose with an explicit key (#633)", () => {
     // The derived key deduplicates retries, so a deliberate repeat — filing the
     // same report twice on purpose — has to opt out by supplying its own key.
-    const input = { title: "Same title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Same description", humanApproval: "none" as const };
+    const input = { title: "Same title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Same description" as const };
     const derived = buildRequest(tool("ziki_create_issue"), input, { projectId: "p" });
     const first = buildRequest(tool("ziki_create_issue"), { ...input, idempotencyKey: "deliberate-1" }, { projectId: "p" });
     const second = buildRequest(tool("ziki_create_issue"), { ...input, idempotencyKey: "deliberate-2" }, { projectId: "p" });
@@ -125,7 +125,7 @@ describe("buildRequest", () => {
   it("derives a different idempotency key for a different call (#633)", () => {
     const key = (input: Record<string, unknown>, projectId: string | null = "p") =>
       buildRequest(tool("ziki_create_issue"), input, { projectId }).headers?.["Idempotency-Key"];
-    const base = { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce", humanApproval: "none" as const };
+    const base = { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce" as const };
     expect(key(base)).not.toBe(key({ ...base, title: "Another title" }));
     expect(key(base)).not.toBe(key({ ...base, description: "Different steps" }));
     expect(key(base)).not.toBe(key(base, "other-project"));
