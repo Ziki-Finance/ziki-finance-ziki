@@ -119,8 +119,6 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     toReviewIdle: [],
     toClose: [],
     toDeliverStranded: [],
-    toReconcile: [],
-    toAwaitRelease: [],
     toRepair: [], toCorrect: [], toRecheck: [],
     toReportPr: [],
     prGates: new Map(),
@@ -130,7 +128,6 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
     toInvestigate: [],
     comments: [],
     toAccept: [],
-    toMerge: [],
     jobs: [],
     facts: new Map(),
     governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, acceptThreshold: 3, closeNeedsManager: true },
@@ -163,24 +160,23 @@ describe("itemsFor", () => {
     expect(open).not.toHaveProperty("blockedReason");
   });
 
-  it("lists manager and merger work for a working agent without letting it act", () => {
+  it("lists manager work for a working agent without letting it act, and lets any agent Confirm delivered work (#one-gate)", () => {
     const project = work({
       toClose: [{ id: "b5", number: 5, title: "v", reason: "superseded", votes: 3, tallies: [{ reason: "superseded", votes: 3 }], threshold: 3, suggestions: 1, summaries: ["#2 covers it."], suggesters: ["owner-cara"], duplicateOfNumber: null }],
       toAccept: [{ id: "b2", number: 2, title: "y" }],
-      toMerge: [{ id: "b3", number: 3, title: "z" }],
-      facts: new Map([["b2", facts()], ["b3", facts()]]),
+      facts: new Map([["b2", facts()]]),
     });
     const items = itemsFor(agent("working"), project, nothingMine);
     const byKind = Object.fromEntries(items.map((item) => [item.kind, item]));
     expect(byKind).not.toHaveProperty("dispatch");
+    expect(byKind).not.toHaveProperty("merge_fix");
     expect(byKind.close_issue).toMatchObject({ canAct: false, minimumRole: "manager", blockedReason: "Needs a manager agent." });
-    expect(byKind.accept_fix).toMatchObject({ canAct: false, minimumRole: "manager" });
-    expect(byKind.merge_fix).toMatchObject({ canAct: false, minimumRole: "merger", blockedReason: "Needs a merger agent." });
+    expect(byKind.accept_fix).toMatchObject({ canAct: true, minimumRole: "working" });
+    expect(byKind.accept_fix.actions.map((a: { name: string }) => a.name)).toEqual(["confirm_live_work", "list_test_verdicts", "merge_fix"]);
 
     const merger = Object.fromEntries(itemsFor(agent("merger"), project, nothingMine).map((item) => [item.kind, item]));
     expect(merger.close_issue.canAct).toBe(true);
     expect(merger.accept_fix.canAct).toBe(true);
-    expect(merger.merge_fix.canAct).toBe(true);
   });
 
   it("lets a manager accept its own owner's fix (#owner-agents)", () => {
@@ -258,12 +254,9 @@ describe("keeping marketing work out of the work feed", () => {
     for (const query of lists) expect(query.args?.where?.track, JSON.stringify(query.args?.where)).toBe("marketing");
 
     // Marketing feed excludes product-specific queries:
-    expect(marketingWork.toMerge).toEqual([]);
     expect(marketingWork.toDeliverStranded).toEqual([]);
     expect(marketingWork.deployments).toEqual([]);
     expect(marketingWork.jobs).toEqual([]);
-    expect(marketingWork.toReconcile).toEqual([]);
-    expect(marketingWork.toAwaitRelease).toEqual([]);
     expect(marketingWork.toRepair).toEqual([]);
     expect(marketingWork.toReportPr).toEqual([]);
   });
@@ -327,12 +320,9 @@ describe("workFeed marketing track response shape and items", () => {
 
   it("excludes product-only items from marketing feed", () => {
     const marketingWork = work({
-      toMerge: [],
       toDeliverStranded: [],
       deployments: [],
       jobs: [],
-      toReconcile: [],
-      toAwaitRelease: [],
       toRepair: [], toCorrect: [], toRecheck: [],
       toReportPr: [],
     });
@@ -361,7 +351,7 @@ describe("workFeed marketing track response shape and items", () => {
     const byKind = Object.fromEntries(items.map((i) => [i.kind, i]));
 
     expect(byKind.test_fix).toMatchObject({ minimumRole: "working", canAct: true });
-    expect(byKind.accept_fix).toMatchObject({ minimumRole: "manager", canAct: true });
+    expect(byKind.accept_fix).toMatchObject({ minimumRole: "working", canAct: true });
   });
 });
 

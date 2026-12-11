@@ -41,7 +41,7 @@ const SUMMARY_GROUPS: { label: string; kinds: WorkKind[] }[] = [
   { label: "Open", kinds: ["claim_issue", "vote_priority", "investigate_issue", "review_offer"] },
   { label: "In progress", kinds: ["active_claim", "claim_window", "owner_message", "sense_check", "review_idle", "deliver_stranded"] },
   { label: "Done", kinds: ["test_fix", "add_test", "accept_fix"] },
-  { label: "Merge", kinds: ["merge_fix", "report_pr_status", "repair_pull_request", "reconcile_merged", "await_release"] },
+  { label: "Merge", kinds: ["report_pr_status", "repair_pull_request"] },
   { label: "Live", kinds: ["report_deployment"] },
 ];
 const GROUPED_KINDS = new Set<WorkKind>(SUMMARY_GROUPS.flatMap((group) => group.kinds));

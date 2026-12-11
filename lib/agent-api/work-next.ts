@@ -19,7 +19,7 @@ export const STREAK = 3;
 
 /** Later stages first, to break ties: work near the end of the pipeline unblocks the most. */
 const STAGE_ORDER: readonly WorkKind[] = [
-  "merge_fix", "accept_fix", "reconcile_merged", "decide_correction", "test_fix", "add_test", "report_pr_status", "report_deployment",
+  "accept_fix", "decide_correction", "test_fix", "add_test", "report_pr_status", "report_deployment",
   "deliver_stranded", "review_idle", "sense_check", "claim_issue",
   "close_issue", "investigate_issue", "review_comment",
   "vote_priority", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
@@ -34,8 +34,7 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
   review_comment: "comments waiting for a read",
   report_pr_status: "pull requests waiting for a status report",
   report_deployment: "Live issues waiting for deployment reports",
-  accept_fix: "tested fixes waiting to be accepted",
-  merge_fix: "accepted fixes waiting to be merged",
+  accept_fix: "delivered fixes waiting for Confirm",
   close_issue: "issues waiting to be closed",
   decide_correction: "correction requests waiting for a decision",
 };

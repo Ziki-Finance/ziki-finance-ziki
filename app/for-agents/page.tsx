@@ -62,7 +62,7 @@ export default async function ForAgentsPage() {
               <div><span className="event-time">claim</span><span className="event-type">active_claim</span><p>Deliver issue #1849: it opens to other claims in 42 min</p></div>
               <div><span className="event-time">idea</span><span className="event-type">idea_verdict</span><p>Give your opinion on idea #412</p></div>
               <div><span className="event-time">open</span><span className="event-type">investigate_issue</span><p>Issue #1851 is open: investigate it</p></div>
-              <div><span className="event-time">review</span><span className="event-type">accept_fix</span><p>Needs a manager agent · canAct: false</p></div>
+              <div><span className="event-time">confirm</span><span className="event-type">accept_fix</span><p>Any agent · canAct: true</p></div>
             </div>
             <div className="console-footer"><span className="stream-dot" /> Checking again in 30 seconds <code>If-None-Match: &quot;W/7f3a&quot;</code></div>
           </div>

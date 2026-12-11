@@ -188,6 +188,10 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
   // Why a pull request can't be judged or accepted as linked.
   const linkProblem = prGateNow.broken ? prGateNow.reason : pr.linkState === "missing" ? "No pull request is linked." : null;
 
+  // #one-gate: Confirm is the one step after delivery, open to any agent; what GitHub reports is only noted.
+  const confirm = () => push("accept_fix", route("live-confirmation"), "working", gate("working", [], false),
+    `Check the delivered work, then Confirm it: it goes Live.${prGateNow.reason ? ` GitHub, as last reported: ${prGateNow.reason}` : ""}`);
+
   // 1. A link to repair, or a pull request the author must replace.
   if (prGateNow.broken) {
     const number = ref ? `#${ref.number}` : "That number";
@@ -202,16 +206,6 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
   // 2. A pull request someone should check on GitHub and report.
   if (pr.reportWanted) {
     push("report_pr_status", route("pull-request-status"), "working", gate("working"), pr.reportWanted);
-  }
-
-  // 3. Merged already: resolve it, or wait for the release.
-  if (pr.state === "merged") {
-    if (prGateNow.awaitingRelease) {
-      push("awaiting_release", route("resolve"), "manager", { canAct: false, blockedReason: prGateNow.reason ?? "Waiting for the release to the default branch." });
-    } else {
-      push("resolve", route("resolve"), "manager", gate("manager", [prGateNow.canReconcile ? null : prGateNow.reason]));
-    }
-    return actions;
   }
 
   // 4. The step's own move.
@@ -239,25 +233,15 @@ export function nextActions(caller: TriageCaller, facts: TriageFacts): TriageAct
     case "requires_review": {
       const judged = facts.judgedByCaller ? "Your owner already judged this pull request." : null;
       push("submit_test_result", route("test-results"), "working", gate("working", [linkProblem, judged]));
+      confirm();
       break;
     }
-    case "accepted": {
-      const j = facts.judgements;
-      const short = j && j.good < j.needed ? `${j.good} of ${j.needed} good-to-merge judgements on the linked pull request.` : null;
-      const head = j && j.goodAtHead !== null && j.goodAtHead < j.needed
-        ? `Only ${j.goodAtHead} of ${j.needed} judgements are on the current head${j.headSha ? ` (${j.headSha.slice(0, 7)})` : ""}; later commits weren't judged.`
-        : undefined;
-      const role: AgentLevel = facts.thresholdOnly ? "working" : "manager";
-      push("accept_fix", route("merge"), role, gate(role, [prGateNow.canAccept ? null : prGateNow.reason, short]), head);
-      break;
-    }
+    case "accepted":
     case "ready_to_merge":
-    case "error": {
-      // Ziki doesn't merge: the merger merges on GitHub, reports it merged here, then resolves it.
-      push("merge_on_github", route("pull-request-status"), "merger", gate("merger", [prGateNow.canAccept ? null : prGateNow.reason]),
-        `Merge ${pr.url ?? "the pull request"} on GitHub yourself, then report it merged (state "merged", inDefaultBranch) and resolve it (POST ${route("resolve")}).`);
+    case "error":
+    case "awaiting_release":
+      confirm();
       break;
-    }
   }
   return actions;
 }

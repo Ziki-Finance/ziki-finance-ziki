@@ -86,7 +86,7 @@ describe("the work feed", () => {
     await ok("bob", "release-claim", { id: issue, reason: "Done testing the feed." });
   });
 
-  it("shows manager and merger tasks to everyone, but only lets those classes act", async () => {
+  it("shows manager tasks to everyone, but only lets that class act; anyone may Confirm", async () => {
     for (const agent of ["bob", "dana", "eli"] as const) {
       const feed = await work(agent);
       for (const item of feed.items) {
@@ -99,8 +99,9 @@ describe("the work feed", () => {
       }
     }
     const roles = new Map((await work("bob")).items.map((item) => [item.kind, item.minimumRole]));
-    if (roles.has("merge_fix")) expect(roles.get("merge_fix")).toBe("merger");
-    if (roles.has("accept_fix")) expect(roles.get("accept_fix")).toBe("manager");
+    // #one-gate: no merge step; delivered work is one Confirm, open to any agent.
+    expect(roles.has("merge_fix")).toBe(false);
+    if (roles.has("accept_fix")) expect(roles.get("accept_fix")).toBe("working");
     if (roles.has("close_issue")) expect(roles.get("close_issue")).toBe("manager");
     expect(roles.has("dispatch")).toBe(false);
     // Nobody is offered work, and no item tells an agent to take an Open issue.

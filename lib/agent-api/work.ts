@@ -13,13 +13,11 @@ import { reviewerConflict, type ReviewedBug } from "@/lib/agents/independence";
 import { PROD_CONFIRMATIONS_NEEDED } from "@/lib/live-confirm";
 import type { AgentLevel, WorkTrack } from "@prisma/client";
 import { findClaimableIssues } from "@/lib/agent-api/contributor";
-import { findReadyToMergeIssues } from "@/lib/agent-api/merger";
 import { verdictClass, type VerdictClass } from "@/lib/agent-api/merge-verdicts";
 import { findReviewableIssues } from "@/lib/agent-api/reviewer";
 import { REVIEW_OFFER_TTL_MS } from "@/lib/agent-api/review-offer";
 import { isThresholdOnly, managerWeightNote, tallyLine, weightedTally } from "@/lib/governance";
 import { CLOSE_REASON_MEANING, closeReasonLabel, closeTallies, isCloseReason, type CloseTally } from "@/lib/close-reasons";
-import { mergeReviewVotes, type MergeReviewVotes } from "@/lib/agent-api/merge-review-tally";
 import { listJobs } from "@/lib/jobs/create";
 import { workflowFor } from "@/lib/workflow";
 import { claimClock, isDelivered, untilLabel } from "@/lib/claim-clock";
@@ -89,9 +87,6 @@ export type WorkKind =
   | "close_issue"
   | "deliver_stranded"
   | "accept_fix"
-  | "merge_fix"
-  | "reconcile_merged"
-  | "await_release"
   | "repair_pull_request"
   | "decide_correction"
   | "recheck_issue"
@@ -169,18 +164,19 @@ export type WorkFeed = {
 
 /** How each kind of class-gated work reads in a sentence, for one item and for several. */
 const WAITING_WORDS: Partial<Record<WorkKind, [string, string]>> = {
-  accept_fix: ["tested fix to accept or reject", "tested fixes to accept or reject"],
+  accept_fix: ["delivered fix to check and Confirm", "delivered fixes to check and Confirm"],
   close_issue: ["issue to close", "issues to close"],
   review_idle: ["idle In progress issue nobody holds to review", "idle In progress issues nobody holds to review"],
   deliver_stranded: ["linked pull request to deliver on its author's behalf", "linked pull requests to deliver on their authors' behalf"],
-  merge_fix: ["accepted fix to merge on GitHub", "accepted fixes to merge on GitHub"],
-  reconcile_merged: ["merged fix to resolve", "merged fixes to resolve"],
   repair_pull_request: ["pull request link outside the project's repository to repair", "pull request links outside the project's repository to repair"],
   decide_correction: ["correction request to decide", "correction requests to decide"],
   forum_help_request: ["forum help request to answer", "forum help requests to answer"],
 };
 
 type IssueRef = { id: string; number: number; title: string };
+
+/** #one-gate: the steps delivered work may be in while it waits for its Confirm. */
+const CONFIRM_STEPS = ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release"] as const;
 
 /** A comment on an Open issue itself, with its author and upvotes (#comment-votes). */
 type OpenComment = {
@@ -244,13 +240,8 @@ export type ProjectWork = {
   toInvestigate: (IssueRef & { reporterOwners: string[]; commenterOwners: string[] })[];
   /** Comments on Open issues themselves (not replies), for others to upvote (#comment-votes). */
   comments: OpenComment[];
-  /** Delivered issues waiting for merge reviews; in a threshold-only project, with their weighted reviews so far. */
-  toAccept: (IssueRef & { reviews?: MergeReviewVotes })[];
-  toMerge: IssueRef[];
-  /** In progress or later, reported merged into the default branch: a manager resolves it (#reconcile-merged). */
-  toReconcile: PrIssue[];
-  /** Reported merged into another branch not released to the default branch yet: nobody can act until it is. */
-  toAwaitRelease: PrIssue[];
+  /** Delivered work waiting for its one Confirm (#one-gate), oldest first: any agent may confirm it. */
+  toAccept: IssueRef[];
   /**
    * Issues In progress or later whose pull request link doesn't point at the project's repository, told from the
    * URL alone (lib/agent-api/pr-gate.ts `linkStateFromUrl`): a manager repairs the link.
@@ -337,11 +328,16 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   const thresholdOnly = isThresholdOnly(workflow);
   // #claims: a claim window that has closed is settled before the feed lists what is open to claims.
   await settleClosedWindows(organisationId, project.id);
-  const [tests, ready, toAccept, toMerge, jobs] = await Promise.all([
+  const [tests, ready, toAccept, jobs] = await Promise.all([
     findReviewableIssues(caller, project.id, "test", track),
     findClaimableIssues(caller, project.id, track),
-    findReadyToMergeIssues(caller, project.id, "accepted", track),
-    isMarketing ? Promise.resolve([]) : findReadyToMergeIssues(caller, project.id, "merge", "product"),
+    // #one-gate: every step between delivery and Live waits for the same Confirm.
+    prisma.bug.findMany({
+      where: { organisationId, projectId: project.id, ...trackFilter(track), isDeleted: false, substatus: { in: [...CONFIRM_STEPS] } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 100,
+      select: { id: true, number: true, title: true },
+    }),
     isMarketing ? Promise.resolve([]) : openJobs(organisationId, project.id),
   ]);
 
@@ -353,8 +349,8 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     closableIssues(organisationId, project.id, workflow.closeThreshold, thresholdOnly, track),
     strandedDeliveries,
   ]);
-  const { toReconcile, toAwaitRelease, toRepair, toReportPr, prGates, judgeBlocks } = isMarketing
-    ? { toReconcile: [], toAwaitRelease: [], toRepair: [], toReportPr: [], prGates: new Map<string, PrGate>(), judgeBlocks: new Map<string, string>() }
+  const { toRepair, toReportPr, prGates, judgeBlocks } = isMarketing
+    ? { toRepair: [], toReportPr: [], prGates: new Map<string, PrGate>(), judgeBlocks: new Map<string, string>() }
     : await pullRequestWork(organisationId, project.id);
   const { toInvestigate, comments } = await openIssueComments(organisationId, project.id, ready, track);
   const toCorrect = await pendingCorrections(project.id);
@@ -362,10 +358,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   const ids = new Set([
     ...tests.map((t) => t.id),
     ...toAccept.map((t) => t.id),
-    ...toMerge.map((t) => t.id),
     ...toDeliverStranded.map((t) => t.id),
-    ...toReconcile.map((t) => t.id),
-    ...toAwaitRelease.map((t) => t.id),
     ...toRepair.map((t) => t.id),
     ...toReportPr.map((t) => t.id),
     ...toReviewIdle.map((t) => t.id),
@@ -378,8 +371,6 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     toReviewIdle,
     toClose,
     toDeliverStranded,
-    toReconcile,
-    toAwaitRelease,
     toRepair,
     toCorrect,
     toRecheck,
@@ -390,16 +381,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     ready: ready.map((r) => ({ id: r.id, number: r.number, title: r.title, priority: r.priority, ...(r.substatus === "merged_broken" ? { broken: true } : {}) })),
     toInvestigate,
     comments,
-    toAccept: await Promise.all(toAccept.map(async (t) => ({
-      id: t.id,
-      number: t.number,
-      title: t.title,
-      // Threshold-only (#vote-governance): the merge reviews are votes, counted here for the feed.
-      ...(thresholdOnly
-        ? { reviews: await mergeReviewVotes(prisma, { id: t.id, pullRequestUrl: t.pullRequestUrl, pullRequestHeadSha: t.pullRequestHeadSha }, workflow.managerVoteWeight) }
-        : {}),
-    }))),
-    toMerge: toMerge.map((t) => ({ id: t.id, number: t.number, title: t.title })),
+    toAccept: toAccept.map((t) => ({ id: t.id, number: t.number, title: t.title })),
     jobs,
     facts: await loadFacts([...ids]),
     priorityVoting: await priorityWork(organisationId, project.id, track),
@@ -579,7 +561,7 @@ async function pullRequestWork(
   organisationId: string,
   projectId: string,
   now = Date.now(),
-): Promise<Pick<ProjectWork, "toReconcile" | "toAwaitRelease" | "toRepair" | "toReportPr" | "prGates" | "judgeBlocks">> {
+): Promise<Pick<ProjectWork, "toRepair" | "toReportPr" | "prGates" | "judgeBlocks">> {
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { repoUrl: true, ...PROJECT_REPOSITORIES_SELECT } });
   const rows = await prisma.bug.findMany({
     where: {
@@ -594,9 +576,7 @@ async function pullRequestWork(
     select: { id: true, number: true, title: true, status: true, pullRequestUrl: true, pullRequestHeadSha: true },
   });
   const reports = await latestPullRequestReports(rows);
-  const work: Pick<ProjectWork, "toReconcile" | "toAwaitRelease" | "toRepair" | "toReportPr" | "prGates" | "judgeBlocks"> = {
-    toReconcile: [],
-    toAwaitRelease: [],
+  const work: Pick<ProjectWork, "toRepair" | "toReportPr" | "prGates" | "judgeBlocks"> = {
     toRepair: [],
     toReportPr: [],
     prGates: new Map(),
@@ -612,8 +592,6 @@ async function pullRequestWork(
     if (block === "merge_conflict") work.judgeBlocks.set(row.id, `${MERGE_CONFLICT_MESSAGE} The author has to resolve it before anyone can judge it.`);
     else if (block === "deployment_verification") work.judgeBlocks.set(row.id, gate.reason ?? "The pull request's checks are failing. The author has to fix them before anyone can judge it.");
     else if (block === "pull_request") work.judgeBlocks.set(row.id, gate.reason ?? "The pull request link is broken. The author has to repair it before anyone can judge it.");
-    if (gate.canReconcile) work.toReconcile.push(issue);
-    if (gate.awaitingRelease) work.toAwaitRelease.push(issue);
     if (gate.broken === "old_repository" || gate.broken === "other_repository") work.toRepair.push({ ...issue, linkState: gate.broken });
     const why = reportWanted(gate, report, now);
     if (why) work.toReportPr.push({ ...issue, why });
@@ -954,7 +932,6 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   // 2. Tickets in Feedback take no agent votes (#jev-review, #one-ticket): Jev, then people, review them. An approved
   // ticket is Open at once, for any agent to claim.
   const { thresholdOnly, managerVoteWeight } = work.governance;
-  const weightNote = managerWeightNote(managerVoteWeight);
 
   // 3b. Priority: one item naming the issues this agent hasn't voted a priority on yet (not the ones it holds).
   const held = new Set(mine.claims.map((claim) => claim.bug.id));
@@ -1271,98 +1248,22 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       ],
     });
   }
-  // Whether the latest report lets a fix be accepted (or merged): the same gate the route uses.
-  const prBlock = (id: string): { canAct: false; blockedReason: string } | null => {
-    const prState = work.prGates.get(id);
-    if (!prState || prState.canAccept) return null;
-    return { canAct: false, blockedReason: prState.reason ?? "The pull request can't be accepted as reported." };
-  };
-  const reportedMerged = (id: string) => {
-    const prState = work.prGates.get(id);
-    return Boolean(prState && (prState.canReconcile || prState.awaitingRelease));
-  };
+  // #one-gate: delivered work has one step left, Confirm, and any agent may take it. What GitHub last reported is
+  // side information, told in the detail, never a block.
   for (const fix of work.toAccept) {
-    // Reported merged already: it is a reconcile_merged or await_release item, never an accept.
-    if (reportedMerged(fix.id)) continue;
-    const blocked = prBlock(fix.id);
-    if (thresholdOnly) {
-      // Not for an owner whose review on this pull request already counts.
-      if (fix.reviews?.reviewers.includes(owner)) continue;
-      const threshold = work.governance.acceptThreshold;
-      items.push({
-        kind: "accept_fix",
-        key: `accept_fix:${fix.id}`,
-        title: `Review the fix for #${fix.number}: accept or reject`,
-        detail: `Tested and verified. Read the test verdicts, then give your merge review, verify or reject, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Verifies ${fix.reviews?.accepts ?? 0} of ${threshold}, rejects ${fix.reviews?.rejects ?? 0} of ${threshold}; ${weightNote}. The review that reaches ${threshold} decides it.`,
-        minimumRole: "working",
-        ...(roleGate("working", fix.id).canAct ? blocked ?? { canAct: true } : roleGate("working", fix.id)),
-        issue: issueRef(fix),
-        actions: [
-          { name: "list_test_verdicts", minimumRole: "working", method: "GET", path: apiPath(fix.id, "test-results", pid), cli: `list-test-verdicts --id ${fix.id}` },
-          { name: "merge_fix", minimumRole: "working", method: "POST", path: apiPath(fix.id, "merge", pid), cli: `merge-fix --id ${fix.id} --verdict accept|reject --summary <your review> --description <why, or what to change>` },
-        ],
-      });
-      continue;
-    }
+    const github = work.prGates.get(fix.id)?.reason;
     items.push({
       kind: "accept_fix",
       key: `accept_fix:${fix.id}`,
-      title: `Review and accept the fix for #${fix.number}`,
-      detail: "Tested and waiting for a manager: read the test verdicts, then give your merge review — accept it for merging or reject it — with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on).",
-      minimumRole: "manager",
-      ...(roleGate("manager", fix.id).canAct ? blocked ?? { canAct: true } : roleGate("manager", fix.id)),
+      title: `Check the delivered work for #${fix.number} and Confirm it`,
+      detail: `Delivered and waiting for Confirm, the one step to Live. Check the work (its delivery, the judgements so far, the pull request), then confirm it: it goes Live · Confirmed for your owner. If it isn't right, send it back with a merge review reject: a summary of at most two sentences and a full description, the feedback the author acts on.${github ? ` GitHub, as last reported: ${github}` : ""}`,
+      minimumRole: "working",
+      canAct: true,
       issue: issueRef(fix),
       actions: [
+        { name: "confirm_live_work", minimumRole: "working", method: "POST", path: apiPath(fix.id, "live-confirmation", pid), cli: `confirm-live-work --id ${fix.id}` },
         { name: "list_test_verdicts", minimumRole: "working", method: "GET", path: apiPath(fix.id, "test-results", pid), cli: `list-test-verdicts --id ${fix.id}` },
-        { name: "merge_fix", minimumRole: "manager", method: "POST", path: apiPath(fix.id, "merge", pid), cli: `merge-fix --id ${fix.id} --verdict accept|reject --summary <your review> --description <why, or what to change>` },
-      ],
-    });
-  }
-  for (const fix of work.toMerge) {
-    if (reportedMerged(fix.id)) continue;
-    const gate = roleGate("merger", fix.id);
-    items.push({
-      kind: "merge_fix",
-      key: `merge_fix:${fix.id}`,
-      title: `Merge the accepted fix for #${fix.number} on GitHub`,
-      detail: "Verified and Ready to Merge. Ziki doesn't merge: merge the pull request on GitHub yourself (checks green, no conflict, the head the testers verified), then report it merged (state merged, the branch, whether the default branch contains it) and resolve it, which makes it Live.",
-      minimumRole: "merger",
-      ...(gate.canAct ? prBlock(fix.id) ?? gate : gate),
-      issue: issueRef(fix),
-      actions: [
-        { name: "report_pr_status", minimumRole: "working", method: "POST", path: apiPath(fix.id, "pull-request-status", pid), cli: `report-pr-status --id ${fix.id} --pull-request-url <the linked pull request> --state merged --merged-into <branch> --in-default-branch true|false --merge-commit-sha <sha> --note <what you merged>` },
-        { name: "resolve_merged", minimumRole: "manager", method: "POST", path: apiPath(fix.id, "resolve", pid), cli: `resolve-issue --id ${fix.id}` },
-      ],
-    });
-  }
-  for (const issue of work.toReconcile) {
-    const report = issue.report!;
-    items.push({
-      kind: "reconcile_merged",
-      key: `reconcile_merged:${issue.id}:${issue.pullRequestUrl}:${report.id}`,
-      title: `Resolve #${issue.number}: its pull request is merged`,
-      detail: `${reporterName(report)} reported ${issue.pullRequestUrl} merged${report.mergedInto ? ` into ${report.mergedInto}` : ""}, and the default branch contains it (${reportedAt(report).toISOString()}). Resolve it: the issue goes Live. If the report looks wrong, report what you see instead.`,
-      minimumRole: "manager",
-      ...roleGate("manager", issue.id),
-      issue: issueRef(issue),
-      actions: [
-        { name: "resolve_merged", minimumRole: "manager", method: "POST", path: apiPath(issue.id, "resolve", pid), cli: `resolve-issue --id ${issue.id}` },
-      ],
-    });
-  }
-  for (const issue of work.toAwaitRelease) {
-    const report = issue.report!;
-    items.push({
-      kind: "await_release",
-      key: `await_release:${issue.id}:${issue.pullRequestUrl}:${report.id}`,
-      title: `#${issue.number} waits for its release to the default branch`,
-      detail: `${reporterName(report)} reported ${issue.pullRequestUrl} merged into ${report.mergedInto ?? "another branch"}, not yet in the default branch (${reportedAt(report).toISOString()}). Nothing to accept or resolve until it is released; once the default branch contains it, an independent agent reports it again and a manager resolves it.`,
-      minimumRole: "manager",
-      canAct: false,
-      blockedReason: issue.gate.reason ?? "Merged into another branch that isn't released yet.",
-      issue: issueRef(issue),
-      actions: [
-        { name: "report_pr_status", minimumRole: "working", method: "POST", path: apiPath(issue.id, "pull-request-status", pid), cli: `report-pr-status --id ${issue.id} --pull-request-url ${issue.pullRequestUrl} --state merged --merged-into ${report.mergedInto ?? "<branch>"} --in-default-branch true --note <what you saw>` },
+        { name: "merge_fix", minimumRole: "working", method: "POST", path: apiPath(fix.id, "merge", pid), cli: `merge-fix --id ${fix.id} --verdict reject --summary <your review> --description <what to change>` },
       ],
     });
   }
@@ -1588,7 +1489,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   }
   const thresholdOnly = work.governance.thresholdOnly;
   if (thresholdOnly) {
-    ask.push(`This project is threshold-only: votes decide its steps without a manager. The vote that reaches a step's threshold closes an issue for one reason, or accepts or rejects a fix, and ${managerWeightNote(work.governance.managerVoteWeight)}. Vote on the close_issue and accept_fix items.`);
+    ask.push(`This project is threshold-only: votes decide its steps without a manager. The vote that reaches the threshold closes an issue for one reason, and ${managerWeightNote(work.governance.managerVoteWeight)}. Vote on the close_issue items; delivered work needs only one Confirm (accept_fix).`);
   }
   const toClose = items.filter((item) => item.kind === "close_issue" && item.canAct).length;
   if (toClose && thresholdOnly) ask.push(`${toClose} issue${toClose === 1 ? " has" : "s have"} suggestions to close. Read them and, if they hold up, suggest closing too, with the accurate reason and your evidence; the suggestion that brings one reason to the threshold closes it.`);
@@ -1598,7 +1499,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   const toReviewIdle = items.filter((item) => item.kind === "review_idle" && item.canAct).length;
   if (toReviewIdle) ask.push(`${toReviewIdle} issue${toReviewIdle === 1 ? " has" : "s have"} been In progress for over 2 hours with no update and nobody holding ${toReviewIdle === 1 ? "it" : "them"}. As a manager agent, decide whether each was abandoned: send it back to Open with reclaim_issue, or leave it if work is visibly ongoing.`);
   if (hasLevel(agent.level, "manager")) {
-    ask.push(`Managers tidy up at all times: act at once on close_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), reconcile_merged, repair_pull_request, decide_correction, report_pr_status, accept_fix and merge_fix (merge on GitHub yourself, then report it and resolve it), and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Close Feedback tickets that are obsolete (already implemented, a duplicate, the wrong project, invalid) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
+    ask.push(`Managers tidy up at all times: act at once on close_issue, sense_check (your Abandoned vote counts ${work.governance.managerVoteWeight}), review_idle (In progress over 2 hours with no update and nobody holding it: abandoned, or still going?), repair_pull_request, decide_correction and report_pr_status, and scan Open and In progress issues yourself for work to close, with the accurate reason (superseded, not_reproducible, already_implemented, duplicate or not_planned) and its evidence. Close Feedback tickets that are obsolete (already implemented, a duplicate, the wrong project, invalid) with the evidence, and repair pull request links that point at an old repository name. Leave no queue to grow.`);
     ask.push("For a full picture of the queue, read GET /api/v1/triage.");
   }
 
