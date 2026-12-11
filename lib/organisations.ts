@@ -1,6 +1,7 @@
 import { DEFAULT_MARKETING_TASK_TYPES } from "@/lib/marketing/default-task-types";
 import { randomInt } from "node:crypto";
 import { cookies } from "next/headers";
+import { lastPlaceFor, rememberPlace } from "@/lib/last-place";
 import { giveWelcomeBonus } from "@/lib/coins/welcome-bonus";
 import { addOnCallGuests } from "@/lib/on-call-guests";
 import { unstable_rethrow } from "next/navigation";
@@ -141,8 +142,12 @@ export async function readActiveOrganisationCookie(): Promise<string | null> {
 }
 
 /** Remember the organisation on this device. Callers check the membership first. */
-export async function setActiveOrganisationCookie(organisationId: string): Promise<void> {
+export async function setActiveOrganisationCookie(organisationId: string, userId: string): Promise<void> {
   (await cookies()).set(ACTIVE_ORGANISATION_COOKIE, organisationId, appCookieOptions(ACTIVE_ORGANISATION_COOKIE_MAX_AGE));
+  // #1680: and on the person's account, so their other devices follow. A different organisation forgets the project,
+  // until the person opens one of the new organisation's.
+  const stored = await lastPlaceFor(userId);
+  await rememberPlace(userId, stored.organisationId === organisationId ? { organisationId } : { organisationId, projectId: null });
 }
 
 // ---------------------------------------------------------------------------
@@ -215,7 +220,8 @@ export async function homePathFor(db: Db, userId: string): Promise<"/home" | "/o
     });
     return landingPath(
       memberships.filter((m) => !m.organisation.archivedAt).map((m) => m.organisationId),
-      await readActiveOrganisationCookie(),
+      // #1680: the organisation remembered on the account first, then this device's pick.
+      (await lastPlaceFor(userId)).organisationId ?? (await readActiveOrganisationCookie()),
     );
   } catch (error) {
     console.error("[organisations] homePathFor failed", error);

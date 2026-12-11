@@ -90,7 +90,7 @@ describe("switching to a shared issue's workspace", () => {
   it("verifies access before changing workspace and opens the exact issue, query and anchor", async () => {
     await expect(switchIssueWorkspaceAction({}, switchForm())).rejects.toThrow(`redirect:${sharedIssuePath}?comment=c42#comment-c42`);
     expect(db.bug.findFirst.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(setActiveOrganisationCookie).mock.invocationCallOrder[0]);
-    expect(setActiveOrganisationCookie).toHaveBeenCalledWith("b");
+    expect(setActiveOrganisationCookie).toHaveBeenCalledWith("b", "u");
     expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
 

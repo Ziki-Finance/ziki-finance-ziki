@@ -28,7 +28,7 @@ describe("switching organisation to open a project", () => {
     const res = await GET(new Request(url), params);
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("/ziki/ziki-marketing");
-    expect(setActiveOrganisationCookie).toHaveBeenCalledWith("org-ziki");
+    expect(setActiveOrganisationCookie).toHaveBeenCalledWith("org-ziki", "u-1");
   });
 
   it("never switches on an in-app navigation or prefetch, and asks for a full page load instead", async () => {

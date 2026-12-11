@@ -19,7 +19,7 @@ export async function switchIssueWorkspaceAction(_previous: IssueSwitchState, fo
     if (!(await consumeRateLimit(`issue-workspace-switch:${user.id}`, {max: 20, windowMs: 60000})).allowed) return {error: "Too many attempts. Please wait a minute and try again."};
     const result = await resolveIssueWorkspaceSwitch(prisma, user.id, {issueId: String(form.get("issueId") ?? ""), organisationId: String(form.get("organisationId") ?? ""), returnTo: form.get("returnTo")});
     if (!result) return {error: "This issue is unavailable or your workspace access has changed. Your workspace was not switched."};
-    await setActiveOrganisationCookie(result.organisationId);
+    await setActiveOrganisationCookie(result.organisationId, user.id);
     destination = result.destination;
   } catch {
     return {error: "We couldn't switch workspaces. Please try again."};

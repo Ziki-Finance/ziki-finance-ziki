@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { BASE_PATH } from "@/lib/base-path";
 import { resolveSessionUserId } from "@/lib/session-user";
 import { setActiveOrganisationCookie } from "@/lib/organisations";
+import { rememberPlace } from "@/lib/last-place";
 import { issuesPath, refOf } from "@/lib/project-paths";
 
 /** A relative Location, so the browser stays on the host it asked (#416). */
@@ -65,7 +66,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
   }
 
   if (isOrgMember || isSuper) {
-    await setActiveOrganisationCookie(organisationId);
+    await setActiveOrganisationCookie(organisationId, resolved.userId);
+    // #1680: the project opened is the one to come back to.
+    await rememberPlace(resolved.userId, { projectId: targetProject.id });
   }
   return redirectTo(safeNext(url.searchParams.get("next"), issuesPath(refOf(targetProject), "your_work")));
 }

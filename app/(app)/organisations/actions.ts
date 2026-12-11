@@ -59,8 +59,8 @@ export type OrganisationFormResult = {
 };
 
 /** Work in this organisation on this device, and open its project (#project-urls): the one given, else its first. */
-async function enterOrganisation(organisationId: string, next?: string | null): Promise<never> {
-  await setActiveOrganisationCookie(organisationId);
+async function enterOrganisation(organisationId: string, userId: string, next?: string | null): Promise<never> {
+  await setActiveOrganisationCookie(organisationId, userId);
   revalidatePath("/", "layout");
   // Back to where the person was going, if that was Security (a site they scanned on the public page).
   // Otherwise /home opens the first project of the organisation just made current, or its Projects page when it has none.
@@ -78,7 +78,7 @@ export async function selectOrganisationAction(formData: FormData): Promise<void
   if (organisation.archivedAt) {
     redirect(`/organisations?error=${encodeURIComponent("Restore this organisation before opening it.")}`);
   }
-  await enterOrganisation(organisation.id);
+  await enterOrganisation(organisation.id, user.id);
 }
 
 /** Create an organisation owned by the person, with its Web project, and enter it. */
@@ -108,7 +108,7 @@ export async function createOrganisationAction(
     const error = fieldError(result.field ?? "name", result.error);
     return result.duplicateName ? { ...error, duplicateName: result.duplicateName } : error;
   }
-  return enterOrganisation(result.organisation.id, securityReturnPath(formData.get("next")));
+  return enterOrganisation(result.organisation.id, user.id, securityReturnPath(formData.get("next")));
 }
 
 /** Rename a organisation the person owns; the slug stays the same. */
@@ -277,7 +277,7 @@ export async function acceptShareLinkAction(formData: FormData): Promise<void> {
 
   const result = await acceptShareLink(prisma, token, user);
   if (!result.ok) redirect(`${back}?error=${result.reason}`);
-  return enterOrganisation(result.organisation.id);
+  return enterOrganisation(result.organisation.id, user.id);
 }
 
 /** Withdraw a link that hasn't been used. */
@@ -309,7 +309,7 @@ export async function acceptInviteAction(
     user,
   );
   if (!result.ok) return { error: result.error };
-  return enterOrganisation(result.organisation.id);
+  return enterOrganisation(result.organisation.id, user.id);
 }
 
 /** Paste an invite link to open it. */

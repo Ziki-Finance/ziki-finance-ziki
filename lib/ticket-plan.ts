@@ -136,6 +136,24 @@ function planView(plan: PlanRow, designUrl: (id: string) => string = attachmentU
 }
 
 /** The ticket's plan (a ticket has one at a time), or null when it has none. */
+/**
+ * #1713: the plan as the agent doing the work reads it with its ticket: the current version's text and context, and
+ * who approved that version (empty while nobody has). Approved or not, it is the plan to follow. Null without a plan.
+ */
+export async function agentPlanBrief(bugId: string): Promise<{ id: string; version: number; context: string | null; body: string; approved: boolean; approvedBy: string[]; link: string } | null> {
+  const plan = await loadPlan(bugId);
+  if (!plan) return null;
+  return {
+    id: plan.id,
+    version: plan.version,
+    context: plan.context,
+    body: plan.body,
+    approved: plan.approvals.length > 0,
+    approvedBy: plan.approvals.map((a) => a.name),
+    link: planSharePath(plan.shareToken),
+  };
+}
+
 export async function loadPlan(bugId: string): Promise<TicketPlanView | null> {
   const [plan] = await findPlans({ bugId, discardedAt: null });
   return plan ? planView(plan) : null;
