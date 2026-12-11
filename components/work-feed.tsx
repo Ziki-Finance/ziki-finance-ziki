@@ -7,7 +7,8 @@ import Link from "next/link";
 import type React from "react";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { acceptDeliveredWorkAction, confirmLiveWorkAction } from "@/app/actions/human-steps";
+import { confirmWorkAction } from "@/app/actions/human-steps";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { quickReviewTicketAction as quickReviewIdeaAction } from "@/app/actions/ticket-review";
 import { IdeaReviewBadge } from "@/components/idea-review-badge";
 import type { ReviewStateValue } from "@/lib/idea-review-labels";
@@ -44,9 +45,9 @@ export type WorkFeedItem = {
   /** The row's thumbnail: the files on it, else the delivery's screenshots (links) of how it looks now. */
   files: { id: string; name: string; type: string; size: number }[];
   screenshots: string[];
-  canAccept: boolean;
-  /** Already judged good to merge: Accept shows as done. */
-  accepted: boolean;
+  canVerify: boolean;
+  /** Already judged good to merge: Verify shows as done. */
+  verified: boolean;
   /** Live work nobody has confirmed yet: "Looks fine" moves it to Delivered (#live-confirmed). */
   canConfirm: boolean;
   /** Live work someone confirmed (Live · Confirmed). */
@@ -70,18 +71,18 @@ export type WorkFeedItem = {
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
 /**
- * A card's action button (Accept, Confirm), styled as the ideas list's original button (#idea-path): solid green,
+ * A card's action button (Verify, Confirm), styled as the ideas list's original button (#idea-path): solid green,
  * raised, small bold text after a thumbs-up, with a hover and a press, unlike the flat pills that only say where
  * something is.
  */
 export const RAISED =
   "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-zk-ok-fg bg-zk-ok-fg px-2 text-[11.5px] font-bold text-white shadow-none transition hover:brightness-110 disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
-/** Verify Idea (#idea-verify): yellow, with a light bulb, so it reads as an idea's step and not as accepting work. */
+/** Approve Idea (#idea-approve): yellow, with a light bulb, so it reads as an idea's step and not as verifying work. */
 export const IDEA_RAISED =
   "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-zk-warn-bd bg-zk-warn-bd px-2 text-[11.5px] font-bold text-zk-warn-fg shadow-none transition hover:brightness-105 disabled:cursor-default disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
-/** The light bulb on Verify Idea. */
+/** The light bulb on Approve Idea. */
 export function LightBulb() {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" /></svg>
@@ -126,7 +127,7 @@ export function StatusBadge({ substatus, className = "" }: { substatus: Substatu
 /**
  * The Overview's list (#work-feed): its title with the tabs and the Status filter on top, then a white card per piece
  * of work, newest first (the Work Feed mixes its statuses): who is on it, its title, its number, project and when it
- * last moved, and a pill on the right with its status, or Accept on delivered work. Clicking a card opens the issue.
+ * last moved, and a pill on the right with its status, or Verify on delivered work. Clicking a card opens the issue.
  */
 /** Work Feed sections shown above New ideas (#work-feed-sections): In Progress. */
 const FIRST_GROUPS = new Set(["active"]);
@@ -261,7 +262,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                     {/* #1706: delivered work shows its pull request is attached, and opens it. */}
                     {item.pullRequestUrl && (item.kind === "delivered" || item.kind === "live") ? <PullRequestChip url={item.pullRequestUrl} /> : null}
                     {/* On the right, one thing: the progress bar on work being worked on (accepted and merging work
-                        included, though it was delivered), else Accept on delivered work, Confirm on live work, else
+                        included, though it was delivered), else Verify on delivered work, Confirm on live work, else
                         its status. */}
                     {item.stalledSince ? (
                       <StalledLabel item={item} className="max-sm:hidden" />
@@ -481,7 +482,7 @@ function StalledLabel({ item, className = "" }: { item: WorkFeedItem; className?
   );
 }
 
-/** Above an Accept or Confirm: the one-word state the work is in, small, in its colour and with its icon. */
+/** Above an Verify or Confirm: the one-word state the work is in, small, in its colour and with its icon. */
 function StateLine({ substatus }: { substatus: Substatus }) {
   const badge = STATUS_BADGE[substatus];
   return (
@@ -495,8 +496,9 @@ function StateLine({ substatus }: { substatus: Substatus }) {
 }
 
 /**
- * Live work's one label (#live-confirmed): Confirm while nobody has confirmed it; one click marks it Live ·
- * Confirmed and it moves from the Work Feed to the Delivered tab. Confirmed work reads Confirmed.
+ * Confirm (#one-gate): the one step after delivery. One click moves delivered work straight to Live · Confirmed (and
+ * marks live work nobody confirmed yet). When GitHub doesn't agree, a short warning asks first; it never blocks.
+ * Confirmed work reads Confirmed.
  */
 function ConfirmLive({ item, className = "" }: { item: WorkFeedItem; className?: string }) {
   const [pending, start] = useTransition();
@@ -506,12 +508,19 @@ function ConfirmLive({ item, className = "" }: { item: WorkFeedItem; className?:
   // Confirmed just now, here: Send some Love shows, and the card stays until it is sent (then the feed refreshes and the
   // work moves to Delivered).
   const [justConfirmed, setJustConfirmed] = useState(false);
+  const ask = useConfirm();
   const [loving, setLoving] = useState(false);
   const [cheering, setCheering] = useState(false);
   const confirm = () =>
     start(async () => {
       setError(null);
-      const result = await confirmLiveWorkAction(item.id);
+      let result = await confirmWorkAction(item.id);
+      if ("warning" in result) {
+        const go = await ask({ title: "GitHub doesn't match", body: `${result.warning} Confirm it as live anyway?`, confirmLabel: "Confirm anyway", tone: "primary" });
+        if (!go) return;
+        result = await confirmWorkAction(item.id, true);
+      }
+      if ("warning" in result) return;
       if ("error" in result) setError(result.error);
       else {
         setDone(true);
@@ -576,7 +585,7 @@ function JustDelivered({ by }: { by: string | null }) {
   const name = by?.trim().split(/\s+/)[0] || "Your agent";
   return (
     <div className="relative flex items-center gap-2.5 overflow-hidden border-b border-zk-warn-bd/60 bg-gradient-to-r from-zk-warn-bg/70 to-zk-surface px-5 py-2 text-zk-warn-fg">
-      {/* Still until Accept: the fireworks go off when it is accepted. */}
+      {/* Still until Confirm: the fireworks go off when it is confirmed. */}
       <DancingAgent size={28} still />
       <p className="relative m-0 text-[13px] font-semibold text-zk-text">
         <span className="text-zk-warn-fg">{name}</span> just delivered this <span aria-hidden="true">🎉</span>
@@ -585,42 +594,9 @@ function JustDelivered({ by }: { by: string | null }) {
   );
 }
 
-/**
- * Delivered work's one label (#work-feed): Accept, while it waits for review, moves it straight to Accepted: your own
- * accept, recorded as a good-to-merge judgement through your agent and never refused. Once accepted it reads Accepted.
- * Viewing what was delivered is in the opened card's preview.
- */
+/** Delivered work's one label (#one-gate): Confirm, the same as on live work nobody confirmed yet. */
 function DeliveredActions({ item, className = "" }: { item: WorkFeedItem; className?: string }) {
-  const [pending, start] = useTransition();
-  const [done, setDone] = useState(item.accepted);
-  const [error, setError] = useState<string | null>(null);
-  const button = `${PILL} transition ${focus}`;
-  const accept = () =>
-    start(async () => {
-      setError(null);
-      const result = await acceptDeliveredWorkAction(item.id);
-      if ("error" in result) setError(result.error);
-      else setDone(true);
-    });
-  return (
-    <div className={`flex flex-col items-end gap-1 ${className}`}>
-      <StateLine substatus={item.substatus} />
-      <div className="flex items-center gap-1.5">
-        {done ? (
-          <span className={button} style={PILL_TONES.green}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10" /></svg>
-            Accepted
-          </span>
-        ) : item.canAccept ? (
-          <button type="button" onClick={accept} disabled={pending} className={RAISED}>
-            <ThumbsUp />
-            {pending ? "Accepting…" : "Accept"}
-          </button>
-        ) : null}
-      </div>
-      {error ? <p role="alert" className="m-0 max-w-[220px] text-[12px] text-red-600">{error}</p> : null}
-    </div>
-  );
+  return <ConfirmLive item={item} className={className} />;
 }
 
 /** A new idea for the Human Review tab; `files` holds its first image, shown as the card's picture (#idea-screenshot). */
@@ -633,12 +609,12 @@ export type JustAddedIdea = {
   href: string;
   projectName: string | null;
   files: WorkFeedItem["files"];
-  /** You verified it in review (#jev-review). */
-  verified: boolean;
-  /** You may verify it now: it is held for review, it isn't yours and you haven't reviewed it. */
+  /** You approved it in review (#jev-review). */
+  approved: boolean;
+  /** You may approve it now: it is held for review, it isn't yours and you haven't reviewed it. */
   canReview: boolean;
   /** Its review, while it is held. */
-  review?: { state: ReviewStateValue | null; verifications: number; needed: number | null } | null;
+  review?: { state: ReviewStateValue | null; approvals: number; needed: number | null } | null;
   /** What the suggestion is (lib/work-category.ts `ideaKindOf`): a Fix or a Feature, not yet accepted. */
   kind: "fix" | "feature";
   /** #1708: why Jev held it for a person, while it is held; null when it isn't, or Jev gave no reason. */
@@ -652,8 +628,8 @@ function ProjectTag({ name }: { name: string | null }) {
 }
 
 /**
- * New ideas at the top of Needs your OK (#just-added): each highlighted as something to do, with Verify (your review
- * verification, #jev-review) when you may review it. The one the chat has just filed flashes, so it is clear where it went.
+ * New ideas at the top of Needs your OK (#just-added): each highlighted as something to do, with Approve (your review
+ * approval, #jev-review) when you may review it. The one the chat has just filed flashes, so it is clear where it went.
  */
 function IdeaOkCards({ ideas, flash }: { ideas: JustAddedIdea[]; flash: number | null }) {
   return (
@@ -668,11 +644,11 @@ function IdeaOkCards({ ideas, flash }: { ideas: JustAddedIdea[]; flash: number |
 }
 
 function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean }) {
-  const [decided, setDecided] = useState<"verify" | "reject" | null>(idea.verified ? "verify" : null);
+  const [decided, setDecided] = useState<"approve" | "reject" | null>(idea.approved ? "approve" : null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  // #1708: one list, one Verify and one Reject, for every ticket waiting for a person.
-  const review = (decision: "verify" | "reject") => {
+  // #1708: one list, one Approve and one Reject, for every ticket waiting for a person.
+  const review = (decision: "approve" | "reject") => {
     setError(null);
     setDecided(decision);
     start(async () => {
@@ -711,7 +687,7 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
           </span>
         </Link>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          {/* Where it is, above Verify, as on delivered work. */}
+          {/* Where it is, above Approve, as on delivered work. */}
           <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold leading-none" style={{ color: PILL_TONES.blue.color }}>
             {idea.kind === "fix" ? (
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg>
@@ -720,8 +696,8 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
             )}
             {idea.kind === "fix" ? "Fix" : "Feature"}
           </span>
-          {decided === "verify" ? (
-            <span className={PILL} style={PILL_TONES.green}>✓ Verified</span>
+          {decided === "approve" ? (
+            <span className={PILL} style={PILL_TONES.green}>✓ Approved</span>
           ) : decided === "reject" ? (
             <span className={PILL} style={PILL_TONES.red}>Rejected</span>
           ) : idea.canReview ? (
@@ -729,13 +705,13 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
               <button type="button" onClick={() => review("reject")} disabled={pending} aria-label={`Reject ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number} in review`} className={`${PILL} transition ${focus}`} style={PILL_TONES.grey}>
                 Reject
               </button>
-              <button type="button" onClick={() => review("verify")} disabled={pending} aria-label={`Verify ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number} in review`} className={IDEA_RAISED}>
+              <button type="button" onClick={() => review("approve")} disabled={pending} aria-label={`Approve ${idea.kind === "fix" ? "fix" : "feature"} #${idea.number} in review`} className={IDEA_RAISED}>
                 <LightBulb />
-                Verify
+                Approve
               </button>
             </div>
           ) : idea.review ? (
-            <IdeaReviewBadge state={idea.review.state} verifications={idea.review.verifications} needed={idea.review.needed} />
+            <IdeaReviewBadge state={idea.review.state} approvals={idea.review.approvals} needed={idea.review.needed} />
           ) : null}
           {error ? <p role="alert" className="m-0 max-w-[220px] text-[12px] text-zk-bad-fg">{error}</p> : null}
         </div>

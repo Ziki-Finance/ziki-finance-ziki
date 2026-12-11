@@ -4,7 +4,7 @@ Public issue intake lets a project accept useful bug reports from people who do 
 
 The existing public project overview lives at `/<org>/<project>`. When intake is enabled it links to `/<org>/<project>/report`. A successful submission files a normal product ticket in Feedback (substatus `feedback`) with `source: "public"` and returns an unguessable `/<org>/<project>/track/<token>` URL. Only the SHA-256 hash of that token is stored. Tracking pages are `noindex` and continue to work if intake is later disabled, while the project remains public.
 
-Guest reports wait in Feedback for review, and their files stay private until the ticket is verified. They are not listed on signed-out pages and guests cannot vote, claim, review, merge, or upload files. Duplicate suggestions expose only an item type, number, title and status; they do not link to internal item pages.
+Guest reports wait in Feedback for review, and their files stay private until the ticket is approved. They are not listed on signed-out pages and guests cannot vote, claim, review, merge, or upload files. Duplicate suggestions expose only an item type, number, title and status; they do not link to internal item pages.
 
 The form uses same-public-host origin validation, body and field limits, a honeypot, duplicate checks, per-client and per-project rate limits, and idempotent tracking tokens. Rich-text rendering remains responsible for blocking unsafe links, so reports may describe strings such as `data:` or `javascript:` as ordinary text.
 

@@ -11,7 +11,7 @@ import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 import { revalidateIssue } from "@/lib/revalidate-issue";
 import { workflowFor } from "@/lib/workflow";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { ownerVerifyTicket, ownerRejectTicket } from "@/lib/ticket-review";
+import { ownerApproveTicket, ownerRejectTicket } from "@/lib/ticket-review";
 import { moveIssueToProject } from "@/lib/agent-api/move-project";
 import { canMoveTicketsBetweenProjects } from "@/lib/move-permission";
 import { issueHref } from "@/lib/issue-ref";
@@ -103,14 +103,14 @@ async function ticketStep(step: () => Promise<unknown>): Promise<OwnerMoveResult
 }
 
 /**
- * The owner verifies a Feedback ticket now, whatever its review (#owner-control, #one-ticket): Open, for agents to take.
- * Answers with its number. One verified already answers with its number too.
+ * The owner approves a Feedback ticket now, whatever its review (#owner-control, #one-ticket): Open, for agents to take.
+ * Answers with its number. One approved already answers with its number too.
  */
-export async function ownerVerifyTicketAction(bugId: string): Promise<OwnerMoveResult & { issueNumber?: number }> {
+export async function ownerApproveTicketAction(bugId: string): Promise<OwnerMoveResult & { issueNumber?: number }> {
   const owned = await ownedTicket(bugId);
   if ("error" in owned) return { error: owned.error as string };
   if (owned.ticket.status !== "feedback") return { ok: true, issueNumber: owned.ticket.number };
-  const result = await ticketStep(() => ownerVerifyTicket(owned.scope, owned.user.id, owned.ticket.id));
+  const result = await ticketStep(() => ownerApproveTicket(owned.scope, owned.user.id, owned.ticket.id));
   if ("error" in result) return result;
   return { ok: true, issueNumber: owned.ticket.number };
 }

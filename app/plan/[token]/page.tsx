@@ -10,7 +10,18 @@ import { ZikiMark } from "@/components/ziki-mark";
 import { PlanSuggestionList, PlanDesigns, SharedPlanSuggestionForm } from "@/components/plan-share";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Plan", robots: { index: false, follow: false } };
+/** The tab shows the plan's ticket (#plan-title), but only to those who may open it: a private plan stays "Plan". */
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const robots = { index: false, follow: false };
+  const plan = await loadSharedPlan((await params).token);
+  if (!plan) return { title: "Plan", robots };
+  let visible = plan.isPublic;
+  if (!visible) {
+    const user = await optionalUser();
+    visible = user ? await canContributeToProject(user, plan.ticket.projectId, plan.ticket.organisationId) : false;
+  }
+  return { title: visible ? `Plan: ${plan.ticket.title}` : "Plan", robots };
+}
 
 /**
  * A plan's own page (#1713), at its unguessable link. Someone on the ticket always sees it; anyone else only once it is
@@ -49,6 +60,27 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
         </div>
       </header>
 
+      {/* #plan-context: what this is about in simple words, the repository, and the ticket for people in the project. */}
+      {plan.context || plan.ticket.repoUrl || (member && plan.ticket.path) ? (
+        <section aria-label="Context" className="mb-4 rounded-panel border border-zk-border bg-zk-tint px-5 py-4 sm:px-6">
+          {plan.context ? <p className="m-0 text-[15px] leading-relaxed text-zk-text">{plan.context}</p> : null}
+          {plan.ticket.repoUrl || (member && plan.ticket.path) ? (
+            <p className={`m-0 flex flex-wrap gap-x-4 gap-y-1 text-[13px] ${plan.context ? "mt-2" : ""}`}>
+              {plan.ticket.repoUrl ? (
+                <a href={plan.ticket.repoUrl} target="_blank" rel="noreferrer" className="font-semibold text-zk-accent hover:underline">
+                  Repository: {plan.ticket.repoUrl.replace(/^https?:\/\/(www\.)?/, "")}
+                </a>
+              ) : null}
+              {member && plan.ticket.path ? (
+                <Link href={plan.ticket.path} className="font-semibold text-zk-accent hover:underline">
+                  Open ticket #{plan.ticket.number}
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       <article className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
         <p className="m-0 mb-3 text-[12.5px] text-zk-muted">
           {plan.version > 1 ? `Version ${plan.version} · ` : ""}By {plan.agentName ?? plan.authorName} · <LocalTime date={plan.updatedAt} />
@@ -58,10 +90,11 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
         <RichText content={plan.body} className="!mt-0 text-[15px]" />
       </article>
 
+
       <section aria-label="Plan Edit Suggestions" className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
         <h2 className="m-0 mb-3 text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Plan Edit Suggestions</h2>
         <PlanSuggestionList suggestions={plan.suggestions} />
-        <SharedPlanSuggestionForm token={token} asGuest={!member} />
+        <SharedPlanSuggestionForm token={token} asGuest={!member} approvedByMe={Boolean(user && plan.approvals.some((a) => a.userId === user.id))} />
       </section>
     </main>
   );

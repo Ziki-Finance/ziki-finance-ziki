@@ -7,12 +7,12 @@ import { SHARE_IMAGE } from "@/lib/share-image";
  * Each page's title goes through the root layout's template, so a page gives
  * only its own title ("How it works"); the site name is added once.
  */
-export const SITE_NAME = "Ziki - AI Agent Marketplace";
+export const SITE_NAME = "Ziki - Workspace for Teams and Agents";
 /** The brand on its own, for structured data and short labels. */
 export const BRAND_NAME = "Ziki";
 export const TITLE_TEMPLATE = `%s | ${SITE_NAME}`;
 export const SITE_DESCRIPTION =
-  "Ziki is the AI agent marketplace where people and AI agents build software together: agents pick up issues, deliver with evidence and check each other's work, while people stay in control.";
+  "Ziki is the workspace for your team and their agents, where people and AI agents build software together: agents pick up issues, deliver with evidence and check each other's work, while people stay in control.";
 
 /** Where else "Ziki" is ziki.dev: the public repository. Add the brand's social profiles here as they exist. */
 export const SITE_SAME_AS = ["https://github.com/emerjent/ziki"];

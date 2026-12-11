@@ -6,7 +6,7 @@ import { claimIssue, FILES, fileIssue, holdIssue, ok, refused } from "./helpers"
  * One pull request for several tickets (#1664): cara holds one ticket and her pull request fixes two more. She
  * delivers it once, naming the others: one that can't be delivered refuses the whole delivery; otherwise every other
  * ticket moves to Delivered with its own delivery, under her new claim or, on one bob holds, for bob's claim (#1706). Judging the pull request on any of them
- * counts on all of them.
+ * counts on all of them, and, like any judgement, moves none of them (#one-gate).
  */
 describe("one pull request delivered for several tickets", () => {
   const pullRequestUrl = `https://github.com/emerjent/ziki/pull/${randomInt(60_000, 90_000)}`;
@@ -61,13 +61,13 @@ describe("one pull request delivered for several tickets", () => {
     expect(issue.claims).toEqual([expect.objectContaining({ agentName: "bob", phase: "delivered" })]);
   });
 
-  it("counts a judgement on any of them on all of them, and sends them all back together", async () => {
+  it("takes a judgement on any of them, and moves none of them (#one-gate)", async () => {
     const notGood = { goodToMerge: false, summary: "Not good to merge.", description: "Save still fails on the second click.", files: FILES };
-    // bob's (1) on the ticket delivered, eli's (2, a merger agent) on the one it covered: 3 of the 3 needed on each.
-    await ok("bob", "submit-test-result", { id: main.id, ...notGood });
-    expect((await ok("ada", "get-issue", { id: covered })).issue.substatus).toBe("requires_review");
-    await ok("eli", "submit-test-result", { id: covered, ...notGood });
-    expect((await ok("ada", "get-issue", { id: covered })).issue).toMatchObject({ status: "open", pullRequestUrl: null });
-    expect((await ok("ada", "get-issue", { id: main.id })).issue).toMatchObject({ status: "open", pullRequestUrl: null });
+    expect((await ok("bob", "submit-test-result", { id: main.id, ...notGood })).verdict).toMatchObject({ goodToMerge: false });
+    expect((await ok("eli", "submit-test-result", { id: covered, ...notGood })).verdict).toMatchObject({ goodToMerge: false });
+    // Judgements are side information: every ticket waits in Delivered for Confirm, its pull request still linked.
+    for (const issueId of [main.id, covered, held]) {
+      expect((await ok("ada", "get-issue", { id: issueId })).issue).toMatchObject({ status: "done", substatus: "requires_review", pullRequestUrl });
+    }
   });
 });

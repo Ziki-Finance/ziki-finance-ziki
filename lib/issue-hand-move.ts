@@ -9,8 +9,9 @@ import { publish } from "@/lib/agent-api/events";
 import { restartClaimClocks } from "@/lib/agent-api/claims";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { HAND_CLOSE_REASONS, type HandCloseReason } from "@/lib/close-reasons";
-import { verifyLocked, lockedTicket } from "@/lib/ticket-review";
+import { approveLocked, lockedTicket } from "@/lib/ticket-review";
 import { IssueApiError } from "@/lib/agent-api/errors";
+import { confirmableBug, confirmWork } from "@/lib/agent-api/live-confirmation";
 
 /** The body of `POST /api/v1/issues/{id}/status` (#manager-status). */
 export const handMoveBodySchema = z
@@ -59,19 +60,31 @@ export async function moveIssueByHand(
   if (trimmed.length > OWNER_NOTE_MAX) return fail(400, "note_too_long", `Keep the note under ${OWNER_NOTE_MAX} characters.`);
 
   const target = STATUS_OF[to];
-  // #one-ticket: verifying a Feedback ticket is the one verification path (its event).
+  // #one-ticket: approving a Feedback ticket is the one approval path (its event).
   if (existing.status === "feedback" && target === "open") {
     try {
       await prisma.$transaction(async (tx) => {
         const scope = { organisationId: existing.organisationId, projectId: existing.projectId };
         const locked = await lockedTicket(tx, scope, bugId);
-        await verifyLocked(tx, scope, locked, { userId: by.userId, agentId: by.agent?.id ?? null }, by.agent ? { via: "agent_verify" } : { via: "owner" });
+        await approveLocked(tx, scope, locked, { userId: by.userId, agentId: by.agent?.id ?? null }, by.agent ? { via: "agent_approve" } : { via: "owner" });
       });
     } catch (error) {
-      if (error instanceof IssueApiError) return fail(error.status === 404 ? 404 : 409, "not_verified", error.message);
+      if (error instanceof IssueApiError) return fail(error.status === 404 ? 404 : 409, "not_approved", error.message);
       throw error;
     }
     return { ok: true, from: existing.substatus, to };
+  }
+  // #one-gate: Confirm on delivered work is the one step to Live, the same as the Confirm button.
+  if (move.confirmsWork) {
+    const bug = await confirmableBug({ organisationId: existing.organisationId }, bugId);
+    if (!bug) return fail(404, "not_found", "Issue not found");
+    try {
+      const result = await confirmWork(by.userId, bug, { agentId: by.agent?.id ?? null, via: by.agent ? "agent" : "person" });
+      return { ok: true, from: existing.substatus, to: result.substatus as Substatus };
+    } catch (error) {
+      if (error instanceof IssueApiError) return fail(409, "not_delivered", error.message);
+      throw error;
+    }
   }
   const leavesWork = target === "open" || target === "closed";
   const data = {

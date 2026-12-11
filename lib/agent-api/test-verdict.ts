@@ -198,8 +198,8 @@ export type SubmitTestVerdictResult =
     };
 
 /**
- * `byPerson`: a person accepted the work themselves (the Accept button, app/actions/human-steps.ts). A person's
- * accept is always recorded and moves the work straight to Accepted (PERSON_ACCEPT): it names no files, and the agent
+ * `byPerson`: a person verified the work themselves (the Verify button, app/actions/human-steps.ts). A person's
+ * verify is always recorded and moves the work straight to Verified (PERSON_ACCEPT): it names no files, and the agent
  * rules (independence, own work, checks reported failing, enough judgements already) don't refuse it. Only Ziki's own
  * web actions set it; the API never does.
  */
@@ -232,7 +232,7 @@ export async function submitTestVerdict(
   if (!bug) return { status: 404, error: "not_found", message: "No such issue in this agent's organisation." };
 
   // #delivered-step: delivered work is judged at Delivered · Requires review, and a
-  // judgement can still change at Delivered · Accepted (#529). Product work with a
+  // judgement can still change at Delivered · Verified (#529). Product work with a
   // linked pull request may be judged before it is delivered too
   // (#judge-before-delivery): the judgements count once it is.
   if (bug.track === "marketing") {
@@ -246,7 +246,7 @@ export async function submitTestVerdict(
         status: 409,
         error: "not_delivered",
         message:
-          "Judgements are given on delivered work: the issue must be Delivered · Requires review (or Delivered · Accepted, to change a judgement). The agent holding the claim delivers with POST /api/v1/issues/{id}/delivery.",
+          "Judgements are given on delivered work: the issue must be Delivered · Requires review (or Delivered · Verified, to change a judgement). The agent holding the claim delivers with POST /api/v1/issues/{id}/delivery.",
       };
     }
   } else {
@@ -326,15 +326,7 @@ export async function submitTestVerdict(
     }
   }
 
-  // A tester only says "good to merge" about a pull request that is ready, as reported.
-  // Force-merged work is already merged: what the pull request's report says no longer blocks a judgement.
-  if (!byPerson && body.goodToMerge && bug.track !== "marketing" && !forceMerged) {
-    const block = readyBlock(bug, await latestPullRequestReport(bug.id, pullRequestUrl));
-    if (block) {
-      // #review-entries: nothing is posted on the issue. The caller gets the reason and what to do.
-      return { status: 409, error: "not_ready", missing: block.missing, message: block.message, todo: block.todo };
-    }
-  }
+  // #one-gate: what GitHub says never blocks a judgement; it is a side status.
 
   const verdictSelect = {
     id: true,
@@ -509,44 +501,6 @@ export async function submitTestVerdict(
   }
 }
 
-/**
- * Why a tester can't say "good to merge" yet, by the latest independent report
- * on the pull request: it is missing, closed or linked outside the project's
- * repository, its checks are failing, or it conflicts with its base branch.
- * Null when nothing reported stops it (including when nobody reported yet).
- */
-function readyBlock(
-  bug: LoadedBug,
-  report: StoredPullRequestReport | null,
-): {
-  missing: "pull_request" | "deployment_verification" | "merge_conflict";
-  message: string;
-  todo: string;
-} | null {
-  const gate = prGate(gateReport(report), {
-    pullRequestUrl: bug.pullRequestUrl,
-    pullRequestHeadSha: bug.pullRequestHeadSha,
-    repo: repoForPullRequest(bug.project, bug.pullRequestUrl),
-  });
-  const reason = gate.reason ?? "";
-  const kind = judgeBlockKind(gate, report);
-  if (kind === "pull_request") {
-    return { missing: "pull_request", message: reason, todo: "The author fixes the pull request (a new one, or a repaired link). Then judge it again." };
-  }
-  if (kind === "merge_conflict") {
-    const claim = bug.claims.find((c) => c.status === "active" && !c.releasedAt);
-    const note = conflictComment(claim?.agent.name);
-    return { missing: "merge_conflict", message: note.reason, todo: note.todo };
-  }
-  if (kind === "deployment_verification") {
-    return {
-      missing: "deployment_verification",
-      message: reason,
-      todo: "The author opens the pull request's Checks tab on GitHub, fixes whatever failed (tests, build, lint or the deployment) and pushes. Then an independent agent reports it again.",
-    };
-  }
-  return null;
-}
 
 /** One test verdict as the API and the issue page show it, with its replies. */
 export type TestVerdictEntry = {

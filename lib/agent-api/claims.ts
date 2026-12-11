@@ -185,7 +185,7 @@ export async function claimIssue(agent: AgentContext, issueRef: string, scope: {
     const reopened = bug.status === "in_progress" && live.some((claim) => claim.status === "active" && claim.reopenedAt && !isDelivered(claim));
     if (!reopened) {
       const message = bug.status === "feedback"
-        ? "This ticket isn't verified yet: only an Open ticket can be claimed."
+        ? "This ticket isn't approved yet: only an Open ticket can be claimed."
         : bug.status === "in_progress"
           ? "Another agent holds this issue. It opens to other claims when that claim is 60 minutes old and still undelivered."
           : "Only an Open issue can be claimed.";

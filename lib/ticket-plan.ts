@@ -36,12 +36,15 @@ export type TicketPlanView = {
   /** Every version, newest first; the first is the plan as it is. */
   versions: PlanVersionView[];
   /** Approvals of the current version. */
-  approvals: { userId: string; name: string; at: Date }[];
+  /** A guest approves from the plan's public page with a name (`userId` null). */
+  approvals: { userId: string | null; name: string; guest: boolean; at: Date }[];
   /** Set on a discarded plan: when, and by whom. */
   discarded: { at: Date; by: string } | null;
   /** Its own link (/plan/{shareToken}), and whether anyone with it may read the plan and suggest edits. */
   shareToken: string;
   isPublic: boolean;
+  /** What the plan is about in simple words (#plan-context), or null. */
+  context: string | null;
   /** Edit suggestions on this plan, oldest first: from people on the ticket, agents, or guests with its public link. */
   suggestions: PlanSuggestion[];
 };
@@ -72,6 +75,8 @@ function suggestionView(c: SuggestionRow): PlanSuggestion {
 
 export const PLAN_SUGGESTION_MAX = 4_000;
 export const GUEST_NAME_MAX = 60;
+/** The plan's context (#plan-context): what it is about in simple words, at the top of its page. */
+export const PLAN_CONTEXT_MAX = 255;
 
 /** The plan's own address, from its token. */
 export const planSharePath = (token: string) => `/plan/${token}`;
@@ -81,7 +86,7 @@ export const attachmentUrl = (id: string) => `/api/attachments/${id}`;
 const DESIGN_SELECT = { orderBy: { createdAt: "asc" }, select: { attachment: { select: { id: true, filename: true, contentType: true } } } } as const;
 
 const PLAN_SELECT = {
-  id: true, createdAt: true, updatedAt: true, discardedAt: true, shareToken: true, isPublic: true,
+  id: true, createdAt: true, updatedAt: true, discardedAt: true, shareToken: true, isPublic: true, context: true,
   author: { select: { name: true } },
   discardedBy: { select: { name: true } },
   versions: {
@@ -89,7 +94,7 @@ const PLAN_SELECT = {
     select: { number: true, body: true, createdAt: true, author: { select: { name: true } }, agent: { select: { name: true } }, designs: DESIGN_SELECT },
   },
   suggestions: { orderBy: { createdAt: "asc" }, select: SUGGESTION_SELECT },
-  approvals: { select: { userId: true, version: true, createdAt: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
+  approvals: { select: { userId: true, guestName: true, version: true, createdAt: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
 } as const;
 
 type DesignRow = { attachment: { id: string; filename: string; contentType: string } };
@@ -121,10 +126,11 @@ function planView(plan: PlanRow, designUrl: (id: string) => string = attachmentU
     startedBy: plan.author.name ?? "Someone",
     createdAt: plan.createdAt,
     versions,
-    approvals: plan.approvals.filter((a) => a.version === current.number).map((a) => ({ userId: a.userId, name: a.user.name ?? "Someone", at: a.createdAt })),
+    approvals: plan.approvals.filter((a) => a.version === current.number).map((a) => ({ userId: a.userId, name: a.user?.name ?? a.guestName ?? "Someone", guest: !a.userId, at: a.createdAt })),
     discarded: plan.discardedAt ? { at: plan.discardedAt, by: plan.discardedBy?.name ?? "Someone" } : null,
     shareToken: plan.shareToken,
     isPublic: plan.isPublic,
+    context: plan.context ?? null,
     suggestions: plan.suggestions.map(suggestionView),
   };
 }
@@ -177,10 +183,13 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
  * A plan from the chat or an agent: the ticket's plan when it has none, otherwise the next version of its plan. With
  * `attachmentIds` (the author's own uploads) as designs. Answers whether it started the plan, and the version.
  */
-export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[] }): Promise<{ started: boolean; version: number }> {
+export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; context?: string | null }): Promise<{ started: boolean; version: number }> {
+  const context = input.context?.trim().replace(/\s+/g, " ").slice(0, PLAN_CONTEXT_MAX) || null;
   return prisma.$transaction(async (tx) => {
     const existing = await tx.ticketPlan.findFirst({ where: { bugId: input.bugId, discardedAt: null }, orderBy: { createdAt: "desc" }, select: { id: true } });
-    const planId = existing?.id ?? (await tx.ticketPlan.create({ data: { bugId: input.bugId, authorId: input.authorId }, select: { id: true } })).id;
+    const planId = existing?.id ?? (await tx.ticketPlan.create({ data: { bugId: input.bugId, authorId: input.authorId, context }, select: { id: true } })).id;
+    // #plan-context: a new version with a context replaces it; without one the last stays.
+    if (existing && context) await tx.ticketPlan.update({ where: { id: planId }, data: { context } });
     const version = await addVersion(tx, { ...input, planId });
     return { started: !existing, version };
   });
@@ -231,6 +240,26 @@ export async function approvePlan(bugId: string, planId: string, userId: string)
   });
 }
 
+/**
+ * "I approve this plan, go ahead", from the plan's own page: a signed-in person approves as themself; a guest on a
+ * public plan gives their name. It counts for the current version, as a thumbs up on the ticket does.
+ */
+export async function approveSharedPlan(planId: string, version: number, by: { userId: string } | { guestName: string }): Promise<void> {
+  if ("userId" in by) {
+    await prisma.ticketPlanApproval.upsert({
+      where: { planId_userId: { planId, userId: by.userId } },
+      create: { planId, userId: by.userId, version },
+      update: { version, createdAt: new Date() },
+    });
+    return;
+  }
+  const guestName = by.guestName.trim().slice(0, GUEST_NAME_MAX);
+  if (!guestName) throw new PlanError("Say who you are first.");
+  // One approval per name and version: approving again with the same name changes nothing.
+  const existing = await prisma.ticketPlanApproval.findFirst({ where: { planId, userId: null, guestName, version }, select: { id: true } });
+  if (!existing) await prisma.ticketPlanApproval.create({ data: { planId, guestName, version } });
+}
+
 export async function withdrawPlanApproval(bugId: string, planId: string, userId: string): Promise<void> {
   const plan = await planOn(bugId, planId);
   await prisma.ticketPlanApproval.deleteMany({ where: { planId: plan.id, userId } });
@@ -242,6 +271,7 @@ const DecisionSchema = z.object({
   title: z.string().nullable().describe("A new title for the ticket when the person asks to rename it or what they said makes the title wrong; otherwise null."),
   description: z.string().nullable().describe("The ticket's whole revised description when what they said changes what the ticket asks for; otherwise null."),
   plan: z.string().nullable().describe("When kind is plan: the whole plan in Markdown. Null for a comment."),
+  context: z.string().nullable().describe("When kind is plan: what the plan is about, in simple words for someone who has never seen the ticket, at most 255 characters. Null for a comment."),
 });
 export type ChatDecision = z.infer<typeof DecisionSchema>;
 
@@ -250,10 +280,13 @@ function decisionPrompt(ticket: { number: number; title: string; description: st
     "You sort what people and AI agents type in a software ticket's chat. Each message is either:",
     "- a comment: context, a report, a question, an answer, a reply to someone. It is posted to the ticket's comments as typed.",
     "- a plan: how the work should be done (an approach, steps, a design), or a change to the current plan. It becomes the",
-    "  ticket's plan, or the next version of it when it has one. Write the whole plan in concise Markdown: Approach, Steps,",
-    "  Out of scope, and Open questions while any remain. Keep what the person decided; don't invent decisions nobody made,",
+    "  ticket's plan, or the next version of it when it has one. Write the whole plan in concise Markdown. Start with a",
+    "  short Summary: two or three sentences on what will be done and why, in plain words, before any detail. Then",
+    "  Approach, Steps, Out of scope, and Open questions while any remain. Keep what the person decided; don't invent",
+    "  decisions nobody made,",
     "  list them as open questions. With a current plan, start from it and change only what they said. Images sent with a",
-    "  plan are its designs: refer to them as the attached designs.",
+    "  plan are its designs: refer to them as the attached designs. With a plan, also give its context: what it is about",
+    "  overall, in simple words someone who has never seen the ticket understands, at most 255 characters.",
     "When unsure, it is a comment. A request like \"draft a plan for this\" is a plan: draft it from the ticket.",
     "",
     "Whatever the kind, also decide whether the ticket itself should change:",
@@ -362,7 +395,7 @@ export async function foldPlanSuggestion(bugId: string, planId: string, suggesti
 }
 
 export type SharedPlan = TicketPlanView & {
-  ticket: { id: string; number: number; title: string; projectId: string; organisationId: string; organisationName: string };
+  ticket: { id: string; number: number; title: string; projectId: string; organisationId: string; organisationName: string; path: string | null; repoUrl: string | null };
 };
 
 /** A plan by its link (#1713): not a discarded one, nor on a deleted ticket. Designs are served through the link. */
@@ -372,10 +405,18 @@ export async function loadSharedPlan(token: string): Promise<SharedPlan | null> 
   if (!row) return null;
   const bug = await prisma.ticketPlan.findUniqueOrThrow({
     where: { id: row.id },
-    select: { bug: { select: { id: true, number: true, title: true, isDeleted: true, projectId: true, organisationId: true, organisation: { select: { name: true } } } } },
+    select: { bug: { select: { id: true, number: true, title: true, isDeleted: true, projectId: true, organisationId: true, organisation: { select: { name: true, slug: true } }, project: { select: { slug: true, repoUrl: true } } } } },
   }).then((p) => p.bug);
   if (bug.isDeleted || !bug.projectId) return null;
   const view = planView(row, (id) => `/api/public/plans/${token}/designs/${id}`);
   if (!view) return null;
-  return { ...view, ticket: { id: bug.id, number: bug.number, title: bug.title, projectId: bug.projectId, organisationId: bug.organisationId, organisationName: bug.organisation.name } };
+  return {
+    ...view,
+    ticket: {
+      id: bug.id, number: bug.number, title: bug.title, projectId: bug.projectId, organisationId: bug.organisationId, organisationName: bug.organisation.name,
+      // #plan-context: the ticket's own page (for people in the project) and the project's repository.
+      path: bug.project ? `/${bug.organisation.slug}/${bug.project.slug}/${bug.number}` : null,
+      repoUrl: bug.project?.repoUrl ?? null,
+    },
+  };
 }

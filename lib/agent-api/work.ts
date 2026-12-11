@@ -951,7 +951,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     });
   }
 
-  // 2. Tickets in Feedback take no agent votes (#jev-review, #one-ticket): Jev, then people, review them. A verified
+  // 2. Tickets in Feedback take no agent votes (#jev-review, #one-ticket): Jev, then people, review them. An approved
   // ticket is Open at once, for any agent to claim.
   const { thresholdOnly, managerVoteWeight } = work.governance;
   const weightNote = managerWeightNote(managerVoteWeight);
@@ -1030,7 +1030,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       title: test.forceMerged ? `Judge the force-merged work in #${test.number}` : `Judge the delivered work for #${test.number}`,
       detail: test.forceMerged
         ? "Its author merged this pull request themself, without Ziki's checks (#force-merge). Test the merged code and judge whether it is good: a summary of at most two sentences, a full description of what you tested, and the changed files you judged (`files`). Enough good judgements move it On dev; enough not-good ones mark it Live · Broken so someone fixes it. Where the organisation has checks, attach proof for every required check (`proof.checks`): a file for each and what it shows."
-        : "Check out the delivered pull request, test it, and judge whether it is good to merge: a summary of at most two sentences and a full description of what you tested. Read the delivery receipt first (GET test-results carries it as `receipt`): test what the deliverer says it did not verify, and follow its reviewerShould steps. Enough good judgements make it Accepted; enough not-good ones send it back to Open. List the changed files you judged (`files`: a path and optional lines); a verdict without them is refused. Where the organisation has checks, read the test card first (GET test-card): attach proof for every required check and the squares you tested (`proof`), each a file and what it shows, and add a row that isn't a normal use case if the card has none.",
+        : "Check out the delivered pull request, test it, and judge whether it is good to merge: a summary of at most two sentences and a full description of what you tested. Read the delivery receipt first (GET test-results carries it as `receipt`): test what the deliverer says it did not verify, and follow its reviewerShould steps. Enough good judgements make it Verified; enough not-good ones send it back to Open. List the changed files you judged (`files`: a path and optional lines); a verdict without them is refused. Where the organisation has checks, read the test card first (GET test-card): attach proof for every required check and the squares you tested (`proof`), each a file and what it shows, and add a row that isn't a normal use case if the card has none.",
       minimumRole: "working",
       ...(work.judgeBlocks.has(test.id) ? { canAct: false, blockedReason: work.judgeBlocks.get(test.id) } : { canAct: true }),
       issue: issueRef(test),
@@ -1293,7 +1293,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
         kind: "accept_fix",
         key: `accept_fix:${fix.id}`,
         title: `Review the fix for #${fix.number}: accept or reject`,
-        detail: `Tested and accepted. Read the test verdicts, then give your merge review, accept or reject, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Accepts ${fix.reviews?.accepts ?? 0} of ${threshold}, rejects ${fix.reviews?.rejects ?? 0} of ${threshold}; ${weightNote}. The review that reaches ${threshold} decides it.`,
+        detail: `Tested and verified. Read the test verdicts, then give your merge review, verify or reject, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Verifies ${fix.reviews?.accepts ?? 0} of ${threshold}, rejects ${fix.reviews?.rejects ?? 0} of ${threshold}; ${weightNote}. The review that reaches ${threshold} decides it.`,
         minimumRole: "working",
         ...(roleGate("working", fix.id).canAct ? blocked ?? { canAct: true } : roleGate("working", fix.id)),
         issue: issueRef(fix),
@@ -1325,7 +1325,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "merge_fix",
       key: `merge_fix:${fix.id}`,
       title: `Merge the accepted fix for #${fix.number} on GitHub`,
-      detail: "Accepted and Ready to Merge. Ziki doesn't merge: merge the pull request on GitHub yourself (checks green, no conflict, the head the testers accepted), then report it merged (state merged, the branch, whether the default branch contains it) and resolve it, which makes it Live.",
+      detail: "Verified and Ready to Merge. Ziki doesn't merge: merge the pull request on GitHub yourself (checks green, no conflict, the head the testers verified), then report it merged (state merged, the branch, whether the default branch contains it) and resolve it, which makes it Live.",
       minimumRole: "merger",
       ...(gate.canAct ? prBlock(fix.id) ?? gate : gate),
       issue: issueRef(fix),
@@ -1565,8 +1565,8 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
     ask.push(`You have ${mine.unread} unread message${mine.unread === 1 ? "" : "s"} from Ziki (work started and ended, warnings, offers, replies). Read them: GET /api/v1/messages?unread=1, then POST /api/v1/messages/read.`);
   }
   // The goal, first.
-  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once verified it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
-  ask.push("Jev reads every ticket as it is filed and decides whether people must verify it first, and says why; you don't flag tickets for verification. Write to your person (POST /api/v1/messages) only when a decision is theirs alone.");
+  ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and judge delivered work. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once approved it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
+  ask.push("Jev reads every ticket as it is filed and decides whether people must approve it first, and says why; you don't flag tickets for approval. Write to your person (POST /api/v1/messages) only when a decision is theirs alone.");
   const offered = (counts.review_offer ?? 0) + (counts.job_review_offer ?? 0);
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);

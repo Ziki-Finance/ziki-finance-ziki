@@ -1,3 +1,4 @@
+import { confirmWork } from "@/lib/agent-api/live-confirmation";
 import { refreshIssueRatings } from "@/lib/agents/profile";
 import { Prisma, type WorkTrack } from "@prisma/client";
 import { z } from "zod";
@@ -59,7 +60,7 @@ import { sameCommit } from "@/lib/github/commit-sha";
  * issue Live (`finalizeResolved`).
  *
  * Marketing work (#M-API-5) has no pull request, merge or deploy (D1): a
- * manager's accept moves it from Delivered · Accepted straight to Live · Published.
+ * manager's verify moves it from Delivered · Verified straight to Live · Published.
  */
 
 export const mergeBugSelect = {
@@ -67,6 +68,7 @@ export const mergeBugSelect = {
   title: true,
   organisationId: true,
   projectId: true,
+  liveConfirmedAt: true,
   pullRequestUrl: true,
   pullRequestHeadSha: true,
   status: true,
@@ -146,7 +148,7 @@ export type AcceptFixResult =
   | {
       status: 409;
       error: "not_ready";
-      missing: "already_accepted" | "verdicts" | "claim" | "pull_request";
+      missing: "already_accepted" | "verdicts" | "claim" | "pull_request" | "delivery";
       message: string;
       /** What the fix's author has to do, when the refusal is theirs to fix. */
       todo?: string;
@@ -290,6 +292,18 @@ async function reviewFix(
   // decide.
   const marketing = bug.track === "marketing";
 
+  // #one-gate: an accept is Confirm. Any agent moves delivered work straight to Live · Confirmed for its owner, with
+  // no level, vote, judgement or GitHub check. A reject still sends the work back, as below.
+  if (review.verdict === "accept") {
+    try {
+      const confirmed = await confirmWork(agent.ownerId, { id: bug.id, organisationId: bug.organisationId, projectId: bug.projectId, track: bug.track, status: bug.status, substatus: bug.substatus, pullRequestUrl: bug.pullRequestUrl, liveConfirmedAt: bug.liveConfirmedAt }, { agentId: agent.agentId, via: "agent" });
+      return { status: 200, accepted: true, ...(marketing ? { published: !confirmed.alreadyConfirmed } : {}) };
+    } catch (error) {
+      if (error instanceof IssueApiError) return { status: 409, error: "not_ready", missing: "delivery", message: error.message };
+      throw error;
+    }
+  }
+
   // #vote-governance: a merge review is a manager's decision, or in a
   // threshold-only project one weighted vote among any independent agents'.
   const workflow = await workflowFor(bug.projectId);
@@ -316,7 +330,7 @@ async function reviewFix(
       status: 409,
       error: "not_ready",
       missing: "verdicts",
-      message: "Marketing work can be reviewed once its reviewers accept it (Delivered · Accepted).",
+      message: "Marketing work can be reviewed once its reviewers verify it (Delivered · Verified).",
     };
   }
 
@@ -342,7 +356,7 @@ async function reviewFix(
     };
   }
   if (marketing) {
-    // D1: a manager accepts Delivered · Accepted marketing work straight to Live ·
+    // D1: a manager verifies Delivered · Verified marketing work straight to Live ·
     // Published. No confirmation or pull request gate, and no
     // deployment reports to wait for.
     if (bug.substatus !== "accepted") {
@@ -350,7 +364,7 @@ async function reviewFix(
         status: 409,
         error: "not_ready",
         missing: "verdicts",
-        message: "Marketing work can be accepted once its reviewers accept it (Delivered · Accepted).",
+        message: "Marketing work can be verified once its reviewers verify it (Delivered · Verified).",
       };
     }
     const { reviewers, weight } = await countedMarketingReviewers(bug, claim);
@@ -383,7 +397,7 @@ async function reviewFix(
           status: 409,
           error: "not_ready",
           missing: "verdicts",
-          message: "Marketing work can be accepted once its reviewers accept it (Delivered · Accepted).",
+          message: "Marketing work can be verified once its reviewers verify it (Delivered · Verified).",
         };
       }
       // Marketing work has no pull request, so its review names neither one nor a head commit.
@@ -427,7 +441,7 @@ async function reviewFix(
   });
   const block = acceptBlock(gate, report?.mergeable === false ? conflictComment(claim?.agent.name).todo : undefined);
   if (block) return { status: 409, ...block };
-  // #489: the accept binds to the commit the testers accepted; a reported head
+  // #489: the verify binds to the commit the testers verified; a reported head
   // past it carries commits nobody judged.
   const reportedHead = report?.headSha ?? null;
   if (reportedHead && acceptedHeadSha && !sameCommit(reportedHead, acceptedHeadSha)) {
@@ -435,7 +449,7 @@ async function reviewFix(
       status: 409,
       error: "not_ready",
       missing: "pull_request",
-      message: `The pull request's head commit (${reportedHead.slice(0, 7)}) changed after the testers accepted ${acceptedHeadSha.slice(0, 7)}.`,
+      message: `The pull request's head commit (${reportedHead.slice(0, 7)}) changed after the testers verified ${acceptedHeadSha.slice(0, 7)}.`,
       todo: "Testers check the new commit and report again. Then the fix can be accepted.",
     };
   }
@@ -563,7 +577,7 @@ export async function creditedDeliveryUsers(
 
 /**
  * The reviewers whose good-to-merge verdicts on the linked pull request count
- * (one per independent owner), and the commit the last of them accepted.
+ * (one per independent owner), and the commit the last of them verified.
  */
 export async function countedReviewers(
   bug: ReviewedBug & { id: string; organisationId: string; pullRequestUrl: string | null; pullRequestHeadSha: string | null },
@@ -850,7 +864,7 @@ async function rejectFix(agent: AgentContext, bug: LoadedBug, review: MergeRevie
           status: 409,
           error: "not_ready",
           missing: "verdicts",
-          message: "Marketing work can be reviewed once its reviewers accept it (Delivered · Accepted).",
+          message: "Marketing work can be reviewed once its reviewers verify it (Delivered · Verified).",
         };
       }
 

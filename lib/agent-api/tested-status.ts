@@ -28,7 +28,7 @@ import { coveredTogether } from "@/lib/delivery-bundle";
  * Both counts use the merge gate's rule (`countedMergeVerdicts`), so Done and
  * the manager's accept always agree. Where the organisation has checks
  * (lib/proof.ts), only judgements with proof count, and a proven fail or a test
- * card square nobody has proven holds the issue from Delivered · Accepted.
+ * card square nobody has proven holds the issue from Delivered · Verified.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -79,13 +79,13 @@ export function onCurrentCommit(verdict: { headSha: string | null }, headSha: st
 }
 
 /**
- * A person's own Accept (the Accept button): stored as a good-to-merge judgement of this weight class. It makes the
- * work Accepted on its own, whatever the agents' judgements and the test card say.
+ * A person's own Verify (the Verify button): stored as a good-to-merge judgement of this weight class. It makes the
+ * work Verified on its own, whatever the agents' judgements and the test card say.
  */
 export const PERSON_ACCEPT = "person";
 
-/** True when a person accepted the work themselves: a current good-to-merge judgement of theirs. */
-function personAccepted(verdicts: readonly { weightClass: string; goodToMerge: boolean }[]): boolean {
+/** True when a person verified the work themselves: a current good-to-merge judgement of theirs. */
+function personVerified(verdicts: readonly { weightClass: string; goodToMerge: boolean }[]): boolean {
   return verdicts.some((verdict) => verdict.weightClass === PERSON_ACCEPT && verdict.goodToMerge);
 }
 
@@ -171,8 +171,8 @@ export async function countedJudgements(
 
   const { good, notGood } = countJudgements(verdicts, bug, card?.checks ?? NO_CHECKS);
   const { verdictsNeeded } = await workflowFor(bug.projectId, db);
-  // A person's own Accept settles it: Accepted, whatever else was said.
-  if (personAccepted(verdicts)) return { good: Math.max(good, verdictsNeeded), notGood: 0, needed: verdictsNeeded, held: false };
+  // A person's own Verify settles it: Verified, whatever else was said.
+  if (personVerified(verdicts)) return { good: Math.max(good, verdictsNeeded), notGood: 0, needed: verdictsNeeded, held: false };
   return { good, notGood, needed: verdictsNeeded, held: Boolean(card?.on && (card.holes > 0 || card.failed > 0)) };
 }
 
@@ -200,7 +200,7 @@ export async function judgementBars(db: Db, bugIds: string[]): Promise<Map<strin
     const verdicts = extra.length ? [...own, ...extra].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id)) : own;
     const { good } = countJudgements(verdicts, bug, checksFor(rules, bug));
     const projectNeeded = needed.get(bug.projectId)!;
-    bars.set(bug.id, { good: personAccepted(verdicts) ? Math.max(good, projectNeeded) : good, needed: projectNeeded });
+    bars.set(bug.id, { good: personVerified(verdicts) ? Math.max(good, projectNeeded) : good, needed: projectNeeded });
   }
   return bars;
 }
@@ -246,11 +246,16 @@ async function sharedVerdicts<B extends { id: string; pullRequestUrl: string | n
  * review or Accepted (a judgement taken back can return Accepted to Requires
  * review). Returns the new substatus when it changed, else null.
  */
+/** #one-gate: off. Judgements are side information; Confirm is the one gate after delivery. */
+const JUDGEMENTS_MOVE_STATUS: boolean = false;
+
 export async function refreshJudgedStatus(
   db: Db,
   bugId: string,
   actorUserId: string,
 ): Promise<"requires_review" | "accepted" | "open" | "in_progress" | null> {
+  // #one-gate: judgements are recorded and shown, but they never move the ticket: only Confirm takes delivered work on.
+  if (!JUDGEMENTS_MOVE_STATUS) return null;
   const bug = await db.bug.findUnique({ where: { id: bugId }, select: judgedBugSelect });
   if (!bug) return null;
   if (bug.track !== "marketing" && !bug.pullRequestUrl) return null;
@@ -362,7 +367,7 @@ export async function refreshJudgedStatus(
       type: "status_changed",
       summary:
         next === "accepted"
-          ? `Judgements weighing ${count.good} say the delivered work is good to merge: moved to Delivered · Accepted`
+          ? `Judgements weighing ${count.good} say the delivered work is good to merge: moved to Delivered · Verified`
           : next === "open"
             ? `Judgements weighing ${count.notGood} say the delivered work is not good to merge: back to Open`
             : count.held && count.good >= count.needed

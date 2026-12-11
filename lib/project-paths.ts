@@ -158,7 +158,7 @@ export function settingsPath(slug: ProjectRef, tab = "", query?: URLSearchParams
 }
 
 /**
- * The Feedback lists, the New tab (#one-ticket): `/new` for tickets not verified yet, `/new/drafts` or `/new/rejected`.
+ * The Feedback lists, the New tab (#one-ticket): `/new` for tickets not approved yet, `/new/drafts` or `/new/rejected`.
  */
 export function feedbackPath(slug: ProjectRef, view: "new" | "drafts" | "rejected" = "new", query?: URLSearchParams | string): string {
   return withQuery(projectPath(slug, view === "new" ? "/new" : `/new/${view}`), query);

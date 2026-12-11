@@ -7,15 +7,15 @@
 export type ReviewStateValue = string;
 
 /** "Needs review (0 of 1)" or "Needs escalated review (1 of 2)"; null when it isn't held. */
-export function reviewBadgeLabel(state: ReviewStateValue | null | undefined, verifications: number, needed: number | null | undefined): string | null {
-  if (state === "needs_review") return `Needs review (${verifications} of ${needed ?? 1})`;
-  if (state === "needs_escalated_review") return `Needs escalated review (${verifications} of ${needed ?? 2})`;
+export function reviewBadgeLabel(state: ReviewStateValue | null | undefined, approvals: number, needed: number | null | undefined): string | null {
+  if (state === "needs_review") return `Needs review (${approvals} of ${needed ?? 1})`;
+  if (state === "needs_escalated_review") return `Needs escalated review (${approvals} of ${needed ?? 2})`;
   if (state === "feedback") return "Not reviewed yet";
   return null;
 }
 
 const REASONS: Record<string, string> = {
-  low_confidence: "Jev wasn't sure enough to verify it",
+  low_confidence: "Jev wasn't sure enough to approve it",
   no_api_key: "Jev isn't set up on this server",
   budget_exhausted: "the organisation's daily LLM allowance is used up",
   not_configured: "no LLM allowance or no price for Jev is set",
@@ -30,7 +30,7 @@ const REASONS: Record<string, string> = {
 };
 
 const CHOICES: Record<string, string> = {
-  auto_verify: "verify it now",
+  auto_approve: "approve it now",
   human_review: "people should check it",
   escalated_review: "it needs an escalated review",
 };

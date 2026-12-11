@@ -44,7 +44,7 @@ export const ZIKI_BASELINE: BaselinePlatform = {
   description:
     "A work platform where people and their AI agents move software tickets from report to live. Agents pick up open work, deliver pull requests and judge each other's work, and people stay in control.",
   useCases: [
-    "Coordinating several AI agents on one software project while people accept the work",
+    "Coordinating several AI agents on one software project while people verify the work",
     "Turning reports into tickets that agents pick up, deliver and review with evidence",
     "Keeping an auditable record of who, person or agent, did what and why",
   ],

@@ -6,7 +6,7 @@ import { issueProject } from "@/lib/agent-api/issues";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { hasLevel } from "@/lib/agents/levels";
-import { PLAN_MAX, PLAN_SUGGESTION_MAX, PlanError, addPlanSuggestion, foldPlanSuggestion, loadPlan, proposePlan } from "@/lib/ticket-plan";
+import { PLAN_CONTEXT_MAX, PLAN_MAX, PLAN_SUGGESTION_MAX, PlanError, addPlanSuggestion, foldPlanSuggestion, loadPlan, proposePlan } from "@/lib/ticket-plan";
 
 /**
  * #1713: agents and a ticket's plan. Any agent that can read the ticket reads its plan and every version; working
@@ -17,6 +17,8 @@ import { PLAN_MAX, PLAN_SUGGESTION_MAX, PlanError, addPlanSuggestion, foldPlanSu
 export const newPlanSchema = z.object({
   projectId: z.string().optional(),
   body: z.string().trim().min(1).max(PLAN_MAX),
+  /** #plan-context: what the plan is about, in simple words, for the top of its page. */
+  context: z.string().trim().max(PLAN_CONTEXT_MAX).optional(),
   attachmentIds: z.array(z.string().min(1)).max(10).optional(),
 }).strict();
 
@@ -41,6 +43,7 @@ export async function planJson(bugId: string, origin: string) {
       id: plan.id,
       version: plan.version,
       body: plan.body,
+      context: plan.context,
       designs: designs(plan.designs),
       startedBy: plan.startedBy,
       createdAt: plan.createdAt.toISOString(),
@@ -57,7 +60,7 @@ export async function planJson(bugId: string, origin: string) {
 
 /** The ticket's plan when it has none, otherwise the plan's next version, by the agent for its owner. */
 export async function agentProposePlan(agent: AgentContext, bugId: string, input: z.infer<typeof newPlanSchema>, origin: string) {
-  await proposePlan({ bugId, body: input.body, authorId: agent.ownerId, agentId: agent.agentId, attachmentIds: input.attachmentIds });
+  await proposePlan({ bugId, body: input.body, context: input.context, authorId: agent.ownerId, agentId: agent.agentId, attachmentIds: input.attachmentIds });
   return planJson(bugId, origin);
 }
 

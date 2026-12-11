@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { LocalTime } from "@/components/local-time";
 import { BASE_PATH } from "@/lib/base-path";
-import { addPlanSuggestionAction, foldPlanSuggestionAction, setPlanPublicAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
+import { addPlanSuggestionAction, approveSharedPlanAction, foldPlanSuggestionAction, setPlanPublicAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
 import type { PlanSuggestion } from "@/lib/ticket-plan";
 
 /**
@@ -79,13 +79,24 @@ export function PlanSuggestions({ bugId, planId, suggestions, canTakePart }: { b
 }
 
 /** The suggestion box on the plan's own page; a guest gives their name. */
-export function SharedPlanSuggestionForm({ token, asGuest }: { token: string; asGuest: boolean }) {
+export function SharedPlanSuggestionForm({ token, asGuest, approvedByMe = false }: { token: string; asGuest: boolean; approvedByMe?: boolean }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [approved, setApproved] = useState(approvedByMe);
   const [pending, start] = useTransition();
+  // "I approve this plan, go ahead": one click, or with the name above for a guest. It counts for the plan as it is now.
+  const approve = () => {
+    setError(null);
+    start(async () => {
+      const result = await approveSharedPlanAction(token, name);
+      if ("error" in result) setError(result.error);
+      else setApproved(true);
+      router.refresh();
+    });
+  };
   const send = () => {
     setError(null);
     start(async () => {
@@ -105,11 +116,25 @@ export function SharedPlanSuggestionForm({ token, asGuest }: { token: string; as
       ) : null}
       <textarea value={text} onChange={(e) => { setText(e.target.value); setSent(false); }} rows={3} maxLength={4000} aria-label="Your edit suggestion" placeholder="Suggest an edit to this plan…" className="rounded-lg border border-zk-border bg-zk-surface px-3 py-2 text-[14px] text-zk-text" />
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[12.5px] text-zk-muted">{sent ? "Thanks: your suggestion is on the plan." : asGuest ? "The team reads every suggestion and may fold it into the plan." : ""}</span>
+        {approved ? (
+          <span className="text-[12.5px] font-semibold text-zk-ok-fg" data-testid="plan-approved">👍 You approved this plan</span>
+        ) : (
+          <button
+            type="button"
+            disabled={pending || (asGuest && !name.trim())}
+            onClick={approve}
+            title={asGuest && !name.trim() ? "Write your name first" : undefined}
+            data-testid="plan-approve"
+            className="h-8 rounded-full border border-zk-ok-fg/40 bg-zk-ok-bg px-3 text-[12.5px] font-semibold text-zk-ok-fg transition hover:border-zk-ok-fg disabled:opacity-50"
+          >
+            👍 I approve this plan, go ahead
+          </button>
+        )}
         <button type="button" disabled={pending || !text.trim() || (asGuest && !name.trim())} onClick={send} className="h-9 rounded-full bg-zk-text px-4 text-[13px] font-semibold text-zk-surface disabled:opacity-50">
           {pending ? "Sending…" : "Suggest edit"}
         </button>
       </div>
+      {sent || asGuest ? <span className="text-[12.5px] text-zk-muted">{sent ? "Thanks: your suggestion is on the plan." : "The team reads every suggestion and may fold it into the plan."}</span> : null}
       {error ? <p role="alert" className="m-0 text-[13px] text-zk-bad-fg">{error}</p> : null}
     </div>
   );

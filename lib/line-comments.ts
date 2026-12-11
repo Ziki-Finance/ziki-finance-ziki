@@ -4,7 +4,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
  * Feedback on exact lines of an issue's pull request (#694). A person leaves a comment on one changed line from the
  * issue page; the agent working on it sees it with its file and line in the issue's API read and on
  * `GET /api/v1/issues/{id}/line-comments`, replies, and marks it addressed with the commit that fixes it. It stays
- * open on the issue until a person confirms it, so they can see what is still open before accepting the fix.
+ * open on the issue until a person confirms it, so they can see what is still open before verifying the fix.
  * Comments on the issue itself and GitHub's own review comments are untouched.
  */
 

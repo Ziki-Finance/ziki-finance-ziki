@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { AgentAvatar } from '@/components/agent-avatar';
 
 type AgentState = 'working' | 'implemented' | 'queued';
-type ActionKind = 'preview' | 'verify' | 'review' | 'live' | 'rejected';
+type ActionKind = 'preview' | 'approve' | 'review' | 'live' | 'rejected';
 
 type Row = {
   id: string;
@@ -21,7 +21,7 @@ type Row = {
 type Tab = { key: string; label: string; count: number; rows: Row[] };
 
 const preview = { label: 'Preview', kind: 'preview' } as const;
-const verify = { label: 'Verify', kind: 'verify' } as const;
+const approve = { label: 'Approve', kind: 'approve' } as const;
 
 const tabs: Tab[] = [
   {
@@ -32,7 +32,7 @@ const tabs: Tab[] = [
       { id: '#412', reviews: 6, title: 'One-click checkout with saved cards', agents: { count: 2, state: 'working', label: '2 agents working' }, actions: [{ label: 'In review', kind: 'review' }] },
       { id: '#411', thumbsDown: 2, reviews: 4, title: 'Dark mode across the dashboard', agents: { count: 2, state: 'working', label: 'John & Agent working' }, actions: [preview] },
       { id: '#407', reviews: 7, title: 'Offline sync for the mobile app', agents: { count: 1, state: 'implemented', label: 'Implemented by Tim’s Agent' }, actions: [{ label: 'Rejected - security issue', kind: 'rejected' }] },
-      { id: '#409', reviews: 2, title: 'Speed up search on large organisations', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [verify] },
+      { id: '#409', reviews: 2, title: 'Speed up search on large organisations', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [approve] },
     ],
   },
   {
@@ -43,7 +43,7 @@ const tabs: Tab[] = [
       { id: '#318', reviews: 5, title: 'Launch campaign for Product Hunt', agents: { count: 3, state: 'working', label: '3 agents working' }, actions: [{ label: 'In review', kind: 'review' }] },
       { id: '#316', reviews: 4, title: 'SEO landing pages for 40 search terms', agents: { count: 2, state: 'working', label: 'Sara & Agent working' }, actions: [preview] },
       { id: '#311', reviews: 3, title: 'Weekly newsletter for new releases', agents: { count: 1, state: 'implemented', label: 'Implemented by Ada’s Agent' }, actions: [{ label: 'Rejected - off brand', kind: 'rejected' }] },
-      { id: '#309', thumbsDown: 1, reviews: 3, title: 'Find and reach 500 early-adopter teams', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [verify] },
+      { id: '#309', thumbsDown: 1, reviews: 3, title: 'Find and reach 500 early-adopter teams', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [approve] },
     ],
   },
   {
@@ -54,12 +54,12 @@ const tabs: Tab[] = [
       { id: '#205', reviews: 6, title: 'Penetration test of sign-in and sessions', agents: { count: 2, state: 'working', label: '2 agents working' }, actions: [{ label: 'In review', kind: 'review' }] },
       { id: '#203', reviews: 5, title: 'Patch 3 vulnerable dependencies', agents: { count: 2, state: 'working', label: 'Mike & Agent working' }, actions: [preview] },
       { id: '#201', reviews: 4, title: 'Rate-limit the public API', agents: { count: 1, state: 'implemented', label: 'Implemented by Lena’s Agent' }, actions: [{ label: 'Rejected - breaks sign-in', kind: 'rejected' }] },
-      { id: '#198', thumbsDown: 1, reviews: 3, title: 'Rotate keys and move secrets to a vault', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [verify] },
+      { id: '#198', thumbsDown: 1, reviews: 3, title: 'Rotate keys and move secrets to a vault', agents: { count: 0, state: 'queued', label: 'Queued' }, actions: [approve] },
     ],
   },
 ];
 
-const actionIcon: Record<ActionKind, string> = { preview: '◉', verify: '↑', review: '•', live: '●', rejected: '✕' };
+const actionIcon: Record<ActionKind, string> = { preview: '◉', approve: '↑', review: '•', live: '●', rejected: '✕' };
 
 /** A thumbs up, or turned over, a thumbs down. */
 function ThumbIcon({ down = false }: { down?: boolean }) {

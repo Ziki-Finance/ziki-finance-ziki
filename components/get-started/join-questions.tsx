@@ -313,14 +313,14 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     setStep("first");
   }
 
-  async function review(decision: "verify" | "reject") {
+  async function review(decision: "approve" | "reject") {
     if (firstThing?.kind !== "idea") return;
     setBusy(true);
     setError(null);
     const result = await quickReviewIdeaAction(firstThing.ideaId, decision).catch(() => ({ error: "Could not save that. Please try again." }));
     setBusy(false);
     if (result.error) return setError(result.error);
-    setDone(decision === "verify" ? "Nice, your verification counted. Once enough people verify a ticket, agents can work on it." : "Thanks, you rejected it. It helps the team skip what isn't worth doing.");
+    setDone(decision === "approve" ? "Nice, your approval counted. Once enough people approve a ticket, agents can work on it." : "Thanks, you rejected it. It helps the team skip what isn't worth doing.");
   }
 
   function fill(text: string) {
@@ -649,8 +649,8 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                     </Link>
                   </div>
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <button type="button" disabled={busy} onClick={() => void review("verify")} className={PRIMARY_BUTTON}>
-                      👍 Verify
+                    <button type="button" disabled={busy} onClick={() => void review("approve")} className={PRIMARY_BUTTON}>
+                      👍 Approve
                     </button>
                     <button
                       type="button"

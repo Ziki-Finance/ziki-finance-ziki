@@ -58,7 +58,7 @@ export async function GET(
           })
         : false,
     );
-    // #one-ticket: a ticket still in Feedback isn't verified yet, so its own files aren't public, as an idea's weren't.
+    // #one-ticket: a ticket still in Feedback isn't approved yet, so its own files aren't public, as an idea's weren't.
     const isPublicProject = bug.project?.visibility === "public" && attachment.bug?.status !== "feedback";
     if (!isOrgMember && !isProjectMember && !isPublicProject && user.role !== "super_admin") {
       return notFound();

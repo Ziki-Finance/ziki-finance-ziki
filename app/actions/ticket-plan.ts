@@ -7,7 +7,7 @@ import { headers } from "next/headers";
 import { canContributeToProject } from "@/lib/project-permissions";
 import { ACTION_RATE_LIMITS, RATE_LIMIT_MESSAGE, clientIpFrom, consumeRateLimit } from "@/lib/rate-limit";
 import { addCommentAction, editBugContentAction } from "@/app/actions/issues";
-import { CHAT_MESSAGE_MAX, PlanError, approvePlan, decideChatMessage, proposePlan, discardPlan, editPlan, restorePlan, setPlanPublic, addPlanSuggestion, foldPlanSuggestion, loadSharedPlan, planSharePath, withdrawPlanApproval } from "@/lib/ticket-plan";
+import { CHAT_MESSAGE_MAX, PlanError, approvePlan, decideChatMessage, proposePlan, discardPlan, editPlan, restorePlan, setPlanPublic, addPlanSuggestion, foldPlanSuggestion, loadSharedPlan, planSharePath, withdrawPlanApproval, approveSharedPlan } from "@/lib/ticket-plan";
 
 /**
  * #1713: the ticket page's chat and plans. Anyone who may comment on the ticket may take part. What is typed in the
@@ -79,7 +79,7 @@ export async function chatWithTicketAction(
   }
 
   if (decided.ok && decided.decision.kind === "plan") {
-    const made = await proposePlan({ bugId, body: decided.decision.plan!, authorId: found.user.id, attachmentIds: ids });
+    const made = await proposePlan({ bugId, body: decided.decision.plan!, context: decided.decision.context, authorId: found.user.id, attachmentIds: ids });
     refresh();
     return { ok: true, kind: "plan", reply: reply || (made.started ? "Made it the ticket's plan." : `Made it version ${made.version} of the plan.`), edited };
   }
@@ -223,6 +223,31 @@ export async function sharedPlanSuggestionAction(token: string, body: string, gu
     throw error;
   }
   revalidatePath(planSharePath(token));
+  refresh();
+  return { ok: true };
+}
+
+/**
+ * "I approve this plan, go ahead", from the plan's own page: a signed-in person approves as themself (on a public plan
+ * or one of their tickets); a guest on a public plan gives their name, limited per address.
+ */
+export async function approveSharedPlanAction(token: string, guestName: string): Promise<Result> {
+  const plan = await loadSharedPlan(String(token ?? ""));
+  if (!plan) return { error: "Plan not found." };
+  const user = await optionalUser();
+  const member = user ? await canContributeToProject(user, plan.ticket.projectId, plan.ticket.organisationId) : false;
+  if (!member && !plan.isPublic) return { error: "This plan is private." };
+  const who = user ? `plan-approve:${user.id}` : `plan-guest-approve:${clientIpFrom(await headers()) ?? "unknown"}`;
+  const limit = await consumeRateLimit(who, { max: 10, windowMs: 10 * 60 * 1000 });
+  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+  try {
+    await approveSharedPlan(plan.id, plan.version, user ? { userId: user.id } : { guestName: String(guestName ?? "") });
+  } catch (error) {
+    if (error instanceof PlanError) return { error: error.message };
+    throw error;
+  }
+  revalidatePath(planSharePath(token));
+  revalidatePath(`/plan/${token}`);
   refresh();
   return { ok: true };
 }

@@ -42,7 +42,7 @@ export function blockerGuidance(blocker: BlockerState): { meaning: string; nextS
   }
   if (blocker.substatus === "ready_to_merge") {
     return {
-      meaning: "Its fix is accepted and waiting for a merger; dependent work remains blocked until it lands.",
+      meaning: "Its fix is verified and waiting for a merger; dependent work remains blocked until it lands.",
       nextStep: "Open the blocking issue and follow its merge step. After it is live, check whether this issue can proceed.",
     };
   }

@@ -3,17 +3,17 @@ import { fileTicket, fileIssue, ok, refused } from "./helpers";
 import { prisma } from "@/lib/prisma";
 
 /**
- * Finding work without a project, verifying a ticket, and blocked-by links:
+ * Finding work without a project, approving a ticket, and blocked-by links:
  * a ticket number names its ticket in any project (#1627); an owner's agent
- * verifies a ticket held in Feedback itself (#1616), and it keeps its number;
+ * approves a ticket held in Feedback itself (#1616), and it keeps its number;
  * and an issue blocked by another can't be claimed (#1629).
  */
-describe("ticket lookup and agent verify", () => {
+describe("ticket lookup and agent approve", () => {
   let ticketId: string;
   let ticketNumber: number;
 
   beforeAll(async () => {
-    // Held for people, so it stays in Feedback until verified here.
+    // Held for people, so it stays in Feedback until approved here.
     ticketId = await fileTicket("ada", "CLI lookup: the export button request", { held: true });
     ticketNumber = (await prisma.bug.findUniqueOrThrow({ where: { id: ticketId }, select: { number: true } })).number;
   });
@@ -24,14 +24,14 @@ describe("ticket lookup and agent verify", () => {
   });
 
   it("refuses an agent whose owner isn't an organisation admin", async () => {
-    expect(await refused("bob", "verify-issue", { id: ticketId }, 403)).toMatchObject({ error: "not_organisation_admin" });
+    expect(await refused("bob", "approve-issue", { id: ticketId }, 403)).toMatchObject({ error: "not_organisation_admin" });
   });
 
-  it("verifies it for an owner's agent, keeping its number, and a retry is safe", async () => {
-    const verified = await ok("ada", "verify-issue", { id: ticketId });
-    expect(verified).toMatchObject({ issueId: ticketId, issueNumber: ticketNumber, status: "open", alreadyVerified: false });
-    const again = await ok("ada", "verify-issue", { id: ticketId });
-    expect(again).toMatchObject({ issueId: ticketId, alreadyVerified: true });
+  it("approves it for an owner's agent, keeping its number, and a retry is safe", async () => {
+    const approved = await ok("ada", "approve-issue", { id: ticketId });
+    expect(approved).toMatchObject({ issueId: ticketId, issueNumber: ticketNumber, status: "open", alreadyApproved: false });
+    const again = await ok("ada", "approve-issue", { id: ticketId });
+    expect(again).toMatchObject({ issueId: ticketId, alreadyApproved: true });
     const { ticket } = await ok("bob", "lookup-ticket", { number: String(ticketNumber) });
     expect(ticket).toMatchObject({ kind: "issue", id: ticketId, number: ticketNumber, status: "open" });
   });

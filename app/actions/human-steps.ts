@@ -4,8 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { confirmLiveWork } from "@/lib/agent-api/live-confirmation";
-import { submitTestVerdict } from "@/lib/agent-api/test-verdict";
+import { confirmableBug, confirmWork, githubMismatch } from "@/lib/agent-api/live-confirmation";
 import { releaseClaim } from "@/lib/agent-api/release";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
 import { revalidateIssue } from "@/lib/revalidate-issue";
@@ -50,56 +49,31 @@ async function run(step: () => Promise<unknown>): Promise<StepResult> {
 }
 
 /**
- * Accept, from the Overview's Delivered list (#work-feed): the person looked at the delivered work and it is good to
- * merge. It is recorded as a good-to-merge judgement through their agent and moves the work straight to Accepted. A
- * person's Accept is never refused: Ziki reads nothing from GitHub for it and asks for no file list.
+ * Confirm (#one-gate): the one step after delivery. A person looked at the delivered work and it moves straight to Live
+ * · Confirmed. Any member of the organisation may confirm it, with no agent needed. Nothing blocks it: when GitHub
+ * doesn't agree (the pull request isn't merged into the main branch, or nobody checked it), the first call answers
+ * with a `warning` for a short confirmation, and calling again with `confirmed` goes ahead.
  */
-export async function acceptDeliveredWorkAction(bugId: string): Promise<StepResult> {
+export async function confirmWorkAction(bugId: string, confirmed = false): Promise<StepResult | { warning: string }> {
   const user = await requireUser();
-  const bug = await prisma.bug.findFirst({
-    where: { id: bugId, isDeleted: false },
-    select: { id: true, organisationId: true, projectId: true },
-  });
-  if (!bug) return { error: "Issue not found" };
-  const agent = await webAgentFor(user.id, bug.organisationId);
-  if (!agent) return { error: NO_AGENT };
-  return run(() =>
-    submitTestVerdict(
-      agent,
-      bug.id,
-      {
-        goodToMerge: true,
-        summary: "Accepted: the delivered work is good to merge.",
-        description: `${user.name ?? "The owner"} looked at the delivered work and accepted it from the Overview.`,
-        projectId: bug.projectId,
-      },
-      { byPerson: true },
-    ),
-  );
-}
-
-/**
- * Live · Confirmed (#live-confirmed): a person looked at live work and says it is fine. It leaves the Overview's Work
- * Feed for the Delivered tab. Any member of the issue's organisation may confirm it, once, while it is live and not
- * broken. A person's own click needs no agent; a manager or merger agent does the same through
- * `POST /api/v1/issues/{id}/live-confirmation` (lib/agent-api/live-confirmation.ts).
- */
-export async function confirmLiveWorkAction(bugId: string): Promise<StepResult> {
-  const user = await requireUser();
-  const bug = await prisma.bug.findFirst({
-    where: { id: bugId, isDeleted: false },
-    select: { id: true, organisationId: true, status: true, substatus: true, liveConfirmedAt: true },
-  });
-  if (!bug) return { error: "Issue not found" };
-  const member = await prisma.membership.findFirst({ where: { organisationId: bug.organisationId, userId: user.id }, select: { id: true } });
+  const found = await prisma.bug.findFirst({ where: { id: bugId, isDeleted: false }, select: { organisationId: true } });
+  if (!found) return { error: "Issue not found" };
+  const member = await prisma.membership.findFirst({ where: { organisationId: found.organisationId, userId: user.id }, select: { id: true } });
   if (!member) return { error: "Only members of this organisation can confirm its work." };
+  const bug = await confirmableBug({ organisationId: found.organisationId }, bugId);
+  if (!bug) return { error: "Issue not found" };
+  if (!confirmed && !(bug.status === "resolved")) {
+    const warning = await githubMismatch(bug);
+    if (warning) return { warning };
+  }
   try {
-    await confirmLiveWork(user.id, bug);
+    await confirmWork(user.id, bug, { via: "person" });
   } catch (error) {
     if (error instanceof IssueApiError) return { error: error.message };
     throw error;
   }
   revalidatePath("/", "layout");
+  revalidateIssue();
   return { ok: true };
 }
 

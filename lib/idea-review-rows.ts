@@ -8,7 +8,7 @@ import { reviewCategoryOf } from "@/lib/review-category";
  */
 export const IDEA_REVIEW_SELECT = {
   substatus: true,
-  reviewVerificationsNeeded: true,
+  reviewApprovalsNeeded: true,
   reviews: { select: { reviewerId: true, decision: true, createdAt: true } },
   // #1708: why Jev held it for a person.
   jevResult: true,
@@ -16,7 +16,7 @@ export const IDEA_REVIEW_SELECT = {
 
 type ReviewRow = {
   substatus: Substatus;
-  reviewVerificationsNeeded: number | null;
+  reviewApprovalsNeeded: number | null;
   reviews: { reviewerId: string; decision: ReviewDecision }[];
   jevResult?: Prisma.JsonValue;
 };
@@ -25,10 +25,10 @@ export function ideaReviewFields(row: ReviewRow, viewerId: string | null) {
   const held = row.substatus === "needs_review" || row.substatus === "needs_escalated_review" || row.substatus === "feedback";
   const mine = row.reviews.find((review) => review.reviewerId === viewerId)?.decision ?? null;
   return {
-    review: held ? { state: row.substatus, verifications: row.reviews.filter((review) => review.decision === "verify").length, needed: row.reviewVerificationsNeeded } : null,
+    review: held ? { state: row.substatus, approvals: row.reviews.filter((review) => review.decision === "approve").length, needed: row.reviewApprovalsNeeded } : null,
     canReview: held && viewerId !== null && !mine,
     myReview: mine,
-    verified: mine === "verify",
+    approved: mine === "approve",
     /** #1708: why Jev held it for a person, while it is held; null when it isn't, or Jev gave no reason. */
     reviewCategory: held ? reviewCategoryOf(row.jevResult) : null,
   };

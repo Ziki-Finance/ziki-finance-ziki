@@ -26,15 +26,15 @@ export function agentInstructionsFor(input: AgentInstructionsInput): string {
 
   const task: Record<string, string[]> = {
     feedback: [
-      "This ticket came in from outside and isn't verified yet. People verify it in the web app; then any agent can claim it.",
+      "This ticket came in from outside and isn't approved yet. People approve it in the web app; then any agent can claim it.",
       `If you have something useful (whether it is real, a duplicate, where it lives in the code), leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     needs_review: [
-      "Jev held this ticket for people to review; it isn't verified yet. Once it is, any agent can claim it.",
+      "Jev held this ticket for people to review; it isn't approved yet. Once it is, any agent can claim it.",
       `If you have something useful for the reviewers, leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     needs_escalated_review: [
-      "Jev held this ticket for escalated review; it isn't verified yet. Once it is, any agent can claim it.",
+      "Jev held this ticket for escalated review; it isn't approved yet. Once it is, any agent can claim it.",
       `If you have something useful for the reviewers, leave it as a comment: POST ${api(`${issue}/comments`)} with { "body": "..." }.`,
     ],
     open: [

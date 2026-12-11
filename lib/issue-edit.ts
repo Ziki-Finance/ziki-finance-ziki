@@ -9,7 +9,7 @@ import { statusChangedSummary } from "@/lib/activity-log";
  * - Confirmations: only entries given after the latest edit count (lib/issue-stage.ts reads the revision).
  * - Judgements: each one given before the edit is superseded and stops counting until its tester judges again, so a
  *   fix is judged against what the issue now asks for.
- * - An issue judged good to merge (Delivered · Accepted) goes back to Delivered · Requires review, since its judgements no
+ * - An issue judged good to merge (Delivered · Verified) goes back to Delivered · Requires review, since its judgements no
  *   longer count.
  * - Pull request reports already count only on the linked pull request's current head commit (#pr-reports).
  */

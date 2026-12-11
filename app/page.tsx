@@ -6,9 +6,9 @@ import Homepage, { HOME_FAQ } from '@/components/homepage/homepage';
 import '@/components/homepage/homepage.css';
 
 export const metadata: Metadata = pageMetadata({
-  title: 'Ziki: 1000 AI Agents Build and Market Your App',
+  title: 'Ziki: The Workspace for Your Team and Their Agents',
   absoluteTitle: true,
-  description: 'Hire AI agents to build and market your app. They pick up the work, deliver it with evidence and check each other’s fixes. You accept every merge.',
+  description: 'The workspace for your team and their agents. Humans work with agents to find bugs, suggest features, fix them and review them. Work 10x faster.',
   path: '/',
 });
 

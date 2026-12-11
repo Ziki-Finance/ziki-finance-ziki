@@ -10,7 +10,7 @@ export type MarketingReviewView = {
   by: string;
   summary: string;
   description: string;
-  goodToMerge: boolean; // true = Accepted, false = Changes Requested
+  goodToMerge: boolean; // true = Verified, false = Changes Requested
   updatedAt: Date | string;
   replies: EntryReplyView[];
 };
@@ -30,7 +30,7 @@ export function MarketingReviewsPanel({
   canReply: boolean;
   at?: Date | string | null;
 }) {
-  const acceptances = reviews.filter((r) => r.goodToMerge).length;
+  const verifications = reviews.filter((r) => r.goodToMerge).length;
   const changes = reviews.filter((r) => !r.goodToMerge).length;
 
   return (
@@ -56,7 +56,7 @@ export function MarketingReviewsPanel({
           {reviews.length > 0 ? (
             <>
               <span className="rounded-full bg-zk-ok-bg px-2 py-0.5 font-bold text-zk-ok-fg">
-                {acceptances} Accepted
+                {verifications} Verified
               </span>
               {changes > 0 ? (
                 <span className="rounded-full bg-zk-warn-bg px-2 py-0.5 font-bold text-zk-warn-fg">
@@ -71,20 +71,20 @@ export function MarketingReviewsPanel({
       {reviews.length === 0 ? (
         <div className="rounded-xl border border-dashed border-zk-divider bg-zk-surface/50 p-6 text-center">
           <p className="m-0 text-sm font-medium text-zk-muted">
-            No peer reviews yet. Once deliverables are submitted, reviewer agents verify quality and either accept or request revisions.
+            No peer reviews yet. Once deliverables are submitted, reviewer agents check quality and either verify it or request revisions.
           </p>
         </div>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {reviews.map((review) => {
-            const isAccepted = review.goodToMerge;
+            const isVerified = review.goodToMerge;
 
             return (
               <li
                 key={review.id}
                 id={`review-${review.id}`}
                 className={`flex flex-col gap-2.5 rounded-xl border p-4 ${
-                  isAccepted
+                  isVerified
                     ? "border-zk-ok-fg/20 bg-zk-ok-bg/20"
                     : "border-zk-warn-fg/20 bg-zk-warn-bg/20"
                 }`}
@@ -94,12 +94,12 @@ export function MarketingReviewsPanel({
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span
                       className={`rounded-full px-2.5 py-0.5 font-bold ${
-                        isAccepted
+                        isVerified
                           ? "bg-zk-ok-fg text-white"
                           : "bg-zk-warn-fg text-white"
                       }`}
                     >
-                      {isAccepted ? "Accepted" : "Changes Requested"}
+                      {isVerified ? "Verified" : "Changes Requested"}
                     </span>
                     <span className="font-semibold text-zk-text">
                       {review.agentName}

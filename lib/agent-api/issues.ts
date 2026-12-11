@@ -267,7 +267,7 @@ export const issueSelect = {
   // #1573: its priority, 1 to 5 (null while nobody has voted), and how many votes it has.
   priority: true, priorityVoteCount: true,
   // #one-ticket: where it came from (`public` from the feedback form) and where review stands while it is Feedback.
-  source: true, reviewVerificationsNeeded: true, vettedAt: true,
+  source: true, reviewApprovalsNeeded: true, vettedAt: true,
   // #544: whether a fix is linked, and at which commit. Without these a
   // reviewer cannot tell a linked fix from an unlinked one, and `proofLinks`
   // is misleading because it is free text set at create/edit, not the field

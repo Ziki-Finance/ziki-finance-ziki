@@ -5,11 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { publish } from "@/lib/agent-api/events";
 import { reportSelect } from "@/lib/agent-api/pull-request-report";
 import { linkStateFromUrl } from "@/lib/agent-api/pr-gate";
-import { statusChangedSummary } from "@/lib/activity-log";
-import { moveTo } from "@/lib/issue-substatus";
-import { REPORT_MOVES_FROM, releaseStepFor } from "@/lib/agent-api/release-step";
 import { GitHubError, githubClientFor, type GitHubClient } from "@/lib/github/client";
-import { applyClosedPullRequest, closedPullRequestMove } from "@/lib/github/apply";
 import { closeReasonText, readCloseReason } from "@/lib/github/close-reason";
 import { diagnose, diagnosisNote, type Diagnosis } from "@/lib/github/merge-blockers";
 import { readPullRequest } from "@/lib/github/pull-request-snapshot";
@@ -207,26 +203,8 @@ export async function syncPullRequestStatus(
     // requested changes, a draft, branch protection), so Error follows the diagnosis.
     // A merge into another branch is Awaiting release, and Live steps back when the merge isn't released (#release-step).
     // In Merge with an unmerged pull request, Ziki's fuller diagnosis decides Ready to merge or Error.
-    const step = bug.status === "merge" && snapshot.state !== "merged"
-      ? mergeStepFor(diagnosis)
-      : REPORT_MOVES_FROM.includes(bug.substatus) ? releaseStepFor(bug.substatus, { state: snapshot.state, inDefaultBranch: fields.inDefaultBranch }) : null;
-    const mergeStep = step && step !== bug.substatus ? step : null;
-    let moved: { from: string; to: string } | null = null;
-    if (mergeStep) {
-      const result = await tx.bug.updateMany({ where: { id: bug.id, substatus: bug.substatus, pullRequestUrl }, data: moveTo(mergeStep) });
-      if (result.count) {
-        moved = { from: bug.substatus, to: mergeStep };
-        await tx.bugActivity.create({
-          data: {
-            bugId: bug.id,
-            actorId: options.actorUserId ?? bug.reporterId,
-            type: "status_changed",
-            summary: `${statusChangedSummary(bug.substatus, mergeStep)} (GitHub: ${diagnosis.headline})`,
-            metadata: { field: "status", from: bug.substatus, to: mergeStep, via: "github_status", automatic: !options.actorUserId, pullRequestReportId: report.id },
-          },
-        });
-      }
-    }
+    // #one-gate: GitHub's state is a side status, stored above and never a move. Only Confirm moves delivered work.
+    const moved: { from: string; to: string } | null = null;
     await publish(tx, {
       organisationId: bug.organisationId,
       type: "issue.pull_request_reported",
@@ -258,7 +236,7 @@ export async function syncPullRequestStatus(
   // The one rule (lib/github/apply.ts): a closed, unmerged pull request clears the link on work not yet delivered,
   // with the closer's reason. Delivered and merging work was already sent back above (`releaseStepFor`).
   // Only for issues that were before delivery when this read started: delivered work it just sent back keeps its link.
-  if (snapshot.state === "closed" && closedPullRequestMove(bug.substatus)) await closedAfterRead(bug.id, pullRequestUrl, client, ref, options.actorUserId);
+  // #one-gate: a closed pull request no longer changes the ticket either; its state shows beside the status.
 
   return {
     ok: true,
@@ -268,21 +246,6 @@ export async function syncPullRequestStatus(
   };
 }
 
-/** Reading the closer's reason or clearing the link never fails the read itself. */
-async function closedAfterRead(
-  bugId: string,
-  pullRequestUrl: string,
-  client: GitHubClient,
-  ref: NonNullable<ReturnType<typeof parsePullRequestUrl>>,
-  actorUserId: string | undefined,
-): Promise<void> {
-  try {
-    const reason = await readCloseReason(client, ref).catch(() => ({ closedBy: null, closedAt: null, comment: null }));
-    await applyClosedPullRequest(bugId, { pullRequestUrl, reason: closeReasonText(reason), source: "ziki", actorUserId });
-  } catch (error) {
-    console.error("[github-sync] closed pull request", error);
-  }
-}
 
 /** Previews never hold up or fail a GitHub read. */
 async function previewsAfterRead(

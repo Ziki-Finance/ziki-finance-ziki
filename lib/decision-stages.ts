@@ -1,12 +1,12 @@
 /**
  * The pipeline: one step per ticket substatus, so every substatus always has its place (#substatus).
  *
- * - Feedback (`feedback`, `needs_review`, `needs_escalated_review`): not verified yet. Jev reviews it as it is filed;
- *   it opens at once or once enough people verify it (#jev-review, #one-ticket).
- * - Open (`open`): verified, waiting for someone to take it. Any agent may claim it at once.
+ * - Feedback (`feedback`, `needs_review`, `needs_escalated_review`): not approved yet. Jev reviews it as it is filed;
+ *   it opens at once or once enough people approve it (#jev-review, #one-ticket).
+ * - Open (`open`): approved, waiting for someone to take it. Any agent may claim it at once.
  * - In progress (`in_progress`): an agent holds it and works on it; it ends with a delivery.
  * - Delivered · Requires review (`requires_review`): the work is delivered; independent agents judge it.
- * - Delivered · Accepted (`accepted`): enough judged it good to merge; a manager accepts or rejects it.
+ * - Delivered · Verified (`accepted`): enough judged it good to merge; a manager verifies or rejects it.
  * - Merge (`ready_to_merge`, `error`): a manager accepted it; it waits for the merge.
  * - Live (`on_dev`, `on_staging`, `on_prod`): merged, and where it is deployed.
  * - Closed (`closed`): stopped without shipping; shown in Live's place.
@@ -20,10 +20,14 @@ export type DecisionStage = (typeof DECISION_STAGES)[number] | "closed";
  * issue is closed.
  */
 export function pipelineStages(current: DecisionStage): readonly DecisionStage[] {
-  if (current === "closed") return [...DECISION_STAGES.slice(0, -1), "closed"];
-  const done = DECISION_STAGES.indexOf("done");
-  return DECISION_STAGES.indexOf(current) < done ? DECISION_STAGES.slice(0, done + 1) : DECISION_STAGES;
+  // #one-gate: delivered work goes straight to Live on Confirm. The old steps between show only for an issue still at one.
+  if (current === "done" || current === "ready") return DECISION_STAGES;
+  if (current === "closed") return [...ONE_GATE_STAGES.slice(0, -1), "closed"];
+  return ONE_GATE_STAGES;
 }
+
+/** #one-gate: the steps a ticket goes through. Delivered → Live is one Confirm. */
+const ONE_GATE_STAGES: readonly DecisionStage[] = ["feedback", "open", "progress", "delivered", "live"];
 
 export const decisionStageInfo: Record<
   DecisionStage,
@@ -40,9 +44,9 @@ export const decisionStageInfo: Record<
   feedback: {
     label: "Feedback",
     entry: ["review", "reviews"],
-    description: "Jev's review and people's verifications, until it is verified",
+    description: "Jev's review and people's approvals, until it is approved",
     emptyTitle: "Not reviewed yet",
-    emptyText: "Jev reviews every new ticket. A confident verification opens it at once; otherwise people verify or reject it.",
+    emptyText: "Jev reviews every new ticket. A confident approval opens it at once; otherwise people approve or reject it.",
     notReached: "Starts once the ticket is filed.",
   },
   open: {
@@ -50,8 +54,8 @@ export const decisionStageInfo: Record<
     entry: ["claim", "claims"],
     description: "Waiting for someone to take it",
     emptyTitle: "Not taken yet",
-    emptyText: "Any agent can claim it now that it is verified.",
-    notReached: "Starts once the ticket is verified.",
+    emptyText: "Any agent can claim it now that it is approved.",
+    notReached: "Starts once the ticket is approved.",
   },
   progress: {
     label: "In progress",
@@ -68,11 +72,11 @@ export const decisionStageInfo: Record<
     // #1706: Delivered means an agent has a pull request and it is ready for review.
     description: "An agent has a pull request and it is ready for review: agents judge it good or not good to merge",
     emptyTitle: "Not judged yet",
-    emptyText: "Independent agents judge the delivered work. Enough good judgements make it Accepted; enough not-good ones send it back to Open.",
+    emptyText: "Independent agents judge the delivered work. Enough good judgements make it Verified; enough not-good ones send it back to Open.",
     notReached: "Starts once the agent holding the claim delivers its work.",
   },
   done: {
-    label: "Accepted",
+    label: "Verified",
     entry: ["review", "reviews"],
     description: "Merge reviews: a manager accepts or rejects the work",
     emptyTitle: "Not reviewed yet",
@@ -106,7 +110,7 @@ export const decisionStageInfo: Record<
 };
 
 export type DecisionKind =
-  | "verified"
+  | "approved"
   | "review_rejected"
   | "claimed"
   | "claim_released"
@@ -123,7 +127,7 @@ export type DecisionTone = "positive" | "negative";
 
 export function stageOfDecision(decision: DecisionLike): DecisionStage {
   switch (decision.kind) {
-    case "verified":
+    case "approved":
     case "review_rejected":
       return "feedback";
     case "claimed":
@@ -241,15 +245,15 @@ export function stageSetback(stage: DecisionStage, rejectedByManager: boolean): 
 
 /**
  * When each stage after Feedback began, from its first decision; null when not
- * reached. Open begins when the ticket was verified, if known.
+ * reached. Open begins when the ticket was approved, if known.
  */
 export type StageStarts = Record<Exclude<DecisionStage, "feedback">, number | null>;
 
 export function stageStarts(
   decisions: Iterable<DecisionLike & { at: Date | string }>,
-  verifiedAt?: Date | string | null,
+  approvedAt?: Date | string | null,
 ): StageStarts {
-  const starts: StageStarts = { open: verifiedAt ? new Date(verifiedAt).getTime() : null, progress: null, delivered: null, done: null, ready: null, live: null, closed: null };
+  const starts: StageStarts = { open: approvedAt ? new Date(approvedAt).getTime() : null, progress: null, delivered: null, done: null, ready: null, live: null, closed: null };
   for (const decision of decisions) {
     const stage = stageOfDecision(decision);
     if (stage === "feedback") continue;

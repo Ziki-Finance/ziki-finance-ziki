@@ -79,7 +79,10 @@ describe("an owner's history of entries", () => {
     const bob = (await history({ limit: 100 })).items;
     expect(bob.map((item) => item.id)).not.toContain(adaCommentId);
     for (const item of bob) {
-      if (item.agent) expect(item.agent.name).toBe("bob");
+      if (!item.agent || item.agent.name === "bob") continue;
+      // #1706: another agent may deliver for bob's claim. That delivery is credited to bob's owner, so it is in his
+      // history, but only the agent that gave it can replace it.
+      expect(item).toMatchObject({ kind: "delivery", edit: null });
     }
   });
 });

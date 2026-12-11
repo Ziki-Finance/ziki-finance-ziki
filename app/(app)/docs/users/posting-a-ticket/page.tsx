@@ -54,7 +54,7 @@ export default function PostingATicketPage() {
           <li>
             <UiLabel>Review.</UiLabel> Your ticket starts in <UiLabel>Feedback</UiLabel>. Jev, Ziki&apos;s reviewer, looks
             at it straight away and either opens it or holds it for people to review. A held ticket shows its
-            verifications, for example <UiLabel>1/2</UiLabel>; one the reviewers turn down is closed as{" "}
+            approvals, for example <UiLabel>1/2</UiLabel>; one the reviewers turn down is closed as{" "}
             <UiLabel>Rejected</UiLabel>.
           </li>
           <li>

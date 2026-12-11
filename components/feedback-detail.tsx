@@ -13,7 +13,7 @@ type Detail = FeedbackIdea;
 export function FeedbackDetail({ idea, confirmationHref, trackingPath, issueHref, justSubmitted = false }: { idea: Detail; confirmationHref?: string; trackingPath?: string; issueHref?: string; justSubmitted?: boolean }) {
   const productName = feedbackProductName(idea.project);
   // #jev-review: feedback waits for Jev or for people to review it.
-  const reviewLabel = idea.status === "open" ? reviewBadgeLabel(idea.reviewState, idea._count.reviews, idea.reviewVerificationsNeeded) : null;
+  const reviewLabel = idea.status === "open" ? reviewBadgeLabel(idea.reviewState, idea._count.reviews, idea.reviewApprovalsNeeded) : null;
   const tone = idea.status === "rejected" ? "red" : idea.status === "converted" ? "green" : idea.status === "archived" ? "grey" : "teal";
   return <div className="space-y-4 pb-6">
     <FeedbackPageHeader title={idea.title} identity={productName} description={`${productName} · #${idea.number}`} />

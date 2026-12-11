@@ -8,17 +8,17 @@ import type { Substatus } from "@prisma/client";
 export const STATUS_BADGE: Record<Substatus, { label: string; tone: PillTone; icon: string }> = {
   // Came from outside, not reviewed yet: a speech bubble.
   feedback: { label: "Feedback", tone: "yellow", icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" },
-  // Held for people to verify (#jev-review): a question mark.
+  // Held for people to approve (#jev-review): a question mark.
   needs_review: { label: "Needs review", tone: "yellow", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" },
   needs_escalated_review: { label: "Escalated review", tone: "orange", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01" },
-  // Verified, waiting for an agent to take it: an open circle.
+  // Approved, waiting for an agent to take it: an open circle.
   open: { label: "Open", tone: "orange", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z" },
   // An agent is on it: a half-filled circle.
   in_progress: { label: "Working", tone: "blue", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 2v20" },
   // Delivered, being judged: an eye.
   requires_review: { label: "Review", tone: "teal", icon: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" },
   // Judged good to merge: a tick in a circle.
-  accepted: { label: "Accepted", tone: "green", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" },
+  accepted: { label: "Verified", tone: "green", icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM8 12l3 3 5-6" },
   // Accepted by a manager, ready to merge: a merge.
   ready_to_merge: { label: "Mergeable", tone: "purple", icon: "M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9" },
   // The pull request can't merge: a warning.

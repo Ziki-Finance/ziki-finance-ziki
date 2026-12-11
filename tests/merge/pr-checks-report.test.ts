@@ -229,15 +229,13 @@ describe("reportPullRequestStatus with checkRuns (#pr-checks)", () => {
     expect(result).toMatchObject({ status: 201, body: { report: { checks: "passing", checkRuns: null } } });
   });
 
-  it("puts Merge in Error from the derived summary when a reported check failed", async () => {
+  it("records a failed check but leaves Merge where it is: the report never moves the ticket (#one-gate)", async () => {
     const result = await reportPullRequestStatus(checker(), scope, "bug1", baseBody({
       checks: undefined,
       checkRuns: [check("Lint", "failed")],
     }));
-    expect(result).toMatchObject({ status: 201 });
-    expect(db.tx.bug.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ id: "bug1", substatus: "ready_to_merge" }) }),
-    );
+    expect(result).toMatchObject({ status: 201, body: { report: { checks: "failing" } } });
+    expect(db.tx.bug.updateMany).not.toHaveBeenCalled();
   });
 
   it("leaves Merge alone when every reported check passed", async () => {

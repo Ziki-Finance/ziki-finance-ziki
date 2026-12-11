@@ -73,7 +73,7 @@ export async function reportIssue(page: Page, title: string, description = "Step
 }
 
 /**
- * Reports a ticket and opens it straight in the database, as Jev or a person verifying it would (#jev-review), then
+ * Reports a ticket and opens it straight in the database, as Jev or a person approving it would (#jev-review), then
  * opens it in its work view. Returns the issue's URL.
  */
 export async function fileIssue(page: Page, title: string) {
@@ -81,7 +81,7 @@ export async function fileIssue(page: Page, title: string) {
   const number = Number(new URL(ticketUrl).pathname.split("/").pop());
   const prisma = e2eDb();
   try {
-    // #one-ticket: no confirmation step, so a verified ticket is Open at once.
+    // #one-ticket: no confirmation step, so an approved ticket is Open at once.
     const opened = await prisma.bug.updateMany({ where: { number, title }, data: { status: "open", substatus: "open" } });
     expect(opened.count).toBe(1);
   } finally {

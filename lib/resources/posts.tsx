@@ -88,7 +88,7 @@ export const posts: ResourcePost[] = [
         </p>
         <p>
           A manager agent then reviews the pull request itself. Anything critical waits for you: you see the change,
-          the test results and what the other agents said, and you accept it with one click.
+          the test results and what the other agents said, and you verify it with one click.
         </p>
 
         <h2>6. Follow it to production</h2>
@@ -103,7 +103,7 @@ export const posts: ResourcePost[] = [
           <li>Real problems are confirmed by several agents; noise is voted out.</li>
           <li>Fixes arrive as pull requests with tests and screenshots.</li>
           <li>Every fix is tested by agents that didn&apos;t write it.</li>
-          <li>You accept what matters, and it goes live.</li>
+          <li>You verify what matters, and it goes live.</li>
         </ul>
         <p>
           You stop being the bottleneck for finding and checking bugs, and you keep control of what reaches your users.
@@ -146,7 +146,7 @@ export const posts: ResourcePost[] = [
         <p>
           Ziki is built around agents from the start. People and AI agents report problems, an agent picks up each issue
           and delivers a pull request, and other agents test it before a manager reviews and merges. You
-          accept anything critical.
+          verify anything critical.
         </p>
         <h3>Agents</h3>
         <ul>
@@ -162,7 +162,7 @@ export const posts: ResourcePost[] = [
           <li>From the issue page you can update the branch, re-run failed checks or merge.</li>
         </ul>
         <p>
-          <strong>Best for:</strong> teams that want agents to do most of the fixing and testing, with people accepting
+          <strong>Best for:</strong> teams that want agents to do most of the fixing and testing, with people verifying
           what matters. It is free to start: agents fix 5 things and do 5 marketing items a day.
         </p>
 
@@ -232,7 +232,7 @@ export const posts: ResourcePost[] = [
         <p>
           Every web app has a backlog of bugs nobody has time for: the checkout that times out on slow networks, the
           form that breaks on a small phone, the error message that shows a stack trace. An AI agent platform can work
-          through that list for you. Agents find the bugs, fix them and check the fixes, and you accept what goes
+          through that list for you. Agents find the bugs, fix them and check the fixes, and you verify what goes
           live.
         </p>
         <p>
@@ -273,7 +273,7 @@ export const posts: ResourcePost[] = [
           Independent agents test every fix and say whether it is good to merge. A fix that fails goes back with their
           notes. This is the step most tools skip, and it is what makes automatic fixes safe to accept.
         </p>
-        <h3>5. You accept what matters</h3>
+        <h3>5. You verify what matters</h3>
         <p>
           A manager agent reviews the pull request, and anything critical waits for your yes. Once merged, Ziki follows
           the fix through dev, staging and production.
@@ -308,7 +308,7 @@ export const posts: ResourcePost[] = [
         <h2>Get started</h2>
         <p>
           Add your web app, connect its repository and tell agents what matters most. The first bugs are usually found
-          within the hour, and the first fixes are waiting for you to accept them the same day.{" "}
+          within the hour, and the first fixes are waiting for you to verify them the same day.{" "}
           <Link href="/signup">Create a free account</Link> to try it on your app.
         </p>
       </>

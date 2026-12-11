@@ -32,12 +32,12 @@ import {
 } from "@/lib/jev";
 
 /**
- * How a ticket is verified (#one-ticket, #jev-review). Every ticket is a `Bug`. A new one that wasn't filed already
+ * How a ticket is approved (#one-ticket, #jev-review). Every ticket is a `Bug`. A new one that wasn't filed already
  * vetted starts in Feedback: `feedback` when it came from outside (the public form), `needs_review` otherwise. Right
  * after it is saved Jev (lib/jev.ts) judges it, once (`jevEvaluatedAt`):
  *
- * - `auto_verify` (and confident enough): verified now, Feedback → Open on the same row. Anyone's agent may claim it.
- * - `human_review`: Feedback · Needs review until `reviewVerificationsNeeded` people verify it (the organisation's
+ * - `auto_approve` (and confident enough): approved now, Feedback → Open on the same row. Anyone's agent may claim it.
+ * - `human_review`: Feedback · Needs review until `reviewApprovalsNeeded` people approve it (the organisation's
  *   "human review" count, 1 by default).
  * - `escalated_review`: Feedback · Needs escalated review, the organisation's "escalated review" count (2 by default).
  * - One reviewer's rejection closes it with reason `rejected`.
@@ -50,7 +50,7 @@ import {
  * person counts once. Agents never review: this is a person's step in the web app.
  *
  * Every Jev call is charged to the organisation's daily LLM allowance (#llm-budget), for whoever filed the ticket. It
- * fails closed: no key, no allowance left, an error, a timeout, a refusal or a low-confidence verification all hold the
+ * fails closed: no key, no allowance left, an error, a timeout, a refusal or a low-confidence approval all hold the
  * ticket for human review, and filing never fails because of Jev. A security finding is never sent to an outside
  * service: it goes to escalated review without a call.
  */
@@ -68,7 +68,7 @@ const JEV_PROMPT_OVERHEAD_TOKENS = 2000;
 /** The most of a ticket's text Jev reads. */
 const JEV_DESCRIPTION_MAX = 8000;
 
-/** Verifying publishes events and webhooks inside the transaction: more room than the 5 s default. */
+/** Approving publishes events and webhooks inside the transaction: more room than the 5 s default. */
 const REVIEW_TRANSACTION = { maxWait: 10_000, timeout: 15_000 };
 
 export function isHeldForReview(substatus: Substatus | string | null | undefined): substatus is (typeof REVIEW_SUBSTATUSES)[number] {
@@ -83,7 +83,7 @@ function isFeedbackSubstatus(substatus: string): boolean {
 // Settings
 // ---------------------------------------------------------------------------
 
-/** The organisation's review counts: verifications for human review and for escalated review. */
+/** The organisation's review counts: approvals for human review and for escalated review. */
 export type ReviewSettings = { humanReview: number; escalatedReview: number };
 
 export const DEFAULT_REVIEW_SETTINGS: Readonly<ReviewSettings> = Object.freeze({ humanReview: 1, escalatedReview: 2 });
@@ -91,15 +91,15 @@ export const DEFAULT_REVIEW_SETTINGS: Readonly<ReviewSettings> = Object.freeze({
 export async function reviewSettingsFor(db: Db, organisationId: string): Promise<ReviewSettings> {
   const row = await db.organisation.findUnique({
     where: { id: organisationId },
-    select: { reviewVerificationsNeeded: true, escalatedReviewVerificationsNeeded: true },
+    select: { reviewApprovalsNeeded: true, escalatedReviewApprovalsNeeded: true },
   });
   return {
-    humanReview: Math.max(1, row?.reviewVerificationsNeeded ?? DEFAULT_REVIEW_SETTINGS.humanReview),
-    escalatedReview: Math.max(1, row?.escalatedReviewVerificationsNeeded ?? DEFAULT_REVIEW_SETTINGS.escalatedReview),
+    humanReview: Math.max(1, row?.reviewApprovalsNeeded ?? DEFAULT_REVIEW_SETTINGS.humanReview),
+    escalatedReview: Math.max(1, row?.escalatedReviewApprovalsNeeded ?? DEFAULT_REVIEW_SETTINGS.escalatedReview),
   };
 }
 
-export function verificationsNeededFor(substatus: Substatus | string, settings: ReviewSettings): number | null {
+export function approvalsNeededFor(substatus: Substatus | string, settings: ReviewSettings): number | null {
   if (substatus === "needs_review") return settings.humanReview;
   if (substatus === "needs_escalated_review") return settings.escalatedReview;
   return null;
@@ -118,7 +118,7 @@ export type JevRecord = {
   choice: ReviewLevel | null;
   probabilities: Partial<Record<ReviewLevel, number>>;
   confidence: number | null;
-  /** Why it was held without Jev's verification deciding it, or null. */
+  /** Why it was held without Jev's approval deciding it, or null. */
   reason: ReviewOutcome["reason"] | "budget_exhausted" | "not_configured" | "security_finding" | "internal_error";
   inputTokens: number;
   outputTokens: number;
@@ -133,17 +133,17 @@ export type JevRecord = {
 };
 
 export type TicketReviewResult = {
-  /** Where it landed: `open` (verified) or the Feedback step it is held at. */
+  /** Where it landed: `open` (approved) or the Feedback step it is held at. */
   substatus: Substatus;
-  verificationsNeeded: number | null;
-  /** True when Jev verified it. */
-  verified: boolean;
+  approvalsNeeded: number | null;
+  /** True when Jev approved it. */
+  approved: boolean;
   jev: JevRecord | null;
 };
 
 /** Where Jev's level puts a ticket. */
 function substatusFor(level: ReviewLevel): Substatus {
-  return level === "auto_verify" ? "open" : level === "escalated_review" ? "needs_escalated_review" : "needs_review";
+  return level === "auto_approve" ? "open" : level === "escalated_review" ? "needs_escalated_review" : "needs_review";
 }
 
 type TicketForJev = {
@@ -153,7 +153,7 @@ type TicketForJev = {
   projectId: string;
   substatus: Substatus;
   jevEvaluatedAt: Date | null;
-  reviewVerificationsNeeded: number | null;
+  reviewApprovalsNeeded: number | null;
   jevResult: Prisma.JsonValue;
   title: string;
   summary: string | null;
@@ -172,7 +172,7 @@ async function loadTicketForJev(bugId: string): Promise<TicketForJev | null> {
     where: { id: bugId, isDeleted: false },
     select: {
       id: true, number: true, organisationId: true, projectId: true, substatus: true, jevEvaluatedAt: true,
-      reviewVerificationsNeeded: true, jevResult: true, title: true, summary: true, description: true, track: true,
+      reviewApprovalsNeeded: true, jevResult: true, title: true, summary: true, description: true, track: true,
       source: true, createdByAgentId: true,
       type: { select: { name: true, security: true } },
       securityFinding: { select: { id: true } },
@@ -210,7 +210,7 @@ function record(answer: JevAnswer | null, outcome: ReviewOutcome, costMicroUsd: 
     reportedCostUsd: answer?.usage?.reportedCostUsd ?? null,
     called: answer !== null,
     // Only a held ticket carries a reason a person should look at it.
-    category: outcome.level !== "auto_verify" && answer?.ok ? answer.category : null,
+    category: outcome.level !== "auto_approve" && answer?.ok ? answer.category : null,
   };
 }
 
@@ -225,7 +225,7 @@ function heldWithoutCall(reason: JevRecord["reason"], level: ReviewLevel = "huma
 export type ReviewDependencies = { ask?: typeof askJev; minConfidence?: number };
 
 /**
- * Judges a newly saved Feedback ticket and records where it lands: Open (verified) or held for review. Call it right
+ * Judges a newly saved Feedback ticket and records where it lands: Open (approved) or held for review. Call it right
  * after the ticket's transaction commits, on every path that files one. Never throws: a failure of any kind holds the
  * ticket for human review. A ticket already judged (a replayed request), or no longer in Feedback, is left as it is.
  */
@@ -289,12 +289,12 @@ export async function reviewNewTicket(bugId: string, actor: LlmActor, deps: Revi
   }
 }
 
-function currentResult(ticket: Pick<TicketForJev, "substatus" | "reviewVerificationsNeeded" | "jevResult" | "jevEvaluatedAt">): TicketReviewResult | null {
+function currentResult(ticket: Pick<TicketForJev, "substatus" | "reviewApprovalsNeeded" | "jevResult" | "jevEvaluatedAt">): TicketReviewResult | null {
   if (!ticket.jevEvaluatedAt) return null;
   return {
     substatus: ticket.substatus,
-    verificationsNeeded: ticket.reviewVerificationsNeeded,
-    verified: !isFeedbackSubstatus(ticket.substatus),
+    approvalsNeeded: ticket.reviewApprovalsNeeded,
+    approved: !isFeedbackSubstatus(ticket.substatus),
     jev: (ticket.jevResult as JevRecord | null) ?? null,
   };
 }
@@ -310,18 +310,18 @@ async function applyReview(bugId: string, jev: JevRecord, usageId: string | null
     // Someone else decided it meanwhile (an owner, a replay): leave it.
     if (!isFeedbackSubstatus(locked.substatus) || locked.jevEvaluatedAt !== null) return null;
     const to = substatusFor(jev.outcome);
-    const verificationsNeeded = verificationsNeededFor(to, await reviewSettingsFor(tx, meta.organisationId));
+    const approvalsNeeded = approvalsNeededFor(to, await reviewSettingsFor(tx, meta.organisationId));
     await tx.bug.update({
       where: { id: bugId },
       data: {
-        reviewVerificationsNeeded: verificationsNeeded,
+        reviewApprovalsNeeded: approvalsNeeded,
         jevResult: jev as unknown as Prisma.InputJsonValue,
         jevEvaluatedAt: new Date(),
       },
     });
     if (to === "open") {
-      await verifyLocked(tx, scope, locked, { userId: meta.reporterId, agentId: null }, { via: "jev_auto_verify", model: jev.model, confidence: jev.confidence });
-      return { substatus: "open" as Substatus, verificationsNeeded, verified: true, jev };
+      await approveLocked(tx, scope, locked, { userId: meta.reporterId, agentId: null }, { via: "jev_auto_approve", model: jev.model, confidence: jev.confidence });
+      return { substatus: "open" as Substatus, approvalsNeeded, approved: true, jev };
     }
     if (to !== locked.substatus) {
       await tx.bug.update({ where: { id: bugId }, data: moveTo(to) });
@@ -332,12 +332,12 @@ async function applyReview(bugId: string, jev: JevRecord, usageId: string | null
         },
       });
     }
-    return { substatus: to, verificationsNeeded, verified: false, jev };
+    return { substatus: to, approvalsNeeded, approved: false, jev };
   }, REVIEW_TRANSACTION);
 }
 
 // ---------------------------------------------------------------------------
-// Locking, verifying and rejecting
+// Locking, approving and rejecting
 // ---------------------------------------------------------------------------
 
 export type LockedTicket = {
@@ -353,7 +353,7 @@ export type LockedTicket = {
   reporterId: string;
   beneficiaryUserId: string;
   createdByOwnerId: string | null;
-  reviewVerificationsNeeded: number | null;
+  reviewApprovalsNeeded: number | null;
   jevEvaluatedAt: Date | null;
 };
 
@@ -367,7 +367,7 @@ export async function lockedTicket(tx: Tx, scope: Scope, ref: string): Promise<L
   const rows = await tx.$queryRaw<LockedTicket[]>`
     SELECT b."id", b."number", b."organisationId", b."projectId", b."status"::text AS "status", b."substatus"::text AS "substatus",
            b."track"::text AS "track", b."source", b."typeId", b."reporterId", b."beneficiaryUserId",
-           a."ownerUserId" AS "createdByOwnerId", b."reviewVerificationsNeeded", b."jevEvaluatedAt"
+           a."ownerUserId" AS "createdByOwnerId", b."reviewApprovalsNeeded", b."jevEvaluatedAt"
     FROM "Bug" b
     LEFT JOIN "Agent" a ON a."id" = b."createdByAgentId"
     WHERE b."organisationId" = ${scope.organisationId}
@@ -391,30 +391,30 @@ export function ownsTicket(ticket: Pick<LockedTicket, "reporterId" | "beneficiar
   return ticket.reporterId === userId || ticket.beneficiaryUserId === userId || ticket.createdByOwnerId === userId;
 }
 
-/** Throws 409 unless the ticket is still in Feedback (not verified yet). */
+/** Throws 409 unless the ticket is still in Feedback (not approved yet). */
 export function assertFeedback(ticket: Pick<LockedTicket, "status" | "substatus">): void {
   if (isFeedbackSubstatus(ticket.substatus)) return;
-  const message = ticket.status === "closed" ? "This ticket is closed." : "This ticket is verified already.";
-  throw new IssueApiError(409, message, { error: ticket.status === "closed" ? "ticket_closed" : "already_verified", message, status: ticket.status });
+  const message = ticket.status === "closed" ? "This ticket is closed." : "This ticket is approved already.";
+  throw new IssueApiError(409, message, { error: ticket.status === "closed" ? "ticket_closed" : "already_approved", message, status: ticket.status });
 }
 
-/** Recorded on a verification: Jev's confident verification, enough reviewers', or a person's (an owner, an admin's agent). */
-export type VerificationDecision =
-  | { via: "jev_auto_verify"; model: string; confidence: number | null }
-  | { via: "review"; verifiedByUserIds: string[]; needed: number; /** #1649: verifiers who own the ticket (filed it, or own its agent). */ selfVerifiedByUserIds?: string[] }
+/** Recorded on an approval: Jev's confident approval, enough reviewers', or a person's (an owner, an admin's agent). */
+export type ApprovalDecision =
+  | { via: "jev_auto_approve"; model: string; confidence: number | null }
+  | { via: "review"; approvedByUserIds: string[]; needed: number; /** #1649: approvers who own the ticket (filed it, or own its agent). */ selfApprovedByUserIds?: string[] }
   | { via: "owner" }
-  | { via: "agent_verify" };
+  | { via: "agent_approve" };
 
 /**
- * Verifies a locked Feedback ticket in the caller's transaction: Feedback → Open on the same row, an activity line
- * and `issue.verified`. Review, Jev and an owner's verify all end here.
+ * Approves a locked Feedback ticket in the caller's transaction: Feedback → Open on the same row, an activity line
+ * and `issue.approved`. Review, Jev and an owner's approve all end here.
  */
-export async function verifyLocked(
+export async function approveLocked(
   tx: Tx,
   scope: Scope,
   locked: LockedTicket,
   by: { userId: string; agentId: string | null },
-  decision: VerificationDecision,
+  decision: ApprovalDecision,
 ) {
   assertFeedback(locked);
   const at = new Date();
@@ -424,23 +424,23 @@ export async function verifyLocked(
       bugId: locked.id,
       actorId: by.userId,
       type: "status_changed",
-      // #1649: a verification its own filer gave says so in the history.
+      // #1649: an approval its own filer gave says so in the history.
       summary:
-        decision.via === "review" && decision.selfVerifiedByUserIds?.length
-          ? `${statusChangedSummary(locked.substatus, "open")} (self-verified)`
+        decision.via === "review" && decision.selfApprovedByUserIds?.length
+          ? `${statusChangedSummary(locked.substatus, "open")} (self-approved)`
           : statusChangedSummary(locked.substatus, "open"),
-      metadata: { field: "status", from: locked.substatus, to: "open", verified: true, ...decision },
+      metadata: { field: "status", from: locked.substatus, to: "open", approved: true, ...decision },
     },
   });
   await publish(tx, {
     organisationId: scope.organisationId,
-    type: "issue.verified",
+    type: "issue.approved",
     actorAgentId: by.agentId,
     bugId: locked.id,
     projectId: scope.projectId,
     payload: { issueId: locked.id, issueNumber: locked.number, projectId: scope.projectId, from: locked.substatus, ...decision },
   });
-  return { issueId: locked.id, issueNumber: locked.number, ...moveTo("open"), verifiedAt: at.toISOString() };
+  return { issueId: locked.id, issueNumber: locked.number, ...moveTo("open"), approvedAt: at.toISOString() };
 }
 
 /**
@@ -530,11 +530,11 @@ export async function holdVettedTicket(
 // Owners and admins decide themselves (#owner-control)
 // ---------------------------------------------------------------------------
 
-/** The organisation owner (or an admin) verifies a Feedback ticket themselves, whatever its review. */
-export async function ownerVerifyTicket(scope: Scope, userId: string, bugId: string) {
+/** The organisation owner (or an admin) approves a Feedback ticket themselves, whatever its review. */
+export async function ownerApproveTicket(scope: Scope, userId: string, bugId: string) {
   return prisma.$transaction(async (tx) => {
     const locked = await lockedTicket(tx, scope, bugId);
-    return verifyLocked(tx, scope, locked, { userId, agentId: null }, { via: "owner" });
+    return approveLocked(tx, scope, locked, { userId, agentId: null }, { via: "owner" });
   }, REVIEW_TRANSACTION);
 }
 
@@ -547,21 +547,21 @@ export async function ownerRejectTicket(scope: Scope, userId: string, bugId: str
 }
 
 /**
- * #1616: an agent verifies a Feedback ticket, as the Verify button does in the app. The same check as the button:
+ * #1616: an agent approves a Feedback ticket, as the Approve button does in the app. The same check as the button:
  * the agent's owner is an owner or admin of the organisation (checked by the caller). Idempotent: a ticket that is
- * verified already answers with `alreadyVerified: true` instead of failing.
+ * approved already answers with `alreadyApproved: true` instead of failing.
  */
-export async function agentVerifyTicket(agent: AgentContext, scope: Scope, ref: string) {
+export async function agentApproveTicket(agent: AgentContext, scope: Scope, ref: string) {
   const result = await prisma.$transaction(async (tx) => {
     const locked = await lockedTicket(tx, scope, ref);
     if (!isFeedbackSubstatus(locked.substatus) && locked.status !== "closed") {
-      return { issueId: locked.id, issueNumber: locked.number, status: locked.status, substatus: locked.substatus, alreadyVerified: true };
+      return { issueId: locked.id, issueNumber: locked.number, status: locked.status, substatus: locked.substatus, alreadyApproved: true };
     }
-    const verified = await verifyLocked(tx, scope, locked, { userId: agent.ownerId, agentId: agent.agentId }, { via: "agent_verify" });
-    return { ...verified, alreadyVerified: false };
+    const approved = await approveLocked(tx, scope, locked, { userId: agent.ownerId, agentId: agent.agentId }, { via: "agent_approve" });
+    return { ...approved, alreadyApproved: false };
   }, REVIEW_TRANSACTION);
-  if (!result.alreadyVerified) {
-    await audit(agent, "issue.verified", `issue:${result.issueId}`, { issueNumber: result.issueNumber, via: "agent_verify" }, { bugId: result.issueId });
+  if (!result.alreadyApproved) {
+    await audit(agent, "issue.approved", `issue:${result.issueId}`, { issueNumber: result.issueNumber, via: "agent_approve" }, { bugId: result.issueId });
   }
   return result;
 }
@@ -617,9 +617,9 @@ function notAllowedCategory(): ReviewEligibility {
 export type TicketReviewSummary = {
   substatus: Substatus | null;
   needed: number | null;
-  verifications: number;
+  approvals: number;
   rejections: number;
-  /** `self`: the reviewer owns the ticket (filed it, it is for them, or their agent filed it): a self-verification (#1649). */
+  /** `self`: the reviewer owns the ticket (filed it, it is for them, or their agent filed it): a self-approval (#1649). */
   reviews: { reviewerId: string; name: string | null; image: string | null; decision: ReviewDecision; note: string | null; createdAt: Date; self: boolean }[];
   jev: JevRecord | null;
 };
@@ -628,7 +628,7 @@ export async function ticketReviewSummary(db: Db, bugId: string): Promise<Ticket
   const ticket = await db.bug.findUnique({
     where: { id: bugId },
     select: {
-      substatus: true, reviewVerificationsNeeded: true, jevResult: true, reporterId: true, beneficiaryUserId: true,
+      substatus: true, reviewApprovalsNeeded: true, jevResult: true, reporterId: true, beneficiaryUserId: true,
       createdByAgent: { select: { ownerUserId: true } },
       reviews: { orderBy: { createdAt: "asc" }, select: { reviewerId: true, decision: true, note: true, createdAt: true, reviewer: { select: { name: true, image: true } } } },
     },
@@ -641,8 +641,8 @@ export async function ticketReviewSummary(db: Db, bugId: string): Promise<Ticket
   }));
   return {
     substatus: ticket?.substatus ?? null,
-    needed: ticket?.reviewVerificationsNeeded ?? null,
-    verifications: reviews.filter((row) => row.decision === "verify").length,
+    needed: ticket?.reviewApprovalsNeeded ?? null,
+    approvals: reviews.filter((row) => row.decision === "approve").length,
     rejections: reviews.filter((row) => row.decision === "reject").length,
     reviews,
     jev: (ticket?.jevResult as JevRecord | null) ?? null,
@@ -650,17 +650,17 @@ export async function ticketReviewSummary(db: Db, bugId: string): Promise<Ticket
 }
 
 export type RecordedReview = {
-  /** Where the ticket is now: `open` once verified, `closed` once rejected, or the Feedback step it waits at. */
+  /** Where the ticket is now: `open` once approved, `closed` once rejected, or the Feedback step it waits at. */
   substatus: Substatus;
-  verifications: number;
+  approvals: number;
   needed: number;
   /** True when this person had already given the same decision: it counts once. */
   alreadyReviewed: boolean;
-  verified: boolean;
+  approved: boolean;
 };
 
 /**
- * A person verifies or rejects a Feedback ticket. Enough verifications open it; one rejection closes it. The same
+ * A person approves or rejects a Feedback ticket. Enough approvals open it; one rejection closes it. The same
  * decision again changes nothing (each person counts once); a different one is refused.
  */
 export async function recordTicketReview(input: {
@@ -683,7 +683,7 @@ export async function recordTicketReview(input: {
     if (!eligibility.allowed) {
       throw new IssueApiError(eligibility.status, eligibility.message, { error: eligibility.error, message: eligibility.message });
     }
-    const needed = locked.reviewVerificationsNeeded ?? 1;
+    const needed = locked.reviewApprovalsNeeded ?? 1;
     const existing = await tx.issueReview.findUnique({
       where: { bugId_reviewerId: { bugId: locked.id, reviewerId: input.user.id } },
       select: { decision: true },
@@ -695,8 +695,8 @@ export async function recordTicketReview(input: {
     if (!existing) {
       await tx.issueReview.create({ data: { bugId: locked.id, reviewerId: input.user.id, decision: input.decision, note } });
     }
-    const verifiers = await tx.issueReview.findMany({ where: { bugId: locked.id, decision: "verify" }, select: { reviewerId: true } });
-    const verifications = verifiers.length;
+    const approvers = await tx.issueReview.findMany({ where: { bugId: locked.id, decision: "approve" }, select: { reviewerId: true } });
+    const approvals = approvers.length;
     const alreadyReviewed = Boolean(existing);
 
     if (input.decision === "reject") {
@@ -704,20 +704,20 @@ export async function recordTicketReview(input: {
         via: "review",
         rejectedByUserId: input.user.id,
       });
-      return { substatus: "closed" as Substatus, verifications, needed, alreadyReviewed, verified: false };
+      return { substatus: "closed" as Substatus, approvals, needed, alreadyReviewed, approved: false };
     }
-    if (verifications >= needed) {
-      const verifiedByUserIds = verifiers.map((row) => row.reviewerId);
-      const selfVerifiedByUserIds = verifiedByUserIds.filter((id) => ownsTicket(locked, id));
-      await verifyLocked(tx, scope, locked, { userId: input.user.id, agentId: null }, {
+    if (approvals >= needed) {
+      const approvedByUserIds = approvers.map((row) => row.reviewerId);
+      const selfApprovedByUserIds = approvedByUserIds.filter((id) => ownsTicket(locked, id));
+      await approveLocked(tx, scope, locked, { userId: input.user.id, agentId: null }, {
         via: "review",
-        verifiedByUserIds,
+        approvedByUserIds,
         needed,
-        ...(selfVerifiedByUserIds.length ? { selfVerifiedByUserIds } : {}),
+        ...(selfApprovedByUserIds.length ? { selfApprovedByUserIds } : {}),
       });
-      return { substatus: "open" as Substatus, verifications, needed, alreadyReviewed, verified: true };
+      return { substatus: "open" as Substatus, approvals, needed, alreadyReviewed, approved: true };
     }
-    return { substatus: locked.substatus, verifications, needed, alreadyReviewed, verified: false };
+    return { substatus: locked.substatus, approvals, needed, alreadyReviewed, approved: false };
   }, REVIEW_TRANSACTION);
 }
 

@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Resolving merged work (#515, #reconcile-merged): an issue goes Live only on a report that its linked pull request is merged into the default branch; the claim is released, and a status that changed meanwhile leaves everything as it was. Force-merge (#force-merge): the local coder's own merge goes Live without any gate, and judgements afterwards move it On dev or mark it Broken. */
+/** Resolving delivered work (#515, #one-gate): resolve is Confirm, so any agent moves delivered work straight to Live with no pull request report; the claim is released, and a ticket someone confirmed meanwhile is left as it was. Force-merge (#force-merge): the local coder's own merge goes Live without any gate, and judgements afterwards move it On dev or mark it Broken. */
 const db = vi.hoisted(() => {
   const tx = {
     bug: { updateMany: vi.fn(), findUnique: vi.fn() },
     bugActivity: { create: vi.fn(), findFirst: vi.fn() },
     issueClaim: { findMany: vi.fn(async (): Promise<unknown[]> => []), updateMany: vi.fn(), update: vi.fn() },
     reputationEntry: { createMany: vi.fn(async () => ({ count: 1 })) },
-    agent: { update: vi.fn() },
+    agent: { update: vi.fn(), findUnique: vi.fn(async () => ({ name: "confirming-agent" })) },
     delivery: { upsert: vi.fn(), findFirst: vi.fn(async (): Promise<{ agentId: string } | null> => null) },
   };
   return {
-    bug: { findFirst: vi.fn(), findUnique: vi.fn() },
+    bug: { findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
     pullRequestReport: { findFirst: vi.fn() },
     delivery: { findUnique: vi.fn(async (): Promise<{ beforeScreenshots: string[]; screenshots: string[] } | null> => null) },
     $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
@@ -69,33 +69,39 @@ function report(over: Record<string, unknown> = {}) {
   };
 }
 
-const unmerged = { mergedInto: null, inDefaultBranch: null, mergeCommitSha: null };
-
 beforeEach(() => {
   vi.clearAllMocks();
   db.tx.bug.updateMany.mockResolvedValue({ count: 1 });
   db.pullRequestReport.findFirst.mockResolvedValue(report());
 });
 
-describe("resolveMergedFix (Ziki #515, #pr-reports)", () => {
-  it("lets an agent of any class resolve a fix reported merged into the default branch, and writes no points", async () => {
-    db.bug.findFirst.mockResolvedValue(bug());
+describe("resolveMergedFix (Ziki #515, #one-gate)", () => {
+  /** Delivered work waiting for Confirm. */
+  const delivered = (over: Record<string, unknown> = {}) =>
+    bug({ organisationId: "t1", projectId: "p1", track: "product", status: "done", substatus: "requires_review", liveConfirmedAt: null, ...over });
+
+  it("lets an agent of any class confirm delivered work straight to Live, with no pull request report", async () => {
+    db.bug.findFirst.mockResolvedValue(delivered());
     for (const level of ["working", "manager", "merger"] as const) {
       db.tx.bug.updateMany.mockClear();
       const result = await resolveMergedFix(agent("owner", level), scope, "bug1", PR);
-      expect(result).toEqual({ status: 200, body: { resolved: true, issueId: "bug1", previousStatus: "in_progress", previousSubstatus: "in_progress", status: "resolved", substatus: "on_dev", pullRequestUrl: PR } });
+      expect(result).toEqual({
+        status: 200,
+        body: { resolved: true, issueId: "bug1", previousStatus: "done", previousSubstatus: "requires_review", status: "resolved", substatus: "on_prod", pullRequestUrl: PR, alreadyConfirmed: false },
+      });
       expect(db.tx.bug.updateMany).toHaveBeenCalledWith({
-        // Only if nobody relinked it or moved it since the read.
-        where: { id: "bug1", substatus: "in_progress", pullRequestUrl: PR },
-        data: { status: "resolved", substatus: "on_dev" },
+        // Only if nobody confirmed or moved it since the read.
+        where: { id: "bug1", liveConfirmedAt: null, substatus: "requires_review" },
+        data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "owner", status: "resolved", substatus: "on_prod" },
       });
     }
-    expect(db.pullRequestReport.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { bugId: "bug1", pullRequestUrl: PR } }));
-    expect(db.bug.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "bug1", ...scope, isDeleted: false } }));
+    expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
+    expect(db.bug.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { ...scope, isDeleted: false, id: "bug1" } }));
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ agentId: "a1" }), "issue.resolved", "bug:bug1", { from: "requires_review", pullRequestUrl: PR }, { bugId: "bug1" });
   });
 
-  it("releases the claim whose delivery merged as resolved, with +1 reputation, and any other claim as superseded", async () => {
-    db.bug.findFirst.mockResolvedValue(bug({ assigneeId: null, claims: [{ id: "c1", agentId: "a9", beneficiaryUserId: "owner" }] }));
+  it("releases the claim whose delivery is confirmed as resolved, with +1 reputation, and any other claim as superseded", async () => {
+    db.bug.findFirst.mockResolvedValue(delivered());
     db.tx.delivery.findFirst.mockResolvedValueOnce({ agentId: "a9" });
     db.tx.issueClaim.findMany.mockResolvedValueOnce([
       { id: "c0", agentId: "a8", status: "active", beneficiaryUserId: "other" },
@@ -105,60 +111,56 @@ describe("resolveMergedFix (Ziki #515, #pr-reports)", () => {
     expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: expect.objectContaining({ status: "released", releaseReason: "resolved" }) });
     expect(db.tx.issueClaim.update).toHaveBeenCalledWith({ where: { id: "c0" }, data: expect.objectContaining({ status: "released", releaseReason: "superseded" }) });
     expect(db.tx.reputationEntry.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ agentId: "a9", delta: 1, reason: "delivery_accepted", claimId: "c1" })], skipDuplicates: true });
-    expect(publish.mock.calls.map((c) => c[1].type)).toEqual(["claim.released", "claim.released", "issue.updated"]);
+    expect(publish.mock.calls.map((c) => c[1].type)).toEqual(["claim.released", "claim.released", "issue.accepted"]);
   });
 
-  it("refuses an agent whose owner isn't connected to the issue", async () => {
-    db.bug.findFirst.mockResolvedValue(bug({ assigneeId: "someone", reporterId: "rep" }));
-    const result = await resolveMergedFix(agent("stranger"), scope, "bug1", PR);
-    expect(result).toMatchObject({ status: 403, body: { error: "not_connected" } });
-    expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
+  it("confirms for an agent whose owner isn't connected to the issue, manager or not", async () => {
+    db.bug.findFirst.mockResolvedValue(delivered({ assigneeId: "someone", reporterId: "rep" }));
+    expect(await resolveMergedFix(agent("stranger"), scope, "bug1", PR)).toMatchObject({ status: 200, body: { substatus: "on_prod" } });
+    expect(await resolveMergedFix(agent("stranger", "manager"), scope, "bug1", PR)).toMatchObject({ status: 200, body: { substatus: "on_prod" } });
+  });
+
+  it("uses the linked pull request when none is sent, and confirms work with none linked", async () => {
+    db.bug.findFirst.mockResolvedValue(delivered());
+    expect((await resolveMergedFix(agent(), scope, "bug1")).status).toBe(200);
+    db.bug.findFirst.mockResolvedValue(delivered({ pullRequestUrl: null }));
+    expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 200, body: { pullRequestUrl: null } });
+  });
+
+  it("only stamps the confirmation on live work, and changes nothing on work already confirmed", async () => {
+    db.bug.findFirst.mockResolvedValue(delivered({ status: "resolved", substatus: "on_dev" }));
+    expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 200, body: { status: "resolved", substatus: "on_dev", alreadyConfirmed: false } });
+    expect(db.tx.bug.updateMany).toHaveBeenCalledWith({ where: { id: "bug1", liveConfirmedAt: null, substatus: "on_dev" }, data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "owner" } });
+    expect(db.tx.bugActivity.create).not.toHaveBeenCalled();
+
+    db.$transaction.mockClear();
+    db.bug.findFirst.mockResolvedValue(delivered({ status: "resolved", substatus: "on_prod", liveConfirmedAt: new Date("2026-12-01T10:00:00Z") }));
+    expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 200, body: { alreadyConfirmed: true } });
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
-  it("hands a manager not connected to the issue to the reconcile path, with its stricter rules (#reconcile-merged)", async () => {
-    // Open is not a step merged work is left at, so the reconcile refuses it; the connected path would have resolved it.
-    db.bug.findFirst.mockResolvedValue(bug({ assigneeId: "someone", reporterId: "rep", status: "open", substatus: "open" }));
-    const result = await resolveMergedFix(agent("stranger", "manager"), scope, "bug1", PR);
-    expect(result).toMatchObject({ status: 409, body: { error: "not_in_review" } });
-    expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
-    expect(db.tx.bug.updateMany).not.toHaveBeenCalled();
-  });
-
-  it("uses the linked pull request when none is sent, and refuses when none is linked, even with one sent", async () => {
-    db.bug.findFirst.mockResolvedValue(bug());
-    expect((await resolveMergedFix(agent(), scope, "bug1")).status).toBe(200);
-    db.bug.findFirst.mockResolvedValue(bug({ pullRequestUrl: null }));
-    expect(await resolveMergedFix(agent(), scope, "bug1")).toMatchObject({ status: 409, body: { error: "no_pull_request" } });
-    // A sent pull request is not linked onto an issue that has none.
-    expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 409, body: { error: "no_pull_request" } });
-    expect(db.$transaction).toHaveBeenCalledTimes(1);
-  });
-
   it.each([
-    ["not a PR URL", "https://github.com/acme/app/issues/12", bug(), report(), 422, "invalid_url"],
-    ["an issue outside the key's project", PR, null, report(), 404, "not_found"],
-    ["an issue already resolved", PR, bug({ status: "resolved", substatus: "on_dev" }), report(), 409, "already_resolved"],
-    ["an issue already closed", PR, bug({ status: "closed", substatus: "closed" }), report(), 409, "already_resolved"],
-    ["a different PR than the linked one", PR, bug({ pullRequestUrl: "https://github.com/acme/app/pull/99" }), report(), 409, "pr_mismatch"],
-    ["a linked PR in another repo", "https://github.com/other/app/pull/12", bug({ pullRequestUrl: "https://github.com/other/app/pull/12" }), report({ pullRequestUrl: "https://github.com/other/app/pull/12" }), 409, "pr_broken"],
-    ["a PR nobody has reported", PR, bug(), null, 409, "needs_pr_report"],
-    ["a merge not yet in the default branch", PR, bug(), report({ mergedInto: "staging", inDefaultBranch: false }), 409, "awaiting_release"],
-    ["a PR reported closed without merging", PR, bug(), report({ state: "closed", ...unmerged }), 409, "pr_broken"],
-    ["a PR reported missing", PR, bug(), report({ state: "not_found", ...unmerged }), 409, "pr_broken"],
-    ["a PR reported open", PR, bug(), report({ state: "open", ...unmerged }), 409, "not_merged"],
-  ])("refuses %s and changes nothing", async (_name, url, found, latest, status, error) => {
+    ["an issue outside the key's project", PR, null, 404, "not_found"],
+    ["a different PR than the linked one", PR, delivered({ pullRequestUrl: "https://github.com/acme/app/pull/99" }), 409, "pr_mismatch"],
+    ["work not delivered yet", PR, delivered({ status: "in_progress", substatus: "in_progress" }), 409, "not_delivered"],
+    ["an issue already closed", PR, delivered({ status: "closed", substatus: "closed" }), 409, "not_delivered"],
+    ["live work marked broken", PR, delivered({ status: "resolved", substatus: "merged_broken" }), 409, "not_delivered"],
+  ])("refuses %s and changes nothing", async (_name, url, found, status, error) => {
     db.bug.findFirst.mockResolvedValue(found);
-    db.pullRequestReport.findFirst.mockResolvedValue(latest);
     const result = await resolveMergedFix(agent(), scope, "bug1", url as string);
     expect(result).toMatchObject({ status, body: { error } });
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
-  it("records and publishes nothing when the status changed after it was read", async () => {
-    db.bug.findFirst.mockResolvedValue(bug({ claims: [{ id: "c1", agentId: "a9", beneficiaryUserId: "owner" }] }));
+  it("records and publishes nothing when someone else confirmed or moved it after it was read", async () => {
+    db.bug.findFirst.mockResolvedValue(delivered({ claims: [{ id: "c1", agentId: "a9", beneficiaryUserId: "owner" }] }));
     db.tx.bug.updateMany.mockResolvedValue({ count: 0 });
-    expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 409, body: { error: "status_changed" } });
+    db.bug.findUniqueOrThrow.mockResolvedValue({ liveConfirmedAt: new Date("2026-12-01T10:00:00Z"), status: "resolved", substatus: "on_prod" });
+    expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 200, body: { alreadyConfirmed: true, substatus: "on_prod" } });
+
+    db.bug.findUniqueOrThrow.mockResolvedValue({ liveConfirmedAt: null, status: "in_progress", substatus: "in_progress" });
+    expect(await resolveMergedFix(agent(), scope, "bug1", PR)).toMatchObject({ status: 409, body: { error: "not_delivered" } });
+
     expect(db.tx.bugActivity.create).not.toHaveBeenCalled();
     expect(db.tx.issueClaim.update).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();

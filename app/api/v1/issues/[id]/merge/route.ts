@@ -25,7 +25,7 @@ import { checkPostForSecrets, stringsIn } from "@/lib/security/secret-guard";
  * it sets `ready_to_merge`, and the merger agent merges on GitHub. A reject
  * sends it back to `in_progress`. Reviewing again replaces the agent's review.
  * Marketing work (#M-API-5) has no pull request: an accept moves it from
- * Delivered · Accepted straight to Live · Published.
+ * Delivered · Verified straight to Live · Published.
  * A bare review is 400; a failed rule answers 409 with `missing` named, or with
  * the pull request's error (`needs_pr_report`, `already_merged`,
  * `awaiting_release`, `pr_broken`, `pr_not_ready`). GET /issues/{id}/merge-reviews lists them.

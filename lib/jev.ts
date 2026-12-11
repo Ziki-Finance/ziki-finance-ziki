@@ -11,17 +11,17 @@ import { REVIEW_CATEGORIES, REVIEW_CATEGORY_MEANING, isReviewCategory, type Revi
  *
  * This module only makes the call and reads the answer. What the idea then becomes (live, or held for review), the
  * budget and the record are lib/idea-review.ts. It fails closed: a missing key, an HTTP error, a timeout, a refusal or
- * a malformed answer is a failure, and a failure never verifies anything.
+ * a malformed answer is a failure, and a failure never approves anything.
  */
 
 export const JEV_DEFAULT_MODEL = "typesafe/jev-1.14";
 export const JEV_ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
 /** How long we wait for Jev before treating the call as failed. */
 export const JEV_TIMEOUT_MS = 10_000;
-/** The least confidence an `auto_verify` answer needs to make an idea live without anyone looking at it. */
-export const JEV_AUTO_VERIFY_MIN_CONFIDENCE = 0.7;
+/** The least confidence an `auto_approve` answer needs to make an idea live without anyone looking at it. */
+export const JEV_AUTO_APPROVE_MIN_CONFIDENCE = 0.7;
 
-export const REVIEW_LEVELS = ["auto_verify", "human_review", "escalated_review"] as const;
+export const REVIEW_LEVELS = ["auto_approve", "human_review", "escalated_review"] as const;
 export type ReviewLevel = (typeof REVIEW_LEVELS)[number];
 
 /** The OpenRouter key: `OPEN_ROUTER_KEY`, or the spellings OpenRouter's own docs use. Empty when none is set. */
@@ -39,7 +39,7 @@ export const REVIEW_LEVEL_QUESTION = {
     type: "choice",
     instructions: "Decide how much human review this newly submitted ticket needs before agents may work on it.",
     criteria: {
-      auto_verify: "Clear, safe, on-topic, non-duplicate-looking, low-risk ticket that agents can work on immediately.",
+      auto_approve: "Clear, safe, on-topic, non-duplicate-looking, low-risk ticket that agents can work on immediately.",
       human_review: "Unclear, possibly off-topic, low quality, or moderately risky; one more person should check it.",
       escalated_review:
         "Potentially harmful, abusive, spam, security-sensitive, legal/privacy-sensitive or high-impact; two people must check it.",
@@ -211,15 +211,15 @@ export type ReviewOutcome = {
 };
 
 /**
- * What Jev's answer means for the idea. Only a confident `auto_verify` makes it live; a failure of any kind is human
- * review (never verification); `escalated_review` stays escalated.
+ * What Jev's answer means for the idea. Only a confident `auto_approve` makes it live; a failure of any kind is human
+ * review (never approval); `escalated_review` stays escalated.
  */
 export function reviewOutcome(answer: JevAnswer, options: { minConfidence?: number } = {}): ReviewOutcome {
   if (!answer.ok) return { level: "human_review", reason: answer.reason };
-  if (answer.choice === "auto_verify") {
-    const minConfidence = options.minConfidence ?? JEV_AUTO_VERIFY_MIN_CONFIDENCE;
+  if (answer.choice === "auto_approve") {
+    const minConfidence = options.minConfidence ?? JEV_AUTO_APPROVE_MIN_CONFIDENCE;
     if (answer.confidence === null || answer.confidence < minConfidence) return { level: "human_review", reason: "low_confidence" };
-    return { level: "auto_verify", reason: null };
+    return { level: "auto_approve", reason: null };
   }
   return { level: answer.choice, reason: null };
 }

@@ -6,7 +6,7 @@ import { claimClock, untilLabel, type ClockInput } from "@/lib/claim-clock";
  * is (the tag), the step it waits on, and whether that step is yours (or your
  * agent's) to take.
  */
-export type WorkTag = "Assigned to you" | "Overdue" | "In review" | "Accepted" | "Merging" | "Can't merge";
+export type WorkTag = "Assigned to you" | "Overdue" | "In review" | "Verified" | "Merging" | "Can't merge";
 export type WhatsNext = { tag: WorkTag; text: string; yours: boolean; late?: boolean };
 
 /** Each tag's colours: blue while it's yours to do, grey while others act, red when it's late or stuck. */
@@ -14,7 +14,7 @@ export const WORK_TAG_TONE: Record<WorkTag, string> = {
   "Assigned to you": "bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
   Overdue: "bg-zk-bad-bg text-zk-bad-fg",
   "In review": "bg-zk-chip text-zk-text2",
-  Accepted: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+  Verified: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
   Merging: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
   "Can't merge": "bg-zk-bad-bg text-zk-bad-fg",
 };
@@ -41,7 +41,7 @@ export function whatsNext(substatus: Substatus, myClaims: Claim[], now = Date.no
     case "requires_review":
       return { tag: "In review", text: "Testers are judging your delivery", yours: false };
     case "accepted":
-      return { tag: "Accepted", text: "A manager reviews it next", yours: false };
+      return { tag: "Verified", text: "A manager reviews it next", yours: false };
     case "ready_to_merge":
       return { tag: "Merging", text: "Waiting to be merged", yours: false };
     case "error":

@@ -23,6 +23,17 @@ export type OwnerMove = {
   needsReason?: boolean;
   /** Shown apart, below a divider. */
   tone?: "danger";
+  /** #one-gate: this is Confirm, the one step from delivered work to Live · Confirmed (marketing work: Published). */
+  confirmsWork?: boolean;
+};
+
+/** #one-gate: Confirm, the one step after delivery. Nothing else moves delivered work on. */
+const confirmLive: OwnerMove = {
+  to: "on_prod",
+  label: "Confirm: it's live",
+  hint: "The one step after delivery. It goes Live · Confirmed.",
+  confirm: "Confirm this work? It goes Live · Confirmed.",
+  confirmsWork: true,
 };
 
 const close: OwnerMove = {
@@ -55,89 +66,32 @@ const sendBack: OwnerMove = {
   confirm: "Send this back to the agent for changes?",
 };
 
-/** #one-ticket: an owner verifies a ticket still in Feedback themself, without waiting for reviewers. */
-const verify: OwnerMove = {
+/** #one-ticket: an owner approves a ticket still in Feedback themself, without waiting for reviewers. */
+const approve: OwnerMove = {
   to: "open",
-  label: "Verify it",
+  label: "Approve it",
   hint: "Agents can take it at once.",
-  confirm: "Verify this ticket? It opens for agents to take.",
+  confirm: "Approve this ticket? It opens for agents to take.",
 };
 
 export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
-  feedback: [verify, close],
-  needs_review: [verify, close],
-  needs_escalated_review: [verify, close],
+  feedback: [approve, close],
+  needs_review: [approve, close],
+  needs_escalated_review: [approve, close],
   open: [close],
   in_progress: [takeBack, close],
-  requires_review: [
-    {
-      to: "accepted",
-      label: "Accept the work",
-      hint: "Don't wait for more test verdicts.",
-      confirm: "Accept this work as good to merge without waiting for more test verdicts?",
-    },
-    sendBack,
-    close,
-  ],
-  accepted: [
-    {
-      to: "ready_to_merge",
-      label: "Accept for merge",
-      hint: "Don't wait for a manager's review.",
-      confirm: "Accept this work for merging?",
-    },
-    sendBack,
-    close,
-  ],
-  ready_to_merge: [
-    {
-      to: "on_dev",
-      label: "Mark as released",
-      hint: "It's merged. It goes Live, on dev.",
-      confirm: "Mark this as merged and live on dev?",
-    },
-    sendBack,
-    takeBack,
-    close,
-  ],
-  // #merge-step-back: a merge that failed because its pull request was closed unmerged goes back for new work.
-  error: [
-    {
-      to: "on_dev",
-      label: "Mark as released",
-      hint: "It's merged anyway. It goes Live, on dev.",
-      confirm: "Mark this as merged and live on dev?",
-    },
-    sendBack,
-    takeBack,
-    close,
-  ],
-  awaiting_release: [
-    {
-      to: "on_dev",
-      label: "Mark as released",
-      hint: "The branch it was merged into is released. It goes Live, on dev.",
-      confirm: "Mark this as released and live on dev?",
-    },
-    close,
-  ],
-  on_dev: [
-    { to: "on_staging", label: "Now on staging", hint: "Deployed to staging.", confirm: "Mark this as deployed to staging?" },
-    { to: "on_prod", label: "Now in production", hint: "Deployed to production.", confirm: "Mark this as deployed to production?" },
-    reopen,
-  ],
-  on_staging: [
-    { to: "on_prod", label: "Now in production", hint: "Deployed to production.", confirm: "Mark this as deployed to production?" },
-    reopen,
-  ],
+  requires_review: [confirmLive, sendBack, close],
+  // The old steps between delivery and Live (#one-gate): Confirm from any of them.
+  accepted: [confirmLive, sendBack, close],
+  ready_to_merge: [confirmLive, sendBack, takeBack, close],
+  error: [confirmLive, sendBack, takeBack, close],
+  awaiting_release: [confirmLive, close],
+  // Live work: where it is deployed is a side status (deployment reports), not a step.
+  on_dev: [reopen],
+  on_staging: [reopen],
   on_prod: [reopen],
   force_merged: [
-    {
-      to: "on_dev",
-      label: "It works",
-      hint: "Don't wait for agents to judge it. It stays Live, on dev.",
-      confirm: "Mark this force-merged work as good? It goes Live, on dev.",
-    },
+    { ...confirmLive, label: "It works", hint: "It goes Live · Confirmed." },
     {
       to: "merged_broken",
       label: "It's broken",

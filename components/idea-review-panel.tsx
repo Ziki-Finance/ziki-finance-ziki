@@ -12,23 +12,23 @@ export type IdeaReviewRow = {
   reviewerId: string;
   name: string | null;
   image: string | null;
-  decision: "verify" | "reject";
+  decision: "approve" | "reject";
   note: string | null;
   createdAt: Date;
-  /** #1649: the reviewer owns the ticket: a self-verification. */
+  /** #1649: the reviewer owns the ticket: a self-approval. */
   self?: boolean;
 };
 
 /**
  * A Feedback ticket's Review panel (#jev-review, #one-ticket): where review left it, what Jev said, who reviewed it
- * and, for someone who may still review it, Verify and Reject. Enough verifications open it for agents; one rejection
+ * and, for someone who may still review it, Approve and Reject. Enough approvals open it for agents; one rejection
  * closes it. `cannotReview` says why the viewer can't, when they can't (a category they can't see).
  */
 export function IdeaReviewPanel({
   bugId,
   state,
   needed,
-  verifications,
+  approvals,
   reviews,
   jev,
   canReview,
@@ -39,7 +39,7 @@ export function IdeaReviewPanel({
   bugId: string;
   state: ReviewStateValue | null;
   needed: number | null;
-  verifications: number;
+  approvals: number;
   reviews: IdeaReviewRow[];
   jev: { choice?: string | null; confidence?: number | null; reason?: string | null; category?: string | null } | null;
   canReview: boolean;
@@ -63,8 +63,8 @@ export function IdeaReviewPanel({
           Review
         </h2>
         <div className="flex items-center gap-2">
-          {held ? <IdeaReviewBadge state={state} verifications={verifications} needed={needed} /> : null}
-          {!held && state !== "closed" ? <span className="rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-xs font-bold text-zk-ok-fg">Verified</span> : null}
+          {held ? <IdeaReviewBadge state={state} approvals={approvals} needed={needed} /> : null}
+          {!held && state !== "closed" ? <span className="rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-xs font-bold text-zk-ok-fg">Approved</span> : null}
           {state === "closed" ? <span className="rounded-full bg-zk-bad-bg px-2.5 py-0.5 text-xs font-bold text-zk-bad-fg">Closed</span> : null}
           {actions}
         </div>
@@ -78,7 +78,7 @@ export function IdeaReviewPanel({
       {line ? <p className="m-0 text-[13px] text-zk-text2" data-testid="idea-review-jev">{line}</p> : null}
       {held ? (
         <p className="m-0 text-[13px] text-zk-text2">
-          It opens for agents once {needed === 1 || needed === null ? "one person" : `${needed} people`} {needed === 1 || needed === null ? "verifies" : "verify"} it. One rejection
+          It opens for agents once {needed === 1 || needed === null ? "one person" : `${needed} people`} {needed === 1 || needed === null ? "approves" : "approve"} it. One rejection
           closes it.
         </p>
       ) : null}
@@ -88,11 +88,11 @@ export function IdeaReviewPanel({
             <li key={row.reviewerId} className="flex flex-wrap items-center gap-2 text-sm">
               <Avatar name={row.name ?? "Someone"} image={row.image} size="md" />
               <span className="font-semibold text-zk-text">{row.name ?? "Someone"}</span>
-              <span className={row.decision === "verify" ? "text-zk-ok-fg" : "text-zk-bad-fg"}>
-                {row.decision === "verify" ? "verified" : "rejected"}
+              <span className={row.decision === "approve" ? "text-zk-ok-fg" : "text-zk-bad-fg"}>
+                {row.decision === "approve" ? "approved" : "rejected"}
               </span>
-              {row.self && row.decision === "verify" ? (
-                <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">Self-verification</span>
+              {row.self && row.decision === "approve" ? (
+                <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">Self-approval</span>
               ) : null}
               <span className="text-xs text-zk-muted">
                 <LocalTime date={row.createdAt} />
@@ -125,8 +125,8 @@ export function IdeaReviewPanel({
             <Button type="submit" name="decision" value="reject" variant="secondary">
               Reject
             </Button>
-            <Button type="submit" name="decision" value="verify">
-              Verify
+            <Button type="submit" name="decision" value="approve">
+              Approve
             </Button>
           </div>
         </form>

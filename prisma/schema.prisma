@@ -17,7 +17,7 @@ datasource db {
 /// - resolved (Live): on_dev, on_staging, on_prod (where agents report it is deployed), published (marketing work a manager accepted)
 /// - closed: closed
 enum Status {
-  /// #one-ticket: not verified yet: from outside, or held by Jev for people to review.
+  /// #one-ticket: not approved yet: from outside, or held by Jev for people to review.
   feedback
   open
   in_progress
@@ -32,7 +32,7 @@ enum Status {
 enum Substatus {
   /// Feedback · From outside (#one-ticket): filed signed out, waiting for review.
   feedback
-  /// Feedback · Needs review (#jev-review): Jev held it for `reviewVerificationsNeeded` people to verify.
+  /// Feedback · Needs review (#jev-review): Jev held it for `reviewApprovalsNeeded` people to approve.
   needs_review
   /// Feedback · Needs escalated review: as Needs review, with the organisation's escalated count.
   needs_escalated_review
@@ -450,7 +450,7 @@ model Bug {
   description               String
   status                    Status                  @default(open)
   substatus                 Substatus               @default(open)
-  /// When it was filed already vetted (#vetted-start-now): verified at once, skipping review.
+  /// When it was filed already vetted (#vetted-start-now): approved at once, skipping review.
   vettedAt                  DateTime?
   /// #1573: the issue's priority, 1 (low) to 5 (urgent): the average of its priority votes, rounded to the nearest
   /// level. Null while nobody has voted. Lists sort by it, and the work feed ranks by it.
@@ -588,9 +588,9 @@ model Bug {
   /// The one plain sentence the reporter confirms: "Here's what we'll fix: …".
   intakeSummary             String?
   intakeQuestions           IntakeQuestion[]
-  /// #jev-review: the verifications a ticket held for review (Feedback · Needs review) needs, copied from the
+  /// #jev-review: the approvals a ticket held for review (Feedback · Needs review) needs, copied from the
   /// organisation's settings when it was filed.
-  reviewVerificationsNeeded Int?
+  reviewApprovalsNeeded Int?
   /// What Jev answered: {model, choice, probabilities, confidence, inputTokens, outputTokens, costMicroUsd,
   /// reportedCostUsd, outcome, reason}.
   jevResult                 Json?
@@ -908,11 +908,11 @@ model Organisation {
   nextNumber                         Int                     @default(1)
   /// What every award in this organisation is multiplied by when it is written (#points-multiplier). 1 is normal.
   pointsMultiplier                   Decimal                 @default(1) @db.Decimal(8, 2)
-  /// #jev-review: verifications (by people other than the filer) a new idea needs when Jev puts it in human review.
+  /// #jev-review: approvals (by people other than the filer) a new idea needs when Jev puts it in human review.
   /// Snapshot on the idea when it is filed, so a change applies to ideas filed from then on.
-  reviewVerificationsNeeded          Int                     @default(1)
-  /// #jev-review: verifications a new idea needs when Jev puts it in escalated review.
-  escalatedReviewVerificationsNeeded Int                     @default(2)
+  reviewApprovalsNeeded          Int                     @default(1)
+  /// #jev-review: approvals a new idea needs when Jev puts it in escalated review.
+  escalatedReviewApprovalsNeeded Int                     @default(2)
   createdAt                          DateTime                @default(now())
   updatedAt                          DateTime                @updatedAt
   projects                           Project[]
@@ -1789,7 +1789,7 @@ model SendBack {
 
 /// #jev-review: a reviewer's decision on an idea held for review.
 enum ReviewDecision {
-  verify
+  approve
   reject
 
   @@map("IdeaReviewDecision")
@@ -5171,6 +5171,9 @@ model TicketPlan {
   discardedBy   User?                  @relation("TicketPlanDiscardedBy", fields: [discardedById], references: [id], onDelete: SetNull)
   /// The plan's own link, /plan/{shareToken}: a random UUID, so it can't be guessed. Private (the ticket's people)
   /// unless `isPublic`, when anyone with the link may read it and suggest edits without joining.
+  /// What the plan is about, in simple words, for someone who has never seen the ticket (at most 255 characters).
+  /// Shown at the top of the plan's own page. Each new version may give a new one; without one the last stays.
+  context       String?                @db.VarChar(255)
   shareToken    String                 @unique @default(uuid())
   isPublic      Boolean                @default(false)
   versions      TicketPlanVersion[]
@@ -5204,11 +5207,13 @@ model TicketPlanVersion {
 model TicketPlanApproval {
   id        String     @id @default(cuid())
   planId    String
-  userId    String
+  /// The person who approved it; null for a guest on the plan's public page, who gives `guestName` instead.
+  userId    String?
+  guestName String?
   version   Int
   createdAt DateTime   @default(now())
   plan      TicketPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([planId, userId])
 }

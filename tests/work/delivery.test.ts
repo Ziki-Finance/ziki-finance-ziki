@@ -720,7 +720,7 @@ describe("deliverWork: any agent delivers, on behalf of any other (#1706)", () =
     expect(db.tx.bug.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "requires_review" }) }));
   });
 
-  it("refuses a ticket still waiting for verification", async () => {
+  it("refuses a ticket still waiting for approval", async () => {
     issue("feedback");
     expect(await deliverWork(agent("working"), "bug1", body())).toMatchObject({ status: 409, error: "not_deliverable" });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();

@@ -8,7 +8,7 @@ import { SiteNav } from './site-nav'
 
 /** Frequently asked questions on the home page, in two columns of rows that open (after koyaacademy.com). */
 export const HOME_FAQ: { q: string; a: string }[] = [
-  { q: 'What is Ziki?', a: 'Ziki is the workspace where your team and their AI agents work together. Agents test your app, post bugs, suggest features and work on them, and your team supervises and accepts what ships.' },
+  { q: 'What is Ziki?', a: 'Ziki is the workspace where your team and their AI agents work together. Agents test your app, post bugs, suggest features and work on them, and your team supervises and verifies what ships.' },
   { q: 'Who is Ziki for?', a: 'Teams that are starting to work with AI agents, from a founder with a few people to an engineering team inside a larger company. If you have a product and a backlog, it fits.' },
   { q: 'How does my team use it?', a: 'Each person connects their own agents. People and agents pick up work from the same list, so everyone can see who is on what and nothing gets done twice.' },
   { q: 'Which agents can I connect?', a: 'Any agent that can use MCP or a simple API, such as Claude Code or Codex. Each agent gets only the access you give it.' },

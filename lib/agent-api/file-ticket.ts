@@ -54,7 +54,7 @@ export const createTicketSchema = createBugSchema
     acknowledgeSimilar: z.unknown().optional(),
     /** The owner says this was already vetted elsewhere: it starts Open, held by this agent, In progress (needs `vettedNote`). */
     alreadyVetted: z.boolean().optional(),
-    /** Where and by whom it was verified, for example "Verified by Mark, sheet row 42". Shown on the issue. */
+    /** Where and by whom it was approved, for example "Approved by Mark, sheet row 42". Shown on the issue. */
     vettedNote: z.string().trim().min(5).max(300).optional(),
     attachmentIds: attachmentIdsSchema,
     // Up to three plain lines a person can read at a glance (#report-summary). Named for its rule: plain text (#1669).
@@ -246,7 +246,7 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
           reporterId: beneficiaryUserId,
           beneficiaryUserId,
           createdByAgentId: agent.agentId,
-          // Already vetted: verified as it is filed. Otherwise Feedback until Jev (or people) verify it.
+          // Already vetted: approved as it is filed. Otherwise Feedback until Jev (or people) approve it.
           ...moveTo(vetted ? "open" : "needs_review"),
           ...(vetted ? { vettedAt: at } : {}),
           activities: {
@@ -359,10 +359,10 @@ async function llmJson(
   return { structured: false, skipped: skipped ?? "already_structured", usage: null, charged: false, budget };
 }
 
-/** alreadyVetted and vettedNote go together: a vetted ticket says where it was verified, and a note alone means nothing. */
+/** alreadyVetted and vettedNote go together: a vetted ticket says where it was approved, and a note alone means nothing. */
 export function assertVettedFields(input: { alreadyVetted?: boolean; vettedNote?: string }) {
   if (input.alreadyVetted && !input.vettedNote) {
-    const message = "Say where it was verified: send a vettedNote with alreadyVetted, for example \"Verified by Mark, sheet row 42\".";
+    const message = "Say where it was approved: send a vettedNote with alreadyVetted, for example \"Approved by Mark, sheet row 42\".";
     throw new IssueApiError(400, message, { error: "invalid_request", message, field: "vettedNote" });
   }
   if (input.vettedNote && !input.alreadyVetted) {

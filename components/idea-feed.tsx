@@ -17,7 +17,7 @@ const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 /**
  * The Overview's New Ideas tab (#work-feed): the ideas as the Work Feed's cards, on the same gray inset. Each card has
- * a picture for its kind, the title, "Idea #n · project · who filed it · when", and on the right Verify (your review,
+ * a picture for its kind, the title, "Idea #n · project · who filed it · when", and on the right Approve (your review,
  * one tap) while the idea is held for review and you may review it (#jev-review), else where it stands. Clicking a card unfolds it in place for a
  * quick glance (its summary and description, and a link to the whole idea); clicking its head folds it.
  */
@@ -79,7 +79,7 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
             ) : (
               <div className="flex items-center gap-4 rounded-2xl border border-zk-border bg-zk-surface px-5 py-4 transition hover:bg-zk-chip">
                 {head}
-                {/* On a phone the title needs the width: Verify shows once the card is opened. */}
+                {/* On a phone the title needs the width: Approve shows once the card is opened. */}
                 <IdeaAction idea={idea} className="max-sm:hidden" />
               </div>
             )}
@@ -90,9 +90,9 @@ export function IdeaFeed({ slug, ideas, empty }: { slug: ProjectRef; ideas: Idea
   );
 }
 
-/** A card's right: Verify while the viewer may review the held idea; else where the idea stands, as a pill. */
+/** A card's right: Approve while the viewer may review the held idea; else where the idea stands, as a pill. */
 function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: string }) {
-  const [verified, setVerified] = useState(idea.myReview === "verify");
+  const [approved, setApproved] = useState(idea.myReview === "approve");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -101,22 +101,22 @@ function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: s
   );
   if (idea.archived) return pill("Archived", "grey");
   if (idea.rejected) return pill("Rejected", "red");
-  if (verified) return pill("✓ Verified", "green");
-  const label = idea.review ? reviewBadgeLabel(idea.review.state, idea.review.verifications, idea.review.needed) : null;
+  if (approved) return pill("✓ Approved", "green");
+  const label = idea.review ? reviewBadgeLabel(idea.review.state, idea.review.approvals, idea.review.needed) : null;
   if (!idea.canReview) return label ? pill(label, idea.review?.state === "needs_escalated_review" ? "red" : "yellow") : null;
 
-  const verify = () => {
+  const approve = () => {
     setError(null);
-    setVerified(true);
+    setApproved(true);
     startTransition(async () => {
       let message: string | null;
       try {
-        message = (await quickReviewIdeaAction(idea.id, "verify"))?.error ?? null;
+        message = (await quickReviewIdeaAction(idea.id, "approve"))?.error ?? null;
       } catch {
         message = "Could not save that. Please try again.";
       }
       if (message) {
-        setVerified(false);
+        setApproved(false);
         setError(message);
       }
     });
@@ -125,14 +125,14 @@ function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: s
     <div className={`flex shrink-0 flex-col items-end gap-1 ${className}`}>
       <button
         type="button"
-        onClick={verify}
+        onClick={approve}
         disabled={pending}
-        aria-label={`Verify idea #${idea.number}${label ? `: ${label}` : ""}`}
-        // Verify Idea (#idea-verify): yellow with a light bulb, as in the Work Feed.
+        aria-label={`Approve idea #${idea.number}${label ? `: ${label}` : ""}`}
+        // Approve Idea (#idea-approve): yellow with a light bulb, as in the Work Feed.
         className={`${IDEA_RAISED} ${error ? "ring-2 ring-zk-bad-fg" : ""}`}
       >
         <LightBulb />
-        Verify Idea
+        Approve Idea
       </button>
       {error ? <p role="alert" className="m-0 max-w-[220px] text-[12px] text-zk-bad-fg">{error}</p> : null}
     </div>

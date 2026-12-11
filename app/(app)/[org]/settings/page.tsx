@@ -10,7 +10,7 @@ import {
 } from "@/app/(app)/organisations/actions";
 import { prisma } from "@/lib/prisma";
 import { REVIEW_CATEGORIES, REVIEW_CATEGORY_LABEL, REVIEW_CATEGORY_MEANING } from "@/lib/review-category";
-import { REVIEW_VERIFICATION_LIMITS } from "@/lib/workflow-config";
+import { REVIEW_APPROVAL_LIMITS } from "@/lib/workflow-config";
 import { loadOrg } from "./org-context";
 import { organisationUsageReport } from "@/lib/llm-budget";
 import { LlmUsageBreakdown, OrganisationLlmAllowance } from "@/components/llm-usage-report";
@@ -77,22 +77,22 @@ export default async function OrgSettingsPage({
   if (org.owner) {
     options.push({ label: sections.lifecycle, href: base + "?section=lifecycle", current: section === "lifecycle" });
   }
-  const verification = section === "review" ? await prisma.organisation.findUnique({
+  const approval = section === "review" ? await prisma.organisation.findUnique({
     where: { id: org.id },
-    select: { reviewVerificationsNeeded: true, escalatedReviewVerificationsNeeded: true },
+    select: { reviewApprovalsNeeded: true, escalatedReviewApprovalsNeeded: true },
   }) : null;
   const reviewLevels = [
     {
-      name: "reviewVerificationsNeeded",
+      name: "reviewApprovalsNeeded",
       label: "Standard review",
       description: "For tickets Jev holds for review before opening.",
-      value: verification?.reviewVerificationsNeeded ?? 1,
+      value: approval?.reviewApprovalsNeeded ?? 1,
     },
     {
-      name: "escalatedReviewVerificationsNeeded",
+      name: "escalatedReviewApprovalsNeeded",
       label: "Escalated review",
       description: "For tickets Jev escalates. Use at least the standard review count.",
-      value: verification?.escalatedReviewVerificationsNeeded ?? 2,
+      value: approval?.escalatedReviewApprovalsNeeded ?? 2,
     },
   ];
   // #llm-budget: the organisation's daily LLM allowance and what it spent; who spent it, for owners and admins.
@@ -172,8 +172,8 @@ export default async function OrgSettingsPage({
       {section === "review" ? (
         <GeneralSection id="review">
           <div className="space-y-1">
-            <h3 className={SECTION_TITLE}>Verifications required</h3>
-            <p className={SECTION_SUB}>Set how many people must verify a ticket before it moves from Feedback to Open.</p>
+            <h3 className={SECTION_TITLE}>Approvals required</h3>
+            <p className={SECTION_SUB}>Set how many people must approve a ticket before it moves from Feedback to Open.</p>
           </div>
           {org.admin ? (
             <form action={updateOrganisationReviewAction} className="mt-4">
@@ -191,8 +191,8 @@ export default async function OrgSettingsPage({
                       aria-describedby={name + "-description"}
                       type="number"
                       inputMode="numeric"
-                      min={REVIEW_VERIFICATION_LIMITS.min}
-                      max={REVIEW_VERIFICATION_LIMITS.max}
+                      min={REVIEW_APPROVAL_LIMITS.min}
+                      max={REVIEW_APPROVAL_LIMITS.max}
                       step={1}
                       required
                       defaultValue={value}
@@ -211,7 +211,7 @@ export default async function OrgSettingsPage({
               {reviewLevels.map(({ name, label, value }) => (
                 <div key={name} className="flex justify-between gap-3 py-4 text-sm">
                   <dt className="font-semibold text-zk-text">{label}</dt>
-                  <dd className="tabular-nums text-zk-text2">{value} {value === 1 ? "verification" : "verifications"}</dd>
+                  <dd className="tabular-nums text-zk-text2">{value} {value === 1 ? "approval" : "approvals"}</dd>
                 </div>
               ))}
             </dl>

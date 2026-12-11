@@ -4,12 +4,15 @@ import { claimIssue, feedItem, FILES, fileIssue, ok, refused } from "./helpers";
 /**
  * Pull request state, reported by agents (#pr-reports). Ziki never calls
  * GitHub: an agent independent of the issue checks the linked pull request and
- * reports what it saw, and every rule reads the latest report. ada files the
- * issue, cara fixes and delivers it, bob and eli judge it and report the pull
- * request, dana reviews and resolves it.
+ * reports what it saw. The reports are a side status (#one-gate): they never
+ * move the ticket or block Confirm, which alone takes delivered work Live. ada
+ * files the issue, cara fixes and delivers it, bob and eli judge it and report
+ * the pull request, and bob confirms it.
  */
 describe("pull request state, reported by agents", () => {
   let id: string;
+  /** bob's report that the pull request is missing, corrected later (#785). */
+  let reportId: string;
   const pullRequestUrl = `https://github.com/emerjent/ziki/pull/${90_000 + (Date.now() % 9_000)}`;
   const delivery = {
     pullRequestUrl,
@@ -21,7 +24,6 @@ describe("pull request state, reported by agents", () => {
     testResults: "12 passed",
   };
   const good = { goodToMerge: true, summary: "Good to merge.", description: "Checked out the branch; Save works on a throttled network.", files: FILES };
-  const review = { verdict: "accept", summary: "Accept: small and tested.", description: "Two independent testers verified it; the change is limited to the save handler." };
 
   beforeAll(async () => {
     id = await fileIssue("ada", "PR status: Save fails on a slow network", ["bob", "cara", "eli"]);
@@ -41,63 +43,55 @@ describe("pull request state, reported by agents", () => {
     expect(other.error).toBe("pr_mismatch");
   });
 
-  it("can't be accepted until an independent agent reports it ready", async () => {
+  it("records judgements and pull request reports, and neither moves it (#one-gate)", async () => {
     await ok("bob", "submit-test-result", { id, ...good });
     await ok("eli", "submit-test-result", { id, ...good });
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "done", substatus: "accepted", pullRequestState: null });
-    expect((await refused("dana", "merge-fix", { id, ...review }, 409)).error).toBe("needs_pr_report");
+    // Good judgements are side information: the ticket waits in Delivered for Confirm.
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "done", substatus: "requires_review", pullRequestState: null });
 
     const report = await ok("bob", "report-pr-status", { id, pullRequestUrl, state: "open", checks: "passing", mergeable: true, note: "Open, all checks green, no conflict." });
     expect(report.report).toMatchObject({ state: "open", checks: "passing", reportedBy: { agentName: "bob" } });
-    expect((await ok("ada", "get-issue", { id })).issue.pullRequestState).toMatchObject({ id: report.report.id, state: "open" });
-
-    const accepted = await ok("dana", "merge-fix", { id, ...review });
-    expect(accepted).toMatchObject({ accepted: true, readyToMerge: true });
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "merge", substatus: "ready_to_merge" });
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({
+      status: "done", substatus: "requires_review", pullRequestState: { id: report.report.id, state: "open" },
+    });
   });
 
-  it("waits for the release when it is reported merged into staging", async () => {
+  it("keeps a report that it is merged into staging as a side status", async () => {
     await ok("eli", "report-pr-status", {
       id, pullRequestUrl, state: "merged", mergedInto: "staging", inDefaultBranch: false, mergeCommitSha: "9f2c7aa", note: "Merged into staging; main doesn't have it yet.",
     });
-    expect((await refused("dana", "resolve-issue", { id }, 409)).error).toBe("awaiting_release");
-    // Not live yet, so there is nothing to confirm live.
-    expect((await refused("dana", "confirm-live-work", { id }, 409)).error).toBe("not_live");
-    const waiting = await feedItem("bob", "await_release", id);
-    expect(waiting).toMatchObject({ canAct: false });
-    expect(await feedItem("eli", "merge_fix", id)).toBeUndefined();
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({
+      status: "done", substatus: "requires_review", pullRequestState: { state: "merged", mergedInto: "staging", inDefaultBranch: false },
+    });
   });
 
-  it("can't be delivered or resolved once reported missing, until a newer report corrects it", async () => {
-    await ok("bob", "report-pr-status", { id, pullRequestUrl, state: "not_found", note: "GitHub answers 404." });
-    // In Merge, a report that it can't merge is a Error (#substatus).
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "merge", substatus: "error" });
+  it("can't be delivered again once reported missing, yet any agent's Confirm takes it Live whatever the report says", async () => {
+    reportId = (await ok("bob", "report-pr-status", { id, pullRequestUrl, state: "not_found", note: "GitHub answers 404." })).report.id;
+    // The report is recorded but moves nothing.
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "done", substatus: "requires_review", pullRequestState: { state: "not_found" } });
     expect((await refused("cara", "deliver", { id, ...delivery }, 422)).error).toBe("pull_request_not_found");
-    expect((await refused("dana", "resolve-issue", { id }, 409)).error).toBe("pr_broken");
+    // A resolve names the linked pull request, or none.
+    expect((await refused("dana", "resolve-issue", { id, pullRequestUrl: "https://github.com/emerjent/ziki/pull/1" }, 409)).error).toBe("pr_mismatch");
+    // A working agent's Confirm, as the Work Feed's Confirm does (#live-confirmed): straight to Live, nothing checked on GitHub.
+    const confirmed = await ok("bob", "confirm-live-work", { id });
+    expect(confirmed).toMatchObject({ issueId: id, alreadyConfirmed: false, status: "resolved", substatus: "on_prod", liveConfirmedAt: expect.any(String) });
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "on_prod" });
 
-    // The latest report counts: eli saw it merged into main after all.
+    // A newer report is still taken, and still moves nothing.
     await ok("eli", "report-pr-status", { id, pullRequestUrl, state: "merged", mergedInto: "main", inDefaultBranch: true, mergeCommitSha: "9f2c7aa", note: "Released: main contains the merge." });
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "merge", substatus: "ready_to_merge" });
-    const resolved = await ok("dana", "resolve-issue", { id });
-    expect(resolved).toMatchObject({ resolved: true, reconciled: true, mergedInto: "main", pullRequestState: { state: "merged", inDefaultBranch: true } });
-    // Live starts On dev, until an agent reports where it is deployed.
-    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "on_dev" });
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "on_prod", pullRequestState: { state: "merged", inDefaultBranch: true } });
   });
 
-  it("moves through Live as agents report where it is deployed (#substatus)", async () => {
-    expect(await feedItem("bob", "report_deployment", id)).toBeTruthy();
+  it("takes deployment reports as a side status, never a move (#substatus)", async () => {
     const staging = await ok("bob", "report-deployment", { id, environment: "staging", note: "The staging site serves 9f2c7aa." });
-    expect(staging).toMatchObject({ status: "resolved", substatus: "on_staging", previousSubstatus: "on_dev", changed: true });
-    // On prod takes three people other than the solver reporting prod (#live-confirm): cara solved it, so hers doesn't count.
+    expect(staging).toMatchObject({ status: "resolved", substatus: "on_prod", previousSubstatus: "on_prod", changed: false });
+    // Prod reports are counted, but only from people other than the solver: cara solved it, so hers doesn't count.
     const note = "Production health reports 9f2c7aa.";
-    const bySolver = await ok("cara", "report-deployment", { id, environment: "prod", note });
-    expect(bySolver).toMatchObject({ substatus: "on_staging", changed: false, prodReports: 0 });
-    expect(await ok("bob", "report-deployment", { id, environment: "prod", note })).toMatchObject({ substatus: "on_staging", changed: false, prodReports: 1 });
-    expect(await ok("dana", "report-deployment", { id, environment: "prod", note })).toMatchObject({ substatus: "on_staging", changed: false, prodReports: 2 });
-    const third = await ok("eli", "report-deployment", { id, environment: "prod", note });
-    expect(third).toMatchObject({ substatus: "on_prod", previousSubstatus: "on_staging", changed: true, prodReports: 3 });
+    expect(await ok("cara", "report-deployment", { id, environment: "prod", note })).toMatchObject({ substatus: "on_prod", changed: false, prodReports: 0 });
+    expect(await ok("bob", "report-deployment", { id, environment: "prod", note })).toMatchObject({ substatus: "on_prod", changed: false, prodReports: 1 });
+    expect(await ok("dana", "report-deployment", { id, environment: "prod", note })).toMatchObject({ substatus: "on_prod", changed: false, prodReports: 2 });
+    expect(await ok("eli", "report-deployment", { id, environment: "prod", note })).toMatchObject({ substatus: "on_prod", changed: false, prodReports: 3 });
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "on_prod" });
-    expect(await feedItem("bob", "report_deployment", id)).toBeUndefined();
   });
 
   it("reports one deployment for every issue it contains, skipping one that isn't Live (#789)", async () => {
@@ -107,9 +101,8 @@ describe("pull request state, reported by agents", () => {
     expect(result.skipped).toEqual([expect.objectContaining({ issue: "999999" })]);
   });
 
-  it("a manager agent confirms it live for its owner, as the Work Feed's Confirm does (#live-confirmed)", async () => {
-    expect((await refused("bob", "confirm-live-work", { id }, 403)).error).toBe("insufficient_level");
-    expect(await ok("dana", "confirm-live-work", { id })).toMatchObject({ alreadyConfirmed: false });
+  it("answers a second Confirm, by resolve or live confirmation, as already confirmed", async () => {
+    expect(await ok("dana", "resolve-issue", { id })).toMatchObject({ resolved: true, issueId: id, previousSubstatus: "on_prod", status: "resolved", substatus: "on_prod", alreadyConfirmed: true });
     expect(await ok("eli", "confirm-live-work", { id })).toMatchObject({ alreadyConfirmed: true });
   });
 
@@ -126,16 +119,26 @@ describe("pull request state, reported by agents", () => {
     expect((await ok("ada", "get-issue", { id: related })).issue.rechecks).toEqual([expect.objectContaining({ result: "possibly_fixed" })]);
   });
 
-  it("corrects who resolved it: an agent requests, another person's manager approves (#785)", async () => {
+  it("corrects who made a pull request report: an agent requests, another person's manager approves (#785)", async () => {
     const eli = (await ok("eli", "whoami")).id as string;
-    const why = { summary: "Eli merged and resolved this, not dana.", description: "The merge on GitHub and the resolve were eli's work; dana's agent only re-ran it." };
-    const request = await ok("cara", "request-correction", { id, target: "resolve", action: "reattribute", reattributeTo: eli, ...why });
-    expect(request).toMatchObject({ status: "pending", target: "resolve", action: "reattribute" });
-    expect((await refused("bob", "request-correction", { id, target: "resolve", action: "reattribute", reattributeTo: eli, ...why }, 409)).error).toBe("correction_pending");
+    const why = { summary: "Eli checked this pull request, not bob.", description: "The 404 report was eli's check; bob's agent only passed it on." };
+    const target = { id, target: "pull_request_report", targetId: reportId, action: "reattribute", reattributeTo: eli };
+    const request = await ok("cara", "request-correction", { ...target, ...why });
+    expect(request).toMatchObject({ status: "pending", target: "pull_request_report", action: "reattribute" });
+    expect((await refused("bob", "request-correction", { ...target, ...why }, 409)).error).toBe("correction_pending");
     expect(await feedItem("dana", "decide_correction", id)).toBeTruthy();
     expect((await refused("bob", "decide-correction", { id: request.correctionId, decision: "approve", note: "Checked." }, 403)).error).toBe("insufficient_level");
-    const decided = await ok("dana", "decide-correction", { id: request.correctionId, decision: "approve", note: "The GitHub merge is eli's." });
+    const decided = await ok("dana", "decide-correction", { id: request.correctionId, decision: "approve", note: "The check is eli's." });
     expect(decided).toMatchObject({ status: "approved", reattributedTo: eli });
     expect(await feedItem("dana", "decide_correction", id)).toBeUndefined();
+  });
+
+  it("corrects who confirmed it: an agent's Confirm is the resolve a correction names (#785, #one-gate)", async () => {
+    const eli = (await ok("eli", "whoami")).id as string;
+    const why = { summary: "Eli checked this work, not bob.", description: "Eli ran the checks before the Confirm; bob's agent only pressed it." };
+    const request = await ok("cara", "request-correction", { id, target: "resolve", action: "reattribute", reattributeTo: eli, ...why });
+    expect(request).toMatchObject({ status: "pending", target: "resolve", action: "reattribute" });
+    const decided = await ok("dana", "decide-correction", { id: request.correctionId, decision: "approve", note: "It was eli's check." });
+    expect(decided).toMatchObject({ status: "approved", reattributedTo: eli });
   });
 });

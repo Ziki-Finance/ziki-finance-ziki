@@ -128,7 +128,7 @@ export async function renameOrganisationAction(formData: FormData): Promise<void
 }
 
 /**
- * #jev-review: how many people (the filer may be one, #1643) verify an idea Jev held for review, and for escalated review.
+ * #jev-review: how many people (the filer may be one, #1643) approve an idea Jev held for review, and for escalated review.
  * A held idea keeps the count it was held with; a new count applies to ideas held from now on. Owners and admins.
  */
 export async function updateOrganisationReviewAction(formData: FormData): Promise<void> {
@@ -141,10 +141,10 @@ export async function updateOrganisationReviewAction(formData: FormData): Promis
     redirect(`${back}?section=review&error=${encodeURIComponent("Only owners and admins can change the ticket review settings.")}`);
   }
   const parsed = organisationReviewSchema.safeParse({
-    reviewVerificationsNeeded: Number(formData.get("reviewVerificationsNeeded")),
-    escalatedReviewVerificationsNeeded: Number(formData.get("escalatedReviewVerificationsNeeded")),
+    reviewApprovalsNeeded: Number(formData.get("reviewApprovalsNeeded")),
+    escalatedReviewApprovalsNeeded: Number(formData.get("escalatedReviewApprovalsNeeded")),
   });
-  if (!parsed.success) redirect(`${back}?section=review&error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the number of verifications.")}`);
+  if (!parsed.success) redirect(`${back}?section=review&error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check the number of approvals.")}`);
   await prisma.organisation.update({ where: { id: organisationId }, data: parsed.data });
   revalidatePath("/", "layout");
   redirect(`${back}?section=review&notice=${encodeURIComponent("Ticket review settings saved.")}`);

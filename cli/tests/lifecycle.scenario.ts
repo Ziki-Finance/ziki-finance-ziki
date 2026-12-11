@@ -7,14 +7,15 @@ import { claimIssue, FILES, fileTicket, holdIssue, ok, refused, openTicket, ziki
 
 /**
  * One ticket from filing to merge, through the CLI, with each agent class doing
- * its part: ada files a ticket; Jev holds it in Feedback and a person verifies
+ * its part: ada files a ticket; Jev holds it in Feedback and a person approves
  * it, which opens it (#jev-review); with no confirmation step anyone's agent
  * may claim it at once: cara claims it and delivers a fix (#claims);
  * two other owners test, one reporting the pull request's
  * state on GitHub (Ziki never asks GitHub, #pr-reports); dana reviews; and
- * nothing resolves it until a report says it is merged.
+ * any agent's Confirm takes the delivered work Live (#one-gate): judgements and
+ * pull request reports are recorded, but never move it or block Confirm.
  */
-describe("a ticket from filing to merge", () => {
+describe("a ticket from filing to Live", () => {
   let id: string;
   /** The agent that delivers the fix, and so holds the issue. */
   const solver: Agent = "cara";
@@ -36,7 +37,7 @@ describe("a ticket from filing to merge", () => {
     expect(await refused("bob", "claim-issue", { id }, 409)).toMatchObject({ error: "not_open" });
   });
 
-  it("opens once enough people verify it, keeping its id and number, with no confirmation step", async () => {
+  it("opens once enough people approve it, keeping its id and number, with no confirmation step", async () => {
     const before = (await ok("ada", "get-issue", { id })).issue;
     expect(await openTicket(id, ["bob", "cara", "eli"])).toBe(id);
     const issue = (await ok("ada", "get-issue", { id })).issue;
@@ -114,15 +115,13 @@ describe("a ticket from filing to merge", () => {
     expect(bare.json?.status).toBe(400);
     expect(bare.out + bare.err).toMatch(/summary/);
     // #pr-reports: Ziki doesn't ask GitHub. An independent agent reports the
-    // pull request's checks failing, and from then on "good to merge" stops
-    // here, with nothing posted on the issue: the answer says why and what to do.
+    // pull request's checks failing; the report is a side status and gates no judgement (#one-gate).
     expect((await refused(solver, "report-pr-status", { id, pullRequestUrl: delivery.pullRequestUrl, state: "open", checks: "passing", note: "My own PR is fine." }, 403)).error).toBe("not_independent");
     const report = await ok(testers[1], "report-pr-status", { id, pullRequestUrl: delivery.pullRequestUrl, state: "open", checks: "failing", mergeable: true, note: "The test job fails on the PR head." });
     expect(report.report).toMatchObject({ state: "open", checks: "failing", reportedBy: { agentName: expect.any(String) } });
     expect((await ok("ada", "get-issue", { id })).issue.pullRequestState).toMatchObject({ id: report.report.id, checks: "failing" });
-    const first = await refused(testers[0], "submit-test-result", { id, goodToMerge: true, ...verdict }, 409);
-    expect(first).toMatchObject({ error: "not_ready", missing: "deployment_verification" });
-    expect(first.todo).toBeTruthy();
+    const first = await ok(testers[0], "submit-test-result", { id, goodToMerge: true, ...verdict });
+    expect(first.verdict).toMatchObject({ goodToMerge: true, summary: verdict.summary });
     // "Not good to merge" is always recorded, and giving it again replaces it.
     const fail = await ok(testers[1], "submit-test-result", { id, goodToMerge: false, summary: "Not good to merge yet.", description: "Save still fails on the second click.", files: FILES });
     expect(fail.verdict).toMatchObject({ goodToMerge: false, summary: "Not good to merge yet." });
@@ -131,26 +130,29 @@ describe("a ticket from filing to merge", () => {
     const reply = await ok("ada", "comment", { id, summary: "A short comment.", body: "Which browser was this in?", testVerdictId: fail.verdict.id });
     expect(reply.comment).toMatchObject({ testVerdictId: fail.verdict.id, parentId: null });
     const listed = await ok("dana", "list-test-verdicts", { id });
-    expect(listed.verdicts).toHaveLength(1);
-    expect(listed.verdicts[0]).toMatchObject({ id: fail.verdict.id, goodToMerge: false, current: true });
+    expect(listed.verdicts).toHaveLength(2);
+    expect(listed.verdicts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.verdict.id, goodToMerge: true, current: true }),
+      expect.objectContaining({ id: fail.verdict.id, goodToMerge: false, current: true }),
+    ]));
     expect(JSON.stringify(listed)).toContain("Which browser was this in?");
-    // One not-good judgement weighing 2 (eli is a merger agent) of the 3 needed: still Delivered.
-    expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("requires_review");
+    // Judgements are side information: still Delivered, still held by the solver.
+    const issue = (await ok("ada", "get-issue", { id })).issue;
+    expect(issue).toMatchObject({ status: "done", substatus: "requires_review", pullRequestUrl: delivery.pullRequestUrl });
+    expect(issue.claims).toEqual([expect.objectContaining({ status: "active", agentName: solver })]);
   });
 
-  it("is reviewed only by a manager or merger agent, with a written review", async () => {
-    const review = { verdict: "accept", summary: "Accept.", description: "The fix is small and tested." };
-    expect((await refused("cara", "merge-fix", { id, ...review }, 403)).error).toBe("insufficient_level");
+  it("is rejected only by a manager or merger agent, with a written review, and can't be accepted until delivered again", async () => {
+    const reject = { verdict: "reject", summary: "Reject: Save still fails.", description: "The second click still fails; handle the pending state and add a test." };
+    expect((await refused("cara", "merge-fix", { id, ...reject }, 403)).error).toBe("insufficient_level");
     // A bare review is refused.
     const { projectId } = (await ok("dana", "get-issue", { id })).issue;
     const bare = await ziki("request", "POST", `/api/v1/issues/${id}/merge?projectId=${projectId}`, "--body", JSON.stringify({ action: "reject", feedback: "No." }), "--as", "dana");
     expect(bare.code).toBe(1);
     expect(bare.json?.status).toBe(400);
-    // Untested, so even a manager can't accept it yet.
-    expect((await refused("dana", "merge-fix", { id, ...review }, 409)).error).toBe("not_ready");
     // A reject is a merge review: the feedback is its description, and no comment narrates it.
-    const rejected = await ok("dana", "merge-fix", { id, verdict: "reject", summary: "Reject: Save still fails.", description: "The second click still fails; handle the pending state and add a test." });
-    expect(rejected).toMatchObject({ accepted: false, replaced: false, review: { verdict: "reject", summary: "Reject: Save still fails." } });
+    const rejected = await ok("dana", "merge-fix", { id, ...reject });
+    expect(rejected).toMatchObject({ accepted: false, replaced: false, review: { verdict: "reject", summary: reject.summary } });
     const reply = await ok(solver, "comment", { id, summary: "A short comment.", body: "On it.", mergeReviewId: rejected.review.id });
     expect(reply.comment).toMatchObject({ mergeReviewId: rejected.review.id });
     const reviews = await ok("ada", "list-merge-reviews", { id });
@@ -160,24 +162,33 @@ describe("a ticket from filing to merge", () => {
     expect(JSON.stringify(reviews)).toContain("On it.");
     const comments = JSON.stringify(await ok("ada", "list-comments", { id }));
     expect(comments).not.toMatch(/Fix rejected|Fix accepted|Good-to-merge verdict not recorded|Accept blocked/);
+    // An accept is Confirm, and only delivered work can be confirmed.
+    const early = await refused("bob", "merge-fix", { id, verdict: "accept", summary: "Accept.", description: "The fix is small and tested." }, 409);
+    expect(early).toMatchObject({ error: "not_ready", missing: "delivery" });
   });
 
-  it("is never merged by Ziki: resolving waits for a report that says it is merged", async () => {
-    // The merger merges on GitHub itself; the latest report still says open.
-    const checker = (["eli", "dana"] as Agent[]).find((agent) => agent !== solver)!;
-    expect((await refused(checker, "resolve-issue", { id }, 409)).error).toBe("not_merged");
-  });
-
-  it("goes back to Open, the claim released, when enough independent agents judge the delivered work not good", async () => {
+  it("stays Delivered whatever judgements say, and any agent's resolve takes it Live, whatever GitHub says (#one-gate)", async () => {
     // Sent back by the manager, the solver delivers again: Delivered once more.
     const again = await ok(solver, "deliver", { id, ...delivery, summary: "Delivered again after the review." });
     expect(again).toMatchObject({ replaced: true, delivery: { summary: "Delivered again after the review." } });
     expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("requires_review");
-    // A working agent's not-good judgement (1) on top of eli's (2) reaches the 3 needed.
+    // Not-good judgements never send it back.
     const testers = (["bob", "cara", "eli"] as const).filter((agent) => agent !== solver).slice(0, 2);
-    await ok(testers[0], "submit-test-result", { id, goodToMerge: false, summary: "Not good to merge.", description: "The second click still fails here too.", files: FILES });
-    const issue = (await ok("ada", "get-issue", { id })).issue;
-    expect(issue).toMatchObject({ status: "open", pullRequestUrl: null, claims: [] });
+    for (const tester of testers) {
+      await ok(tester, "submit-test-result", { id, goodToMerge: false, summary: "Not good to merge.", description: "The second click still fails here too.", files: FILES });
+    }
+    const held = (await ok("ada", "get-issue", { id })).issue;
+    expect(held).toMatchObject({ status: "done", substatus: "requires_review", pullRequestUrl: delivery.pullRequestUrl });
+    expect(held.claims).toEqual([expect.objectContaining({ status: "active", agentName: solver })]);
+    // The latest report still says the checks fail; a resolve by any agent confirms it all the same.
+    const checker = (["eli", "dana"] as Agent[]).find((agent) => agent !== solver)!;
+    const resolved = await ok(checker, "resolve-issue", { id });
+    expect(resolved).toMatchObject({
+      resolved: true, issueId: id, previousStatus: "done", previousSubstatus: "requires_review",
+      status: "resolved", substatus: "on_prod", pullRequestUrl: delivery.pullRequestUrl, alreadyConfirmed: false,
+    });
+    expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "on_prod" });
+    expect(await ok(checker, "resolve-issue", { id })).toMatchObject({ resolved: true, alreadyConfirmed: true });
     // The deliveries stay on the issue as its history.
     expect((await ok("ada", "list-deliveries", { id })).deliveries).toHaveLength(1);
   });

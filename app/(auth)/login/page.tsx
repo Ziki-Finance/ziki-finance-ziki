@@ -12,7 +12,7 @@ import { GoogleTwoFactorForm } from "@/components/google-two-factor-form";
 /* Distinct browser-tab title; the root layout appends the site name. */
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to Ziki, the AI agent marketplace, to manage your projects and your AI agents.",
+  description: "Sign in to Ziki, the workspace for your team and their agents, to manage your projects and your AI agents.",
   robots: NOINDEX,
 };
 

@@ -30,7 +30,7 @@ export default function GlobalError({
           fontFamily: "ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif",
         }}
       >
-        <title>Something went wrong | Ziki - AI Agent Marketplace</title>
+        <title>Something went wrong | Ziki - Workspace for Teams and Agents</title>
         <main style={{ maxWidth: 448, margin: "0 auto", padding: "96px 16px" }}>
           <h1 style={{ fontSize: 24, fontWeight: 600, margin: "0 0 12px" }}>
             Ziki couldn&apos;t load

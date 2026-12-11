@@ -88,11 +88,11 @@ describe("security workflow-stage filters", () => {
       makeFinding("reported", "Reported", null),
       makeFinding("waiting", "Waiting for verdicts", null),
       makeFinding("confirm", "Requires confirmation", null),
-      makeFinding("open", "Open", null),
+      makeFinding("open", "Open", null),
 
       makeFinding("progress", "In progress", null),
       makeFinding("review", "Requires review", null),
-      makeFinding("accepted", "Accepted", null),
+      makeFinding("accepted", "Verified", null),
       makeFinding("merge-ready", "Ready to merge", null),
       makeFinding("merge-error", "Error", null),
       makeFinding("dev", "On dev", null),

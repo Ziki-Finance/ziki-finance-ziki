@@ -14,6 +14,8 @@ type OwnerStatusMenuProps = {
   label: string;
   /** The chip's colours, as the read-only chip has them. */
   chipClassName: string;
+  /** #one-gate: what GitHub says that doesn't match a Confirm, shown as a warning before it (never a blocker). */
+  githubWarning?: string | null;
 };
 
 /**
@@ -24,7 +26,7 @@ type OwnerStatusMenuProps = {
  * issue isn't here: it's in the ⋯ menu (CloseIssueItem). With no other move
  * from this step, the chip is the plain one.
  */
-export function OwnerStatusMenu({ bugId, substatus, label, chipClassName }: OwnerStatusMenuProps) {
+export function OwnerStatusMenu({ bugId, substatus, label, chipClassName, githubWarning = null }: OwnerStatusMenuProps) {
   const moves = OWNER_MOVES[substatus].filter((move) => move.to !== "closed");
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<OwnerMove | null>(null);
@@ -120,6 +122,11 @@ export function OwnerStatusMenu({ bugId, substatus, label, chipClassName }: Owne
           {chosen ? (
             <div className="flex flex-col gap-2.5 p-2.5">
               <p className="m-0 font-semibold text-zk-text">{chosen.confirm}</p>
+              {chosen.confirmsWork && githubWarning ? (
+                <p role="note" className="m-0 rounded-lg border border-zk-warn-bd bg-zk-warn-bg px-2.5 py-2 text-xs text-zk-warn-fg">
+                  <strong>GitHub doesn&apos;t match.</strong> {githubWarning} You can still confirm it.
+                </p>
+              ) : null}
               <label htmlFor={noteId} className="flex flex-col gap-1 text-xs text-zk-muted">
                 {chosen.needsReason ? "Why? (shown on the issue)" : "Note (optional, shown in the history)"}
                 <textarea

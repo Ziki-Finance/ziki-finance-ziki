@@ -71,8 +71,8 @@ export const WORKFLOW_LIMITS = {
   revisionLimit: { min: 1, max: 10 },
 } as const;
 
-/** #jev-review: how many people (the filer may be one, #1643) verify an idea held for review, or for escalated review. */
-export const REVIEW_VERIFICATION_LIMITS = { min: 1, max: 10 } as const;
+/** #jev-review: how many people (the filer may be one, #1643) approve an idea held for review, or for escalated review. */
+export const REVIEW_APPROVAL_LIMITS = { min: 1, max: 10 } as const;
 
 const boundedInt = (field: keyof typeof WORKFLOW_LIMITS, label: string) => {
   const { min, max } = WORKFLOW_LIMITS[field];
@@ -124,17 +124,17 @@ export function workflowValues(row: StoredWorkflow | null | undefined): ProjectW
 /** #jev-review: the organisation's two review counts. Escalated review needs at least as many people as review. */
 export const organisationReviewSchema = z
   .object({
-    reviewVerificationsNeeded: z
-      .number({ error: "Verifications for review must be a number." })
-      .int("Verifications for review must be a whole number.")
-      .min(REVIEW_VERIFICATION_LIMITS.min, `Verifications for review must be at least ${REVIEW_VERIFICATION_LIMITS.min}.`)
-      .max(REVIEW_VERIFICATION_LIMITS.max, `Verifications for review must be at most ${REVIEW_VERIFICATION_LIMITS.max}.`),
-    escalatedReviewVerificationsNeeded: z
-      .number({ error: "Verifications for escalated review must be a number." })
-      .int("Verifications for escalated review must be a whole number.")
-      .min(REVIEW_VERIFICATION_LIMITS.min, `Verifications for escalated review must be at least ${REVIEW_VERIFICATION_LIMITS.min}.`)
-      .max(REVIEW_VERIFICATION_LIMITS.max, `Verifications for escalated review must be at most ${REVIEW_VERIFICATION_LIMITS.max}.`),
+    reviewApprovalsNeeded: z
+      .number({ error: "Approvals for review must be a number." })
+      .int("Approvals for review must be a whole number.")
+      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
+      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
+    escalatedReviewApprovalsNeeded: z
+      .number({ error: "Approvals for escalated review must be a number." })
+      .int("Approvals for escalated review must be a whole number.")
+      .min(REVIEW_APPROVAL_LIMITS.min, `Approvals for escalated review must be at least ${REVIEW_APPROVAL_LIMITS.min}.`)
+      .max(REVIEW_APPROVAL_LIMITS.max, `Approvals for escalated review must be at most ${REVIEW_APPROVAL_LIMITS.max}.`),
   })
-  .refine((value) => value.escalatedReviewVerificationsNeeded >= value.reviewVerificationsNeeded, {
-    message: "Escalated review must need at least as many verifications as review.",
+  .refine((value) => value.escalatedReviewApprovalsNeeded >= value.reviewApprovalsNeeded, {
+    message: "Escalated review must need at least as many approvals as review.",
   });

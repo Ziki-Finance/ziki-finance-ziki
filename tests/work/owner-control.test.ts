@@ -29,13 +29,16 @@ const claimCreate = vi.hoisted(() => vi.fn());
 const agentFindFirst = vi.hoisted(() => vi.fn());
 const userFindFirst = vi.hoisted(() => vi.fn());
 const publish = vi.hoisted(() => vi.fn());
+const activityCreate = vi.hoisted(() => vi.fn());
+const creditAcceptedWork = vi.hoisted(() => vi.fn(async () => ({ agentId: null })));
+const latestPullRequestReport = vi.hoisted(() => vi.fn());
 
 const tx = {
   $queryRaw: vi.fn(),
   bug: { findUniqueOrThrow: bugFindUniqueOrThrow, update: bugUpdate, updateMany: bugUpdateMany },
   issueClaim: { findMany: claimFindMany, updateMany: claimUpdateMany, create: claimCreate },
-  bugActivity: { createMany: activityCreateMany },
-  agent: { findFirst: agentFindFirst },
+  bugActivity: { createMany: activityCreateMany, create: activityCreate },
+  agent: { findFirst: agentFindFirst, findUnique: vi.fn(async () => ({ name: "confirming-agent" })) },
 };
 
 vi.mock("@/lib/prisma", () => ({
@@ -65,10 +68,23 @@ vi.mock("@/lib/agents/audit", () => ({ audit: auditEvent }));
 vi.mock("@/lib/agent-api/web-events", () => ({ publishWebEvent: vi.fn(), issueChangePayload: vi.fn(() => ({})) }));
 vi.mock("@/lib/agent-api/test-verdict", () => ({ submitTestVerdict }));
 vi.mock("@/lib/web-agent", () => ({ webAgentFor, heldByMyAgent }));
+// Confirm's side effects have their own cases; here the move, the record and the GitHub warning are checked.
+vi.mock("@/lib/agent-api/claims", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent-api/claims")>()),
+  creditAcceptedWork,
+}));
+vi.mock("@/lib/take-it-back-server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/take-it-back-server")>()),
+  reopenOriginalAfterRevert: vi.fn(async () => null),
+}));
+vi.mock("@/lib/agent-api/pull-request-report", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/agent-api/pull-request-report")>()),
+  latestPullRequestReport,
+}));
 
 import { ownerMove } from "@/lib/owner-moves";
-import { ownerVerifyTicketAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
-import { confirmLiveWorkAction } from "@/app/actions/human-steps";
+import { ownerApproveTicketAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
+import { confirmWorkAction } from "@/app/actions/human-steps";
 import { agentConfirmLiveWork } from "@/lib/agent-api/live-confirmation";
 import { agentMoveIssueToProject } from "@/lib/agent-api/move-project";
 import { assignBugAction } from "@/app/actions/issues";
@@ -95,12 +111,18 @@ beforeEach(() => {
 describe("owner moves (#owner-control)", () => {
   it("offers only the moves listed for the current step", () => {
     expect(ownerMove("in_progress", "open")).not.toBeNull();
-    expect(ownerMove("on_dev", "on_prod")).not.toBeNull();
+    // #one-gate: Confirm is the one step from delivered work to Live; where it is deployed is a side status, not a move.
+    expect(ownerMove("requires_review", "on_prod")).toMatchObject({ confirmsWork: true });
+    expect(ownerMove("accepted", "on_prod")).toMatchObject({ confirmsWork: true });
+    expect(ownerMove("awaiting_release", "on_prod")).toMatchObject({ confirmsWork: true });
+    expect(ownerMove("on_dev", "on_prod")).toBeNull();
+    expect(ownerMove("on_dev", "open")).not.toBeNull();
     // Nothing jumps an issue from Live back into review, or from Open straight to Live.
     expect(ownerMove("on_prod", "requires_review")).toBeNull();
     expect(ownerMove("open", "on_dev")).toBeNull();
-    // Force-merged work: the owner can judge it working or broken without waiting for agents.
-    expect(ownerMove("force_merged", "on_dev")).not.toBeNull();
+    expect(ownerMove("open", "on_prod")).toBeNull();
+    // Force-merged work: the owner can judge it working (Confirm) or broken without waiting for agents.
+    expect(ownerMove("force_merged", "on_prod")).toMatchObject({ confirmsWork: true });
     expect(ownerMove("force_merged", "merged_broken")).not.toBeNull();
     expect(ownerMove("merged_broken", "on_dev")).not.toBeNull();
     // #merge-step-back: a failed merge whose pull request was closed goes back for new work.
@@ -145,10 +167,10 @@ describe("owner moves (#owner-control)", () => {
     expect(bugUpdate).not.toHaveBeenCalled();
   });
 
-  it("only an owner or admin verifies a Feedback ticket by hand", async () => {
+  it("only an owner or admin approves a Feedback ticket by hand", async () => {
     bugFindFirst.mockResolvedValue({ id: "bug-1", number: 7, status: "feedback", organisationId: "org-1", projectId: "project-1" });
     organisationAccessFor.mockResolvedValue({ admin: false });
-    const result = await ownerVerifyTicketAction("bug-1");
+    const result = await ownerApproveTicketAction("bug-1");
     expect("error" in result).toBe(true);
     expect(bugUpdate).not.toHaveBeenCalled();
   });
@@ -195,44 +217,79 @@ describe("assigning an issue by hand (#owner-control)", () => {
   });
 });
 
-describe("Live · Confirmed (#live-confirmed)", () => {
+describe("Confirm (#one-gate, #live-confirmed)", () => {
   beforeEach(() => vi.clearAllMocks());
-  const live = { id: "bug-1", organisationId: "org-1", status: "resolved", substatus: "on_prod", liveConfirmedAt: null };
+  const delivered = {
+    id: "bug-1", organisationId: "org-1", projectId: "project-1", track: null,
+    status: "done", substatus: "requires_review", pullRequestUrl: null, liveConfirmedAt: null,
+  };
+  const live = { ...delivered, status: "resolved", substatus: "on_prod" };
 
-  it("lets only a member of the organisation confirm live work, and records who and when", async () => {
-    bugFindFirst.mockResolvedValue(live);
+  it("lets only a member of the organisation confirm delivered work, which goes straight to Live, recording who and when", async () => {
+    bugFindFirst.mockResolvedValue(delivered);
     membershipFindFirst.mockResolvedValue(null);
-    expect("error" in (await confirmLiveWorkAction("bug-1"))).toBe(true);
+    expect("error" in (await confirmWorkAction("bug-1"))).toBe(true);
     expect(bugUpdateMany).not.toHaveBeenCalled();
 
     membershipFindFirst.mockResolvedValue({ id: "m-1" });
-    expect(await confirmLiveWorkAction("bug-1")).toEqual({ ok: true });
-    expect(bugUpdateMany).toHaveBeenCalledWith({ where: { id: "bug-1", liveConfirmedAt: null }, data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "user-1" } });
+    expect(await confirmWorkAction("bug-1")).toEqual({ ok: true });
+    expect(bugUpdateMany).toHaveBeenCalledWith({
+      where: { id: "bug-1", liveConfirmedAt: null, substatus: "requires_review" },
+      data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "user-1", status: "resolved", substatus: "on_prod" },
+    });
+    expect(activityCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ bugId: "bug-1", actorId: "user-1", type: "status_changed", metadata: expect.objectContaining({ from: "requires_review", to: "on_prod", confirmed: true, via: "person" }) }),
+    });
+    expect(creditAcceptedWork).toHaveBeenCalledWith(tx, expect.objectContaining({ id: "bug-1" }), "resolved");
+    expect(publish).toHaveBeenCalledWith(tx, expect.objectContaining({ type: "issue.accepted" }));
   });
 
-  it("refuses work that isn't live, or is live but broken", async () => {
+  it("only stamps the confirmation on live work that wasn't confirmed yet", async () => {
     membershipFindFirst.mockResolvedValue({ id: "m-1" });
-    bugFindFirst.mockResolvedValue({ ...live, status: "merge", substatus: "ready_to_merge" });
-    expect("error" in (await confirmLiveWorkAction("bug-1"))).toBe(true);
-    bugFindFirst.mockResolvedValue({ ...live, substatus: "merged_broken" });
-    expect("error" in (await confirmLiveWorkAction("bug-1"))).toBe(true);
-    expect(bugUpdateMany).not.toHaveBeenCalled();
-  });
-
-  it("a manager agent confirms live work for its owner; a working agent can't", async () => {
-    const scope = { organisationId: "org-1", projectId: "project-1" };
-    const manager = { agentId: "agent-m", ownerId: "owner-1", organisationId: "org-1", level: "manager" as const };
     bugFindFirst.mockResolvedValue(live);
+    expect(await confirmWorkAction("bug-1")).toEqual({ ok: true });
+    expect(bugUpdateMany).toHaveBeenCalledWith({
+      where: { id: "bug-1", liveConfirmedAt: null, substatus: "on_prod" },
+      data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "user-1" },
+    });
+    expect(activityCreate).not.toHaveBeenCalled();
+  });
 
-    await expect(agentConfirmLiveWork({ ...manager, level: "working" }, scope, "bug-1")).rejects.toMatchObject({ status: 403 });
+  it("warns when GitHub disagrees, and confirms anyway when called again with confirmed", async () => {
+    membershipFindFirst.mockResolvedValue({ id: "m-1" });
+    bugFindFirst.mockResolvedValue({ ...delivered, pullRequestUrl: "https://github.com/acme/web/pull/7" });
+    latestPullRequestReport.mockResolvedValue({ state: "open", checks: "failing", mergeable: true, inDefaultBranch: null, mergedInto: null });
+
+    expect(await confirmWorkAction("bug-1")).toEqual({ warning: expect.stringContaining("not merged") });
     expect(bugUpdateMany).not.toHaveBeenCalled();
 
-    expect(await agentConfirmLiveWork(manager, scope, "bug-1")).toMatchObject({ issueId: "bug-1", alreadyConfirmed: false });
-    expect(bugUpdateMany).toHaveBeenCalledWith({ where: { id: "bug-1", liveConfirmedAt: null }, data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "owner-1" } });
-    expect(auditEvent).toHaveBeenCalledWith({ agentId: "agent-m", organisationId: "org-1" }, "issue.live_confirmed", "bug:bug-1", { issueId: "bug-1" }, { bugId: "bug-1" });
+    expect(await confirmWorkAction("bug-1", true)).toEqual({ ok: true });
+    expect(bugUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "resolved", substatus: "on_prod" }) }));
+  });
+
+  it("refuses work that isn't delivered, or is live but broken", async () => {
+    membershipFindFirst.mockResolvedValue({ id: "m-1" });
+    bugFindFirst.mockResolvedValue({ ...delivered, status: "in_progress", substatus: "in_progress" });
+    expect("error" in (await confirmWorkAction("bug-1"))).toBe(true);
+    bugFindFirst.mockResolvedValue({ ...live, substatus: "merged_broken" });
+    expect("error" in (await confirmWorkAction("bug-1"))).toBe(true);
+    expect(bugUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("any agent, a working one too, confirms delivered work for its owner", async () => {
+    const scope = { organisationId: "org-1", projectId: "project-1" };
+    const worker = { agentId: "agent-w", ownerId: "owner-1", organisationId: "org-1" };
+    bugFindFirst.mockResolvedValue(delivered);
+
+    expect(await agentConfirmLiveWork(worker, scope, "bug-1")).toMatchObject({ issueId: "bug-1", alreadyConfirmed: false, status: "resolved", substatus: "on_prod" });
+    expect(bugUpdateMany).toHaveBeenCalledWith({
+      where: { id: "bug-1", liveConfirmedAt: null, substatus: "requires_review" },
+      data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "owner-1", status: "resolved", substatus: "on_prod" },
+    });
+    expect(auditEvent).toHaveBeenCalledWith({ agentId: "agent-w", organisationId: "org-1" }, "issue.live_confirmed", "bug:bug-1", { issueId: "bug-1" }, { bugId: "bug-1" });
 
     bugFindFirst.mockResolvedValue({ ...live, substatus: "merged_broken" });
-    await expect(agentConfirmLiveWork(manager, scope, "bug-1")).rejects.toMatchObject({ status: 409 });
+    await expect(agentConfirmLiveWork(worker, scope, "bug-1")).rejects.toMatchObject({ status: 409 });
   });
 
   it("lets any agent move an issue to another project (#move-project)", async () => {

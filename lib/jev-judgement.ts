@@ -7,13 +7,13 @@ import type { JevRecord } from "@/lib/ticket-review";
  */
 
 const CHOICE_WORDS: Record<string, string> = {
-  auto_verify: "verify",
+  auto_approve: "approve",
   human_review: "a person's review",
   escalated_review: "escalated review",
 };
 
 const OUTCOME_WORDS: Record<string, string> = {
-  auto_verify: "made it an issue straight away",
+  auto_approve: "made it an issue straight away",
   human_review: "held it for a person to review",
   escalated_review: "held it for escalated review",
 };
@@ -38,7 +38,7 @@ function percent(value: number | undefined | null): string | null {
 }
 
 export type JevJudgementView = {
-  /** One line: "Jev: verify 73%, confidence 0.60, held for a person because confidence was low". */
+  /** One line: "Jev: approve 73%, confidence 0.60, held for a person because confidence was low". */
   headline: string;
   /** Each choice and its probability, highest first. */
   probabilities: { choice: string; percent: string }[];

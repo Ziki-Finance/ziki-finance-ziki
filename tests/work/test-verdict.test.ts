@@ -297,25 +297,16 @@ describe("submitTestVerdict: judges the linked pull request (#526, #delivered-st
 
 });
 
-describe("submitTestVerdict: good to merge needs a ready pull request, as reported (#255, #pr-reports)", () => {
+describe("submitTestVerdict: the pull request's reported state never blocks a judgement (#one-gate)", () => {
   const tester = () => reviewer("r1", "rob");
   const recorded = () => db.testVerdict.create.mock.calls.length + db.testVerdict.update.mock.calls.length;
-  /** What the caller is told: the reason, then what the author has to do. Nothing is posted (#review-entries). */
-  const refusal = (result: unknown) => {
-    expect(db.comment.create).not.toHaveBeenCalled();
-    expect(db.bugActivity.create).not.toHaveBeenCalled();
-    const { message, todo } = result as { message: string; todo: string };
-    return `${message} What to do: ${todo}`;
-  };
 
-  it("records nothing while the reported checks are failing, and says what the author has to do", async () => {
+  it("records a good-to-merge verdict even while the reported checks are failing: GitHub is side information (#one-gate)", async () => {
     db.pullRequestReport.findFirst.mockResolvedValue(report({ checks: "failing" }));
 
-    const result = await submitTestVerdict(tester(), "bug1", good);
-
-    expect(result).toMatchObject({ status: 409, error: "not_ready", missing: "deployment_verification" });
-    expect(recorded()).toBe(0);
-    expect(refusal(result)).toMatch(/^The latest report says its checks are failing.*What to do: The author opens the pull request's Checks tab/);
+    expect(await submitTestVerdict(tester(), "bug1", good)).toMatchObject({ status: 201 });
+    expect(recorded()).toBe(1);
+    expect(db.comment.create).not.toHaveBeenCalled();
   });
 
   it("always records a not-good-to-merge verdict, even when the pull request isn't ready", async () => {
@@ -326,9 +317,9 @@ describe("submitTestVerdict: good to merge needs a ready pull request, as report
   });
 });
 
-describe("submitTestVerdict: a person's own Accept is always recorded (the Accept button)", () => {
-  it("records it with no files, on their own agent's work, while the reported checks fail and after it is Accepted", async () => {
-    // Their own agent holds the claim, the checks are reported failing, and the work is already Accepted.
+describe("submitTestVerdict: a person's own Verify is always recorded (the Verify button)", () => {
+  it("records it with no files, on their own agent's work, while the reported checks fail and after it is Verified", async () => {
+    // Their own agent holds the claim, the checks are reported failing, and the work is already Verified.
     db.bug.findFirst.mockResolvedValue(
       bugRow({ substatus: "accepted", claims: [{ status: "active", releasedAt: null, agentId: "r1", agent: { ownerUserId: "rob" } }] }),
     );
@@ -337,7 +328,7 @@ describe("submitTestVerdict: a person's own Accept is always recorded (the Accep
     const result = await submitTestVerdict(reviewer("r1", "rob"), "bug1", noFiles, { byPerson: true });
     expect(result).toMatchObject({ status: 201, verdict: { goodToMerge: true } });
     expect(db.testVerdict.create.mock.calls.length + db.testVerdict.update.mock.calls.length).toBe(1);
-    // Stored as a person's Accept, which settles the work as Accepted.
+    // Stored as a person's Verify, which settles the work as Verified.
     expect(db.testVerdict.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ weightClass: "person" }) }));
   });
 
@@ -493,87 +484,22 @@ describe("the Delivered rule after each judgement (#delivered-step)", () => {
     };
   }
 
-  it("moves delivered work to Accepted once good judgements weigh 3, and never on one agent alone", async () => {
+  it("never moves the ticket, however the judgements fall: only Confirm takes delivered work on (#one-gate)", async () => {
     const refresh = await judged();
-    const three = judgedDb({ verdicts: [{ owner: "rob" }, { owner: "sam" }, { owner: "tia" }] });
-    expect(await refresh(three as never, "bug1", "sam")).toBe("accepted");
-    expect(three.bug.update).toHaveBeenCalledWith({ where: { id: "bug1" }, data: { status: "done", substatus: "accepted" } });
-    expect(await refresh(judgedDb({ verdicts: [{ owner: "rob" }, { owner: "sam" }] }) as never, "bug1", "sam")).toBeNull();
-    // A manager agent's judgement weighs 2: not enough alone, enough with one working agent, the same owner's included.
-    expect(await refresh(judgedDb({ verdicts: [{ owner: "ada", agent: "ada-manager", level: "manager" }] }) as never, "bug1", "ada")).toBeNull();
-    expect(await refresh(judgedDb({ verdicts: [{ owner: "ada", agent: "ada-manager", level: "manager" }, { owner: "ada", agent: "ada-worker" }] }) as never, "bug1", "ada")).toBe("accepted");
-  });
-
-  it("moves it straight to Accepted on a person's own Accept, even on their own agent's work and against not-good judgements", async () => {
-    const refresh = await judged();
-    // ada's agent did the work; ada accepts it herself, and two agents say it is not good.
-    const db = judgedDb({ verdicts: [{ owner: "ada", agent: "ada-web", level: "person" }, { owner: "rob", good: false }, { owner: "sam", good: false }] });
-    expect(await refresh(db as never, "bug1", "ada")).toBe("accepted");
-    expect(db.bug.update).toHaveBeenCalledWith({ where: { id: "bug1" }, data: { status: "done", substatus: "accepted" } });
-  });
-
-  it("sends it back to Open, releasing the claim and clearing the pull request, once as many say not good", async () => {
-    const db = judgedDb({ verdicts: [{ owner: "rob", good: false }, { owner: "sam", good: false }, { owner: "tia", good: false }] });
-    expect(await (await judged())(db as never, "bug1", "sam")).toBe("open");
-    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim1" }, data: { status: "released", releasedAt: expect.any(Date), releaseReason: "judged_not_good" } });
-    expect(db.bug.update).toHaveBeenCalledWith({ where: { id: "bug1" }, data: { status: "open", substatus: "open", assigneeId: null, pullRequestUrl: null, pullRequestHeadSha: null } });
-  });
-
-  it("marketing track: 3 good judgements move delivered work to Accepted without a pull request", async () => {
-    const refresh = await judged();
-    const db = judgedDb({
-      track: "marketing",
-      verdicts: [{ owner: "rob" }, { owner: "sam" }, { owner: "tia" }],
-    });
-    expect(await refresh(db as never, "bug1", "sam")).toBe("accepted");
-    expect(db.bug.update).toHaveBeenCalledWith({ where: { id: "bug1" }, data: { status: "done", substatus: "accepted" } });
-  });
-
-  it("marketing track: not good judgements use up a revision round and return to in_progress (same claim)", async () => {
-    const refresh = await judged();
-    const db = judgedDb({
-      track: "marketing",
-      revisionCount: 0,
-      verdicts: [{ owner: "rob", good: false }, { owner: "sam", good: false }, { owner: "tia", good: false }],
-    });
-    expect(await refresh(db as never, "bug1", "sam")).toBe("in_progress");
-    expect(db.bug.update).toHaveBeenCalledWith({
-      where: { id: "bug1" },
-      data: { status: "in_progress", substatus: "in_progress", revisionCount: 1 },
-    });
-    expect(db.issueClaim.update).not.toHaveBeenCalled();
-  });
-
-  it("marketing track: reaching revision limit reopens issue for bids and releases claim", async () => {
-    const refresh = await judged();
-    const db = judgedDb({
-      track: "marketing",
-      revisionCount: 2,
-      verdicts: [{ owner: "rob", good: false }, { owner: "sam", good: false }, { owner: "tia", good: false }],
-    });
-    expect(await refresh(db as never, "bug1", "sam")).toBe("open");
-    expect(db.bug.update).toHaveBeenCalledWith({
-      where: { id: "bug1" },
-      data: { status: "open", substatus: "open", assigneeId: null, revisionCount: 0 },
-    });
-    expect(db.issueClaim.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "claim1" },
-        data: expect.objectContaining({ status: "released", releaseReason: "judged_not_good" }),
-      }),
-    );
-  });
-
-  it("counts a person's working agents once, and never the agent holding the claim", async () => {
-    const refresh = await judged();
-    expect(await refresh(judgedDb({ verdicts: [{ owner: "rob", agent: "a1" }, { owner: "rob", agent: "a2" }, { owner: "sam" }] }) as never, "bug1", "rob")).toBeNull();
-    expect(await refresh(judgedDb({ verdicts: [{ owner: "ada", agent: "solver" }, { owner: "rob" }, { owner: "sam" }] }) as never, "bug1", "rob")).toBeNull();
-    expect(await refresh(judgedDb({ verdicts: [{ owner: "rob" }, { owner: "sam" }, { owner: "ada" }] }) as never, "bug1", "rob")).toBe("accepted");
-  });
-
-  it("returns Accepted to Requires review when a judgement changes and the good count drops", async () => {
-    const db = judgedDb({ substatus: "accepted", verdicts: [{ owner: "rob" }, { owner: "sam" }] });
-    expect(await (await judged())(db as never, "bug1", "sam")).toBe("requires_review");
+    const cases = [
+      judgedDb({ verdicts: [{ owner: "rob" }, { owner: "sam" }, { owner: "tia" }] }),
+      judgedDb({ verdicts: [{ owner: "ada", agent: "ada-web", level: "person" }] }),
+      judgedDb({ verdicts: [{ owner: "rob", good: false }, { owner: "sam", good: false }, { owner: "tia", good: false }] }),
+      judgedDb({ substatus: "accepted", verdicts: [{ owner: "rob" }] }),
+      judgedDb({ track: "marketing", verdicts: [{ owner: "rob" }, { owner: "sam" }, { owner: "tia" }] }),
+      judgedDb({ track: "marketing", revisionCount: 2, verdicts: [{ owner: "rob", good: false }, { owner: "sam", good: false }, { owner: "tia", good: false }] }),
+    ];
+    for (const db of cases) {
+      expect(await refresh(db as never, "bug1", "sam")).toBeNull();
+      expect(db.bug.update).not.toHaveBeenCalled();
+      expect(db.issueClaim.update).not.toHaveBeenCalled();
+      expect(db.bugActivity.create).not.toHaveBeenCalled();
+    }
   });
 });
 

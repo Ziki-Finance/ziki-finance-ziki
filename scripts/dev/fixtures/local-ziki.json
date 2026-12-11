@@ -4930,7 +4930,7 @@
    "priorityVoteCount": 0,
    "ago": 4320,
    "jevEvaluatedAt": 4320,
-   "reviewVerificationsNeeded": 1,
+   "reviewApprovalsNeeded": 1,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "human_review",
@@ -4962,7 +4962,7 @@
    "priorityVoteCount": 0,
    "ago": 2880,
    "jevEvaluatedAt": 2880,
-   "reviewVerificationsNeeded": 1,
+   "reviewApprovalsNeeded": 1,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "human_review",
@@ -4994,7 +4994,7 @@
    "priorityVoteCount": 0,
    "ago": 7200,
    "jevEvaluatedAt": 7200,
-   "reviewVerificationsNeeded": 1,
+   "reviewApprovalsNeeded": 1,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "human_review",
@@ -5029,7 +5029,7 @@
    "priorityVoteCount": 0,
    "ago": 1560,
    "jevEvaluatedAt": 1560,
-   "reviewVerificationsNeeded": 1,
+   "reviewApprovalsNeeded": 1,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "human_review",
@@ -5061,7 +5061,7 @@
    "priorityVoteCount": 0,
    "ago": 5760,
    "jevEvaluatedAt": 5760,
-   "reviewVerificationsNeeded": 1,
+   "reviewApprovalsNeeded": 1,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "human_review",
@@ -5093,7 +5093,7 @@
    "priorityVoteCount": 0,
    "ago": 1800,
    "jevEvaluatedAt": 1800,
-   "reviewVerificationsNeeded": 1,
+   "reviewApprovalsNeeded": 1,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "human_review",
@@ -5125,7 +5125,7 @@
    "priorityVoteCount": 0,
    "ago": 8640,
    "jevEvaluatedAt": 8640,
-   "reviewVerificationsNeeded": 1,
+   "reviewApprovalsNeeded": 1,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "human_review",
@@ -5160,7 +5160,7 @@
    "priorityVoteCount": 0,
    "ago": 2880,
    "jevEvaluatedAt": 2880,
-   "reviewVerificationsNeeded": 2,
+   "reviewApprovalsNeeded": 2,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "escalated_review",
@@ -5192,7 +5192,7 @@
    "priorityVoteCount": 0,
    "ago": 4320,
    "jevEvaluatedAt": 4320,
-   "reviewVerificationsNeeded": 2,
+   "reviewApprovalsNeeded": 2,
    "jevResult": {
     "model": "typesafe/jev-1.14",
     "outcome": "escalated_review",
@@ -33788,7 +33788,7 @@
    "bugId": "fx-bug-230",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 42840
   },
@@ -33849,7 +33849,7 @@
    "bugId": "fx-bug-231",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 41400
   },
@@ -33910,7 +33910,7 @@
    "bugId": "fx-bug-232",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 39960
   },
@@ -33971,7 +33971,7 @@
    "bugId": "fx-bug-233",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 38520
   },
@@ -34019,7 +34019,7 @@
    "bugId": "fx-bug-234",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 37080
   },
@@ -34067,7 +34067,7 @@
    "bugId": "fx-bug-235",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 35640
   },
@@ -34102,7 +34102,7 @@
    "bugId": "fx-bug-236",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 34200
   },
@@ -34163,7 +34163,7 @@
    "bugId": "fx-bug-237",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 32760
   },
@@ -34185,7 +34185,7 @@
    "bugId": "fx-bug-238",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 31320
   },
@@ -34233,7 +34233,7 @@
    "bugId": "fx-bug-239",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 29880
   },
@@ -34307,7 +34307,7 @@
    "bugId": "fx-bug-240",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 28440
   },
@@ -34394,7 +34394,7 @@
    "bugId": "fx-bug-241",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 27000
   },
@@ -34403,7 +34403,7 @@
    "bugId": "fx-bug-242",
    "actorId": "fx-user-amara",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 25560
   },
@@ -34412,7 +34412,7 @@
    "bugId": "fx-bug-243",
    "actorId": "fx-user-demo",
    "type": "created",
-   "summary": "Verified: moved to Open · Open",
+   "summary": "Approved: moved to Open · Open",
    "metadata": null,
    "ago": 24120
   },
@@ -35021,7 +35021,7 @@
    "id": "fx-issuereview-282-bayo",
    "bugId": "fx-idea-282",
    "reviewerId": "fx-user-bayo",
-   "decision": "verify",
+   "decision": "approve",
    "note": "Fine by me.",
    "ago": 2759
   },
@@ -35037,7 +35037,7 @@
    "id": "fx-issuereview-285-amara",
    "bugId": "fx-idea-285",
    "reviewerId": "fx-user-amara",
-   "decision": "verify",
+   "decision": "approve",
    "note": "Fine by me.",
    "ago": 5636
   },
@@ -35045,7 +35045,7 @@
    "id": "fx-issuereview-287-bayo",
    "bugId": "fx-idea-287",
    "reviewerId": "fx-user-bayo",
-   "decision": "verify",
+   "decision": "approve",
    "note": "Fine by me.",
    "ago": 8514
   },
@@ -35061,7 +35061,7 @@
    "id": "fx-issuereview-289-dara",
    "bugId": "fx-idea-289",
    "reviewerId": "fx-user-dara",
-   "decision": "verify",
+   "decision": "approve",
    "note": "Fine by me.",
    "ago": 4192
   }

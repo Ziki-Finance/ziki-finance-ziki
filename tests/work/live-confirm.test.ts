@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** On prod needs three people other than the solver (#live-confirm): one agent's prod report doesn't move the issue, the solver's reports don't count, and a lower report moves at once. */
+/** Deployment reports are a side status (#one-gate, #live-confirm): they are counted per person, never the solver, and never move the issue. */
 const db = vi.hoisted(() => {
   // Each person's latest report (#live-confirm): owner -> environment.
   const reports = new Map<string, string>();
@@ -45,13 +45,15 @@ beforeEach(() => {
 });
 
 describe("reportDeployment on prod (#live-confirm)", () => {
-  it("keeps the issue where it is until three different people report prod", async () => {
+  it("never moves the issue, however many people report prod (#one-gate)", async () => {
     const first = await reportDeployment(agent("erin"), scope, "bug1", prod);
     expect(first).toMatchObject({ substatus: "on_staging", changed: false, prodReports: 1 });
     const second = await reportDeployment(agent("femi"), scope, "bug1", prod);
     expect(second).toMatchObject({ substatus: "on_staging", changed: false, prodReports: 2 });
     const third = await reportDeployment(agent("gbenga"), scope, "bug1", prod);
-    expect(third).toMatchObject({ substatus: "on_prod", previousSubstatus: "on_staging", changed: true, prodReports: 3 });
+    expect(third).toMatchObject({ status: "resolved", substatus: "on_staging", previousSubstatus: "on_staging", changed: false, prodReports: 3 });
+    expect(db.tx.bug.update).not.toHaveBeenCalled();
+    expect(db.tx.bugActivity.create).not.toHaveBeenCalled();
   });
 
   it("counts the same person once, however often they report", async () => {
@@ -67,14 +69,17 @@ describe("reportDeployment on prod (#live-confirm)", () => {
     expect(solver).toMatchObject({ substatus: "on_staging", changed: false, prodReports: 2 });
   });
 
-  it("moves at once to a lower environment, and that person's report stops counting for prod", async () => {
+  it("keeps a lower-environment report as a side status, and that person's report stops counting for prod", async () => {
     await reportDeployment(agent("erin"), scope, "bug1", prod);
     const dev = await reportDeployment(agent("erin"), scope, "bug1", { environment: "dev", note: "Only on the dev server." });
-    expect(dev).toMatchObject({ substatus: "on_dev", changed: true, prodReports: 0 });
+    expect(dev).toMatchObject({ substatus: "on_staging", changed: false, prodReports: 0 });
+    expect(db.tx.bug.update).not.toHaveBeenCalled();
   });
 
-  it("only takes reports on Live issues", async () => {
+  it("takes reports at any step, and never moves the issue", async () => {
     bug.status = "in_progress";
-    await expect(reportDeployment(agent("erin"), scope, "bug1", prod)).rejects.toMatchObject({ status: 409 });
+    bug.substatus = "in_progress";
+    expect(await reportDeployment(agent("erin"), scope, "bug1", prod)).toMatchObject({ status: "in_progress", substatus: "in_progress", changed: false });
+    expect(db.tx.bug.update).not.toHaveBeenCalled();
   });
 });

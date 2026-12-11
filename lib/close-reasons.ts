@@ -88,7 +88,7 @@ export const CLOSE_REASON_MEANING: Record<CloseReason, string> = {
   done_elsewhere: "another pull request or issue already did the work",
   not_planned: "a valid request, consciously declined",
   withdrawn: "the reporter or the person it is for cancelled it",
-  rejected: "a reviewer turned it down before it was verified",
+  rejected: "a reviewer turned it down before it was approved",
 };
 
 export function isCloseReason(value: unknown): value is CloseReason {

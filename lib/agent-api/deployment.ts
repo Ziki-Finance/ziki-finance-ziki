@@ -6,7 +6,7 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import { statusChangedSummary } from "@/lib/activity-log";
 import { parseIssueRef } from "@/lib/issue-ref";
-import { ENVIRONMENTS, LIVE_SUBSTATUS, moveTo } from "@/lib/issue-substatus";
+import { ENVIRONMENTS, moveTo } from "@/lib/issue-substatus";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
 import { LIVE_REPORTS_NEEDED, liveReporters } from "@/lib/live-reports";
 import { prodReporters } from "@/lib/live-confirm-data";
@@ -43,7 +43,7 @@ export async function reportDeployment(
   scope: { organisationId: string; projectId: string },
   issueRef: string,
   rawBody: unknown,
-): Promise<{ issueId: string; status: "resolved"; substatus: Substatus; previousSubstatus: Substatus; changed: boolean; liveReports: number; liveReportsNeeded: number; prodReports: number }> {
+): Promise<{ issueId: string; status: string; substatus: Substatus; previousSubstatus: Substatus; changed: boolean; liveReports: number; liveReportsNeeded: number; prodReports: number }> {
   const parsed = deploymentSchema.safeParse(rawBody ?? {});
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? "Invalid deployment report.";
@@ -60,10 +60,7 @@ export async function reportDeployment(
     if (!trackRules(bug.track).hasProductSteps) {
       throw new IssueApiError(409, PRODUCT_STEP_ONLY_MESSAGE, { error: "wrong_track", message: PRODUCT_STEP_ONLY_MESSAGE });
     }
-    if (bug.status !== "resolved") {
-      const message = "Deployments are reported on Live issues: resolve the merged work first.";
-      throw new IssueApiError(409, message, { error: "not_live", message, status: bug.status, substatus: bug.substatus });
-    }
+    // #one-gate: a deployment report is a side status, taken at any step and never a move: only Confirm makes work Live.
     // This person's report counts once.
     await tx.deploymentReport.upsert({
       where: { bugId_onBehalfOfUserId: { bugId: bug.id, onBehalfOfUserId: agent.ownerId } },
@@ -73,7 +70,7 @@ export async function reportDeployment(
     });
     // #live-confirm: one person's prod report doesn't make it On prod.
     const prodReports = (await prodReporters(tx, bug.id, bug.assigneeId)).length;
-    const to = environment === "prod" && prodReports < LIVE_REPORTS_NEEDED ? bug.substatus : LIVE_SUBSTATUS[environment];
+    const to: Substatus = bug.substatus;
     const changed = to !== bug.substatus;
     if (changed) {
       await tx.bug.update({ where: { id: bug.id }, data: moveTo(to) });
@@ -93,7 +90,7 @@ export async function reportDeployment(
       await publish(tx, { organisationId: bug.organisationId, type: "issue.updated", actorAgentId: agent.agentId, bugId: bug.id, payload: { ...payload, values: moveTo(to) } });
     }
     const liveReports = (await liveReporters(tx, bug.id, bug.assigneeId)).length;
-    return { issueId: bug.id, status: "resolved" as const, substatus: to, previousSubstatus: bug.substatus, changed, liveReports, liveReportsNeeded: LIVE_REPORTS_NEEDED, prodReports };
+    return { issueId: bug.id, status: bug.status, substatus: to, previousSubstatus: bug.substatus, changed, liveReports, liveReportsNeeded: LIVE_REPORTS_NEEDED, prodReports };
   });
 }
 

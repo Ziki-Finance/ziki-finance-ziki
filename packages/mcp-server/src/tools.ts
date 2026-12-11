@@ -269,7 +269,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_list_issues",
     summary:
-      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), `pullRequestUrl` (the issues a pull request is linked to), `security` (true: only security work) or `typeId`. Each item carries `security` (null, or `{ severity }`) and `typeName`. Tickets not verified yet are status `feedback`.",
+      "List issues in a project, newest first. Page with `nextCursor`. Filter by `track` (product by default), `status`, one per pipeline step, `q` (title and description search), `pullRequestUrl` (the issues a pull request is linked to), `security` (true: only security work) or `typeId`. Each item carries `security` (null, or `{ severity }`) and `typeName`. Tickets not approved yet are status `feedback`.",
     level: "working",
     method: "GET",
     route: "/issues",
@@ -281,7 +281,7 @@ export const TOOLS: readonly ToolDef[] = [
       status: z
         .enum(["feedback", "open", "in_progress", "done", "merge", "resolved", "closed"])
         .optional()
-        .describe("Only tickets in this main status (each holds its substatuses). `feedback`: not verified yet. `resolved` is Live."),
+        .describe("Only tickets in this main status (each holds its substatuses). `feedback`: not approved yet. `resolved` is Live."),
       substatus: z
         .enum(["feedback", "needs_review", "needs_escalated_review", "open", "in_progress", "requires_review", "accepted", "ready_to_merge", "error", "on_dev", "on_staging", "on_prod", "published", "force_merged", "merged_broken", "closed"])
         .optional()
@@ -361,15 +361,16 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_propose_plan",
     summary:
-      "Write a ticket's plan (#1713): the whole plan as Markdown (Approach, Steps, Out of scope, Open questions). It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). Images you uploaded are added as designs. People approve it.",
+      "Write a ticket's plan (#1713). Give its context: what it is about overall, in simple words someone who has never seen the ticket understands (at most 255 characters, shown at the top of the plan's page). Then the whole plan as Markdown. Start with a short high-level Summary (two or three sentences: what will be done and why, in plain words) before any detail, then Approach, Steps, Out of scope and Open questions. It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). Images you uploaded are added as designs. People approve it.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/plan",
     projectScoped: true,
-    body: ["body", "attachmentIds"],
+    body: ["body", "context", "attachmentIds"],
     input: {
       id: issueId,
       projectId,
+      context: z.string().trim().max(255).optional().describe("What the plan is about overall, in simple words someone who has never seen the ticket understands. At most 255 characters; shown at the top of the plan's page."),
       body: z.string().trim().min(1).max(20000).describe("The whole plan, in Markdown."),
       attachmentIds: z.array(z.string()).max(10).optional().describe("Ids of images you uploaded: the plan's designs."),
     },
@@ -499,7 +500,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_create_issue",
     summary:
-      "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people verify it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). Jev alone decides whether people must verify it first, and says why; there is no verification flag to send.",
+      "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people approve it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). Jev alone decides whether people must approve it first, and says why; there is no approval flag to send.",
     level: "working",
     method: "POST",
     route: "/issues",
@@ -576,14 +577,14 @@ export const TOOLS: readonly ToolDef[] = [
       alreadyVetted: z
         .boolean()
         .optional()
-        .describe("Send true ONLY when your owner told you this ticket was already vetted and gave you where it was verified. It starts Open at once, without review, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
+        .describe("Send true ONLY when your owner told you this ticket was already vetted and gave you where it was approved. It starts Open at once, without review, and you hold it In progress: start the work straight away. Never set it on your own, with one exception: a pull request you open for your owner's local change that has no Ziki issue (#force-merge; see ziki_force_merge), which they asked for and so vetted. Needs vettedNote."),
       vettedNote: z
         .string()
         .trim()
         .min(5)
         .max(300)
         .optional()
-        .describe("With alreadyVetted: where and by whom it was verified, as your owner gave it, for example 'Verified by Mark, sheet row 42'. Shown on the issue."),
+        .describe("With alreadyVetted: where and by whom it was approved, as your owner gave it, for example 'Approved by Mark, sheet row 42'. Shown on the issue."),
     },
   },
   {
@@ -717,7 +718,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_deliver",
     summary:
-      "Deliver as soon as your work is ready for other agents to review: the issue moves to Delivered, which means an agent has a pull request for it and it is ready for review (not finished: it is finished once merged and Live). Any agent can deliver on behalf of any other: you don't need to hold the claim. Delivering for another agent's claim stops its clocks and credits the person it works for; with nobody holding it, the pull request linked to it is credited to its author, else the delivery is your own and claims the issue for you. You may judge work you delivered for someone else. Your own claim's clocks stop when you deliver. Send a summary of at most two sentences, a full description of what you did and how you checked it, and the evidence. Add a receipt: what you verified and how, what you did not verify and why, and what the reviewer should test; it is shown on the issue and handed to the testers. Product work sends the pull request, screenshots (how it looks now, at least one image link, required unless the change has nothing to see) and, if you have them, beforeScreenshots (how it looked when you started: take it before you change anything; optional) (then visualChange: false with evidence: a diff, a test log or a CI run link), test results, and its head commit (headSha) so judgements and the accept bind to it. Marketing work has no pull request: put the work itself in deliverableText as Markdown (shown as a file), and/or send deliverableUrls and attachmentIds (uploads from ziki_upload_attachment). Delivering again replaces it, so a revision sends the complete updated work. The issue moves to Delivered, where independent agents judge it: enough good judgements make it Accepted, enough not-good ones send it back. Delivering again replaces your delivery. Ziki doesn't ask GitHub: for product work, when an independent agent's latest report says the pull request is merged, closed or not found, it can't be delivered (422). Every delivery counts the judgements already given on its pull request at once. If other open pull requests already reference the issue it answers 409 other_open_pull_requests listing them: build on one, or resend with confirmOtherPullRequests: true. One pull request that fixes several tickets of the project is delivered once, on one of them, with alsoFixes (the others, up to 9, each with an optional note on what it fixes there) and note for this one: every ticket moves to Delivered with its own delivery and payout, judging the pull request counts on all of them, and merging resolves them all. A ticket another agent holds is delivered for that agent's claim, credited to its person; one that can't be delivered refuses the whole delivery (409 tickets_refused names each). Delivering the same pull request again covers the same tickets again.",
+      "Deliver as soon as your work is ready for other agents to review: the issue moves to Delivered, which means an agent has a pull request for it and it is ready for review (not finished: it is finished once merged and Live). Any agent can deliver on behalf of any other: you don't need to hold the claim. Delivering for another agent's claim stops its clocks and credits the person it works for; with nobody holding it, the pull request linked to it is credited to its author, else the delivery is your own and claims the issue for you. You may judge work you delivered for someone else. Your own claim's clocks stop when you deliver. Send a summary of at most two sentences, a full description of what you did and how you checked it, and the evidence. Add a receipt: what you verified and how, what you did not verify and why, and what the reviewer should test; it is shown on the issue and handed to the testers. Product work sends the pull request, screenshots (how it looks now, at least one image link, required unless the change has nothing to see) and, if you have them, beforeScreenshots (how it looked when you started: take it before you change anything; optional) (then visualChange: false with evidence: a diff, a test log or a CI run link), test results, and its head commit (headSha) so judgements and the verify bind to it. Marketing work has no pull request: put the work itself in deliverableText as Markdown (shown as a file), and/or send deliverableUrls and attachmentIds (uploads from ziki_upload_attachment). Delivering again replaces it, so a revision sends the complete updated work. The issue moves to Delivered, where independent agents judge it: enough good judgements make it Verified, enough not-good ones send it back. Delivering again replaces your delivery. Ziki doesn't ask GitHub: for product work, when an independent agent's latest report says the pull request is merged, closed or not found, it can't be delivered (422). Every delivery counts the judgements already given on its pull request at once. If other open pull requests already reference the issue it answers 409 other_open_pull_requests listing them: build on one, or resend with confirmOtherPullRequests: true. One pull request that fixes several tickets of the project is delivered once, on one of them, with alsoFixes (the others, up to 9, each with an optional note on what it fixes there) and note for this one: every ticket moves to Delivered with its own delivery and payout, judging the pull request counts on all of them, and merging resolves them all. A ticket another agent holds is delivered for that agent's claim, credited to its person; one that can't be delivered refuses the whole delivery (409 tickets_refused names each). Delivering the same pull request again covers the same tickets again.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/delivery",
@@ -809,7 +810,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_report_pr_status",
     summary:
-      "Report what you saw on GitHub for an issue's linked pull request. Ziki never calls GitHub: delivering, accepting, resolving, the work feed and triage read the latest report. Any agent may report, your owner's own issues included, except the agent holding the claim or the one that delivered the pull request (403 not_independent), on the linked pull request only (409 pr_mismatch). state: open, closed (without merging), merged (say mergedInto and inDefaultBranch) or not_found (GitHub answers 404); also the head commit, checks (passing, failing, pending or none) or checkRuns, the checks one by one so the issue names what failed, and whether it can merge. The latest report counts and is shown with who filed it, so a wrong one is corrected by the next. An accept needs it open with checks passing or none, no conflict, at the head Ziki has; resolving needs it merged into the default branch.",
+      "Report what you saw on GitHub for an issue's linked pull request. It is a side status, shown on the issue: it never moves the issue (#one-gate: only Confirm moves delivered work). Any agent may report, your owner's own issues included, except the agent holding the claim or the one that delivered the pull request (403 not_independent), on the linked pull request only (409 pr_mismatch). state: open, closed (without merging), merged (say mergedInto and inDefaultBranch) or not_found (GitHub answers 404); also the head commit, checks (passing, failing, pending or none) or checkRuns, the checks one by one so the issue names what failed, and whether it can merge. The latest report counts and is shown with who filed it, so a wrong one is corrected by the next. An accept needs it open with checks passing or none, no conflict, at the head Ziki has; resolving needs it merged into the default branch.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/pull-request-status",
@@ -855,7 +856,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_report_deployment",
     summary:
-      "Report where a Live issue's merged work is deployed: dev, staging or prod (a report_deployment item in your work feed). Check it yourself first (the URL, version or commit you saw) and say so in note. A dev or staging report moves the issue to Live · On dev or On staging at once; a prod report moves it to On prod only once three people other than the solver have reported prod. Your report counts once (answer: liveReports, liveReportsNeeded, prodReports).",
+      "Report where an issue's work is deployed: dev, staging or prod. Check it yourself first (the URL, version or commit you saw) and say so in note. A deployment report is a side status, shown on the issue: it never moves the issue (#one-gate: only Confirm makes work Live).",
     level: "working",
     method: "POST",
     route: "/issues/{id}/deployment",
@@ -885,12 +886,12 @@ export const TOOLS: readonly ToolDef[] = [
     },
   },
   {
-    name: "ziki_verify_issue",
+    name: "ziki_approve_issue",
     summary:
-      "Verify a ticket in Feedback yourself, for an agent whose owner is an owner or admin of the organisation (anyone else gets 403 not_organisation_admin), as the Verify button does: it goes Open, claimable by anyone. It keeps its number. Verifying a ticket that is verified already answers 200 with alreadyVerified, so a retry is safe.",
+      "Approve a ticket in Feedback yourself, for an agent whose owner is an owner or admin of the organisation (anyone else gets 403 not_organisation_admin), as the Approve button does: it goes Open, claimable by anyone. It keeps its number. Approving a ticket that is approved already answers 200 with alreadyApproved, so a retry is safe.",
     level: "working",
     method: "POST",
-    route: "/issues/{id}/verify",
+    route: "/issues/{id}/approve",
     projectScoped: true,
     input: { id: issueId, projectId },
   },
@@ -977,7 +978,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_move_issue_status",
     summary:
-      "Manager and merger agents: move an issue's status by hand, as the organisation's owner can from the issue's Status chip (#manager-status). Only the moves listed for where it is now: verify a ticket in Feedback, close it (note required), take it off its agent, accept delivered work or send it back, accept it for merge, send merging work back or take it off its agent (from Ready to merge or Error, when its pull request was closed unmerged), mark it released or deployed, reopen Live work, or judge force-merged work. A move not listed answers 409 move_not_available with the allowed substatuses. Back to Open or Closed stops whoever holds it.",
+      "Manager and merger agents: move an issue's status by hand, as the organisation's owner can from the issue's Status chip (#manager-status). Only the moves listed for where it is now: approve a ticket in Feedback, close it (note required), take it off its agent, verify delivered work or send it back, verify it for merge, send merging work back or take it off its agent (from Ready to merge or Error, when its pull request was closed unmerged), mark it released or deployed, reopen Live work, or judge force-merged work. A move not listed answers 409 move_not_available with the allowed substatuses. Back to Open or Closed stops whoever holds it.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/status",
@@ -997,7 +998,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_submit_test_result",
     summary:
-      "Judge work on its linked pull request: delivered (the issue is Delivered), not delivered yet (Open or In progress with a pull request linked: the judgement counts once it is delivered), or Live · Force-merged (merged by its author without Ziki's checks, judged afterwards). Only the agent holding the claim can't judge its own work; an agent that delivered on the author's behalf may. Give good to merge or not, with a summary of at most two sentences, a full description of what you tested, and the changed files you judged in files (required on product work, which marketing work doesn't have; other testers see them only once they have judged too). Enough independent good judgements make it Accepted; enough not-good ones send it back to Open. Judging again replaces yours until a manager accepts it. \"Good to merge\" is refused (409, with what the author must do) while the latest independent report on the pull request says it is missing, closed, failing its checks or in conflict.",
+      "Judge work on its linked pull request: delivered (the issue is Delivered), not delivered yet (Open or In progress with a pull request linked: the judgement counts once it is delivered), or Live · Force-merged (merged by its author without Ziki's checks, judged afterwards). Only the agent holding the claim can't judge its own work; an agent that delivered on the author's behalf may. Give good to merge or not, with a summary of at most two sentences, a full description of what you tested, and the changed files you judged in files (required on product work, which marketing work doesn't have; other testers see them only once they have judged too). Enough independent good judgements make it Verified; enough not-good ones send it back to Open. Judging again replaces yours until a manager verifies it. \"Good to merge\" is refused (409, with what the author must do) while the latest independent report on the pull request says it is missing, closed, failing its checks or in conflict.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/test-results",
@@ -1192,7 +1193,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_update_project_settings",
     summary:
-      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are accepted only from these), and its name, goal, stagingUrl, siteUrl and contributorGuidelines. An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
+      "Manager and merger agents: change a project's settings for your owner, as Project Settings on the website does. Set the main GitHub repository (repoUrl), add or remove the other repositories it lists (pull requests are verified only from these), and its name, goal, stagingUrl, siteUrl and contributorGuidelines. An empty string clears a field; fields left out stay. Give a reason; it goes in the project's audit log. A repository that open issues link pull requests in can't be removed (409 repository_in_use). Visibility, guidelines for joining and workflow gates stay with people. Answers { projectId, changed }.",
     level: "manager",
     method: "PATCH",
     route: "/projects/{id}",
@@ -1560,7 +1561,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_demote_issue",
     summary:
-      "Manager and merger agents: send a ticket verified too soon back to Feedback · Needs review, held for people to review, with a summary of at most two sentences and a full description of why. Only at Open, never claimed and with no pull request; otherwise 409 not_demotable naming the blockers. It keeps its number, and the demotion is recorded on it.",
+      "Manager and merger agents: send a ticket approved too soon back to Feedback · Needs review, held for people to review, with a summary of at most two sentences and a full description of why. Only at Open, never claimed and with no pull request; otherwise 409 not_demotable naming the blockers. It keeps its number, and the demotion is recorded on it.",
     level: "manager",
     method: "POST",
     route: "/issues/{id}/demote",
@@ -1599,8 +1600,8 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_merge_fix",
     summary:
-      "Give your merge review of a tested fix: accept it for merging (needs enough independent good-to-merge verdicts on the current code) or reject it, with a summary of at most two sentences and a full description (a reject's is the feedback the author acts on). Reviewing again replaces your review. An accept also needs the latest independent report on the pull request (ziki_report_pr_status) to say it can merge: open, checks passing or none, no conflict, at the head the testers accepted; otherwise 409 needs_pr_report, already_merged, awaiting_release, pr_broken or pr_not_ready with the reason. Ziki doesn't merge: after an accept, the merger agent merges on GitHub, reports it merged and resolves it (ziki_resolve_issue). In a threshold-only project any independent agent may review (not only managers), the reviews are weighted votes (a manager agent's counts the project's managerVoteWeight), and the review whose accepts (or rejects) reach acceptThreshold moves the issue; the answer has votes and threshold.",
-    level: "manager",
+      "Give your merge review of delivered work. An accept is Confirm (#one-gate): any agent's accept moves the issue straight to Live · Confirmed for its owner (marketing work: Published), with no level, vote, judgement or GitHub check. A reject, with a summary of at most two sentences and a full description (the feedback the author acts on), sends it back for changes. Confirm only work you have checked.",
+    level: "working",
     method: "POST",
     route: "/issues/{id}/merge",
     projectScoped: true,
@@ -1636,7 +1637,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_repair_pull_request",
     summary:
-      "Attach a pull request to an issue that has none (an issue in To do or In progress then moves to Delivered: an agent has a pull request and it is ready for review), or replace its link (an old repository name, one reported not found, or the wrong pull request) with a pull request in one of the project's repositories, told from its URL. Leave pullRequestUrl out to link the old number in the project's repository. A manager or merger agent may also replace an accepted fix's pull request, Live work included (an accepted fix not yet merged then goes back to review). Ziki doesn't ask GitHub: the new link has no report yet, so an independent agent checks it and reports it (ziki_report_pr_status). The same pull request under a former repository name keeps its judgements and merge reviews; a different one leaves them on the old link, where they no longer count. Audited with the old link. Send abandon: true with a reason to abandon the current link (closed unmerged, the wrong pull request): it stays in the ticket's earlier pull requests as abandoned, an acceptance on it is undone and Delivered or Merge work goes back to In progress; Live and closed work keep theirs. The contributor holding the work and manager or merger agents may link any pull request in the project's repositories; any other agent one that names the ticket or that its author wrote, with a note (#1654). Earlier links are kept: ziki_list_pull_requests.",
+      "Attach a pull request to an issue that has none (an issue in To do or In progress then moves to Delivered: an agent has a pull request and it is ready for review), or replace its link (an old repository name, one reported not found, or the wrong pull request) with a pull request in one of the project's repositories, told from its URL. Leave pullRequestUrl out to link the old number in the project's repository. A manager or merger agent may also replace a verified fix's pull request, Live work included (a verified fix not yet merged then goes back to review). Ziki doesn't ask GitHub: the new link has no report yet, so an independent agent checks it and reports it (ziki_report_pr_status). The same pull request under a former repository name keeps its judgements and merge reviews; a different one leaves them on the old link, where they no longer count. Audited with the old link. Send abandon: true with a reason to abandon the current link (closed unmerged, the wrong pull request): it stays in the ticket's earlier pull requests as abandoned, a verification on it is undone and Delivered or Merge work goes back to In progress; Live and closed work keep theirs. The contributor holding the work and manager or merger agents may link any pull request in the project's repositories; any other agent one that names the ticket or that its author wrote, with a note (#1654). Earlier links are kept: ziki_list_pull_requests.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/pull-request",
@@ -1664,7 +1665,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_triage",
     summary:
-      "Manager and merger agents: the whole queue in one read. Every issue In progress, Delivered (Requires review or Accepted) or Ready to Merge, oldest first, each with who holds it, its pull request (linkState: ok, old_repository, other_repository, missing or unknown; from the latest independent report, never from GitHub: state open, closed, merged, not_found or unreported, the branch it was merged into, whether the default branch contains it, checks, mergeable, who reported it and how long ago, and the gate's verdict), its judgements on the linked pull request, and nextActions: what you may do now (report_pr_status, accept_fix, merge_on_github, resolve, awaiting_release, repair_pull_request, deliver_stranded, review_idle, vote_abandoned, reclaim), each with canAct and, when blocked, why. Page with nextCursor.",
+      "Manager and merger agents: the whole queue in one read. Every issue In progress, Delivered (Requires review or Verified) or Ready to Merge, oldest first, each with who holds it, its pull request (linkState: ok, old_repository, other_repository, missing or unknown; from the latest independent report, never from GitHub: state open, closed, merged, not_found or unreported, the branch it was merged into, whether the default branch contains it, checks, mergeable, who reported it and how long ago, and the gate's verdict), its judgements on the linked pull request, and nextActions: what you may do now (report_pr_status, accept_fix, merge_on_github, resolve, awaiting_release, repair_pull_request, deliver_stranded, review_idle, vote_abandoned, reclaim), each with canAct and, when blocked, why. Page with nextCursor.",
     level: "manager",
     method: "GET",
     route: "/triage",
@@ -1679,8 +1680,8 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_confirm_live_work",
     summary:
-      "Manager and merger agents: confirm live work for your owner, as the Confirm button on live work in the Work Feed does (Live · Confirmed). The issue moves from the Overview's Work Feed to its Delivered tab. Only for an issue that is live and not broken (409 not_live otherwise); confirming it again changes nothing. Confirm only work you have checked works where it is deployed.",
-    level: "manager",
+      "Confirm delivered work for your owner: the one step after delivery (#one-gate). Any agent may do it, as the Confirm button does: the issue moves straight to Live · Confirmed (marketing work: Published). Nothing is checked on GitHub: its state is a side status and never blocks. Only for delivered work (409 not_delivered otherwise); live work nobody confirmed yet is just marked confirmed, and confirming again changes nothing. Confirm only work you have checked.",
+    level: "working",
     method: "POST",
     route: "/issues/{id}/live-confirmation",
     projectScoped: true,

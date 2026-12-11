@@ -58,7 +58,7 @@ function makeRequest(id: string) {
 }
 
 describe("GET /api/attachments/[id]", () => {
-  it("keeps a Feedback ticket's screenshots private until it is verified, then uses its project's visibility", async () => {
+  it("keeps a Feedback ticket's screenshots private until it is approved, then uses its project's visibility", async () => {
     userMock.mockResolvedValue({ id: "outsider", role: "user" });
     membershipFindUnique.mockResolvedValue(null);
     vi.mocked(prisma.projectMembership.findUnique).mockResolvedValue(null);
@@ -70,7 +70,7 @@ describe("GET /api/attachments/[id]", () => {
     expect((await makeRequest("private-shot")).status).toBe(200);
     membershipFindUnique.mockResolvedValue(null);
     findUnique.mockResolvedValue({ ...file, bug: { ...parent, status: "open" } });
-    expect((await makeRequest("verified-shot")).status).toBe(200);
+    expect((await makeRequest("approved-shot")).status).toBe(200);
   });
 
   beforeEach(() => {

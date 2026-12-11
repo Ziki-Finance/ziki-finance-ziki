@@ -108,8 +108,8 @@ export async function ownerOf(agent: Agent): Promise<{ id: string; role: string 
 }
 
 /**
- * Gets a ticket to Open (#jev-review): Jev judges every new ticket as it is filed, and one it verified is Open
- * already. One it held waits in Feedback for people, so the owners of `reviewers` verify it in the web app's place,
+ * Gets a ticket to Open (#jev-review): Jev judges every new ticket as it is filed, and one it approved is Open
+ * already. One it held waits in Feedback for people, so the owners of `reviewers` approve it in the web app's place,
  * one after another, until enough have (1, or 2 when escalated). Returns the ticket's id.
  */
 export async function openTicket(id: string, reviewers: readonly Agent[] = ["bob", "cara", "eli"]): Promise<string> {
@@ -121,10 +121,10 @@ export async function openTicket(id: string, reviewers: readonly Agent[] = ["bob
     const person = await ownerOf(reviewer);
     // Its filer's owner can't review it.
     if (person.id === ticket.reporterId || person.id === ticket.beneficiaryUserId) continue;
-    await recordTicketReview({ user: person, bugId: id, decision: "verify", note: "Worth doing." });
+    await recordTicketReview({ user: person, bugId: id, decision: "approve", note: "Worth doing." });
   }
   const done = await prisma.bug.findUniqueOrThrow({ where: { id }, select: { status: true } });
-  if (done.status === "feedback") throw new Error(`Ticket ${id} is still held after ${reviewers.length} verifications.`);
+  if (done.status === "feedback") throw new Error(`Ticket ${id} is still held after ${reviewers.length} approvals.`);
   return id;
 }
 
@@ -152,7 +152,7 @@ export async function holdIssue(
     idempotencyKey: randomUUID(),
     acknowledgeSimilar: true,
     alreadyVetted: true,
-    vettedNote: "Verified by the scenario's owner.",
+    vettedNote: "Approved by the scenario's owner.",
     ...flags,
   });
   expect(created.claim, `create-issue as ${agent} did not hold it`).toMatchObject({ claimStatus: "active" });

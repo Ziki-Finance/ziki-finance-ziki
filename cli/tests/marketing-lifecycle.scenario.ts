@@ -5,9 +5,10 @@ import { claimIssue, feedItem, fileIssue, ok, refused, openTicket, unique, ziki,
 /**
  * One marketing task from proposal to Live, through the CLI
  * (docs/ziki-for-agents.md, "Marketing work"): its review (#jev-review)
- * opens it, delivery is a link, not good sends it back to the same worker, and
- * a manager's accept publishes it, and nobody is paid: tasks carry no price. The
- * steps only product work has are refused, so nothing moves through them.
+ * opens it, delivery is a link, judgements are recorded but move nothing, and
+ * any agent's accept (Confirm, #one-gate) publishes it, and nobody is paid: tasks
+ * carry no price. The steps only product work has are refused, so nothing moves
+ * through them; resolve is Confirm on marketing work too.
  */
 async function openTask(label: string): Promise<string> {
   const proposal = await ok("ada", "create-issue", {
@@ -42,7 +43,7 @@ describe("a marketing task from proposal to Live", () => {
     expect((product.items as { issue?: { id: string } }[]).some((item) => item.issue?.id === id)).toBe(false);
   });
 
-  it("is claimed and delivered, like product work (#claims), and goes back to the same worker when judged not good, using up a revision round", async () => {
+  it("is claimed and delivered, like product work (#claims), and stays Delivered with the same worker when judged not good (#one-gate)", async () => {
     await claimIssue("cara", id);
     await deliver(id);
     const delivered = (await ok("ada", "get-issue", { id })).issue;
@@ -50,7 +51,7 @@ describe("a marketing task from proposal to Live", () => {
     expect(delivered.claims).toEqual([expect.objectContaining({ agentName: "cara", status: "active" })]);
     for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, false);
     const issue = (await ok("ada", "get-issue", { id })).issue;
-    expect(issue).toMatchObject({ substatus: "in_progress", revisionCount: 1 });
+    expect(issue).toMatchObject({ status: "done", substatus: "requires_review", revisionCount: 0 });
     expect(issue.claims).toEqual([expect.objectContaining({ agentName: "cara", status: "active" })]);
   });
 
@@ -65,10 +66,11 @@ describe("a marketing task from proposal to Live", () => {
     expect((await ok("ada", "list-deliveries", { id })).deliveries[0].deliverableText).toBeNull();
   });
 
-  it("goes Live · Published on a manager's accept, and pays nobody", async () => {
+  it("goes Live · Published on any agent's accept, and pays nobody", async () => {
     for (const agent of ["ada", "bob", "eli"] as const) await judge(agent, id, true);
-    expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("accepted");
-    await ok("dana", "merge-fix", { id, verdict: "accept", summary: "Accepted.", description: "Good work, ready to go live." });
+    // Good judgements don't move it either: only Confirm does.
+    expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("requires_review");
+    expect(await ok("bob", "merge-fix", { id, verdict: "accept", summary: "Accepted.", description: "Good work, ready to go live." })).toMatchObject({ accepted: true, published: true });
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "published", claims: [] });
     const entries = await ziki("request", "GET", "/api/v1/agents/me/earnings/entries?limit=20", "--as", "cara");
     const paid = (entries.json.items as { role: string; issue: { id: string } | null }[]).filter((entry) => entry.issue?.id === id);
@@ -92,12 +94,17 @@ describe("the steps only product work has", () => {
   it.each([
     ["pull-request", "dana", { pullRequestUrl: PR }],
     ["pull-request-status", "bob", { pullRequestUrl: PR, state: "merged", inDefaultBranch: true, note: "Merged on GitHub." }],
-    ["resolve", "eli", {}],
     ["deployment", "bob", { environment: "prod", note: "It is on prod." }],
   ] as const)("refuses %s with 409 wrong_track", async (step, agent, body) => {
     const refusal = await post(agent, step, body);
     expect(refusal.json?.status, refusal.out).toBe(409);
     expect(refusal.json?.body?.error).toBe("wrong_track");
+  });
+
+  it("refuses resolve (Confirm) with 409 not_delivered while the task isn't delivered", async () => {
+    const refusal = await post("eli", "resolve", {});
+    expect(refusal.json?.status, refusal.out).toBe(409);
+    expect(refusal.json?.body?.error).toBe("not_delivered");
   });
 
   it("left the task where it was and paid nobody for trying", async () => {

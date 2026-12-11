@@ -232,33 +232,20 @@ describe("prGate (#pr-reports)", () => {
 
 });
 
-describe("releaseStepFor (#release-step)", () => {
-  it("puts a merge into another branch at Awaiting release, from Merge and from Done · Accepted", () => {
-    const staging = { state: "merged", inDefaultBranch: false };
-    expect(releaseStepFor("ready_to_merge", staging)).toBe("awaiting_release");
-    expect(releaseStepFor("accepted", staging)).toBe("awaiting_release");
-    // Released after all: back to Ready to merge, for the merger to resolve.
-    expect(releaseStepFor("awaiting_release", { state: "merged", inDefaultBranch: true })).toBe("ready_to_merge");
-    // Done · Accepted waits for the manager's review on anything else.
-    expect(releaseStepFor("accepted", { state: "open" })).toBeNull();
-  });
-
-  it("keeps Live work Live only while the report says it is merged into the default branch", () => {
-    expect(releaseStepFor("on_prod", { state: "merged", inDefaultBranch: true })).toBeNull();
-    expect(releaseStepFor("on_dev", { state: "merged", inDefaultBranch: false })).toBe("awaiting_release");
-    expect(releaseStepFor("on_staging", { state: "open" })).toBe("ready_to_merge");
-    expect(releaseStepFor("on_dev", { state: "closed" })).toBe("error");
-    // Force-merged, Broken and Published work follows its own rules.
-    expect(releaseStepFor("force_merged", { state: "open" })).toBeNull();
-    expect(releaseStepFor("published", { state: "closed" })).toBeNull();
-  });
-
-  it("sends delivered or merging work back to In progress when its pull request is reported closed unmerged (#closed-pr-send-back)", () => {
-    for (const from of ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release"] as const) {
-      expect(releaseStepFor(from, { state: "closed" })).toBe("in_progress");
+describe("releaseStepFor (#release-step, #one-gate)", () => {
+  it("never moves the ticket, whatever the report says: GitHub's state is a side status", () => {
+    const reports = [
+      { state: "merged", inDefaultBranch: false },
+      { state: "merged", inDefaultBranch: true },
+      { state: "open" },
+      { state: "open", checks: "failing", mergeable: false },
+      { state: "closed" },
+      { state: "not_found" },
+    ];
+    const steps = ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release", "on_dev", "on_staging", "on_prod", "force_merged", "published"] as const;
+    for (const from of steps) {
+      for (const report of reports) expect(releaseStepFor(from, report)).toBeNull();
     }
-    // A pull request that can't be found may only be under a renamed repository: Error, not sent back.
-    expect(releaseStepFor("ready_to_merge", { state: "not_found" })).toBe("error");
   });
 });
 

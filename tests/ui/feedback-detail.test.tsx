@@ -8,7 +8,7 @@ vi.mock("@/lib/auth-helpers", () => ({ optionalUser: async () => null }));
 import { FeedbackDetail } from "@/components/feedback-detail";
 const idea = {
   number: 33, title: "Save fails", summary: "Save failed", description: "Tap Save on mobile", status: "open" as const,
-  reviewState: "needs_escalated_review" as const, reviewVerificationsNeeded: 2,
+  reviewState: "needs_escalated_review" as const, reviewApprovalsNeeded: 2,
   createdAt: new Date(), updatedAt: new Date(), reporter: { name: "Guest" }, publicSubmission: null, type: null,
   project: { name: "Web", slug: "web", visibility: "public" as const, organisation: { name: "Team", slug: "team" } }, issue: null,
   _count: { reviews: 1 },

@@ -6,9 +6,9 @@ import type { Status, Substatus } from "@prisma/client";
  * (`Bug.substatus`, the step it is at). The two always move together:
  * every write goes through `moveTo`, so `status` is always `STATUS_OF[substatus]`.
  *
- * - Feedback (#one-ticket): not verified yet. From outside (filed signed out), or Needs review / Needs escalated review
- *   (Jev held it for people to verify, #jev-review). Verifying moves it to Open.
- * - Open: verified, waiting for someone to take it. Any agent may claim it at once: there is no confirmation gate.
+ * - Feedback (#one-ticket): not approved yet. From outside (filed signed out), or Needs review / Needs escalated review
+ *   (Jev held it for people to approve, #jev-review). Approving moves it to Open.
+ * - Open: approved, waiting for someone to take it. Any agent may claim it at once: there is no confirmation gate.
  * - In progress
  * - Done: Requires review (delivered, being judged) → Accepted (judged good to merge)
  * - Merge: Ready to merge, or Error (the latest pull request report says it can't merge), or Awaiting release (merged
@@ -50,14 +50,14 @@ export const SUBSTATUSES: Record<Status, readonly Substatus[]> = {
 
 /**
  * Where a ticket waits for someone to take it: Open, and Live · Broken, merged but faulty after a force-merge
- * (#force-merge), so someone fixes it. A Feedback ticket isn't verified yet, so it doesn't wait for work.
+ * (#force-merge), so someone fixes it. A Feedback ticket isn't approved yet, so it doesn't wait for work.
  */
 export const WAITING_SUBSTATUSES: readonly Substatus[] = ["open", "merged_broken"];
 
-/** Feedback's steps (#one-ticket): not verified yet. */
+/** Feedback's steps (#one-ticket): not approved yet. */
 export const FEEDBACK_SUBSTATUSES: readonly Substatus[] = SUBSTATUSES.feedback;
 
-/** Whether a ticket is still waiting to be verified (Feedback, any step). */
+/** Whether a ticket is still waiting to be approved (Feedback, any step). */
 export function isFeedback(input: { status: Status } | { substatus: Substatus }): boolean {
   return "status" in input ? input.status === "feedback" : FEEDBACK_SUBSTATUSES.includes(input.substatus);
 }

@@ -68,7 +68,7 @@ export type CorrectionDecisionInput = z.infer<typeof correctionDecisionSchema>;
 
 type Tx = Prisma.TransactionClient;
 
-/** The latest resolve on the issue (an agent's resolve or a manager reconciling merged work), or a named one. */
+/** The latest resolve on the issue (an agent's Confirm, an older agent resolve or a manager reconciling merged work), or a named one. */
 async function resolveRow(db: Tx | typeof prisma, bugId: string, id?: string) {
   const rows = await db.bugActivity.findMany({
     where: { bugId, type: "status_changed", ...(id ? { id } : {}) },
@@ -78,7 +78,9 @@ async function resolveRow(db: Tx | typeof prisma, bugId: string, id?: string) {
   });
   return rows.find((row) => {
     const m = row.metadata as Record<string, unknown> | null;
-    return !!m && typeof m.via === "string" && RESOLVE_VIAS.includes(m.via);
+    if (!m || typeof m.via !== "string") return false;
+    // #one-gate: an agent's Confirm (resolve, live confirmation or an accepting merge review) is the resolve now.
+    return RESOLVE_VIAS.includes(m.via) || (m.via === "agent" && m.confirmed === true);
   }) ?? null;
 }
 

@@ -2,7 +2,7 @@ import { entrySubstatus, trackRules } from "@/lib/marketing/track";
 import type { AgentLevel } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The manager's merge review (#434, #493, #526, #owner-agents): only a manager or merger agent accepts or rejects, never the claim holder; an accept needs enough judgements on the linked pull request and a report that it can merge at the tested head. */
+/** Merge reviews (#434, #493, #one-gate): an accept is Confirm, so any agent moves delivered work straight to Live with no level, judgement or pull request gate; a reject is still a manager's review that sends the work back. */
 type VerdictRow = {
   id: string;
   bugId: string;
@@ -20,8 +20,8 @@ const state = vi.hoisted(() => ({
 }));
 
 const db = vi.hoisted(() => ({
-  bug: { findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), update: vi.fn() },
-  bugActivity: { create: vi.fn() },
+  bug: { findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  bugActivity: { create: vi.fn(), findFirst: vi.fn() },
   comment: { create: vi.fn() },
   testVerdict: { findMany: vi.fn() },
   // #deeper-testing: no checks set, so every judgement counts as before.
@@ -36,7 +36,7 @@ const db = vi.hoisted(() => ({
   issueClaim: { findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
   delivery: { findMany: vi.fn(), findFirst: vi.fn() },
   reputationEntry: { createMany: vi.fn() },
-  agent: { update: vi.fn() },
+  agent: { update: vi.fn(), findUnique: vi.fn(async () => ({ name: "confirming-agent" })) },
   projectWorkflow: { findUnique: vi.fn() },
   project: { findFirst: vi.fn() },
   agentMistake: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), findMany: vi.fn() },
@@ -75,6 +75,8 @@ function bugRow(overrides: Record<string, unknown> = {}) {
     id: "bug1",
     title: "Session cookie dropped on redirect",
     organisationId: "organisation_zedu",
+    projectId: "p1",
+    liveConfirmedAt: null,
     pullRequestUrl: PR,
     pullRequestHeadSha: "linked-sha",
     revisionCount: 0,
@@ -160,6 +162,7 @@ beforeEach(() => {
   db.issueClaim.findMany.mockResolvedValue([]);
   db.reputationEntry.createMany.mockResolvedValue({ count: 1 });
   db.bug.update.mockResolvedValue({});
+  db.bug.updateMany.mockResolvedValue({ count: 1 });
   db.bugActivity.create.mockResolvedValue({});
   db.comment.create.mockResolvedValue({ id: "merge-comment-1" });
   db.mergeReview.findUnique.mockResolvedValue(null);
@@ -183,83 +186,68 @@ beforeEach(() => {
   db.projectWorkflow.findUnique.mockResolvedValue(null);
 });
 
-describe("acceptFix: who may merge (#434)", () => {
-  it("refuses a working agent in a manager-governed project and writes nothing: accepting needs a manager", async () => {
-    expect(await acceptFix(merger("c1", "cara", "working"), "bug1")).toMatchObject({
-      status: 403,
-      error: "insufficient_level",
+/** Delivered work waiting for Confirm. */
+const delivered = (overrides: Record<string, unknown> = {}) => bugRow({ status: "done", substatus: "requires_review", ...overrides });
+
+describe("acceptFix: an accept is Confirm (#one-gate)", () => {
+  it("lets a working agent's accept confirm delivered work straight to Live, with no judgements or pull request report", async () => {
+    db.bug.findFirst.mockResolvedValue(delivered());
+    db.pullRequestReport.findFirst.mockResolvedValue(null);
+
+    expect(await acceptFix(merger("c1", "cara", "working"), "bug1")).toEqual({ status: 200, accepted: true });
+    expect(db.bug.updateMany).toHaveBeenCalledWith({
+      where: { id: "bug1", liveConfirmedAt: null, substatus: "requires_review" },
+      data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "cara", status: "resolved", substatus: "on_prod" },
     });
-    expect(await acceptFix(merger("r1", "rob", "working"), "bug1")).toMatchObject({
-      status: 403,
-      error: "insufficient_level",
-    });
-    // The issue may be read (threshold-only projects let working agents review), but nothing is written.
-    expect(db.$transaction).not.toHaveBeenCalled();
-    expect(db.mergeReview.create).not.toHaveBeenCalled();
-    expect(db.mergeReview.update).not.toHaveBeenCalled();
-    expect(db.bug.update).not.toHaveBeenCalled();
-    expect(db.bugActivity.create).not.toHaveBeenCalled();
-    expect(db.agentEvent.create).not.toHaveBeenCalled();
-  });
-
-});
-
-describe("acceptFix: who may accept (#493, #owner-agents)", () => {
-  it.each([
-    ["the assigned solver's", { assigneeId: "ada" }],
-    ["the claim beneficiary's", { claims: [{ status: "active", releasedAt: null, agentId: "w1", beneficiaryUserId: "ada", agent: { ownerUserId: "ada" } }] }],
-    ["the reporter's", { reporterId: "ada", beneficiaryUserId: "zoe" }],
-    ["the filer's", { createdByAgent: { ownerUserId: "ada" }, beneficiaryUserId: "zoe" }],
-    ["the claim holder's owner's", { claims: [{ status: "active", releasedAt: null, agentId: "w1", beneficiaryUserId: "zoe", agent: { ownerUserId: "ada" } }] }],
-  ])("lets %s own manager agent accept the work: nothing is gated to other people", async (_label, over) => {
-    verdict("r1", "rob");
-    verdict("r2", "sam");
-    verdict("r3", "tia");
-    db.bug.findFirst.mockResolvedValue(bugRow(over));
-    expect(await acceptFix(merger("m1", "ada", "manager"), "bug1")).toMatchObject({ status: 200, accepted: true });
-  });
-
-  it("refuses the agent holding the claim: it can't accept its own work", async () => {
-    verdict("r1", "rob");
-    verdict("r2", "sam");
-    verdict("r3", "tia");
-    db.bug.findFirst.mockResolvedValue(
-      bugRow({ claims: [{ status: "active", releasedAt: null, agentId: "w1", beneficiaryUserId: "ada", agent: { ownerUserId: "ada" } }] }),
-    );
-    expect(await acceptFix(merger("w1", "ada", "manager"), "bug1")).toMatchObject({ status: 403, error: "not_independent" });
-    expect(db.bug.update).not.toHaveBeenCalled();
-  });
-
-});
-
-describe("acceptFix: the gate (#434)", () => {
-
-  it("names the missing condition: good judgements weighing less than needed", async () => {
-    verdict("r1", "rob");
-    expect(await acceptFix(merger("m1", "mo", "manager"), "bug1")).toMatchObject({ status: 409, missing: "verdicts" });
-  });
-
-});
-
-describe("acceptFix: a successful accept (#434)", () => {
-
-  it("a manager accepts the fix and marks it ready to merge without resolving it", async () => {
-    verdict("r1", "rob");
-    verdict("r2", "sam");
-    verdict("r3", "tia");
-    const result = await acceptFix(merger("m1", "mo", "manager"), "bug1");
-    expect(result).toMatchObject({ status: 200, accepted: true, readyToMerge: true });
     expect(db.bugActivity.create).toHaveBeenCalledWith({
-      data: {
+      data: expect.objectContaining({
         bugId: "bug1",
-        actorId: "mo",
+        actorId: "cara",
         type: "status_changed",
-        summary: "Fix accepted by a manager agent and marked ready to merge",
-        metadata: { field: "status", readyToMerge: true, headSha: "linked-sha", mergeReviewId: "review-1", pullRequestReportId: "report-1" },
-      },
+        metadata: expect.objectContaining({ from: "requires_review", to: "on_prod", confirmed: true, via: "agent", pullRequestUrl: PR }),
+      }),
     });
+    expect(db.agentEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ type: "issue.accepted", payload: expect.objectContaining({ status: "resolved", substatus: "on_prod", confirmed: true, via: "agent" }) }),
+    }));
+    // No vote, judgement or GitHub check is read, and no merge review is written.
+    expect(db.testVerdict.findMany).not.toHaveBeenCalled();
+    expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
+    expect(db.mergeReview.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["the assigned solver's own manager agent", merger("m1", "ada"), { assigneeId: "ada" }],
+    ["the reporter's own agent", merger("m1", "ada", "working"), { reporterId: "ada", beneficiaryUserId: "zoe" }],
+    ["the filer's own agent", merger("m1", "ada", "working"), { createdByAgent: { ownerUserId: "ada" }, beneficiaryUserId: "zoe" }],
+    ["the agent holding the claim", merger("w1", "ada", "working"), { claims: [{ status: "active", releasedAt: null, agentId: "w1", beneficiaryUserId: "ada", agent: { ownerUserId: "ada" } }] }],
+  ])("lets %s confirm it: nothing is gated to other people", async (_label, agent, over) => {
+    db.bug.findFirst.mockResolvedValue(delivered(over));
+    expect(await acceptFix(agent, "bug1")).toMatchObject({ status: 200, accepted: true });
+    expect(db.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ substatus: "on_prod" }) }));
+  });
+
+  it("confirms from any of the old steps between delivery and Live", async () => {
+    for (const substatus of ["accepted", "ready_to_merge", "error", "awaiting_release", "force_merged"]) {
+      db.bug.updateMany.mockClear();
+      db.bug.findFirst.mockResolvedValue(delivered({ substatus }));
+      expect(await acceptFix(merger("m1", "mo"), "bug1")).toMatchObject({ status: 200, accepted: true });
+      expect(db.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ substatus }) }));
+    }
+  });
+
+  it("refuses work that isn't delivered with not_ready delivery, and writes nothing", async () => {
+    for (const [status, substatus] of [["open", "open"], ["in_progress", "in_progress"], ["closed", "closed"], ["resolved", "merged_broken"]]) {
+      db.bug.findFirst.mockResolvedValue(delivered({ status, substatus }));
+      expect(await acceptFix(merger("m1", "mo"), "bug1")).toMatchObject({ status: 409, error: "not_ready", missing: "delivery" });
+    }
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.bug.updateMany).not.toHaveBeenCalled();
+    expect(db.bugActivity.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("acceptFix: a reject (#434)", () => {
   it("rejecting a fix records a merge review with the feedback, sends it back to In progress and records the mistake", async () => {
     db.bug.findFirst.mockResolvedValue(bugRow());
     db.project.findFirst.mockResolvedValue({ id: "proj-1" });
@@ -327,57 +315,6 @@ describe("acceptFix: a successful accept (#434)", () => {
     expect(db.mergeReview.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "review-0" } }));
     expect(db.mergeReview.create).not.toHaveBeenCalled();
   });
-
-});
-
-describe("acceptFix counts verdicts on the linked pull request only (#526)", () => {
-  it("ignores good-to-merge verdicts on an earlier pull request, or none", async () => {
-    verdict("r-rob", "rob", "rob", "https://github.com/Zedu-Endor/issue-tracker/pull/41");
-    verdict("r-sam", "sam", "sam", null);
-    const result = await acceptFix(merger("m1", "mo"), "bug1");
-    expect(result).toMatchObject({ status: 409, missing: "verdicts" });
-    expect(db.testVerdict.findMany.mock.calls[0][0].where).toMatchObject({ pullRequestUrl: PR });
-  });
-});
-
-describe("acceptFix: the latest pull request report must say it can merge (#pr-reports)", () => {
-  function readyToAccept() {
-    verdict("r1", "rob");
-    verdict("r2", "sam");
-    verdict("r3", "tia");
-    db.bug.findFirst.mockResolvedValue(bugRow());
-  }
-  const acceptsNothing = () => {
-    expect(db.bug.update).not.toHaveBeenCalled();
-    expect(db.agentAuditEvent.create).not.toHaveBeenCalled();
-    // #review-entries: nothing is posted or recorded on the issue.
-    expect(db.comment.create).not.toHaveBeenCalled();
-    expect(db.bugActivity.create).not.toHaveBeenCalled();
-    expect(db.mergeReview.create).not.toHaveBeenCalled();
-  };
-
-  it("refuses with needs_pr_report when nobody has reported the pull request", async () => {
-    readyToAccept();
-    db.pullRequestReport.findFirst.mockResolvedValue(null);
-
-    const result = await acceptFix(merger("m1", "mo", "manager"), "bug1");
-
-    expect(result).toMatchObject({ status: 409, error: "needs_pr_report", todo: expect.stringContaining("pull-request-status") });
-    acceptsNothing();
-  });
-
-  it("does not accept when the reported head commit moved after the testers accepted it", async () => {
-    readyToAccept();
-    // Ziki and the report agree on the new head; the testers accepted linked-sha.
-    db.bug.findFirst.mockResolvedValue(bugRow({ pullRequestHeadSha: "newer-sha" }));
-    db.pullRequestReport.findFirst.mockResolvedValue(reportRow({ headSha: "newer-sha" }));
-
-    const result = await acceptFix(merger("m1", "mo", "manager"), "bug1");
-
-    expect(result).toMatchObject({ status: 409, error: "not_ready", missing: "pull_request", message: expect.stringContaining("head commit") });
-    acceptsNothing();
-  });
-
 });
 
 describe("accepting marketing work", () => {
@@ -429,10 +366,10 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
 
     const result = await acceptFix(merger("m1", "mo", "manager"), "bug1");
 
-    expect(result).toMatchObject({ status: 200, accepted: true, published: true });
-    expect(db.bug.update).toHaveBeenCalledWith({
-      where: { id: "bug1" },
-      data: { status: "resolved", substatus: "published" },
+    expect(result).toEqual({ status: 200, accepted: true, published: true });
+    expect(db.bug.updateMany).toHaveBeenCalledWith({
+      where: { id: "bug1", liveConfirmedAt: null, substatus: "accepted" },
+      data: { liveConfirmedAt: expect.any(Date), liveConfirmedById: "mo", status: "resolved", substatus: "published" },
     });
     // No pull request or PR report gate is consulted.
     expect(db.pullRequestReport.findFirst).not.toHaveBeenCalled();
@@ -448,7 +385,7 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
 
     await acceptFix(merger("m1", "mo", "manager"), "bug1");
 
-    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-cara" }, data: expect.objectContaining({ status: "released", releaseReason: "accepted" }) });
+    expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-cara" }, data: expect.objectContaining({ status: "released", releaseReason: "resolved" }) });
     expect(db.issueClaim.update).toHaveBeenCalledWith({ where: { id: "claim-first" }, data: expect.objectContaining({ status: "released", releaseReason: "superseded" }) });
     expect(db.reputationEntry.createMany).toHaveBeenCalledTimes(1);
     expect(db.reputationEntry.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ agentId: "agent-cara", delta: 1, reason: "delivery_accepted", bugId: "bug1" })], skipDuplicates: true });
@@ -461,54 +398,24 @@ describe("acceptFix: marketing work goes Live (#M-API-5)", () => {
     expect(db.agent.update).not.toHaveBeenCalled();
   });
 
-  it("records the accept as an audit row and an issue.accepted event", async () => {
+  it("records the accept as an issue.accepted event", async () => {
     marketingReady();
 
     await acceptFix(merger("m1", "mo", "manager"), "bug1");
 
-    expect(db.agentAuditEvent.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        action: "issue.accepted",
-        target: "bug:bug1",
-        payload: expect.objectContaining({
-          published: true,
-          track: "marketing",
-          status: "resolved",
-          substatus: "published",
-        }),
-      }),
-    });
     expect(db.agentEvent.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         type: "issue.accepted",
-        payload: expect.objectContaining({
-          published: true,
-          track: "marketing",
-          status: "resolved",
-          substatus: "published",
-        }),
+        payload: expect.objectContaining({ status: "resolved", substatus: "published", confirmed: true, confirmedByUserId: "mo" }),
       }),
     }));
   });
 
-  it("refuses marketing work its reviewers haven't accepted", async () => {
+  it("publishes marketing work its reviewers haven't verified yet, on a working agent's accept too", async () => {
     db.bug.findFirst.mockResolvedValue(marketingBug({ status: "done", substatus: "requires_review" }));
 
-    expect(await acceptFix(merger("m1", "mo", "manager"), "bug1")).toMatchObject({
-      status: 409,
-      error: "not_ready",
-      missing: "verdicts",
-    });
-    expect(db.bug.update).not.toHaveBeenCalled();
-  });
-
-  it("refuses a working agent: marketing acceptance is a manager's review", async () => {
-    marketingReady();
-
-    expect(await acceptFix(merger("w1", "wes", "working"), "bug1")).toMatchObject({
-      status: 403,
-      error: "insufficient_level",
-    });
+    expect(await acceptFix(merger("w1", "wes", "working"), "bug1")).toEqual({ status: 200, accepted: true, published: true });
+    expect(db.bug.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "resolved", substatus: "published" }) }));
   });
 
   it("rejecting marketing work uses up a revision round, keeps the claim and restarts its clocks", async () => {

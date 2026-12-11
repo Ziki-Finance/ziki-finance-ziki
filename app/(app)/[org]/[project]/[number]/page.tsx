@@ -99,6 +99,8 @@ import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { ClaimTicketItem, CloseIssueItem, MoveToProjectItem, ReopenWorkItem, StopMyAgentItem, WithdrawIssueItem } from "@/components/issue-menu-items";
 import { ClaimTicketLink } from "@/components/claim-ticket-link";
+import { OWNER_MOVES } from "@/lib/owner-moves";
+import { githubMismatch } from "@/lib/agent-api/live-confirmation";
 import { projectsForOrganisation } from "@/lib/project-context";
 import { issueReopens } from "@/lib/reopen-work";
 import { ownerMove } from "@/lib/owner-moves";
@@ -461,7 +463,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const takeItBack = await loadOptional("take it back", null, () =>
     takeItBackViewFor({ issue: bug, membershipRole: membership?.role, appRole: user.role }),
   );
-  // Once a ticket is verified (past Feedback, #one-ticket), the Conversation opens on who has it (its claims).
+  // Once a ticket is approved (past Feedback, #one-ticket), the Conversation opens on who has it (its claims).
   const pastConfirmation = bug.status !== "feedback";
   const [holds, claimHistory] = await Promise.all([
     pastConfirmation ? loadOptional<ClaimHold[]>("claims now", [], () => currentHolds(bug.id)) : Promise.resolve([] as ClaimHold[]),
@@ -725,16 +727,16 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const myFeedbackReview = feedbackSummary?.reviews.find((row) => row.reviewerId === user.id) ?? null;
   const canReviewFeedback = Boolean(feedbackEligibility?.allowed) && !myFeedbackReview;
   const cannotReviewFeedback = myFeedbackReview
-    ? `You ${myFeedbackReview.decision === "verify" ? "verified" : "rejected"} it.`
+    ? `You ${myFeedbackReview.decision === "approve" ? "approved" : "rejected"} it.`
     : feedbackEligibility && !feedbackEligibility.allowed ? feedbackEligibility.message : null;
-  // #owner-control: an admin decides a Feedback ticket themself (verify, turn down, close as not needed).
+  // #owner-control: an admin decides a Feedback ticket themself (approve, turn down, close as not needed).
   const feedbackOwnerControls = inFeedback && viewerIsAdmin ? <OwnerIdeaControls ideaId={bug.id} ideaNumber={bug.number} /> : null;
   const feedbackPanel = inFeedback && feedbackSummary ? (
     <IdeaReviewPanel
       bugId={bug.id}
       state={bug.substatus}
       needed={feedbackSummary.needed}
-      verifications={feedbackSummary.verifications}
+      approvals={feedbackSummary.approvals}
       reviews={feedbackSummary.reviews}
       jev={feedbackSummary.jev}
       canReview={canReviewFeedback}
@@ -999,6 +1001,11 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // #1678: owners, admins and people whose agent is a manager move the ticket to another project from the ⋯ menu.
   // #1678: anyone in the organisation may move a ticket to another of its projects.
   const canMoveProject = !bug.isDeleted && (isOrgMember || isOrgAdmin);
+  // #one-gate: before a Confirm on delivered work, what GitHub says that doesn't match (a warning, never a blocker).
+  const confirmGithubWarning =
+    canTriage && !bug.isDeleted && OWNER_MOVES[bug.substatus].some((move) => move.confirmsWork)
+      ? await loadOptional("github mismatch", null as string | null, () => githubMismatch({ id: bug.id, pullRequestUrl: bug.pullRequestUrl }))
+      : null;
   // Claim Ticket: anyone with access takes an unfinished ticket at once, unless their agent already holds it.
   const canClaimTicket = !bug.isDeleted && canContribute && bug.status !== "closed" && bug.status !== "resolved" && myHold?.status !== "active";
   const otherProjects = canMoveProject
@@ -2129,6 +2136,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   substatus={bug.substatus}
                   label={stateLabel(bug.substatus)}
                   chipClassName={`${issueChipBaseClass} ${issueStatusChipClass[bug.substatus]}`}
+                  githubWarning={confirmGithubWarning}
                 />
               ) : (
                 <Badge className={`${issueChipBaseClass} ${issueStatusChipClass[bug.substatus]}`}>

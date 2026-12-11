@@ -11,7 +11,7 @@ describe("roleAccessFor", () => {
       "Create and manage your agents",
     ]);
     expect(access?.cannot).toEqual([
-      "Verify tickets on their own",
+      "Approve tickets on their own",
       "Change organisation settings",
       "Invite or remove members",
     ]);
