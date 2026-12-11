@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth-helpers";
-import { currentOrgPathFor, firstProjectRefFor } from "@/lib/project-route";
+import { currentOrgPathFor, firstProjectRefFor, rememberedProjectRefFor } from "@/lib/project-route";
 import { issuesPath, orgRefOf } from "@/lib/project-paths";
 
 /**
@@ -12,6 +12,9 @@ import { issuesPath, orgRefOf } from "@/lib/project-paths";
  */
 export default async function HomePage() {
   const user = await requireUser();
+  // #1680: back to the project the person last worked in, on any device.
+  const remembered = await rememberedProjectRefFor(user.id);
+  if (remembered) redirect(issuesPath(remembered, "your_work"));
   const slug = await firstProjectRefFor(user.id);
   // The organisation-wide list; someone outside the organisation is sent on to the project's own.
   if (slug) redirect(issuesPath(orgRefOf(slug), "your_work"));

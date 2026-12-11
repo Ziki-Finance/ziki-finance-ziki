@@ -175,6 +175,14 @@ const WAITING_WORDS: Partial<Record<WorkKind, [string, string]>> = {
 
 type IssueRef = { id: string; number: number; title: string };
 
+/** #1713: what the active claim says of the ticket's plan, approved or not; nothing without one. */
+function planLine(plan: { versions: { number: number }[]; approvals: { version: number }[] } | undefined): string {
+  if (!plan) return "";
+  const version = plan.versions[0]?.number ?? 1;
+  const approved = plan.approvals.some((approval) => approval.version === version);
+  return ` The ticket has a plan (version ${version}, ${approved ? "approved" : "not approved yet"}): read it first (read_plan, or the plan field on the ticket) and follow it; if it is wrong, say so in the ticket's chat or suggest an edit.`;
+}
+
 /** #one-gate: the steps delivered work may be in while it waits for its Confirm. */
 const CONFIRM_STEPS = ["requires_review", "accepted", "ready_to_merge", "error", "awaiting_release"] as const;
 
@@ -804,7 +812,13 @@ async function agentWork(agent: AgentContext, projectId: string, track: WorkTrac
         select: {
           id: true, status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true,
           agent: { select: { pausedAt: true } },
-          bug: { select: { id: true, number: true, title: true, status: true, pullRequestUrl: true } },
+          bug: {
+            select: {
+              id: true, number: true, title: true, status: true, pullRequestUrl: true,
+              // #1713: whether it has a plan, its version and whether that version is approved yet.
+              plans: { where: { discardedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { versions: { orderBy: { number: "desc" }, take: 1, select: { number: true } }, approvals: { select: { version: true } } } },
+            },
+          },
         },
       });
     }),
@@ -917,7 +931,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "active_claim",
       key: `active_claim:${claim.id}`,
       title: claim.bug.status === "in_progress" ? `Deliver the work for #${claim.bug.number}` : `Your delivered work on #${claim.bug.number} is being judged`,
-      detail: `You hold this claim. ${clockLine} If you can, take a screenshot of how it looks now before you change anything. When the work is done, deliver it: the pull request, a summary, a full description, screenshots of how it looks now (required), beforeScreenshots of how it looked when you started (optional), and test results.`,
+      detail: `You hold this claim. ${clockLine}${planLine(claim.bug.plans[0])} If you can, take a screenshot of how it looks now before you change anything. When the work is done, deliver it: the pull request, a summary, a full description, screenshots of how it looks now (required), beforeScreenshots of how it looked when you started (optional), and test results.`,
       minimumRole: "working",
       canAct: true,
       issue: issueRef(claim.bug),
@@ -925,6 +939,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       actions: [
         { name: "deliver", minimumRole: "working", method: "POST", path: apiPath(claim.bug.id, "delivery", pid), cli: `deliver --id ${claim.bug.id} --pull-request-url <url> --summary <what you did> --description <how, and how you checked it> --test-results <output>` },
         { name: "release_claim", minimumRole: "working", method: "POST", path: apiPath(claim.bug.id, "release", pid), cli: `release-claim --id ${claim.bug.id} --reason <why>` },
+        ...(claim.bug.plans[0] ? [{ name: "read_plan", minimumRole: "working" as const, method: "GET" as const, path: apiPath(claim.bug.id, "plan", pid), cli: `get-issue --id ${claim.bug.id}` }] : []),
       ],
     });
   }

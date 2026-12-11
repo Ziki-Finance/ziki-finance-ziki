@@ -262,6 +262,10 @@ model User {
   theme                       ThemePreference               @default(system)
   /// #287: site-wide keyboard shortcuts; per user so it follows them.
   keyboardShortcuts           Boolean                       @default(true)
+  /// #1680: the organisation and project this person last worked in, on any device: /home, sign-in and links with
+  /// no organisation or project open them again. Checked against their access on every read; a stale one falls back.
+  lastOrganisationId          String?
+  lastProjectId               String?
   /// #618: optional EVM address (0x + 40 hex) points could later be sent to.
   /// Set only by the person themselves; read only by them and organisation admins.
   walletAddress               String?

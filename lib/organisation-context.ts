@@ -1,3 +1,4 @@
+import { lastPlaceFor } from "@/lib/last-place";
 import { cache } from "react";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -56,8 +57,12 @@ export async function organisationIdForUser(
 /** `organisationIdForUser` with this device's pick (#444), looked up once per request. */
 export const currentOrganisationIdFor = cache(async (userId: string | null | undefined) => {
   try {
-    const picked = userId ? await readActiveOrganisationCookie() : null;
-    return await organisationIdForUser(prisma, userId, picked);
+    if (!userId) return await organisationIdForUser(prisma, userId, null);
+    // #1680: the organisation remembered on the person's account (any device) first, then this device's pick.
+    const remembered = (await lastPlaceFor(userId)).organisationId;
+    const organisationId = remembered ? await organisationIdForUser(prisma, userId, remembered) : null;
+    if (organisationId === remembered && organisationId) return organisationId;
+    return await organisationIdForUser(prisma, userId, await readActiveOrganisationCookie());
   } catch (error) {
     console.error("[organisation-context] currentOrganisationIdFor failed", error);
     return null;

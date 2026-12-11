@@ -32,6 +32,6 @@ export async function GET(request: Request) {
     || Boolean(await prisma.membership.findUnique({ where: { organisationId_userId: { organisationId, userId: resolved.userId } }, select: { id: true } }));
   const organisation = allowed ? await prisma.organisation.findFirst({ where: { id: organisationId, archivedAt: null }, select: { slug: true } }) : null;
   if (!organisation) return redirectTo("/");
-  await setActiveOrganisationCookie(organisationId);
+  await setActiveOrganisationCookie(organisationId, resolved.userId);
   return redirectTo(safeNext(url.searchParams.get("next"), orgHomePath(organisation.slug)));
 }

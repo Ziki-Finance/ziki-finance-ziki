@@ -11,6 +11,14 @@ export const OTHER_DOCK_AGENTS_MAX = 3;
 const ACTIVE_STATUSES = new Set(["working", "stuck", "waiting"]);
 
 /**
+ * #1704: whether another person's agent stands in the bar at all. An offline agent (no work held, not seen for 24
+ * hours: lib/dashboard-overview.ts `classifyAgentStatus`) has done nothing in a while and is left out.
+ */
+export function recentDockAgent(agent: { status: string }): boolean {
+  return agent.status !== "offline";
+}
+
+/**
  * Which of other people's agents stand in the bar, in order (#dock-others): the active ones first, the one that
  * contributed most first among them; then the rest, again the one that contributed most first. Contributions are
  * the work each delivered in this organisation. Ties keep the order given. At most `max` of them.

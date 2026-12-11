@@ -1,3 +1,4 @@
+import { agentPlanBrief } from "@/lib/ticket-plan";
 import { parseTrackFilter, trackFilter } from "@/lib/marketing/track";
 import { isRemovedFromProject, REMOVED_FROM_PROJECT } from "@/lib/agents/agent-removal";
 import { parsePullRequestUrl } from "@/lib/github/pull-request-url";
@@ -438,6 +439,8 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
     // #claims: every live claim on it, newest first: the agents waiting in its claim window or holding it, each with
     // its clock (phase, windowEndsAt, warnAt, reopenAt, expireAt). Empty when nobody has it.
     claims: await currentHolds(issue.id),
+    // #1713: the ticket's plan as it is now, approved or not, for the agent doing the work to follow; null without one.
+    plan: await agentPlanBrief(issue.id),
     // #live-confirmed: who confirmed the live work, or null.
     liveConfirmedBy: issue.liveConfirmedById
       ? await prisma.user.findUnique({ where: { id: issue.liveConfirmedById }, select: { id: true, name: true } })

@@ -1,3 +1,4 @@
+import { lastPlaceFor } from "@/lib/last-place";
 import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { headers } from "next/headers";
@@ -230,9 +231,32 @@ export async function requireOrgMarketing(orgParam: string, rest = ""): Promise<
   return requireOrgList(orgParam, `/${orgParam}/marketing${rest}`);
 }
 
+/**
+ * #1680: the project the person last worked in, while it is in their current organisation (or one they were added to
+ * on its own) and neither it nor its organisation is archived. Null otherwise: lost access falls back.
+ */
+export async function rememberedProjectRefFor(userId: string): Promise<ProjectRef | null> {
+  const remembered = (await lastPlaceFor(userId)).projectId;
+  if (!remembered) return null;
+  const organisationId = await currentOrganisationIdFor(userId);
+  const project = await prisma.project.findFirst({
+    where: {
+      id: remembered,
+      archivedAt: null,
+      organisation: { archivedAt: null },
+      OR: [...(organisationId ? [{ organisationId }] : []), { memberships: { some: { userId } } }],
+    },
+    select: { slug: true, organisation: { select: { slug: true } } },
+  });
+  return project ? projectRef(project.organisation.slug, project.slug) : null;
+}
+
 /** The first project someone can open, for addresses with no project (the site root, sign-in). */
 export async function firstProjectRefFor(userId: string): Promise<ProjectRef | null> {
   const organisationId = await currentOrganisationIdFor(userId);
+  // #1680: the project the person last worked in, when they can still open it.
+  const remembered = await rememberedProjectRefFor(userId);
+  if (remembered) return remembered;
   if (organisationId) {
     const [organisation, slug] = await Promise.all([
       prisma.organisation.findUnique({ where: { id: organisationId }, select: { slug: true } }),

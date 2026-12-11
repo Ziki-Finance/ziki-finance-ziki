@@ -1,4 +1,3 @@
-import { cache } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { permanentRedirect } from "next/navigation";
@@ -25,7 +24,8 @@ import type { OrganisationRole } from "@/lib/organisation-role";
 import { personUnreadByAgent } from "@/lib/messages";
 import { loadOwnAgents } from "@/lib/dashboard-overview";
 import { AgentsDock, type DockAgent } from "@/components/agents-dock";
-import { rankOtherDockAgents } from "@/lib/agents-dock";
+import { rankOtherDockAgents, recentDockAgent } from "@/lib/agents-dock";
+import { rememberPlace } from "@/lib/last-place";
 import { appVersionLabel } from "@/lib/deployed-version";
 import { agentActivity, agentEarnings } from "@/lib/coins/agent-earnings";
 import { headerEarnings } from "@/lib/earnings";
@@ -197,6 +197,17 @@ export default async function AppLayout({
         organisationName: m.project.organisation.name,
         organisationSlug: m.project.organisation.slug,
       }));
+
+    // #1680: remember where the person is, on their account: the organisation in the address, and its project when
+    // the address names one they can open. Nothing is written while they stay in the same place.
+    const routeProject = pathSegments[1] ? decodeURIComponent(pathSegments[1]) : null;
+    if (matchedOrg) {
+      const project = routeProject ? orgProjects.find((p) => p.organisationId === matchedOrg.id && p.slug === routeProject) : undefined;
+      await rememberPlace(user.id, project ? { organisationId: matchedOrg.id, projectId: project.id } : { organisationId: matchedOrg.id });
+    } else if (routeOrg && routeProject) {
+      const external = userProjectMemberships.find((m) => m.project.organisation.slug === routeOrg && m.project.slug === routeProject);
+      if (external) await rememberPlace(user.id, { projectId: external.project.id });
+    }
   } catch (error) {
     console.error("[layout] organisation context failed", error);
   }
@@ -254,7 +265,8 @@ export default async function AppLayout({
     }
     try {
       // Shown whether or not you have an agent yet: the active ones first, then by what each contributed here.
-      const candidates = await loadOwnAgents({ userId: user.id, organisationId, others: true });
+      // #1704: agents that haven't done anything for a day are left out of the bar.
+      const candidates = (await loadOwnAgents({ userId: user.id, organisationId, others: true })).filter((agent) => recentDockAgent(agent));
       const contributed = candidates.length
         ? await prisma.delivery.groupBy({
             by: ["agentId"],
