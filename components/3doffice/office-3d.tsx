@@ -7,7 +7,7 @@ import { CREW_LOOKS } from "@/components/agent-robots/crew-rig";
 import { avatarFor } from "@/lib/agents/avatars";
 import { agentPageHref } from "@/lib/header-nav";
 import { bin, bookshelf, cabinet, chair, chance, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, person, rug, sofa, SOFA_SEAT_Y, SOFA_SEATS, tree, windowPane, type Person } from "./furniture";
-import { DESKS, PARTITIONS, PLACES, placeAgents, PROPS, ROOM_D, ROOM_W, SOFAS, STANDS, WALL_H, WINDOWS_BACK_LEFT, WINDOWS_BACK_RIGHT } from "./layout";
+import { DESKS, PARTITIONS, placeAgents, PROPS, ROOM_D, ROOM_W, SOFAS, STANDS, WALL_H, WINDOWS_BACK_LEFT, WINDOWS_BACK_RIGHT } from "./layout";
 
 /** One agent in the office. */
 export type OfficeAgent = {
@@ -425,7 +425,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
 
   if (agents.length === 0 || failed) return null;
   const agent = selected !== null ? agents[selected] : null;
-  const left = agents.length - PLACES;
   return (
     <section aria-label="The office: agents at their desks" className="relative h-[560px] w-full overflow-hidden">
       <div ref={box} className="absolute inset-0" />
@@ -440,11 +439,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
             Back to the office
           </button>
         </div>
-      ) : (
-        <p className="pointer-events-none absolute left-3 top-3 m-0 text-xs text-zk-muted">
-          Click an agent to look closer.{left > 0 ? ` ${left} more ${left === 1 ? "is" : "are"} in the list below.` : ""}
-        </p>
-      )}
+      ) : null}
     </section>
   );
 }

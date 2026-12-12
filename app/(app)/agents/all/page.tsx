@@ -61,7 +61,6 @@ export default async function AllAgentsPage() {
   const heading = (
     <div className="space-y-1">
       <h1 className="text-3xl font-extrabold tracking-tight text-zk-text">All agents</h1>
-      <p className={agentsMutedClass}>Every agent in this organisation, yours and everyone else&apos;s, with what each holds now.</p>
     </div>
   );
   if (!organisationId) {
