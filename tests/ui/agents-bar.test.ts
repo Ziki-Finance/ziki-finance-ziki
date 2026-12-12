@@ -1,8 +1,74 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { Group } from "three";
+import { describe, expect, it, vi } from "vitest";
+import { castStory, loadStory } from "@/components/3doffice/story";
+import { makeLife } from "@/components/3doffice/life";
+import type { Person } from "@/components/3doffice/person";
 import { dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { orgPath, projectRef } from "@/lib/project-paths";
 
 const ref = projectRef("zedu", "acme");
+
+describe("All agents office", () => {
+  async function office() {
+    const xml = readFileSync("public/office-hour.xml", "utf8");
+    vi.stubGlobal("fetch", async () => new Response(xml));
+    try {
+      return await loadStory(new AbortController().signal);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("keeps every agent on a continuous path for the full hour and reserves each seat for one person", async () => {
+    const story = await office();
+    const cast = castStory(story, Array.from({ length: 30 }, (_, i) => i < 10));
+    expect(new Set(cast.map(({ part }) => part.id)).size).toBe(24);
+    const seats = new Map<string, number>();
+    for (const { part } of cast) {
+      let at = part.home;
+      let time = 0;
+      for (const beat of part.beats) {
+        expect(beat.start).toBe(time);
+        expect(beat.walk?.from ?? beat.at).toBe(at);
+        if (beat.walk) {
+          expect(beat.walk.path[0]).toMatchObject({ x: at.x, z: at.z });
+          expect(beat.walk.path.at(-1)).toMatchObject({ x: beat.at.x, z: beat.at.z });
+        }
+        time = beat.end;
+        at = beat.at;
+      }
+      expect(time).toBe(3600);
+    }
+    for (const beat of cast.flatMap(({ part }) => part.beats).sort((a, b) => a.start - b.start)) {
+      if (beat.walk || !beat.at.seat) continue;
+      expect(seats.get(beat.at.id) ?? 0).toBeLessThanOrEqual(beat.start);
+      seats.set(beat.at.id, beat.end);
+    }
+  });
+
+  it("celebrates together on the floor and cancels the trip if the partner is missing", async () => {
+    const story = await office();
+    const actors = story.parts.filter((part) => part.beats.some((b) => ["dance", "join"].includes(b.action)))
+      .map((part, index) => {
+        const group = new Group();
+        const person: Person = { group, head: group, capture() {}, animate() {} };
+        return { part, index, person };
+      });
+    expect(actors).toHaveLength(2);
+    const lead = actors[0];
+    const dance = lead.part.beats.find((beat) => beat.action === "dance")!;
+    makeLife(story, actors, new Map()).update(dance.start + 4);
+    for (const { part, person } of actors) {
+      const { at } = part.beats.find((beat) => beat.scene === dance.scene)!;
+      expect(at.seat).toBe(false);
+      expect(person.group.position.toArray()).toEqual([at.x, 0, at.z]);
+    }
+    makeLife(story, [lead], new Map()).update(dance.start + 4);
+    expect(lead.person.group.position.toArray()).toEqual([lead.part.home.x, 0, lead.part.home.z]);
+  });
+});
 
 describe("orgPath", () => {
   it("uses the organisation settings URL for every section", () => {

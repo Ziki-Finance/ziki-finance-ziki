@@ -723,6 +723,9 @@ function coloursOf(spec: Spec): CrewColours {
 }
 
 /** Every character, keyed as stored. */
+export const CREW_HEADS = Object.fromEntries(SPECS.map(({ key, hair, hat, hatColour, species }) =>
+  [key, { hair, hat, hatColour, species }] as const));
+
 export const CREW_LOOK_LIST: ReadonlyArray<CrewLook & { key: string; label: string; group: LookGroup }> = SPECS.map((spec) => {
   const colours = coloursOf(spec);
   return { key: spec.key, label: spec.label, group: spec.group, colours, head: headShapes(spec, colours), frame: lighten(spec.outfit[0], 0.78) };
