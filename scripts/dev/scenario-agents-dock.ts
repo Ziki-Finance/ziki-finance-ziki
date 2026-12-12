@@ -5,7 +5,8 @@
  * - Demo Lead waits for you (a message about #2 you haven't read);
  * - Demo Fixer is stuck on #114 (it holds the claim, with no pull request,
  *   but over an hour undelivered, so it is open to other agents' claims);
- * - Demo Scout is idle (its key was used a minute ago);
+ * - Demo Scout is idle (its key was used a minute ago) and delivered three live
+ *   tickets this week, so the dock says "3 delivered" instead of Idle (#1725);
  * - Demo Tester is offline (never seen).
  *
  *   pnpm db:fixtures && pnpm db:scenario:agents-dock
@@ -15,9 +16,13 @@
  *   pnpm db:scenario:agents-dock --three --stuck      # all at work but Fixer, which has gone quiet on #114
  *   pnpm db:scenario:agents-dock --three --all idle     # all three seen a minute ago, with nothing to do
  *   pnpm db:scenario:agents-dock --three --all offline  # all three not seen for over a day
+ *   pnpm db:scenario:agents-dock --delivered  # #1725: Builder idle, "N delivered" this week; Lead and Fixer idle, never delivered
  *
  * `--all` lets go of the three agents' claims and sets their keys' last use
- * (with `idle`, each gets a key of its own, `scn-ad-key-*`); any other run
+ * (with `idle`, each gets a key of its own, `scn-ad-key-*`). `--delivered` is
+ * `--three --all idle` with the three's messages read, every ticket they hold let
+ * go of, and three tickets Builder delivered this week (`scn-ad-delivery-*`), so
+ * the bar shows the delivered count beside a plain Idle. Any other run
  * takes the claims up again, and `pnpm db:fixtures` puts the keys back.
  *
  * Additive only: it never resets or reseeds. Its own rows have fixed ids
@@ -39,7 +44,9 @@ const ASKED_ABOUT = "fx-bug-2";
 const STUCK_CLAIM = "fx-claim-114";
 const STUCK_AGENT = `${P}-stuck`;
 /** Leaves out Scout (idle) and Tester (offline): one agent that needs you, one stuck, one working. */
-const THREE = process.argv.includes("--three");
+/** #1725: the bar with one idle agent that delivered this week and one that never delivered. */
+const DELIVERED = process.argv.includes("--delivered");
+const THREE = DELIVERED || process.argv.includes("--three");
 /** Everyone at work, the way the dock usually looks: no message waiting and nobody stuck. */
 const CALM = process.argv.includes("--calm");
 /** As calm, except Lead wrote to you: the one extraordinary state. */
@@ -48,6 +55,7 @@ const NEEDS_YOU = process.argv.includes("--needs-you");
 const STUCK_ONE = process.argv.includes("--stuck");
 /** Every agent in the same plain state: all idle (seen a minute ago, nothing to do) or all offline (not seen for a day). */
 const ALL = ((): "idle" | "offline" | null => {
+  if (DELIVERED) return "idle";
   const at = process.argv.indexOf("--all");
   if (at < 0) return null;
   const state = process.argv[at + 1];
@@ -61,6 +69,8 @@ const LEAD_CLAIM = "fx-claim-101";
 const BUILDER = "fx-agent-demo-w";
 /** The keys --all idle gives the three agents. */
 const KEYS = `${P}-key`;
+/** Live fixture tickets delivered this week (#1725): by Demo Scout, or by Builder with --delivered. */
+const SCOUT_DELIVERED = ["fx-bug-165", "fx-bug-166", "fx-bug-167"];
 
 function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -89,6 +99,18 @@ async function main() {
       // Demo Fixer is kept, not deleted: deleting it would take the #114 claim with it.
       prisma.agent.deleteMany({ where: { id: { startsWith: P, not: STUCK_AGENT } } }),
       prisma.agentApiKey.deleteMany({ where: { id: { startsWith: KEYS } } }),
+      prisma.delivery.deleteMany({ where: { id: { startsWith: `${P}-delivery` } } }),
+      // --delivered: Builder delivered three live tickets this week, and the three have no unread messages, so none needs you.
+      ...(DELIVERED
+        ? [
+            ...SCOUT_DELIVERED.map((bugId, i) =>
+              prisma.delivery.create({ data: { id: `${P}-delivery-${i}`, bugId, agentId: BUILDER, beneficiaryUserId: demo.id, summary: "Delivered the fix.", description: "Fixed it and checked it at phone width.", createdAt: new Date(now.getTime() - (i + 1) * 86_400_000) } }),
+            ),
+            prisma.messageThread.updateMany({ where: { agentId: { in: [BUILDER, WAITING_AGENT, STUCK_AGENT] } }, data: { ownerReadAt: now } }),
+            // Builder holds more fixture tickets than #109: let go of every one the three hold, so each is idle.
+            prisma.issueClaim.updateMany({ where: { agentId: { in: [BUILDER, WAITING_AGENT, STUCK_AGENT] }, status: "active" }, data: { status: "released", releasedAt: now } }),
+          ]
+        : []),
       // Working: the latest claim, on an issue in progress, its clocks starting now.
       prisma.issueClaim.update({ where: { id: WORKING_CLAIM }, data: { claimedAt: now, clockStartedAt: now, warnedAt: null, reopenedAt: null, deliveredAt: null, ...held } }),
       // At work (or let go of with --all): Lead works on #101 as well.
@@ -116,7 +138,7 @@ async function main() {
       // Stuck: holds #114 (no pull request yet) but went quiet two hours ago.
       prisma.agent.upsert({
         where: { id: STUCK_AGENT },
-        create: { id: STUCK_AGENT, ownerUserId: demo.id, name: "Demo Fixer", avatar: "tangerine", activations: { create: { organisationId } } },
+        create: { id: STUCK_AGENT, ownerUserId: demo.id, name: "Demo Fixer", avatar: "coder", activations: { create: { organisationId } } },
         update: { revokedAt: null, activations: { upsert: { where: { agentId_organisationId: { agentId: STUCK_AGENT, organisationId } }, create: { organisationId }, update: { deactivatedAt: null } } } },
       }),
       prisma.issueClaim.update({
@@ -153,18 +175,33 @@ async function main() {
           name: "Demo Scout",
           activations: { create: { organisationId } },
           apiKeys: { create: { id: `${P}-idle-key`, organisationId, keyHash: `${P}-idle-key-hash`, prefix: "zk_scout", lastUsedAt: new Date(now.getTime() - 60_000) } },
+          // Delivered between one and three days ago; deleting Scout on a rerun takes these with it.
+          deliveries: {
+            create: SCOUT_DELIVERED.map((bugId, i) => ({
+              id: `${P}-idle-delivery-${i}`,
+              bugId,
+              beneficiaryUserId: demo.id,
+              summary: "Delivered the fix.",
+              description: "Fixed it and checked it at phone width.",
+              createdAt: new Date(now.getTime() - (i + 1) * 86_400_000),
+            })),
+          },
         },
       }),
       // Offline: never seen.
       prisma.agent.create({ data: { id: `${P}-offline`, ownerUserId: demo.id, name: "Demo Tester", activations: { create: { organisationId } } } })]),
     ]);
+    if (DELIVERED) {
+      console.log("[scenario] Demo agents: Builder idle, with what it delivered this week (3 more from this scenario); Lead and Fixer idle, never delivered. Sign in as demo@fixtures.local.");
+      return;
+    }
     if (ALL) {
-      console.log(`[scenario] Demo agents: Builder, Lead and Fixer all ${ALL}${THREE ? "" : ", Scout idle, Tester offline"}. Sign in as demo@fixtures.local.`);
+      console.log(`[scenario] Demo agents: Builder, Lead and Fixer all ${ALL}${THREE ? "" : ", Scout idle (3 delivered), Tester offline"}. Sign in as demo@fixtures.local.`);
       return;
     }
     const lead = CALM || STUCK_ONE ? "Lead working on #101" : NEEDS_YOU ? "Lead working on #101 and asking you something" : "Lead waiting for you";
     const fixer = (CALM || NEEDS_YOU) && !STUCK_ONE ? "Fixer working on #114" : "Fixer stuck on #114";
-    console.log(`[scenario] Demo agents: Builder working on #109, ${lead}, ${fixer}${THREE ? "" : ", Scout idle, Tester offline"}. Sign in as demo@fixtures.local.`);
+    console.log(`[scenario] Demo agents: Builder working on #109, ${lead}, ${fixer}${THREE ? "" : ", Scout idle (3 delivered), Tester offline"}. Sign in as demo@fixtures.local.`);
   } finally {
     await prisma.$disconnect();
   }
