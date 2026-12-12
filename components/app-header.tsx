@@ -10,6 +10,7 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { ZikSymbol } from "@/components/zik-symbol";
 import { OrganisationSwitcher, type OrganisationOption, type ExternalProjectChoice } from "@/components/organisation-switcher";
 import {
+  ALL_AGENTS_HREF,
   MANAGE_AGENTS_HREF,
   isNavItemActive,
   marketingTabHref,
@@ -359,6 +360,10 @@ export function AppHeader({
                 <div className="mx-2 h-px bg-zk-divider" />
                 <MenuLink href={MANAGE_AGENTS_HREF} active={Boolean(pathname?.startsWith(MANAGE_AGENTS_HREF))}>
                   Manage agents
+                </MenuLink>
+                {/* #1723: every agent in this organisation. */}
+                <MenuLink href={ALL_AGENTS_HREF} active={Boolean(pathname?.startsWith(ALL_AGENTS_HREF))}>
+                  All agents
                 </MenuLink>
                 {/* Ziki Coins (#ziki-coins): buy Ziks. */}
                 <MenuLink href={financeHref("buy")} active={false}>

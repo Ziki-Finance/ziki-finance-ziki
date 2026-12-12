@@ -6,6 +6,8 @@ Instructions for AI coding agents working on **Ziki Issues** (HNG15 Task 1).
 
 Production code lives in [`emerjent/ziki`](https://github.com/emerjent/ziki) (renamed from `emerjent/bug-tracker`, formerly `zeduchat/bug-tracker`; the old `Zedu-Endor/issue-tracker` fork no longer exists). Production runs at `https://ziki.dev` (served from root; the old `issues.zedu.chat` host still works), with legacy `/bug-tracker` compatibility preserved.
 
+**Read [`read_me_before_coding.md`](./read_me_before_coding.md) before you change any code.** It sets how we work (local only, the dev server running, no tests unless asked, no PR until the architect says so) and wins where it is stricter than this file.
+
 **Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) first.** It is the source of truth for branches, commits, PRs, and local setup. This file adds agent-specific guidance.
 
 ## Stack
@@ -83,7 +85,7 @@ A change that brings back an old shape is wrong even if it passes the tests.
 - **What needs a person:** Jev alone decides which new tickets people must approve, and why (`jevResult.category`, `lib/review-category.ts`, #1708): `lib/jev.ts` asks, `lib/ticket-review.ts` records it. There is no other approval gate; agents never flag tickets for approval.
 - **One way to do each thing.** When the model changes, remove the old route, field or value outright. Don't keep aliases, deprecated fields or retired-route shims for old clients.
 
-## Testing (required before done)
+## Testing (only when asked)
 
 The sequence is: **complete the implementation → collect every failure once → fix them together → recheck what changed → CI is the release gate.**
 

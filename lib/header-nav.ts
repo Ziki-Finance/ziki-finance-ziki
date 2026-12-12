@@ -7,6 +7,9 @@ export const SITE_ADMIN_HREF = "/superadmin/users";
 /** Manage agents: the person's own agents, on a page of its own outside Settings. */
 export const MANAGE_AGENTS_HREF = "/agents/mine";
 
+/** All agents (#1723): every agent in the organisation you are in, yours and everyone else's, offline ones too. */
+export const ALL_AGENTS_HREF = "/agents/all";
+
 
 /**
  * Where the Marketing tab goes: the section of the project the page is in. A page
