@@ -721,7 +721,7 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
       <section
         aria-label="Other people's agents"
         className="fixed bottom-0 z-40 hidden lg:block"
-        style={{ right, height, width: stageWidth + 8 }}
+        style={{ right, height, width: stageWidth + 8 + ALL_AGENTS_ARROW_ROOM }}
       >
         {/* One PixiJS stage draws faint clouds drifting behind, and every figure and desk, each in its own spot, never
             past the round settings button before them. */}
@@ -769,10 +769,24 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
             </li>
           ))}
         </ul>
+        {/* Just after the last of them, as after your own: every agent here, the ones the bar leaves out too (#1723). */}
+        <Link
+          href={ALL_AGENTS_HREF}
+          aria-label="See all agents"
+          title="All agents"
+          className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-zk-border bg-zk-surface text-zk-text2 shadow-sm transition hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </Link>
       </section>
     </>
   );
 }
+
+/** The room the arrow to All agents takes after other people's agents (#1723). */
+const ALL_AGENTS_ARROW_ROOM = 44;
 
 type FloorMode = "footer" | null;
 
