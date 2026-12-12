@@ -21,17 +21,17 @@ export const FACE = { backRight: 0, backLeft: QUARTER, frontLeft: Math.PI, front
 /** A desk with its chair: the person sits on the side `rot` turns towards the viewer of the desk; `drawers` is the side its drawer unit is on. */
 export type DeskSpot = { x: number; z: number; rot: number; drawers: 1 | -1 };
 export const DESKS: DeskSpot[] = [
-  { x: 6.0, z: 1.3, rot: FACE.backRight, drawers: -1 },
-  { x: 7.0, z: 4.0, rot: FACE.backRight, drawers: 1 },
+  { x: 6.0, z: 1.3, rot: FACE.frontRight, drawers: -1 },
+  { x: 7.0, z: 4.0, rot: FACE.frontLeft, drawers: 1 },
   { x: 4.2, z: 4.4, rot: FACE.backLeft, drawers: 1 },
   { x: 9.6, z: 3.4, rot: FACE.frontLeft, drawers: -1 },
-  { x: 13.6, z: 4.4, rot: FACE.backRight, drawers: 1 },
+  { x: 13.75, z: 5.1, rot: FACE.frontRight, drawers: 1 },
   { x: 8.2, z: 6.6, rot: FACE.frontRight, drawers: -1 },
-  { x: 5.0, z: 7.0, rot: FACE.backLeft, drawers: -1 },
+  { x: 5.0, z: 7.0, rot: FACE.frontLeft, drawers: -1 },
   { x: 10.8, z: 6.0, rot: FACE.backRight, drawers: -1 },
   { x: 13.6, z: 7.0, rot: FACE.backRight, drawers: -1 },
   { x: 10.6, z: 9.2, rot: FACE.backLeft, drawers: 1 },
-  { x: 12.6, z: 1.3, rot: FACE.backRight, drawers: 1 },
+  { x: 12.6, z: 1.3, rot: FACE.frontLeft, drawers: 1 },
 ];
 
 /** A sofa, its front turned by `rot` (at 0 it faces the front left, +z), with two seats. */
@@ -72,7 +72,7 @@ export const PARTITIONS: PartitionRun[] = [
 ];
 
 export type Prop =
-  | { kind: "bookshelf" | "tree" | "bin" | "copier" | "cabinet" | "table" | "spareChair"; x: number; z: number; rot?: number }
+  | { kind: "bookshelf" | "tree" | "bin" | "copier" | "cabinet" | "table" | "spareChair" | "coffee"; x: number; z: number; rot?: number }
   | { kind: "rug"; x: number; z: number; w: number; d: number };
 export const PROPS: Prop[] = [
   { kind: "rug", x: 2.1, z: 3.9, w: 2.0, d: 3.0 },
@@ -95,6 +95,7 @@ export const PROPS: Prop[] = [
   { kind: "bin", x: 6.6, z: 5.5 },
   { kind: "bin", x: 11.95, z: 9.0 },
   { kind: "bin", x: 14.9, z: 4.4 },
+  { kind: "coffee", x: 7.85, z: 11.95 },
 ];
 
 /** Windows along each wall: the centre of each, along the wall. */

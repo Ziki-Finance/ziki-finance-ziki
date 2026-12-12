@@ -1,7 +1,7 @@
 import type * as T from "three";
-import { blendPose, CREW_ANIMATIONS, CREW_DANCES, CREW_GESTURES, CREW_IDLES, CREW_TALKS, type CrewAnimation, type CrewAnimationName } from "@/components/agent-robots/crew-animations";
-import type { CrewPose } from "@/components/agent-robots/crew-rig";
-import { seatBob, setPose, SOFA_SEAT_Y, type Person } from "./furniture";
+import { CREW_ANIMATIONS, CREW_DANCES, CREW_GESTURES, CREW_IDLES, CREW_TALKS, type CrewAnimation, type CrewAnimationName } from "@/components/agent-robots/crew-animations";
+import type { Person } from "./person";
+import type { Motion } from "./motion";
 import { FACE } from "./layout";
 import { open, pathBetween, randomSpot, type Spot } from "./floor";
 
@@ -35,15 +35,13 @@ const BLEND = 0.4; // seconds to ease from one move into the next
 const DESK_TOP = 0.77;
 
 const TYPE = CREW_ANIMATIONS.type;
-/** Sitting: the legs and the drop of the hips, whatever the rest of the body is doing. */
-const SIT: Partial<CrewPose> = (({ bob, frontHip, frontKnee, backHip, backKnee }) => ({ bob, frontHip, frontKnee, backHip, backKnee, turn: 0, frontLegOut: 0, backLegOut: 0 }))(TYPE.pose(0));
-/** Sitting back on a sofa with a laptop on the lap. */
-const SOFA_POSE: CrewPose = { ...TYPE.pose(0), bob: seatBob(SOFA_SEAT_Y), torso: -0.12, head: 0.14, frontShoulder: -0.35, frontElbow: -0.8, backShoulder: -0.35, backElbow: -0.8 };
+type Move = CrewAnimationName | Motion;
+type Activity = "idle" | "talk" | "gesture" | "party" | "walk";
 
 /** Every animation of a kind in a shuffled order, dealt one at a time; all of them come up before any comes again. */
-function deck(names: readonly CrewAnimationName[]): () => CrewAnimationName {
-  let pile: CrewAnimationName[] = [];
-  let last: CrewAnimationName | null = null;
+function deck(names: readonly Move[]): () => Move {
+  let pile: Move[] = [];
+  let last: Move | null = null;
   return () => {
     if (pile.length === 0) {
       pile = [...names];
@@ -76,51 +74,59 @@ type Live = Actor & {
   playing: CrewAnimation;
   since: number;
   loop: boolean;
-  from: CrewPose | null;
-  fromAt: number;
-  pose: CrewPose;
-  next: Record<"idle" | "talk" | "party" | "gesture", () => CrewAnimationName>;
+  motion?: Motion;
+  distance: number;
+  next: Record<Activity, () => Move>;
   /** Where they are heading, so two do not pick the same spot. */
   bound: Spot | null;
 };
 
-export function makeLife(actors: Actor[]): { update: (s: number, dt: number) => void; spotOf: (person: Person) => Spot } {
+export function makeLife(actors: Actor[]) {
   const cast: Live[] = actors.map((actor) => ({
     ...actor,
     steps: [],
     begun: false,
     busy: false,
     seated: actor.role !== "stand",
-    playing: actor.role === "desk" ? TYPE : CREW_ANIMATIONS.idle,
+    playing: actor.role === "stand" ? CREW_ANIMATIONS.idle : TYPE,
     // Each starts a little way into its move, so they are not all in step.
     since: -Math.random() * 3,
     loop: true,
-    from: null,
-    fromAt: 0,
-    pose: actor.role === "sofa" ? SOFA_POSE : (actor.role === "desk" ? TYPE : CREW_ANIMATIONS.idle).pose(0),
-    next: { idle: deck(CREW_IDLES), talk: deck(CREW_TALKS), party: deck([...CREW_DANCES, "cheer", "clap"]), gesture: deck(CREW_GESTURES) },
+    distance: 0,
+    next: { walk: deck(["walk"]), idle: deck(CREW_IDLES), talk: deck(CREW_TALKS), party: deck([...CREW_DANCES, "cheer", "clap"]), gesture: deck(CREW_GESTURES) },
     bound: null,
   }));
-  for (const a of cast) setPose(a.person, a.pose);
+  function render(a: Live, elapsed: number, blend: number) {
+    const cycle = a.motion?.duration ?? a.playing.cycle;
+    const time = a.loop ? elapsed % cycle : Math.min(elapsed, cycle);
+    const pose = a.playing.pose(time);
+    if (a.role === "sofa") {
+      pose.torso = 0.065 + 0.027 * Math.sin(elapsed * 1.8);
+      pose.head += 0.26;
+    }
+    a.person.animate(pose, a.motion, time, a.seated, blend, a.playing === TYPE);
+  }
+  for (const a of cast) render(a, -a.since, 1);
 
   const at = (a: Live): Spot => [a.person.group.position.x, a.person.group.position.z];
-  const play = (a: Live, name: CrewAnimationName, s: number, loop = false) => {
-    a.from = a.pose;
-    a.fromAt = s;
-    a.playing = CREW_ANIMATIONS[name];
+  const play = (a: Live, name: Move, s: number, loop = false) => {
+    a.person.capture();
+    a.playing = typeof name === "string" ? CREW_ANIMATIONS[name] : CREW_ANIMATIONS.idle;
+    a.motion = typeof name === "string" ? undefined : name;
+    a.distance = 0;
     a.since = s;
     a.loop = loop;
   };
 
   // The steps.
   /** Play a move once through (or, looping, for `seconds`). */
-  const perform = (a: Live, name: CrewAnimationName | (() => CrewAnimationName), seconds?: number): Step => {
+  const perform = (a: Live, name: Move | (() => Move), seconds?: number): Step => {
     let until = 0;
     return {
       begin: (s) => {
         const chosen = typeof name === "function" ? name() : name;
         play(a, chosen, s, seconds !== undefined);
-        until = s + (seconds ?? CREW_ANIMATIONS[chosen].cycle);
+        until = s + (seconds ?? a.motion?.duration ?? a.playing.cycle);
       },
       tick: (s) => s >= until,
     };
@@ -141,10 +147,11 @@ export function makeLife(actors: Actor[]): { update: (s: number, dt: number) => 
         const goal = typeof to === "function" ? to() : to;
         way = pathBetween(at(a), goal) ?? [goal];
         a.bound = goal;
-        play(a, "walk", s, true);
+        play(a, a.next.walk(), s, true);
       },
       tick: (_s, dt) => {
-        let go = SPEED * dt;
+        const speed = a.motion ? Math.hypot(...a.motion.travel) / a.motion.duration : SPEED;
+        let go = speed * dt;
         const pos = a.person.group.position;
         while (go > 0 && way.length) {
           const [x, z] = way[0]!;
@@ -152,6 +159,7 @@ export function makeLife(actors: Actor[]): { update: (s: number, dt: number) => 
           if (far <= go) {
             pos.x = x;
             pos.z = z;
+            a.distance += far;
             go -= far;
             way.shift();
           } else {
@@ -159,6 +167,7 @@ export function makeLife(actors: Actor[]): { update: (s: number, dt: number) => 
             a.person.group.rotation.y += Math.sign(left) * Math.min(Math.abs(left), TURN * 1.6 * dt);
             // They slow down while turning sharply, so nobody slides sideways.
             const pace = Math.abs(left) > 1 ? 0.25 : 1;
+            a.distance += go * pace;
             pos.x += ((x - pos.x) / far) * go * pace;
             pos.z += ((z - pos.z) / far) * go * pace;
             go = 0;
@@ -314,8 +323,24 @@ export function makeLife(actors: Actor[]): { update: (s: number, dt: number) => 
 
   let started: number | null = null;
   return {
-    spotOf: (person) => [person.group.position.x, person.group.position.z],
-    update(clock, dt) {
+    spotOf: (person: Person): Spot => [person.group.position.x, person.group.position.z],
+    load(motions: Motion[]) {
+      const library = {
+        walk: motions.filter((m) => /^[FM]_Walk_\d+$/.test(m.name)),
+        idle: motions.filter((m) => m.name.includes("_Standing_Idle")),
+        talk: motions.filter((m) => m.name.includes("_Talking_")),
+        party: motions.filter((m) => m.name.includes("_Dances_")),
+        gesture: motions.filter((m) => m.name.includes("_Standing_Expressions_")),
+      };
+      for (const a of cast) {
+        for (const key of Object.keys(library) as Activity[]) {
+          if (library[key].length) a.next[key] = deck(library[key]);
+        }
+        // A stander may already have queued procedural idles while the file loaded.
+        if (a.role === "stand" && !a.busy && !a.bound) a.steps = [];
+      }
+    },
+    update(clock: number, dt: number) {
       // Time runs from the first frame, so the first visit and celebration come a few seconds in.
       started ??= clock;
       const s = clock - started;
@@ -345,14 +370,11 @@ export function makeLife(actors: Actor[]): { update: (s: number, dt: number) => 
           if (a.steps[0] === step) a.steps.shift();
           a.begun = false;
         }
-        if (a.role === "sofa") continue;
-        const t = s - a.since;
-        let pose = a.playing.pose(a.loop ? ((t % a.playing.cycle) + a.playing.cycle) % a.playing.cycle : Math.min(t, a.playing.cycle));
-        // Sitting, the legs stay folded on the chair whatever the rest is doing.
-        if (a.seated && a.playing !== TYPE) pose = { ...pose, ...SIT };
-        if (a.from && s - a.fromAt < BLEND) pose = blendPose(a.from, pose, (s - a.fromAt) / BLEND);
-        a.pose = pose;
-        setPose(a.person, pose);
+        const elapsed = s - a.since;
+        // The walking clock follows the ground covered, including when turning a corner.
+        const distance = a.motion && a.loop ? Math.hypot(...a.motion.travel) : 0;
+        const t = distance && a.motion ? a.distance * a.motion.duration / distance : elapsed;
+        render(a, t, Math.min(1, elapsed / BLEND));
         // Their chair turns with them while they are on it, and stays as they left it when they get up.
         if (a.chair && a.seated) a.chair.rotation.y = a.person.group.rotation.y - (a.chairBase ?? 0);
       }

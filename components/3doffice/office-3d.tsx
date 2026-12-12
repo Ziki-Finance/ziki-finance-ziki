@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type * as T from "three";
-import { CREW_LOOKS } from "@/components/agent-robots/crew-rig";
+import { batchOffice } from "./batches";
+import { person, type Person } from "./person";
+import { loadMotions } from "./motion";
 import { avatarFor } from "@/lib/agents/avatars";
 import { offset } from "./floor";
 import { makeLife, type Actor } from "./life";
 import { agentPageHref } from "@/lib/header-nav";
-import { bin, bookshelf, cabinet, chair, chance, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, person, rug, sofa, SOFA_SEAT_Y, SOFA_SEATS, tree, windowPane, type Person } from "./furniture";
+import { bin, bookshelf, cabinet, chair, chance, coffeeStation, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, rug, sofa, SOFA_SEAT_Y, SOFA_SEATS, tree, windowPane } from "./furniture";
 import { DESKS, PARTITIONS, placeAgents, PROPS, ROOM_D, ROOM_W, SOFAS, STANDS, WALL_H, WINDOWS_BACK_LEFT, WINDOWS_BACK_RIGHT } from "./layout";
 
 /** One agent in the office. */
@@ -35,7 +37,7 @@ const VIEW_DIR: [number, number, number] = [1, 0.816, 1];
 /** How far past the room the floor runs before it has faded into the page. */
 const FLOOR_FADE = 5;
 /** A floor tile's side, in metres. */
-const TILE = 1;
+const TILE = 0.82;
 
 /** "Kofi's Claude" is "Kofi". */
 function firstName(name: string): string {
@@ -44,7 +46,7 @@ function firstName(name: string): string {
 }
 
 /**
- * The 3D office (#1723): one open floor of big white tiles, the building's walls and windows along its two far sides,
+ * The 3D office (#1723): one open floor of white tiles, the building's walls and windows along its two far sides,
  * and desks in uneven clusters with a few low partitions between them, drawn with three.js in an isometric view.
  * Active agents work at the desks; inactive ones stand about or sit on the sofas. The office has room for a couple of
  * dozen; the rest are in the list under it. Clicking an agent glides in on it; Back, or Escape, returns to the floor.
@@ -85,12 +87,12 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       host.appendChild(labels.domElement);
 
       const scene = new THREE.Scene();
-      scene.add(new THREE.HemisphereLight(0xffffff, 0xd8dcec, 2.3));
-      const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+      scene.add(new THREE.HemisphereLight(0xfffaf2, 0xe4e8ff, 2.05));
+      const sun = new THREE.DirectionalLight(0xfffcf4, 1.7);
       sun.castShadow = true;
       sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.bias = -0.0006;
-      sun.position.set(5, 16, 9);
+      sun.position.set(-6, 16, 9);
       Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 1, far: 50 });
       scene.add(sun, sun.target);
 
@@ -107,7 +109,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         return thing;
       };
 
-      // The floor: big white tiles with lilac grout, from the walls out past the room, fading into the page.
+      // The floor: pale tiles with lilac grout, from the walls out past the room, fading into the page.
       const floorW = ROOM_W + FLOOR_FADE;
       const floorD = ROOM_D + FLOOR_FADE;
       const tileCanvas = document.createElement("canvas");
@@ -152,7 +154,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(floorW / 2, 0, floorD / 2);
       room.add(floor);
-      const shadePaint = new THREE.ShadowMaterial({ opacity: 0.13 });
+      const shadePaint = new THREE.ShadowMaterial({ opacity: 0.22 });
       const shade = new THREE.Mesh(floorShape, shadePaint);
       shade.rotation.x = -Math.PI / 2;
       shade.position.set(floorW / 2, 0.003, floorD / 2);
@@ -160,7 +162,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       room.add(shade);
 
       // The building's walls along the two far sides, with a blue skirting and big windows over white sills.
-      const WALL = 0xe7e7f1;
+      const WALL = 0xf5f2f2;
       block(room, [ROOM_W + 0.2, WALL_H, 0.2], [ROOM_W / 2 - 0.1, WALL_H / 2, -0.1], WALL);
       block(room, [0.2, WALL_H, ROOM_D], [-0.1, WALL_H / 2, ROOM_D / 2], WALL);
       block(room, [ROOM_W, 0.14, 0.03], [ROOM_W / 2, 0.07, 0.015], 0x6f93dd);
@@ -172,13 +174,28 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       block(room, [0.03, 0.05, 0.02], [3.4, 1.25, 0.016], 0xd9dde8);
       block(room, [0.1, 0.1, 0.015], [10.3, 0.3, 0.012], 0xffffff);
       block(room, [0.015, 0.1, 0.1], [0.012, 0.3, 9.4], 0xffffff);
-      // On the walls between the windows: a notice, a poster and a framed picture.
-      block(room, [0.5, 0.66, 0.02], [1.3, 1.7, 0.02], 0xffffff);
-      block(room, [0.4, 0.3, 0.022], [1.3, 1.8, 0.022], 0x4aa3d8);
-      block(room, [0.5, 0.7, 0.02], [13.0, 1.75, 0.02], 0xffffff);
-      block(room, [0.3, 0.3, 0.022], [13.0, 1.9, 0.022], 0x3f9e6a);
-      block(room, [0.02, 0.5, 0.6], [0.02, 1.7, 8.0], 0xb9824a);
-      block(room, [0.022, 0.4, 0.5], [0.022, 1.7, 8.0], 0x9b6fd0);
+      // Framed prints, a tear-off calendar and a magnetic planning board.
+      block(room, [0.78, 0.96, 0.048], [1.22, 1.65, 0.03], 0x596987);
+      kit.plate(room, [0.692, 0.868], [1.22, 1.65, 0.056], "globe");
+      block(room, [0.63, 0.74, 0.042], [13, 1.75, 0.028], 0xf6efdc);
+      kit.plate(room, [0.568, 0.676], [13, 1.75, 0.051], "calendar");
+      block(room, [0.06, 0.748, 1.04], [0.036, 1.76, 8], 0x945431);
+      kit.plate(room, [0.935, 0.65], [0.068, 1.76, 8], "landscape").rotation.y = Math.PI / 2;
+      block(room, [1.56, 1, 0.055], [9.28, 1.75, 0.033], 0x516480);
+      kit.plate(room, [1.473, 0.918], [9.28, 1.75, 0.062], "board");
+      block(room, [1.4, 0.032, 0.115], [9.28, 1.266, 0.076], 0x939eaf);
+      for (const [x, colour] of [[8.9, 0x2d67c6], [9.13, 0xc8444d]] as const)
+        block(room, [0.18, 0.032, 0.028], [x, 1.301, 0.092], colour);
+      // The walls have a continuous top rail and inset panelling below the sills.
+      for (const side of [0, 1]) {
+        const trim = put(new THREE.Group(), 0, 0, side ? Math.PI / 2 : 0);
+        const length = side ? ROOM_D : ROOM_W;
+        const centre = side ? -length / 2 : length / 2;
+        block(trim, [length, 0.065, 0.072], [centre, WALL_H - 0.04, 0.024], 0xc5c8db);
+        block(trim, [length, 0.029, 0.07], [centre, 0.785, 0.024], 0xadb4ce);
+        for (let n = 1; n < length; n++)
+          block(trim, [0.023, 0.638, 0.02], [side ? -n : n, 0.458, 0.019], 0xc5c8db);
+      }
 
       // Partitions: a few low runs between some desks, and the taller ones round the lounge.
       PARTITIONS.forEach((run, i) => {
@@ -194,6 +211,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         else if (prop.kind === "bin") put(bin(kit), prop.x, prop.z);
         else if (prop.kind === "copier") put(copier(kit), prop.x, prop.z, prop.rot);
         else if (prop.kind === "cabinet") put(cabinet(kit, i), prop.x, prop.z, prop.rot);
+        else if (prop.kind === "coffee") put(coffeeStation(kit), prop.x, prop.z);
         else if (prop.kind === "table") put(coffeeTable(kit), prop.x, prop.z);
         else if (prop.kind === "spareChair") {
           // A chair nobody sits on, with a box left on it.
@@ -211,7 +229,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         const agent = agents[index]!;
         // Its face, hair and clothes are its own: always the same for the same agent.
         const seed = [...agent.id].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 9973, 7);
-        const made = person(kit, CREW_LOOKS[avatarFor(agent.id, agent.avatar)].colours, pose, seed, seatY);
+        const made = person(kit, avatarFor(agent.id, agent.avatar), pose, seed, seatY);
         made.group.userData.agentIndex = index;
         pickables.push(made.group);
         people.set(index, made.group);
@@ -224,8 +242,8 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         tag.addEventListener("click", () => zoomRef.current(index));
         const label = new CSS2DObject(tag);
         // The tag rides on the figure, so it stays over the head of one sitting, walking or up on a desk.
-        label.position.set(0, 1.98, 0);
-        made.figure.add(label);
+        label.position.set(0, 0.84, 0);
+        made.head.add(label);
         return made;
       };
       const at = (kind: "desk" | "sofa" | "stand", n: number, seatN = 0) =>
@@ -255,7 +273,11 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
           const who = at("sofa", i, n);
           if (who < 0) {
             // Nobody here: an orange cushion instead.
-            if (n === 1) block(couch, [0.42, 0.14, 0.4], [sx, 0.53, sz], 0xf09a3a);
+            if (n === 1) {
+              const cushion = kit.ball(couch, 1, [sx + 0.19, 0.608, sz - 0.037], 0xf7a33f);
+              cushion.scale.set(0.253, 0.232, 0.102);
+              cushion.rotation.set(-0.41, -0.55, -0.24);
+            }
             return;
           }
           const [x, z] = offset(spot.x, spot.z, spot.rot, sx, sz);
@@ -272,9 +294,18 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         put(stander.group, spot.x, spot.z, spot.rot);
         actors.push({ person: stander, role: "stand", home: { x: spot.x, z: spot.z, rot: spot.rot } });
       });
-      scene.updateMatrixWorld(true);
       // What they all do (life.ts); it also puts each in their first pose.
       const life = makeLife(actors);
+      const batches = batchOffice(THREE, scene, actors.flatMap(({ person, chair }) =>
+        chair ? [person.group, chair] : [person.group]));
+      const request = new AbortController();
+      if (!reduced) {
+        loadMotions(THREE, request.signal).then((motions) => {
+          if (!disposed) life.load(motions);
+        }).catch((error) => {
+          if (!disposed) console.warn("[3doffice] Using procedural poses", error);
+        });
+      }
       /** Where to look to see an agent: they move, so it is asked for afresh. */
       const sightOf = (index: number, into = new THREE.Vector3()) => {
         const who = people.get(index);
@@ -334,7 +365,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         const target = index === null ? null : sightOf(index);
         zoomed = target ? index : null;
         setSelected(zoomed);
-        goTo(target ? { target, height: 5.2 } : overview());
+        goTo(target ? { target, height: 3.65 } : overview());
       };
 
       // Clicking an agent glides in on it; the pointer shows a hand over one.
@@ -371,7 +402,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
           view.height = tween.from.height + (tween.to.height - tween.from.height) * e;
           if (t >= 1) tween = null;
         }
-        place();
         if (!reduced) {
           const s = now / 1000;
           life.update(s, Math.min(0.1, Math.max(0, s - (lastDrawn ?? s))));
@@ -379,6 +409,8 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
           // The view stays on whoever was clicked, wherever they go.
           if (zoomed !== null) sightOf(zoomed, tween ? tween.to.target : view.target);
         }
+        place();
+        batches.update();
         renderer.render(scene, camera);
         labels.render(scene, camera);
         if (onScreen && (!reduced || tween)) frame = requestAnimationFrame(draw);
@@ -408,7 +440,10 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         visible.disconnect();
         renderer.domElement.removeEventListener("click", onClick);
         renderer.domElement.removeEventListener("pointermove", onMove);
+        request.abort();
+        batches.dispose();
         kit.dispose();
+        sun.shadow.dispose();
         [tiles, fade].forEach((texture) => texture.dispose());
         floorShape.dispose();
         floorPaint.dispose();

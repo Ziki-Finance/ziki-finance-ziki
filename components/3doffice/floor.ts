@@ -52,6 +52,7 @@ for (const run of PARTITIONS) take((run.from[0] + run.to[0]) / 2, (run.from[1] +
 for (const prop of PROPS) {
   if (prop.kind === "rug") continue;
   const size: Record<Exclude<typeof prop.kind, "rug">, [number, number]> = {
+    coffee: [2.4, 0.68],
     bookshelf: [0.84, 0.36], tree: [0.5, 0.5], bin: [0.34, 0.34], copier: [1.3, 0.75], cabinet: [1.1, 0.46], table: [1.0, 0.6], spareChair: [0.5, 0.5],
   };
   take(prop.kind === "copier" ? prop.x + 0.2 : prop.x, prop.z, ...size[prop.kind], prop.rot ?? 0);
