@@ -4,17 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type * as T from "three";
 import { CREW_LOOKS } from "@/components/agent-robots/crew-rig";
-import { blendPose, CREW_ANIMATIONS, CREW_GESTURES, CREW_IDLES, CREW_TALKS, type CrewAnimationName } from "@/components/agent-robots/crew-animations";
 import { avatarFor } from "@/lib/agents/avatars";
+import { offset } from "./floor";
+import { makeLife, type Actor } from "./life";
 import { agentPageHref } from "@/lib/header-nav";
-import { bin, bookshelf, cabinet, chair, chance, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, person, rug, sofa, SOFA_SEAT_Y, setPose, SOFA_SEATS, tree, windowPane, type Person } from "./furniture";
+import { bin, bookshelf, cabinet, chair, chance, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, person, rug, sofa, SOFA_SEAT_Y, SOFA_SEATS, tree, windowPane, type Person } from "./furniture";
 import { DESKS, PARTITIONS, placeAgents, PROPS, ROOM_D, ROOM_W, SOFAS, STANDS, WALL_H, WINDOWS_BACK_LEFT, WINDOWS_BACK_RIGHT } from "./layout";
-
-/** Someone in the office and what they are playing: their moves in turn, which one, since when (seconds; none until it is first drawn), how far into its first move it starts, and the pose the last one ended in. */
-type Mover = Person & { plays: CrewAnimationName[]; at: number; since: number | null; lead: number; last: ReturnType<(typeof CREW_ANIMATIONS)[CrewAnimationName]["pose"]> | null };
-/** Seconds one move takes to ease into the next. */
-const BLEND = 0.4;
-const pickFrom = <V,>(list: readonly V[], seed: number): V => list[Math.floor(chance(seed) * list.length) % list.length] as V;
 
 /** One agent in the office. */
 export type OfficeAgent = {
@@ -209,9 +204,9 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
 
       // The agents: who is where (layout.ts), each dressed as its avatar.
       const places = placeAgents(agents.map((agent) => agent.group !== "inactive"));
-      const movers: Mover[] = [];
+      const actors: Actor[] = [];
       const pickables: T.Object3D[] = [];
-      const targets = new Map<number, T.Vector3>();
+      const people = new Map<number, T.Object3D>();
       const seat = (index: number, pose: Person["pose"], seatY?: number) => {
         const agent = agents[index]!;
         // Its face, hair and clothes are its own: always the same for the same agent.
@@ -219,12 +214,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         const made = person(kit, CREW_LOOKS[avatarFor(agent.id, agent.avatar)].colours, pose, seed, seatY);
         made.group.userData.agentIndex = index;
         pickables.push(made.group);
-        // What it does: at a desk it types; standing it passes the time, its own few moves in its own order.
-        const plays: CrewAnimationName[] =
-          pose === "desk" ? ["type"] : pose === "stand" ? ["idle", pickFrom(CREW_IDLES, seed + 11), "idle", pickFrom([...CREW_TALKS, ...CREW_GESTURES], seed + 12), pickFrom(CREW_IDLES, seed + 13)] : [];
-        const mover: Mover = { ...made, plays, at: 0, since: null, lead: chance(seed + 14) * 4, last: null };
-        if (plays[0]) setPose(made, CREW_ANIMATIONS[plays[0]].pose(0));
-        movers.push(mover);
+        people.set(index, made.group);
         // Its first name over its head; clicking it glides in, as clicking the agent does.
         const tag = document.createElement("button");
         tag.type = "button";
@@ -233,9 +223,10 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         tag.className = `pointer-events-auto cursor-pointer whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold shadow-sm ${LABEL_TONE[agent.group]}`;
         tag.addEventListener("click", () => zoomRef.current(index));
         const label = new CSS2DObject(tag);
-        label.position.set(0, pose === "stand" ? 1.98 : 1.62, 0);
-        made.group.add(label);
-        return made.group;
+        // The tag rides on the figure, so it stays over the head of one sitting, walking or up on a desk.
+        label.position.set(0, 1.98, 0);
+        made.figure.add(label);
+        return made;
       };
       const at = (kind: "desk" | "sofa" | "stand", n: number, seatN = 0) =>
         places.findIndex((place) => place?.kind === kind && (kind === "desk" ? (place as { desk: number }).desk === n : kind === "stand" ? (place as { stand: number }).stand === n : (place as { sofa: number; seat: number }).sofa === n && (place as { seat: number }).seat === seatN));
@@ -250,9 +241,11 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         if (who < 0) seatChair.rotation.y = (chance(i + 50) - 0.5) * 1.6;
         station.add(seatChair);
         if (who >= 0) {
+          // The people stand on the room's floor, not the desk's, so they can get up and walk off.
+          const [x, z] = offset(spot.x, spot.z, spot.rot, 0, DESK_SEAT_Z);
           const sitter = seat(who, "desk");
-          sitter.position.z = DESK_SEAT_Z;
-          station.add(sitter);
+          put(sitter.group, x, z, spot.rot);
+          actors.push({ person: sitter, role: "desk", home: { x, z, rot: spot.rot }, deskTop: offset(spot.x, spot.z, spot.rot, spot.drawers * 0.42, 0.1), chair: seatChair, chairBase: spot.rot });
         }
         put(station, spot.x, spot.z, spot.rot);
       });
@@ -265,19 +258,28 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
             if (n === 1) block(couch, [0.42, 0.14, 0.4], [sx, 0.53, sz], 0xf09a3a);
             return;
           }
+          const [x, z] = offset(spot.x, spot.z, spot.rot, sx, sz);
           const sitter = seat(who, "sofa", SOFA_SEAT_Y);
-          sitter.position.set(sx, 0, sz);
-          sitter.rotation.y = Math.PI;
-          couch.add(sitter);
+          put(sitter.group, x, z, spot.rot + Math.PI);
+          actors.push({ person: sitter, role: "sofa", home: { x, z, rot: spot.rot + Math.PI } });
         });
         put(couch, spot.x, spot.z, spot.rot);
       });
       STANDS.forEach((spot, i) => {
         const who = at("stand", i);
-        if (who >= 0) put(seat(who, "stand"), spot.x, spot.z, spot.rot);
+        if (who < 0) return;
+        const stander = seat(who, "stand");
+        put(stander.group, spot.x, spot.z, spot.rot);
+        actors.push({ person: stander, role: "stand", home: { x: spot.x, z: spot.z, rot: spot.rot } });
       });
       scene.updateMatrixWorld(true);
-      for (const group of pickables) targets.set(group.userData.agentIndex as number, group.getWorldPosition(new THREE.Vector3()).setY(0.8));
+      // What they all do (life.ts); it also puts each in their first pose.
+      const life = makeLife(actors);
+      /** Where to look to see an agent: they move, so it is asked for afresh. */
+      const sightOf = (index: number, into = new THREE.Vector3()) => {
+        const who = people.get(index);
+        return who ? who.getWorldPosition(into).setY(0.8 + who.position.y) : null;
+      };
 
       // The camera: isometric, orthographic. The view is a target and how much fits in height.
       const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
@@ -329,7 +331,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         wake();
       };
       zoomRef.current = (index) => {
-        const target = index === null ? null : targets.get(index);
+        const target = index === null ? null : sightOf(index);
         zoomed = target ? index : null;
         setSelected(zoomed);
         goTo(target ? { target, height: 5.2 } : overview());
@@ -358,6 +360,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
 
       // Drawn every frame while someone moves or the camera glides and the office is on screen; else only on change.
       let frame = 0;
+      let lastDrawn: number | null = null;
       let onScreen = true;
       const draw = (now: number) => {
         frame = 0;
@@ -371,24 +374,10 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         place();
         if (!reduced) {
           const s = now / 1000;
-          for (const m of movers) {
-            const name = m.plays[m.at];
-            if (!name) continue;
-            // Each starts a little way into its first move, so they are not all in step.
-            m.since ??= s - m.lead;
-            let playing = CREW_ANIMATIONS[name];
-            // Its move has run its length: on to its next one.
-            if (m.plays.length > 1 && s - m.since >= playing.cycle) {
-              m.last = playing.pose(playing.cycle);
-              m.at = (m.at + 1) % m.plays.length;
-              m.since = s;
-              playing = CREW_ANIMATIONS[m.plays[m.at]!];
-            }
-            const t = (s - m.since) % playing.cycle;
-            const pose = playing.pose(t);
-            // The first moments of a move ease out of where the last one ended.
-            setPose(m, m.last && s - m.since < BLEND ? blendPose(m.last, pose, (s - m.since) / BLEND) : pose);
-          }
+          life.update(s, Math.min(0.1, Math.max(0, s - (lastDrawn ?? s))));
+          lastDrawn = s;
+          // The view stays on whoever was clicked, wherever they go.
+          if (zoomed !== null) sightOf(zoomed, tween ? tween.to.target : view.target);
         }
         renderer.render(scene, camera);
         labels.render(scene, camera);
