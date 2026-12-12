@@ -16,13 +16,13 @@
  *   pnpm db:scenario:agents-dock --three --stuck      # all at work but Fixer, which has gone quiet on #114
  *   pnpm db:scenario:agents-dock --three --all idle     # all three seen a minute ago, with nothing to do
  *   pnpm db:scenario:agents-dock --three --all offline  # all three not seen for over a day
- *   pnpm db:scenario:agents-dock --delivered  # #1725: Builder idle, "N delivered" this week; Lead and Fixer idle, never delivered
+ *   pnpm db:scenario:agents-dock --delivered  # #1725: Builder active, "N delivered" this week; Lead and Fixer inactive, left off the bar
  *
  * `--all` lets go of the three agents' claims and sets their keys' last use
  * (with `idle`, each gets a key of its own, `scn-ad-key-*`). `--delivered` is
  * `--three --all idle` with the three's messages read, every ticket they hold let
  * go of, and three tickets Builder delivered this week (`scn-ad-delivery-*`), so
- * the bar shows the delivered count beside a plain Idle. Any other run
+ * Builder is active ("N delivered", green) and Lead and Fixer, inactive, are left off the bar. Any other run
  * takes the claims up again, and `pnpm db:fixtures` puts the keys back.
  *
  * Additive only: it never resets or reseeds. Its own rows have fixed ids
@@ -100,17 +100,6 @@ async function main() {
       prisma.agent.deleteMany({ where: { id: { startsWith: P, not: STUCK_AGENT } } }),
       prisma.agentApiKey.deleteMany({ where: { id: { startsWith: KEYS } } }),
       prisma.delivery.deleteMany({ where: { id: { startsWith: `${P}-delivery` } } }),
-      // --delivered: Builder delivered three live tickets this week, and the three have no unread messages, so none needs you.
-      ...(DELIVERED
-        ? [
-            ...SCOUT_DELIVERED.map((bugId, i) =>
-              prisma.delivery.create({ data: { id: `${P}-delivery-${i}`, bugId, agentId: BUILDER, beneficiaryUserId: demo.id, summary: "Delivered the fix.", description: "Fixed it and checked it at phone width.", createdAt: new Date(now.getTime() - (i + 1) * 86_400_000) } }),
-            ),
-            prisma.messageThread.updateMany({ where: { agentId: { in: [BUILDER, WAITING_AGENT, STUCK_AGENT] } }, data: { ownerReadAt: now } }),
-            // Builder holds more fixture tickets than #109: let go of every one the three hold, so each is idle.
-            prisma.issueClaim.updateMany({ where: { agentId: { in: [BUILDER, WAITING_AGENT, STUCK_AGENT] }, status: "active" }, data: { status: "released", releasedAt: now } }),
-          ]
-        : []),
       // Working: the latest claim, on an issue in progress, its clocks starting now.
       prisma.issueClaim.update({ where: { id: WORKING_CLAIM }, data: { claimedAt: now, clockStartedAt: now, warnedAt: null, reopenedAt: null, deliveredAt: null, ...held } }),
       // At work (or let go of with --all): Lead works on #101 as well.
@@ -190,9 +179,22 @@ async function main() {
       }),
       // Offline: never seen.
       prisma.agent.create({ data: { id: `${P}-offline`, ownerUserId: demo.id, name: "Demo Tester", activations: { create: { organisationId } } } })]),
+      // --delivered: Builder delivered three live tickets this week, and the three have no unread messages, so none needs you.
+      ...(DELIVERED
+        ? [
+            ...SCOUT_DELIVERED.map((bugId, i) =>
+              prisma.delivery.create({ data: { id: `${P}-delivery-${i}`, bugId, agentId: BUILDER, beneficiaryUserId: demo.id, summary: "Delivered the fix.", description: "Fixed it and checked it at phone width.", createdAt: new Date(now.getTime() - (i + 1) * 86_400_000) } }),
+            ),
+            prisma.messageThread.updateMany({ where: { agentId: { in: [BUILDER, WAITING_AGENT, STUCK_AGENT] } }, data: { ownerReadAt: now } }),
+            // Builder holds more fixture tickets than #109: let go of every one the three hold, so each is idle.
+            prisma.issueClaim.updateMany({ where: { agentId: { in: [BUILDER, WAITING_AGENT, STUCK_AGENT] }, status: "active" }, data: { status: "released", releasedAt: now } }),
+            // Nothing picked up in the last 12 hours either (#1725): the claims this scenario touched move back 8 days.
+            prisma.issueClaim.updateMany({ where: { agentId: { in: [BUILDER, WAITING_AGENT, STUCK_AGENT] }, claimedAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } }, data: { claimedAt: new Date(now.getTime() - 8 * 86_400_000) } }),
+          ]
+        : []),
     ]);
     if (DELIVERED) {
-      console.log("[scenario] Demo agents: Builder idle, with what it delivered this week (3 more from this scenario); Lead and Fixer idle, never delivered. Sign in as demo@fixtures.local.");
+      console.log("[scenario] Demo agents: Builder active, with what it delivered this week (3 more from this scenario); Lead and Fixer inactive, so left off the bar. Sign in as demo@fixtures.local.");
       return;
     }
     if (ALL) {

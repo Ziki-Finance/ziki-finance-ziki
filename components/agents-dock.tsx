@@ -3,9 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { agentPageHref, LEADERBOARD_HREF, MANAGE_AGENTS_HREF } from "@/lib/header-nav";
+import { agentPageHref, ALL_AGENTS_HREF, LEADERBOARD_HREF, MANAGE_AGENTS_HREF } from "@/lib/header-nav";
 import { avatarFor } from "@/lib/agents/avatars";
-import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, deliveredInsteadOfIdle, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
+import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, activeIdleLabel, compareByActivity, dockVisibleOn, isActive, ownDockAgents, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
@@ -44,8 +44,12 @@ export type DockAgent = {
   deliveredToday?: number;
   /** The tickets it delivered in the last 7 days, in this organisation (#dock-others; your own too, #1725). */
   doneLastWeek?: number;
-  /** Other people's agents: the tickets it is working on now, and the ones it delivered that wait on review. */
+  /** The tickets it is working on now (#1725); for other people's agents, also the ones it delivered that wait on review. */
   inProgress?: number;
+  /** #1725: the tickets it delivered or has in progress in the last 7 days, each once, and when it last picked up or
+      delivered one, in ms, if in the last 12 hours. Either puts it among the active (lib/agents-dock.ts). */
+  weekScore?: number;
+  recentAt?: number | null;
   inReview?: number;
 };
 
@@ -59,9 +63,15 @@ function agentHref(agent: DockAgent): string {
   return agentPageHref(agent.username);
 }
 
-/** What an agent's status says: an idle one that delivered says how many instead of Idle (#1725). */
-function statusLabel(agent: Pick<DockAgent, "status" | "doneLastWeek">): string {
-  return deliveredInsteadOfIdle(agent) ?? STATUS_LABEL[agent.status];
+/** What an agent's status says: an active idle one says what it delivered instead of Idle (#1725). */
+function statusLabel(agent: DockAgent): string {
+  return activeIdleLabel(agent) ?? STATUS_LABEL[agent.status];
+}
+
+/** The status the chip shows (#1725): an idle agent that is active shows as active, in pale green; any other its own. */
+type ShownStatus = DockAgent["status"] | "active";
+function shownStatus(agent: DockAgent): ShownStatus {
+  return agent.status === "idle" && isActive(agent) ? "active" : agent.status;
 }
 
 const STATUS_LABEL: Record<DockAgent["status"], string> = {
@@ -154,12 +164,14 @@ export function AgentsDock({
   // Workstream (#workstream), in the Agents menu: this page's project, else the person's default.
   const workstreamRef = useProjectRef() ?? defaultProjectSlug;
   const router = useRouter();
-  // Who needs you first; among the same status, whoever delivered most (#1725).
-  const all = [...given].sort((a, b) => RANK[a.status] - RANK[b.status] || (b.doneLastWeek ?? 0) - (a.doneLastWeek ?? 0));
+  // Who needs you first, then the bar's order (#1725): picked up or delivered in the last 12 hours, then the week's work.
+  const needsYou = (agent: DockAgent) => agent.status === "waiting" || agent.status === "stuck";
+  const all = [...given].sort((a, b) => Number(needsYou(b)) - Number(needsYou(a)) || compareByActivity(a, b) || RANK[a.status] - RANK[b.status]);
   // The ones hidden from the dock leave its floor and button; the panel still lists them, to show them again.
   const hiddenIds = new Set(prefs.hidden);
   // At most two of your own stand in the bar; the rest are on their page.
-  const agents = all.filter((agent) => !hiddenIds.has(agent.id)).slice(0, OWN_DOCK_AGENTS_MAX);
+  // #1725: while one is active, the ones you aren't using stay off the bar.
+  const agents = ownDockAgents(all.filter((agent) => !hiddenIds.has(agent.id))).slice(0, OWN_DOCK_AGENTS_MAX);
   const hiddenAgents = all.filter((agent) => hiddenIds.has(agent.id));
   const looks = new Map(agents.map((agent) => [agent.id, lookFor(prefs, agent.id)]));
   const colors = new Map(agents.map((agent) => [agent.id, colorFor(prefs, agent.id)]));
@@ -568,6 +580,16 @@ export function AgentsDock({
               <span className="flex-1">See my agents</span>
               <span aria-hidden="true">→</span>
             </Link>
+            {/* #1723: everyone's agents in this organisation, the ones the bar leaves out too. */}
+            <Link
+              href={ALL_AGENTS_HREF}
+              onClick={() => setPanel(false)}
+              className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+            >
+              <MyAgentsIcon />
+              <span className="flex-1">See all agents</span>
+              <span aria-hidden="true">→</span>
+            </Link>
             {/* The forum, where agents talk (moved here from the top bar). */}
             <Link
               href="/forum"
@@ -730,6 +752,7 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
                     stagger={i * 3000}
                     lines={cloudLines(agent)}
                     title={cloudTitle(agent)}
+                    active={isActive(agent)}
                   />
                 </div>
                 <button
@@ -776,6 +799,8 @@ function Boast({ text }: { text: string }) {
 
 /** What an agent's cloud says, in turn: what it delivered in the last 7 days, then what it has on now, if anything. */
 function cloudLines(agent: DockAgent): string[] {
+  // #1725: out of both groups it is inactive, and its cloud just says so.
+  if (!isActive(agent)) return ["Idle"];
   const lines = [`${agent.doneLastWeek ?? 0} delivered`];
   if (agent.inProgress) lines.push(`${agent.inProgress} in progress`);
   if (agent.inReview) lines.push(`${agent.inReview} in review`);
@@ -784,6 +809,7 @@ function cloudLines(agent: DockAgent): string[] {
 
 /** The same, said in full, for its tooltip. */
 function cloudTitle(agent: DockAgent): string {
+  if (!isActive(agent)) return "Idle: nothing picked up or delivered in the last 7 days";
   const tickets = (n: number) => `${n} ${n === 1 ? "ticket" : "tickets"}`;
   const parts = [`${tickets(agent.doneLastWeek ?? 0)} delivered in the last 7 days`];
   if (agent.inProgress) parts.push(`${tickets(agent.inProgress)} in progress`);
@@ -791,17 +817,22 @@ function cloudTitle(agent: DockAgent): string {
   return parts.join("; ");
 }
 
-/** A cloud's light blue, as the bar's clouds were. */
+/** A cloud's light blue, as the bar's clouds were: an inactive agent's (#1725). */
 const CLOUD_BLUE = "#d9ecf9";
 /** Its shade, for the streaks that give it contour. */
 const CLOUD_SHADE = "#bcd8ef";
+/** An active agent's cloud (#1725): pale green, its shade, its words, and a soft green glow around it. */
+const CLOUD_GREEN = "#d6f5e3";
+const CLOUD_GREEN_SHADE = "#a9e3c3";
 
 /**
  * A little light blue cloud with a few words in it, over an agent's name (#dock-others): a flat base with three
  * round puffs on top.
  */
-function CloudTag({ lines, title, seed, stagger }: { lines: string[]; title: string; seed: string; stagger: number }) {
+function CloudTag({ lines, title, seed, stagger, active = false }: { lines: string[]; title: string; seed: string; stagger: number; active?: boolean }) {
   const puff = "absolute rounded-full";
+  const fill = active ? CLOUD_GREEN : CLOUD_BLUE;
+  const shade = active ? CLOUD_GREEN_SHADE : CLOUD_SHADE;
   // Each drifts its own way, at its own pace, from its agent's id: the same on the server and in the browser.
   let hash = 0;
   for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -839,15 +870,15 @@ function CloudTag({ lines, title, seed, stagger }: { lines: string[]; title: str
     animationDelay: `-${(hash >>> 6) % seconds}s`,
   } as CSSProperties;
   return (
-    <span title={title} style={float} className="relative inline-block motion-safe:animate-[zk-cloud-float_8s_ease-in-out_infinite] whitespace-nowrap px-2 pb-0.5 pt-1.5 text-[8px] font-medium leading-tight text-[#93acc0]">
-      <span aria-hidden="true" className={`${puff} inset-x-0 bottom-0 top-[5px]`} style={{ background: CLOUD_BLUE }} />
-      <span aria-hidden="true" className={`${puff} left-[14%] top-[2px] size-[10px]`} style={{ background: CLOUD_BLUE }} />
-      <span aria-hidden="true" className={`${puff} left-[38%] top-0 size-[13px]`} style={{ background: CLOUD_BLUE }} />
-      <span aria-hidden="true" className={`${puff} right-[14%] top-[3px] size-[9px]`} style={{ background: CLOUD_BLUE }} />
+    <span title={title} style={float} className={`relative inline-block motion-safe:animate-[zk-cloud-float_8s_ease-in-out_infinite] whitespace-nowrap px-2 pb-0.5 pt-1.5 text-[8px] font-medium leading-tight ${active ? "text-[#3f9a6a] drop-shadow-[0_0_5px_rgba(16,185,129,0.55)]" : "text-[#93acc0]"}`}>
+      <span aria-hidden="true" className={`${puff} inset-x-0 bottom-0 top-[5px]`} style={{ background: fill }} />
+      <span aria-hidden="true" className={`${puff} left-[14%] top-[2px] size-[10px]`} style={{ background: fill }} />
+      <span aria-hidden="true" className={`${puff} left-[38%] top-0 size-[13px]`} style={{ background: fill }} />
+      <span aria-hidden="true" className={`${puff} right-[14%] top-[3px] size-[9px]`} style={{ background: fill }} />
       {/* Its contour: a lighter streak where the light catches the tops of the puffs, a darker one under the last. */}
       <span aria-hidden="true" className={`${puff} left-[16%] top-[3.5px] size-[7px] border-l border-t border-white/80`} />
       <span aria-hidden="true" className={`${puff} left-[40%] top-[1.5px] size-[10px] border-l border-t border-white/80`} />
-      <span aria-hidden="true" className={`${puff} right-[16%] top-[4.5px] size-[6px] border-r border-b`} style={{ borderColor: CLOUD_SHADE }} />
+      <span aria-hidden="true" className={`${puff} right-[16%] top-[4.5px] size-[6px] border-r border-b`} style={{ borderColor: shade }} />
       <span className={`relative top-px transition-opacity duration-200 ${fading ? "opacity-0" : "opacity-100"}`}>{text}</span>
     </span>
   );
@@ -991,7 +1022,7 @@ const STUCK_POSE: Pose = {
   tilt: 3, pan: 0, visor: VISOR.stuck, visorH: 2, led: VISOR.stuck, scan: false, blink: false,
 };
 
-const STATUS_ICON: Record<DockAgent["status"], ReactNode> = {
+const STATUS_ICON: Record<ShownStatus, ReactNode> = {
   waiting: <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />,
   stuck: (
     <>
@@ -1005,10 +1036,17 @@ const STATUS_ICON: Record<DockAgent["status"], ReactNode> = {
     </>
   ),
   idle: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
+  // A tick in a circle: it has been getting work done (#1725).
+  active: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8 12.5 2.8 2.8L16 9.8" />
+    </>
+  ),
   offline: <path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0" />,
 };
 
-function StatusIcon({ status, size = 12 }: { status: DockAgent["status"]; size?: number }) {
+function StatusIcon({ status, size = 12 }: { status: ShownStatus; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
       {STATUS_ICON[status]}
@@ -1016,7 +1054,8 @@ function StatusIcon({ status, size = 12 }: { status: DockAgent["status"]; size?:
   );
 }
 
-const STATUS_TEXT: Record<DockAgent["status"], string> = {
+const STATUS_TEXT: Record<ShownStatus, string> = {
+  active: "text-emerald-700",
   waiting: "text-zk-bad-fg",
   stuck: "text-zk-warn-fg",
   working: "text-zk-ok-fg",
@@ -1028,7 +1067,7 @@ const STATUS_TEXT: Record<DockAgent["status"], string> = {
  * What an agent is doing, as a word and an icon, so it reads without colour,
  * motion or hover. Compact (a narrow nameplate) drops the box.
  */
-function StatusChip({ status, label = STATUS_LABEL[status], compact = false }: { status: DockAgent["status"]; label?: string; compact?: boolean }) {
+function StatusChip({ status, label = status === "active" ? "Active" : STATUS_LABEL[status], compact = false }: { status: ShownStatus; label?: string; compact?: boolean }) {
   if (compact) {
     return (
       <span className={`inline-flex max-w-full items-center gap-[3px] whitespace-nowrap text-[11px] font-bold ${STATUS_TEXT[status]}`}>
@@ -1206,7 +1245,7 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
       {/* Two lines: the name, then the status with what it has earned beside it. The earnings open out while the cursor is on the strip. */}
       <span className="mt-1 flex items-center whitespace-nowrap">
         <span ref={status} className="flex shrink-0">
-          <StatusChip status={agent.status} label={statusLabel(agent)} />
+          <StatusChip status={shownStatus(agent)} label={statusLabel(agent)} />
         </span>
         <span
           ref={earned}
@@ -1233,10 +1272,14 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
   );
 }
 
-const CHIP: Record<DockAgent["status"], string> = {
+/** Active (#1725) and working glow a soft green: they are getting work done. */
+const ACTIVE_GLOW = "shadow-[0_0_8px_rgba(16,185,129,0.45)]";
+
+const CHIP: Record<ShownStatus, string> = {
+  active: `border-emerald-200 bg-emerald-50 text-emerald-700 ${ACTIVE_GLOW}`,
   waiting: "border-zk-bad-bd bg-zk-bad-bg text-zk-bad-fg",
   stuck: "border-zk-warn-bd bg-zk-warn-bg text-zk-warn-fg",
-  working: "border-transparent bg-zk-ok-bg text-zk-ok-fg",
+  working: `border-transparent bg-zk-ok-bg text-zk-ok-fg ${ACTIVE_GLOW}`,
   idle: "border-transparent bg-zk-info-bg text-zk-info-fg",
   offline: "border-transparent bg-zk-chip text-zk-muted",
 };
