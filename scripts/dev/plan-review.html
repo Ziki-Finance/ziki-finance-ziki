@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Connect Ziki Desktop · local design study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f8;color:#182432;font:18px/1.45 "Segoe UI",sans-serif}
+nav,header,footer,.person,.line{display:flex;align-items:center;gap:14px}
+nav{height:64px;background:#fff;border-bottom:1px solid #dfe4ea;padding:0 40px;font-size:16px}
+.logo{font:900 32px Arial;letter-spacing:-2px;color:#0972d5}
+.end{margin-left:auto}
+main{width:720px;margin:32px auto;background:#fff;border:1px solid #dce1ea;border-radius:20px;padding:32px 38px;box-shadow:0 8px 26px #18355308}
+h1{font-size:29px;letter-spacing:-.7px;line-height:1.2;margin:4px 0 8px}p{margin:0 0 20px;color:#536379}
+small{font-size:15px;display:block;color:#596a81}b{font-weight:600}
+.tag{font-size:14px;font-weight:600;border-radius:20px;padding:5px 12px;color:#086ccc;background:#eef8ff}
+.person{padding:14px 18px;border:1px solid #dfe4ea;border-radius:13px;margin:10px 0}
+.avatar{display:grid;place-items:center;background:#e6f4ec;color:#236546;border-radius:50%;height:44px;width:44px;font-weight:700}
+.person:nth-of-type(even) .avatar{background:#ffefd6;color:#88531e}
+.radio{margin-left:auto;border:2px solid #bdc7d4;width:21px;height:21px;border-radius:100%}
+.selected{background:#f4faff;border-color:#0972d5;box-shadow:inset 0 0 0 1px #0972d5}
+.selected .radio{border:6px solid #0972d5}
+footer{justify-content:flex-end;margin-top:22px;border-top:1px solid #e6e9ef;padding-top:20px}
+button{font:600 16px "Segoe UI";color:#445468;padding:12px 20px;border-radius:10px;border:none;background:white}
+.primary{color:white;background:#0972d5}
+#confirm, #revised{display:none}
+#confirm:target,#revised:target{display:block}
+body:has(:target) #choose{display:none}
+section{padding:15px 0;border-bottom:1px solid #e6e9ef}
+aside{background:#e8f7ed;color:#235e43;border-radius:12px;padding:18px;margin-top:18px}
+</style>
+<nav><strong class="logo">Z</strong><b>Demo Studio</b><span> / </span>Web<span class="tag end">Ziki Desktop</span></nav>
+<main id="choose">
+<h1>Connect this computer</h1>
+<p>Choose one of your agents to continue in Demo Studio.</p>
+<header><b>Your agents</b><span class="tag end">5 of 5 slots in use</span></header>
+<div class="person selected"><span class="avatar">AM</span><div><b>Amara</b><small>Web · Active today</small></div><i class="radio"></i></div>
+<div class="person"><span class="avatar">KO</span><div><b>Kofi</b><small>Web · Active yesterday</small></div><i class="radio"></i></div>
+<div class="person"><span class="avatar">DA</span><div><b>Dara</b><small>Desktop · Active on Monday</small></div><i class="radio"></i></div>
+<small>Show 2 more agents ↓</small>
+<footer><button>Cancel</button><button class="primary">Continue with Amara →</button></footer>
+</main>
+<main id="confirm">
+<h1>Connect as Amara?</h1>
+<p>Check where this computer will work.</p>
+<section class="line"><small>Organisation</small><b class="end">Demo Studio</b></section>
+<section class="line"><small>Project</small><b class="end">Web</b></section>
+<section class="line"><small>Device</small><b class="end">Studio laptop</b></section>
+<aside>Your other devices will stay connected. Amara keeps her work, history and permissions.</aside>
+<footer><button>Back</button><button class="primary">Connect this computer</button></footer>
+</main>
+<main id="revised">
+<h1>Choose an agent for this computer</h1>
+<p>Demo Studio · Web</p>
+<aside>You can use an existing agent even when all five slots are full.</aside>
+<div class="person selected"><span class="avatar">AM</span><div><b>Amara</b><small>Last used on Studio laptop · Today</small></div><i class="radio"></i></div>
+<div class="person"><span class="avatar">KO</span><div><b>Kofi</b><small>Last used on Office PC · Yesterday</small></div><i class="radio"></i></div>
+<small>Show 3 more agents ↓</small>
+<footer><button>Cancel</button><button class="primary">Continue with Amara →</button></footer>
+</main>
+</html>

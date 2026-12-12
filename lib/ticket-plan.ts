@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { askZikiLlm, type ZikiLlmMessage } from "@/lib/ziki-llm";
 import { linkAttachments } from "@/lib/attachment-link";
 import { logger } from "@/lib/logger";
+import { designArrows, designFeedback, type DesignFeedback } from "@/lib/plan-design";
 
 /**
  * #1713: a ticket's plan and its chat. Whatever is typed in the ticket's chat goes to Ziki's LLM, which decides
@@ -49,9 +50,11 @@ export type TicketPlanView = {
   suggestions: PlanSuggestion[];
 };
 
-export type PlanSuggestion = { id: string; body: string; by: string; from: "person" | "agent" | "guest"; at: Date; folded: { at: Date; by: string } | null };
+export type PlanSuggestion = { id: string; body: string; by: string; from: "person" | "agent" | "guest"; at: Date; folded: { at: Date; by: string } | null; design?: DesignFeedback };
 
 const SUGGESTION_SELECT = {
+  arrows: true,
+  design: { select: { attachmentId: true, version: { select: { number: true } } } },
   id: true, body: true, guestName: true, createdAt: true, foldedAt: true,
   author: { select: { name: true } },
   agent: { select: { name: true } },
@@ -59,11 +62,11 @@ const SUGGESTION_SELECT = {
   foldedByAgent: { select: { name: true } },
 } as const;
 
-type Named = { name: string | null } | null;
-type SuggestionRow = { id: string; body: string; guestName: string | null; createdAt: Date; foldedAt: Date | null; author: Named; agent: Named; foldedBy: Named; foldedByAgent: Named };
+type SuggestionRow = PlanRow["suggestions"][number];
 
 function suggestionView(c: SuggestionRow): PlanSuggestion {
   return {
+    ...(c.design ? { design: { attachmentId: c.design.attachmentId, version: c.design.version.number, arrows: designArrows.catch([]).parse(c.arrows) } } : {}),
     id: c.id,
     body: c.body,
     by: c.agent?.name ?? c.author?.name ?? c.guestName ?? "Guest",
@@ -299,10 +302,11 @@ function decisionPrompt(ticket: { number: number; title: string; description: st
     "- a comment: context, a report, a question, an answer, a reply to someone. It is posted to the ticket's comments as typed.",
     "- a plan: how the work should be done (an approach, steps, a design), or a change to the current plan. It becomes the",
     "  ticket's plan, or the next version of it when it has one. Write the whole plan in concise Markdown. Start with a",
-    "  short Summary: two or three sentences on what will be done and why, in plain words, before any detail. Then",
+    "  short Summary: two or three short sentences in plain language on what changes for people and why. Then",
     "  Approach, Steps, Out of scope, and Open questions while any remain. Keep what the person decided; don't invent",
-    "  decisions nobody made,",
-    "  list them as open questions. With a current plan, start from it and change only what they said. Images sent with a",
+    "  decisions nobody made. List them as open questions. For UI work without designs, ask the working agent to build a",
+    "  local HTML and CSS mockup and attach browser screenshots under Proposed design before implementation.",
+    "  With a current plan, start from it and change only what they said. Images sent with a",
     "  plan are its designs: refer to them as the attached designs. With a plan, also give its context: what it is about",
     "  overall, in simple words someone who has never seen the ticket understands, at most 255 characters.",
     "When unsure, it is a comment. A request like \"draft a plan for this\" is a plan: draft it from the ticket.",
@@ -378,13 +382,28 @@ export async function setPlanPublic(bugId: string, planId: string, isPublic: boo
  * An edit suggestion on a plan, as written: never sent to Ziki's LLM. Someone on the ticket, an agent (for its owner
  * `authorId`), or a named guest with the plan's public link. Answers its id.
  */
-export async function addPlanSuggestion(input: { planId: string; body: string; authorId?: string | null; agentId?: string | null; guestName?: string | null }): Promise<string> {
+export async function addPlanSuggestion(input: { planId: string; body: string; authorId?: string | null; agentId?: string | null; guestName?: string | null; design?: DesignFeedback }): Promise<string> {
   const body = input.body.trim().slice(0, PLAN_SUGGESTION_MAX);
   if (!body) throw new PlanError("Write your suggestion first.");
   const guestName = input.authorId ? null : (input.guestName ?? "").trim().slice(0, GUEST_NAME_MAX);
   if (!input.authorId && !guestName) throw new PlanError("Say who you are first.");
+  let target: { designId?: string; arrows?: DesignFeedback["arrows"] } = {};
+  if (input.design !== undefined) {
+    const parsed = designFeedback.safeParse(input.design);
+    if (!parsed.success) throw new PlanError("Check the highlighted area and try again.");
+    const { attachmentId, version, arrows } = parsed.data;
+    const current = await prisma.ticketPlanVersion.findFirst({
+      where: { planId: input.planId, plan: { discardedAt: null, bug: { isDeleted: false } } },
+      orderBy: { number: "desc" },
+      select: { number: true, designs: { where: { attachmentId }, select: { id: true } } },
+    });
+    if (!current || current.number !== version || !current.designs[0]) {
+      throw new PlanError("This design has changed. Refresh the plan to review the latest version.");
+    }
+    target = { designId: current.designs[0].id, arrows };
+  }
   const made = await prisma.ticketPlanSuggestion.create({
-    data: { planId: input.planId, body, authorId: input.authorId ?? null, agentId: input.agentId ?? null, guestName },
+    data: { planId: input.planId, body, authorId: input.authorId ?? null, agentId: input.agentId ?? null, guestName, ...target },
     select: { id: true },
   });
   return made.id;

@@ -53,7 +53,7 @@ export async function planJson(bugId: string, origin: string) {
       link: new URL(`/plan/${plan.shareToken}`, origin).toString(),
       isPublic: plan.isPublic,
       // Edit suggestions under the plan (people on the ticket, agents, guests with its public link), and whether each is folded in.
-      suggestions: plan.suggestions.map((c) => ({ id: c.id, by: c.by, from: c.from, body: c.body, at: c.at.toISOString(), folded: c.folded ? { by: c.folded.by, at: c.folded.at.toISOString() } : null })),
+      suggestions: plan.suggestions.map((c) => ({ ...c, at: c.at.toISOString(), folded: c.folded ? { by: c.folded.by, at: c.folded.at.toISOString() } : null })),
     } : null,
   };
 }

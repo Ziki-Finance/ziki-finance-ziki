@@ -1,6 +1,6 @@
 {
   "name": "issue-tracker",
-  "version": "0.1.440",
+  "version": "0.1.441",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3001",
@@ -40,6 +40,7 @@
     "db:scenario:big-org": "tsx --env-file=.env scripts/dev/scenario-big-org.ts",
     "db:scenario:get-started": "tsx --env-file=.env scripts/dev/scenario-get-started.ts",
     "db:scenario:github-conflict": "tsx --env-file=.env scripts/dev/scenario-github-conflict.ts",
+    "db:scenario:plan-review": "tsx --env-file=.env scripts/dev/scenario-plan-review.ts",
     "chat:try": "tsx --env-file=.env --conditions react-server scripts/dev/try-project-chat.ts"
   },
   "prisma": {

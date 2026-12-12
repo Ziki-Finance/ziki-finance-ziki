@@ -5010,6 +5010,7 @@ model TicketPlanDesign {
   createdAt    DateTime          @default(now())
   version      TicketPlanVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
   attachment   Attachment        @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  suggestions  TicketPlanSuggestion[]
 
   @@unique([versionId, attachmentId])
 }
@@ -5021,6 +5022,10 @@ model TicketPlanDesign {
 model TicketPlanSuggestion {
   id              String     @id @default(cuid())
   planId          String
+  /// Optional design on the reviewed version. Arrow coordinates are fractions of the original image.
+  designId        String?
+  arrows          Json?
+  design          TicketPlanDesign? @relation(fields: [designId], references: [id], onDelete: Cascade)
   authorId        String?
   agentId         String?
   guestName       String?
@@ -5037,4 +5042,5 @@ model TicketPlanSuggestion {
   foldedByAgent   Agent?     @relation("TicketPlanSuggestionFoldedByAgent", fields: [foldedByAgentId], references: [id], onDelete: SetNull)
 
   @@index([planId, createdAt])
+  @@index([designId])
 }

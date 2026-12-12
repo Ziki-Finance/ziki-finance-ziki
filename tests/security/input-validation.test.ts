@@ -16,11 +16,23 @@ import { leadSchema } from "@/lib/validations/lead";
 import { joinAnswersSchema } from "@/lib/validations/join-questions";
 import { closeIssueSchema } from "@/lib/agent-api/close-suggestions";
 import { correctionRequestSchema } from "@/lib/agent-api/corrections";
+import { designFeedback } from "@/lib/plan-design";
 
 /** Invalid payloads and unsafe input are rejected before they reach the database or the page. */
 const valid = { title: "Login button broken", description: "Clicking sign in does nothing on mobile." };
 
 describe("issue payloads", () => {
+  it("allows written design feedback and rejects arrows outside or collapsed on the screenshot", () => {
+    const design = { attachmentId: "mockup", version: 2 };
+    const arrow = { x1: 0, y1: 0.5, x2: 1, y2: 0.5 };
+    expect(designFeedback.safeParse({ ...design, arrows: [] }).success).toBe(true);
+    expect(designFeedback.safeParse({ ...design, arrows: [arrow] }).success).toBe(true);
+    for (const invalid of [{ x1: -0.1 }, { y2: 1.1 }, { x2: 0 }]) {
+      expect(designFeedback.safeParse({ ...design, arrows: [{ ...arrow, ...invalid }] }).success).toBe(false);
+    }
+    expect(designFeedback.safeParse({ ...design, arrows: Array(13).fill(arrow) }).success).toBe(false);
+  });
+
   it("accepts a valid report", () => {
     expect(createBugSchema.safeParse(valid).success).toBe(true);
   });

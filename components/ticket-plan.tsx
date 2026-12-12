@@ -2,13 +2,13 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { RichText } from "@/components/rich-text";
 import { LocalTime } from "@/components/local-time";
 import { ChatBox } from "@/components/chat-box";
 import { useChatAttachments } from "@/components/chat-attachments";
 import { approvePlanAction, chatWithTicketAction, discardPlanAction, editPlanAction, restorePlanAction } from "@/app/actions/ticket-plan";
 import { useConfirm } from "@/components/ui/confirm-dialog";
-import { PlanSuggestions, PlanDesigns, PlanInvite } from "@/components/plan-share";
+import { PlanSuggestions, PlanInvite } from "@/components/plan-share";
+import { PlanContent, PlanDesigns } from "@/components/plan-designs";
 import type { TicketPlanView } from "@/lib/ticket-plan";
 
 /**
@@ -115,8 +115,7 @@ export function DiscardedPlans({ bugId, plans, canTakePart, hasPlan }: { bugId: 
           </div>
           <details className="mt-1">
             <summary className="cursor-pointer text-[12.5px] text-zk-accent">Show the plan</summary>
-            <PlanDesigns designs={plan.designs} />
-            <RichText content={plan.body} className="!mt-2 text-[14px]" />
+            <PlanContent body={plan.body} designs={plan.designs} suggestions={plan.suggestions} version={plan.version} />
           </details>
         </li>
       ))}
@@ -136,7 +135,7 @@ export function TicketPlans({ bugId, plan, currentUserId, canTakePart }: { bugId
 }
 
 /** The history icon: the plan's versions, newest first, in a popup. They never change. */
-function PlanHistory({ versions }: { versions: TicketPlanView["versions"] }) {
+function PlanHistory({ versions, suggestions }: Pick<TicketPlanView, "versions" | "suggestions">) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -168,8 +167,7 @@ function PlanHistory({ versions }: { versions: TicketPlanView["versions"] }) {
                       {version.agentName ? ` for ${version.authorName}` : ""} · <LocalTime date={version.createdAt} />
                     </summary>
                     <div className="mt-2">
-                      <PlanDesigns designs={version.designs} />
-                      <RichText content={version.body} className="!mt-0 text-[14px]" />
+                      <PlanContent body={version.body} designs={version.designs} suggestions={suggestions} version={version.number} />
                     </div>
                   </details>
                 </li>
@@ -225,15 +223,13 @@ function PlanCard({ bugId, plan, currentUserId, canTakePart }: { bugId: string; 
           {plan.agentName ? ` for ${plan.authorName}` : ""} · <LocalTime date={plan.updatedAt} />
         </p>
         <span className="flex items-center gap-1">
-          <PlanHistory versions={plan.versions} />
+          <PlanHistory versions={plan.versions} suggestions={plan.suggestions} />
         </span>
       </div>
 
-      {/* Designs first, above the plan; each opens in a popup, and while editing each can be taken off. */}
-      <PlanDesigns designs={editing ? plan.designs.filter((d) => !removing.includes(d.id)) : plan.designs} onRemove={editing ? (id) => setRemoving((list) => [...list, id]) : undefined} />
-
       {editing ? (
         <div className="space-y-2">
+          <PlanDesigns designs={plan.designs.filter((d) => !removing.includes(d.id))} version={plan.version} suggestions={plan.suggestions} onRemove={id => setRemoving(list => [...list, id])} />
           <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={14} aria-label="Plan" className="w-full rounded-xl border border-zk-border bg-zk-surface p-3 font-mono text-[13px] text-zk-text" />
           <div className="flex items-center justify-end gap-2">
             <button type="button" onClick={discard} disabled={pending} className="mr-auto h-8 rounded-full px-3.5 text-[13px] font-semibold text-zk-bad-fg hover:bg-zk-bad-bg disabled:opacity-50">
@@ -246,11 +242,12 @@ function PlanCard({ bugId, plan, currentUserId, canTakePart }: { bugId: string; 
           </div>
         </div>
       ) : (
-        <RichText content={plan.body} className="!mt-0 text-[14.5px]" />
+        <PlanContent body={plan.body} designs={plan.designs} version={plan.version} suggestions={plan.suggestions}
+          review={canTakePart ? { bugId, planId: plan.id } : undefined} />
       )}
 
       {/* Edit suggestions under the plan (#1713): apart from the ticket's comments, folded in by people or agents. */}
-      <PlanSuggestions bugId={bugId} planId={plan.id} suggestions={plan.suggestions} canTakePart={canTakePart} />
+      <PlanSuggestions bugId={bugId} planId={plan.id} suggestions={plan.suggestions.filter(s => !s.design)} canTakePart={canTakePart} />
 
       {/* At the bottom: approve with a thumbs up (anyone who can take part, the plan's author too), Edit, and Invite. */}
       <div className="mt-4 flex items-center gap-2 border-t border-zk-border pt-3">

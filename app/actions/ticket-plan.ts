@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { optionalUser, requireUser } from "@/lib/auth-helpers";
 import { headers } from "next/headers";
+import type { DesignFeedback } from "@/lib/plan-design";
 import { canContributeToProject } from "@/lib/project-permissions";
 import { ACTION_RATE_LIMITS, RATE_LIMIT_MESSAGE, clientIpFrom, consumeRateLimit } from "@/lib/rate-limit";
 import { addCommentAction, editBugContentAction } from "@/app/actions/issues";
@@ -173,14 +174,14 @@ export async function setPlanPublicAction(bugId: string, planId: string, isPubli
 }
 
 /** #1713: an edit suggestion on a plan from someone on the ticket, as written (never through Ziki's LLM). */
-export async function addPlanSuggestionAction(bugId: string, planId: string, body: string): Promise<Result> {
+export async function addPlanSuggestionAction(bugId: string, planId: string, body: string, design?: DesignFeedback): Promise<Result> {
   const found = await ticketFor(bugId);
   if ("error" in found) return { error: found.error! };
   if (!(await planOnTicket(bugId, planId))) return { error: "Plan not found." };
   const limit = await consumeRateLimit(`plan-suggestion:${found.user.id}`, ACTION_RATE_LIMITS.addComment);
   if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
   try {
-    await addPlanSuggestion({ planId, body: String(body ?? ""), authorId: found.user.id });
+    await addPlanSuggestion({ planId, body: String(body ?? ""), authorId: found.user.id, design });
   } catch (error) {
     if (error instanceof PlanError) return { error: error.message };
     throw error;
@@ -207,7 +208,7 @@ export async function foldPlanSuggestionAction(bugId: string, planId: string, su
  * #1713: an edit suggestion from the plan's own page. Someone on the ticket suggests as themself; anyone else only on a public
  * plan, with a name, limited per address.
  */
-export async function sharedPlanSuggestionAction(token: string, body: string, guestName: string): Promise<Result> {
+export async function sharedPlanSuggestionAction(token: string, body: string, guestName: string, design?: DesignFeedback): Promise<Result> {
   const plan = await loadSharedPlan(String(token ?? ""));
   if (!plan) return { error: "Plan not found." };
   const user = await optionalUser();
@@ -217,7 +218,7 @@ export async function sharedPlanSuggestionAction(token: string, body: string, gu
   const limit = await consumeRateLimit(who, member ? ACTION_RATE_LIMITS.addComment : { max: 5, windowMs: 10 * 60 * 1000 });
   if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
   try {
-    await addPlanSuggestion({ planId: plan.id, body: String(body ?? ""), authorId: member ? user!.id : null, guestName: member ? null : String(guestName ?? "") });
+    await addPlanSuggestion({ planId: plan.id, body: String(body ?? ""), authorId: member ? user!.id : null, guestName: member ? null : String(guestName ?? ""), design });
   } catch (error) {
     if (error instanceof PlanError) return { error: error.message };
     throw error;
