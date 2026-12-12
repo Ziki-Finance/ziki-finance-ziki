@@ -455,12 +455,31 @@ export function IssueComments({
   // holds the agents' steps on the issue (claims, deliveries, merge reviews). A link to the steps opens Activity.
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [chosen, setChosen] = useState<"plan" | "comments" | "activity" | null>(null);
+  useEffect(() => {
+    if (!plan) return;
+    const showPlan = () => {
+      if (window.location.hash === "#design-plan" || window.location.hash === "#designs") setChosen("plan");
+    };
+    window.addEventListener("hashchange", showPlan);
+    return () => window.removeEventListener("hashchange", showPlan);
+  }, [plan]);
+  const leavePlan = (next: "comments" | "activity") => {
+    // Following the same sidebar link again must trigger a new hashchange.
+    if (window.location.hash === "#design-plan" || window.location.hash === "#designs") {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    setChosen(next);
+  };
   const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : plan ? "plan" : "comments");
+  useEffect(() => {
+    // When the Comments tab was open, the gallery didn't exist when the browser followed the link.
+    if (tab === "plan" && hash === "#designs") document.getElementById("designs")?.scrollIntoView();
+  }, [tab, hash]);
   if (count === 0 && !composer && !agentActivity && !plan) return null;
   const tabClass = (current: boolean) =>
     `inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[12.5px] transition ${current ? "bg-zk-surface font-semibold text-zk-text shadow-none" : "font-medium text-zk-muted hover:text-zk-text"}`;
   const planTab = plan ? (
-    <button type="button" role="tab" aria-selected={tab === "plan"} onClick={() => setChosen("plan")} className={tabClass(tab === "plan")}>
+    <button id="design-plan" type="button" role="tab" aria-selected={tab === "plan"} onClick={() => setChosen("plan")} className={tabClass(tab === "plan") + " scroll-mt-24"}>
       Plan
     </button>
   ) : null;
@@ -474,11 +493,11 @@ export function IssueComments({
         {agentActivity || plan ? (
           <div role="tablist" aria-label="Plan, comments or activity" className="flex gap-0.5 rounded-full bg-zk-bg p-0.5">
             {planTab}
-            <button type="button" role="tab" aria-selected={tab === "comments"} onClick={() => setChosen("comments")} className={tabClass(tab === "comments")}>
+            <button type="button" role="tab" aria-selected={tab === "comments"} onClick={() => leavePlan("comments")} className={tabClass(tab === "comments")}>
               Comments <span className="tabular-nums text-zk-muted">{props.comments.length}</span>
             </button>
             {agentActivity ? (
-              <button type="button" role="tab" aria-selected={tab === "activity"} onClick={() => setChosen("activity")} className={tabClass(tab === "activity")}>
+              <button type="button" role="tab" aria-selected={tab === "activity"} onClick={() => leavePlan("activity")} className={tabClass(tab === "activity")}>
                 Activity <span className="tabular-nums text-zk-muted">{agentActivityCount}</span>
               </button>
             ) : null}

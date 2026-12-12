@@ -80,9 +80,14 @@ export async function chatWithTicketAction(
   }
 
   if (decided.ok && decided.decision.kind === "plan") {
-    const made = await proposePlan({ bugId, body: decided.decision.plan!, context: decided.decision.context, authorId: found.user.id, attachmentIds: ids });
-    refresh();
-    return { ok: true, kind: "plan", reply: reply || (made.started ? "Made it the ticket's plan." : `Made it version ${made.version} of the plan.`), edited };
+    try {
+      const made = await proposePlan({ bugId, body: decided.decision.plan!, context: decided.decision.context, authorId: found.user.id, attachmentIds: ids });
+      refresh();
+      return { ok: true, kind: "plan", reply: reply || (made.started ? "Made it the ticket's plan." : `Made it version ${made.version} of the plan.`), edited };
+    } catch (error) {
+      if (error instanceof PlanError) return { error: error.message };
+      throw error;
+    }
   }
 
   // A comment, or Ziki couldn't decide: post it as typed, so nothing is lost.

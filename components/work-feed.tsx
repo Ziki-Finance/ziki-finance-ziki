@@ -622,6 +622,7 @@ export type JustAddedIdea = {
   kind: "fix" | "feature";
   /** #1708: why Jev held it for a person, while it is held; null when it isn't, or Jev gave no reason. */
   reviewCategory?: ReviewCategory | null;
+  designLabel?: string | null;
 };
 
 /** Which project a row belongs to (Desktop, Web, …), as a small tag, on the organisation-wide feed. */
@@ -699,7 +700,9 @@ function IdeaOkCard({ idea, flashing }: { idea: JustAddedIdea; flashing: boolean
             )}
             {idea.kind === "fix" ? "Fix" : "Feature"}
           </span>
-          {decided === "approve" ? (
+          {idea.designLabel ? (
+            <Link href={idea.href} className={PILL} style={PILL_TONES.yellow}>{idea.designLabel}</Link>
+          ) : decided === "approve" ? (
             <span className={PILL} style={PILL_TONES.green}>✓ Approved</span>
           ) : decided === "reject" ? (
             <span className={PILL} style={PILL_TONES.red}>Rejected</span>

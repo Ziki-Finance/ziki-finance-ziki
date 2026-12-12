@@ -417,7 +417,7 @@ export async function readAgentIssue(scope: Scope, id: string, agent: AgentConte
   await refreshIssueClaims(found.id);
   const issue = await db.bug.findFirst({
     where,
-    select: { ...issueSelect, ...securitySelect, comments: {
+    select: { ...issueSelect, ...securitySelect, jevResult: true, comments: {
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
       select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
@@ -432,8 +432,10 @@ export async function readAgentIssue(scope: Scope, id: string, agent: AgentConte
     }, _count: { select: { comments: { where: { deletedAt: null } } } } },
   });
   if (!issue) throw new IssueApiError(404, "Issue not found.");
+  const { jevResult, ...details } = issue;
+  const { designReview, plan } = await agentPlanBrief(issue.id, jevResult, issue.status);
   return {
-    ...withSecurity(withPriorityVotes(issue)),
+    ...withSecurity(withPriorityVotes(details)),
     // #comment-votes: each comment carries its upvotes as `votes`.
     comments: (issue.comments ?? []).map(withCommentVotes),
     // #722: each file with the URL an agent reads it from, with its key.
@@ -442,7 +444,7 @@ export async function readAgentIssue(scope: Scope, id: string, agent: AgentConte
     // its clock (phase, windowEndsAt, warnAt, reopenAt, expireAt). Empty when nobody has it.
     claims: await currentHolds(issue.id),
     // #1713: the ticket's plan as it is now, approved or not, for the agent doing the work to follow; null without one.
-    plan: await agentPlanBrief(issue.id),
+    plan, designReview,
     // #1501: its place in its family: Feature or Epic (or null), the ticket it sits under, and the ones under it.
     ...(await agentFamilyBrief(issue.id, familyVisibility(scope.organisationId, viewer, agent.agentId))),
     // #live-confirmed: who confirmed the live work, or null.

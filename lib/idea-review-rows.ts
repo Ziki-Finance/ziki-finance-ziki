@@ -1,4 +1,5 @@
 import type { Prisma, ReviewDecision, Substatus } from "@prisma/client";
+import { designLabels, designReviewOf, latestDesignPlan } from "@/lib/design-review";
 import { reviewCategoryOf } from "@/lib/review-category";
 
 /**
@@ -12,6 +13,7 @@ export const IDEA_REVIEW_SELECT = {
   reviews: { select: { reviewerId: true, decision: true, createdAt: true } },
   // #1708: why Jev held it for a person.
   jevResult: true,
+  plans: latestDesignPlan,
 } satisfies Prisma.BugSelect;
 
 type ReviewRow = {
@@ -19,14 +21,17 @@ type ReviewRow = {
   reviewApprovalsNeeded: number | null;
   reviews: { reviewerId: string; decision: ReviewDecision }[];
   jevResult?: Prisma.JsonValue;
+  plans?: Prisma.BugGetPayload<{ select: { plans: typeof latestDesignPlan } }>["plans"];
 };
 
 export function ideaReviewFields(row: ReviewRow, viewerId: string | null) {
   const held = row.substatus === "needs_review" || row.substatus === "needs_escalated_review" || row.substatus === "feedback";
+  const design = held && designReviewOf(row.jevResult, "feedback", row.plans?.[0]?.versions[0]);
   const mine = row.reviews.find((review) => review.reviewerId === viewerId)?.decision ?? null;
   return {
     review: held ? { state: row.substatus, approvals: row.reviews.filter((review) => review.decision === "approve").length, needed: row.reviewApprovalsNeeded } : null,
-    canReview: held && viewerId !== null && !mine,
+    designLabel: design ? designLabels[design.step] : null,
+    canReview: held && viewerId !== null && !mine && !design,
     myReview: mine,
     approved: mine === "approve",
     /** #1708: why Jev held it for a person, while it is held; null when it isn't, or Jev gave no reason. */

@@ -101,6 +101,7 @@ function IdeaAction({ idea, className = "" }: { idea: IdeaListRow; className?: s
   );
   if (idea.archived) return pill("Archived", "grey");
   if (idea.rejected) return pill("Rejected", "red");
+  if (idea.designLabel) return pill(idea.designLabel, "yellow");
   if (approved) return pill("✓ Approved", "green");
   const label = idea.review ? reviewBadgeLabel(idea.review.state, idea.review.approvals, idea.review.needed) : null;
   if (!idea.canReview) return label ? pill(label, idea.review?.state === "needs_escalated_review" ? "red" : "yellow") : null;

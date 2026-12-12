@@ -42,6 +42,7 @@ export async function planJson(bugId: string, origin: string) {
     plan: plan ? {
       id: plan.id,
       version: plan.version,
+      designReview: plan.designReview,
       body: plan.body,
       context: plan.context,
       designs: designs(plan.designs),
@@ -60,7 +61,12 @@ export async function planJson(bugId: string, origin: string) {
 
 /** The ticket's plan when it has none, otherwise the plan's next version, by the agent for its owner. */
 export async function agentProposePlan(agent: AgentContext, bugId: string, input: z.infer<typeof newPlanSchema>, origin: string) {
-  await proposePlan({ bugId, body: input.body, context: input.context, authorId: agent.ownerId, agentId: agent.agentId, attachmentIds: input.attachmentIds });
+  try {
+    await proposePlan({ bugId, body: input.body, context: input.context, authorId: agent.ownerId, agentId: agent.agentId, attachmentIds: input.attachmentIds });
+  } catch (error) {
+    if (error instanceof PlanError) throw new IssueApiError(409, error.message, { error: "design_review_required", message: error.message });
+    throw error;
+  }
   return planJson(bugId, origin);
 }
 

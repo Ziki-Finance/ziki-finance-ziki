@@ -3,6 +3,9 @@
 import { useId, useRef, useState, useTransition, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { addPlanSuggestionAction, foldPlanSuggestionAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
+import { ApprovalButton } from "@/components/approval-card";
+import { useDesignDecision, type Decision } from "@/components/design-decision";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
 import { MAX_DESIGN_ARROWS, type DesignArrow } from "@/lib/plan-design";
@@ -15,6 +18,8 @@ type Props = {
   suggestions: PlanSuggestion[];
   version: number;
   review?: Review;
+  decision?: Decision;
+  current?: boolean;
   onRemove?: (id: string) => void;
 };
 
@@ -90,7 +95,7 @@ function Drawing({ notes, draft, onDraw, focus }: {
   );
 }
 
-export function PlanDesigns({ designs, suggestions, version, review, onRemove }: Props) {
+export function PlanDesigns({ designs, suggestions, version, review, decision, current, onRemove }: Props) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState("");
@@ -100,11 +105,36 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
   const [drawing, setDrawing] = useState(true);
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
-  const [pending, start] = useTransition();
+  const [posting, start] = useTransition();
+  const confirm = useConfirm();
+  const [requesting, setRequesting] = useState(false);
+  const [changes, setChanges] = useState("");
+  const { busy, error: decisionError, submit, clearError } = useDesignDecision();
+  const pending = posting || busy;
   const [expanded, setExpanded] = useState(false);
   if (!designs.length) return null;
   const index = Math.max(0, designs.findIndex(d => d.id === selected));
   const design = designs[index];
+  const canDecide = decision && decision.rights.allowed && !decision.review.changes;
+  const canApprove = (id: string) => decision && canDecide && decision.review.step !== "requested" && !decision.rights.voted && !decision.review.waived
+    && (!decision.review.selectedAttachmentId || decision.review.selectedAttachmentId === id);
+  const close = () => dialog.current?.close();
+  async function approve(option: PlanDesign) {
+    if (!decision || pending || !canApprove(option.id)) return;
+    if (!expanded && !await confirm({
+      title: "Approve this design and plan?",
+      body: "The agent will build “" + option.filename.replace(/\.[^.]+$/, "") + "” once the ticket has enough approvals.",
+      confirmLabel: "Approve",
+    })) return;
+    submit({ bugId: decision.bugId, versionId: decision.review.versionId, action: "approve", option: option.id }, close);
+  }
+  function requestChanges() {
+    if (!decision || !canDecide || pending || !changes.trim()) return;
+    submit({ bugId: decision.bugId, versionId: decision.review.versionId, action: "changes", note: changes }, () => {
+      setChanges("");
+      close();
+    });
+  }
   const notes = suggestions.filter(s => s.design?.attachmentId === design.id && s.design.version <= version);
   const draft = drafts[design.id] ?? emptyDraft;
   const update = (patch: Partial<Draft>) => {
@@ -113,6 +143,7 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
   };
   const guest = review && "token" in review && review.asGuest;
   const choose = (i: number) => {
+    clearError();
     setSelected(designs[(i + designs.length) % designs.length].id);
     setFocused(null);
     setError("");
@@ -120,6 +151,7 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
   };
   const open = (i: number) => {
     choose(i);
+    setRequesting(false);
     setExpanded(true);
     dialog.current?.showModal();
   };
@@ -172,7 +204,7 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
                   {n.design?.version !== version ? " · v" + n.design?.version : ""}
                 </p>
                 <p className="m-0 mt-1 whitespace-pre-wrap wrap-anywhere">{n.body}</p>
-                {n.folded ? <small className="text-zk-muted">Folded into plan</small> : review && "bugId" in review ? (
+                {n.folded ? <small className="text-zk-muted">Folded into plan</small> : !decision && review && "bugId" in review ? (
                   <button type="button" disabled={pending} className="mt-1 text-xs font-semibold text-zk-accent hover:underline"
                     onClick={() => run(() => foldPlanSuggestionAction(review.bugId, review.planId, n.id))}>Fold into plan</button>
                 ) : null}
@@ -181,7 +213,7 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
           ))}
         </ol>
       ) : null}
-      {review ? (
+      {review && !requesting ? (
         <div className="flex flex-col gap-2">
           {guest ? <input className={FIELD_CONTROL + " h-9"} aria-label="Name for design comments" placeholder="Your name" value={name} onChange={e => setName(e.target.value)} maxLength={60} /> : null}
           <textarea aria-label="Comment on this design" className={FIELD_CONTROL + " resize-y py-2"} rows={3}
@@ -200,25 +232,33 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
   );
 
   return (
-    <section aria-label="Proposed design" data-testid="plan-designs" className="my-5 min-w-0">
+    <section id={current ? "designs" : undefined} aria-label="Proposed design" data-testid="plan-designs" className="my-5 min-w-0 scroll-mt-24">
       <h3 className="m-0 mb-3 text-base font-bold text-zk-text">Proposed design</h3>
       <div className="flex flex-wrap gap-3">
         {designs.map((d, i) => (
-          <button key={d.id} type="button" aria-label={"Open " + d.filename} aria-haspopup="dialog"
-            onClick={() => open(i)} disabled={pending}
-            className="group min-w-0 w-[calc(50%_-_0.375rem)] max-w-48 cursor-zoom-in rounded-control text-left focus-visible:ring-2 focus-visible:ring-zk-blue">
-            {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
-            <img src={d.url} alt="" loading="lazy"
-              className="block aspect-[4/3] w-full rounded-control border border-zk-border bg-zk-surface object-contain shadow-sm transition-colors group-hover:border-zk-blue" />
-            <span className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-zk-text2 group-hover:text-zk-accent">
-              <span className="truncate">{d.filename.replace(/\.(?:png|jpe?g|gif|webp|avif)$/i, "") || d.filename}</span>
-              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3 shrink-0 text-zk-muted" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M10 2h4v4m0-4L9 7M6 14H2v-4m0 4 5-5" />
-              </svg>
-            </span>
-          </button>
+          <div key={d.id} className="min-w-0 w-[calc(50%_-_0.375rem)] max-w-48">
+            <button type="button" aria-label={"Open " + d.filename} aria-haspopup="dialog"
+              onClick={() => open(i)} disabled={pending}
+              className="group block w-full cursor-zoom-in rounded-control text-left focus-visible:ring-2 focus-visible:ring-zk-blue">
+              {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
+              <img src={d.url} alt="" loading="lazy"
+                className="block aspect-[4/3] w-full rounded-control border border-zk-border bg-zk-surface object-contain shadow-sm transition-colors group-hover:border-zk-blue" />
+              <span className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-zk-text2 group-hover:text-zk-accent">
+                <span className="truncate">{d.filename.replace(/\.(?:png|jpe?g|gif|webp|avif)$/i, "") || d.filename}</span>
+                <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3 shrink-0 text-zk-muted" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10 2h4v4m0-4L9 7M6 14H2v-4m0 4 5-5" />
+                </svg>
+              </span>
+            </button>
+            {canApprove(d.id) ? (
+              <ApprovalButton disabled={pending} onClick={() => approve(d)}
+                aria-label={"Approve " + d.filename.replace(/\.[^.]+$/, "")}
+                className="mt-2" />
+            ) : null}
+          </div>
         ))}
       </div>
+      {!expanded && decisionError ? <p role="alert" className="mt-2 text-sm text-zk-bad-fg">{decisionError}</p> : null}
       <dialog ref={dialog} aria-label="Review proposed design"
         className="fixed inset-0 m-auto max-h-[96dvh] w-[96vw] max-w-screen-2xl overflow-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-xl backdrop:bg-black/65"
         onClose={() => { setExpanded(false); setFocused(null); }}
@@ -237,7 +277,7 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
             </header>
             <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_21rem]">
               <div className="flex min-w-0 flex-col bg-zk-bg p-3 sm:p-5">
-                {review ? (
+                {review && !requesting ? (
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-zk-text2">
                     <button type="button" aria-pressed={drawing} disabled={pending} onClick={() => setDrawing(!drawing)}
                       className={SECONDARY_ACTION + " aria-pressed:border-zk-blue aria-pressed:!bg-zk-tint aria-pressed:!text-zk-accent"}>↗ Draw arrows</button>
@@ -251,12 +291,42 @@ export function PlanDesigns({ designs, suggestions, version, review, onRemove }:
                     {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
                     <img src={design.url} alt={design.filename} draggable={false} className="block max-h-[65dvh] max-w-full select-none rounded-control shadow-sm lg:max-h-[73dvh]" />
                     <Drawing key={design.id} notes={notes} draft={draft.arrows} focus={focused}
-                      onDraw={review && drawing && !pending && draft.arrows.length < MAX_DESIGN_ARROWS
+                      onDraw={review && !requesting && drawing && !pending && draft.arrows.length < MAX_DESIGN_ARROWS
                         ? arrow => { setFocused(null); update({ arrows: [...draft.arrows, arrow] }); } : undefined} />
                   </div>
                 </div>
               </div>
               <aside className="min-w-0 overflow-y-auto border-zk-border p-4 lg:max-h-[84dvh] lg:border-l">
+                {decision && canDecide ? (
+                  <div className="mb-4 flex flex-col gap-3 border-b border-zk-border pb-4 text-sm">
+                    {requesting ? (
+                      <>
+                        <label className="font-semibold">What should change in the designs?
+                          <textarea rows={3} maxLength={2000} className={FIELD_CONTROL + " mt-2 py-2 font-normal"}
+                            placeholder="Describe what the next options should address." value={changes} onChange={e => setChanges(e.target.value)} />
+                        </label>
+                        <p className="m-0 text-xs text-zk-muted">The agent will revise the designs. Your request will appear in the discussion below the plan.</p>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" disabled={pending || !changes.trim()} className={PRIMARY_ACTION} onClick={requestChanges}>Send feedback</button>
+                          <button type="button" disabled={pending} className={SECONDARY_ACTION} onClick={() => { clearError(); setRequesting(false); }}>Cancel</button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        {canApprove(design.id) ? (
+                          <p className="m-0 text-zk-text2">Approve this option and the plan for the agent to build.</p>
+                        ) : decision.review.selectedAttachmentId && decision.review.selectedAttachmentId !== design.id ? (
+                          <p className="m-0 text-zk-text2">Another option has a vote. Review that option or request changes.</p>
+                        ) : null}
+                        <div className="flex flex-wrap gap-2">
+                          {canApprove(design.id) ? <ApprovalButton disabled={pending} onClick={() => approve(design)}>Approve design and plan</ApprovalButton> : null}
+                          <button type="button" disabled={pending} className={SECONDARY_ACTION + " h-8! px-3! text-xs!"} onClick={() => { clearError(); setRequesting(true); }}>Request design changes</button>
+                        </div>
+                      </>
+                    )}
+                    {decisionError ? <p role="alert" className="m-0 text-zk-bad-fg">{decisionError}</p> : null}
+                  </div>
+                ) : null}
                 {thread}
                 {onRemove ? (
                   <button type="button" className={GHOST_ACTION + " mt-4 text-zk-bad-fg"}

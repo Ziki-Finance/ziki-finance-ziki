@@ -86,16 +86,16 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
           {plan.version > 1 ? `Version ${plan.version} · ` : ""}By {plan.agentName ?? plan.authorName} · <LocalTime date={plan.updatedAt} />
           {plan.approvals.length ? ` · 👍 ${plan.approvals.length}` : ""}
         </p>
-        <PlanContent key={plan.version} body={plan.body} designs={plan.designs} version={plan.version}
+        <PlanContent current key={plan.version} body={plan.body} designs={plan.designs} version={plan.version}
           suggestions={plan.suggestions.filter(s => s.design && plan.designs.some(d => d.id === s.design?.attachmentId))}
           review={{ token, asGuest: !member }} />
       </article>
 
 
-      <section aria-label="Plan Edit Suggestions" className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
-        <h2 className="m-0 mb-3 text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Plan Edit Suggestions</h2>
-        <PlanSuggestionList suggestions={plan.suggestions.filter(s => !s.design)} />
-        <SharedPlanSuggestionForm token={token} asGuest={!member} approvedByMe={Boolean(user && plan.approvals.some((a) => a.userId === user.id))} />
+      <section aria-label="Discussion" className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
+        <h2 className="m-0 mb-3 text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Discussion</h2>
+        <PlanSuggestionList version={plan.version} designThreads={plan.designThreads} suggestions={plan.suggestions.filter(s => !s.design)} />
+        <SharedPlanSuggestionForm ticketReview={Boolean(plan.designReview)} token={token} asGuest={!member} approvedByMe={Boolean(user && plan.approvals.some((a) => a.userId === user.id))} />
       </section>
     </main>
   );

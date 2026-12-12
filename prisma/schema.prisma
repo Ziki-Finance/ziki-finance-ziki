@@ -4972,6 +4972,12 @@ model TicketPlan {
 /// designs of the one before unless they were taken off.
 model TicketPlanVersion {
   id        String             @id @default(cuid())
+  /// Review belongs to this exact version. A fresh set of options answers a change request.
+  designChanges String?
+  resubmitted Boolean @default(false)
+  selectedAttachmentId String?
+  designWaived Boolean @default(false)
+  designApprovedAt DateTime?
   planId    String
   number    Int
   body      String
@@ -5022,6 +5028,9 @@ model TicketPlanDesign {
 model TicketPlanSuggestion {
   id              String     @id @default(cuid())
   planId          String
+  /// Version numbers within this plan. A request covers the whole set of options.
+  designRequestVersion Int?
+  designReplyVersion   Int?
   /// Optional design on the reviewed version. Arrow coordinates are fractions of the original image.
   designId        String?
   arrows          Json?

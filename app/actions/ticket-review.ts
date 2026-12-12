@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ReviewDecision } from "@prisma/client";
@@ -74,5 +75,34 @@ export async function quickReviewTicketAction(bugId: string, decision: ReviewDec
     if (error instanceof IssueApiError) return { error: error.message };
     console.error("[ticket-review] failed", error);
     return { error: "Could not record your review. Please try again." };
+  }
+}
+
+const designInput = z.object({
+  bugId: z.string().min(1), versionId: z.string().min(1).nullable(),
+  action: z.enum(["approve", "changes", "waive"]),
+  option: z.string().min(1).optional(), note: z.string().trim().max(2000).optional(),
+  plan: z.string().trim().max(2000).optional(), warningAccepted: z.boolean().optional(),
+}).strict();
+
+/** One human decision approves the chosen version and counts towards the ticket's review threshold. */
+export async function designDecisionAction(input: z.infer<typeof designInput>): Promise<{ error?: string; approved?: boolean }> {
+  const user = await requireUser();
+  const parsed = designInput.safeParse(input);
+  if (!parsed.success) return { error: "Check your choice and try again." };
+  const data = parsed.data;
+  if (data.action === "waive" && !data.warningAccepted) return { error: "Confirm the warning to approve without designs." };
+  const limit = await consumeRateLimit(`ticket-review:${user.id}`, ACTION_RATE_LIMITS.addComment);
+  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+  try {
+    const result = await recordTicketReview({
+      user, bugId: data.bugId, decision: data.action === "changes" ? "reject" : "approve", note: data.note,
+      design: { versionId: data.versionId, option: data.action === "approve" ? data.option : undefined, waive: data.action === "waive", plan: data.plan },
+    });
+    revalidatePath("/[org]/[project]", "layout");
+    return { approved: result.approved };
+  } catch (error) {
+    if (error instanceof IssueApiError) return { error: error.message };
+    throw error;
   }
 }

@@ -1,4 +1,6 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import { designFields, designReviewOf, type DesignReview } from "@/lib/design-review";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { askZikiLlm, type ZikiLlmMessage } from "@/lib/ziki-llm";
@@ -23,6 +25,7 @@ export type PlanDesign = { id: string; filename: string; contentType: string; ur
 export type PlanVersionView = { number: number; body: string; authorName: string; agentName: string | null; createdAt: Date; designs: PlanDesign[] };
 
 export type TicketPlanView = {
+  designReview?: DesignReview | null;
   id: string;
   /** The plan as it is: its newest version. */
   version: number;
@@ -48,11 +51,19 @@ export type TicketPlanView = {
   context: string | null;
   /** Edit suggestions on this plan, oldest first: from people on the ticket, agents, or guests with its public link. */
   suggestions: PlanSuggestion[];
+  /** A change request belongs to a set of designs. Its reply is the first replacement set. */
+  designThreads?: Record<string, DesignThread>;
+};
+
+export type DesignThread = {
+  version: number;
+  reply: { version: number; by: string; at: Date } | null;
 };
 
 export type PlanSuggestion = { id: string; body: string; by: string; from: "person" | "agent" | "guest"; at: Date; folded: { at: Date; by: string } | null; design?: DesignFeedback };
 
 const SUGGESTION_SELECT = {
+  designRequestVersion: true, designReplyVersion: true,
   arrows: true,
   design: { select: { attachmentId: true, version: { select: { number: true } } } },
   id: true, body: true, guestName: true, createdAt: true, foldedAt: true,
@@ -89,12 +100,13 @@ export const attachmentUrl = (id: string) => `/api/attachments/${id}`;
 const DESIGN_SELECT = { orderBy: { createdAt: "asc" }, select: { attachment: { select: { id: true, filename: true, contentType: true } } } } as const;
 
 const PLAN_SELECT = {
+  bug: { select: { jevResult: true, status: true } },
   id: true, createdAt: true, updatedAt: true, discardedAt: true, shareToken: true, isPublic: true, context: true,
   author: { select: { name: true } },
   discardedBy: { select: { name: true } },
   versions: {
     orderBy: { number: "desc" },
-    select: { number: true, body: true, createdAt: true, author: { select: { name: true } }, agent: { select: { name: true } }, designs: DESIGN_SELECT },
+    select: { ...designFields, body: true, createdAt: true, author: { select: { name: true } }, agent: { select: { name: true } }, designs: DESIGN_SELECT },
   },
   suggestions: { orderBy: { createdAt: "asc" }, select: SUGGESTION_SELECT },
   approvals: { select: { userId: true, guestName: true, version: true, createdAt: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
@@ -118,8 +130,20 @@ function planView(plan: PlanRow, designUrl: (id: string) => string = attachmentU
   }));
   const current = versions[0];
   if (!current) return null;
+  const designThreads: Record<string, DesignThread> = {};
+  const byVersion = new Map(versions.map(v => [v.number, v]));
+  for (const note of plan.suggestions) {
+    if (!note.designRequestVersion) continue;
+    const revised = note.designReplyVersion && byVersion.get(note.designReplyVersion);
+    designThreads[note.id] = {
+      version: note.designRequestVersion,
+      reply: revised ? { version: revised.number, by: revised.agentName ?? revised.authorName, at: revised.createdAt } : null,
+    };
+  }
   return {
+    designThreads,
     id: plan.id,
+    designReview: designReviewOf(plan.bug.jevResult, plan.bug.status, plan.versions[0]),
     version: current.number,
     body: current.body,
     authorName: current.authorName,
@@ -143,18 +167,19 @@ function planView(plan: PlanRow, designUrl: (id: string) => string = attachmentU
  * #1713: the plan as the agent doing the work reads it with its ticket: the current version's text and context, and
  * who approved that version (empty while nobody has). Approved or not, it is the plan to follow. Null without a plan.
  */
-export async function agentPlanBrief(bugId: string): Promise<{ id: string; version: number; context: string | null; body: string; approved: boolean; approvedBy: string[]; link: string } | null> {
+export async function agentPlanBrief(bugId: string, jev: unknown, status: string) {
   const plan = await loadPlan(bugId);
-  if (!plan) return null;
-  return {
+  const designReview = plan?.designReview ?? designReviewOf(jev, status);
+  if (!plan) return { plan: null, designReview };
+  return { designReview, plan: {
     id: plan.id,
     version: plan.version,
     context: plan.context,
     body: plan.body,
-    approved: plan.approvals.length > 0,
+    approved: plan.designReview ? ["approved", "waived"].includes(plan.designReview.step) : plan.approvals.length > 0,
     approvedBy: plan.approvals.map((a) => a.name),
     link: planSharePath(plan.shareToken),
-  };
+  } };
 }
 
 export async function loadPlan(bugId: string): Promise<TicketPlanView | null> {
@@ -171,12 +196,28 @@ export class PlanError extends Error {}
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
+/** Plan edits and review decisions take the same row lock before reading the current version. */
+async function lockPlanTicket(tx: Tx, bugId: string) {
+  const [ticket] = await tx.$queryRaw<{ status: string; design: boolean }[]>`
+    SELECT "status"::text AS status, ("jevResult"->>'category' = 'design_change') IS TRUE AS design
+    FROM "Bug" WHERE "id" = ${bugId} AND "isDeleted" = false FOR NO KEY UPDATE`;
+  if (!ticket) throw new PlanError("Ticket not found.");
+  if (!ticket.design) return false;
+  if (ticket.status !== "feedback" && await tx.ticketPlanVersion.findFirst({
+    where: { plan: { bugId, discardedAt: null }, designApprovedAt: { not: null } }, select: { id: true },
+  })) throw new PlanError("This design was approved. Keep its plan as the record of that decision.");
+  return ticket.status === "feedback";
+}
+
 /**
  * Add a version to a plan: its text, by a person (or an agent for its owner). It keeps the designs of the version
  * before, less `removeDesignIds`, and adds the images among `attachmentIds` (the author's own uploads). Answers its number.
  */
 async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; removeDesignIds?: string[] }): Promise<number> {
-  const previous = await tx.ticketPlanVersion.findFirst({ where: { planId: input.planId }, orderBy: { number: "desc" }, select: { number: true, designs: { select: { attachmentId: true } } } });
+  const held = await lockPlanTicket(tx, input.bugId);
+  const active = await tx.ticketPlan.findFirst({ where: { id: input.planId, bugId: input.bugId, discardedAt: null }, select: { id: true } });
+  if (!active) throw new PlanError("This plan has changed. Refresh the ticket.");
+  const previous = await tx.ticketPlanVersion.findFirst({ where: { planId: input.planId }, orderBy: { number: "desc" }, select: { ...designFields, designs: { select: { attachmentId: true } } } });
   const ids = [...new Set(input.attachmentIds ?? [])];
   if (ids.length) await linkAttachments(tx, { ids, uploaderId: input.authorId, bugId: input.bugId });
   // Only images now on this ticket: an id that wasn't the author's upload is left out.
@@ -184,7 +225,26 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
     ? (await tx.attachment.findMany({ where: { id: { in: ids }, bugId: input.bugId, contentType: { startsWith: "image/" } }, select: { id: true } })).map((a) => a.id)
     : [];
   const removed = new Set(input.removeDesignIds ?? []);
-  const designs = [...new Set([...(previous?.designs ?? []).map((d) => d.attachmentId).filter((id) => !removed.has(id)), ...added])];
+  const replacing = held && added.length > 0;
+  if (held && input.agentId && (ids.length || previous?.designChanges || !previous?.designs.length) && added.length < 2) {
+    throw new PlanError("Attach at least two different design options for the same task.");
+  }
+  if (replacing) {
+    const prior = previous?.designChanges ? previous.designs.map(d => d.attachmentId) : [];
+    const images = await tx.attachment.findMany({ where: { id: { in: [...added, ...prior] } }, select: { id: true, data: true } });
+    const hashes = new Map(images.map(image => [image.id, createHash("sha256").update(image.data).digest("hex")]));
+    const options = new Set(added.map(id => hashes.get(id)));
+    if (options.size !== added.length) throw new PlanError("Use different screenshots for each option.");
+    if (prior.length && added.length >= 2 && prior.length === added.length && prior.every(id => options.has(hashes.get(id)))) {
+      throw new PlanError("Include a revised design before resubmitting.");
+    }
+  }
+  const designs = replacing ? ids.filter(id => added.includes(id))
+    : [...new Set([...(previous?.designs ?? []).map((d) => d.attachmentId).filter((id) => !removed.has(id)), ...added])];
+  const answered = replacing && designs.length >= 2;
+  if (held) {
+    await tx.issueReview.deleteMany({ where: { bugId: input.bugId } });
+  }
   const number = (previous?.number ?? 0) + 1;
   await tx.ticketPlanVersion.create({
     data: {
@@ -193,9 +253,18 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
       body: input.body.trim().slice(0, PLAN_MAX),
       authorId: input.authorId,
       agentId: input.agentId ?? null,
-      designs: designs.length ? { createMany: { data: designs.map((attachmentId) => ({ attachmentId })) } } : undefined,
+      designChanges: held && !answered ? previous?.designChanges : null,
+      resubmitted: held && Boolean(previous?.resubmitted || (previous?.designChanges && answered)),
+      designs: designs.length ? { createMany: { data: designs.map((attachmentId, i) => ({ attachmentId, createdAt: new Date(Date.now() + i) })) } } : undefined,
     },
   });
+  // A text edit can carry the request forward. Only replacement options answer it.
+  if (answered && previous?.designChanges) {
+    await tx.ticketPlanSuggestion.updateMany({
+      where: { planId: input.planId, designRequestVersion: { not: null }, designReplyVersion: null },
+      data: { designReplyVersion: number },
+    });
+  }
   await tx.ticketPlan.update({ where: { id: input.planId }, data: { updatedAt: new Date() } });
   return number;
 }
@@ -207,6 +276,7 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
 export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; context?: string | null }): Promise<{ started: boolean; version: number }> {
   const context = input.context?.trim().replace(/\s+/g, " ").slice(0, PLAN_CONTEXT_MAX) || null;
   return prisma.$transaction(async (tx) => {
+    await lockPlanTicket(tx, input.bugId);
     const existing = await tx.ticketPlan.findFirst({ where: { bugId: input.bugId, discardedAt: null }, orderBy: { createdAt: "desc" }, select: { id: true } });
     const planId = existing?.id ?? (await tx.ticketPlan.create({ data: { bugId: input.bugId, authorId: input.authorId, context }, select: { id: true } })).id;
     // #plan-context: a new version with a context replaces it; without one the last stays.
@@ -239,26 +309,36 @@ export async function editPlan(bugId: string, input: { body: string; authorId: s
 /** Discard the plan, every version with it: it leaves the Plan tab and stays in Activity, where it can be restored. */
 export async function discardPlan(bugId: string, planId: string, userId: string): Promise<void> {
   const plan = await planOn(bugId, planId);
-  await prisma.ticketPlan.update({ where: { id: plan.id }, data: { discardedAt: new Date(), discardedById: userId } });
+  await prisma.$transaction(async tx => {
+    if (await lockPlanTicket(tx, bugId)) throw new PlanError("A design review needs a plan. Edit it to propose another version.");
+    await tx.ticketPlan.update({ where: { id: plan.id }, data: { discardedAt: new Date(), discardedById: userId } });
+  });
 }
 
 /** Bring a discarded plan back, as it was. A ticket has one plan at a time, so only while it has none. */
 export async function restorePlan(bugId: string, planId: string): Promise<void> {
   const plan = await planOn(bugId, planId, true);
-  if (await prisma.ticketPlan.findFirst({ where: { bugId, discardedAt: null }, select: { id: true } })) {
-    throw new PlanError("This ticket already has a plan. Discard it first to restore this one.");
-  }
-  await prisma.ticketPlan.update({ where: { id: plan.id }, data: { discardedAt: null, discardedById: null } });
+  await prisma.$transaction(async tx => {
+    await lockPlanTicket(tx, bugId);
+    if (await tx.ticketPlan.findFirst({ where: { bugId, discardedAt: null }, select: { id: true } })) throw new PlanError("This ticket already has a plan.");
+    await tx.ticketPlan.update({ where: { id: plan.id }, data: { discardedAt: null, discardedById: null } });
+  });
 }
 
 /** A person approves the plan's current version (its author too). */
 export async function approvePlan(bugId: string, planId: string, userId: string): Promise<void> {
   const plan = await planOn(bugId, planId);
-  await prisma.ticketPlanApproval.upsert({
-    where: { planId_userId: { planId: plan.id, userId } },
-    create: { planId: plan.id, userId, version: plan.version },
-    update: { version: plan.version, createdAt: new Date() },
-  });
+  await approveSharedPlan(planId, plan.version, { userId });
+}
+
+async function ordinaryPlan(planId: string) {
+  const plan = await prisma.ticketPlan.findUnique({ where: { id: planId }, select: {
+    bug: { select: { status: true, jevResult: true } },
+    versions: { orderBy: { number: "desc" }, take: 1, select: { ...designFields, designs: { select: { attachmentId: true } } } },
+  } });
+  if (!plan || designReviewOf(plan.bug.jevResult, plan.bug.status, plan.versions[0])) {
+    throw new PlanError("A design decision must be made on the ticket by a reviewer.");
+  }
 }
 
 /**
@@ -266,6 +346,7 @@ export async function approvePlan(bugId: string, planId: string, userId: string)
  * public plan gives their name. It counts for the current version, as a thumbs up on the ticket does.
  */
 export async function approveSharedPlan(planId: string, version: number, by: { userId: string } | { guestName: string }): Promise<void> {
+  await ordinaryPlan(planId);
   if ("userId" in by) {
     await prisma.ticketPlanApproval.upsert({
       where: { planId_userId: { planId, userId: by.userId } },
@@ -283,6 +364,7 @@ export async function approveSharedPlan(planId: string, version: number, by: { u
 
 export async function withdrawPlanApproval(bugId: string, planId: string, userId: string): Promise<void> {
   const plan = await planOn(bugId, planId);
+  await ordinaryPlan(planId);
   await prisma.ticketPlanApproval.deleteMany({ where: { planId: plan.id, userId } });
 }
 
@@ -306,6 +388,7 @@ function decisionPrompt(ticket: { number: number; title: string; description: st
     "  Approach, Steps, Out of scope, and Open questions while any remain. Keep what the person decided; don't invent",
     "  decisions nobody made. List them as open questions. For UI work without designs, ask the working agent to build a",
     "  local HTML and CSS mockup and attach browser screenshots under Proposed design before implementation.",
+    "  For a design hold, keep it brief. Show at least two alternatives for the same task and wait for a human to approve.",
     "  With a current plan, start from it and change only what they said. Images sent with a",
     "  plan are its designs: refer to them as the attached designs. With a plan, also give its context: what it is about",
     "  overall, in simple words someone who has never seen the ticket understands, at most 255 characters.",

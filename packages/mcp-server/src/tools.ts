@@ -340,7 +340,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_get_plan",
     summary:
-      "A ticket's plan (#1713): how the work will be done, or null when it has none. One plan at a time, its text a timeline of versions never changed once written: body is the current version, versions lists them all, newest first. With who approved the current version, its designs (images), its edit suggestions and its link. A design comment identifies the attachment, version and optional arrows in fractions of the image from the top left. Follow the plan, once approved, when you do the work.",
+      "A ticket's plan (#1713): how the work will be done, or null when it has none. One plan at a time, its text a timeline of versions never changed once written: body is the current version, versions lists them all, newest first. With who approved the current version, its designs (images), its edit suggestions and its link. A design comment identifies the attachment, version and optional arrows in fractions of the image from the top left. Read designReview for requested revisions or the selected option. Follow the plan once approved.",
     level: "working",
     method: "GET",
     route: "/issues/{id}/plan",
@@ -350,7 +350,7 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_propose_plan",
     summary:
-      "Write a ticket's plan (#1713). Give its context: what it is about overall, in simple words someone who has never seen the ticket understands (at most 255 characters, shown at the top of the plan's page). Then the whole plan as Markdown. Start with a short high-level Summary (two or three sentences: what will be done and why, in plain words) before any detail, then Approach, Steps, Out of scope and Open questions. It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). For UI changes, build a local HTML and CSS mockup with sample data, capture browser screenshots of the important states and upload them. Include their attachmentIds for Proposed design. Check the comments and arrows on each image before revising. People approve each version.",
+      "Write a ticket's plan (#1713). Give its context: what it is about overall, in simple words someone who has never seen the ticket understands (at most 255 characters, shown at the top of the plan's page). Then the whole plan as Markdown. Start with a short high-level Summary (two or three sentences: what will be done and why, in plain words) before any detail, then Approach, Steps, Out of scope and Open questions. It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). For UI changes, build a local HTML and CSS mockup with sample data, capture browser screenshots of the important states and upload them. Include their attachmentIds for Proposed design. For a design hold, a plan is mandatory. Start with one or two short sentences in plain language. Provide at least two alternatives for the same task, one named screenshot per option. New images replace the whole set on held design tickets. Read the comments, arrows and changes before resubmitting. Only human reviewers can approve or waive mockups. Wait for approval before implementation.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/plan",

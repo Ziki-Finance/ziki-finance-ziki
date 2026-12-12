@@ -721,9 +721,7 @@ export async function IssuesList({
             // #idea-screenshot: its first image (not a comment's), shown as the card's picture.
             attachments: { where: { commentId: null, contentType: { startsWith: "image/" } }, orderBy: { createdAt: "asc" }, take: 1, select: { id: true, filename: true, contentType: true, size: true } },
             // #jev-review: its review, and whether it is yours to review.
-            substatus: true, reviewApprovalsNeeded: true,
-            reviews: { select: { reviewerId: true, decision: true } },
-            jevResult: true,
+            ...IDEA_REVIEW_SELECT,
           },
         }).then((rows) => {
           return rows.map((row) => ({
@@ -1410,6 +1408,7 @@ export async function IssuesList({
             canReview: review.canReview,
             myReview: review.myReview,
             reviewCategory: review.reviewCategory,
+            designLabel: review.designLabel,
             // #754: follow-up questions unanswered for 72 hours.
             waitingOnYou: isWaitingOnReporter(row.intakeState, row.intakeAskedAt),
             priority: { value: row.priority, votes: row.priorityVoteCount, yourVote: myIdeaVotes.get(row.id) ?? null, canVote: canContribute && row.status === "feedback" },

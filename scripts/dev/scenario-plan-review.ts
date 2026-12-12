@@ -1,4 +1,5 @@
 /** pnpm db:scenario:plan-review. Only adds missing samples. Reruns keep reviews and approvals. */
+import { moveTo } from "../../lib/issue-substatus";
 import { chromium } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { pathToFileURL } from "node:url";
@@ -35,7 +36,7 @@ async function capture() {
     const page = await browser.newPage({ viewport: { width: 940, height: 700 }, deviceScaleFactor: 1.5 });
     const url = pathToFileURL(resolve("scripts/dev/plan-review.html")).href;
     const screens = new Map<string, Uint8Array<ArrayBuffer>>();
-    for (const screen of ["choose", "confirm", "revised"]) {
+    for (const screen of ["choose", "confirm", "revised", "cards", "cards2"]) {
       await page.goto(url + (screen === "choose" ? "" : "#" + screen));
       await page.locator("#" + screen).waitFor();
       screens.set(screen, new Uint8Array(await page.screenshot({ fullPage: true })));
@@ -56,6 +57,7 @@ async function main() {
     });
     await db.user.findFirstOrThrow({ where: { id: owner, email: "demo@fixtures.local" } });
     const screens = await capture();
+    if (process.argv.includes("--design-gate")) return await designGate(db, project, screens);
     for (const sample of samples) {
       const prefix = "scn-plan-review-" + sample.key;
       const planId = prefix + "-plan";
@@ -104,3 +106,67 @@ async function main() {
   }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
+
+async function designGate(db: PrismaClient, project: { id: string; organisationId: string }, screens: Map<string, Uint8Array<ArrayBuffer>>) {
+  const cases = {
+    requested: "Let people choose an existing agent on a new computer",
+    provided: "Choose an agent by name or picture",
+    changes: "Explain the five-agent limit when connecting a computer",
+    resubmitted: "Show the last device in the agent chooser",
+    approved: "Make the agent list easier to scan",
+    waived: "Clarify the label on the connect button",
+    practice: "Try a design review with two options",
+    override: "Try the warning when no plan has been submitted",
+  };
+  const feedback = "Show the last device and make it clear that a full account can still connect.";
+  for (const [key, title] of Object.entries(cases)) {
+    const id = "scn-design-approval-" + key;
+    const planId = id + "-plan";
+    const number = await db.$transaction(async tx => {
+      const existing = await tx.bug.findUnique({ where: { id }, select: { number: true } });
+      if (existing) return existing.number;
+      const done = key === "approved" || key === "waived";
+      const changed = key === "changes" || key === "resubmitted";
+      const bug = await tx.bug.create({ data: {
+        id, title, description: key === "waived" ? "Use a clearer label for the confirmation button." : samples[0].context,
+        projectId: project.id, organisationId: project.organisationId, reporterId: owner, beneficiaryUserId: owner,
+        ...moveTo(done ? "open" : "needs_review"), reviewApprovalsNeeded: 1, jevEvaluatedAt: new Date(),
+        jevResult: { model: "Local scenario", called: true, category: "design_change", choice: "human_review", outcome: "human_review", confidence: 0.96, probabilities: { human_review: 0.96 } },
+      }, select: { number: true } });
+      if (key === "requested" || key === "override") return bug.number;
+      await tx.ticketPlan.create({ data: { id: planId, bugId: id, authorId: owner } });
+      for (const v of key === "resubmitted" ? [1, 2] : [1]) {
+        const versionId = planId + "-v" + v;
+        const body = key === "waived" ? "Change the button to “Connect this computer” so people know what happens next."
+          : "## Summary\n\nLet people reuse an agent when they connect a computer. " +
+            (v === 2 ? "Both options now show the last device and explain the full account limit." : "They can keep their work even when all five slots are taken.") +
+            "\n\n## Options\n\nA list fits more names on small screens. Cards make the profile pictures easier to recognise.";
+        await tx.ticketPlanVersion.create({ data: {
+          id: versionId, planId, number: v, authorId: owner, body,
+          designChanges: changed && v === 1 ? feedback : null, resubmitted: v === 2,
+          designApprovedAt: done ? new Date() : null, designWaived: key === "waived",
+          selectedAttachmentId: key === "approved" ? versionId + "-0" : null,
+        } });
+        if (changed && v === 1) await tx.ticketPlanSuggestion.create({ data: {
+          planId, body: feedback, authorId: owner, designRequestVersion: v, designReplyVersion: key === "resubmitted" ? 2 : null,
+        } });
+        if (key === "waived") continue;
+        for (const [i, screen] of (v === 2 ? ["revised", "cards2"] : ["choose", "cards"]).entries()) {
+          const data = screens.get(screen)!;
+          const attachmentId = versionId + "-" + i;
+          await tx.attachment.create({ data: {
+            id: attachmentId, filename: i === 0 ? "Compact list.png" : "Profile cards.png",
+            contentType: "image/png", data, size: data.length, bugId: id, uploaderId: owner,
+          } });
+          await tx.ticketPlanDesign.create({ data: { versionId, attachmentId, createdAt: new Date(Date.now() + i) } });
+        }
+      }
+      if (done) {
+        await tx.ticketPlanApproval.create({ data: { planId, userId: owner, version: 1 } });
+        await tx.issueReview.create({ data: { bugId: id, reviewerId: owner, decision: "approve" } });
+      }
+      return bug.number;
+    });
+    console.log(key, "http://localhost:3001/demo/demo/" + number);
+  }
+}

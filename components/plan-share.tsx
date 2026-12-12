@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { LocalTime } from "@/components/local-time";
 import { BASE_PATH } from "@/lib/base-path";
 import { addPlanSuggestionAction, approveSharedPlanAction, foldPlanSuggestionAction, setPlanPublicAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
-import type { PlanSuggestion } from "@/lib/ticket-plan";
+import type { DesignThread, PlanSuggestion } from "@/lib/ticket-plan";
 
 /**
  * #1713: a plan's link and its edit suggestions. Invite opens the plan's link (an unguessable UUID), private by default;
@@ -14,35 +14,68 @@ import type { PlanSuggestion } from "@/lib/ticket-plan";
  * people on the ticket, the agent holding it, or a manager agent.
  */
 
+type DiscussionProps = {
+  suggestions: PlanSuggestion[];
+  designThreads?: Record<string, DesignThread>;
+  version: number;
+  showHistory?: (version: number) => void;
+};
+
+function DesignReply({ reply, version, showHistory }: Pick<DiscussionProps, "version" | "showHistory"> & {
+  reply: NonNullable<DesignThread["reply"]>;
+}) {
+  const linkStyle = "font-semibold text-zk-accent hover:underline";
+  return (
+    <div className="mt-3 ml-2 border-l-2 border-zk-border pl-3 text-[13px]">
+      <p className="m-0 text-xs text-zk-muted">
+        <strong className="font-semibold text-zk-text">{reply.by}</strong> · <LocalTime date={reply.at} />
+      </p>
+      <p className="m-0 mt-1">
+        Designs resubmitted.{" "}
+        {reply.version === version ? (
+          <a className={linkStyle} href="#designs">View revised designs (v{reply.version})</a>
+        ) : showHistory ? (
+          <button type="button" className={linkStyle} onClick={() => showHistory(reply.version)}>View revised designs (v{reply.version})</button>
+        ) : <>Version {reply.version}</>}
+      </p>
+    </div>
+  );
+}
+
 /** The plan's edit suggestions, oldest first; `onFold` adds Fold into plan to the ones not folded yet. */
-export function PlanSuggestionList({ suggestions, onFold, pending = false }: { suggestions: PlanSuggestion[]; onFold?: (id: string) => void; pending?: boolean }) {
-  if (!suggestions.length) return <p className="m-0 mb-3 text-[13px] text-zk-muted">No edit suggestions yet.</p>;
+export function PlanSuggestionList({ suggestions, designThreads, version, showHistory, onFold, pending = false }: DiscussionProps & { onFold?: (id: string) => void; pending?: boolean }) {
+  if (!suggestions.length) return <p className="m-0 mb-3 text-[13px] text-zk-muted">No comments yet.</p>;
   return (
     <ul className="m-0 mb-3 flex list-none flex-col gap-2 p-0" data-testid="plan-suggestions">
-      {suggestions.map((suggestion) => (
-        <li key={suggestion.id} className={`rounded-xl border border-zk-border px-3.5 py-2.5 ${suggestion.folded ? "opacity-70" : ""}`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="m-0 text-[12.5px] text-zk-muted">
-              <span className="font-semibold text-zk-text">{suggestion.by}</span>
-              {suggestion.from !== "person" ? <span className="ml-1 rounded-full bg-zk-chip px-1.5 py-0.5 text-[11px]">{suggestion.from === "agent" ? "Agent" : "Guest"}</span> : null}
-              {" · "}<LocalTime date={suggestion.at} />
-              {suggestion.folded ? <> · folded into the plan by {suggestion.folded.by}</> : null}
-            </p>
-            {onFold && !suggestion.folded ? (
-              <button type="button" disabled={pending} onClick={() => onFold(suggestion.id)} className="h-7 rounded-full border border-zk-border px-3 text-[12px] font-semibold text-zk-text hover:bg-zk-chip disabled:opacity-50">
-                Fold into plan
-              </button>
-            ) : null}
-          </div>
-          <p className="m-0 mt-1 whitespace-pre-wrap text-[13.5px] text-zk-text">{suggestion.body}</p>
-        </li>
-      ))}
+      {suggestions.map((suggestion) => {
+        const thread = designThreads?.[suggestion.id];
+        return (
+          <li key={suggestion.id} className={`rounded-xl border border-zk-border px-3.5 py-2.5 ${suggestion.folded ? "opacity-70" : ""}`}>
+            {thread ? <p className="m-0 mb-1 text-xs font-semibold text-zk-text">Design changes requested · v{thread.version}</p> : null}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="m-0 text-[12.5px] text-zk-muted">
+                <span className="font-semibold text-zk-text">{suggestion.by}</span>
+                {suggestion.from !== "person" ? <span className="ml-1 rounded-full bg-zk-chip px-1.5 py-0.5 text-[11px]">{suggestion.from === "agent" ? "Agent" : "Guest"}</span> : null}
+                {" · "}<LocalTime date={suggestion.at} />
+                {suggestion.folded ? <> · folded into the plan by {suggestion.folded.by}</> : null}
+              </p>
+              {onFold && !suggestion.folded ? (
+                <button type="button" disabled={pending} onClick={() => onFold(suggestion.id)} className="h-7 rounded-full border border-zk-border px-3 text-[12px] font-semibold text-zk-text hover:bg-zk-chip disabled:opacity-50">
+                  Fold into plan
+                </button>
+              ) : null}
+            </div>
+            <p className="m-0 mt-1 whitespace-pre-wrap text-[13.5px] text-zk-text">{suggestion.body}</p>
+            {thread?.reply ? <DesignReply reply={thread.reply} version={version} showHistory={showHistory} /> : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 /** The plan's edit suggestions on the ticket page: read, fold into the plan, and add one. */
-export function PlanSuggestions({ bugId, planId, suggestions, canTakePart }: { bugId: string; planId: string; suggestions: PlanSuggestion[]; canTakePart: boolean }) {
+export function PlanSuggestions({ bugId, planId, suggestions, canTakePart, canFold, ...discussion }: DiscussionProps & { bugId: string; planId: string; canTakePart: boolean; canFold: boolean }) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -56,17 +89,17 @@ export function PlanSuggestions({ bugId, planId, suggestions, canTakePart }: { b
       router.refresh();
     });
   };
-  const open = suggestions.filter((c) => !c.folded).length;
+  if (!canTakePart && !suggestions.length) return null;
   return (
-    <details className="mt-4 border-t border-zk-border pt-3" open={open > 0}>
-      <summary className="cursor-pointer text-[12.5px] font-semibold text-zk-text2">
-        Plan Edit Suggestions ({suggestions.length}){open ? ` · ${open} not folded in` : ""}
+    <details className="mt-5 border-t border-zk-border pt-4" open={suggestions.length > 0}>
+      <summary className="cursor-pointer text-sm font-semibold text-zk-text">
+        Discussion ({suggestions.length})
       </summary>
       <div className="mt-3">
-        <PlanSuggestionList suggestions={suggestions} pending={pending} onFold={canTakePart ? (id) => run(() => foldPlanSuggestionAction(bugId, planId, id)) : undefined} />
+        <PlanSuggestionList {...discussion} suggestions={suggestions} pending={pending} onFold={canTakePart && canFold ? (id) => run(() => foldPlanSuggestionAction(bugId, planId, id)) : undefined} />
         {canTakePart ? (
           <div className="flex items-end gap-2">
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} aria-label="Suggest an edit to this plan" placeholder="Suggest an edit to this plan…" className="min-h-[40px] flex-1 resize-y rounded-lg border border-zk-border bg-zk-surface px-3 py-2 text-[13.5px] text-zk-text" />
+            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} aria-label="Suggest an edit to this plan" placeholder="Suggest an edit to this plan…" className="min-h-10 min-w-0 flex-1 resize-y rounded-control border border-zk-border bg-zk-surface px-3 py-2 text-[13.5px] text-zk-text" />
             <button type="button" disabled={pending || !text.trim()} onClick={() => run(() => addPlanSuggestionAction(bugId, planId, text), () => setText(""))} className="h-9 rounded-full bg-zk-text px-4 text-[13px] font-semibold text-zk-surface disabled:opacity-50">
               Suggest
             </button>
@@ -79,7 +112,7 @@ export function PlanSuggestions({ bugId, planId, suggestions, canTakePart }: { b
 }
 
 /** The suggestion box on the plan's own page; a guest gives their name. */
-export function SharedPlanSuggestionForm({ token, asGuest, approvedByMe = false }: { token: string; asGuest: boolean; approvedByMe?: boolean }) {
+export function SharedPlanSuggestionForm({ token, asGuest, approvedByMe = false, ticketReview = false }: { ticketReview?: boolean; token: string; asGuest: boolean; approvedByMe?: boolean }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [text, setText] = useState("");
@@ -116,7 +149,7 @@ export function SharedPlanSuggestionForm({ token, asGuest, approvedByMe = false 
       ) : null}
       <textarea value={text} onChange={(e) => { setText(e.target.value); setSent(false); }} rows={3} maxLength={4000} aria-label="Your edit suggestion" placeholder="Suggest an edit to this plan…" className="rounded-lg border border-zk-border bg-zk-surface px-3 py-2 text-[14px] text-zk-text" />
       <div className="flex items-center justify-between gap-2">
-        {approved ? (
+        {ticketReview ? <span className="text-xs text-zk-muted">Design decisions are made on the ticket.</span> : approved ? (
           <span className="text-[12.5px] font-semibold text-zk-ok-fg" data-testid="plan-approved">👍 You approved this plan</span>
         ) : (
           <button

@@ -40,6 +40,7 @@ export type IdeaListRow = {
   lastUpdateAt?: Date;
   /** #1708: why Jev held it for a person, while it is held; null when it isn't, or Jev gave no reason. */
   reviewCategory?: ReviewCategory | null;
+  designLabel?: string | null;
   /** #754: its follow-up questions have waited on the reporter for 72 hours. */
   waitingOnYou?: boolean;
   /** #1573: its priority, its vote count, the viewer's own vote, and whether they may vote. */
@@ -91,7 +92,7 @@ export function IdeasList({ slug, ideas, empty, welcome, filters, sections, sort
                   className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-electric-blue"
                 >
                   {idea.reviewCategory ? <ReviewCategoryChip category={idea.reviewCategory} className="self-start" /> : null}
-                  {idea.review ? <IdeaReviewBadge state={idea.review.state} approvals={idea.review.approvals} needed={idea.review.needed} className="self-start" /> : null}
+                  {idea.designLabel ? <span className="text-xs font-medium text-zk-muted">{idea.designLabel}</span> : idea.review ? <IdeaReviewBadge state={idea.review.state} approvals={idea.review.approvals} needed={idea.review.needed} className="self-start" /> : null}
                   <span className="issues-row-title text-sm font-semibold leading-snug text-zk-text">{idea.title}</span>
                   <span className="issues-row-meta flex flex-wrap items-center gap-2 text-xs text-zk-muted">
                     <span className="font-mono tabular-nums">Idea #{idea.number}</span>

@@ -9,6 +9,7 @@ import { publish } from "@/lib/agent-api/events";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { assigneeChangedSummary, createdSummary, statusChangedSummary } from "@/lib/activity-log";
 import { FEEDBACK_SUBSTATUSES, REVIEW_SUBSTATUSES, moveTo } from "@/lib/issue-substatus";
+import { designFields } from "@/lib/design-review";
 import type { ReviewCategory } from "@/lib/review-category";
 import { securityTypeIds } from "@/lib/category-access";
 import { isOrganisationAdmin } from "@/lib/organisation-role";
@@ -341,6 +342,7 @@ async function applyReview(bugId: string, jev: JevRecord, usageId: string | null
 // ---------------------------------------------------------------------------
 
 export type LockedTicket = {
+  designChange?: boolean;
   id: string;
   number: number;
   organisationId: string;
@@ -367,6 +369,7 @@ export async function lockedTicket(tx: Tx, scope: Scope, ref: string): Promise<L
   const rows = await tx.$queryRaw<LockedTicket[]>`
     SELECT b."id", b."number", b."organisationId", b."projectId", b."status"::text AS "status", b."substatus"::text AS "substatus",
            b."track"::text AS "track", b."source", b."typeId", b."reporterId", b."beneficiaryUserId",
+           (b."jevResult"->>'category' = 'design_change') IS TRUE AS "designChange",
            a."ownerUserId" AS "createdByOwnerId", b."reviewApprovalsNeeded", b."jevEvaluatedAt"
     FROM "Bug" b
     LEFT JOIN "Agent" a ON a."id" = b."createdByAgentId"
@@ -401,7 +404,7 @@ export function assertFeedback(ticket: Pick<LockedTicket, "status" | "substatus"
 /** Recorded on an approval: Jev's confident approval, enough reviewers', or a person's (an owner, an admin's agent). */
 export type ApprovalDecision =
   | { via: "jev_auto_approve"; model: string; confidence: number | null }
-  | { via: "review"; approvedByUserIds: string[]; needed: number; /** #1649: approvers who own the ticket (filed it, or own its agent). */ selfApprovedByUserIds?: string[] }
+  | { via: "review"; designVersionId?: string; approvedByUserIds: string[]; needed: number; /** #1649: approvers who own the ticket (filed it, or own its agent). */ selfApprovedByUserIds?: string[] }
   | { via: "owner" }
   | { via: "agent_approve" };
 
@@ -417,6 +420,7 @@ export async function approveLocked(
   decision: ApprovalDecision,
 ) {
   assertFeedback(locked);
+  if (locked.designChange && (by.agentId || decision.via !== "review" || !decision.designVersionId)) designConflict();
   const at = new Date();
   // #1721: claimed while it waited for approval: it goes straight to In progress for its holders, their clocks starting
   // now (nothing could be delivered before), and an unassigned one goes to the first holder's person.
@@ -661,6 +665,65 @@ export async function ticketReviewSummary(db: Db, bugId: string): Promise<Ticket
   };
 }
 
+export type DesignDecision = {
+  versionId: string | null;
+  option?: string;
+  waive?: boolean;
+  plan?: string;
+};
+
+function designConflict(message = "Open the ticket to review the design plan. A person must approve it."): never {
+  throw new IssueApiError(409, message, { error: "design_review_required", message });
+}
+
+/** The ticket lock serializes votes with new versions and requests for changes. */
+async function reviewDesign(tx: Tx, ticket: LockedTicket, userId: string, decision: ReviewDecision, note: string | null, input: DesignDecision) {
+  const bugId = ticket.id;
+  const load = () => tx.ticketPlanVersion.findFirst({
+    where: { plan: { bugId, discardedAt: null } }, orderBy: { number: "desc" },
+    select: { ...designFields, planId: true, designs: { select: { attachmentId: true } } },
+  });
+  let version = await load();
+  if ((version?.id ?? null) !== input.versionId) designConflict("The plan changed. Reload the ticket and review the current version.");
+  if (!version && input.waive && decision === "approve" && input.plan?.trim()) {
+    await tx.ticketPlan.create({ data: {
+      bugId, authorId: userId, versions: { create: { authorId: userId, number: 1, body: input.plan.trim().slice(0, 2000) } },
+    } });
+    version = await load();
+  }
+  if (!version) designConflict("Write a brief plan first. Only the designs can be waived.");
+  const { id, planId, number, designs } = version;
+  if (decision === "reject") {
+    if (!note || !designs.length || version.designChanges) designConflict("Review the current options and explain what should change.");
+    await tx.ticketPlanVersion.update({ where: { id }, data: { designChanges: note, selectedAttachmentId: null, designWaived: false } });
+    await tx.ticketPlanSuggestion.create({ data: { planId, authorId: userId, body: note, designRequestVersion: number } });
+    await tx.ticketPlanApproval.deleteMany({ where: { planId, version: number } });
+    await tx.issueReview.deleteMany({ where: { bugId } });
+    await tx.bugActivity.create({ data: { bugId, actorId: userId, type: "edited", summary: "Requested design changes on plan v" + number, metadata: { versionId: id, note } } });
+    return id;
+  }
+  if (!input.waive && (version.designChanges || designs.length < 2 || !designs.some(d => d.attachmentId === input.option))) {
+    designConflict("Choose an option from the current proposal or explicitly approve without designs.");
+  }
+  const selectedAttachmentId = input.waive ? null : input.option!;
+  const designWaived = input.waive === true;
+  if ((version.selectedAttachmentId || version.designWaived) &&
+      (version.selectedAttachmentId !== selectedAttachmentId || version.designWaived !== designWaived)) {
+    designConflict("Reviewers must agree on one option. Request changes to reconsider the choice.");
+  }
+  if (!version.selectedAttachmentId && !version.designWaived) {
+    // Pre-existing ordinary reviews did not choose this version.
+    await tx.issueReview.deleteMany({ where: { bugId } });
+    await tx.ticketPlanApproval.deleteMany({ where: { planId, version: number } });
+  }
+  await tx.ticketPlanVersion.update({ where: { id }, data: { selectedAttachmentId, designWaived } });
+  await tx.ticketPlanApproval.upsert({
+    where: { planId_userId: { planId, userId } }, create: { planId, userId, version: number },
+    update: { version: number, createdAt: new Date() },
+  });
+  return id;
+}
+
 export type RecordedReview = {
   /** Where the ticket is now: `open` once approved, `closed` once rejected, or the Feedback step it waits at. */
   substatus: Substatus;
@@ -680,6 +743,7 @@ export async function recordTicketReview(input: {
   bugId: string;
   decision: ReviewDecision;
   note?: string | null;
+  design?: DesignDecision;
 }): Promise<RecordedReview> {
   const note = input.note?.trim().slice(0, 2000) || null;
   return prisma.$transaction(async (tx) => {
@@ -696,6 +760,13 @@ export async function recordTicketReview(input: {
       throw new IssueApiError(eligibility.status, eligibility.message, { error: eligibility.error, message: eligibility.message });
     }
     const needed = locked.reviewApprovalsNeeded ?? 1;
+    let designVersionId: string | undefined;
+    if (input.design && !locked.designChange) designConflict("This ticket is no longer waiting for design review.");
+    if (locked.designChange) {
+      if (!input.design) designConflict();
+      designVersionId = await reviewDesign(tx, locked, input.user.id, input.decision, note, input.design);
+      if (input.decision === "reject") return { substatus: locked.substatus, approvals: 0, needed, alreadyReviewed: false, approved: false };
+    }
     const existing = await tx.issueReview.findUnique({
       where: { bugId_reviewerId: { bugId: locked.id, reviewerId: input.user.id } },
       select: { decision: true },
@@ -718,12 +789,21 @@ export async function recordTicketReview(input: {
       });
       return { substatus: "closed" as Substatus, approvals, needed, alreadyReviewed, approved: false };
     }
+    if (designVersionId && !existing) {
+      await tx.bugActivity.create({ data: {
+        bugId: locked.id, actorId: input.user.id, type: "edited",
+        summary: input.design?.waive ? "Approved the plan without designs" : "Approved a design option",
+        metadata: { versionId: designVersionId, option: input.design?.option ?? null, waived: Boolean(input.design?.waive) },
+      } });
+    }
     if (approvals >= needed) {
+      if (designVersionId) await tx.ticketPlanVersion.update({ where: { id: designVersionId }, data: { designApprovedAt: new Date() } });
       const approvedByUserIds = approvers.map((row) => row.reviewerId);
       const selfApprovedByUserIds = approvedByUserIds.filter((id) => ownsTicket(locked, id));
       await approveLocked(tx, scope, locked, { userId: input.user.id, agentId: null }, {
         via: "review",
         approvedByUserIds,
+        ...(designVersionId ? { designVersionId } : {}),
         needed,
         ...(selfApprovedByUserIds.length ? { selfApprovedByUserIds } : {}),
       });

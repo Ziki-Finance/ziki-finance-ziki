@@ -1,3 +1,4 @@
+import { designReviewOf, designTask, latestDesignPlan, needsOptions, type DesignReview } from "@/lib/design-review";
 import { recheckWork, type RecheckWork } from "@/lib/agent-api/rechecks";
 import { CLEARED_BLOCKER_STATUSES } from "@/lib/issue-blockers-server";
 import { chooseNext, EVENT_KIND, STREAK } from "@/lib/agent-api/work-next";
@@ -67,6 +68,7 @@ export const WORK_POLL_SECONDS = 30;
 export type WorkKind =
   | "job_review_offer"
   | "active_claim"
+  | "design_options"
   | "claim_window"
   | "claim_issue"
   | "owner_message"
@@ -202,6 +204,7 @@ type IssueFacts = ReviewedBug & {
 };
 
 export type ProjectWork = {
+  toDesign?: (IssueRef & { review: DesignReview })[];
   organisationId: string;
   project: FeedProject;
   /**
@@ -323,7 +326,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
   const thresholdOnly = isThresholdOnly(workflow);
   // #claims: a claim window that has closed is settled before the feed lists what is open to claims.
   await settleClosedWindows(organisationId, project.id);
-  const [ready, toAccept, jobs] = await Promise.all([
+  const [ready, toAccept, jobs, designs] = await Promise.all([
     findClaimableIssues(caller, project.id, track),
     // #one-gate: every step between delivery and Live waits for the same Confirm.
     prisma.bug.findMany({
@@ -333,6 +336,16 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
       select: { id: true, number: true, title: true },
     }),
     isMarketing ? Promise.resolve([]) : openJobs(organisationId, project.id),
+    prisma.bug.findMany({
+      where: {
+        organisationId, projectId: project.id, ...trackFilter(track), status: "feedback", isDeleted: false,
+        jevResult: { path: ["category"], equals: "design_change" },
+        claims: { none: { releasedAt: null } },
+        blockedBy: { none: { blockerBug: { isDeleted: false, status: { notIn: [...CLEARED_BLOCKER_STATUSES] } } } },
+      },
+      select: { id: true, number: true, title: true, jevResult: true, plans: latestDesignPlan },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
 
   const strandedDeliveries = isMarketing ? Promise.resolve([]) : findStrandedDeliveries(organisationId, project.id);
@@ -360,6 +373,10 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     organisationId,
     project,
     toClaim,
+    toDesign: designs.flatMap(({ id, number, title, jevResult, plans }) => {
+      const review = designReviewOf(jevResult, "feedback", plans[0]?.versions[0]);
+      return review && needsOptions(review) ? [{ id, number, title, review }] : [];
+    }),
     toSenseCheck,
     toReviewIdle,
     toClose,
@@ -787,7 +804,7 @@ async function agentWork(agent: AgentContext, projectId: string, track: WorkTrac
             select: {
               id: true, number: true, title: true, status: true, pullRequestUrl: true,
               // #1713: whether it has a plan, its version and whether that version is approved yet.
-              plans: { where: { discardedAt: null }, orderBy: { createdAt: "desc" }, take: 1, select: { versions: { orderBy: { number: "desc" }, take: 1, select: { number: true } }, approvals: { select: { version: true } } } },
+              jevResult: true, plans: latestDesignPlan,
             },
           },
         },
@@ -853,6 +870,23 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       });
       continue;
     }
+    const review = designReviewOf(claim.bug.jevResult, claim.bug.status, claim.bug.plans[0]?.versions[0]);
+    if (review && claim.bug.status === "feedback") {
+      const act = needsOptions(review);
+      const id = claim.bug.id;
+      items.push({
+        kind: "design_options", key: `design_options:${id}:${review.versionId}:${review.step}`,
+        title: act ? `Prepare design options for #${claim.bug.number}` : `Waiting for design approval on #${claim.bug.number}`,
+        issue: issueRef(claim.bug), detail: designTask(review), minimumRole: "working", canAct: act,
+        ...(act ? {} : { blockedReason: "Waiting for human design review." }),
+        actions: [
+          { name: "read_plan", minimumRole: "working", method: "GET", path: apiPath(id, "plan", pid), cli: `get-plan --id ${id}` },
+          ...(act ? [{ name: "propose_plan", minimumRole: "working" as const, method: "POST" as const, path: apiPath(id, "plan", pid), cli: `propose-plan --id ${id} --body <brief-plan> --attachment-ids <options>` }] : []),
+          { name: "release_claim", minimumRole: "working", method: "POST", path: apiPath(id, "release", pid), cli: `release-claim --id ${id} --reason <why>` },
+        ],
+      });
+      continue;
+    }
     const delivered = isDelivered(claim);
     const clockLine = delivered || claim.bug.status !== "in_progress"
       ? "Its clocks stand still while your delivered work waits for Confirm."
@@ -867,7 +901,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "active_claim",
       key: `active_claim:${claim.id}`,
       title: claim.bug.status === "in_progress" ? `Deliver the work for #${claim.bug.number}` : `Your delivered work on #${claim.bug.number} is waiting for Confirm`,
-      detail: `You hold this claim. ${clockLine}${planLine(claim.bug.plans[0])} If you can, take a screenshot of how it looks now before you change anything. When the work is done, deliver it: the pull request, a summary, a full description, screenshots of how it looks now (required), beforeScreenshots of how it looked when you started (optional), and test results.`,
+      detail: `You hold this claim. ${clockLine}${planLine(claim.bug.plans[0])}${review ? " " + designTask(review) : ""} If you can, take a screenshot of how it looks now before you change anything. When the work is done, deliver it: the pull request, a summary, a full description, screenshots of how it looks now (required), beforeScreenshots of how it looked when you started (optional), and test results.`,
       minimumRole: "working",
       canAct: true,
       issue: issueRef(claim.bug),
@@ -959,6 +993,18 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   }
   // Issues open to claims (#claims), most important first; at most CLAIM_ITEMS_PER_FEED.
   const mineClaimed = new Set(mine.claims.map((claim) => claim.bug.id));
+  for (const issue of (work.toDesign ?? []).filter(i => !mineClaimed.has(i.id)).slice(0, CLAIM_ITEMS_PER_FEED)) {
+    items.push({
+      kind: "design_options", key: `design_options:${issue.id}:claim:${issue.review.versionId}`,
+      title: `Claim #${issue.number} to prepare design options`,
+      detail: "Claim this ticket for design only. " + designTask(issue.review),
+      minimumRole: "working", canAct: true, issue: issueRef(issue),
+      actions: [
+        { name: "claim_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "claim", pid), cli: `claim-issue --id ${issue.id}` },
+        { name: "get_issue", minimumRole: "working", method: "GET", path: `/api/v1/issues/${issue.id}?projectId=${pid}`, cli: `get-issue --id ${issue.id}` },
+      ],
+    });
+  }
   for (const issue of work.toClaim.filter((issue) => !mineClaimed.has(issue.id)).slice(0, CLAIM_ITEMS_PER_FEED)) {
     const others = issue.claimants.map((claimant) => claimant.agentName);
     const window = issue.windowEndsAt && issue.windowEndsAt.getTime() > now.getTime() ? issue.windowEndsAt : null;
@@ -1368,6 +1414,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   // The goal, first.
   ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and check delivered work before you Confirm it. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once approved it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
   ask.push("Jev reads every ticket as it is filed and decides whether people must approve it first, and says why; you don't flag tickets for approval. Write to your person (POST /api/v1/messages) only when a decision is theirs alone.");
+  if (counts.design_options) ask.push("Design holds need a brief plan with alternatives. Read the design_options items. Wait for human approval before implementation.");
   const offered = counts.job_review_offer ?? 0;
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);

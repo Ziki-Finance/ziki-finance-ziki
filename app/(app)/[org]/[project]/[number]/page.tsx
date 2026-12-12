@@ -72,6 +72,8 @@ import { mergeReviewEntries } from "@/lib/agent-api/merge";
 import { DeliveriesPanel, MergeReviewsPanel, type DeliveryView, type MergeReviewView } from "@/components/issue-review-entries";
 import { Badge } from "@/components/ui/badge";
 import { PriorityPicker } from "@/components/priority-picker";
+import { DesignDecision } from "@/components/design-decision";
+import { designReviewOf } from "@/lib/design-review";
 import { IdeaReviewPanel } from "@/components/idea-review-panel";
 import { IntakeChat } from "@/components/intake-chat";
 import { intakeSelect, intakeView } from "@/lib/intake";
@@ -704,7 +706,16 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
     : feedbackEligibility && !feedbackEligibility.allowed ? feedbackEligibility.message : null;
   // #owner-control: an admin decides a Feedback ticket themself (approve, turn down, close as not needed).
   const feedbackOwnerControls = inFeedback && viewerIsAdmin ? <OwnerIdeaControls ideaId={bug.id} ideaNumber={bug.number} /> : null;
-  const feedbackPanel = inFeedback && feedbackSummary ? (
+  const [plan, discardedPlans] = await Promise.all([loadPlan(bug.id), loadDiscardedPlans(bug.id)]);
+  const designReview = plan?.designReview ?? designReviewOf(bug.jevResult, bug.status);
+  const designRights = inFeedback && designReview ? {
+    allowed: Boolean(feedbackEligibility?.allowed), voted: !!myFeedbackReview, approvals: feedbackSummary?.approvals ?? 0,
+    needed: feedbackSummary?.needed ?? 1,
+  } : undefined;
+  const feedbackPanel = designReview && !bug.isDeleted ? (
+    <DesignDecision key={designReview.versionId ?? "requested"} bugId={bug.id} review={designReview} rights={designRights}
+      designs={plan?.designs ?? []} reviewers={plan?.approvals.map(a => a.name) ?? []} />
+  ) : inFeedback && feedbackSummary ? (
     <IdeaReviewPanel
       bugId={bug.id}
       state={bug.substatus}
@@ -884,13 +895,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // Comments on the issue itself, at every stage (lib/comment-placement.ts).
   const takesComments = !bug.isDeleted && canContribute;
   // #1713: the ticket's Plan and the chat that shapes it, first among the comments' tabs when there is a Plan.
-  const [plan, discardedPlans] = await Promise.all([loadPlan(bug.id), loadDiscardedPlans(bug.id)]);
   // #1713: discarded plans stay in Activity, where they can be restored.
   const discardedPlansActivity = discardedPlans.length
     ? <DiscardedPlans bugId={bug.id} plans={discardedPlans} canTakePart={takesComments} hasPlan={plan !== null} />
     : null;
   const planTab = plan
-    ? <TicketPlans bugId={bug.id} plan={plan} currentUserId={user.id} canTakePart={takesComments} />
+    ? <TicketPlans rights={designRights} bugId={bug.id} plan={plan} currentUserId={user.id} canTakePart={takesComments} />
     : undefined;
   // The ticket's chat (#1713), its own box above the comments and the one place to write on the ticket: Ziki posts a
   // message as a comment or files it as a plan. Ziki's one chat widget.
@@ -972,10 +982,14 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // Uploads a delivery's screenshots point at are linked to the issue so people can open them; they are the delivery's
   // pictures (its before shots included), shown with it, not the issue's own.
   const deliveryUploadIds = new Set(deliveryList.flatMap((d) => attachmentIdsInMarkdown([...(d.beforeScreenshots ?? []), ...d.screenshots].join("\n"))));
+  // Mockups belong to the plan, including its past versions. Keep pictures the reporter explicitly linked.
+  const planUploads = new Set(plan?.versions.flatMap(v => v.designs.map(d => d.id)));
+  const descriptionUploads = new Set(attachmentIdsInMarkdown(bug.description ?? ""));
   const descriptionScreenshots = [
     ...new Set([
       ...(latestDelivery?.screenshots ?? []).map((url) => (url.startsWith("/") ? `${BASE_PATH}${url}` : url)),
-      ...issueAttachments.filter((a) => attachmentKind(a.contentType) === "image" && !deliveryUploadIds.has(a.id)).map((a) => `${BASE_PATH}/api/attachments/${a.id}`),
+      ...issueAttachments.filter((a) => attachmentKind(a.contentType) === "image" && !deliveryUploadIds.has(a.id)
+        && (!planUploads.has(a.id) || descriptionUploads.has(a.id))).map((a) => `${BASE_PATH}/api/attachments/${a.id}`),
       ...submissionScreenshots,
     ]),
   ];
@@ -1237,7 +1251,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         deliveries={marketingDeliveries}
         reviewsCount={mergeReviewList.length}
         bannerSlot={deliveredBanner ? <DeliveredBanner {...deliveredBanner} /> : null}
-        nextStepSlot={<>{feedbackPanel}<NextStepBar step={marketingNextStep} agentInstructions={agentInstructions} /></>}
+        nextStepSlot={<NextStepBar step={marketingNextStep} agentInstructions={agentInstructions} />}
         mergeReviewsSlot={
           timelineReviews.length > 0 || mergeReviewing ? (
             <MergeReviewsPanel
@@ -1463,38 +1477,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 </Link>
               </section>
             ) : null}
-            <section aria-label="Status" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
-              <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Status</h2>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
-                {bug.isDeleted ? (
-                  <span className={`${issueChipBaseClass} bg-zk-bad-bg text-zk-bad-fg`}>Deleted</span>
-                ) : null}
-                <Badge className={`${issueChipBaseClass} ${issueStatusChipClass[bug.substatus]}`}>
-                  <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
-                  {stateLabel(bug.substatus)}
-                </Badge>
-                {bug.isBoosted && !bug.isDeleted ? (
-                  <span className={`${issueChipBaseClass} border border-zk-warn-bd bg-zk-warn-bg text-zk-warn-fg`}>Boosted</span>
-                ) : null}
-              </div>
-              {statusFlags.length > 0 ? (
-                <ul data-testid="status-flags" className="m-0 flex list-none flex-col gap-1 p-0">
-                  {statusFlags.map((flag) => (
-                    <li key={flag.label} className="flex items-center gap-1.5 text-xs text-zk-text2" title={flag.title}>
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${FLAG_DOT[flag.tone]}`} aria-hidden />
-                      {flag.label}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {bug.status === "closed" && bug.closeEvidence && !bug.isDeleted ? (
-                <p data-testid="close-evidence" className="m-0 break-words text-xs leading-[1.5] text-zk-muted">
-                  {bug.closeEvidence}
-                </p>
-              ) : null}
-              {takeItBack ? <TakeItBackPanel view={takeItBack} /> : null}
-            </section>
-
             <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
               <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
               <div className="flex min-w-0 items-center gap-3">
@@ -1529,6 +1511,40 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   {assignee && hold?.agentName ? <AgentChip name={hold.agentName} className="ml-auto" /> : null}
                 </div>
               </div>
+            </section>
+
+            {feedbackPanel}
+
+            <section aria-label="Status" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
+              <h2 className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Status</h2>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                {bug.isDeleted ? (
+                  <span className={`${issueChipBaseClass} bg-zk-bad-bg text-zk-bad-fg`}>Deleted</span>
+                ) : null}
+                <Badge className={`${issueChipBaseClass} ${issueStatusChipClass[bug.substatus]}`}>
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+                  {stateLabel(bug.substatus)}
+                </Badge>
+                {bug.isBoosted && !bug.isDeleted ? (
+                  <span className={`${issueChipBaseClass} border border-zk-warn-bd bg-zk-warn-bg text-zk-warn-fg`}>Boosted</span>
+                ) : null}
+              </div>
+              {statusFlags.length > 0 ? (
+                <ul data-testid="status-flags" className="m-0 flex list-none flex-col gap-1 p-0">
+                  {statusFlags.map((flag) => (
+                    <li key={flag.label} className="flex items-center gap-1.5 text-xs text-zk-text2" title={flag.title}>
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${FLAG_DOT[flag.tone]}`} aria-hidden />
+                      {flag.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {bug.status === "closed" && bug.closeEvidence && !bug.isDeleted ? (
+                <p data-testid="close-evidence" className="m-0 break-words text-xs leading-[1.5] text-zk-muted">
+                  {bug.closeEvidence}
+                </p>
+              ) : null}
+              {takeItBack ? <TakeItBackPanel view={takeItBack} /> : null}
             </section>
 
             <IssueLinks
@@ -1847,7 +1863,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           {/* #1446: the progress report's stage filters the Conversation (#186). */}
           {securityFinding ? <SecurityFindingPanel severity={securityFinding.severity} /> : null}
           {intake ? <IntakeChat bugId={bug.id} intake={intake} isReporter={bug.reporterId === user.id || bug.beneficiaryUserId === user.id} /> : null}
-          {feedbackPanel}
           <EditableIssueDescription
             bugId={bug.id}
             initialTitle={bug.title}
@@ -2005,6 +2020,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               </div>
             </div>
           </section>
+
+          {feedbackPanel}
 
           {/* Status: workflow state, when it was opened, and whether it is an idea or an issue (#687). */}
           <section aria-label="Status" className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">

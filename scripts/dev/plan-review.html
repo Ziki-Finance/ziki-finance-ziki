@@ -22,8 +22,11 @@ small{font-size:15px;display:block;color:#596a81}b{font-weight:600}
 footer{justify-content:flex-end;margin-top:22px;border-top:1px solid #e6e9ef;padding-top:20px}
 button{font:600 16px "Segoe UI";color:#445468;padding:12px 20px;border-radius:10px;border:none;background:white}
 .primary{color:white;background:#0972d5}
-#confirm, #revised{display:none}
-#confirm:target,#revised:target{display:block}
+main:not(#choose){display:none}
+main:target:not(#choose){display:block}
+.cards{display:flex;gap:14px;border:none}
+.cards .person{flex:1;flex-direction:column;text-align:center;padding:24px 10px}
+.cards .radio{margin:0}
 body:has(:target) #choose{display:none}
 section{padding:15px 0;border-bottom:1px solid #e6e9ef}
 aside{background:#e8f7ed;color:#235e43;border-radius:12px;padding:18px;margin-top:18px}
@@ -55,6 +58,28 @@ aside{background:#e8f7ed;color:#235e43;border-radius:12px;padding:18px;margin-to
 <div class="person selected"><span class="avatar">AM</span><div><b>Amara</b><small>Last used on Studio laptop · Today</small></div><i class="radio"></i></div>
 <div class="person"><span class="avatar">KO</span><div><b>Kofi</b><small>Last used on Office PC · Yesterday</small></div><i class="radio"></i></div>
 <small>Show 3 more agents ↓</small>
+<footer><button>Cancel</button><button class="primary">Continue with Amara →</button></footer>
+</main>
+<main id="cards">
+<h1>Who should work on this computer?</h1>
+<p>Choose an agent for Demo Studio.</p>
+<section class="cards">
+<div class="person selected"><span class="avatar">AM</span><b>Amara</b><small>Web · Active today</small><i class="radio"></i></div>
+<div class="person"><span class="avatar">KO</span><b>Kofi</b><small>Web · Yesterday</small><i class="radio"></i></div>
+<div class="person"><span class="avatar">DA</span><b>Dara</b><small>Desktop · Monday</small><i class="radio"></i></div>
+</section>
+<small>Show 2 more agents ↓</small>
+<footer><button>Cancel</button><button class="primary">Continue with Amara →</button></footer>
+</main>
+<main id="cards2">
+<h1>Who should work on this computer?</h1>
+<p>Choose an agent for Demo Studio.</p>
+<aside>All five slots are in use. You can still connect an existing agent.</aside>
+<section class="cards">
+<div class="person selected"><span class="avatar">AM</span><b>Amara</b><small>Studio laptop · Today</small><i class="radio"></i></div>
+<div class="person"><span class="avatar">KO</span><b>Kofi</b><small>Office PC · Yesterday</small><i class="radio"></i></div>
+<div class="person"><span class="avatar">DA</span><b>Dara</b><small>MacBook · Monday</small><i class="radio"></i></div>
+</section>
 <footer><button>Cancel</button><button class="primary">Continue with Amara →</button></footer>
 </main>
 </html>

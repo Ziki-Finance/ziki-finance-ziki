@@ -135,6 +135,25 @@ function work(overrides: Partial<ProjectWork> = {}): ProjectWork {
 const nothingMine: AgentWork = { jobReviewOffers: [], claims: [], unread: 0 };
 
 describe("itemsFor", () => {
+  it("offers a design hold for mockups, pauses the holder for review, then asks for revisions", () => {
+    const ticket = { id: "b1", number: 1, title: "Agent chooser" };
+    const project = work({ toDesign: [{ ...ticket, review: { step: "requested", versionId: null, changes: null, selectedAttachmentId: null, waived: false } }] });
+    const first = itemsFor(agent("working"), project, nothingMine).find(i => i.kind === "design_options");
+    expect(first?.actions.map(a => a.name)).toContain("claim_issue");
+    for (const designChanges of [null, "Show the last device"]) {
+      const mine: AgentWork = { ...nothingMine, claims: [{
+        id: "c1", status: "active", clockStartedAt: new Date(), windowEndsAt: null, deliveredAt: null, agent: { pausedAt: null },
+        bug: { ...ticket, status: "feedback", pullRequestUrl: null, jevResult: { category: "design_change" },
+          plans: [{ approvals: [], versions: [{ id: "v1", number: 1, designChanges, resubmitted: false, designApprovedAt: null,
+            selectedAttachmentId: null, designWaived: false, designs: [{ attachmentId: "a" }, { attachmentId: "b" }] }] }] },
+      }] };
+      const held = itemsFor(agent("working"), project, mine).filter(i => i.issue?.id === ticket.id);
+      expect(held).toHaveLength(1);
+      expect(held[0].canAct).toBe(Boolean(designChanges));
+      expect(held[0].actions.some(a => a.name === "propose_plan")).toBe(Boolean(designChanges));
+      expect(held[0].actions.some(a => a.name === "deliver")).toBe(false);
+    }
+  });
 
   it("lists manager work for a working agent without letting it act, and lets any agent Confirm delivered work (#one-gate)", () => {
     const project = work({

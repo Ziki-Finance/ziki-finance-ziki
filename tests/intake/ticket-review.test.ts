@@ -34,6 +34,7 @@ type TicketRow = {
 const state = vi.hoisted(() => ({
   ticket: null as unknown as TicketRow,
   org: { reviewApprovalsNeeded: 1, escalatedReviewApprovalsNeeded: 2 },
+  designNotes: [] as { designRequestVersion: number; body: string; authorId: string }[],
   reviews: [] as { reviewerId: string; decision: "approve" | "reject"; note: string | null }[],
   memberships: new Map<string, { role: string; hiddenTypeIds: string[] }>(),
 }));
@@ -44,7 +45,10 @@ const db = vi.hoisted(() => ({
   bug: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
   bugActivity: { create: vi.fn() },
   organisation: { findUnique: vi.fn() },
-  issueReview: { findUnique: vi.fn(), create: vi.fn(), findMany: vi.fn() },
+  issueReview: { findUnique: vi.fn(), create: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
+  ticketPlanVersion: { findFirst: vi.fn(), update: vi.fn() },
+  ticketPlanApproval: { deleteMany: vi.fn() },
+  ticketPlanSuggestion: { create: vi.fn() },
   membership: { findUnique: vi.fn() },
   projectMembership: { findUnique: vi.fn() },
   // #1721: approval reads the claims taken while it waited (none here, so it opens).
@@ -64,7 +68,7 @@ vi.mock("@/lib/agents/audit", () => ({ audit: vi.fn() }));
 vi.mock("@/lib/llm-budget", () => budget);
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
 
-import { recordTicketReview, reviewNewTicket } from "@/lib/ticket-review";
+import { ownerApproveTicket, recordTicketReview, reviewNewTicket } from "@/lib/ticket-review";
 import type { ReviewCategory } from "@/lib/review-category";
 
 const actor = { organisationId: "t1", userId: "ada" };
@@ -95,6 +99,8 @@ beforeEach(() => {
   state.ticket = freshTicket();
   state.org = { reviewApprovalsNeeded: 1, escalatedReviewApprovalsNeeded: 2 };
   state.reviews = [];
+  state.designNotes = [];
+  db.ticketPlanSuggestion.create.mockImplementation(async ({ data }) => state.designNotes.push(data));
   state.memberships = new Map([
     ["bob", { role: "member", hiddenTypeIds: [] }],
     ["cara", { role: "member", hiddenTypeIds: [] }],
@@ -103,7 +109,7 @@ beforeEach(() => {
 
   db.$transaction.mockImplementation((run: (tx: unknown) => unknown) => run(db));
   // The row lock (lockedTicket) reads the ticket as it is now.
-  db.$queryRaw.mockImplementation(async () => [{ ...state.ticket }]);
+  db.$queryRaw.mockImplementation(async () => [{ ...state.ticket, designChange: (state.ticket.jevResult as { category?: string } | null)?.category === "design_change" }]);
   // The ticket as reviewNewTicket loads it (with what Jev reads), and as the review transactions read it.
   const full = async () => ({
     ...state.ticket,
@@ -210,6 +216,28 @@ describe("reviewNewTicket", () => {
     state.ticket = freshTicket();
     const approved = await reviewNewTicket("b1", actor, { ask: askWith(answer("auto_approve", 0.99, "design_change")) });
     expect(approved).toMatchObject({ substatus: "open", jev: { category: null } });
+  });
+
+  it("keeps a design change in Feedback when someone uses quick approval or the owner shortcut", async () => {
+    await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review", 0.9, "design_change")) });
+    await expect(recordTicketReview({ user: { id: "bob" }, bugId: "b1", decision: "approve" })).rejects.toMatchObject({ status: 409 });
+    await expect(ownerApproveTicket({ organisationId: "t1", projectId: "p1" }, "ada", "b1")).rejects.toMatchObject({ status: 409 });
+    expect(state.reviews).toHaveLength(0);
+    expect(state.ticket.status).toBe("feedback");
+  });
+
+  it("keeps a design revision request on the reviewed version and rejects stale feedback", async () => {
+    await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review", 0.9, "design_change")) });
+    db.ticketPlanVersion.findFirst.mockResolvedValue({
+      id: "v2", planId: "plan", number: 2, designs: [{ attachmentId: "list" }, { attachmentId: "cards" }],
+    });
+    const request = { user: { id: "bob" }, bugId: "b1", decision: "reject" as const, note: "Show my last device." };
+    await expect(recordTicketReview({ ...request, design: { versionId: "v1" } })).rejects.toMatchObject({ status: 409 });
+    expect(state.designNotes).toHaveLength(0);
+    const result = await recordTicketReview({ ...request, design: { versionId: "v2" } });
+    expect(result).toMatchObject({ approved: false, approvals: 0 });
+    expect(state.ticket.status).toBe("feedback");
+    expect(state.designNotes).toMatchObject([{ designRequestVersion: 2, body: request.note, authorId: "bob" }]);
   });
 
   it("holds a security finding for escalated review as Security, without asking Jev", async () => {

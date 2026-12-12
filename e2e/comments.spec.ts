@@ -5,8 +5,9 @@ test("a report is a ticket in Feedback, on its own page, that people review inst
   await reportIssue(page, uniq("Ticket review check"));
   await expect(page).toHaveURL(/\/\d+$/);
   // No OpenRouter key here, so Jev isn't asked and the ticket waits in Feedback for one person's review.
-  await expect(page.getByRole("heading", { name: /^Review$/i })).toBeVisible();
-  await expect(page.getByText(/Needs review \(0 of 1\)/).first()).toBeVisible();
+  const approval = page.getByRole("complementary").getByRole("region", { name: "Ticket approval" });
+  await expect(approval.getByRole("heading", { name: /^Approval$/i })).toBeVisible();
+  await expect(approval.getByText(/Needs review \(0 of 1\)/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /Idea verdicts/i })).toHaveCount(0);
 });
 

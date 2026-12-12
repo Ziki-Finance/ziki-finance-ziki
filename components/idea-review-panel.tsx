@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
-import { IdeaReviewBadge } from "@/components/idea-review-badge";
+import { ApprovalButton, ApprovalCard } from "@/components/approval-card";
 import { LocalTime } from "@/components/local-time";
 import { reviewTicketAction } from "@/app/actions/ticket-review";
-import { jevLine, type ReviewStateValue } from "@/lib/idea-review-labels";
-import { REVIEW_CATEGORY_MEANING, reviewCategoryOf } from "@/lib/review-category";
-import { ReviewCategoryChip } from "@/components/review-category-chip";
+import { jevLine, reviewBadgeLabel, type ReviewStateValue } from "@/lib/idea-review-labels";
+import { REVIEW_CATEGORY_LABEL, REVIEW_CATEGORY_MEANING, reviewCategoryOf } from "@/lib/review-category";
 
 export type IdeaReviewRow = {
   reviewerId: string;
@@ -53,56 +52,39 @@ export function IdeaReviewPanel({
   // #1708: why Jev held it for a person.
   const category = held ? reviewCategoryOf(jev) : null;
   return (
-    <section
-      aria-labelledby="idea-review-heading"
-      data-testid="idea-review-panel"
-      className={`flex flex-col gap-3 rounded-panel border p-5 sm:p-[22px] ${held ? "border-zk-warn-bd bg-zk-warn-bg" : "border-zk-border bg-zk-surface"}`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="idea-review-heading" className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">
-          Review
-        </h2>
-        <div className="flex items-center gap-2">
-          {held ? <IdeaReviewBadge state={state} approvals={approvals} needed={needed} /> : null}
-          {!held && state !== "closed" ? <span className="rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-xs font-bold text-zk-ok-fg">Approved</span> : null}
-          {state === "closed" ? <span className="rounded-full bg-zk-bad-bg px-2.5 py-0.5 text-xs font-bold text-zk-bad-fg">Closed</span> : null}
-          {actions}
-        </div>
+    <ApprovalCard actions={actions}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        {category ? <strong className="font-semibold">{REVIEW_CATEGORY_LABEL[category]}</strong> : null}
+        <span className="text-xs text-zk-muted">
+          {held ? reviewBadgeLabel(state, approvals, needed) : state === "closed" ? "Closed" : "Approved"}
+        </span>
       </div>
-      {category ? (
-        <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] text-zk-text2" data-testid="idea-review-why">
-          <ReviewCategoryChip category={category} />
-          <span>{REVIEW_CATEGORY_MEANING[category]}</span>
-        </p>
-      ) : null}
-      {line ? <p className="m-0 text-[13px] text-zk-text2" data-testid="idea-review-jev">{line}</p> : null}
-      {held ? (
-        <p className="m-0 text-[13px] text-zk-text2">
-          It opens for agents once {needed === 1 || needed === null ? "one person" : `${needed} people`} {needed === 1 || needed === null ? "approves" : "approve"} it. One rejection
-          closes it.
-        </p>
-      ) : null}
-      {reviews.length > 0 ? (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Who reviewed it">
-          {reviews.map((row) => (
-            <li key={row.reviewerId} className="flex flex-wrap items-center gap-2 text-sm">
-              <Avatar name={row.name ?? "Someone"} image={row.image} size="md" />
-              <span className="font-semibold text-zk-text">{row.name ?? "Someone"}</span>
-              <span className={row.decision === "approve" ? "text-zk-ok-fg" : "text-zk-bad-fg"}>
-                {row.decision === "approve" ? "approved" : "rejected"}
-              </span>
-              {row.self && row.decision === "approve" ? (
-                <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">Self-approval</span>
-              ) : null}
-              <span className="text-xs text-zk-muted">
-                <LocalTime date={row.createdAt} />
-              </span>
-              {row.note ? <span className="basis-full pl-10 text-[13px] text-zk-text2">{row.note}</span> : null}
-            </li>
-          ))}
-        </ul>
-      ) : held ? (
-        <p className="m-0 text-[13px] text-zk-muted">Nobody has reviewed it yet.</p>
+      {category || line || reviews.length ? (
+        <details className="text-xs text-zk-text2">
+          <summary className="cursor-pointer font-medium text-zk-accent">Review details</summary>
+          {category ? <p className="mt-2" data-testid="idea-review-why">{REVIEW_CATEGORY_MEANING[category]}</p> : null}
+          {line ? <p className="mt-2" data-testid="idea-review-jev">{line}</p> : null}
+          {reviews.length > 0 ? (
+            <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Who reviewed it">
+              {reviews.map((row) => (
+                <li key={row.reviewerId} className="flex flex-wrap items-center gap-2 text-sm">
+                  <Avatar name={row.name ?? "Someone"} image={row.image} size="md" />
+                  <span className="font-semibold text-zk-text">{row.name ?? "Someone"}</span>
+                  <span className={row.decision === "approve" ? "text-zk-ok-fg" : "text-zk-bad-fg"}>
+                    {row.decision === "approve" ? "approved" : "rejected"}
+                  </span>
+                  {row.self && row.decision === "approve" ? (
+                    <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">Self-approval</span>
+                  ) : null}
+                  <span className="text-xs text-zk-muted">
+                    <LocalTime date={row.createdAt} />
+                  </span>
+                  {row.note ? <span className="basis-full pl-10 text-[13px] text-zk-text2">{row.note}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </details>
       ) : null}
       {error ? (
         <p role="alert" className="m-0 text-xs text-zk-bad-fg">
@@ -112,27 +94,22 @@ export function IdeaReviewPanel({
       {held && canReview ? (
         <form action={reviewTicketAction} className="flex flex-col gap-2" data-testid="idea-review-form">
           <input type="hidden" name="bugId" value={bugId} />
-          <label className="flex flex-col gap-1 text-xs font-medium text-zk-text2">
-            Note (optional; shown with a rejection)
-            <textarea
-              name="note"
-              rows={2}
-              maxLength={2000}
-              className="rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm font-normal text-zk-text"
-            />
-          </label>
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="submit" name="decision" value="reject" variant="secondary">
+          <details className="text-xs text-zk-text2">
+            <summary className="cursor-pointer font-medium text-zk-accent">Add a note</summary>
+            <textarea name="note" aria-label="Review note" rows={2} maxLength={2000}
+              className="mt-2 w-full rounded-control border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text" />
+          </details>
+          <p className="m-0 text-xs text-zk-muted">One rejection closes the ticket.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button className="h-8! px-3! text-xs!" type="submit" name="decision" value="reject" variant="secondary">
               Reject
             </Button>
-            <Button type="submit" name="decision" value="approve">
-              Approve
-            </Button>
+            <ApprovalButton type="submit" name="decision" value="approve" />
           </div>
         </form>
       ) : held && cannotReview ? (
         <p className="m-0 text-xs text-zk-muted">{cannotReview}</p>
       ) : null}
-    </section>
+    </ApprovalCard>
   );
 }
