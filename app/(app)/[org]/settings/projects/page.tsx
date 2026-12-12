@@ -41,7 +41,7 @@ export default async function OrgProjectsPage({
   const archived = projects.filter((project) => project.archivedAt);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="space-y-6">
       <OrgPageHeader title="Projects">
         One project per product inside {org.name}, such as a web app.
         {canManage ? " Each project's settings hold its details, GitHub, workflow, goals and archiving." : ""}

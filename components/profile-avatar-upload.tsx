@@ -5,6 +5,8 @@ import { Avatar } from "@/components/avatar";
 import { useToast } from "@/components/ui/toast";
 import { removeAvatarAction, updateAvatarAction } from "@/app/actions/settings";
 import { MAX_AVATAR_BYTES } from "@/lib/avatar-upload";
+import { Button } from "@/components/ui/button";
+import { SECONDARY_ACTION } from "@/lib/ui-style";
 
 type ProfileAvatarUploadProps = {
   initialImage?: string | null;
@@ -85,9 +87,8 @@ export function ProfileAvatarUpload({ initialImage, name }: ProfileAvatarUploadP
   };
 
   return (
-    <div className="flex flex-col gap-3 py-1">
-      <span className="text-[13px] font-bold text-zk-text">Profile picture</span>
-      <div className="flex flex-wrap items-center gap-5">
+    <div className="profile-avatar-upload flex min-w-0 items-center">
+      <div className="profile-avatar-upload-row flex flex-wrap items-center gap-5">
         <div className="relative">
           <Avatar
             name={name}
@@ -102,20 +103,20 @@ export function ProfileAvatarUpload({ initialImage, name }: ProfileAvatarUploadP
           )}
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="profile-avatar-upload-controls flex min-w-0 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <input
               id={inputId}
               ref={fileInputRef}
               type="file"
               accept="image/png,image/jpeg,image/webp,image/gif"
-              className="sr-only"
+              className="peer sr-only"
               onChange={handleFileChange}
               disabled={isPending}
             />
             <label
               htmlFor={inputId}
-              className={`inline-flex h-[38px] cursor-pointer items-center justify-center rounded-full border border-zk-border px-4 text-xs font-bold text-zk-text transition hover:bg-zk-chip focus-within:ring-2 focus-within:ring-electric-blue ${
+              className={`${SECONDARY_ACTION} peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-electric-blue peer-focus-visible:ring-offset-2 ${
                 isPending ? "pointer-events-none opacity-50" : ""
               }`}
             >
@@ -123,19 +124,17 @@ export function ProfileAvatarUpload({ initialImage, name }: ProfileAvatarUploadP
             </label>
 
             {currentDisplayImage ? (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={handleRemove}
                 disabled={isPending}
-                className="inline-flex h-[38px] items-center justify-center rounded-full px-3 text-xs font-bold text-zk-muted transition hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50"
+                className="shrink-0"
               >
                 Remove
-              </button>
+              </Button>
             ) : null}
           </div>
-          <span className="text-xs text-zk-muted">
-            PNG, JPEG, WebP or GIF. Max 2 MB.
-          </span>
         </div>
       </div>
     </div>

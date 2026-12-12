@@ -6,6 +6,8 @@ import { FieldError, useFieldErrors } from "@/components/ui/field-errors";
 import { useToast } from "@/components/ui/toast";
 import { DISPLAY_NAME_MAX } from "@/lib/display-name";
 import { Avatar } from "@/components/avatar";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 const FORM_ID = "display-name";
 
@@ -59,57 +61,48 @@ export function DisplayNameForm({
   }, [result, show, clear, toast]);
 
   return (
-    <form ref={formRef} action={action} className="space-y-4" noValidate>
-      <div className="flex flex-wrap items-center gap-4">
-        {showAvatar && (
-          <Avatar
-            name={avatarInitials || savedName}
-            image={initialImage}
-            size="lg"
-            className="!h-16 !w-16 !text-[22px]"
-          />
-        )}
-        <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-[13px] font-bold text-zk-text">
-          Display name
-          <span className="flex flex-wrap gap-2.5">
-            <input
-              id="name"
-              name="name"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                setJustSaved(false);
-              }}
-              autoComplete="name"
-              maxLength={DISPLAY_NAME_MAX + 20}
-              required
-              className="h-[46px] min-w-0 flex-1 rounded-xl border border-zk-border bg-zk-surface px-3.5 text-sm text-zk-text outline-none focus-visible:ring-2 focus-visible:ring-electric-blue sm:min-w-[220px]"
-              {...attrs("name")}
-            />
-            <button
-              type="submit"
-              disabled={saveDisabled}
-              className={`h-[46px] rounded-full px-5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2 ${
-                saveDisabled
-                  ? "cursor-not-allowed bg-zk-chip text-zk-muted"
-                  : "bg-electric-blue-strong text-white hover:brightness-105"
-              }`}
-            >
-              {pending ? "Saving…" : "Save name"}
-            </button>
-          </span>
-        </label>
+    <form ref={formRef} action={action} className="settings-display-name-form" noValidate>
+      {showAvatar && (
+        <Avatar
+          name={avatarInitials || savedName}
+          image={initialImage}
+          size="lg"
+          className="!h-16 !w-16 !text-[22px]"
+        />
+      )}
+      <div className="settings-display-name-copy">
+        <label htmlFor="name" className="text-sm font-semibold text-zk-text">Display name</label>
+        <p className="text-xs leading-relaxed text-zk-muted">
+          Shown beside your issues and comments, including ones you&apos;ve already posted.
+        </p>
       </div>
-      <FieldError formId={FORM_ID} field="name" errors={fieldErrors} />
-      <p className="text-xs leading-relaxed text-zk-muted">
-        Shown beside your issues and comments, including ones you&apos;ve already
-        posted. Your email stays the same.
-      </p>
-      {justSaved && !dirty ? (
-        <span className="inline-flex self-start rounded-full bg-zk-ok-bg px-2.5 py-1 text-xs font-bold text-zk-ok-fg">
-          Name saved
-        </span>
-      ) : null}
+      <div className="settings-display-name-control">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <Input
+            id="name"
+            name="name"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setJustSaved(false);
+            }}
+            autoComplete="name"
+            maxLength={DISPLAY_NAME_MAX + 20}
+            required
+            className="min-w-0 flex-1 sm:min-w-[220px]"
+            {...attrs("name")}
+          />
+          <Button type="submit" disabled={saveDisabled} className="shrink-0">
+            {pending ? "Saving…" : "Save name"}
+          </Button>
+        </div>
+        <FieldError formId={FORM_ID} field="name" errors={fieldErrors} />
+        {justSaved && !dirty ? (
+          <span className="mt-2 inline-flex rounded-full bg-zk-ok-bg px-2.5 py-1 text-xs font-bold text-zk-ok-fg">
+            Name saved
+          </span>
+        ) : null}
+      </div>
     </form>
   );
 }

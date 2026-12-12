@@ -33,6 +33,8 @@ export function GeneralSettingsMenu({ options }: {
     };
   }, []);
 
+  if (options.length === 0) return null;
+
   return (
     <details
       ref={menuRef}

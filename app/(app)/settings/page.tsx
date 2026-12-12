@@ -1,4 +1,4 @@
-import { PRIMARY_ACTION } from "@/lib/ui-style";
+import { CONTROL_FOCUS, SECONDARY_ACTION } from "@/lib/ui-style";
 import "./settings-design.css";
 import { Suspense } from "react";
 import { headers } from "next/headers";
@@ -10,12 +10,10 @@ import { parseTheme } from "@/lib/theme";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth-helpers";
 import { firstProjectRefFor } from "@/lib/project-route";
-import { orgPath } from "@/lib/project-paths";
-import { currentOrganisationAccess } from "@/lib/organisation-access";
+import { issuesPath } from "@/lib/project-paths";
 import { prisma } from "@/lib/prisma";
 import { WalletAddressForm } from "@/components/wallet-address-form";
 import { KeyboardShortcutSettings } from "@/components/keyboard-shortcut-settings";
-import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { AccountDataSettings } from "@/components/account-data-settings";
 import { ActiveSessions } from "@/components/active-sessions";
 import { DisplayNameForm } from "@/components/display-name-form";
@@ -23,6 +21,7 @@ import { LoginHistory } from "@/components/login-history";
 import { ProfileAvatarUpload } from "@/components/profile-avatar-upload";
 import { loadAccountSecurityActivity } from "@/lib/user-sessions";
 import { FinancePanel, type FinanceQuery } from "./finance-panel";
+import { SecuritySettingsContent } from "./security/security-settings-content";
 
 /* Distinct browser-tab title; the root layout appends the site name. */
 export const metadata = { title: "Settings" };
@@ -42,7 +41,7 @@ const card =
 
 function LinkRow({ href, label, external }: { href: string; label: string; external?: boolean }) {
   const className =
-    "mt-1 flex min-h-10 items-center justify-between rounded-control bg-zk-chip px-2.5 text-sm font-semibold text-zk-text transition hover:bg-zk-tint";
+    `mt-1 flex min-h-10 items-center justify-between rounded-control bg-zk-chip px-2.5 text-sm font-semibold text-zk-text transition-colors hover:bg-zk-tint ${CONTROL_FOCUS}`;
   if (external) {
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" className={className}>
@@ -65,13 +64,16 @@ function LinkRow({ href, label, external }: { href: string; label: string; exter
 
 /** The settings index: themed appearance, sign-in security, and links into the nested settings surfaces. */
 export default async function SettingsPage(props: {
-  searchParams?: Promise<{ section?: string | string[] | undefined } & { [K in keyof FinanceQuery]?: string | string[] }>;
+  searchParams?: Promise<{
+    section?: string | string[] | undefined;
+    google?: string | string[];
+    googleSecurity?: string | string[];
+  } & { [K in keyof FinanceQuery]?: string | string[] }>;
 }) {
   const user = await requireUser();
   const projectSlug = await firstProjectRefFor(user.id);
   const params = props.searchParams ? await props.searchParams : {};
   const section = parseSection(params.section);
-  const agentsEnabled = isAgentPlatformEnabled();
 
   let settings: {
     name?: string | null;
@@ -127,59 +129,69 @@ export default async function SettingsPage(props: {
       : null;
 
   return (
-    <div className="settings-page settings-design mx-auto flex w-full max-w-5xl flex-col gap-6 pb-10">
-      <div className="flex flex-col gap-2.5">
-        <Link
-          href="/home"
-          className="inline-flex min-h-8 items-center gap-1.5 self-start text-sm font-semibold text-zk-accent hover:underline"
-        >
+    <div className="settings-page settings-design account-settings mx-auto flex w-full max-w-6xl flex-col gap-6 pb-10">
+      <header className="settings-overview-heading">
+        <Link href={projectSlug ? issuesPath(projectSlug) : "/home"} className={`${CONTROL_FOCUS} inline-flex min-h-8 items-center gap-2 self-start rounded-control text-sm font-semibold text-zk-accent hover:underline`}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
           Back to issues
         </Link>
-        <h1 className="m-0 text-[28px] font-extrabold tracking-[-0.02em] text-zk-text">Settings</h1>
-        <p className="m-0 text-sm text-zk-muted">Your account, finance, preferences, agents and security, and your organisation&apos;s settings.</p>
-      </div>
-
-      <div className="settings-layout">
+        <div>
+          <h1>Settings</h1>
+          <p>Your account, finance, preferences, agents and security, and your organisation&apos;s settings.</p>
+        </div>
+      </header>
+      <div className="settings-layout settings-layout-personal">
         {/* Yours, then your organisation's: one sidebar for all settings. */}
-        <Suspense fallback={<nav aria-label="Settings sections" className="settings-navigation" />}>
-          <SettingsNav orgRef={projectSlug} owner={(await currentOrganisationAccess(user.id, user.role)).membershipRole === "owner"} />
-        </Suspense>
+        <div className="settings-navigation-column">
+          <Suspense fallback={<nav aria-label="Settings sections" className="settings-navigation" />}>
+            <SettingsNav orgRef={projectSlug} />
+          </Suspense>
+        </div>
 
         <div className="settings-content flex min-w-0 flex-col gap-5">
           {section === "account" ? (
-            <div className="flex flex-col gap-4">
-              <section className={card}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-col gap-1">
-                    <h2 className="m-0 text-lg font-bold text-zk-text">Profile</h2>
-                    <span className="text-[13px] text-zk-muted">How you appear to everyone in the organisation.</span>
+            <div className="settings-profile-workspace">
+              <header className="org-settings-section-heading settings-profile-page-heading flex flex-wrap items-center justify-between gap-4 border-b border-zk-border pb-5">
+                <div>
+                  <h2 className="m-0 text-2xl font-bold tracking-tight text-zk-text">Profile</h2>
+                  <p className="org-settings-section-description">How you appear to everyone in the organisation.</p>
+                </div>
+                <Link
+                  href={`/users/${user.id}`}
+                  className={`${SECONDARY_ACTION} h-10 w-10 shrink-0 justify-center p-0`}
+                  aria-label="See how others see your profile"
+                  title="See how others see your profile"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </Link>
+              </header>
+              <section className="settings-profile-sheet" aria-label="Profile details">
+                <div className="settings-profile-row settings-profile-photo-row">
+                  <div className="settings-profile-row-copy">
+                    <h3>Profile picture</h3>
+                    <p>Shown beside your name across Ziki.</p>
                   </div>
-                  <Link
-                    href={`/users/${user.id}`}
-                    className="inline-flex h-[38px] items-center gap-1.5 rounded-full border border-zk-border px-3.5 text-[13px] font-bold text-zk-text hover:bg-zk-chip"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
-                      <circle cx="12" cy="12" r="3" />
-                    </svg>
-                    See how others see you
-                  </Link>
+                  <div className="settings-profile-photo-content settings-profile-row-control">
+                    <ProfileAvatarUpload initialImage={user.image} name={displayName} />
+                    <p>PNG, JPEG, WebP or GIF. Max 2 MB.</p>
+                  </div>
                 </div>
-                {/* The one place to manage your profile: picture, display name, and the email you sign in with. */}
-                <ProfileAvatarUpload initialImage={user.image} name={displayName} />
-                <div className="border-t border-zk-divider pt-4">
-                  <DisplayNameForm initialName={displayName} initialImage={user.image} showAvatar={false} />
-                </div>
-                <div className="space-y-1 border-t border-zk-divider pt-4">
-                  <p className="text-sm font-bold text-zk-text">Email</p>
-                  <p className="break-words text-sm text-zk-text2">{settings?.email ?? user.email}</p>
-                  <p className="text-xs text-zk-muted">Your sign-in email cannot be changed here.</p>
+                <DisplayNameForm initialName={displayName} initialImage={user.image} showAvatar={false} />
+                <div className="settings-profile-row settings-profile-email-row">
+                  <div className="settings-profile-row-copy">
+                    <h3>Email</h3>
+                    <p>Your sign-in email cannot be changed here.</p>
+                  </div>
+                  <div className="settings-profile-row-control">
+                    <p className="settings-profile-email-value">{settings?.email ?? user.email}</p>
+                  </div>
                 </div>
               </section>
-
             </div>
           ) : null}
 
@@ -221,95 +233,10 @@ export default async function SettingsPage(props: {
             </div>
           ) : null}
 
-          {section === "agents" ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-[repeat(auto-fit,minmax(280px,1fr))]">
-              {agentsEnabled ? (
-                <section className={`${card} gap-3.5`}>
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-zk-tint text-zk-accent">
-                      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M4 8h16v12H4zM12 4v4M9 14h.01M15 14h.01" />
-                      </svg>
-                    </span>
-                    <h2 className="m-0 text-[17px] font-bold text-zk-text">Agents</h2>
-                  </div>
-                  <p className="m-0 text-[13px] leading-relaxed text-zk-muted">
-                    Register the AI agents that work issues for you, and see your team&apos;s.
-                  </p>
-                  <div className="flex flex-col gap-0.5">
-                    <LinkRow href="/settings/agents/connect" label="Connect your agent" />
-                    <LinkRow href="/settings/agents/pair" label="Approve a pairing code" />
-                    <LinkRow href="/agents/mine" label="Manage agents" />
-                    <LinkRow href="/agents/mine?add=1" label="Create agent" />
-                    <LinkRow href="/settings/webhooks" label="Webhooks" />
-                    <LinkRow href="/settings/audit" label="Agent audit log" />
-                  </div>
-                </section>
-              ) : null}
-
-              <section className={`${card} gap-3.5`}>
-                <div className="flex items-center gap-3">
-                  <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-zk-tint text-zk-accent">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" />
-                    </svg>
-                  </span>
-                  <h2 className="m-0 text-[17px] font-bold text-zk-text">Team</h2>
-                </div>
-                <p className="m-0 text-[13px] leading-relaxed text-zk-muted">
-                  Organisation members and their active agents.
-                </p>
-                <div className="flex flex-col gap-0.5">
-                  {projectSlug ? <LinkRow href={orgPath(projectSlug, "team")} label="Organisation members" /> : null}
-                  <LinkRow href="/workers" label="View ranking" />
-                </div>
-              </section>
-
-              <section className={`${card} gap-3.5`}>
-                <div className="flex items-center gap-3">
-                  <span className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-zk-tint text-zk-accent">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
-                    </svg>
-                  </span>
-                  <h2 className="m-0 text-[17px] font-bold text-zk-text">API &amp; integrations</h2>
-                </div>
-                <p className="m-0 text-[13px] leading-relaxed text-zk-muted">
-                  Developer documentation, cURL references and machine-readable specs for AI agents and automated tools.
-                </p>
-                <div className="flex flex-col gap-0.5">
-                  {projectSlug ? <LinkRow href={orgPath(projectSlug, "projects")} label="Project settings & workflows" /> : null}
-                  <LinkRow href="/docs" label="API documentation" />
-                  <LinkRow href="/llms.txt" label="AI specs (/llms.txt)" external />
-                </div>
-              </section>
-            </div>
-          ) : null}
-
           {/* Security (#settings-security): signing in, where you are signed in, what happened, and your data. */}
           {section === "security" ? (
             <div className="flex flex-col gap-4">
-              <section className={`${card} flex-row flex-wrap items-center justify-between gap-4`}>
-                <div className="flex items-center gap-3.5">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zk-tint text-zk-accent">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    </svg>
-                  </span>
-                  <div className="flex flex-col gap-1">
-                    <h2 className="m-0 text-lg font-bold text-zk-text">Sign-in and security</h2>
-                    <span className="text-[13px] text-zk-muted">
-                      Manage Google, your password and two-factor sign-in.
-                    </span>
-                  </div>
-                </div>
-                <Link
-                  href="/settings/security"
-                  className={PRIMARY_ACTION}
-                >
-                  Manage
-                </Link>
-              </section>
+              <SecuritySettingsContent google={one(params.google)} googleSecurity={one(params.googleSecurity)} />
 
               {securityActivity ? (
                 <>
@@ -321,6 +248,16 @@ export default async function SettingsPage(props: {
                 </>
               ) : null}
               <AccountDataSettings />
+              <section className={card}>
+                <div>
+                  <h2 className="m-0 text-lg font-bold text-zk-text">Connected services</h2>
+                  <p className="m-0 mt-1 text-sm text-zk-muted">Review integrations and agent activity for your account.</p>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  <LinkRow href="/settings/webhooks" label="Webhooks" />
+                  <LinkRow href="/settings/audit" label="Agent activity log" />
+                </div>
+              </section>
             </div>
           ) : null}
         </div>

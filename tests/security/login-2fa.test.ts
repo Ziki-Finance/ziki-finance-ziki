@@ -216,9 +216,11 @@ describe("Google-only two-factor settings", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("loads security settings normally before any Google verification exists", async () => {
+  it("opens security settings from the canonical Settings section", async () => {
     cookieJar.get.mockReturnValue(undefined);
-    await expect(SecuritySettingsPage({ searchParams: Promise.resolve({}) })).resolves.toBeDefined();
+    await expect(SecuritySettingsPage({ searchParams: Promise.resolve({ google: "linked", googleSecurity: "password" }) })).rejects.toMatchObject({
+      to: "/settings?section=security&google=linked&googleSecurity=password",
+    });
   });
 
   it("lets a Google-only user begin authenticator setup after fresh verification, with no password", async () => {

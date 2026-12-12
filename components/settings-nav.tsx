@@ -5,91 +5,108 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { orgPath, type ProjectRef } from "@/lib/project-paths";
 import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
 
-/** The organisation's settings, one page each under /<org>/settings (#org-settings). */
-const ORG_SECTIONS = [
-  { section: "", label: "General", icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.9-1.18l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.17 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.18-2.9l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.17V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.18l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.83 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" },
-  { section: "team", label: "Team", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" },
-  { section: "agents", label: "Agents", icon: "M4 8h16v12H4zM12 4v4M9 14h.01M15 14h.01" },
-  { section: "projects", label: "Projects", icon: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" },
-  { section: "types", label: "Issue types", icon: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01" },
+const ICONS = {
+  organisation: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.17V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-2.9-1.18l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.17 14H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.18-2.9l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 10 3.17V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.18l.06-.06a2 2 0 1 1 2.83 2.83l.06.06A1.65 1.65 0 0 0 20.83 10H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+  team: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+  agents: "M4 8h16v12H4zM12 4v4M9 14h.01M15 14h.01",
+  projects: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  types: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01",
+  usage: "M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
+  review: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
+} as const;
+
+const ORGANISATION_ITEMS = [
+  { key: "general", label: "Details", icon: ICONS.organisation },
+  { key: "team", label: "Team", icon: ICONS.team },
+  { key: "agents", label: "Agents", icon: ICONS.agents },
+  { key: "projects", label: "Projects", icon: ICONS.projects },
+  { key: "types", label: "Issue types", icon: ICONS.types },
+  { key: "review", label: "Ticket review", icon: ICONS.review },
+  { key: "usage", label: "LLM usage", icon: ICONS.usage },
+  { key: "lifecycle", label: "Archive or delete", icon: ICONS.archive, ownerOnly: true },
 ] as const;
 
-/**
- * One sidebar for all settings: yours (/settings) and, below them, your
- * organisation's. /settings and the organisation pages both show it, so they
- * read as one Settings area.
- */
-export function SettingsNav({ orgRef, pendingJoinCount = 0, owner = false }: { orgRef: ProjectRef | string | null; pendingJoinCount?: number; owner?: boolean }) {
+function NavIcon({ path }: { path: string }) {
+  return (
+    <svg className="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={path} />
+    </svg>
+  );
+}
+
+export function SettingsNav({
+  orgRef,
+  pendingJoinCount = 0,
+  canManageOrganisation = false,
+}: {
+  orgRef: ProjectRef | string | null;
+  pendingJoinCount?: number;
+  canManageOrganisation?: boolean;
+}) {
   const pathname = (usePathname() ?? "").replace(/\/+$/, "") || "/";
   const params = useSearchParams();
-  const onSettings = pathname === "/settings";
-  const section = params.get("section") ?? "account";
+  const accountSection = params.get("section") ?? "account";
+  const organisationHref = orgRef ? orgPath(orgRef) : null;
+  const organisationSectionHref = (value: string) => orgRef ? orgPath(orgRef, value) : "";
+  const onOrganisation = Boolean(organisationHref && pathname.startsWith(organisationHref));
+  const onAccount = pathname === "/settings";
+
+  const organisationItemHref = (key: (typeof ORGANISATION_ITEMS)[number]["key"]) => {
+    if (!organisationHref) return "";
+    if (key === "general") return organisationHref;
+    if (key === "usage" || key === "review" || key === "lifecycle") return `${organisationHref}?section=${key}`;
+    return organisationSectionHref(key);
+  };
+
+  const organisationItemCurrent = (key: (typeof ORGANISATION_ITEMS)[number]["key"]) => {
+    if (!organisationHref) return false;
+    if (key === "general") return pathname === organisationHref && (!params.get("section") || params.get("section") === "general");
+    if (key === "usage" || key === "review" || key === "lifecycle") return pathname === organisationHref && params.get("section") === key;
+    const href = organisationSectionHref(key);
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
 
   return (
-    <nav aria-label="Settings sections" className="settings-navigation">
-      {SETTINGS_SECTIONS.map((item) => {
-        const on = onSettings && section === item.id;
-        return (
-          <Link
-            key={item.id}
-            href={`/settings?section=${item.id}`}
-            aria-current={on ? "page" : undefined}
-            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-zk-text transition ${
-              on ? "bg-zk-tint" : "bg-transparent hover:bg-zk-chip"
-            }`}
-          >
-            <span
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                on ? "bg-electric-blue-strong text-white" : "bg-zk-chip text-zk-text2"
-              }`}
-            >
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d={item.icon} />
-              </svg>
-            </span>
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-bold">{item.label}</span>
-              <span className="text-xs font-medium text-zk-muted">{item.hint}</span>
-            </span>
-          </Link>
-        );
-      })}
-
-      {orgRef ? (
-        <div className="col-span-full mt-2 border-t border-zk-divider px-1 pt-3">
-          <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-[0.06em] text-zk-muted">
-            Organisation
-          </p>
-          <ul className="m-0 list-none p-0">
-            {ORG_SECTIONS.filter((item) => owner || !("ownerOnly" in item)).map((item) => {
-              const href = orgPath(orgRef, item.section);
-              const on = item.section === "" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+    <nav aria-label="Settings" className="settings-navigation settings-primary-navigation">
+      <div className="settings-sidebar-groups">
+        <section className="settings-sidebar-group" aria-labelledby="settings-account-group">
+          <h2 id="settings-account-group" className="settings-navigation-group-label">Personal</h2>
+          <ul className="settings-sidebar-list">
+            {SETTINGS_SECTIONS.map((item) => {
+              const current = onAccount && accountSection === item.id;
               return (
-                <li key={item.label}>
-                  <Link
-                    href={href}
-                    aria-current={on ? "page" : undefined}
-                    className={`flex min-h-9 items-center gap-2.5 rounded-control px-2.5 text-sm transition ${
-                      on ? "bg-zk-tint font-bold text-zk-accent" : "font-medium text-zk-text2 hover:bg-zk-chip hover:text-zk-text"
-                    }`}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
-                      <path d={item.icon} />
-                    </svg>
-                    {item.label}
-                    {item.section === "team" && pendingJoinCount > 0 ? (
-                      <span className="ml-auto inline-flex h-4 min-w-4 items-center justify-center rounded-control bg-electric-blue-strong px-1 text-[11px] font-semibold text-white">
-                        {pendingJoinCount}
-                        <span className="sr-only"> pending join requests</span>
-                      </span>
-                    ) : null}
+                <li key={item.id}>
+                  <Link href={`/settings?section=${item.id}`} aria-current={current ? "page" : undefined} className="settings-nav-link">
+                    <NavIcon path={item.icon} /><span>{item.label}</span>
                   </Link>
                 </li>
               );
             })}
           </ul>
-        </div>
-      ) : null}
+        </section>
+
+        {organisationHref ? (
+          <section className="settings-sidebar-group" aria-labelledby="settings-organisation-group">
+            <h2 id="settings-organisation-group" className="settings-navigation-group-label">Organisation</h2>
+            <ul className="settings-sidebar-list">
+              {ORGANISATION_ITEMS.filter((item) => !("ownerOnly" in item) || !item.ownerOnly || canManageOrganisation).map((item) => {
+                const current = onOrganisation && organisationItemCurrent(item.key);
+                return (
+                  <li key={item.key}>
+                    <Link href={organisationItemHref(item.key)} aria-current={current ? "page" : undefined} className="settings-nav-link">
+                      <NavIcon path={item.icon} /><span>{item.label}</span>
+                      {item.key === "team" && pendingJoinCount > 0 ? (
+                        <span className="settings-nav-count">{pendingJoinCount}<span className="sr-only"> pending join requests</span></span>
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+      </div>
     </nav>
   );
 }
