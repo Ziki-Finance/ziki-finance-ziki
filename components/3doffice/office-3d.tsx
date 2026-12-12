@@ -24,15 +24,12 @@ export type OfficeAgent = {
   /** The agents bar's group (#1725): an active one works at a desk; an inactive one stands about or sits on a sofa. */
   group: "recent" | "week" | "inactive";
   deliveredLastWeek: number;
+  inProgress: number;
   /** What its status says, for the panel when you zoom in. */
   label: string;
 };
 
-const LABEL_TONE: Record<OfficeAgent["group"], string> = {
-  recent: "bg-[#2f6690] text-white",
-  week: "bg-[#d9ecf9] text-[#2f5675]",
-  inactive: "bg-white text-zk-muted",
-};
+const HIGH_WEEKLY_DELIVERIES = 3;
 
 /** The isometric view: from the front, above, at the classic 35 degrees. */
 const VIEW_DIR: [number, number, number] = [1, 0.816, 1];
@@ -217,19 +214,12 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         // Keep the name and weekly delivery count on the same clickable label.
         const tag = document.createElement("button");
         tag.type = "button";
-        tag.textContent = firstName(agent.name);
-        tag.title = `${agent.name}: ${agent.label}`;
-        tag.className = `pointer-events-auto cursor-pointer whitespace-nowrap rounded-full px-2 py-0.5 text-center text-[10px] font-bold leading-tight shadow-sm ${LABEL_TONE[agent.group]}`;
-        if (agent.deliveredLastWeek > 0) {
-          const count = document.createElement("span");
-          count.className = "block text-[9px] font-medium tabular-nums";
-          count.textContent = `${agent.deliveredLastWeek} delivered`;
-          tag.append(count);
-          tag.title += ` · ${count.textContent} in the last 7 days`;
-        }
+        const green = agent.inProgress > 0 || agent.deliveredLastWeek >= HIGH_WEEKLY_DELIVERIES;
+        tag.textContent = `${firstName(agent.name)} - ${agent.deliveredLastWeek}`;
+        tag.title = `${agent.name} · ${agent.deliveredLastWeek} delivered in the last 7 days · ${agent.inProgress} in progress`;
+        tag.className = `pointer-events-auto cursor-pointer whitespace-nowrap rounded-full px-2 py-0.5 text-center text-[10px] font-bold leading-tight tabular-nums text-zk-surface shadow-sm ${green ? "bg-zk-ok-fg" : "bg-zk-info-fg"}`;
         tag.addEventListener("click", () => zoomRef.current(index));
         const label = new CSS2DObject(tag);
-        if (agent.deliveredLastWeek > 0) label.center.set(0.5, 0.75);
         // Keep the label attached while changing seats.
         label.position.set(0, 0.84, 0);
         made.head.add(label);

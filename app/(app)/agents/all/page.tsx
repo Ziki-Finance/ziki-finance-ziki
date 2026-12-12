@@ -100,7 +100,11 @@ export default async function AllAgentsPage() {
     const activity = activityOf(agent.id);
     const deliveredLastWeek = activity?.deliveredLastWeek ?? 0;
     const label = activeIdleLabel({ status: agent.status, doneLastWeek: deliveredLastWeek, recentAt: activity?.recentAt ?? null, weekScore: activity?.weekScore ?? 0 });
-    return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status, group: activityGroup(activity), deliveredLastWeek, label: label ?? STATUS_LABEL[agent.status] };
+    return {
+      id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status,
+      group: activityGroup(activity), deliveredLastWeek, inProgress: activity?.inProgress ?? 0,
+      label: label ?? STATUS_LABEL[agent.status],
+    };
   });
 
   return (
