@@ -82,11 +82,6 @@ export function ManageAgentsList({
     );
   });
 
-  const legacyCount = agents.reduce(
-    (count, agent) => count + agent.apiKeys.filter((key) => !key.apiKey).length,
-    0,
-  );
-
   return (
     <div className="space-y-4">
 
@@ -120,18 +115,6 @@ export function ManageAgentsList({
           <AgentsListMenu deletedCount={deletedCount} showDeleted={showDeleted} onToggleDeleted={() => setShowDeleted((now) => !now)} />
         </div>
       </div>
-
-      {legacyCount > 0 ? (
-        <div className="rounded-panel border border-zk-warn-bd bg-zk-warn-bg/50 px-4 py-3 text-sm text-zk-warn-fg">
-          <p className="font-bold">
-            {legacyCount} {legacyCount === 1 ? "key" : "keys"} can&apos;t be copied
-          </p>
-          <p className="mt-0.5 text-xs">
-            They were issued before keys could be copied again. Choose More, then Get a new key, for one you can copy;
-            the new key stays on the same row.
-          </p>
-        </div>
-      ) : null}
 
       {visible.length === 0 ? (
         <p className={`${agentsMutedClass} ${agentsSurface} p-6`}>

@@ -7,9 +7,6 @@ export const AGENTS_DOCK_HEIGHT = 76;
 /** How many other people's agents stand at the right of the bar (#dock-others). */
 export const OTHER_DOCK_AGENTS_MAX = 3;
 
-/** An agent holding work right now: working on a claim, stuck on one, or waiting on its owner. */
-const ACTIVE_STATUSES = new Set(["working", "stuck", "waiting"]);
-
 /**
  * #1704: whether another person's agent stands in the bar at all. An offline agent (no work held, not seen for 24
  * hours: lib/dashboard-overview.ts `classifyAgentStatus`) has done nothing in a while and is left out.
@@ -18,27 +15,104 @@ export function recentDockAgent(agent: { status: string }): boolean {
   return agent.status !== "offline";
 }
 
+/** Picked up or delivered within this long: the first group, leftmost in the bar (#1725). */
+export const RECENT_ACTIVITY_MS = 12 * 60 * 60 * 1000;
+/** The span of the second group: tickets delivered or in progress in it (#1725). */
+export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** What an agent did lately in an organisation (lib/agent-activity.ts reads it). */
+export type AgentActivity = {
+  /** When it last picked up or delivered a ticket, in ms, if within RECENT_ACTIVITY_MS; else null. */
+  recentAt: number | null;
+  /** Tickets it delivered in the last 7 days, each once. */
+  deliveredLastWeek: number;
+  /** Tickets it holds and hasn't delivered yet. */
+  inProgress: number;
+  /** Tickets it delivered in the last 7 days or has in progress, each once. */
+  weekScore: number;
+};
+
+/** The two groups an agent is active in (#1725), or inactive when in neither. */
+export type ActivityGroup = "recent" | "week" | "inactive";
+
+/** What puts an agent in a group; missing reads as nothing done. */
+type GroupSignals = { recentAt?: number | null; weekScore?: number } | null | undefined;
+
+export function activityGroup(activity: GroupSignals): ActivityGroup {
+  if (activity?.recentAt != null) return "recent";
+  if ((activity?.weekScore ?? 0) > 0) return "week";
+  return "inactive";
+}
+
+/** Active (#1725): in either group. An active agent looks green and glows; any other is Idle, in blue. */
+export function isActive(activity: GroupSignals): boolean {
+  return activityGroup(activity) !== "inactive";
+}
+
+const GROUP_ORDER: Record<ActivityGroup, number> = { recent: 0, week: 1, inactive: 2 };
+
 /**
- * Which of other people's agents stand in the bar, in order (#dock-others): the active ones first, the one that
- * contributed most first among them; then the rest, again the one that contributed most first. Contributions are
- * the work each delivered in this organisation. Ties keep the order given. At most `max` of them.
+ * The bar's order (#1725): first whoever picked up or delivered something in the last 12 hours, the latest first;
+ * then whoever delivered or has in progress the most tickets of the last 7 days; then the inactive. Each agent is in
+ * one place only. Ties go to `tieBreak`, then to the order given.
  */
-export function rankOtherDockAgents<T extends { id: string; status: string }>(
+export function compareByActivity(
+  a: GroupSignals,
+  b: GroupSignals,
+): number {
+  const ga = activityGroup(a);
+  const gb = activityGroup(b);
+  if (ga !== gb) return GROUP_ORDER[ga] - GROUP_ORDER[gb];
+  if (ga === "recent") return (b?.recentAt ?? 0) - (a?.recentAt ?? 0) || (b?.weekScore ?? 0) - (a?.weekScore ?? 0);
+  return (b?.weekScore ?? 0) - (a?.weekScore ?? 0);
+}
+
+/**
+ * Which of other people's agents stand in the bar, in order (#dock-others, #1725): by compareByActivity, ties to
+ * everything each delivered in this organisation, then the order given. At most `max` of them; when fewer are active,
+ * the inactive fill the rest.
+ */
+export function rankOtherDockAgents<T extends { id: string }>(
   agents: T[],
-  contributions: Map<string, number>,
+  activity: Map<string, GroupSignals>,
+  deliveredInAll: Map<string, number>,
   max = OTHER_DOCK_AGENTS_MAX,
 ): T[] {
-  const active = (agent: T) => (ACTIVE_STATUSES.has(agent.status) ? 0 : 1);
   return agents
     .map((agent, index) => ({ agent, index }))
     .sort(
       (a, b) =>
-        active(a.agent) - active(b.agent) ||
-        (contributions.get(b.agent.id) ?? 0) - (contributions.get(a.agent.id) ?? 0) ||
+        compareByActivity(activity.get(a.agent.id), activity.get(b.agent.id)) ||
+        (deliveredInAll.get(b.agent.id) ?? 0) - (deliveredInAll.get(a.agent.id) ?? 0) ||
         a.index - b.index,
     )
     .slice(0, max)
     .map(({ agent }) => agent);
+}
+
+/**
+ * Which of your own agents stand in the middle of the bar, in order (#1725): any that needs you (waiting or stuck)
+ * first, then by compareByActivity. While any is active or needs you, the inactive ones are left out, so the one you
+ * use isn't crowded by one you don't; with none active, they all stand there, Idle.
+ */
+export function ownDockAgents<T extends { status: string; recentAt?: number | null; weekScore?: number }>(agents: T[]): T[] {
+  const needsYou = (agent: T) => agent.status === "waiting" || agent.status === "stuck";
+  const shown = (agent: T) => needsYou(agent) || isActive(agent);
+  const sorted = agents
+    .map((agent, index) => ({ agent, index }))
+    .sort((a, b) => Number(needsYou(b.agent)) - Number(needsYou(a.agent)) || compareByActivity(a.agent, b.agent) || a.index - b.index)
+    .map(({ agent }) => agent);
+  return sorted.some(shown) ? sorted.filter(shown) : sorted;
+}
+
+/**
+ * What an idle agent says in the bar (#1725): an active one says what it delivered in the last 7 days ("6 delivered"),
+ * or Active when it delivered nothing yet; null for an inactive one or one that isn't idle, so it says its status.
+ */
+export function activeIdleLabel(agent: { status: string; doneLastWeek?: number; recentAt?: number | null; weekScore?: number }): string | null {
+  if (agent.status !== "idle" || !isActive(agent)) return null;
+  const done = agent.doneLastWeek ?? 0;
+  return done > 0 ? `${done} delivered` : "Active";
 }
 
 /** How many of your own agents stand in the bar at most. */

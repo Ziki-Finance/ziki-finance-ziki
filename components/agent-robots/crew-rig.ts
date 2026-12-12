@@ -44,7 +44,8 @@ export { CREW_LOOKS, CREW_LOOK_LIST, type CrewLookName } from "@/components/agen
 /** The figure's box, in drawing units, and where its hips sit in it. A big head on a small body. */
 export const CREW_SIZE = { width: 32, height: 60, hipX: 16, hipY: 41 } as const;
 
-/** Joint angles in radians. A limb points down at 0; a negative angle swings it forward (to the right). */
+/** Joint angles in radians. A limb points down at 0; a negative angle swings it forward (to the right). The front arm
+ * and leg are the figure's left ones. */
 export type CrewPose = {
   /** The whole body's lift (a step's bob, a breath). */
   bob: number;
@@ -59,4 +60,20 @@ export type CrewPose = {
   frontKnee: number;
   backHip: number;
   backKnee: number;
+  /*
+   * The joints only a figure with depth has: the flat crew, seen from the side, leaves them out, and a pose that
+   * does not name one leaves it at rest (0). Seen from the side an animation must still read without them.
+   */
+  /** The body tipping to its left (positive) or right. */
+  sway?: number;
+  /** The whole figure turning on the spot, to its left (positive) or right. */
+  turn?: number;
+  /** The head turning to its left (positive) or right. */
+  headTurn?: number;
+  /** Each arm lifted out sideways from the body (positive), or drawn across it (negative). */
+  frontArmOut?: number;
+  backArmOut?: number;
+  /** Each leg stepped out sideways. */
+  frontLegOut?: number;
+  backLegOut?: number;
 };
