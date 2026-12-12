@@ -1,5 +1,5 @@
 import type * as T from "three";
-import type { CrewColours } from "@/components/agent-robots/crew-rig";
+import { CREW_SIZE, type CrewColours, type CrewPose } from "@/components/agent-robots/crew-rig";
 
 /**
  * The 3D office's furniture and people (#1723), each built from a few boxes and cylinders, with small drawn pictures
@@ -502,7 +502,44 @@ export function windowPane(kit: Kit): T.Group {
 }
 
 export type Pose = "desk" | "sofa" | "stand";
-export type Person = { group: T.Group; arms: T.Object3D[]; body: T.Object3D; pose: Pose };
+/** A person and their joints. The front arm and leg are their left ones, as in a pose (crew-rig.ts); one sitting has no leg joints. */
+export type Person = {
+  group: T.Group;
+  pose: Pose;
+  figure: T.Object3D;
+  body: T.Object3D;
+  head: T.Object3D;
+  shoulders: [T.Object3D, T.Object3D];
+  elbows: [T.Object3D, T.Object3D];
+  hips: [T.Object3D, T.Object3D] | null;
+  knees: [T.Object3D, T.Object3D] | null;
+};
+
+/** How tall a standing person's hips are, and so how big one of a pose's drawing units is here. */
+const HIP = 0.86;
+const UNIT = HIP / (CREW_SIZE.height - CREW_SIZE.hipY);
+
+/**
+ * Puts a person in a pose from the shared animations (crew-animations.ts). A pose's angles are a side view's: a limb
+ * hangs at 0 and swings forward when negative, which here is a turn the other way about the axis across the body.
+ * One sitting keeps their seat: only the body, head and arms move.
+ */
+export function setPose(p: Person, pose: CrewPose): void {
+  if (p.hips && p.knees) {
+    p.figure.position.y = pose.bob * UNIT;
+    p.figure.rotation.y = pose.turn ?? 0;
+    [[pose.frontHip, pose.frontKnee, pose.frontLegOut], [pose.backHip, pose.backKnee, pose.backLegOut]].forEach(([hip, knee, out], i) => {
+      p.hips![i]!.rotation.set(-(hip ?? 0), 0, (i ? 1 : -1) * (out ?? 0));
+      p.knees![i]!.rotation.x = -(knee ?? 0);
+    });
+  }
+  p.body.rotation.set(-pose.torso, 0, pose.sway ?? 0);
+  p.head.rotation.set(-pose.head, pose.headTurn ?? 0, 0);
+  [[pose.frontShoulder, pose.frontElbow, pose.frontArmOut], [pose.backShoulder, pose.backElbow, pose.backArmOut]].forEach(([shoulder, elbow, out], i) => {
+    p.shoulders[i]!.rotation.set(-(shoulder ?? 0), 0, (i ? 1 : -1) * (0.04 + (out ?? 0)));
+    p.elbows[i]!.rotation.x = -(elbow ?? 0);
+  });
+}
 
 const TIES = [0xd84a4a, 0x2f5fc4, 0x3fa56a, 0x8f6fd8];
 
@@ -515,7 +552,12 @@ export function person(kit: Kit, c: CrewColours, pose: Pose, seed: number, seatY
   const { THREE, block, tube } = kit;
   const group = new THREE.Group();
   const seated = pose !== "stand";
-  const hip = seated ? seatY + 0.07 : 0.86;
+  const hip = seated ? seatY + 0.07 : HIP;
+  // Everything that lifts and turns with them hangs on the figure.
+  const figure = new THREE.Group();
+  group.add(figure);
+  const hips: T.Object3D[] = [];
+  const knees: T.Object3D[] = [];
   for (const side of [-1, 1]) {
     if (seated) {
       block(group, [0.14, 0.13, 0.46], [side * 0.09, hip, -0.2], c.trousers);
@@ -523,14 +565,25 @@ export function person(kit: Kit, c: CrewColours, pose: Pose, seed: number, seatY
       block(group, [0.13, 0.07, 0.24], [side * 0.09, 0.05, -0.44], c.shoe);
       block(group, [0.135, 0.02, 0.25], [side * 0.09, 0.01, -0.44], c.shoeBack);
     } else {
-      block(group, [0.14, hip - 0.08, 0.15], [side * 0.09, (hip - 0.08) / 2 + 0.08, 0], side < 0 ? c.trousers : c.trousersBack);
-      block(group, [0.14, 0.07, 0.25], [side * 0.09, 0.05, -0.05], c.shoe);
-      block(group, [0.145, 0.02, 0.26], [side * 0.09, 0.01, -0.05], c.shoeBack);
+      // A leg that bends: a thigh from the hip, and a shin with its shoe from the knee.
+      const cloth = side < 0 ? c.trousers : c.trousersBack;
+      const hipJoint = new THREE.Group();
+      hipJoint.position.set(side * 0.09, hip, 0);
+      block(hipJoint, [0.14, 0.42, 0.15], [0, -0.19, 0], cloth);
+      const knee = new THREE.Group();
+      knee.position.y = -0.4;
+      block(knee, [0.135, 0.38, 0.145], [0, -0.19, 0], cloth);
+      block(knee, [0.14, 0.07, 0.25], [0, -0.41, -0.05], c.shoe);
+      block(knee, [0.145, 0.02, 0.26], [0, -0.45, -0.05], c.shoeBack);
+      hipJoint.add(knee);
+      figure.add(hipJoint);
+      hips.push(hipJoint);
+      knees.push(knee);
     }
   }
   const body = new THREE.Group();
   body.position.y = hip;
-  group.add(body);
+  figure.add(body);
 
   // What they wear: a shirt with its collar, and over it a jacket and tie, a jumper, or nothing more.
   const outfit = Math.floor(chance(seed + 1) * 3);
@@ -603,31 +656,37 @@ export function person(kit: Kit, c: CrewColours, pose: Pose, seed: number, seatY
     for (const side of [-1, 1]) block(head, [0.025, 0.14, 0.18], [side * 0.143, 0.08, 0.03], c.hair);
   }
 
-  // The arms: an upper arm from the shoulder and a forearm from the elbow, bent to what they are doing.
-  const holds = pose === "stand" ? Math.floor(chance(seed + 4) * 4) : -1; // 0 a mug, 1 a folder, 2 headphones, 3 nothing
-  const arms: T.Object3D[] = [];
+  // The arms: an upper arm from the shoulder and a forearm from the elbow. Standing, the front hand has something in
+  // it, as the crew's does its device.
+  const holds = pose === "stand" ? Math.floor(chance(seed + 4) * 4) : -1; // 0 a mug, 1 a folder, 2 headphones and a phone, 3 a tablet
+  const shoulders: T.Object3D[] = [];
+  const elbows: T.Object3D[] = [];
   for (const side of [-1, 1]) {
-    const lifted = side === 1 && (holds === 0 || holds === 1);
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.245, 0.47, 0);
-    shoulder.rotation.x = pose === "desk" ? 0.45 : pose === "sofa" ? 0.35 : lifted ? 0.15 : 0.03;
-    shoulder.rotation.z = side * -0.04;
+    shoulder.rotation.x = pose === "sofa" ? 0.35 : 0.03;
+    shoulder.rotation.z = side * 0.04;
     block(shoulder, [0.11, 0.26, 0.12], [0, -0.11, 0], c.sleeve);
     const elbow = new THREE.Group();
     elbow.position.y = -0.24;
-    elbow.rotation.x = pose === "desk" ? 0.95 : pose === "sofa" ? 0.75 : lifted ? 1.35 : 0.1;
-    elbow.userData.rest = elbow.rotation.x;
+    elbow.rotation.x = pose === "sofa" ? 0.75 : 0.1;
     block(elbow, [0.1, 0.24, 0.11], [0, -0.1, 0], c.sleeveBack);
     block(elbow, [0.105, 0.035, 0.115], [0, -0.2, 0], outfit === 0 ? 0xffffff : c.uniformShade);
     block(elbow, [0.09, 0.09, 0.1], [0, -0.26, 0], c.skin);
-    if (lifted && holds === 0) {
+    if (side === -1 && holds === 0) {
       tube(elbow, [0.04, 0.035], 0.09, [0, -0.3, -0.07], pick([0xd84a4a, 0xffffff, 0x4fae5a], seed + 5)).rotation.x = -1.45;
-    } else if (lifted) {
-      block(elbow, [0.04, 0.3, 0.24], [-0.09, -0.2, -0.02], pick([0x8f6fd8, 0xe9963a, 0x3f6fd8], seed + 5));
+    } else if (side === -1 && holds === 1) {
+      block(elbow, [0.04, 0.3, 0.24], [0.09, -0.2, -0.02], pick([0x8f6fd8, 0xe9963a, 0x3f6fd8], seed + 5));
+    } else if (side === -1 && holds >= 2) {
+      // A phone or a tablet, lying in the hand with its screen up.
+      const w = holds === 2 ? 0.09 : 0.2;
+      block(elbow, [w, w * 1.5, 0.018], [0, -0.28, -0.07], 0x2b313c);
+      block(elbow, [w - 0.02, w * 1.5 - 0.03, 0.01], [0, -0.28, -0.082], 0x9ddcf2, "glow");
     }
     shoulder.add(elbow);
     body.add(shoulder);
-    arms.push(elbow);
+    shoulders.push(shoulder);
+    elbows.push(elbow);
   }
   if (holds === 2) {
     block(head, [0.31, 0.03, 0.05], [0, 0.215, 0.02], 0x2b2f36);
@@ -641,5 +700,11 @@ export function person(kit: Kit, c: CrewColours, pose: Pose, seed: number, seatY
     const glow = kit.plate(group, [0.3, 0.18], [0, hip + 0.19, -0.42], pick(SCREENS, seed + 6));
     glow.rotation.x = -0.25;
   }
-  return { group, arms, body, pose };
+  return {
+    group, pose, figure, body, head,
+    shoulders: shoulders as [T.Object3D, T.Object3D],
+    elbows: elbows as [T.Object3D, T.Object3D],
+    hips: seated ? null : (hips as [T.Object3D, T.Object3D]),
+    knees: seated ? null : (knees as [T.Object3D, T.Object3D]),
+  };
 }
