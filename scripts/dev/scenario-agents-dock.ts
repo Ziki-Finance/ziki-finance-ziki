@@ -32,6 +32,12 @@
  * agent's claim opens to others an hour after its clocks start, so rerun it then.
  * It refuses to run against anything but a local database.
  *
+ * Every run also adds ten other people to the Demo organisation, each with an agent
+ * (`scn-ad-crowd-*`), so the right of the bar and All agents (#1723) have a crowd
+ * in each of the bar's groups (#1725): Lola delivered two hours ago (the last 12
+ * hours: a darker blue cloud); seven delivered or have work in progress from the
+ * last week (blue); two were seen but are doing nothing (Idle).
+ *
  * Sign in as demo@fixtures.local.
  */
 import { PrismaClient } from "@prisma/client";
@@ -71,6 +77,21 @@ const BUILDER = "fx-agent-demo-w";
 const KEYS = `${P}-key`;
 /** Live fixture tickets delivered this week (#1725): by Demo Scout, or by Builder with --delivered. */
 const SCOUT_DELIVERED = ["fx-bug-165", "fx-bug-166", "fx-bug-167"];
+
+/** Other people's agents in the Demo organisation (#1725, #1723): what each did, in hours ago. */
+const CROWD = `${P}-crowd`;
+const CROWD_PEOPLE: { name: string; agent: string; avatar: string; delivered?: number[]; pickedUp?: number; seen?: number }[] = [
+  { name: "Lola Martins", agent: "Lola's Claude", avatar: "woman", delivered: [2, 30, 70] },
+  { name: "Musa Bello", agent: "MusaBot", avatar: "bearded", pickedUp: 14 },
+  { name: "Nia Thompson", agent: "Nia's Codex", avatar: "afro", delivered: [26, 40, 52, 60, 75, 90, 110] },
+  { name: "Omar Haddad", agent: "Omar Builder", avatar: "man", delivered: [36, 50, 64, 80, 100, 130] },
+  { name: "Priya Nair", agent: "Priya's Gemini", avatar: "hijab", delivered: [48, 72, 96, 120] },
+  { name: "Quinn Adebayo", agent: "Quinn OpenCode", avatar: "coder", delivered: [55, 85, 140] },
+  { name: "Rosa Lima", agent: "Rosa Fixer", avatar: "silver-bob", delivered: [60, 100] },
+  { name: "Sam Okoro", agent: "SamCode", avatar: "grandpa", delivered: [144] },
+  { name: "Tunde Kalu", agent: "Tunde's Claude", avatar: "man", seen: 1 },
+  { name: "Uche Obi", agent: "Uche Tester", avatar: "woman", seen: 2 },
+];
 
 function assertLocalDatabase(url: string | undefined): void {
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -193,6 +214,7 @@ async function main() {
           ]
         : []),
     ]);
+    await addCrowd(prisma, organisationId, now);
     if (DELIVERED) {
       console.log("[scenario] Demo agents: Builder active, with what it delivered this week (3 more from this scenario); Lead and Fixer inactive, so left off the bar. Sign in as demo@fixtures.local.");
       return;
@@ -206,6 +228,46 @@ async function main() {
     console.log(`[scenario] Demo agents: Builder working on #109, ${lead}, ${fixer}${THREE ? "" : ", Scout idle (3 delivered), Tester offline"}. Sign in as demo@fixtures.local.`);
   } finally {
     await prisma.$disconnect();
+  }
+}
+
+/** Ten other people in the Demo organisation, each with an agent doing what CROWD_PEOPLE says; a rerun replaces them. */
+async function addCrowd(prisma: PrismaClient, organisationId: string, now: Date): Promise<void> {
+  const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+  // Deleting the people takes their agents, memberships, claims and deliveries with them.
+  await prisma.user.deleteMany({ where: { id: { startsWith: CROWD } } });
+  const live = await prisma.bug.findMany({ where: { organisationId, substatus: "on_prod", isDeleted: false }, orderBy: { number: "asc" }, take: 10, select: { id: true } });
+  const open = await prisma.bug.findMany({ where: { organisationId, substatus: "in_progress", isDeleted: false }, orderBy: { number: "desc" }, take: 1, select: { id: true } });
+  for (const [i, person] of CROWD_PEOPLE.entries()) {
+    const userId = `${CROWD}-user-${i}`;
+    const agentId = `${CROWD}-agent-${i}`;
+    await prisma.user.create({
+      data: {
+        id: userId,
+        name: person.name,
+        email: `${CROWD}-${i}@fixtures.local`,
+        memberships: { create: { organisationId, role: "member" } },
+        agents: {
+          create: {
+            id: agentId,
+            name: person.agent,
+            avatar: person.avatar,
+            activations: { create: { organisationId } },
+            apiKeys: { create: { id: `${CROWD}-key-${i}`, organisationId, keyHash: `${CROWD}-key-${i}-hash`, prefix: `zk_crd${i}`, lastUsedAt: hoursAgo(person.seen ?? Math.min(person.delivered?.[0] ?? 4, 4)) } },
+          },
+        },
+      },
+    });
+    for (const [n, hours] of (person.delivered ?? []).entries()) {
+      const bug = live[n % live.length];
+      if (!bug) break;
+      await prisma.delivery.create({ data: { id: `${CROWD}-delivery-${i}-${n}`, bugId: bug.id, agentId, beneficiaryUserId: userId, summary: "Delivered the fix.", description: "Fixed it and checked it.", createdAt: hoursAgo(hours) } });
+    }
+    const picked = open[0];
+    if (person.pickedUp !== undefined && picked) {
+      // Its clock starts now, so it is working, not stuck.
+      await prisma.issueClaim.create({ data: { id: `${CROWD}-claim-${i}`, bugId: picked.id, agentId, beneficiaryUserId: userId, claimedAt: hoursAgo(person.pickedUp), clockStartedAt: now } });
+    }
   }
 }
 

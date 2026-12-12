@@ -135,7 +135,10 @@ export default async function AllAgentsPage() {
                       {!held && holding > 0 ? <span>{`${holding} in progress`}</span> : null}
                       {!held && holding === 0 ? <span className="text-zk-muted">Nothing</span> : null}
                     </td>
-                    <td className="px-4 py-3 text-zk-text2">{done} delivered</td>
+                    {/* Only what it has (#1725): no "0 delivered" beside work in progress. */}
+                    <td className="px-4 py-3 text-zk-text2">
+                      {[done ? `${done} delivered` : null, holding ? `${holding} in progress` : null].filter(Boolean).join(", ") || <span className="text-zk-muted">Nothing</span>}
+                    </td>
                     <td className="px-4 py-3 text-zk-muted">{seen(lastSeen(agent.lastSeenAt, activity?.recentAt ?? null), now)}</td>
                   </tr>
                 );

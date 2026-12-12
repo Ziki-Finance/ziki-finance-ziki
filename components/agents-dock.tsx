@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { agentPageHref, ALL_AGENTS_HREF, LEADERBOARD_HREF, MANAGE_AGENTS_HREF } from "@/lib/header-nav";
 import { avatarFor } from "@/lib/agents/avatars";
-import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, activeIdleLabel, compareByActivity, dockVisibleOn, isActive, ownDockAgents, leaderboardVisible } from "@/lib/agents-dock";
+import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, activeIdleLabel, activityGroup, compareByActivity, dockVisibleOn, isActive, ownDockAgents, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
@@ -752,7 +752,7 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
                     stagger={i * 3000}
                     lines={cloudLines(agent)}
                     title={cloudTitle(agent)}
-                    active={isActive(agent)}
+                    tone={activityGroup(agent)}
                   />
                 </div>
                 <button
@@ -801,38 +801,44 @@ function Boast({ text }: { text: string }) {
 function cloudLines(agent: DockAgent): string[] {
   // #1725: out of both groups it is inactive, and its cloud just says so.
   if (!isActive(agent)) return ["Idle"];
-  const lines = [`${agent.doneLastWeek ?? 0} delivered`];
+  // Only what it has: no "0 delivered" beside work in progress (#1725).
+  const lines: string[] = [];
+  if (agent.doneLastWeek) lines.push(`${agent.doneLastWeek} delivered`);
   if (agent.inProgress) lines.push(`${agent.inProgress} in progress`);
   if (agent.inReview) lines.push(`${agent.inReview} in review`);
-  return lines;
+  return lines.length ? lines : ["Active"];
 }
 
 /** The same, said in full, for its tooltip. */
 function cloudTitle(agent: DockAgent): string {
   if (!isActive(agent)) return "Idle: nothing picked up or delivered in the last 7 days";
   const tickets = (n: number) => `${n} ${n === 1 ? "ticket" : "tickets"}`;
-  const parts = [`${tickets(agent.doneLastWeek ?? 0)} delivered in the last 7 days`];
+  const parts: string[] = [];
+  if (agent.doneLastWeek) parts.push(`${tickets(agent.doneLastWeek)} delivered in the last 7 days`);
   if (agent.inProgress) parts.push(`${tickets(agent.inProgress)} in progress`);
   if (agent.inReview) parts.push(`${tickets(agent.inReview)} delivered and waiting on review`);
-  return parts.join("; ");
+  return parts.length ? parts.join("; ") : "Picked up or delivered a ticket in the last 12 hours";
 }
 
 /** A cloud's light blue, as the bar's clouds were: an inactive agent's (#1725). */
 const CLOUD_BLUE = "#d9ecf9";
 /** Its shade, for the streaks that give it contour. */
 const CLOUD_SHADE = "#bcd8ef";
-/** An active agent's cloud (#1725): pale green, its shade, its words, and a soft green glow around it. */
-const CLOUD_GREEN = "#d6f5e3";
-const CLOUD_GREEN_SHADE = "#a9e3c3";
+/** Each group's cloud (#1725): its fill, shade and words. Picked up or delivered in the last 12 hours is a darker
+    blue, with a soft glow; the week's work the bar's light blue; an inactive one a pale grey-blue. */
+const CLOUD_TONE = {
+  recent: { fill: "#a9d1f0", shade: "#7fb6e2", text: "text-[#2f6690] drop-shadow-[0_0_5px_rgba(59,130,246,0.45)]" },
+  week: { fill: CLOUD_BLUE, shade: CLOUD_SHADE, text: "text-[#6f93b0]" },
+  inactive: { fill: "#eef2f6", shade: "#d9e1e9", text: "text-[#9aa8b5]" },
+} as const;
 
 /**
  * A little light blue cloud with a few words in it, over an agent's name (#dock-others): a flat base with three
  * round puffs on top.
  */
-function CloudTag({ lines, title, seed, stagger, active = false }: { lines: string[]; title: string; seed: string; stagger: number; active?: boolean }) {
+function CloudTag({ lines, title, seed, stagger, tone = "week" }: { lines: string[]; title: string; seed: string; stagger: number; tone?: keyof typeof CLOUD_TONE }) {
   const puff = "absolute rounded-full";
-  const fill = active ? CLOUD_GREEN : CLOUD_BLUE;
-  const shade = active ? CLOUD_GREEN_SHADE : CLOUD_SHADE;
+  const { fill, shade, text: words } = CLOUD_TONE[tone];
   // Each drifts its own way, at its own pace, from its agent's id: the same on the server and in the browser.
   let hash = 0;
   for (const ch of seed) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -870,7 +876,7 @@ function CloudTag({ lines, title, seed, stagger, active = false }: { lines: stri
     animationDelay: `-${(hash >>> 6) % seconds}s`,
   } as CSSProperties;
   return (
-    <span title={title} style={float} className={`relative inline-block motion-safe:animate-[zk-cloud-float_8s_ease-in-out_infinite] whitespace-nowrap px-2 pb-0.5 pt-1.5 text-[8px] font-medium leading-tight ${active ? "text-[#3f9a6a] drop-shadow-[0_0_5px_rgba(16,185,129,0.55)]" : "text-[#93acc0]"}`}>
+    <span title={title} style={float} className={`relative inline-block motion-safe:animate-[zk-cloud-float_8s_ease-in-out_infinite] whitespace-nowrap px-2 pb-0.5 pt-1.5 text-[8px] font-medium leading-tight ${words}`}>
       <span aria-hidden="true" className={`${puff} inset-x-0 bottom-0 top-[5px]`} style={{ background: fill }} />
       <span aria-hidden="true" className={`${puff} left-[14%] top-[2px] size-[10px]`} style={{ background: fill }} />
       <span aria-hidden="true" className={`${puff} left-[38%] top-0 size-[13px]`} style={{ background: fill }} />
