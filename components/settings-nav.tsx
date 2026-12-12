@@ -27,9 +27,9 @@ const ORGANISATION_ITEMS = [
   { key: "lifecycle", label: "Archive or delete", icon: ICONS.archive, ownerOnly: true },
 ] as const;
 
-function NavIcon({ path }: { path: string }) {
+function NavIcon({ path, filled = false }: { path: string; filled?: boolean }) {
   return (
-    <svg className="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg className="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={path} />
     </svg>
   );
@@ -78,7 +78,7 @@ export function SettingsNav({
               return (
                 <li key={item.id}>
                   <Link href={`/settings?section=${item.id}`} aria-current={current ? "page" : undefined} className="settings-nav-link">
-                    <NavIcon path={item.icon} /><span>{item.label}</span>
+                    <NavIcon path={item.icon} filled={item.id === "security" && current} /><span>{item.label}</span>
                   </Link>
                 </li>
               );

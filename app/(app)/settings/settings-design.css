@@ -717,6 +717,100 @@
 .account-settings .org-settings-edit-row button {
   flex: 0 0 auto;
 }
+.account-settings .settings-security-heading {
+  min-height: 76px;
+  padding-bottom: 18px;
+}
+.account-settings .security-settings-page {
+  gap: 20px;
+}
+.account-settings .security-settings-content {
+  gap: 16px;
+}
+.account-settings .security-settings-card {
+  min-width: 0;
+  border-radius: var(--radius-panel);
+  border-color: var(--zk-border);
+  background: var(--zk-surface);
+  color: var(--zk-text);
+}
+.account-settings .security-sign-in-methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 24px;
+  row-gap: 0;
+}
+.account-settings .security-sign-in-methods > div:first-child {
+  grid-column: 1 / -1;
+  padding-bottom: 18px;
+}
+.account-settings .security-sign-in-methods > div:nth-child(2),
+.account-settings .security-sign-in-methods > div:nth-child(3) {
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--zk-divider);
+}
+.account-settings .security-sign-in-methods > div:nth-child(3) {
+  padding-left: 24px;
+  border-left: 1px solid var(--zk-divider);
+}
+.account-settings .security-sign-in-methods h2,
+.account-settings .security-two-factor h2 {
+  margin: 0;
+  color: var(--zk-text);
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 26px;
+}
+.account-settings .security-sign-in-methods h3 {
+  margin: 0;
+  color: var(--zk-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.account-settings .security-sign-in-methods p,
+.account-settings .security-two-factor p {
+  margin-top: 0;
+}
+.account-settings .security-sign-in-methods a {
+  color: var(--zk-accent);
+  text-underline-offset: 3px;
+}
+.account-settings .security-settings-icon {
+  color: var(--zk-blue);
+}
+.account-settings .security-two-factor > div:first-child {
+  align-items: center;
+}
+.account-settings .security-two-factor > div:first-child > div {
+  gap: 2px;
+}
+.account-settings .security-two-factor > div:nth-child(2) {
+  margin: 0;
+  color: var(--zk-text2);
+  line-height: 1.55;
+}
+.account-settings .security-settings-activity > section {
+  min-width: 0;
+  border-radius: var(--radius-panel);
+  border-color: var(--zk-border);
+  background: var(--zk-surface);
+}
+.account-settings .security-settings-activity button,
+.account-settings .security-settings-page > section a {
+  border-radius: var(--radius-control);
+}
+.account-settings .security-settings-page > section {
+  min-width: 0;
+  border-radius: var(--radius-panel);
+  border-color: var(--zk-border);
+  background: var(--zk-surface);
+}
+.account-settings .security-settings-page :is(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--zk-blue);
+  outline-offset: 2px;
+}
 @media (max-width: 639px) {
   .account-settings .settings-profile-sheet { padding: 4px 16px 18px; }
   .account-settings .settings-profile-page-heading {
@@ -778,6 +872,22 @@
   .account-settings .settings-scope-children .settings-nav-link {
     min-height: 38px;
     padding: 6px 9px;
+  }
+  .account-settings .security-sign-in-methods {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+  }
+  .account-settings .security-sign-in-methods > div:first-child {
+    grid-column: auto;
+    padding-bottom: 2px;
+  }
+  .account-settings .security-sign-in-methods > div:nth-child(2),
+  .account-settings .security-sign-in-methods > div:nth-child(3) {
+    padding: 14px 0 0;
+    border-left: 0;
+  }
+  .account-settings .security-two-factor > div:first-child {
+    align-items: flex-start;
   }
 }
 @media (max-width: 639px) {

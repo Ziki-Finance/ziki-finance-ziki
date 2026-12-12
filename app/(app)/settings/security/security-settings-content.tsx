@@ -23,7 +23,7 @@ export async function SecuritySettingsContent({ google, googleSecurity }: { goog
   const verifiedFor = proof && proof.operation === googleSecurity ? proof.operation : undefined;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="security-settings-content flex min-w-0 flex-col gap-4">
       {google === "linked" ? <p role="status" className="rounded-panel bg-zk-tint p-3 text-sm text-zk-accent">Google is connected. You can keep signing in with your password too.</p> : null}
       {google === "mismatch" ? <p role="alert" className="rounded-panel bg-zk-bad-bg p-3 text-sm text-zk-bad-fg">Google was not connected. Choose the Google account with your sign-in email, or confirm your password again if the request expired.</p> : null}
       {google === "securityMismatch" ? <p role="alert" className="rounded-panel bg-zk-bad-bg p-3 text-sm text-zk-bad-fg">Google verification failed. Choose the Google account connected to this account and try again.</p> : null}
@@ -37,9 +37,9 @@ export async function SecuritySettingsContent({ google, googleSecurity }: { goog
         twoFactorEnabled={status.enabled}
         email={account?.email ?? user.email ?? ""}
       />
-      <section className="flex flex-col gap-4 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
+      <section className="security-settings-card security-two-factor flex flex-col gap-4 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
         <div className="flex items-center gap-3.5">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zk-tint text-zk-accent" aria-hidden="true">
+          <span className="security-settings-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-zk-tint text-zk-blue" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
             </svg>

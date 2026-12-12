@@ -68,6 +68,7 @@ export default async function SettingsPage(props: {
     section?: string | string[] | undefined;
     google?: string | string[];
     googleSecurity?: string | string[];
+    view?: string | string[];
   } & { [K in keyof FinanceQuery]?: string | string[] }>;
 }) {
   const user = await requireUser();
@@ -119,7 +120,7 @@ export default async function SettingsPage(props: {
   const displayName = settings?.name ?? user.name ?? "";
 
   const securityActivity =
-    section === "security"
+    section === "security" && one(params.view) === "activity"
       ? await loadAccountSecurityActivity({
           userId: user.id,
           sessionId: (await auth().catch(() => null))?.user?.sessionId,
@@ -160,14 +161,9 @@ export default async function SettingsPage(props: {
                 </div>
                 <Link
                   href={`/users/${user.id}`}
-                  className={`${SECONDARY_ACTION} h-10 w-10 shrink-0 justify-center p-0`}
-                  aria-label="See how others see your profile"
-                  title="See how others see your profile"
+                  className="inline-flex items-center px-0 py-1 text-xs font-semibold text-zk-accent underline underline-offset-4 transition-colors hover:text-zk-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2"
                 >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
+                  See how others see you
                 </Link>
               </header>
               <section className="settings-profile-sheet" aria-label="Profile details">
@@ -233,31 +229,69 @@ export default async function SettingsPage(props: {
             </div>
           ) : null}
 
-          {/* Security (#settings-security): signing in, where you are signed in, what happened, and your data. */}
+          {/* Keep core sign-in controls here; move lower-frequency device, activity, and data tools to their own view. */}
           {section === "security" ? (
-            <div className="flex flex-col gap-4">
-              <SecuritySettingsContent google={one(params.google)} googleSecurity={one(params.googleSecurity)} />
-
-              {securityActivity ? (
+            <div className="security-settings-page flex flex-col gap-4">
+              {one(params.view) === "activity" ? (
                 <>
-                  <ActiveSessions initialSessions={securityActivity.sessions} />
-                  <LoginHistory
-                    items={securityActivity.history}
-                    totalCount={securityActivity.historyTotal}
-                  />
+                  <header className="org-settings-section-heading settings-security-heading flex flex-wrap items-center justify-between gap-4 border-b border-zk-border pb-5">
+                    <div>
+                      <h2 className="m-0 text-2xl font-bold tracking-tight text-zk-text">Devices &amp; activity</h2>
+                      <p className="org-settings-section-description">Review where you&apos;re signed in and recent account activity.</p>
+                    </div>
+                    <Link
+                      href="/settings?section=security"
+                      className="inline-flex items-center gap-1 px-0 py-1 text-xs font-semibold text-zk-accent underline underline-offset-4 transition-colors hover:text-zk-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2"
+                    >
+                      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+                        <path d="M10 3 5 8l5 5M5 8h9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      Back to Security
+                    </Link>
+                  </header>
+                  {securityActivity ? (
+                    <div className="security-settings-activity flex flex-col gap-4">
+                      <ActiveSessions initialSessions={securityActivity.sessions} />
+                      <LoginHistory
+                        items={securityActivity.history}
+                        totalCount={securityActivity.historyTotal}
+                      />
+                    </div>
+                  ) : null}
+                  <section className={card}>
+                    <div>
+                      <h2 className="m-0 text-lg font-bold text-zk-text">Connected services</h2>
+                      <p className="m-0 mt-1 text-sm text-zk-muted">Review integrations and agent activity for your account.</p>
+                    </div>
+                    <div className="flex flex-col gap-0.5">
+                      <LinkRow href="/settings/webhooks" label="Webhooks" />
+                      <LinkRow href="/settings/audit" label="Agent activity log" />
+                    </div>
+                  </section>
+                  <AccountDataSettings />
                 </>
-              ) : null}
-              <AccountDataSettings />
-              <section className={card}>
-                <div>
-                  <h2 className="m-0 text-lg font-bold text-zk-text">Connected services</h2>
-                  <p className="m-0 mt-1 text-sm text-zk-muted">Review integrations and agent activity for your account.</p>
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <LinkRow href="/settings/webhooks" label="Webhooks" />
-                  <LinkRow href="/settings/audit" label="Agent activity log" />
-                </div>
-              </section>
+              ) : (
+                <>
+                  <header className="org-settings-section-heading settings-security-heading flex flex-wrap items-center justify-between gap-4 border-b border-zk-border pb-5">
+                    <div>
+                      <h2 className="m-0 text-2xl font-bold tracking-tight text-zk-text">Security</h2>
+                      <p className="org-settings-section-description">Manage how you sign in and add extra protection to your account.</p>
+                    </div>
+                    <nav aria-label="Security views" className="flex w-fit rounded-full bg-zk-bg p-1">
+                      <Link
+                        href="/settings?section=security&view=activity"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3.5 text-[13px] font-semibold text-zk-accent transition hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue"
+                      >
+                        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                        </svg>
+                        Activities
+                      </Link>
+                    </nav>
+                  </header>
+                  <SecuritySettingsContent google={one(params.google)} googleSecurity={one(params.googleSecurity)} />
+                </>
+              )}
             </div>
           ) : null}
         </div>

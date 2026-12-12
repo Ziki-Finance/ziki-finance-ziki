@@ -29,12 +29,12 @@ export function SignInMethods({ hasPassword, googleLinked, googleConfigured, pas
   const [confirmPassword, setConfirmPassword] = useState("");
   const canSavePassword = passwordVerified && !setup?.requiresGoogleVerification;
   return (
-    <section className="flex flex-col gap-5 rounded-panel border border-zk-border bg-zk-surface p-6">
+    <section className="security-settings-card security-sign-in-methods flex flex-col gap-5 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
       <div>
         <h2 className="text-lg font-semibold">Sign-in methods</h2>
         <p className="mt-1 text-sm text-zk-muted">Manage how you sign in to {email}. Both methods use the same account.</p>
       </div>
-      <div className="flex flex-col gap-3">
+      <div className="security-sign-in-method flex flex-col gap-3">
         <h3 className="text-sm font-semibold">Email and password</h3>
         {hasPassword ? (
           <p className="text-sm text-zk-text2">{passwordEnabled ? "Password sign-in is enabled." : "Password sign-in is disabled on this site."} {passwordEnabled ? <Link href="/forgot-password" className="text-zk-accent hover:underline">Reset password</Link> : null}</p>
@@ -79,7 +79,7 @@ export function SignInMethods({ hasPassword, googleLinked, googleConfigured, pas
           </div>
         ) : <p className="text-sm text-zk-muted">{passwordEnabled ? "Sign in with Google again to confirm your account before adding a password." : "Password sign-in is disabled on this site."}</p>}
       </div>
-      <div className="flex flex-col gap-3 border-t border-zk-divider pt-5">
+      <div className="security-sign-in-method flex flex-col gap-3 border-t border-zk-divider pt-5">
         <h3 className="text-sm font-semibold">Google</h3>
         {googleLinked ? <p className="text-sm text-zk-text2">Google is connected. Your password stays available when you add or reset one.</p> : !googleConfigured ? (
           <p className="text-sm text-zk-muted">Google sign-in is not configured on this site yet.</p>
