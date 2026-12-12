@@ -23,6 +23,7 @@ export type OfficeAgent = {
   status: "working" | "waiting" | "stuck" | "idle" | "offline";
   /** The agents bar's group (#1725): an active one works at a desk; an inactive one stands about or sits on a sofa. */
   group: "recent" | "week" | "inactive";
+  deliveredLastWeek: number;
   /** What its status says, for the panel when you zoom in. */
   label: string;
 };
@@ -213,14 +214,22 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         made.group.userData.agentIndex = index;
         pickables.push(made.group);
         people.set(index, made.group);
-        // Its first name over its head; clicking it glides in, as clicking the agent does.
+        // Keep the name and weekly delivery count on the same clickable label.
         const tag = document.createElement("button");
         tag.type = "button";
         tag.textContent = firstName(agent.name);
         tag.title = `${agent.name}: ${agent.label}`;
-        tag.className = `pointer-events-auto cursor-pointer whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold shadow-sm ${LABEL_TONE[agent.group]}`;
+        tag.className = `pointer-events-auto cursor-pointer whitespace-nowrap rounded-full px-2 py-0.5 text-center text-[10px] font-bold leading-tight shadow-sm ${LABEL_TONE[agent.group]}`;
+        if (agent.deliveredLastWeek > 0) {
+          const count = document.createElement("span");
+          count.className = "block text-[9px] font-medium tabular-nums";
+          count.textContent = `${agent.deliveredLastWeek} delivered`;
+          tag.append(count);
+          tag.title += ` · ${count.textContent} in the last 7 days`;
+        }
         tag.addEventListener("click", () => zoomRef.current(index));
         const label = new CSS2DObject(tag);
+        if (agent.deliveredLastWeek > 0) label.center.set(0.5, 0.75);
         // Keep the label attached while changing seats.
         label.position.set(0, 0.84, 0);
         made.head.add(label);

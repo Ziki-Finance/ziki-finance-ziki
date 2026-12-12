@@ -98,8 +98,9 @@ export default async function AllAgentsPage() {
   // The office over the list (#1723): each agent in its cubicle, in the list's order.
   const office: OfficeAgent[] = rows.map(({ agent }) => {
     const activity = activityOf(agent.id);
-    const label = activeIdleLabel({ status: agent.status, doneLastWeek: activity?.deliveredLastWeek ?? 0, recentAt: activity?.recentAt ?? null, weekScore: activity?.weekScore ?? 0 });
-    return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status, group: activityGroup(activity), label: label ?? STATUS_LABEL[agent.status] };
+    const deliveredLastWeek = activity?.deliveredLastWeek ?? 0;
+    const label = activeIdleLabel({ status: agent.status, doneLastWeek: deliveredLastWeek, recentAt: activity?.recentAt ?? null, weekScore: activity?.weekScore ?? 0 });
+    return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status, group: activityGroup(activity), deliveredLastWeek, label: label ?? STATUS_LABEL[agent.status] };
   });
 
   return (
