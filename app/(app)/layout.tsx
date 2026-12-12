@@ -238,6 +238,20 @@ export default async function AppLayout({
   // Members of this organisation, for the Leaderboard link: nobody ranks against no one. Null when it couldn't be read.
   let memberCount: number | null = null;
   const dockOrganisationId = organisationId;
+  // The tickets each agent delivered here in the last 7 days: one per ticket, however many times it delivered on it.
+  // The agents bar shows it and ranks by it (#1725).
+  const ticketsDeliveredLastWeek = async (orgId: string, agentIds: string[]) => {
+    const counts = new Map<string, number>();
+    if (!agentIds.length) return counts;
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    const rows = await prisma.delivery.findMany({
+      where: { agentId: { in: agentIds }, createdAt: { gte: weekAgo }, bug: { organisationId: orgId } },
+      distinct: ["agentId", "bugId"],
+      select: { agentId: true },
+    });
+    for (const row of rows) counts.set(row.agentId, (counts.get(row.agentId) ?? 0) + 1);
+    return counts;
+  };
   if (organisationId) {
     try {
       memberCount = await prisma.membership.count({ where: { organisationId } });
@@ -250,21 +264,22 @@ export default async function AppLayout({
       const ids = agents.map((agent) => agent.id);
       const startOfToday = new Date();
       startOfToday.setHours(0, 0, 0, 0);
-      const [earned, activity, pending] = await Promise.all([
+      const [earned, activity, pending, doneLastWeek] = await Promise.all([
         agentEarnings(prisma, dockOrganisationId ?? organisationId, ids),
         agentActivity(prisma, dockOrganisationId ?? organisationId, ids, startOfToday),
         personUnreadByAgent(user.id),
+        ticketsDeliveredLastWeek(dockOrganisationId ?? organisationId, ids),
       ]);
       // #messages: an agent that wrote to you stands first in the dock, as needing you.
       dockAgents = agents.map((agent) => {
         const unreadMessages = pending.get(agent.id) ?? 0;
-        return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: unreadMessages > 0 ? "waiting" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: earned.get(agent.id) ?? 0, ...(activity.get(agent.id) ?? { comments: 0, ziksToday: 0 }), unreadMessages };
+        return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: unreadMessages > 0 ? "waiting" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: earned.get(agent.id) ?? 0, ...(activity.get(agent.id) ?? { comments: 0, ziksToday: 0 }), unreadMessages, doneLastWeek: doneLastWeek.get(agent.id) ?? 0 };
       });
     } catch (error) {
       console.error("[layout] agents failed", error);
     }
     try {
-      // Shown whether or not you have an agent yet: the active ones first, then by what each contributed here.
+      // Shown whether or not you have an agent yet: whoever delivered most first (#1725).
       // #1704: agents that haven't done anything for a day are left out of the bar.
       const candidates = (await loadOwnAgents({ userId: user.id, organisationId, others: true })).filter((agent) => recentDockAgent(agent));
       const contributed = candidates.length
@@ -274,7 +289,8 @@ export default async function AppLayout({
             _count: { _all: true },
           })
         : [];
-      const others = rankOtherDockAgents(candidates, new Map(contributed.map((row) => [row.agentId, row._count._all])));
+      const doneLastWeek = await ticketsDeliveredLastWeek(organisationId, candidates.map((agent) => agent.id));
+      const others = rankOtherDockAgents(candidates, doneLastWeek, new Map(contributed.map((row) => [row.agentId, row._count._all])));
       // What each has to tell in the bar: the things it delivered today (pull requests or other work), here.
       const startOfDay = new Date();
       startOfDay.setHours(0, 0, 0, 0);
@@ -286,17 +302,6 @@ export default async function AppLayout({
           })
         : [];
       const deliveredToday = new Map(delivered.map((row) => [row.agentId, row._count._all]));
-      // The tickets each delivered in the last 7 days: one per ticket, however many times it delivered on it.
-      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      const doneRows = others.length
-        ? await prisma.delivery.findMany({
-            where: { agentId: { in: others.map((agent) => agent.id) }, createdAt: { gte: weekAgo }, bug: { organisationId } },
-            distinct: ["agentId", "bugId"],
-            select: { agentId: true },
-          })
-        : [];
-      const doneLastWeek = new Map<string, number>();
-      for (const row of doneRows) doneLastWeek.set(row.agentId, (doneLastWeek.get(row.agentId) ?? 0) + 1);
       // What each holds now: work in progress, and work it delivered that waits on review (its clock stands still from
       // its delivery until the work is sent back).
       const held = others.length

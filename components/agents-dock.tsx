@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { agentPageHref, LEADERBOARD_HREF, MANAGE_AGENTS_HREF } from "@/lib/header-nav";
 import { avatarFor } from "@/lib/agents/avatars";
-import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
+import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, deliveredInsteadOfIdle, dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
@@ -42,7 +42,7 @@ export type DockAgent = {
   unreadMessages: number;
   /** Things it delivered today, pull requests or other work (other people's agents only, #dock-others). */
   deliveredToday?: number;
-  /** Other people's agents (#dock-others): the tickets it delivered in the last 7 days, in this organisation. */
+  /** The tickets it delivered in the last 7 days, in this organisation (#dock-others; your own too, #1725). */
   doneLastWeek?: number;
   /** Other people's agents: the tickets it is working on now, and the ones it delivered that wait on review. */
   inProgress?: number;
@@ -57,6 +57,11 @@ const CREW_BAR_SCALE = 0.65;
 /** Where an agent in the bar leads: its page. */
 function agentHref(agent: DockAgent): string {
   return agentPageHref(agent.username);
+}
+
+/** What an agent's status says: an idle one that delivered says how many instead of Idle (#1725). */
+function statusLabel(agent: Pick<DockAgent, "status" | "doneLastWeek">): string {
+  return deliveredInsteadOfIdle(agent) ?? STATUS_LABEL[agent.status];
 }
 
 const STATUS_LABEL: Record<DockAgent["status"], string> = {
@@ -144,12 +149,13 @@ export function AgentsDock({
   memberCount?: number | null;
 }) {
   const prefs = useDockPrefs();
-  // Three of the others stand there, in the order they come (active first, then by what they contributed).
+  // Three of the others stand there, in the order they come (whoever delivered most first, #1725).
   const others = allOthers.slice(0, OTHER_DOCK_AGENTS_MAX);
   // Workstream (#workstream), in the Agents menu: this page's project, else the person's default.
   const workstreamRef = useProjectRef() ?? defaultProjectSlug;
   const router = useRouter();
-  const all = [...given].sort((a, b) => RANK[a.status] - RANK[b.status]);
+  // Who needs you first; among the same status, whoever delivered most (#1725).
+  const all = [...given].sort((a, b) => RANK[a.status] - RANK[b.status] || (b.doneLastWeek ?? 0) - (a.doneLastWeek ?? 0));
   // The ones hidden from the dock leave its floor and button; the panel still lists them, to show them again.
   const hiddenIds = new Set(prefs.hidden);
   // At most two of your own stand in the bar; the rest are on their page.
@@ -448,7 +454,7 @@ export function AgentsDock({
               <Link
                 href={agentHref(agent)}
                 onClick={close}
-                aria-label={`${agent.name}, ${STATUS_LABEL[agent.status]}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
+                aria-label={`${agent.name}, ${statusLabel(agent)}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
                 data-agent-trigger
                 className="absolute bottom-0 -translate-x-1/2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-electric-blue"
                 style={pixelOnFloor ? { width: HIT_W, height: HIT_H } : { width: FIGURE + 8, height: FIGURE + 8, bottom: FIGURE_LIFT - 4 }}
@@ -516,7 +522,7 @@ export function AgentsDock({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold text-zk-text2">{agent.name}</span>
-                        <span className="block truncate text-zk-muted">{`${STATUS_LABEL[agent.status]} · ${plain(agent.activity)}`}</span>
+                        <span className="block truncate text-zk-muted">{`${statusLabel(agent)} · ${plain(agent.activity)}`}</span>
                       </span>
                       <button
                         type="button"
@@ -685,7 +691,7 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
             {/* Big, it works at its desk, with room for the desk beside it. */}
             {bigCast ? <CrewStage members={[{ look: bigCast.look, animation: "type" }]} slotWidth={50} scale={6} /> : null}
             <p className="m-0 text-sm font-bold text-zk-text">{big.name}</p>
-            <p className="m-0 max-w-[16rem] text-center text-xs text-zk-muted">{STATUS_LABEL[big.status]}. {plain(big.activity)}</p>
+            <p className="m-0 max-w-[16rem] text-center text-xs text-zk-muted">{statusLabel(big)}. {plain(big.activity)}</p>
             <Link href={agentHref(big)} className="text-xs font-bold text-zk-accent underline">Open its page</Link>
           </section>
         </div>
@@ -730,8 +736,8 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
                   type="button"
                   onClick={() => setBig(big?.id === agent.id ? null : agent)}
                   aria-expanded={big?.id === agent.id}
-                  title={`${agent.name}: ${STATUS_LABEL[agent.status]}. ${plain(agent.activity)}`}
-                  aria-label={`${agent.name}, ${STATUS_LABEL[agent.status]}: ${plain(agent.activity)}. Show it big`}
+                  title={`${agent.name}: ${statusLabel(agent)}. ${plain(agent.activity)}`}
+                  aria-label={`${agent.name}, ${statusLabel(agent)}: ${plain(agent.activity)}. Show it big`}
                   className="pointer-events-auto block cursor-pointer whitespace-nowrap rounded-md px-1 text-[10px] font-semibold leading-tight text-zk-text2 hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
                 >
                   {firstName(agent.name)}
@@ -1022,19 +1028,19 @@ const STATUS_TEXT: Record<DockAgent["status"], string> = {
  * What an agent is doing, as a word and an icon, so it reads without colour,
  * motion or hover. Compact (a narrow nameplate) drops the box.
  */
-function StatusChip({ status, compact = false }: { status: DockAgent["status"]; compact?: boolean }) {
+function StatusChip({ status, label = STATUS_LABEL[status], compact = false }: { status: DockAgent["status"]; label?: string; compact?: boolean }) {
   if (compact) {
     return (
       <span className={`inline-flex max-w-full items-center gap-[3px] whitespace-nowrap text-[11px] font-bold ${STATUS_TEXT[status]}`}>
         <StatusIcon status={status} size={11} />
-        {STATUS_LABEL[status]}
+        {label}
       </span>
     );
   }
   return (
     <span className={`inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border px-1.5 py-px text-[11px] font-semibold ${CHIP[status]}`}>
       <StatusIcon status={status} size={11} />
-      <span className="truncate">{STATUS_LABEL[status]}</span>
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -1200,7 +1206,7 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
       {/* Two lines: the name, then the status with what it has earned beside it. The earnings open out while the cursor is on the strip. */}
       <span className="mt-1 flex items-center whitespace-nowrap">
         <span ref={status} className="flex shrink-0">
-          <StatusChip status={agent.status} />
+          <StatusChip status={agent.status} label={statusLabel(agent)} />
         </span>
         <span
           ref={earned}
