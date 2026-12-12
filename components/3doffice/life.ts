@@ -59,19 +59,7 @@ export function makeLife(story: Story, actors: Actor[], chairs: Map<string, T.Gr
     person, part, beats: schedule(part, paired), phase: (part.id.charCodeAt(0) * 7.83) % 29,
     previous: "", since: 0,
   }));
-  const scenes = story.scenes.filter((scene) => paired(scene) ||
-    cast.some((a) => a.beats.some((b) => b.scene === scene && b.action === "eat")));
-  const solo = new Map([
-    ["copy", "Photocopying"], ["garden", "Watering the plants"], ["stretch", "Stretch break"],
-    ["brew", "Coffee break"], ["water", "Water cooler"], ["camera", "Camera setup"],
-  ]);
   const shotsByTime = cast.flatMap((actor) => actor.beats).sort((a, b) => a.start - b.start);
-  for (const [action, title] of solo) {
-    const beat = shotsByTime.find((b) => b.action === action && (action !== "brew" || b.at.id === "CF"));
-    if (beat && !scenes.some((scene) => scene.start === beat.start))
-      scenes.push({ start: beat.start, end: beat.end, title, remote: false, people: [] });
-  }
-  scenes.sort((a, b) => a.start - b.start);
   let lastTime = -1;
   function update(now: number) {
     const dt = now - lastTime;
@@ -207,7 +195,6 @@ export function makeLife(story: Story, actors: Actor[], chairs: Map<string, T.Gr
   }
   update(0);
   return {
-    scenes,
     shotsByTime,
     update,
     load(motions: Motion[]) {

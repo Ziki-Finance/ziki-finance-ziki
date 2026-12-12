@@ -2,7 +2,7 @@ import { BASE_PATH } from "@/lib/base-path";
 
 export type Point = { x: number; z: number };
 export type Station = Point & { id: string; seat: boolean; rot: number; name: string };
-export type Scene = { start: number; end: number; title: string; remote: boolean; people: string[] };
+export type Scene = { remote: boolean; people: string[] };
 export type Walk = {
   from: Station;
   path: (Point & { distance: number })[];
@@ -27,10 +27,6 @@ export type Story = Awaited<ReturnType<typeof loadStory>>;
 const seconds = (value: string) => value.split(":").reduce((n, v) => n * 60 + Number(v), 0);
 const attr = (node: Element, key: string) => node.getAttribute(key) ?? "";
 const facing: Record<string, number> = { N: 0, E: -Math.PI / 2, S: Math.PI, W: Math.PI / 2 };
-
-export function clockLabel(time: number) {
-  return [3600, 60, 1].map((d) => String(Math.floor(time / d) % 60).padStart(2, "0")).join(":");
-}
 
 /** Decode the storyboard once. Every clock is seconds since the opening shot. */
 export async function loadStory(signal: AbortSignal) {
@@ -65,7 +61,7 @@ export async function loadStory(signal: AbortSignal) {
   const scenes = new Map<string, Scene>();
   for (const node of root.querySelectorAll("scene")) {
     scenes.set(attr(node, "id"), {
-      ...times(node), title: attr(node, "title"), remote: attr(node, "remote") === "true",
+      remote: attr(node, "remote") === "true",
       people: Array.from(node.querySelectorAll("part"), (part) => attr(part, "person")),
     });
   }
@@ -95,8 +91,8 @@ export async function loadStory(signal: AbortSignal) {
     });
     return { id: attr(actor, "id"), home: station(attr(actor, "home")), beats };
   });
-  return { start, duration: times(root).end, width: Number(attr(floor, "width")), depth: Number(attr(floor, "depth")),
-    furniture, stations, scenes: [...scenes.values()], parts };
+  return { duration: times(root).end, width: Number(attr(floor, "width")), depth: Number(attr(floor, "depth")),
+    furniture, stations, parts };
 }
 
 /** Keep the agent labels and activity ordering. Fill pairs together on a sparsely occupied floor. */

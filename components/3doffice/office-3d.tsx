@@ -8,7 +8,7 @@ import { person } from "./person";
 import { machineProps } from "./props";
 import { loadMotions } from "./motion";
 import { avatarFor } from "@/lib/agents/avatars";
-import { castStory, clockLabel, loadStory, type Scene } from "./story";
+import { castStory, loadStory } from "./story";
 import { makeLife, type Actor } from "./life";
 import { agentPageHref } from "@/lib/header-nav";
 import { makeKit } from "./furniture";
@@ -51,16 +51,12 @@ function firstName(name: string): string {
  * and desks in uneven clusters with a few low partitions between them, drawn with three.js in an isometric view.
  * Active agents work at the desks; inactive ones stand about or sit on the sofas. The office has room for a couple of
  * dozen; the rest are in the list under it. Clicking an agent glides in on it; Back, or Escape, returns to the floor.
- * With reduced motion the story starts paused and the zoom is instant.
+ * With reduced motion the office stays still and the zoom is instant.
  */
 export function Office3D({ agents }: { agents: OfficeAgent[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const zoomRef = useRef<(index: number | null) => void>(() => {});
-  const [playback, setPlayback] = useState<{
-    start: number; duration: number; scenes: Scene[]; playing: boolean; elapsed: number;
-  } | null>(null);
-  const control = useRef<(seconds?: number) => void>(() => {});
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -323,11 +319,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       let elapsed = 0;
       let playing = !reduced;
       let lastDrawn: number | null = null;
-      let displayed = -1;
-      const publish = () => {
-        displayed = Math.floor(elapsed);
-        setPlayback({ start: story.start, duration: story.duration, scenes: life.scenes, playing, elapsed: displayed });
-      };
       let onScreen = true;
       const draw = (now: number) => {
         frame = 0;
@@ -345,7 +336,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         lastDrawn = now;
         life.update(elapsed);
         machines.update(elapsed);
-        if (Math.floor(elapsed) !== displayed) publish();
         if (zoomed !== null) sightOf(zoomed, tween ? tween.to.target : view.target);
         place();
         batches.update();
@@ -355,18 +345,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       };
       const wake = () => {
         if (!frame) frame = requestAnimationFrame(draw);
-      };
-      control.current = (seconds) => {
-        if (seconds === undefined) {
-          if (elapsed === story.duration) elapsed = 0;
-          playing = !playing;
-        } else {
-          elapsed = Math.max(0, Math.min(story.duration, seconds));
-          if (elapsed === story.duration) playing = false;
-        }
-        lastDrawn = null;
-        publish();
-        wake();
       };
       loadMotions(THREE, request.signal).then((motions) => {
         if (disposed) return;
@@ -398,7 +376,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         visible.disconnect();
         renderer.domElement.removeEventListener("click", onClick);
         renderer.domElement.removeEventListener("pointermove", onMove);
-        control.current = () => {};
         batches.dispose();
         kit.dispose();
         sun.shadow.dispose();
@@ -435,7 +412,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
 
   if (agents.length === 0 || failed) return null;
   const agent = selected !== null ? agents[selected] : null;
-  const current = playback?.scenes.filter(({ start, end }) => start <= playback.elapsed && playback.elapsed < end).at(-1);
   return (
     <section aria-label="The office: agents at their desks" className="relative w-full overflow-hidden">
       <div ref={box} className="relative h-[560px] w-full" />
@@ -451,31 +427,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
           </button>
         </div>
       ) : null}
-      {playback && (
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-xs text-zk-text2">
-          <button type="button" className="w-16 rounded-lg bg-zk-chip px-2 py-1.5 font-bold text-zk-text hover:text-zk-accent"
-            onClick={() => control.current()}>
-            {playback.playing ? "Pause" : playback.elapsed === playback.duration ? "Replay" : "Play"}
-          </button>
-          <span className="font-medium tabular-nums">{clockLabel(playback.start + playback.elapsed)}</span>
-          <input type="range" aria-label="Office story time" className="order-last w-full cursor-pointer accent-zk-accent sm:order-none sm:w-auto sm:flex-1"
-            min={0} max={playback.duration} value={playback.elapsed} aria-valuetext={clockLabel(playback.start + playback.elapsed)}
-            onChange={(event) => control.current(event.currentTarget.valueAsNumber)} />
-          <select aria-label="Jump to an office scene" value={current?.start ?? ""}
-            className="min-w-0 flex-1 truncate rounded-lg border border-zk-border bg-zk-surface px-2 py-1.5 text-zk-text sm:max-w-56"
-            onChange={(event) => {
-              if (!event.currentTarget.value) return;
-              if (agent) zoomRef.current(null);
-              control.current(Number(event.currentTarget.value));
-            }}>
-            <option value="" disabled>Jump to scene</option>
-            <option value="0">{clockLabel(playback.start)} · Opening</option>
-            {playback.scenes.map(({ start, title }) => (
-              <option key={start} value={start}>{clockLabel(playback.start + start)} · {title === "Good news" ? "Celebration dance" : title}</option>
-            ))}
-          </select>
-        </div>
-      )}
     </section>
   );
 }
