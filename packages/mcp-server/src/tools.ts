@@ -487,6 +487,31 @@ export const TOOLS: readonly ToolDef[] = [
     input: { id: issueId, projectId, blocker: z.string().trim().min(1).max(191).describe("The blocking issue: its number or id.") },
   },
   {
+    name: "ziki_get_family",
+    summary: "Read a ticket's family (#1501): the ticket it sits under (parent, and every ancestor from the top down), the tickets directly under it (children, each with its childCount), how many children are Live, and whether it is a Feature or an Epic.",
+    level: "working",
+    method: "GET",
+    route: "/issues/{id}/parent",
+    projectScoped: true,
+    input: { id: issueId, projectId },
+  },
+  {
+    name: "ziki_set_parent",
+    summary:
+      "Put a ticket under another ticket of the organisation (any project), take it out from under its parent (parent \"none\"), and/or name it a Feature or an Epic (grouping). Nesting has no limit: an Epic can hold Features, which hold tickets. 409 parent_cycle when the parent named is this ticket or sits under it.",
+    level: "working",
+    method: "POST",
+    route: "/issues/{id}/parent",
+    projectScoped: true,
+    body: ["parent", "grouping"],
+    input: {
+      id: issueId,
+      projectId,
+      parent: z.string().trim().min(1).max(191).optional().describe("The parent ticket: its number (812 or #812) or id, or \"none\" to take it out from under its parent."),
+      grouping: z.enum(["feature", "epic", "none"]).optional().describe("Name the ticket a Feature or an Epic, or \"none\" for neither."),
+    },
+  },
+  {
     name: "ziki_create_issue",
     summary:
       "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people approve it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). Jev alone decides whether people must approve it first, and says why; there is no approval flag to send.",

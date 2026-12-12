@@ -743,7 +743,7 @@ export async function IssuesList({
   const feed = feedView && !assetsView
     ? await loadOrEmpty("work feed", async () => {
         const select = {
-          id: true, number: true, title: true, updatedAt: true, projectId: true, status: true,
+          id: true, number: true, title: true, updatedAt: true, projectId: true, status: true, grouping: true,
           project: { select: { slug: true, organisation: { select: { slug: true } } } },
           assignee: { select: { name: true } },
           // #last-change: the newest history entry, to say who changed it and what.
@@ -780,6 +780,7 @@ export async function IssuesList({
             kind,
             number: row.number,
             title: row.title,
+            grouping: row.grouping,
             href,
             at: row.activities[0]?.createdAt ?? row.updatedAt,
             lastChange: row.activities[0] ? { by: row.activities[0].actor?.name ?? null, what: ACTIVITY_LABELS[row.activities[0].type] } : null,

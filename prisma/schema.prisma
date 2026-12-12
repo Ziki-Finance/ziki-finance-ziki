@@ -61,6 +61,12 @@ enum Substatus {
 /// Which kind of work an idea or issue is, and which rules it follows
 /// (docs/marketing-migration-plan.md). Everything is `product` unless it was
 /// proposed in a project's Marketing section.
+/// #1501: what a ticket that groups other tickets is called.
+enum TicketGrouping {
+  feature
+  epic
+}
+
 enum WorkTrack {
   product
   marketing
@@ -100,6 +106,7 @@ enum ActivityType {
   area_changed
   duplicate_changed
   blocker_changed
+  parent_changed
 }
 
 /// A person's role inside an organisation (#423). Everyone who existed when the
@@ -494,6 +501,13 @@ model Bug {
   rechecksTriggered         IssueRecheck[]          @relation("IssueRecheckTriggers")
   blockedBy                 IssueBlocker[]          @relation("IssueBlockedBy")
   blocking                  IssueBlocker[]          @relation("IssueBlocking")
+  /// #1501: the ticket this one belongs under, in any project of the organisation. Nesting has no limit; a ticket
+  /// is never its own ancestor (enforced where it is set, lib/ticket-parents.ts).
+  parentId                  String?
+  parent                    Bug?                    @relation("BugParent", fields: [parentId], references: [id], onDelete: SetNull)
+  children                  Bug[]                   @relation("BugParent")
+  /// #1501: a ticket named as a Feature or an Epic, shown as a tag; null for an ordinary ticket.
+  grouping                  TicketGrouping?
   /// Product or marketing work (`WorkTrack`).
   track                     WorkTrack               @default(product)
   /// How many times this marketing work has been sent back for changes on the
@@ -608,6 +622,7 @@ model Bug {
   /// #517: issue numbers are per organisation, so two organisations can both have a #1.
   @@unique([organisationId, number])
   @@index([organisationId, projectId])
+  @@index([parentId])
   @@index([organisationId, projectId, substatus])
   @@index([organisationId, status])
   @@index([projectId, track, status])

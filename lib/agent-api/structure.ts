@@ -310,7 +310,7 @@ export async function structureIssue(
     }, { db: tx, bugId: bug.id });
   });
 
-  const updatedIssue = await readAgentIssue({ organisationId: agent.organisationId, projectId }, bug.id);
+  const updatedIssue = await readAgentIssue({ organisationId: agent.organisationId, projectId }, bug.id, agent);
 
   return {
     ok: true,

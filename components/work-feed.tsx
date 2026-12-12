@@ -19,6 +19,7 @@ import { SafeImg } from "@/components/safe-img";
 import { BASE_PATH } from "@/lib/base-path";
 import { formatIssueNumber } from "@/lib/issue-number";
 import { cleanTitle } from "@/lib/issue-title";
+import { GroupingTag } from "@/components/grouping-tag";
 import type { Substatus } from "@prisma/client";
 import { ICON_YELLOW, PILL_TONES, TILE_TONES, toneForName, type PillTone } from "@/lib/pill-tones";
 import { STATUS_BADGE } from "@/lib/status-badge";
@@ -32,6 +33,8 @@ export type WorkFeedItem = {
   kind: WorkFeedKind;
   number: number;
   title: string;
+  /** #1501: a Feature or an Epic, labelled left of its title; null for an ordinary ticket. */
+  grouping?: "feature" | "epic" | null;
   href: string;
   /** When it last changed: its newest history entry, else its last update. */
   at: Date;
@@ -248,7 +251,10 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                     <Link href={item.href} className={`flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left ${focus}`}>
                       <IssueThumb item={item} />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] font-semibold text-zk-text">{cleanTitle(item.title)}</span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <GroupingTag grouping={item.grouping} size="sm" />
+                          <span className="block truncate text-[15px] font-semibold text-zk-text">{cleanTitle(item.title)}</span>
+                        </span>
                         <span className="mt-0.5 block truncate text-[13px] text-zk-muted">
                           <ProjectTag name={item.projectName} />
                           <span className="tabular-nums">{formatIssueNumber(item.number)}</span>

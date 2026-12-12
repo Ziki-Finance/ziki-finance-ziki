@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { feedItem, fileIssue, holdIssue, ok, refused, unique, ziki } from "./helpers";
+import { feedItem, fileIssue, fileTicket, holdIssue, ok, refused, unique, ziki } from "./helpers";
 
 /** Talking about an issue and lining up work on it, through the CLI. */
 describe("working on issues together", () => {
@@ -10,6 +10,22 @@ describe("working on issues together", () => {
 
   beforeAll(async () => {
     id = await fileIssue("cara", "CLI collaboration: list goes blank", ["ada", "bob", "eli"]);
+  });
+
+  it("nests tickets, rejects a loop without changing the tag, and detaches a child", async () => {
+    const root = await fileTicket("cara", "CLI family: mobile rollout");
+    const group = await fileTicket("cara", "CLI family: mobile forms");
+    const leaf = await fileTicket("cara", "CLI family: mobile form layout");
+    await ok("cara", "set-parent", { id: root, grouping: "epic" });
+    await ok("cara", "set-parent", { id: group, parent: root, grouping: "feature" });
+    const family = await ok("cara", "set-parent", { id: leaf, parent: "#" + (await ok("cara", "get-issue", { id: group })).issue.number });
+    expect(family.ancestors).toMatchObject([{ id: root, grouping: "epic" }, { id: group, grouping: "feature" }]);
+    expect(await refused("cara", "set-parent", { id: root, parent: leaf, grouping: "none" }, 409)).toMatchObject({ error: "parent_cycle" });
+    expect(await ok("cara", "get-family", { id: root })).toMatchObject({
+      grouping: "epic", parent: null, children: [{ id: group, childCount: 1 }], progress: { total: 1, live: 0 },
+    });
+    await ok("cara", "set-parent", { id: leaf, parent: "none" });
+    expect((await ok("cara", "get-issue", { id: group })).issue.children).toEqual([]);
   });
 
   it("takes a comment on the issue itself at any stage, before anyone claims it too", async () => {
