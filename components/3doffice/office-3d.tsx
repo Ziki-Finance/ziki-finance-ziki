@@ -6,7 +6,7 @@ import type * as T from "three";
 import { CREW_LOOKS } from "@/components/agent-robots/crew-rig";
 import { avatarFor } from "@/lib/agents/avatars";
 import { agentPageHref } from "@/lib/header-nav";
-import { bin, bookshelf, cabinet, chair, chance, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, person, rug, sofa, SOFA_SEAT_Y, SOFA_SEATS, tree, type Person } from "./furniture";
+import { bin, bookshelf, cabinet, chair, chance, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, person, rug, sofa, SOFA_SEAT_Y, SOFA_SEATS, tree, windowPane, type Person } from "./furniture";
 import { DESKS, PARTITIONS, PLACES, placeAgents, PROPS, ROOM_D, ROOM_W, SOFAS, STANDS, WALL_H, WINDOWS_BACK_LEFT, WINDOWS_BACK_RIGHT } from "./layout";
 
 /** One agent in the office. */
@@ -163,18 +163,13 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       block(room, [0.2, WALL_H, ROOM_D], [-0.1, WALL_H / 2, ROOM_D / 2], WALL);
       block(room, [ROOM_W, 0.14, 0.03], [ROOM_W / 2, 0.07, 0.015], 0x6f93dd);
       block(room, [0.03, 0.14, ROOM_D], [0.015, 0.07, ROOM_D / 2], 0x6f93dd);
-      for (const x of WINDOWS_BACK_RIGHT) {
-        block(room, [1.7, 1.25, 0.05], [x, 1.62, 0.025], 0xffffff);
-        block(room, [0.76, 1.08, 0.02], [x - 0.4, 1.62, 0.05], 0xa5e0f3, "glow");
-        block(room, [0.76, 1.08, 0.02], [x + 0.4, 1.62, 0.05], 0xa5e0f3, "glow");
-        block(room, [1.84, 0.06, 0.2], [x, 0.97, 0.1], 0xffffff);
-      }
-      for (const z of WINDOWS_BACK_LEFT) {
-        block(room, [0.05, 1.25, 1.7], [0.025, 1.62, z], 0xffffff);
-        block(room, [0.02, 1.08, 0.76], [0.05, 1.62, z - 0.4], 0x93d6ee, "glow");
-        block(room, [0.02, 1.08, 0.76], [0.05, 1.62, z + 0.4], 0x93d6ee, "glow");
-        block(room, [0.2, 0.06, 1.84], [0.1, 0.97, z], 0xffffff);
-      }
+      for (const x of WINDOWS_BACK_RIGHT) put(windowPane(kit), x, 0);
+      for (const z of WINDOWS_BACK_LEFT) put(windowPane(kit), 0, z, Math.PI / 2);
+      // By the corner: a light switch and a socket, as walls have.
+      block(room, [0.09, 0.12, 0.015], [3.4, 1.25, 0.012], 0xffffff);
+      block(room, [0.03, 0.05, 0.02], [3.4, 1.25, 0.016], 0xd9dde8);
+      block(room, [0.1, 0.1, 0.015], [10.3, 0.3, 0.012], 0xffffff);
+      block(room, [0.015, 0.1, 0.1], [0.012, 0.3, 9.4], 0xffffff);
       // On the walls between the windows: a notice, a poster and a framed picture.
       block(room, [0.5, 0.66, 0.02], [1.3, 1.7, 0.02], 0xffffff);
       block(room, [0.4, 0.3, 0.022], [1.3, 1.8, 0.022], 0x4aa3d8);
@@ -212,7 +207,9 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       const targets = new Map<number, T.Vector3>();
       const seat = (index: number, pose: Person["pose"], seatY?: number) => {
         const agent = agents[index]!;
-        const made = person(kit, CREW_LOOKS[avatarFor(agent.id, agent.avatar)].colours, pose, seatY);
+        // Its face, hair and clothes are its own: always the same for the same agent.
+        const seed = [...agent.id].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 9973, 7);
+        const made = person(kit, CREW_LOOKS[avatarFor(agent.id, agent.avatar)].colours, pose, seed, seatY);
         made.group.userData.agentIndex = index;
         pickables.push(made.group);
         movers.push({ ...made, phase: index * 1.7 });
@@ -363,7 +360,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         if (!reduced) {
           const s = now / 1000;
           for (const m of movers) {
-            if (m.pose === "desk") m.arms.forEach((arm, i) => (arm.rotation.x = 1.15 + Math.sin(s * 9 + m.phase + i * Math.PI) * 0.06));
+            if (m.pose === "desk") m.arms.forEach((arm, i) => (arm.rotation.x = (arm.userData.rest as number) + Math.sin(s * 9 + m.phase + i * Math.PI) * 0.07));
             else if (m.pose === "stand") m.body.rotation.z = Math.sin(s * 1.3 + m.phase) * 0.03;
           }
         }
