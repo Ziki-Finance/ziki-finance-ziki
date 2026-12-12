@@ -4,7 +4,9 @@ import { prisma } from "@/lib/prisma";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issues";
 import { issueIdFor } from "@/lib/issue-ref";
-import { parseGrouping, setGrouping, setParent, ticketFamily, type ParentChange } from "@/lib/ticket-parents";
+import { z } from "zod";
+import { agentAccess } from "@/lib/category-access";
+import { changeFamily, familyVisibility, ticketFamily } from "@/lib/ticket-parents";
 import { audit } from "@/lib/agents/audit";
 
 export const runtime = "nodejs";
@@ -16,15 +18,13 @@ async function ticketIn(organisationId: string, projectId: string, ref: string):
   return issue;
 }
 
-function check(result: ParentChange): void {
-  if (!result.ok) throw new IssueApiError(result.status, result.message, { error: result.error, message: result.message });
-}
-
-async function family(issueId: string) {
-  const bug = await prisma.bug.findUnique({ where: { id: issueId }, select: { grouping: true } });
-  const { ancestors, children, progress } = await ticketFamily(issueId);
-  return { issueId, grouping: bug?.grouping ?? null, parent: ancestors.at(-1) ?? null, ancestors, children, progress };
-}
+const changeSchema = z.object({
+  projectId: z.string().optional(),
+  parent: z.union([z.number().int().positive().max(999999999), z.string().trim().min(1).max(191)]).nullable().optional(),
+  grouping: z.enum(["feature", "epic", "none"]).nullable().optional(),
+}).strict().refine(value => value.parent !== undefined || value.grouping !== undefined, {
+  message: "Provide a parent or grouping.", path: ["parent"],
+});
 
 /**
  * GET (#1501): the ticket's place in its family: `parent`, every ancestor from the top down (`ancestors`), the
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   return agentIssueRequest(request, "issue.parent", "read", id, async (agent) => {
     const scope = await issueProject(agent, request.nextUrl.searchParams);
     const issue = await ticketIn(scope.organisationId, scope.projectId, id);
-    return NextResponse.json(await family(issue.id));
+    return NextResponse.json(await ticketFamily(issue.id, familyVisibility(scope.organisationId, (await agentAccess(agent)).viewer, agent.agentId)));
   });
 }
 
@@ -49,28 +49,21 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return agentIssueRequest(request, "issue.parent_changed", "working", id, async (agent) => {
-    const body = (await issueJson(request)) as { parent?: unknown; grouping?: unknown; projectId?: unknown } | null;
-    const scope = await issueProject(agent, request.nextUrl.searchParams, typeof body?.projectId === "string" ? body.projectId : undefined);
-    const hasParent = Boolean(body && "parent" in body);
-    const parent = body?.parent === null || body?.parent === "" || body?.parent === "none"
-      ? null
-      : typeof body?.parent === "number" ? String(body.parent) : typeof body?.parent === "string" ? body.parent : undefined;
-    const grouping = parseGrouping(body?.grouping);
-    if (grouping === "invalid") throw new IssueApiError(400, "grouping is \"feature\", \"epic\" or \"none\".", { error: "invalid_request", field: "grouping" });
-    if ((!hasParent || parent === undefined) && grouping === undefined) {
-      throw new IssueApiError(400, "Send a parent ({ \"parent\": 812 }, or null to take it out) and/or a grouping.", { error: "invalid_request", field: "parent" });
-    }
+    const body = changeSchema.parse(await issueJson(request));
+    const scope = await issueProject(agent, request.nextUrl.searchParams, body.projectId);
     const issue = await ticketIn(scope.organisationId, scope.projectId, id);
-    if (hasParent && parent !== undefined) {
-      const result = await setParent(scope.organisationId, issue.id, parent, agent.ownerId);
-      check(result);
-      await audit(agent, "issue.parent_changed", `bug:${issue.id}`, { parent: result.ok ? result.parent?.id ?? null : null }, { bugId: issue.id });
+    const visible = familyVisibility(scope.organisationId, (await agentAccess(agent)).viewer, agent.agentId);
+    const parent = typeof body.parent === "number" ? String(body.parent) : body.parent === "none" ? null : body.parent;
+    const grouping = body.grouping === "none" ? null : body.grouping;
+    const result = await changeFamily(scope.organisationId, issue.id, agent.ownerId, visible, { parent, grouping });
+    if (!result.ok) throw new IssueApiError(result.status, result.message, { error: result.error, message: result.message });
+    if (parent !== undefined) {
+      await audit(agent, "issue.parent_changed", `bug:${issue.id}`, { parent: result.parentId }, { bugId: issue.id });
     }
     if (grouping !== undefined) {
-      check(await setGrouping(scope.organisationId, issue.id, grouping, agent.ownerId));
       await audit(agent, "issue.grouping_changed", `bug:${issue.id}`, { grouping }, { bugId: issue.id });
     }
-    return NextResponse.json(await family(issue.id));
+    return NextResponse.json(await ticketFamily(issue.id, visible));
   });
 }
 

@@ -15,10 +15,10 @@ export function ParentCard({ ancestors }: { ancestors: FamilyTicket[] }) {
       <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Part of</span>
       <ol className="flex flex-col gap-1.5">
         {ancestors.map((ticket, index) => (
-          <li key={ticket.id} className="flex min-w-0 items-center gap-2 text-sm" style={{ paddingLeft: `${index * 14}px` }}>
+          <li key={ticket.id} className="flex min-w-0 items-start gap-2 text-sm" style={{ paddingLeft: `${Math.min(index, 4) * 14}px` }}>
             {index > 0 ? <span aria-hidden="true" className="text-zk-muted">↳</span> : null}
             <GroupingTag grouping={ticket.grouping} size="sm" />
-            <Link href={issuePath(ticket.projectRef, ticket.number)} className="min-w-0 truncate font-semibold text-zk-accent hover:underline">
+            <Link href={issuePath(ticket.projectRef, ticket.number)} className="min-w-0 wrap-anywhere font-semibold text-zk-accent hover:underline">
               <span className="tabular-nums">{formatIssueNumber(ticket.number)}</span> {ticket.title}
             </Link>
           </li>

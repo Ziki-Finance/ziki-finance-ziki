@@ -97,7 +97,7 @@ import { RestoreIssueButton } from "@/components/restore-issue-button";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { ChildTickets, GroupingTag, ParentCard } from "@/components/ticket-family";
 import { NameAsItems, SetParentItem } from "@/components/ticket-family-menu-items";
-import { ticketFamily } from "@/lib/ticket-parents";
+import { familyVisibility, ticketFamily } from "@/lib/ticket-parents";
 import { OwnerStatusMenu } from "@/components/owner-status-menu";
 import { ClaimTicketItem, CloseIssueItem, MoveToProjectItem, ReopenWorkItem, StopMyAgentItem, WithdrawIssueItem } from "@/components/issue-menu-items";
 import { ClaimTicketLink } from "@/components/claim-ticket-link";
@@ -1633,8 +1633,9 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   ) : null;
 
   // #1501: where the ticket sits (its parents, top down) and what sits under it.
-  const family = await loadOptional("ticket family", { ancestors: [], children: [], progress: { live: 0, total: 0 } }, () => ticketFamily(bug.id));
-  const parentTicket = family.ancestors.at(-1) ?? null;
+  const family = await loadOptional("ticket family", null, () =>
+    ticketFamily(bug.id, familyVisibility(organisationId, viewer)));
+  const parentTicket = family?.parent ?? null;
 
   return (
     <div className="issue-detail-scope flex flex-col gap-5 pb-10">
@@ -1819,7 +1820,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {canClaimTicket ? <ClaimTicketItem bugId={bug.id} /> : null}
                 {canMarkDuplicate ? <MarkDuplicateButton bugId={bug.id} menuItem /> : null}
                 {/* #1501: put it under another ticket, and name it a Feature or an Epic. */}
-                {canEdit ? <SetParentItem bugId={bug.id} parentNumber={parentTicket?.number ?? null} /> : null}
+                {canEdit && family ? <SetParentItem bugId={bug.id} parentNumber={parentTicket?.number ?? null} /> : null}
                 {canEdit ? <NameAsItems bugId={bug.id} grouping={bug.grouping} /> : null}
                 {canWithdraw ? <WithdrawIssueItem bugId={bug.id} number={bug.number} /> : null}
                 {/* #784: delivered, merged or Live work reopened with a reason. */}
@@ -1858,7 +1859,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
           >
 </EditableIssueDescription>
 
-          {family.children.length > 0 || bug.grouping ? (
+          {family && (family.children.length > 0 || bug.grouping) ? (
             <ChildTickets tickets={family.children} projectName={bug.project.name} />
           ) : null}
 
@@ -1952,7 +1953,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         {/* SIDE RAIL */}
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
           {/* #1501: the Epic and Features it sits under, first. */}
-          <ParentCard ancestors={family.ancestors} />
+          {family ? <ParentCard ancestors={family.ancestors} /> : null}
           {/* People first (#people): who reported it and who has it, each "Person (agent)" on one line, with when they filed it or got it. */}
           <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
             <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>

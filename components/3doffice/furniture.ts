@@ -1,16 +1,15 @@
 import type * as T from "three";
-import { CREW_SIZE, type CrewColours, type CrewPose } from "@/components/agent-robots/crew-rig";
 
 /**
- * The 3D office's furniture and people (#1723), each built from a few boxes and cylinders, with small drawn pictures
+ * The 3D office's furniture (#1723), each built from a few boxes and cylinders, with small drawn pictures
  * for what is too fine to build (a screen's contents, a keyboard's keys). Everything is made facing the back right
  * wall (-z): a desk's sitter is on its +z side, looking -z.
  */
 
 type Vec = [number, number, number];
 type Finish = "lit" | "glow" | "glass";
-/** The pictures: what a screen shows, and a keyboard's keys. */
-type Picture = "screenWindow" | "screenDoc" | "screenCode" | "screenChart" | "keys" | "globe";
+type Picture = "screenWindow" | "screenDoc" | "screenCode" | "screenChart" | "keys" | "globe"
+  | "calendar" | "landscape" | "skyline" | "board" | "print";
 
 /** Shared shapes and paints, so a whole office is a few geometries and materials. */
 export type Kit = {
@@ -20,6 +19,7 @@ export type Kit = {
   ball: (parent: T.Object3D, radius: number, at: Vec, color: number) => T.Mesh;
   /** A picture on a flat card, facing +z, or lying face up when `flat`. */
   plate: (parent: T.Object3D, size: [number, number], at: Vec, picture: Picture, flat?: boolean) => T.Mesh;
+  portrait: (parent: T.Object3D, key: string, draw: (ctx: CanvasRenderingContext2D) => void) => void;
   dispose: () => void;
 };
 
@@ -28,7 +28,68 @@ function draw(picture: Picture, ctx: CanvasRenderingContext2D, s: number): void 
     ctx.fillStyle = color;
     widths.forEach((w, i) => ctx.fillRect(x, y + i * gap, w, h));
   };
-  if (picture === "screenWindow") {
+  const fill = (colour: string, x = 0, y = 0, w = s, h = s) => {
+    ctx.fillStyle = colour;
+    ctx.fillRect(x, y, w, h);
+  };
+  if (picture === "skyline" || picture === "landscape") {
+    const city = picture === "skyline";
+    const sky = ctx.createLinearGradient(0, 0, 0, s);
+    sky.addColorStop(0, city ? "#72b7ed" : "#f36a56");
+    sky.addColorStop(1, city ? "#e4faff" : "#ffda73");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, s, s);
+    if (city) {
+      for (let i = 0; i < 9; i++) {
+        const top = 69 + chance(i) * 46;
+        fill(i % 2 ? "#96bddf" : "#afd1ed", i * 16, top, 17, 72);
+        for (let y = top + 5; y < s; y += 9) {
+          fill("#d7eef8", i * 16 + 3, y, 4, 5);
+          fill("#d7eef8", i * 16 + 10, y, 4, 5);
+        }
+      }
+      ctx.rotate(0.5);
+      for (const x of [36, 54, 139]) fill("rgba(255,255,255,0.42)", x, -90, x === 54 ? 4 : 12, 240);
+    } else {
+      ctx.fillStyle = "#fff1bd";
+      ctx.beginPath();
+      ctx.arc(82, 44, 21, 0, Math.PI * 2);
+      ctx.fill();
+      ["#c56284", "#813e7d", "#37306a"].forEach((colour, i) => {
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.moveTo(0, s);
+        for (let x = 0; x <= s; x += 16) ctx.lineTo(x, 65 + i * 21 - Math.cos(x / 23 + i * 3) * 18);
+        ctx.lineTo(s, s);
+        ctx.fill();
+      });
+    }
+  } else if (picture === "calendar") {
+    fill("#fffdf4");
+    fill("#e95346", 0, 0, s, 26);
+    for (let i = 0; i < 35; i++) {
+      const x = 9 + (i % 7) * 16, y = 36 + Math.floor(i / 7) * 17;
+      fill(i === 16 ? "#ee594d" : i % 7 > 4 ? "#dab7ad" : "#79869f", x, y, 10, 10);
+    }
+    for (const x of [17, 42, 77, 102]) fill("#354266", x, 0, 6, 12);
+  } else if (picture === "board") {
+    fill("#f8f6ea");
+    for (let i = 0; i < 3; i++) {
+      const x = 5 + i * 41;
+      fill("#657991", x, 10, 30, 5);
+      fill("#c7cdd7", x, 20, 36, 2);
+      for (let j = 0; j < 3 - i; j++) {
+        const y = 27 + j * 32;
+        fill(["#ffcc52", "#75d7ab", "#ff9178"][(i + j) % 3]!, x + 1, y, 29, 27);
+        lines(x + 4, y + 5, [20, 16, 11], "#665959", 2, 5);
+      }
+    }
+  } else if (picture === "print") {
+    fill("#fffcf2");
+    fill("#257b9b", 9, 10, 68, 11);
+    lines(10, 30, [100, 91, 103, 76], "#8f999f", 4, 8);
+    for (let i = 0; i < 5; i++) fill(i % 2 ? "#4eb09e" : "#e8814d", 14 + i * 21, 95 - i * 7, 13, 14 + i * 7);
+  } else if (picture === "screenWindow") {
     ctx.fillStyle = "#2f6fd6";
     ctx.fillRect(0, 0, s, s);
     ctx.fillStyle = "#f4f7fc";
@@ -137,16 +198,54 @@ export function makeKit(THREE: typeof T): Kit {
   };
   return {
     THREE,
-    block: (parent, size, at, color, finish = "lit") => add(parent, shape(`b${size.join(":")}`, () => new THREE.BoxGeometry(...size)), at, color, finish),
+    block: (parent, size, at, color, finish = "lit") => {
+      const mesh = add(parent, shape("box", () => new THREE.BoxGeometry()), at, color, finish);
+      mesh.scale.set(...size);
+      return mesh;
+    },
     tube: (parent, [top, bottom], height, at, color, sides = 12) =>
       add(parent, shape(`c${top}:${bottom}:${height}:${sides}`, () => new THREE.CylinderGeometry(top, bottom, height, sides)), at, color, "lit"),
-    ball: (parent, radius, at, color) => add(parent, shape(`s${radius}`, () => new THREE.IcosahedronGeometry(radius, 1)), at, color, "lit"),
+    ball: (parent, radius, at, color) => add(parent, shape(`s${radius}`, () => new THREE.SphereGeometry(radius, 16, 12)), at, color, "lit"),
     plate: (parent, size, at, picture, flat = false) => {
       const mesh = new THREE.Mesh(shape(`p${size.join(":")}`, () => new THREE.PlaneGeometry(...size)), pictured(picture));
       mesh.position.set(...at);
       if (flat) mesh.rotation.x = -Math.PI / 2;
       parent.add(mesh);
       return mesh;
+    },
+    portrait: (parent, key, paintHead) => {
+      // Project the same vector artwork as the agent bar onto a convex face.
+      // Keep the transparent margin for ears, hats, long hair and whiskers.
+      const surface = shape("portrait", () => {
+        const face = new THREE.PlaneGeometry(1.2, 1.2, 40, 40);
+        const points = face.getAttribute("position");
+        for (let i = 0; i < points.count; i++) {
+          const r = Math.hypot(points.getX(i) / 0.28, points.getY(i) / 0.315);
+          points.setZ(i, 0.022 + 0.222 * Math.sqrt(Math.max(0, 1 - r * r)));
+        }
+        face.computeVertexNormals();
+        return face;
+      });
+      const id = "head:" + key;
+      if (!materials.has(id)) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 256;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.scale(256 / 40, 256 / 40);
+          ctx.translate(20, 35);
+          paintHead(ctx);
+        }
+        const map = new THREE.CanvasTexture(canvas);
+        map.colorSpace = THREE.SRGBColorSpace;
+        textures.push(map);
+        materials.set(id, new THREE.MeshBasicMaterial({ map, alphaTest: 0.42 }));
+      }
+      const mesh = new THREE.Mesh(surface, materials.get(id)!);
+      mesh.rotation.y = Math.PI;
+      // The clear margin is much wider than the head. Pick the skull underneath.
+      mesh.raycast = () => {};
+      parent.add(mesh);
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
@@ -174,9 +273,6 @@ const SHELF_BLUE = 0x7ea3ea;
 const BOOKS = [0x8f6fd8, 0xe9963a, 0xd84a4a, 0x4aa3d8, 0x5fb85f, 0xf2f2f2, 0xe7c04a];
 const SCREENS: Picture[] = ["screenWindow", "screenDoc", "screenCode", "screenChart"];
 
-/** Where a desk's sitter is, from the desk's middle. */
-export const DESK_SEAT_Z = 0.66;
-
 /**
  * A cream desk: a top on a drawer unit at one side and a panel at the other, with a monitor showing something, a
  * keyboard, a mouse on its mat, and a few things that differ from desk to desk. `on` lights its screen.
@@ -195,7 +291,7 @@ export function desk(kit: Kit, { drawers, seed, on }: { drawers: 1 | -1; seed: n
     block(g, [0.14, 0.025, 0.02], [drawers * 0.5, y + 0.03, 0.356], METAL);
   }
   // The monitor, off to the side away from the drawers: a boxy one or a flat one, showing its agent's work.
-  const mx = -drawers * (0.12 + chance(seed) * 0.15);
+  const mx = -drawers * 0.085;
   const showing = pick(SCREENS, seed + 5);
   if (chance(seed + 1) > 0.45) {
     block(g, [0.28, 0.04, 0.28], [mx, 0.785, -0.14], 0xc9ccd1);
@@ -214,11 +310,17 @@ export function desk(kit: Kit, { drawers, seed, on }: { drawers: 1 | -1; seed: n
     block(g, [0.53, 0.33, 0.01], [mx, 1.1, -0.16], 0x2b313c, "glow");
     if (on) plate(g, [0.5, 0.3], [mx, 1.1, -0.154], showing);
   }
+  // Cooling slots and a maker's plate on the backs facing the aisle.
+  const crt = chance(seed + 1) > 0.45;
+  const rear = crt ? -0.382 : -0.2;
+  for (let i = 0; i < 5; i++)
+    block(g, [0.014, 0.063, 0.008], [mx - 0.104 + i * 0.028, crt ? 1.1 : 1.21, rear], METAL);
+  block(g, [0.09, 0.046, 0.009], [mx + 0.07, 1.035, rear], 0x505973);
   // The keyboard, with its keys, and the mouse on its mat.
-  block(g, [0.44, 0.022, 0.16], [mx, 0.776, 0.2], 0xf3f2ec);
-  plate(g, [0.42, 0.14], [mx, 0.788, 0.2], "keys", true);
+  block(g, [0.44, 0.022, 0.16], [0, 0.776, 0.225], 0xb9bfd1);
+  plate(g, [0.42, 0.14], [0, 0.788, 0.225], "keys", true);
   block(g, [0.2, 0.008, 0.17], [mx + 0.36 * drawers, 0.769, 0.21], chance(seed + 9) > 0.5 ? 0x3f6fd8 : 0x3fa56a);
-  block(g, [0.05, 0.025, 0.08], [mx + 0.36 * drawers, 0.785, 0.21], 0xffffff);
+  kit.ball(g, 0.041, [mx + 0.36 * drawers, 0.78, 0.21], 0xffffff).scale.set(0.72, 0.5, 1.22);
   // On the drawer side: a paper tray, a mug, a telephone.
   if (chance(seed + 2) > 0.3) {
     block(g, [0.3, 0.05, 0.24], [drawers * 0.52, 0.79, -0.2], 0x6d8fd6);
@@ -229,12 +331,31 @@ export function desk(kit: Kit, { drawers, seed, on }: { drawers: 1 | -1; seed: n
   if (chance(seed + 3) > 0.35) {
     const mugX = drawers * 0.62;
     tube(g, [0.04, 0.035], 0.09, [mugX, 0.81, 0.24], pick([0xd84a4a, 0x4fae5a, 0xffffff], seed + 4));
+    tube(g, [0.034, 0.034], 0.004, [mugX, 0.856, 0.24], 0x624133);
     block(g, [0.015, 0.05, 0.04], [mugX + 0.045, 0.81, 0.24], 0xe8e8e8);
   }
   if (chance(seed + 10) > 0.4) {
     block(g, [0.17, 0.04, 0.2], [drawers * 0.3, 0.785, -0.22], 0x51627f);
     block(g, [0.05, 0.035, 0.2], [drawers * 0.3 - 0.06, 0.82, -0.22], 0x3d4b63);
-    block(g, [0.08, 0.01, 0.1], [drawers * 0.3 + 0.03, 0.808, -0.2], 0xc9d3e6);
+    for (let i = 0; i < 9; i++)
+      block(g, [0.02, 0.01, 0.023], [drawers * 0.3 + 0.027 * (i % 3), 0.808, -0.245 + 0.032 * Math.floor(i / 3)], 0xc9d3e6);
+  }
+  // One side holds a pen cup or a spiral notebook. Leave the drawer side clear for a visitor.
+  const x = -drawers * 0.531;
+  if (chance(seed + 11) < 0.46) {
+    tube(g, [0.065, 0.054], 0.12, [x, 0.825, 0.207], 0x427597);
+    for (let i = -1; i <= 1; i++) {
+      const pen = tube(g, [0.009, 0.009], 0.16, [x + i * 0.031, 0.907, 0.204 + i * 0.01], BOOKS[i + 2]!);
+      pen.rotation.z = -i * 0.24;
+    }
+  } else {
+    const notebook = new THREE.Group();
+    notebook.position.set(x, 0.765, 0.19);
+    notebook.rotation.y = 0.17 * drawers;
+    g.add(notebook);
+    block(notebook, [0.222, 0.027, 0.268], [0, 0.014, 0], pick(BOOKS, seed + 7));
+    plate(notebook, [0.19, 0.24], [0, 0.029, 0], "print", true);
+    for (let i = 0; i < 5; i++) block(notebook, [0.045, 0.014, 0.012], [-0.093, 0.031, i * 0.045 - 0.09], METAL);
   }
   // On the other side: sometimes a box, a plant in flower, or a stack of paper.
   const extra = chance(seed + 6);
@@ -260,8 +381,11 @@ export function chair(kit: Kit, blue: boolean): T.Group {
   const clothLit = blue ? 0x3d70dc : 0x7e8591;
   block(g, [0.46, 0.08, 0.44], [0, 0.45, 0], CHAIR_BLUE);
   block(g, [0.4, 0.02, 0.38], [0, 0.495, 0], 0x3d70dc);
-  block(g, [0.44, 0.52, 0.06], [0, 0.87, 0.24], cloth);
-  block(g, [0.36, 0.42, 0.02], [0, 0.88, 0.205], clothLit);
+  kit.ball(g, 1, [0, 0.87, 0.239], cloth).scale.set(0.255, 0.295, 0.065);
+  for (const y of [0.78, 0.835, 0.89])
+    block(g, [0.23, 0.013, 0.018], [0, y, 0.296], clothLit);
+  block(g, [0.06, 0.32, 0.04], [0, 0.627, 0.302], 0x4b5260);
+  kit.ball(g, 1, [0, 0.87, 0.196], clothLit).scale.set(0.212, 0.241, 0.046);
   block(g, [0.06, 0.24, 0.04], [0, 0.56, 0.25], 0x4b5260);
   for (const side of [-1, 1]) {
     block(g, [0.03, 0.2, 0.03], [side * 0.25, 0.58, 0.06], 0x4b5260);
@@ -273,7 +397,8 @@ export function chair(kit: Kit, blue: boolean): T.Group {
     const a = (i / 5) * Math.PI * 2;
     const arm = block(g, [0.045, 0.03, 0.3], [Math.sin(a) * 0.15, 0.085, Math.cos(a) * 0.15], METAL);
     arm.rotation.y = a;
-    block(g, [0.05, 0.06, 0.05], [Math.sin(a) * 0.3, 0.03, Math.cos(a) * 0.3], 0x2f343c);
+    const wheel = tube(g, [0.036, 0.036], 0.05, [Math.sin(a) * 0.3, 0.036, Math.cos(a) * 0.3], 0x2f343c);
+    wheel.rotation.set(0, a, Math.PI / 2, "YXZ");
   }
   return g;
 }
@@ -301,6 +426,13 @@ export function partition(kit: Kit, length: number, tall: boolean, seed: number)
     block(g, [0.06, top, 0.08], [x, top / 2, 0], 0xcfc6b0);
     block(g, [0.09, 0.04, 0.42], [x, 0.02, 0], 0xbfb7a2);
   }
+  if (!tall && length > 2.1) {
+    // The cork display faces the aisle, with pinned printouts on the far side.
+    const x = length * 0.72;
+    block(g, [0.69, 0.46, 0.025], [x, 0.766, 0.043], METAL);
+    plate(g, [0.64, 0.41], [x, 0.766, 0.057], "board");
+    plate(g, [0.24, 0.32], [x, 0.77, -0.034], "print").rotation.y = Math.PI;
+  }
   // Pinned to it: a few notes; on a tall one a picture, a clock and a poster.
   const notes = [0xf5c84a, 0x7fd0a0, 0xf59a4a];
   for (let i = 0; i < Math.floor(length / 1.3); i++) {
@@ -312,8 +444,7 @@ export function partition(kit: Kit, length: number, tall: boolean, seed: number)
   }
   if (tall && length > 2) {
     block(g, [0.44, 0.36, 0.02], [length * 0.2, 1.2, 0.04], 0xb9824a);
-    block(g, [0.36, 0.28, 0.022], [length * 0.2, 1.2, 0.045], 0xe86a4a);
-    block(g, [0.36, 0.1, 0.024], [length * 0.2, 1.11, 0.046], 0x8a4fc0);
+    plate(g, [0.36, 0.28], [length * 0.2, 1.2, 0.052], "landscape");
     const clock = tube(g, [0.15, 0.15], 0.03, [length * 0.5, 1.3, 0.045], 0x3fa56a, 16);
     clock.rotation.x = Math.PI / 2;
     const face = tube(g, [0.12, 0.12], 0.032, [length * 0.5, 1.3, 0.047], 0xffffff, 16);
@@ -372,16 +503,22 @@ export function tree(kit: Kit, seed: number): T.Group {
   const trunk = 0.55 + chance(seed) * 0.25;
   tube(g, [0.035, 0.05], trunk, [0, 0.3 + trunk / 2, 0], 0x7a4a2a, 6);
   const y = 0.3 + trunk;
+  if (seed % 2 === 0) {
+    // A trained umbrella tree with three spreading branches.
+    for (let i = -1; i <= 1; i++) {
+      const crown = y + 0.44 - Math.abs(i) * 0.27;
+      tube(g, [0.023, 0.039], 0.5, [i * 0.146, crown - 0.175, 0], 0x86552e).rotation.z = -i * 0.78;
+      ball(g, 0.27, [i * 0.298, crown, 0], 0x25844c).scale.set(1.19, 0.47, 1.08);
+      ball(g, 0.19, [i * 0.298 - 0.056, crown + 0.072, 0.026], 0x42b859).scale.set(1.18, 0.49, 1.16);
+    }
+    return g;
+  }
   ball(g, 0.42, [0, y + 0.36, 0], 0x2f9c3c).scale.set(1, 1.2, 1);
   ball(g, 0.2, [0.18, y + 0.62, 0.16], 0x45b452);
   ball(g, 0.2, [-0.2, y + 0.3, 0.2], 0x38a546);
   ball(g, 0.2, [0.22, y + 0.2, -0.12], 0x278a33);
   return g;
 }
-
-/** Where a sofa's two sitters are, from its middle; they face +z. */
-export const SOFA_SEATS: [number, number][] = [[-0.45, 0.1], [0.45, 0.1]];
-export const SOFA_SEAT_Y = 0.4;
 
 /** A blue two-seat sofa: seat and back cushions between two rounded arms; its front is +z. */
 export function sofa(kit: Kit): T.Group {
@@ -404,9 +541,12 @@ export function sofa(kit: Kit): T.Group {
 export function rug(kit: Kit, w: number, d: number): T.Group {
   const { THREE, block } = kit;
   const g = new THREE.Group();
-  block(g, [w, 0.02, d], [0, 0.012, 0], 0x1f8f3f).castShadow = false;
-  block(g, [w - 0.16, 0.021, d - 0.16], [0, 0.0125, 0], 0x2fae4f).castShadow = false;
-  for (let i = 1; i < 5; i++) block(g, [w - 0.4, 0.022, 0.08], [0, 0.013, -d / 2 + (d * i) / 5], 0x63cc7c).castShadow = false;
+  block(g, [w, 0.02, d], [0, 0.012, 0], 0x186856).castShadow = false;
+  block(g, [w - 0.12, 0.004, d - 0.12], [0, 0.024, 0], 0x91dd9a).castShadow = false;
+  block(g, [w - 0.19, 0.004, d - 0.19], [0, 0.028, 0], 0x27a568).castShadow = false;
+  for (let i = 1; i < 7; i++) block(g, [w - 0.28, 0.004, 0.045], [0, 0.032, -d / 2 + (d * i) / 7], 0x50c985).castShadow = false;
+  for (const sign of [-1, 1]) for (let i = 1; i < 22; i++)
+    block(g, [0.046, 0.012, 0.081], [w * (i / 22 - 0.5), 0.012, sign * (d / 2 + 0.036)], 0xc3e6ba).castShadow = false;
   return g;
 }
 
@@ -422,6 +562,49 @@ export function coffeeTable(kit: Kit): T.Group {
   ball(g, 0.05, [0.19, 0.52, -0.03], 0x5fb85f);
   ball(g, 0.045, [0.14, 0.53, -0.06], 0xf5c84a);
   block(g, [0.24, 0.012, 0.3], [-0.24, 0.436, 0.02], 0xffffff).rotation.y = 0.3;
+  kit.plate(g, [0.226, 0.289], [-0.24, 0.444, 0.02], "landscape", true).rotation.set(-Math.PI / 2, 0.3, 0, "YXZ");
+  for (let i = 0; i < 3; i++)
+    block(g, [0.3, 0.034, 0.35], [0.11, 0.194 + 0.035 * i, 0], BOOKS[i]!).rotation.y = 0.08 * i;
+  return g;
+}
+
+/** Refreshment counter, leaving the aisle behind the lounge open. */
+export function coffeeStation(kit: Kit): T.Group {
+  const { THREE, block, tube, ball } = kit;
+  const g = new THREE.Group();
+  block(g, [1.71, 0.79, 0.56], [-0.31, 0.4, 0], 0x466492);
+  block(g, [1.79, 0.056, 0.642], [-0.31, 0.813, 0], 0xdca670);
+  for (let i = 0; i < 3; i++) {
+    const x = -0.87 + i * 0.56;
+    block(g, [0.521, 0.653, 0.022], [x, 0.409, 0.282], 0x749bd1);
+    block(g, [0.19, 0.023, 0.036], [x, 0.66, 0.306], 0xd5e5f4);
+    // A row of cups, each with a little ear and dark coffee inside.
+    const cupX = -0.357 + i * 0.18;
+    const colour = [0xffc457, 0xf3f0e2, 0xe16552][i]!;
+    tube(g, [0.071, 0.052], 0.133, [cupX, 0.909, 0.09], colour);
+    tube(g, [0.059, 0.059], 0.004, [cupX, 0.976, 0.09], 0x653724);
+    block(g, [0.036, 0.068, 0.029], [cupX + 0.073, 0.91, 0.09], colour);
+  }
+  // Espresso machine, drip tray, portafilter and hopper.
+  block(g, [0.46, 0.39, 0.25], [-0.839, 1.04, -0.079], 0x35405c);
+  block(g, [0.5, 0.156, 0.45], [-0.839, 1.19, 0], 0xca5346);
+  block(g, [0.46, 0.044, 0.23], [-0.839, 0.868, 0.153], METAL);
+  tube(g, [0.083, 0.063], 0.077, [-0.84, 1.082, 0.133], 0x29324a);
+  block(g, [0.21, 0.033, 0.037], [-0.723, 1.083, 0.133], 0x29324a);
+  tube(g, [0.141, 0.094], 0.156, [-0.84, 1.343, -0.04], 0x795141);
+  tube(g, [0.145, 0.145], 0.024, [-0.84, 1.427, -0.04], 0x29324a);
+  for (let i = 0; i < 3; i++) ball(g, 0.024, [-0.97 + i * 0.083, 1.19, 0.227], i ? 0xf5ebcc : 0x72e0ab);
+  // Tea tins, then the water cooler with ribbed bottle and two taps.
+  for (let i = 0; i < 2; i++) {
+    tube(g, [0.089, 0.089], 0.203, [0.301, 0.944, i * 0.23 - 0.132], i ? 0x4ab795 : 0xf7cb62);
+    tube(g, [0.094, 0.094], 0.03, [0.301, 1.059, i * 0.23 - 0.132], CREAM);
+  }
+  block(g, [0.467, 0.936, 0.472], [0.926, 0.47, 0], 0xecf2fa);
+  block(g, [0.333, 0.268, 0.018], [0.926, 0.651, 0.24], 0x425475);
+  for (const i of [-1, 1]) block(g, [0.055, 0.105, 0.082], [0.926 + i * 0.086, 0.754, 0.269], i < 0 ? 0xda5245 : 0x4f87d2);
+  tube(g, [0.19, 0.08], 0.158, [0.926, 1.014, 0], 0x66b2e2);
+  tube(g, [0.19, 0.19], 0.309, [0.926, 1.245, 0], 0x75c7ee);
+  for (const y of [1.119, 1.34, 1.387]) tube(g, [0.199, 0.199], 0.025, [0.926, y, 0], 0x559acb);
   return g;
 }
 
@@ -438,6 +621,11 @@ export function copier(kit: Kit): T.Group {
   block(g, [0.1, 0.012, 0.06], [0.33, 1.005, 0.15], 0xa5e0f3, "glow");
   block(g, [0.4, 0.03, 0.5], [0.62, 0.62, 0], 0xf4f4f1);
   block(g, [0.3, 0.02, 0.4], [0.62, 0.645, 0], 0xffffff);
+  kit.plate(g, [0.27, 0.37], [0.62, 0.656, 0], "print", true);
+  block(g, [0.42, 0.095, 0.034], [-0.086, 0.753, 0.359], 0x464e66);
+  block(g, [0.36, 0.012, 0.2], [-0.086, 0.747, 0.463], 0xffffff).rotation.x = 0.13;
+  for (let i = 0; i < 6; i++)
+    block(g, [0.012, 0.115, 0.016], [0.432, 0.397, -0.224 + i * 0.045], 0x7d8290);
   for (const y of [0.14, 0.34, 0.54]) {
     block(g, [0.74, 0.17, 0.012], [0, y, 0.352], 0xf0f0ec);
     block(g, [0.2, 0.025, 0.02], [0, y + 0.04, 0.362], 0xb4b5b0);
@@ -483,13 +671,13 @@ export function windowPane(kit: Kit): T.Group {
   const { THREE, block } = kit;
   const g = new THREE.Group();
   block(g, [1.7, 1.25, 0.05], [0, 1.62, 0.025], 0xffffff);
-  block(g, [1.58, 1.13, 0.02], [0, 1.62, 0.046], 0x9ddcf2, "glow");
-  // The light catching the glass.
-  for (const [x, w] of [[-0.5, 0.16], [-0.24, 0.06], [0.42, 0.12]] as const) {
-    const glint = block(g, [w, 1.5, 0.004], [x, 1.62, 0.058], 0xd7f3fb, "glow");
-    glint.rotation.z = -0.6;
-  }
-  // The frame over it again, hiding the glints' ends, and the bars.
+  kit.plate(g, [1.58, 1.13], [0, 1.62, 0.055], "skyline");
+  // Recessed trim, mullions and blind cord.
+  block(g, [1.78, 0.1, 0.12], [0, 2.26, 0.073], 0xc3cae0);
+  for (const y of [2.16, 2.11, 2.06])
+    block(g, [1.64, 0.021, 0.09], [0, y, 0.112], 0xf0f1f8).rotation.x = 0.3;
+  block(g, [0.011, 0.56, 0.011], [0.75, 1.96, 0.156], METAL);
+  kit.ball(g, 0.021, [0.75, 1.68, 0.156], 0x4a5876);
   block(g, [1.7, 0.07, 0.03], [0, 2.21, 0.06], 0xffffff);
   block(g, [1.7, 0.07, 0.03], [0, 1.03, 0.06], 0xffffff);
   block(g, [0.07, 1.25, 0.03], [-0.82, 1.62, 0.06], 0xffffff);
@@ -499,207 +687,4 @@ export function windowPane(kit: Kit): T.Group {
   block(g, [1.84, 0.06, 0.2], [0, 0.97, 0.1], 0xffffff);
   block(g, [1.84, 0.03, 0.03], [0, 0.93, 0.18], 0xd9dde8);
   return g;
-}
-
-export type Pose = "desk" | "sofa" | "stand";
-/** A person and their joints. The front arm and leg are their left ones, as in a pose (crew-rig.ts). */
-export type Person = {
-  group: T.Group;
-  pose: Pose;
-  figure: T.Object3D;
-  body: T.Object3D;
-  head: T.Object3D;
-  shoulders: [T.Object3D, T.Object3D];
-  elbows: [T.Object3D, T.Object3D];
-  hips: [T.Object3D, T.Object3D];
-  knees: [T.Object3D, T.Object3D];
-};
-
-/** How tall a standing person's hips are, and so how big one of a pose's drawing units is here. */
-const HIP = 0.86;
-const UNIT = HIP / (CREW_SIZE.height - CREW_SIZE.hipY);
-/** The lift (a pose's `bob`) that puts someone's hips on a seat whose top is `seatY` high. */
-export const seatBob = (seatY: number) => (seatY + 0.07 - HIP) / UNIT;
-
-/**
- * Puts a person in a pose from the shared animations (crew-animations.ts). A pose's angles are a side view's: a limb
- * hangs at 0 and swings forward when negative, which here is a turn the other way about the axis across the body.
- */
-export function setPose(p: Person, pose: CrewPose): void {
-  p.figure.position.y = pose.bob * UNIT;
-  p.figure.rotation.y = pose.turn ?? 0;
-  [[pose.frontHip, pose.frontKnee, pose.frontLegOut], [pose.backHip, pose.backKnee, pose.backLegOut]].forEach(([hip, knee, out], i) => {
-    p.hips[i]!.rotation.set(-(hip ?? 0), 0, (i ? 1 : -1) * (out ?? 0));
-    p.knees[i]!.rotation.x = -(knee ?? 0);
-  });
-  p.body.rotation.set(-pose.torso, 0, pose.sway ?? 0);
-  p.head.rotation.set(-pose.head, pose.headTurn ?? 0, 0);
-  [[pose.frontShoulder, pose.frontElbow, pose.frontArmOut], [pose.backShoulder, pose.backElbow, pose.backArmOut]].forEach(([shoulder, elbow, out], i) => {
-    p.shoulders[i]!.rotation.set(-(shoulder ?? 0), 0, (i ? 1 : -1) * (0.04 + (out ?? 0)));
-    p.elbows[i]!.rotation.x = -(elbow ?? 0);
-  });
-}
-
-const TIES = [0xd84a4a, 0x2f5fc4, 0x3fa56a, 0x8f6fd8];
-
-/**
- * A person dressed in an avatar's colours, looking -z: sitting at a desk with their hands on the keyboard, sitting on
- * a sofa with a laptop, or standing, perhaps holding a mug or a folder or wearing headphones. Their face, hair and
- * what they wear over their shirt differ by `seed`. `seatY` is the top of what they sit on.
- */
-export function person(kit: Kit, c: CrewColours, pose: Pose, seed: number, seatY = 0.49): Person {
-  const { THREE, block, tube } = kit;
-  const group = new THREE.Group();
-  // Everyone is built standing; sitting is a pose (their hips drop to the seat and their legs fold).
-  const hip = HIP;
-  const lap = seatY + 0.07;
-  // Everything that lifts and turns with them hangs on the figure.
-  const figure = new THREE.Group();
-  group.add(figure);
-  const hips: T.Object3D[] = [];
-  const knees: T.Object3D[] = [];
-  for (const side of [-1, 1]) {
-    {
-      // A leg that bends: a thigh from the hip, and a shin with its shoe from the knee.
-      const cloth = side < 0 ? c.trousers : c.trousersBack;
-      const hipJoint = new THREE.Group();
-      hipJoint.position.set(side * 0.09, hip, 0);
-      block(hipJoint, [0.14, 0.42, 0.15], [0, -0.19, 0], cloth);
-      const knee = new THREE.Group();
-      knee.position.y = -0.4;
-      block(knee, [0.135, 0.38, 0.145], [0, -0.19, 0], cloth);
-      block(knee, [0.14, 0.07, 0.25], [0, -0.41, -0.05], c.shoe);
-      block(knee, [0.145, 0.02, 0.26], [0, -0.45, -0.05], c.shoeBack);
-      hipJoint.add(knee);
-      figure.add(hipJoint);
-      hips.push(hipJoint);
-      knees.push(knee);
-    }
-  }
-  const body = new THREE.Group();
-  body.position.y = hip;
-  figure.add(body);
-
-  // What they wear: a shirt with its collar, and over it a jacket and tie, a jumper, or nothing more.
-  const outfit = Math.floor(chance(seed + 1) * 3);
-  block(body, [0.38, 0.5, 0.21], [0, 0.27, 0], c.uniform);
-  block(body, [0.385, 0.045, 0.215], [0, 0.03, 0], 0x2b2f36);
-  block(body, [0.05, 0.035, 0.01], [0, 0.03, -0.11], 0xc9a548);
-  if (outfit === 0) {
-    // A jacket open over a white shirt, with a tie.
-    block(body, [0.11, 0.42, 0.012], [0, 0.31, -0.106], 0xffffff);
-    block(body, [0.04, 0.34, 0.014], [0, 0.31, -0.108], pick(TIES, seed + 2));
-    block(body, [0.07, 0.07, 0.016], [-0.075, 0.47, -0.108], c.uniformShade);
-    block(body, [0.07, 0.07, 0.016], [0.075, 0.47, -0.108], c.uniformShade);
-  } else if (outfit === 1) {
-    // A jumper: a band at its hem, and the shirt's collar showing.
-    block(body, [0.385, 0.06, 0.215], [0, 0.085, 0], c.uniformShade);
-    block(body, [0.16, 0.04, 0.012], [0, 0.5, -0.106], 0xffffff);
-  } else {
-    // A shirt: its placket, buttons and a pocket.
-    block(body, [0.035, 0.44, 0.012], [0, 0.29, -0.106], c.uniformShade);
-    for (const y of [0.16, 0.28, 0.4]) block(body, [0.018, 0.018, 0.014], [0, y, -0.108], 0xffffff);
-    block(body, [0.09, 0.08, 0.012], [0.1, 0.36, -0.106], c.uniformShade);
-  }
-  block(body, [0.1, 0.05, 0.215], [-0.09, 0.515, 0], c.collar);
-  block(body, [0.1, 0.05, 0.215], [0.09, 0.515, 0], c.collar);
-  block(body, [0.11, 0.07, 0.11], [0, 0.55, 0], c.skinShade);
-
-  // The head: a face with brows, eyes, a nose and a mouth, ears, and hair in one of five cuts.
-  const head = new THREE.Group();
-  head.position.y = 0.72;
-  body.add(head);
-  block(head, [0.27, 0.28, 0.26], [0, 0, 0], c.skin);
-  block(head, [0.03, 0.08, 0.06], [-0.15, -0.01, 0.01], c.skinShade);
-  block(head, [0.03, 0.08, 0.06], [0.15, -0.01, 0.01], c.skinShade);
-  for (const side of [-1, 1]) {
-    block(head, [0.06, 0.055, 0.01], [side * 0.065, 0.01, -0.131], c.white);
-    block(head, [0.032, 0.045, 0.012], [side * 0.06, 0.008, -0.133], c.eye);
-    block(head, [0.075, 0.018, 0.012], [side * 0.065, 0.062, -0.133], c.hair);
-    block(head, [0.045, 0.03, 0.008], [side * 0.085, -0.045, -0.131], c.blush);
-  }
-  block(head, [0.035, 0.06, 0.03], [0, -0.025, -0.14], c.skinShade);
-  block(head, [0.08, 0.018, 0.012], [0, -0.085, -0.133], c.lips);
-  const cut = Math.floor(chance(seed + 3) * 5);
-  if (cut !== 2) {
-    block(head, [0.29, 0.07, 0.28], [0, 0.165, 0], c.hair);
-    block(head, [0.2, 0.025, 0.2], [0.02, 0.205, -0.01], c.hairLit);
-  }
-  if (cut === 0) {
-    // Short, with a little fringe.
-    block(head, [0.29, 0.2, 0.06], [0, 0.06, 0.125], c.hair);
-    block(head, [0.29, 0.045, 0.03], [0, 0.125, -0.13], c.hair);
-    for (const side of [-1, 1]) block(head, [0.025, 0.12, 0.16], [side * 0.143, 0.09, 0.04], c.hair);
-  } else if (cut === 1) {
-    // Long, down to the shoulders.
-    block(head, [0.3, 0.44, 0.07], [0, -0.05, 0.13], c.hair);
-    for (const side of [-1, 1]) block(head, [0.035, 0.36, 0.2], [side * 0.15, -0.02, 0.04], c.hair);
-    block(head, [0.29, 0.05, 0.03], [0, 0.12, -0.13], c.hair);
-  } else if (cut === 2) {
-    // Bald on top: just a band round the back and sides.
-    block(head, [0.29, 0.12, 0.05], [0, 0.02, 0.125], c.hair);
-    for (const side of [-1, 1]) block(head, [0.025, 0.1, 0.14], [side * 0.143, 0.03, 0.06], c.hair);
-  } else if (cut === 3) {
-    // Tied up in a bun.
-    block(head, [0.29, 0.22, 0.06], [0, 0.05, 0.125], c.hair);
-    kit.ball(head, 0.09, [0, 0.21, 0.1], c.hair);
-    for (const side of [-1, 1]) block(head, [0.025, 0.16, 0.12], [side * 0.143, 0.07, 0.06], c.hair);
-  } else {
-    // Swept to one side.
-    block(head, [0.29, 0.2, 0.06], [0, 0.06, 0.125], c.hair);
-    block(head, [0.2, 0.07, 0.035], [-0.045, 0.115, -0.132], c.hair);
-    for (const side of [-1, 1]) block(head, [0.025, 0.14, 0.18], [side * 0.143, 0.08, 0.03], c.hair);
-  }
-
-  // The arms: an upper arm from the shoulder and a forearm from the elbow. Standing, the front hand has something in
-  // it, as the crew's does its device.
-  const holds = pose === "stand" ? Math.floor(chance(seed + 4) * 4) : -1; // 0 a mug, 1 a folder, 2 headphones and a phone, 3 a tablet
-  const shoulders: T.Object3D[] = [];
-  const elbows: T.Object3D[] = [];
-  for (const side of [-1, 1]) {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.245, 0.47, 0);
-    shoulder.rotation.x = pose === "sofa" ? 0.35 : 0.03;
-    shoulder.rotation.z = side * 0.04;
-    block(shoulder, [0.11, 0.26, 0.12], [0, -0.11, 0], c.sleeve);
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.24;
-    elbow.rotation.x = pose === "sofa" ? 0.75 : 0.1;
-    block(elbow, [0.1, 0.24, 0.11], [0, -0.1, 0], c.sleeveBack);
-    block(elbow, [0.105, 0.035, 0.115], [0, -0.2, 0], outfit === 0 ? 0xffffff : c.uniformShade);
-    block(elbow, [0.09, 0.09, 0.1], [0, -0.26, 0], c.skin);
-    if (side === -1 && holds === 0) {
-      tube(elbow, [0.04, 0.035], 0.09, [0, -0.3, -0.07], pick([0xd84a4a, 0xffffff, 0x4fae5a], seed + 5)).rotation.x = -1.45;
-    } else if (side === -1 && holds === 1) {
-      block(elbow, [0.04, 0.3, 0.24], [0.09, -0.2, -0.02], pick([0x8f6fd8, 0xe9963a, 0x3f6fd8], seed + 5));
-    } else if (side === -1 && holds >= 2) {
-      // A phone or a tablet, lying in the hand with its screen up.
-      const w = holds === 2 ? 0.09 : 0.2;
-      block(elbow, [w, w * 1.5, 0.018], [0, -0.28, -0.07], 0x2b313c);
-      block(elbow, [w - 0.02, w * 1.5 - 0.03, 0.01], [0, -0.28, -0.082], 0x9ddcf2, "glow");
-    }
-    shoulder.add(elbow);
-    body.add(shoulder);
-    shoulders.push(shoulder);
-    elbows.push(elbow);
-  }
-  if (holds === 2) {
-    block(head, [0.31, 0.03, 0.05], [0, 0.215, 0.02], 0x2b2f36);
-    for (const side of [-1, 1]) block(head, [0.045, 0.12, 0.11], [side * 0.165, 0, 0.02], 0x2b2f36);
-  }
-  if (pose === "sofa") {
-    // A laptop open on their lap.
-    block(group, [0.34, 0.02, 0.24], [0, lap + 0.085, -0.3], 0xb8bdc6);
-    const lid = block(group, [0.34, 0.22, 0.015], [0, lap + 0.19, -0.43], 0xb8bdc6);
-    lid.rotation.x = -0.25;
-    const glow = kit.plate(group, [0.3, 0.18], [0, lap + 0.19, -0.42], pick(SCREENS, seed + 6));
-    glow.rotation.x = -0.25;
-  }
-  return {
-    group, pose, figure, body, head,
-    shoulders: shoulders as [T.Object3D, T.Object3D],
-    elbows: elbows as [T.Object3D, T.Object3D],
-    hips: hips as [T.Object3D, T.Object3D],
-    knees: knees as [T.Object3D, T.Object3D],
-  };
 }

@@ -294,7 +294,7 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
     await reviewNewTicket(result.ticketId, { organisationId: scope.organisationId, agentId: agent.agentId });
   }
   // A reused key can refer to another project; never return an out-of-scope ticket.
-  const issue = await readAgentIssue(scope, result.ticketId, access.db);
+  const issue = await readAgentIssue(scope, result.ticketId, agent);
   return NextResponse.json({
     issue,
     replayed: result.replayed,

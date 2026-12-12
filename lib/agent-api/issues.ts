@@ -1,4 +1,4 @@
-import { ticketFamily } from "@/lib/ticket-parents";
+import { familyVisibility, ticketFamily } from "@/lib/ticket-parents";
 import { agentPlanBrief } from "@/lib/ticket-plan";
 import { parseTrackFilter, trackFilter } from "@/lib/marketing/track";
 import { isRemovedFromProject, REMOVED_FROM_PROJECT } from "@/lib/agents/agent-removal";
@@ -405,7 +405,8 @@ export function withCommentVotes<T extends { _count?: { votes: number } }>(row: 
  * `db` is the asking agent's client (`agentAccess`): the same one its lists read through, so an issue it can open is in
  * its lists and one it may not see is a 404 here.
  */
-export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient = prisma) {
+export async function readAgentIssue(scope: Scope, id: string, agent: AgentContext) {
+  const { db, viewer } = await agentAccess(agent);
   // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
   // #1627: an old number aliased to a ticket (a converted idea's) names that ticket.
   const resolved = await issueIdFor(db, id, scope.organisationId);
@@ -443,7 +444,7 @@ export async function readAgentIssue(scope: Scope, id: string, db: PrismaClient 
     // #1713: the ticket's plan as it is now, approved or not, for the agent doing the work to follow; null without one.
     plan: await agentPlanBrief(issue.id),
     // #1501: its place in its family: Feature or Epic (or null), the ticket it sits under, and the ones under it.
-    ...(await agentFamilyBrief(issue.id)),
+    ...(await agentFamilyBrief(issue.id, familyVisibility(scope.organisationId, viewer, agent.agentId))),
     // #live-confirmed: who confirmed the live work, or null.
     liveConfirmedBy: issue.liveConfirmedById
       ? await prisma.user.findUnique({ where: { id: issue.liveConfirmedById }, select: { id: true, name: true } })
@@ -669,15 +670,12 @@ async function linkAgentAttachments(
 }
 
 /** #1501: a ticket's family for the agent read: `grouping`, `parent` (with `ancestors` from the top down) and `children`. */
-async function agentFamilyBrief(issueId: string) {
-  const [bug, family] = await Promise.all([
-    prisma.bug.findUnique({ where: { id: issueId }, select: { grouping: true } }),
-    ticketFamily(issueId),
-  ]);
+async function agentFamilyBrief(issueId: string, visible: Prisma.BugWhereInput) {
+  const family = await ticketFamily(issueId, visible);
   const brief = (t: { id: string; number: number; title: string; status: string; grouping: string | null; childCount: number }) =>
     ({ id: t.id, number: t.number, title: t.title, status: t.status, grouping: t.grouping, childCount: t.childCount });
   return {
-    grouping: bug?.grouping ?? null,
+    grouping: family.grouping,
     parent: family.ancestors.length ? brief(family.ancestors[family.ancestors.length - 1]) : null,
     ancestors: family.ancestors.map(brief),
     children: family.children.map(brief),

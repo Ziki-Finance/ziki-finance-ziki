@@ -1,6 +1,7 @@
 import type { Prisma, Status, Substatus, TicketGrouping } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { parseIssueRef } from "@/lib/duplicates";
+import { issueIdFor } from "@/lib/issue-ref";
+import { issueAccessWhere, type CategoryViewer } from "@/lib/category-access";
 import { formatIssueNumber } from "@/lib/issue-number";
 import { refOf, type ProjectRef } from "@/lib/project-paths";
 
@@ -11,11 +12,12 @@ import { refOf, type ProjectRef } from "@/lib/project-paths";
  * ticket page (Set parent, Name as); agents with `POST /api/v1/issues/{id}/parent`.
  */
 
-export const TICKET_GROUPINGS: readonly TicketGrouping[] = ["feature", "epic"];
-
-/** How a grouping reads on a tag. */
-export function groupingLabel(grouping: TicketGrouping | null | undefined): string | null {
-  return grouping === "epic" ? "Epic" : grouping === "feature" ? "Feature" : null;
+/** Nested counts and cross-project links must obey the same visibility rules as the tickets themselves. */
+export function familyVisibility(organisationId: string, viewer: CategoryViewer, agentId?: string): Prisma.BugWhereInput {
+  return {
+    organisationId, isDeleted: false, ...issueAccessWhere(viewer),
+    ...(agentId ? { project: { agentRemovals: { none: { agentId } } } } : {}),
+  };
 }
 
 export type FamilyTicket = {
@@ -31,7 +33,7 @@ export type FamilyTicket = {
   childCount: number;
 };
 
-const familySelect = {
+const familySelect = (visible: Prisma.BugWhereInput) => ({
   id: true,
   number: true,
   title: true,
@@ -40,10 +42,10 @@ const familySelect = {
   grouping: true,
   parentId: true,
   project: { select: { name: true, slug: true, organisation: { select: { slug: true } } } },
-  _count: { select: { children: { where: { isDeleted: false } } } },
-} satisfies Prisma.BugSelect;
+  _count: { select: { children: { where: visible } } },
+} satisfies Prisma.BugSelect);
 
-type FamilyRow = Prisma.BugGetPayload<{ select: typeof familySelect }>;
+type FamilyRow = Prisma.BugGetPayload<{ select: ReturnType<typeof familySelect> }>;
 
 function toFamilyTicket(row: FamilyRow): FamilyTicket {
   return {
@@ -59,139 +61,107 @@ function toFamilyTicket(row: FamilyRow): FamilyTicket {
   };
 }
 
-/** The most ancestors walked, as a guard against a cycle that slipped in some other way. */
-const MAX_DEPTH = 100;
+/** UNION stops even on a pre-existing loop. Check the entire chain, including hidden links, before a move.
+ * Only IDs are read here. Ticket details and counts always go through the visibility filter. */
+async function ancestorIds(db: Prisma.TransactionClient, start: string) {
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    WITH RECURSIVE chain AS (
+      SELECT id, "parentId" FROM "Bug" WHERE id = ${start}
+      UNION
+      SELECT b.id, b."parentId" FROM "Bug" b JOIN chain c ON b.id = c."parentId"
+    ) SELECT id FROM chain`;
+  return rows.map(({ id }) => id);
+}
 
-/**
- * A ticket's place in its family: its ancestors from the top down (the root first, its own parent last) and the
- * tickets directly under it, with how many of those are Live.
- */
-export async function ticketFamily(bugId: string): Promise<{
-  ancestors: FamilyTicket[];
-  children: FamilyTicket[];
-  progress: { live: number; total: number };
-}> {
+export async function ticketFamily(bugId: string, visible: Prisma.BugWhereInput) {
+  const select = familySelect(visible);
+  const [self, rows] = await Promise.all([
+    prisma.bug.findFirst({ where: { ...visible, id: bugId }, select: { parentId: true, grouping: true } }),
+    prisma.bug.findMany({ where: { ...visible, parentId: bugId }, orderBy: { number: "asc" }, select }),
+  ]);
   const ancestors: FamilyTicket[] = [];
-  const self = await prisma.bug.findUnique({ where: { id: bugId }, select: { parentId: true } });
-  let next = self?.parentId ?? null;
-  const seen = new Set<string>([bugId]);
-  while (next && !seen.has(next) && ancestors.length < MAX_DEPTH) {
-    seen.add(next);
-    const row = await prisma.bug.findFirst({ where: { id: next, isDeleted: false }, select: familySelect });
-    if (!row) break;
-    ancestors.unshift(toFamilyTicket(row));
-    next = row.parentId;
+  if (self?.parentId) {
+    const ids = await ancestorIds(prisma, self.parentId);
+    const parents = await prisma.bug.findMany({ where: { ...visible, id: { in: ids } }, select });
+    const byId = new Map(parents.map(row => [row.id, row]));
+    byId.delete(bugId);
+    // Stop at the first missing or hidden link rather than inventing a direct parent.
+    let row = byId.get(self.parentId);
+    while (row) {
+      ancestors.push(toFamilyTicket(row));
+      byId.delete(row.id);
+      row = row.parentId ? byId.get(row.parentId) : undefined;
+    }
+    ancestors.reverse();
   }
-  const rows = await prisma.bug.findMany({
-    where: { parentId: bugId, isDeleted: false },
-    orderBy: [{ number: "asc" }],
-    select: familySelect,
-  });
   const children = rows.map(toFamilyTicket);
   return {
-    ancestors,
-    children,
+    issueId: bugId, grouping: self?.grouping ?? null, parent: ancestors.at(-1) ?? null, ancestors, children,
     progress: { live: children.filter((child) => child.status === "resolved").length, total: children.length },
   };
 }
 
-export type ParentChange =
-  | { ok: true; parent: FamilyTicket | null; grouping: TicketGrouping | null }
+type ParentChange =
+  | { ok: true; parentId: string | null }
   | { ok: false; status: 400 | 404 | 409; error: string; message: string };
 
 const fail = (status: 400 | 404 | 409, error: string, message: string): ParentChange => ({ ok: false, status, error, message });
 
-/** Whether `candidateId` is `bugId` itself or sits anywhere under it: making it the parent would close a loop. */
-async function isSelfOrDescendant(bugId: string, candidateId: string): Promise<boolean> {
-  let current: string | null = candidateId;
-  const seen = new Set<string>();
-  while (current && !seen.has(current) && seen.size <= MAX_DEPTH) {
-    if (current === bugId) return true;
-    seen.add(current);
-    const row: { parentId: string | null } | null = await prisma.bug.findUnique({ where: { id: current }, select: { parentId: true } });
-    current = row?.parentId ?? null;
-  }
-  return false;
-}
-
-/**
- * Put a ticket under another (`parentRef`: a number like #12, or an id) in any project of the organisation, or take
- * it out from under its parent (`parentRef` null). 409 `parent_cycle` when the other ticket is this one or sits
- * under it. Both tickets' histories say what changed.
- */
-export async function setParent(organisationId: string, bugId: string, parentRef: string | null, actorUserId: string): Promise<ParentChange> {
-  const child = await prisma.bug.findFirst({
-    where: { id: bugId, organisationId, isDeleted: false },
-    select: { id: true, number: true, grouping: true, parentId: true, projectId: true, parent: { select: { id: true, number: true } } },
-  });
-  if (!child) return fail(404, "not_found", "This ticket no longer exists or was deleted.");
-
-  if (parentRef === null) {
-    if (!child.parentId) return { ok: true, parent: null, grouping: child.grouping };
-    const former = child.parent!;
-    await prisma.$transaction(async (tx) => {
-      await tx.bug.update({ where: { id: child.id }, data: { parentId: null } });
-      await tx.bugActivity.createMany({ data: [
-        { bugId: child.id, actorId: actorUserId, type: "parent_changed", summary: `took ${formatIssueNumber(child.number)} out from under ${formatIssueNumber(former.number)}`, metadata: { field: "parent", from: former.id, to: null } },
-        { bugId: former.id, actorId: actorUserId, type: "parent_changed", summary: `took ${formatIssueNumber(child.number)} out from under this ticket`, metadata: { field: "children", removed: child.id } },
-      ] });
+/** Validate and apply both fields together. Serialise moves within an organisation so competing moves
+ * cannot both see the old tree and make each ticket the other's parent. */
+export async function changeFamily(
+  organisationId: string, bugId: string, actorId: string, visible: Prisma.BugWhereInput,
+  { parent, grouping }: { parent?: string | null; grouping?: TicketGrouping | null },
+): Promise<ParentChange> {
+  return prisma.$transaction(async (tx): Promise<ParentChange> => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"ticket-family:" + organisationId}, 0))`;
+    const child = await tx.bug.findFirst({
+      where: { ...visible, id: bugId },
+      select: { number: true, grouping: true, parentId: true },
     });
-    return { ok: true, parent: null, grouping: child.grouping };
-  }
-
-  const ref = parseIssueRef(parentRef);
-  if (!ref) return fail(400, "invalid_request", "Enter a ticket number, like #12.");
-  const parent = await prisma.bug.findFirst({
-    where: { organisationId, isDeleted: false, ...("number" in ref ? { number: ref.number } : { id: ref.id }) },
-    select: { ...familySelect, projectId: true },
+    if (!child) return fail(404, "not_found", "This ticket is unavailable.");
+    const history: Prisma.BugActivityCreateManyInput[] = [];
+    const changes: Prisma.BugUncheckedUpdateInput = {};
+    let parentId = child.parentId;
+    const label = formatIssueNumber(child.number);
+    if (parent !== undefined) {
+      if (parent !== null && !parent.trim()) return fail(400, "invalid_request", "Enter a ticket number, like #12.");
+      const id = parent === null ? null : await issueIdFor(tx, parent.trim().replace(/^#/, ""), organisationId);
+      const target = id ? await tx.bug.findFirst({ where: { ...visible, id }, select: { id: true, number: true } }) : null;
+      if (parent !== null && !target) return fail(404, "not_found", "That ticket is unavailable.");
+      parentId = target?.id ?? null;
+      if (parentId !== child.parentId) {
+        if (parentId && (await ancestorIds(tx, parentId)).includes(bugId)) {
+          return fail(409, "parent_cycle", "A ticket cannot sit under itself or one of its descendants.");
+        }
+        changes.parentId = parentId;
+        history.push({
+          bugId, actorId, type: "parent_changed",
+          summary: target ? `put ${label} under ${formatIssueNumber(target.number)}` : `removed the parent of ${label}`,
+          metadata: { field: "parent", from: child.parentId, to: parentId },
+        });
+        if (target) history.push({
+          bugId: target.id, actorId, type: "parent_changed", summary: `put ${label} under this ticket`,
+          metadata: { field: "children", added: bugId, addedNumber: child.number },
+        });
+        if (child.parentId) history.push({
+          bugId: child.parentId, actorId, type: "parent_changed", summary: `took ${label} out from under this ticket`,
+          metadata: { field: "children", removed: bugId },
+        });
+      }
+    }
+    if (grouping !== undefined && child.grouping !== grouping) {
+      changes.grouping = grouping;
+      history.push({
+        bugId, actorId, type: "parent_changed",
+        summary: grouping ? `named ${label} ${grouping === "epic" ? "an Epic" : "a Feature"}` : `removed the grouping from ${label}`,
+        metadata: { field: "grouping", from: child.grouping, to: grouping },
+      });
+    }
+    if (history.length) {
+      await tx.bug.update({ where: { id: bugId }, data: changes });
+      await tx.bugActivity.createMany({ data: history });
+    }
+    return { ok: true, parentId };
   });
-  if (!parent) return fail(404, "not_found", "That ticket doesn't exist in this organisation or was deleted.");
-  if (parent.id === child.id) return fail(409, "parent_cycle", "A ticket can't be its own parent.");
-  if (child.parentId === parent.id) return { ok: true, parent: toFamilyTicket(parent), grouping: child.grouping };
-  if (await isSelfOrDescendant(child.id, parent.id)) {
-    return fail(409, "parent_cycle", `${formatIssueNumber(parent.number)} sits under this ticket, so it can't be its parent.`);
-  }
-
-  const sameProject = parent.projectId === child.projectId;
-  const named = `${formatIssueNumber(parent.number)}${sameProject ? "" : ` (${parent.project.name})`}`;
-  await prisma.$transaction(async (tx) => {
-    await tx.bug.update({ where: { id: child.id }, data: { parentId: parent.id } });
-    await tx.bugActivity.createMany({ data: [
-      { bugId: child.id, actorId: actorUserId, type: "parent_changed", summary: `put ${formatIssueNumber(child.number)} under ${named}`, metadata: { field: "parent", from: child.parentId, to: parent.id, toNumber: parent.number } },
-      { bugId: parent.id, actorId: actorUserId, type: "parent_changed", summary: `put ${formatIssueNumber(child.number)} under this ticket`, metadata: { field: "children", added: child.id, addedNumber: child.number } },
-      ...(child.parent ? [{ bugId: child.parent.id, actorId: actorUserId, type: "parent_changed" as const, summary: `moved ${formatIssueNumber(child.number)} to ${named}`, metadata: { field: "children", removed: child.id } }] : []),
-    ] });
-  });
-  return { ok: true, parent: toFamilyTicket(parent), grouping: child.grouping };
-}
-
-/** Name a ticket a Feature or an Epic, or neither (null). */
-export async function setGrouping(organisationId: string, bugId: string, grouping: TicketGrouping | null, actorUserId: string): Promise<ParentChange> {
-  const bug = await prisma.bug.findFirst({
-    where: { id: bugId, organisationId, isDeleted: false },
-    select: { id: true, number: true, grouping: true, parent: { select: familySelect } },
-  });
-  if (!bug) return fail(404, "not_found", "This ticket no longer exists or was deleted.");
-  const parent = bug.parent ? toFamilyTicket(bug.parent) : null;
-  if (bug.grouping === grouping) return { ok: true, parent, grouping };
-  await prisma.$transaction(async (tx) => {
-    await tx.bug.update({ where: { id: bug.id }, data: { grouping } });
-    await tx.bugActivity.create({
-      data: {
-        bugId: bug.id,
-        actorId: actorUserId,
-        type: "parent_changed",
-        summary: grouping ? `named ${formatIssueNumber(bug.number)} ${grouping === "epic" ? "an Epic" : "a Feature"}` : `stopped calling ${formatIssueNumber(bug.number)} ${bug.grouping === "epic" ? "an Epic" : "a Feature"}`,
-        metadata: { field: "grouping", from: bug.grouping, to: grouping },
-      },
-    });
-  });
-  return { ok: true, parent, grouping };
-}
-
-/** Read `grouping` from a request: "feature", "epic", or "none" / null for neither. Undefined when not given. */
-export function parseGrouping(value: unknown): TicketGrouping | null | undefined | "invalid" {
-  if (value === undefined) return undefined;
-  if (value === null || value === "none" || value === "") return null;
-  return value === "feature" || value === "epic" ? value : "invalid";
 }
