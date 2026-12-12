@@ -78,10 +78,15 @@ export default async function AllAgentsPage() {
   ]);
   const everyone = [...mine.map((agent) => ({ agent, yours: true })), ...others.map((agent) => ({ agent, yours: false }))];
   const ids = everyone.map(({ agent }) => agent.id);
-  const [lately, owners] = await Promise.all([
+  const [lately, owners, everDelivered] = await Promise.all([
     agentLately(organisationId, ids, now),
     prisma.agent.findMany({ where: { id: { in: ids } }, select: { id: true, owner: { select: { name: true, email: true } } } }),
+    // Every ticket each ever delivered here, each once.
+    ids.length
+      ? prisma.delivery.groupBy({ by: ["agentId"], where: { agentId: { in: ids }, bug: { organisationId } }, _count: { bugId: true } })
+      : Promise.resolve([]),
   ]);
+  const deliveredInAll = new Map(everDelivered.map((row) => [row.agentId, row._count.bugId]));
   const ownerOf = new Map(owners.map((row) => [row.id, row.owner.name ?? row.owner.email.split("@")[0]]));
   const activityOf = (id: string): AgentActivity | undefined => lately.get(id);
   const rows = everyone.sort(
@@ -103,6 +108,7 @@ export default async function AllAgentsPage() {
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Holds now</th>
                 <th className="px-4 py-3">Last 7 days</th>
+                <th className="px-4 py-3">Delivered in all</th>
                 <th className="px-4 py-3">Last seen</th>
               </tr>
             </thead>
@@ -139,6 +145,7 @@ export default async function AllAgentsPage() {
                     <td className="px-4 py-3 text-zk-text2">
                       {[done ? `${done} delivered` : null, holding ? `${holding} in progress` : null].filter(Boolean).join(", ") || <span className="text-zk-muted">Nothing</span>}
                     </td>
+                    <td className="px-4 py-3 tabular-nums text-zk-text2">{deliveredInAll.get(agent.id) ?? 0}</td>
                     <td className="px-4 py-3 text-zk-muted">{seen(lastSeen(agent.lastSeenAt, activity?.recentAt ?? null), now)}</td>
                   </tr>
                 );
