@@ -4,14 +4,15 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type * as T from "three";
 import { batchOffice } from "./batches";
-import { person, type Person } from "./person";
+import { person } from "./person";
+import { machineProps } from "./props";
 import { loadMotions } from "./motion";
 import { avatarFor } from "@/lib/agents/avatars";
-import { offset } from "./floor";
+import { castStory, clockLabel, loadStory, type Scene } from "./story";
 import { makeLife, type Actor } from "./life";
 import { agentPageHref } from "@/lib/header-nav";
-import { bin, bookshelf, cabinet, chair, chance, coffeeStation, coffeeTable, copier, desk, DESK_SEAT_Z, makeKit, partition, rug, sofa, SOFA_SEAT_Y, SOFA_SEATS, tree, windowPane } from "./furniture";
-import { DESKS, PARTITIONS, placeAgents, PROPS, ROOM_D, ROOM_W, SOFAS, STANDS, WALL_H, WINDOWS_BACK_LEFT, WINDOWS_BACK_RIGHT } from "./layout";
+import { makeKit } from "./furniture";
+import { furnish, WALL_H } from "./layout";
 
 /** One agent in the office. */
 export type OfficeAgent = {
@@ -50,23 +51,30 @@ function firstName(name: string): string {
  * and desks in uneven clusters with a few low partitions between them, drawn with three.js in an isometric view.
  * Active agents work at the desks; inactive ones stand about or sit on the sofas. The office has room for a couple of
  * dozen; the rest are in the list under it. Clicking an agent glides in on it; Back, or Escape, returns to the floor.
- * With reduced motion nobody moves and the zoom is instant.
+ * With reduced motion the story starts paused and the zoom is instant.
  */
 export function Office3D({ agents }: { agents: OfficeAgent[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const zoomRef = useRef<(index: number | null) => void>(() => {});
+  const [playback, setPlayback] = useState<{
+    start: number; duration: number; scenes: Scene[]; playing: boolean; elapsed: number;
+  } | null>(null);
+  const control = useRef<(seconds?: number) => void>(() => {});
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const host = box.current;
     if (!host || agents.length === 0) return;
+    const request = new AbortController();
     let disposed = false;
     let cleanup = () => {};
 
     (async () => {
-      const THREE = await import("three");
-      const { CSS2DRenderer, CSS2DObject } = await import("three/examples/jsm/renderers/CSS2DRenderer.js");
+      const [THREE, { CSS2DRenderer, CSS2DObject }, story] = await Promise.all([
+        import("three"), import("three/examples/jsm/renderers/CSS2DRenderer.js"), loadStory(request.signal),
+      ]);
+      const { width: ROOM_W, depth: ROOM_D } = story;
       if (disposed) return;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -167,8 +175,6 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       block(room, [0.2, WALL_H, ROOM_D], [-0.1, WALL_H / 2, ROOM_D / 2], WALL);
       block(room, [ROOM_W, 0.14, 0.03], [ROOM_W / 2, 0.07, 0.015], 0x6f93dd);
       block(room, [0.03, 0.14, ROOM_D], [0.015, 0.07, ROOM_D / 2], 0x6f93dd);
-      for (const x of WINDOWS_BACK_RIGHT) put(windowPane(kit), x, 0);
-      for (const z of WINDOWS_BACK_LEFT) put(windowPane(kit), 0, z, Math.PI / 2);
       // By the corner: a light switch and a socket, as walls have.
       block(room, [0.09, 0.12, 0.015], [3.4, 1.25, 0.012], 0xffffff);
       block(room, [0.03, 0.05, 0.02], [3.4, 1.25, 0.016], 0xd9dde8);
@@ -197,39 +203,17 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
           block(trim, [0.023, 0.638, 0.02], [side ? -n : n, 0.458, 0.019], 0xc5c8db);
       }
 
-      // Partitions: a few low runs between some desks, and the taller ones round the lounge.
-      PARTITIONS.forEach((run, i) => {
-        const alongX = run.from[1] === run.to[1];
-        const length = alongX ? run.to[0] - run.from[0] : run.to[1] - run.from[1];
-        put(partition(kit, length, Boolean(run.tall), i * 13 + 2), run.from[0], run.from[1], alongX ? 0 : -Math.PI / 2);
-      });
-
-      PROPS.forEach((prop, i) => {
-        if (prop.kind === "rug") put(rug(kit, prop.w, prop.d), prop.x, prop.z);
-        else if (prop.kind === "bookshelf") put(bookshelf(kit, i * 17 + 3), prop.x, prop.z, prop.rot);
-        else if (prop.kind === "tree") put(tree(kit, i), prop.x, prop.z);
-        else if (prop.kind === "bin") put(bin(kit), prop.x, prop.z);
-        else if (prop.kind === "copier") put(copier(kit), prop.x, prop.z, prop.rot);
-        else if (prop.kind === "cabinet") put(cabinet(kit, i), prop.x, prop.z, prop.rot);
-        else if (prop.kind === "coffee") put(coffeeStation(kit), prop.x, prop.z);
-        else if (prop.kind === "table") put(coffeeTable(kit), prop.x, prop.z);
-        else if (prop.kind === "spareChair") {
-          // A chair nobody sits on, with a box left on it.
-          const spare = put(chair(kit, true), prop.x, prop.z, prop.rot);
-          block(spare, [0.34, 0.2, 0.3], [0, 0.59, 0], 0xd9a45a);
-        }
-      });
-
-      // The agents: who is where (layout.ts), each dressed as its avatar.
-      const places = placeAgents(agents.map((agent) => agent.group !== "inactive"));
+      const cast = castStory(story, agents.map((agent) => agent.group !== "inactive"));
+      const lit = new Set(cast.filter(({ index }) => agents[index].group !== "inactive").map(({ part }) => part.home.id));
+      const chairs = furnish(kit, room, story, lit);
       const actors: Actor[] = [];
       const pickables: T.Object3D[] = [];
       const people = new Map<number, T.Object3D>();
-      const seat = (index: number, pose: Person["pose"], seatY?: number) => {
+      for (const { index, part } of cast) {
         const agent = agents[index]!;
         // Its face, hair and clothes are its own: always the same for the same agent.
         const seed = [...agent.id].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) % 9973, 7);
-        const made = person(kit, avatarFor(agent.id, agent.avatar), pose, seed, seatY);
+        const made = person(kit, avatarFor(agent.id, agent.avatar), seed);
         made.group.userData.agentIndex = index;
         pickables.push(made.group);
         people.set(index, made.group);
@@ -241,71 +225,16 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         tag.className = `pointer-events-auto cursor-pointer whitespace-nowrap rounded-full px-1.5 py-px text-[10px] font-bold shadow-sm ${LABEL_TONE[agent.group]}`;
         tag.addEventListener("click", () => zoomRef.current(index));
         const label = new CSS2DObject(tag);
-        // The tag rides on the figure, so it stays over the head of one sitting, walking or up on a desk.
+        // Keep the label attached while changing seats.
         label.position.set(0, 0.84, 0);
         made.head.add(label);
-        return made;
-      };
-      const at = (kind: "desk" | "sofa" | "stand", n: number, seatN = 0) =>
-        places.findIndex((place) => place?.kind === kind && (kind === "desk" ? (place as { desk: number }).desk === n : kind === "stand" ? (place as { stand: number }).stand === n : (place as { sofa: number; seat: number }).sofa === n && (place as { seat: number }).seat === seatN));
-
-      DESKS.forEach((spot, i) => {
-        const who = at("desk", i);
-        const station = new THREE.Group();
-        station.add(desk(kit, { drawers: spot.drawers, seed: i * 7 + 1, on: who >= 0 && agents[who]!.group !== "inactive" }));
-        const seatChair = chair(kit, chance(i + 40) > 0.4);
-        seatChair.position.z = DESK_SEAT_Z;
-        // An empty chair is left turned a little, as someone left it.
-        if (who < 0) seatChair.rotation.y = (chance(i + 50) - 0.5) * 1.6;
-        station.add(seatChair);
-        if (who >= 0) {
-          // The people stand on the room's floor, not the desk's, so they can get up and walk off.
-          const [x, z] = offset(spot.x, spot.z, spot.rot, 0, DESK_SEAT_Z);
-          const sitter = seat(who, "desk");
-          put(sitter.group, x, z, spot.rot);
-          actors.push({ person: sitter, role: "desk", home: { x, z, rot: spot.rot }, deskTop: offset(spot.x, spot.z, spot.rot, spot.drawers * 0.42, 0.1), chair: seatChair, chairBase: spot.rot });
-        }
-        put(station, spot.x, spot.z, spot.rot);
-      });
-      SOFAS.forEach((spot, i) => {
-        const couch = sofa(kit);
-        SOFA_SEATS.forEach(([sx, sz], n) => {
-          const who = at("sofa", i, n);
-          if (who < 0) {
-            // Nobody here: an orange cushion instead.
-            if (n === 1) {
-              const cushion = kit.ball(couch, 1, [sx + 0.19, 0.608, sz - 0.037], 0xf7a33f);
-              cushion.scale.set(0.253, 0.232, 0.102);
-              cushion.rotation.set(-0.41, -0.55, -0.24);
-            }
-            return;
-          }
-          const [x, z] = offset(spot.x, spot.z, spot.rot, sx, sz);
-          const sitter = seat(who, "sofa", SOFA_SEAT_Y);
-          put(sitter.group, x, z, spot.rot + Math.PI);
-          actors.push({ person: sitter, role: "sofa", home: { x, z, rot: spot.rot + Math.PI } });
-        });
-        put(couch, spot.x, spot.z, spot.rot);
-      });
-      STANDS.forEach((spot, i) => {
-        const who = at("stand", i);
-        if (who < 0) return;
-        const stander = seat(who, "stand");
-        put(stander.group, spot.x, spot.z, spot.rot);
-        actors.push({ person: stander, role: "stand", home: { x: spot.x, z: spot.z, rot: spot.rot } });
-      });
-      // What they all do (life.ts); it also puts each in their first pose.
-      const life = makeLife(actors);
-      const batches = batchOffice(THREE, scene, actors.flatMap(({ person, chair }) =>
-        chair ? [person.group, chair] : [person.group]));
-      const request = new AbortController();
-      if (!reduced) {
-        loadMotions(THREE, request.signal).then((motions) => {
-          if (!disposed) life.load(motions);
-        }).catch((error) => {
-          if (!disposed) console.warn("[3doffice] Using procedural poses", error);
-        });
+        put(made.group, part.home.x, part.home.z, part.home.rot);
+        actors.push({ person: made, part, index });
       }
+      const life = makeLife(story, actors, chairs);
+      const machines = machineProps(kit, story, life.shotsByTime);
+      room.add(machines.group);
+      const batches = batchOffice(THREE, scene, [machines.group, ...actors.map(({ person }) => person.group), ...chairs.values()]);
       /** Where to look to see an agent: they move, so it is asked for afresh. */
       const sightOf = (index: number, into = new THREE.Vector3()) => {
         const who = people.get(index);
@@ -391,7 +320,14 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
 
       // Drawn every frame while someone moves or the camera glides and the office is on screen; else only on change.
       let frame = 0;
+      let elapsed = 0;
+      let playing = !reduced;
       let lastDrawn: number | null = null;
+      let displayed = -1;
+      const publish = () => {
+        displayed = Math.floor(elapsed);
+        setPlayback({ start: story.start, duration: story.duration, scenes: life.scenes, playing, elapsed: displayed });
+      };
       let onScreen = true;
       const draw = (now: number) => {
         frame = 0;
@@ -402,22 +338,43 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
           view.height = tween.from.height + (tween.to.height - tween.from.height) * e;
           if (t >= 1) tween = null;
         }
-        if (!reduced) {
-          const s = now / 1000;
-          life.update(s, Math.min(0.1, Math.max(0, s - (lastDrawn ?? s))));
-          lastDrawn = s;
-          // The view stays on whoever was clicked, wherever they go.
-          if (zoomed !== null) sightOf(zoomed, tween ? tween.to.target : view.target);
+        if (playing && lastDrawn !== null) {
+          elapsed = Math.min(story.duration, elapsed + Math.max(0, now - lastDrawn) / 1000);
+          if (elapsed === story.duration) playing = false;
         }
+        lastDrawn = now;
+        life.update(elapsed);
+        machines.update(elapsed);
+        if (Math.floor(elapsed) !== displayed) publish();
+        if (zoomed !== null) sightOf(zoomed, tween ? tween.to.target : view.target);
         place();
         batches.update();
         renderer.render(scene, camera);
         labels.render(scene, camera);
-        if (onScreen && (!reduced || tween)) frame = requestAnimationFrame(draw);
+        if (onScreen && (playing || tween)) frame = requestAnimationFrame(draw);
       };
       const wake = () => {
         if (!frame) frame = requestAnimationFrame(draw);
       };
+      control.current = (seconds) => {
+        if (seconds === undefined) {
+          if (elapsed === story.duration) elapsed = 0;
+          playing = !playing;
+        } else {
+          elapsed = Math.max(0, Math.min(story.duration, seconds));
+          if (elapsed === story.duration) playing = false;
+        }
+        lastDrawn = null;
+        publish();
+        wake();
+      };
+      loadMotions(THREE, request.signal).then((motions) => {
+        if (disposed) return;
+        life.load(motions);
+        wake();
+      }).catch((error) => {
+        if (!disposed) console.warn("[3doffice] Using procedural poses", error);
+      });
       const size = () => {
         renderer.setSize(host.clientWidth, host.clientHeight, false);
         labels.setSize(host.clientWidth, host.clientHeight);
@@ -429,6 +386,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
       resize.observe(host);
       const visible = new IntersectionObserver(([entry]) => {
         onScreen = Boolean(entry?.isIntersecting);
+        lastDrawn = null;
         if (onScreen) wake();
       });
       visible.observe(host);
@@ -440,7 +398,7 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         visible.disconnect();
         renderer.domElement.removeEventListener("click", onClick);
         renderer.domElement.removeEventListener("pointermove", onMove);
-        request.abort();
+        control.current = () => {};
         batches.dispose();
         kit.dispose();
         sun.shadow.dispose();
@@ -453,12 +411,14 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
         labels.domElement.remove();
       };
     })().catch((error) => {
+      if (disposed) return;
       console.error("[3doffice] the office could not be drawn", error);
       setFailed(true);
     });
 
     return () => {
       disposed = true;
+      request.abort();
       cleanup();
     };
   }, [agents]);
@@ -475,9 +435,10 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
 
   if (agents.length === 0 || failed) return null;
   const agent = selected !== null ? agents[selected] : null;
+  const current = playback?.scenes.filter(({ start, end }) => start <= playback.elapsed && playback.elapsed < end).at(-1);
   return (
-    <section aria-label="The office: agents at their desks" className="relative h-[560px] w-full overflow-hidden">
-      <div ref={box} className="absolute inset-0" />
+    <section aria-label="The office: agents at their desks" className="relative w-full overflow-hidden">
+      <div ref={box} className="relative h-[560px] w-full" />
       {agent ? (
         <div className="absolute left-3 top-3 flex items-center gap-3 rounded-xl border border-zk-border bg-zk-surface/95 px-3 py-2 shadow-sm">
           <div className="leading-tight">
@@ -490,6 +451,31 @@ export function Office3D({ agents }: { agents: OfficeAgent[] }) {
           </button>
         </div>
       ) : null}
+      {playback && (
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-xs text-zk-text2">
+          <button type="button" className="w-16 rounded-lg bg-zk-chip px-2 py-1.5 font-bold text-zk-text hover:text-zk-accent"
+            onClick={() => control.current()}>
+            {playback.playing ? "Pause" : playback.elapsed === playback.duration ? "Replay" : "Play"}
+          </button>
+          <span className="font-medium tabular-nums">{clockLabel(playback.start + playback.elapsed)}</span>
+          <input type="range" aria-label="Office story time" className="order-last w-full cursor-pointer accent-zk-accent sm:order-none sm:w-auto sm:flex-1"
+            min={0} max={playback.duration} value={playback.elapsed} aria-valuetext={clockLabel(playback.start + playback.elapsed)}
+            onChange={(event) => control.current(event.currentTarget.valueAsNumber)} />
+          <select aria-label="Jump to an office scene" value={current?.start ?? ""}
+            className="min-w-0 flex-1 truncate rounded-lg border border-zk-border bg-zk-surface px-2 py-1.5 text-zk-text sm:max-w-56"
+            onChange={(event) => {
+              if (!event.currentTarget.value) return;
+              if (agent) zoomRef.current(null);
+              control.current(Number(event.currentTarget.value));
+            }}>
+            <option value="" disabled>Jump to scene</option>
+            <option value="0">{clockLabel(playback.start)} · Opening</option>
+            {playback.scenes.map(({ start, title }) => (
+              <option key={start} value={start}>{clockLabel(playback.start + start)} · {title === "Good news" ? "Celebration dance" : title}</option>
+            ))}
+          </select>
+        </div>
+      )}
     </section>
   );
 }

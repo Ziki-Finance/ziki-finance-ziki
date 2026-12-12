@@ -14,7 +14,7 @@
     <rule name="Smaller casts">These names stand for occupied slots. Keep pairs intact where possible. If only one slot is present, let the person complete a solo task. Leave an unstaffed station quiet. A single successful pilot triggers one shared dance, never a repeated solo routine.</rule>
   </rules>
   <floor width="17" depth="13" origin="north-west" x="east" z="south">
-    <note>North is the window wall across the top. Coordinates are metres from the upper-left corner, x right and z down. The drawing snaps the existing layout to a quarter-metre grid. Desk centres and chair positions are distinct. A proposed four-seat table is centred at (7.5, 9.25). The delivery threshold is on the open east edge. Shift the coffee counter toward the table, move the front shelf east, and ease D5, the nearby bin and tree apart to leave a way through. These are paper changes only.</note>
+    <note>North is the window wall across the top. Coordinates are metres from the upper-left corner, x right and z down. The drawing snaps the existing layout to a quarter-metre grid. Desk centres and chair positions are distinct. The four-seat table is centred at (7.5, 9.25). The delivery threshold is on the open east edge. The coffee counter sits near the table. The front shelf, D5, bin and tree leave room for the marked paths.</note>
     <furniture>
       <item kind="desk" label="D1" x="6" z="1.25" width="0.75" depth="1.5"/>
       <item kind="desk" label="D2" x="7" z="4" width="1.5" depth="0.75"/>
@@ -27,19 +27,19 @@
       <item kind="desk" label="D9" x="13.5" z="7" width="1.5" depth="0.75"/>
       <item kind="desk" label="D10" x="10.5" z="9.25" width="0.75" depth="1.5"/>
       <item kind="desk" label="D11" x="12.5" z="1.25" width="1.5" depth="0.75"/>
-      <item kind="sofa" x="0.75" z="4" width="1" depth="2.25"/>
-      <item kind="sofa" x="2.25" z="9.25" width="2.25" depth="1"/>
-      <item kind="sofa" x="4.875" z="11" width="1" depth="2.25"/>
+      <item kind="sofa" x="0.75" z="4" width="1" depth="2.25" faces="E"/>
+      <item kind="sofa" x="2.25" z="9.25" width="2.25" depth="1" faces="S"/>
+      <item kind="sofa" x="4.875" z="11" width="1" depth="2.25" faces="W"/>
       <item kind="table" x="2.75" z="11" width="1" depth="0.5"/>
-      <item kind="new" label="Lunch" x="7.5" z="9.25" width="1.75" depth="0.75"/>
+      <item kind="lunch" label="Lunch" x="7.5" z="9.25" width="1.75" depth="0.75"/>
       <item kind="wall" x="12.5" z="6.375" width="0.1" depth="5.25"/>
       <item kind="wall" x="13.875" z="3.75" width="2.75" depth="0.1"/>
       <item kind="wall" x="13.875" z="6.5" width="2.75" depth="0.1"/>
       <item kind="wall" x="11.25" z="8.25" width="2.5" depth="0.1"/>
       <item kind="wall" x="10" z="9.375" width="0.1" depth="2.25"/>
       <item kind="wall" x="10.875" z="5.5" width="1.75" depth="0.1"/>
-      <item kind="wall" x="2.75" z="8.5" width="5.5" depth="0.1"/>
-      <item kind="wall" x="5.5" z="9.125" width="0.1" depth="1.25"/>
+      <item kind="wall" x="2.75" z="8.5" width="5.5" depth="0.1" tall="true"/>
+      <item kind="wall" x="5.5" z="9.125" width="0.1" depth="1.25" tall="true"/>
       <item kind="shelf" x="2.5" z="0.25" width="0.875" depth="0.375"/>
       <item kind="shelf" x="4.5" z="8.75" width="0.875" depth="0.375"/>
       <item kind="shelf" x="12.25" z="7.5" width="0.375" depth="0.875"/>
@@ -49,13 +49,13 @@
       <item kind="plant" x="16.25" z="6" width="0.5" depth="0.5"/>
       <item kind="plant" x="12" z="12.25" width="0.5" depth="0.5"/>
       <item kind="plant" x="16.25" z="1" width="0.5" depth="0.5"/>
-      <item kind="shelf" x="8.5" z="0.25" width="1.125" depth="0.5"/>
-      <item kind="shelf" x="9.75" z="0.25" width="1.125" depth="0.5"/>
-      <item kind="shelf" x="0.25" z="7.5" width="0.5" depth="1.125"/>
+      <item kind="cabinet" x="8.5" z="0.25" width="1.125" depth="0.5"/>
+      <item kind="cabinet" x="9.75" z="0.25" width="1.125" depth="0.5"/>
+      <item kind="cabinet" x="0.25" z="7.5" width="0.5" depth="1.125"/>
       <item kind="bin" x="6.5" z="5.5" width="0.4" depth="0.4"/>
       <item kind="bin" x="12" z="9" width="0.4" depth="0.4"/>
       <item kind="bin" x="15.75" z="4.5" width="0.4" depth="0.4"/>
-      <item kind="bin" x="15.25" z="1.5" width="0.4" depth="0.4"/>
+      <item kind="spareChair" x="15.25" z="1.5" width="0.4" depth="0.4"/>
       <item kind="machine" label="Copy" x="15" z="10.5" width="1.375" depth="0.75"/>
       <item kind="machine" label="Brew + water" x="7.875" z="11.5" width="2.375" depth="0.625"/>
       <item kind="glass" x="4.5" z="0" width="1.75" depth="0.1"/>
@@ -79,67 +79,67 @@
       <station id="D9" kind="seat" x="13.5" z="7.75" name="Desk 9" faces="N"/>
       <station id="D10" kind="seat" x="11.25" z="9.25" name="Desk 10" faces="W"/>
       <station id="D11" kind="seat" x="12.5" z="0.5" name="Desk 11" faces="S"/>
-      <station id="S1" kind="seat" x="0.75" z="4.25" name="Window sofa · south"/>
-      <station id="S2" kind="seat" x="0.75" z="3.5" name="Window sofa · north"/>
-      <station id="S3" kind="seat" x="1.75" z="9.25" name="Lounge sofa · west"/>
-      <station id="S4" kind="seat" x="2.75" z="9.25" name="Lounge sofa · east"/>
-      <station id="S5" kind="seat" x="4.75" z="10.5" name="Blue sofa · north"/>
-      <station id="S6" kind="seat" x="4.75" z="11.5" name="Blue sofa · south"/>
-      <station id="L1" kind="seat" x="7" z="8.5" name="Lunch chair 1"/>
-      <station id="L2" kind="seat" x="8" z="8.5" name="Lunch chair 2"/>
-      <station id="L3" kind="seat" x="7" z="10" name="Lunch chair 3"/>
-      <station id="L4" kind="seat" x="8" z="10" name="Lunch chair 4"/>
-      <station id="P1" kind="stand" x="9" z="5" name="Review aisle"/>
-      <station id="P2" kind="stand" x="9.25" z="1.75" name="Planning board"/>
-      <station id="P3" kind="stand" x="2" z="7.25" name="West cabinet aisle"/>
-      <station id="P4" kind="stand" x="13" z="11.5" name="Collation aisle"/>
-      <station id="P5" kind="stand" x="14" z="11.75" name="Print queue"/>
-      <station id="P6" kind="stand" x="15.75" z="11.25" name="Tray end"/>
-      <station id="P7" kind="stand" x="11.75" z="4.5" name="Screen aisle"/>
-      <station id="AB" kind="stand" x="6.25" z="3" name="Ben’s visitor spot"/>
-      <station id="AC" kind="stand" x="5" z="5.25" name="Chi’s visitor spot"/>
-      <station id="GH" kind="stand" x="5.75" z="6" name="Gia’s visitor spot"/>
-      <station id="HF" kind="stand" x="10" z="7" name="Hugo’s visitor spot"/>
-      <station id="JK" kind="stand" x="11.5" z="10" name="Joel’s visitor spot"/>
-      <station id="KA" kind="stand" x="11.25" z="1.25" name="Kemi’s visitor spot"/>
-      <station id="WN" kind="stand" x="7.5" z="0.75" name="North window"/>
-      <station id="WE" kind="stand" x="14.25" z="0.75" name="East window"/>
-      <station id="BR" kind="stand" x="8.5" z="1" name="Board · left"/>
-      <station id="BC" kind="stand" x="9.5" z="1" name="Board · right"/>
-      <station id="ST" kind="stand" x="2.5" z="1" name="Supply shelf"/>
-      <station id="WT" kind="stand" x="1.5" z="1.5" name="Window tree"/>
-      <station id="WG" kind="stand" x="1.5" z="6.5" name="West tree"/>
-      <station id="WC" kind="stand" x="1" z="7.5" name="West cupboard"/>
-      <station id="EA" kind="stand" x="16.5" z="2.75" name="Delivery door"/>
-      <station id="EB" kind="stand" x="15.5" z="2.75" name="Receiving mark"/>
-      <station id="EC" kind="stand" x="14.5" z="2.75" name="East landing"/>
-      <station id="ET" kind="stand" x="15.5" z="5.75" name="Umbrella tree"/>
-      <station id="JA" kind="stand" x="6.25" z="7.75" name="Junction · west"/>
-      <station id="JB" kind="stand" x="6.25" z="7" name="Junction · east"/>
-      <station id="RA" kind="stand" x="9" z="8.75" name="Table · east end"/>
-      <station id="RB" kind="stand" x="6" z="9.25" name="Table · west end"/>
-      <station id="DA" kind="stand" x="13.25" z="9.25" name="Dance · left"/>
-      <station id="DB" kind="stand" x="14.75" z="9.25" name="Dance · right"/>
-      <station id="PR" kind="stand" x="14.75" z="11.25" name="Copier buttons"/>
-      <station id="TR" kind="stand" x="15.75" z="11.25" name="Output tray"/>
-      <station id="PK" kind="stand" x="13.75" z="11.25" name="Packing spot"/>
-      <station id="SH" kind="stand" x="11" z="10.5" name="Folder shelf"/>
-      <station id="PT" kind="stand" x="12.75" z="12.25" name="Front tree"/>
-      <station id="CF" kind="stand" x="7" z="12.25" name="Coffee machine"/>
-      <station id="WA" kind="stand" x="8.75" z="12.25" name="Water cooler"/>
-      <station id="TE" kind="stand" x="8" z="12.25" name="Tea tins"/>
-      <station id="QA" kind="stand" x="9.75" z="11.5" name="Break bay"/>
-      <station id="SW" kind="stand" x="1.75" z="4.5" name="Window sofa visitor · south"/>
-      <station id="LV" kind="stand" x="4" z="11.5" name="Blue sofa visitor"/>
-      <station id="LH" kind="stand" x="0.75" z="11" name="Lounge window"/>
-      <station id="J3" kind="stand" x="11" z="4.5" name="Screen · west"/>
-      <station id="J4" kind="stand" x="11.75" z="4.5" name="Screen · east"/>
-      <station id="PA" kind="stand" x="3.5" z="1.5" name="Supply check"/>
-      <station id="PH" kind="stand" x="12" z="11" name="Shelf end"/>
-      <station id="RD" kind="stand" x="13" z="10.5" name="Sorting spot"/>
-      <station id="KY" kind="stand" x="11" z="2.5" name="Call alcove"/>
-      <station id="WB" kind="stand" x="1.75" z="5.75" name="Window rug"/>
-      <station id="EE" kind="stand" x="13" z="5.75" name="Efe’s visitor spot"/>
+      <station id="S1" kind="seat" x="0.75" z="4.25" name="Window sofa · south" faces="E"/>
+      <station id="S2" kind="seat" x="0.75" z="3.5" name="Window sofa · north" faces="E"/>
+      <station id="S3" kind="seat" x="1.75" z="9.25" name="Lounge sofa · west" faces="S"/>
+      <station id="S4" kind="seat" x="2.75" z="9.25" name="Lounge sofa · east" faces="S"/>
+      <station id="S5" kind="seat" x="4.75" z="10.5" name="Blue sofa · north" faces="W"/>
+      <station id="S6" kind="seat" x="4.75" z="11.5" name="Blue sofa · south" faces="W"/>
+      <station id="L1" kind="seat" x="7" z="8.5" name="Lunch chair 1" faces="S"/>
+      <station id="L2" kind="seat" x="8" z="8.5" name="Lunch chair 2" faces="S"/>
+      <station id="L3" kind="seat" x="7" z="10" name="Lunch chair 3" faces="N"/>
+      <station id="L4" kind="seat" x="8" z="10" name="Lunch chair 4" faces="N"/>
+      <station id="P1" kind="stand" x="9" z="5" name="Review aisle" faces="S"/>
+      <station id="P2" kind="stand" x="9.25" z="1.75" name="Planning board" faces="N"/>
+      <station id="P3" kind="stand" x="2" z="7.25" name="West cabinet aisle" faces="W"/>
+      <station id="P4" kind="stand" x="13" z="11.5" name="Collation aisle" faces="E"/>
+      <station id="P5" kind="stand" x="14" z="11.75" name="Print queue" faces="W"/>
+      <station id="P6" kind="stand" x="15.75" z="11.25" name="Tray end" faces="W"/>
+      <station id="P7" kind="stand" x="11.75" z="4.5" name="Screen aisle" faces="W"/>
+      <station id="AB" kind="stand" x="6.25" z="3" name="Ben’s visitor spot" faces="N"/>
+      <station id="AC" kind="stand" x="5" z="5.25" name="Chi’s visitor spot" faces="N"/>
+      <station id="GH" kind="stand" x="5.75" z="6" name="Gia’s visitor spot" faces="S"/>
+      <station id="HF" kind="stand" x="10" z="7" name="Hugo’s visitor spot" faces="S"/>
+      <station id="JK" kind="stand" x="11.5" z="10" name="Joel’s visitor spot" faces="S"/>
+      <station id="KA" kind="stand" x="11.25" z="1.25" name="Kemi’s visitor spot" faces="W"/>
+      <station id="WN" kind="stand" x="7.5" z="0.75" name="North window" faces="N"/>
+      <station id="WE" kind="stand" x="14.25" z="0.75" name="East window" faces="N"/>
+      <station id="BR" kind="stand" x="8.5" z="1" name="Board · left" faces="N"/>
+      <station id="BC" kind="stand" x="9.5" z="1" name="Board · right" faces="N"/>
+      <station id="ST" kind="stand" x="2.5" z="1" name="Supply shelf" faces="N"/>
+      <station id="WT" kind="stand" x="1.5" z="1.5" name="Window tree" faces="W"/>
+      <station id="WG" kind="stand" x="1.5" z="6.5" name="West tree" faces="W"/>
+      <station id="WC" kind="stand" x="1" z="7.5" name="West cupboard" faces="W"/>
+      <station id="EA" kind="stand" x="16.5" z="2.75" name="Delivery door" faces="E"/>
+      <station id="EB" kind="stand" x="15.5" z="2.75" name="Receiving mark" faces="W"/>
+      <station id="EC" kind="stand" x="14.5" z="2.75" name="East landing" faces="W"/>
+      <station id="ET" kind="stand" x="15.5" z="5.75" name="Umbrella tree" faces="E"/>
+      <station id="JA" kind="stand" x="6.25" z="7.75" name="Junction · west" faces="N"/>
+      <station id="JB" kind="stand" x="6.25" z="7" name="Junction · east" faces="N"/>
+      <station id="RA" kind="stand" x="9" z="8.75" name="Table · east end" faces="W"/>
+      <station id="RB" kind="stand" x="6" z="9.25" name="Table · west end" faces="E"/>
+      <station id="DA" kind="stand" x="13.25" z="9.25" name="Dance · left" faces="E"/>
+      <station id="DB" kind="stand" x="14.75" z="9.25" name="Dance · right" faces="W"/>
+      <station id="PR" kind="stand" x="14.75" z="11.25" name="Copier buttons" faces="N"/>
+      <station id="TR" kind="stand" x="15.75" z="11.25" name="Output tray" faces="N"/>
+      <station id="PK" kind="stand" x="13.75" z="11.25" name="Packing spot" faces="W"/>
+      <station id="SH" kind="stand" x="11" z="10.5" name="Folder shelf" faces="S"/>
+      <station id="PT" kind="stand" x="12.75" z="12.25" name="Front tree" faces="W"/>
+      <station id="CF" kind="stand" x="7" z="12.25" name="Coffee machine" faces="N"/>
+      <station id="WA" kind="stand" x="8.75" z="12.25" name="Water cooler" faces="N"/>
+      <station id="TE" kind="stand" x="8" z="12.25" name="Tea tins" faces="N"/>
+      <station id="QA" kind="stand" x="9.75" z="11.5" name="Break bay" faces="N"/>
+      <station id="SW" kind="stand" x="1.75" z="4.5" name="Window sofa visitor · south" faces="E"/>
+      <station id="LV" kind="stand" x="4" z="11.5" name="Blue sofa visitor" faces="E"/>
+      <station id="LH" kind="stand" x="0.75" z="11" name="Lounge window" faces="W"/>
+      <station id="J3" kind="stand" x="11" z="4.5" name="Screen · west" faces="W"/>
+      <station id="J4" kind="stand" x="11.75" z="4.5" name="Screen · east" faces="E"/>
+      <station id="PA" kind="stand" x="3.5" z="1.5" name="Supply check" faces="E"/>
+      <station id="PH" kind="stand" x="12" z="11" name="Shelf end" faces="S"/>
+      <station id="RD" kind="stand" x="13" z="10.5" name="Sorting spot" faces="S"/>
+      <station id="KY" kind="stand" x="11" z="2.5" name="Call alcove" faces="N"/>
+      <station id="WB" kind="stand" x="1.75" z="5.75" name="Window rug" faces="W"/>
+      <station id="EE" kind="stand" x="13" z="5.75" name="Efe’s visitor spot" faces="N"/>
     </stations>
   </floor>
   <motion-notes>
@@ -248,7 +248,7 @@
       <part person="P" at="S5" action="present"/>
       <part person="Q" at="S6" action="check"/>
     </scene>
-    <scene id="M13" start="12:04:40" end="12:05:08" title="Sound">
+    <scene id="M13" start="12:04:40" end="12:05:08" remote="true" title="Sound">
       <beat>Over headsets Finn reads the welcome. Hugo signals a lower level, then acknowledges the retake.</beat>
       <part person="F" at="D6" action="talk"/>
       <part person="H" at="D8" action="listen"/>
@@ -284,7 +284,7 @@
       <part person="M" at="L4" action="eat"/>
       <direction>Chi, Gia, Lin and Mo occupy L1–L4. Sound check and guest admission remain covered. Everyone carries their own box away.</direction>
     </scene>
-    <scene id="M19" start="12:15:10" end="12:15:32" title="Live">
+    <scene id="M19" start="12:15:10" end="12:15:32" remote="true" title="Live">
       <beat>Finn welcomes the pilot group. Hugo checks levels, Joel captions the greeting and Kemi closes the lobby microphone.</beat>
       <part person="F" at="D6" action="talk"/>
       <part person="H" at="D8" action="listen"/>
@@ -292,7 +292,7 @@
       <part person="K" at="D11" action="listen"/>
       <direction>A remote exchange. All four stay at their stations. Only Finn speaks to the group.</direction>
     </scene>
-    <scene id="M20" start="12:18:55" end="12:19:14" title="Last step">
+    <scene id="M20" start="12:18:55" end="12:19:14" remote="true" title="Last step">
       <beat>Imani shares the keyboard run. Efe watches the final card open without a mouse. Both see the completion mark.</beat>
       <part person="E" at="D5" action="listen"/>
       <part person="I" at="D9" action="check"/>
@@ -353,10 +353,10 @@
       <beat start="11:47:00" end="11:47:18" at="D1" action="stretch" cue="idleStretch">Save the draft, push the chair back, stand and reach overhead.</beat>
       <beat start="11:47:18" end="11:49:40" at="D1" action="read" cue="think">Sit again. Compare the approved route with the print proof.</beat>
       <beat start="11:49:40" end="11:49:53" at="D1" action="mark" cue="prop · mark">Circle the old exit arrow on card six. Take the proof.</beat>
-      <walk n="1" start="11:49:53" end="11:50:00" from="D1" to="AB" clip="F_Walk_002" path="5.25,1.25 5.25,2.25 5.5,2.25 6.25,3"/>
+      <walk n="1" start="11:49:53" end="11:50:00" from="D1" to="AB" clip="F_Walk_002" carry="sheet" path="5.25,1.25 5.25,2.25 5.5,2.25 6.25,3"/>
       <beat start="11:50:00" end="11:50:38" at="AB" action="point" cue="F_Talking_Variations_002 + point" scene="M02"/>
       <beat start="11:50:38" end="11:50:48" at="AB" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
-      <walk n="2" start="11:50:48" end="11:50:55" from="AB" to="D1" clip="F_Walk_002" path="6.25,3 6,3 5.25,2.25 5.25,1.25"/>
+      <walk n="2" start="11:50:48" end="11:50:55" from="AB" to="D1" clip="F_Walk_002" carry="sheet" path="6.25,3 6,3 5.25,2.25 5.25,1.25"/>
       <beat start="11:50:55" end="12:01:00" at="D1" action="type" cue="type">Enter Ben’s correction and send it for checking.</beat>
       <beat start="12:01:00" end="12:01:53" at="D1" action="read" cue="think">Compare the replacement against the signed proof.</beat>
       <walk n="3" start="12:01:53" end="12:02:10" from="D1" to="WA" clip="F_Walk_002" path="5.25,1.25 5.25,3.75 5.5,4 5.5,5.5 7.5,7.5 8.75,7.5 9.5,8.25 9.5,12.25 8.75,12.25"/>
@@ -382,13 +382,13 @@
       <beat start="11:50:38" end="11:50:45" at="D2" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
       <beat start="11:50:45" end="11:53:15" at="D2" action="draw" cue="prop · draw">Flip the final arrow, keep the old proof underneath.</beat>
       <beat start="11:53:15" end="11:54:32" at="D2" action="check" cue="idleLook">Send the corrected drawing to Chi and Dev. Monitor the proof.</beat>
-      <walk n="1" start="11:54:32" end="11:54:40" from="D2" to="AC" clip="F_Walk_003" path="7,3.25 6,3.25 6,4.5 5.5,5 5.25,5 5,5.25"/>
+      <walk n="1" start="11:54:32" end="11:54:40" from="D2" to="AC" clip="F_Walk_003" carry="sheet" path="7,3.25 6,3.25 6,4.5 5.5,5 5.25,5 5,5.25"/>
       <beat start="11:54:40" end="11:55:03" at="AC" action="listen" cue="nod" scene="M07"/>
       <walk n="2" start="11:55:03" end="11:55:11" from="AC" to="D2" clip="F_Walk_003" path="5,5.25 5.25,5.25 5.5,5 5.5,3.75 6,3.25 7,3.25"/>
       <beat start="11:55:11" end="11:56:35" at="D2" action="check" cue="idleLook">Check the acknowledgements from Chi and Dev.</beat>
       <walk n="3" start="11:56:35" end="11:56:50" from="D2" to="CF" clip="F_Walk_003" path="7,3.25 8,3.25 8,5 7,6 7,7.5 6.5,8 6.5,8.25 6.25,8.5 6.25,12.25 7,12.25"/>
       <beat start="11:56:50" end="11:57:36" at="CF" action="brew" cue="prop · brew">Make black coffee and place the lid on the cup.</beat>
-      <walk n="4" start="11:57:36" end="11:57:50" from="CF" to="D2" clip="F_Walk_003" path="7,12.25 6.25,12.25 6.25,6.25 6,6 6,3.25 7,3.25"/>
+      <walk n="4" start="11:57:36" end="11:57:50" from="CF" to="D2" clip="F_Walk_003" carry="cup" path="7,12.25 6.25,12.25 6.25,6.25 6,6 6,3.25 7,3.25"/>
       <beat start="11:57:50" end="11:59:00" at="D2" action="draw" cue="prop · draw">Make the icon outline heavier with the stylus.</beat>
       <beat start="11:59:00" end="12:13:50" at="D2" action="check" cue="idleLook">Review the print preview against the screen.</beat>
       <beat start="12:13:50" end="12:16:50" at="D2" action="type" cue="type">Save the approved illustration.</beat>
@@ -397,7 +397,7 @@
       <beat start="12:26:27" end="12:28:25" at="D2" action="draw" cue="prop · draw">Continue · Sketch the larger icon requested by Lin.</beat>
       <walk n="5" start="12:28:25" end="12:28:40" from="D2" to="CF" clip="F_Walk_003" path="7,3.25 8,3.25 8,5 7,6 7,7.5 6.5,8 6.5,8.25 6.25,8.5 6.25,12.25 7,12.25"/>
       <beat start="12:28:40" end="12:29:46" at="CF" action="brew" cue="prop · brew">Pull an espresso, wipe the wand and take the cup.</beat>
-      <walk n="6" start="12:29:46" end="12:30:00" from="CF" to="D2" clip="F_Walk_003" path="7,12.25 6.25,12.25 6.25,6.25 6,6 6,3.25 7,3.25"/>
+      <walk n="6" start="12:29:46" end="12:30:00" from="CF" to="D2" clip="F_Walk_003" carry="cup" path="7,12.25 6.25,12.25 6.25,6.25 6,6 6,3.25 7,3.25"/>
       <beat start="12:30:00" end="12:33:16" at="D2" action="draw" cue="prop · draw">Finish the icon sheet with coffee on the left.</beat>
       <walk n="7" start="12:33:16" end="12:33:29" from="D2" to="L2" clip="F_Walk_003" path="7,3.25 8,3.25 8,5 7,6 7,7.5 8,8.5"/>
       <beat start="12:33:29" end="12:33:50" at="L2" action="settle" cue="prop · settle">Stow the work bag, pull the chair in and open the lunch box.</beat>
@@ -415,7 +415,7 @@
       <beat start="11:55:25" end="11:58:01" at="D3" action="send" cue="type">Send the route change to the host.</beat>
       <walk n="1" start="11:58:01" end="11:58:10" from="D3" to="ST" clip="M_Walk_001" path="5,4.5 5,3.5 2.5,1"/>
       <beat start="11:58:10" end="11:58:36" at="ST" action="shelf" cue="prop · shelf">Pull a spare floor plan from the shelf.</beat>
-      <walk n="2" start="11:58:36" end="11:58:45" from="ST" to="D3" clip="M_Walk_001" path="2.5,1 5,3.5 5,4.5"/>
+      <walk n="2" start="11:58:36" end="11:58:45" from="ST" to="D3" clip="M_Walk_001" carry="sheet" path="2.5,1 5,3.5 5,4.5"/>
       <beat start="11:58:45" end="12:11:30" at="D3" action="mark" cue="prop · mark">Mark an accessible detour on the spare.</beat>
       <beat start="12:11:30" end="12:13:11" at="D3" action="type" cue="type">Add the detour to the digital version.</beat>
       <walk n="3" start="12:13:11" end="12:13:22" from="D3" to="L1" clip="M_Walk_001" path="5,4.5 5,5.25 6,6.25 6,7.5 7,8.5"/>
@@ -431,9 +431,9 @@
       <beat start="11:45:00" end="11:53:35" at="D4" action="type" cue="type">Prepare the print queue. Leave colour output paused.</beat>
       <beat start="11:53:35" end="11:55:30" at="D4" action="check" cue="idleLook">Inspect Ben’s new page at actual size.</beat>
       <beat start="11:55:30" end="11:56:27" at="D4" action="check" cue="idleLook">Release one test print to Vic and monitor its status.</beat>
-      <walk n="1" start="11:56:27" end="11:56:45" from="D4" to="TR" clip="M_Walk_002" path="9.5,2.75 15,2.75 16.25,4 16.25,5 15.75,5.5 15.75,9.5 16,9.75 16,11.25 15.75,11.25"/>
+      <walk n="1" start="11:56:27" end="11:56:45" from="D4" to="TR" clip="M_Walk_002" carry="sheet" path="9.5,2.75 15,2.75 16.25,4 16.25,5 15.75,5.5 15.75,9.5 16,9.75 16,11.25 15.75,11.25"/>
       <beat start="11:56:45" end="11:57:11" at="TR" action="check" cue="idleLook" scene="M08"/>
-      <walk n="2" start="11:57:11" end="11:57:29" from="TR" to="D4" clip="M_Walk_002" path="15.75,11.25 16,11.25 16,6.75 15.75,6.5 15.75,5.5 16.25,5 16.25,4 15.5,3.25 11,3.25 10.5,2.75 9.5,2.75"/>
+      <walk n="2" start="11:57:11" end="11:57:29" from="TR" to="D4" clip="M_Walk_002" carry="sheet" path="15.75,11.25 16,11.25 16,6.75 15.75,6.5 15.75,5.5 16.25,5 16.25,4 15.5,3.25 11,3.25 10.5,2.75 9.5,2.75"/>
       <beat start="11:57:29" end="11:59:20" at="D4" action="check" cue="idleLook">Monitor the paused job while Vic sends the proof scan.</beat>
       <beat start="11:59:20" end="12:03:10" at="D4" action="read" cue="think">Check the scan against its source.</beat>
       <beat start="12:03:10" end="12:11:10" at="D4" action="type" cue="type">Queue six corrected copies, single sided.</beat>
@@ -462,7 +462,7 @@
       <beat start="12:18:55" end="12:19:14" at="D5" action="listen" cue="nod" scene="M20"/>
       <beat start="12:19:14" end="12:19:20" at="D5" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
       <beat start="12:19:20" end="12:19:29" at="D5" action="rise" cue="stand up">The final card opens. Push back and make eye contact across the bay.</beat>
-      <walk n="3" start="12:19:29" end="12:19:40" from="D5" to="DA" clip="F_Walk_002" path="13.25,5 13.25,6 15.5,6 15.5,7 13.25,9.25"/>
+      <walk n="3" start="12:19:29" end="12:19:40" from="D5" to="DA" clip="F_Walk_002" reserve="2.55" path="13.25,5 13.25,6 15.5,6 15.5,7 13.25,9.25"/>
       <beat start="12:19:40" end="12:19:57" at="DA" action="dance" cue="partnerDance · lead" scene="M21"/>
       <beat start="12:19:57" end="12:20:09" at="DA" action="reset" cue="settle">Catch breath, exchange a grin and turn toward the workstation.</beat>
       <walk n="4" start="12:20:09" end="12:20:20" from="DA" to="D5" clip="F_Walk_002" path="13.25,9.25 15.5,7 15.5,6 13.25,6 13.25,5"/>
@@ -475,12 +475,12 @@
       <beat start="11:45:00" end="11:52:40" at="D6" action="read" cue="think">Rehearse the opening with the timer muted.</beat>
       <beat start="11:52:40" end="11:53:40" at="D6" action="mark" cue="prop · mark">Mark the point where a guest has to turn.</beat>
       <beat start="11:53:40" end="11:53:54" at="D6" action="rise" cue="stand up">Take the marked script toward the lunch table.</beat>
-      <walk n="1" start="11:53:54" end="11:54:00" from="D6" to="JB" clip="F_Walk_003" path="7.5,6.5 6.75,6.5 6.25,7"/>
+      <walk n="1" start="11:53:54" end="11:54:00" from="D6" to="JB" clip="F_Walk_003" carry="sheet" path="7.5,6.5 6.75,6.5 6.25,7"/>
       <beat start="11:54:00" end="11:54:24" at="JB" action="listen" cue="nod" scene="M06"/>
       <beat start="11:54:24" end="11:54:39" at="JB" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
-      <walk n="2" start="11:54:39" end="11:54:45" from="JB" to="L1" clip="F_Walk_003" path="6.25,7 6.25,7.75 7,8.5"/>
+      <walk n="2" start="11:54:39" end="11:54:45" from="JB" to="L1" clip="F_Walk_003" carry="sheet" path="6.25,7 6.25,7.75 7,8.5"/>
       <beat start="11:54:45" end="11:57:22" at="L1" action="read" cue="think">Lay out the script and quietly time each section.</beat>
-      <walk n="3" start="11:57:22" end="11:57:30" from="L1" to="D6" clip="F_Walk_003" path="7,8.5 7,7 7.5,6.5"/>
+      <walk n="3" start="11:57:22" end="11:57:30" from="L1" to="D6" clip="F_Walk_003" carry="sheet" path="7,8.5 7,7 7.5,6.5"/>
       <beat start="11:57:30" end="12:04:30" at="D6" action="type" cue="type">Type the revised introduction.</beat>
       <beat start="12:04:30" end="12:04:40" at="D6" action="listen" cue="idleLook">Put on headphones and wait for the sound check.</beat>
       <beat start="12:04:40" end="12:05:08" at="D6" action="talk" cue="M_Talking_Variations_007 + talkCount" scene="M13"/>
@@ -548,9 +548,9 @@
       <beat start="11:45:00" end="11:54:20" at="D9" action="check" cue="idleLook">Navigate the practice file using Tab and Enter.</beat>
       <beat start="11:54:20" end="12:01:10" at="D9" action="mark" cue="prop · mark">Note which focus ring disappears on the last page.</beat>
       <beat start="12:01:10" end="12:01:20" at="D9" action="type" cue="type">Write a short keyboard script for Efe.</beat>
-      <walk n="1" start="12:01:20" end="12:01:30" from="D9" to="EE" clip="F_Walk_002" path="13.5,7.75 14.75,7.75 15.5,7 15.5,6 13.25,6 13,5.75"/>
+      <walk n="1" start="12:01:20" end="12:01:30" from="D9" to="EE" clip="F_Walk_002" carry="sheet" path="13.5,7.75 14.75,7.75 15.5,7 15.5,6 13.25,6 13,5.75"/>
       <beat start="12:01:30" end="12:01:54" at="EE" action="point" cue="M_Talking_Variations_005 + point" scene="M11"/>
-      <walk n="2" start="12:01:54" end="12:02:04" from="EE" to="D9" clip="F_Walk_002" path="13,5.75 13.25,6 15.5,6 15.5,7 15.25,7 14.5,7.75 13.5,7.75"/>
+      <walk n="2" start="12:01:54" end="12:02:04" from="EE" to="D9" clip="F_Walk_002" carry="sheet" path="13,5.75 13.25,6 15.5,6 15.5,7 15.25,7 14.5,7.75 13.5,7.75"/>
       <beat start="12:02:04" end="12:15:50" at="D9" action="type" cue="type">Continue · Write a short keyboard script for Efe.</beat>
       <beat start="12:15:50" end="12:18:55" at="D9" action="check" cue="idleLook">Share the screen and follow the route from the welcome card.</beat>
       <beat start="12:18:55" end="12:19:14" at="D9" action="check" cue="idleLook" scene="M20"/>
@@ -586,9 +586,9 @@
       <beat start="12:15:32" end="12:22:10" at="D10" action="listen" cue="idleLook">Caption the next speaker and check the names.</beat>
       <beat start="12:22:10" end="12:28:30" at="D10" action="read" cue="think">Match captions to the saved recording.</beat>
       <beat start="12:28:30" end="12:36:49" at="D10" action="type" cue="type">Correct two names and upload the transcript.</beat>
-      <walk n="3" start="12:36:49" end="12:37:00" from="D10" to="HF" clip="F_Walk_003" path="11.25,9.25 11.25,10.25 11,10.25 10.5,10.75 9.5,10.75 9.5,7.5 10,7"/>
+      <walk n="3" start="12:36:49" end="12:37:00" from="D10" to="HF" clip="F_Walk_003" carry="sheet" path="11.25,9.25 11.25,10.25 11,10.25 10.5,10.75 9.5,10.75 9.5,7.5 10,7"/>
       <beat start="12:37:00" end="12:37:25" at="HF" action="point" cue="M_Talking_Variations_005 + point" scene="M27"/>
-      <walk n="4" start="12:37:25" end="12:37:36" from="HF" to="D10" clip="F_Walk_003" path="10,7 10,7.5 9.5,8 9.5,10.75 10.75,10.75 11.25,10.25 11.25,9.25"/>
+      <walk n="4" start="12:37:25" end="12:37:36" from="HF" to="D10" clip="F_Walk_003" carry="sheet" path="10,7 10,7.5 9.5,8 9.5,10.75 10.75,10.75 11.25,10.25 11.25,9.25"/>
       <beat start="12:37:36" end="12:39:30" at="D10" action="type" cue="type">Continue · Correct two names and upload the transcript.</beat>
       <beat start="12:39:30" end="12:45:00" at="D10" action="file" cue="prop · file">Label the final caption file.</beat>
     </person>
@@ -623,10 +623,10 @@
       <beat start="11:50:40" end="11:51:40" at="S1" action="mark" cue="prop · mark">Circle the icon that vanishes on the phone.</beat>
       <beat start="11:51:40" end="11:52:11" at="S1" action="point" cue="F_Talking_Variations_004 + point" scene="M04"/>
       <beat start="11:52:11" end="11:52:34" at="S1" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
-      <walk n="1" start="11:52:34" end="11:52:40" from="S1" to="SW" clip="M_Walk_002" path="0.75,4.25 1.75,4.25 1.75,4.5"/>
+      <walk n="1" start="11:52:34" end="11:52:40" from="S1" to="SW" clip="M_Walk_002" carry="sheet" path="0.75,4.25 1.75,4.25 1.75,4.5"/>
       <beat start="11:52:40" end="11:53:00" at="SW" action="present" cue="F_Talking_Variations_005 + talkGather" scene="M05"/>
       <beat start="11:53:00" end="11:53:24" at="SW" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
-      <walk n="2" start="11:53:24" end="11:53:30" from="SW" to="S1" clip="M_Walk_002" path="1.75,4.5 1.75,4.25 0.75,4.25"/>
+      <walk n="2" start="11:53:24" end="11:53:30" from="SW" to="S1" clip="M_Walk_002" carry="sheet" path="1.75,4.5 1.75,4.25 0.75,4.25"/>
       <beat start="11:53:30" end="11:56:00" at="S1" action="check" cue="idleLook">Confirm the phone-only crop and reopen the sample.</beat>
       <beat start="11:56:00" end="12:05:20" at="S1" action="check" cue="idleLook">Try zoom and higher contrast.</beat>
       <beat start="12:05:20" end="12:12:10" at="S1" action="send" cue="type">Send the small-screen capture to Ben.</beat>
@@ -641,9 +641,9 @@
       <beat start="12:24:10" end="12:24:52" at="WA" action="water" cue="prop · water">Fill a glass, drink by the cooler and return it.</beat>
       <walk n="6" start="12:24:52" end="12:25:10" from="WA" to="S1" clip="M_Walk_002" path="8.75,12.25 9.5,12.25 9.5,9 8.5,8 7.75,8 5.5,5.75 3.25,5.75 1.75,4.25 0.75,4.25"/>
       <beat start="12:25:10" end="12:25:50" at="S1" action="check" cue="idleLook">Try Ben’s second icon at the smallest size.</beat>
-      <walk n="7" start="12:25:50" end="12:26:00" from="S1" to="AB" clip="M_Walk_002" path="0.75,4.25 1.75,4.25 2.75,4.25 3.5,3.5 5.75,3.5 6.25,3"/>
+      <walk n="7" start="12:25:50" end="12:26:00" from="S1" to="AB" clip="M_Walk_002" carry="sheet" path="0.75,4.25 1.75,4.25 2.75,4.25 3.5,3.5 5.75,3.5 6.25,3"/>
       <beat start="12:26:00" end="12:26:27" at="AB" action="check" cue="idleLook" scene="M24"/>
-      <walk n="8" start="12:26:27" end="12:26:37" from="AB" to="S1" clip="M_Walk_002" path="6.25,3 3,3 1.75,4.25 0.75,4.25"/>
+      <walk n="8" start="12:26:27" end="12:26:37" from="AB" to="S1" clip="M_Walk_002" carry="sheet" path="6.25,3 3,3 1.75,4.25 0.75,4.25"/>
       <beat start="12:26:37" end="12:36:30" at="S1" action="check" cue="idleLook">Continue · Try Ben’s second icon at the smallest size.</beat>
       <beat start="12:36:30" end="12:45:00" at="S1" action="type" cue="type">Summarise the phone run.</beat>
     </person>
@@ -663,7 +663,7 @@
       <beat start="12:22:20" end="12:26:17" at="S2" action="read" cue="think">Read the pilot transcript on the tablet.</beat>
       <walk n="3" start="12:26:17" end="12:26:25" from="S2" to="ST" clip="F_Walk_002" path="0.75,3.5 1.75,3.5 1.75,1.75 2.5,1"/>
       <beat start="12:26:25" end="12:27:02" at="ST" action="shelf" cue="prop · shelf">Return the sample book to the shelf.</beat>
-      <walk n="4" start="12:27:02" end="12:27:10" from="ST" to="S2" clip="F_Walk_002" path="2.5,1 2.5,2.75 1.75,3.5 0.75,3.5"/>
+      <walk n="4" start="12:27:02" end="12:27:10" from="ST" to="S2" clip="F_Walk_002" carry="sheet" path="2.5,1 2.5,2.75 1.75,3.5 0.75,3.5"/>
       <beat start="12:27:10" end="12:39:00" at="S2" action="type" cue="type">Edit the follow-up message.</beat>
       <beat start="12:39:00" end="12:45:00" at="S2" action="file" cue="prop · file">Collect the copy notes in one folder.</beat>
     </person>
@@ -685,7 +685,7 @@
       <beat start="12:23:20" end="12:24:00" at="L1" action="reset" cue="settle">Lay four napkins and open the lunch boxes.</beat>
       <beat start="12:24:00" end="12:32:00" at="L1" action="eat" cue="prop · eat" scene="M23"/>
       <beat start="12:32:00" end="12:32:13" at="L1" action="reset" cue="settle">Pack the lunch box, wipe the place and push the chair in.</beat>
-      <walk n="4" start="12:32:13" end="12:32:30" from="L1" to="S3" clip="F_Walk_003" path="7,8.5 6.25,8.5 6.25,12 5.75,12.5 3,12.5 2,11.5 2,10.5 1.75,10.25 1.75,9.25"/>
+      <walk n="4" start="12:32:13" end="12:32:30" from="L1" to="S3" clip="F_Walk_003" delay="1.4" path="7,8.5 6.25,8.5 6.25,12 5.75,12.5 3,12.5 2,11.5 2,10.5 1.75,10.25 1.75,9.25"/>
       <beat start="12:32:30" end="12:39:10" at="S3" action="type" cue="type">Write a shorter briefing for the second group.</beat>
       <beat start="12:39:10" end="12:45:00" at="S3" action="file" cue="prop · file">Close the laptop and sort the briefing cards.</beat>
     </person>
@@ -694,7 +694,7 @@
       <beat start="11:45:00" end="11:51:48" at="S4" action="type" cue="type">Prepare a note sheet for the six stops.</beat>
       <walk n="1" start="11:51:48" end="11:52:00" from="S4" to="TE" clip="M_Walk_001" path="2.75,9.25 2.75,10.25 3.25,10.25 3.5,10.5 3.5,12 4,12.5 7.75,12.5 8,12.25"/>
       <beat start="11:52:00" end="11:52:58" at="TE" action="brew" cue="prop · brew">Make mint tea, cover the cup and take it back.</beat>
-      <walk n="2" start="11:52:58" end="11:53:10" from="TE" to="S4" clip="M_Walk_001" path="8,12.25 6,12.25 5.75,12.5 4,12.5 4,11 3.5,10.5 3,10.5 2.75,10.25 2.75,9.25"/>
+      <walk n="2" start="11:52:58" end="11:53:10" from="TE" to="S4" clip="M_Walk_001" carry="cup" path="8,12.25 6,12.25 5.75,12.5 4,12.5 4,11 3.5,10.5 3,10.5 2.75,10.25 2.75,9.25"/>
       <beat start="11:53:10" end="11:56:30" at="S4" action="type" cue="type">Set the tea on the low table and resume the notes.</beat>
       <beat start="11:56:30" end="11:58:50" at="S4" action="read" cue="think">Compare Nia’s checklist against the note headings.</beat>
       <beat start="11:58:50" end="11:59:18" at="S4" action="mark" cue="prop · mark" scene="M10"/>
@@ -717,7 +717,7 @@
       <beat start="11:53:20" end="11:55:26" at="S5" action="check" cue="idleLook">Check that arrows point the same way in each version.</beat>
       <walk n="1" start="11:55:26" end="11:55:40" from="S5" to="SH" clip="M_Walk_002" path="4.75,10.5 4,10.5 4,12.5 5.75,12.5 5.75,11.25 6.25,10.75 10.75,10.75 11,10.5"/>
       <beat start="11:55:40" end="11:56:11" at="SH" action="shelf" cue="prop · shelf">Get the bilingual glossary from the front shelf.</beat>
-      <walk n="2" start="11:56:11" end="11:56:25" from="SH" to="S5" clip="M_Walk_002" path="11,10.5 10.75,10.5 10.5,10.75 6.25,10.75 6.25,12 5.75,12.5 4,12.5 4,10.5 4.75,10.5"/>
+      <walk n="2" start="11:56:11" end="11:56:25" from="SH" to="S5" clip="M_Walk_002" carry="sheet" path="11,10.5 10.75,10.5 10.5,10.75 6.25,10.75 6.25,12 5.75,12.5 4,12.5 4,10.5 4.75,10.5"/>
       <beat start="11:56:25" end="12:00:20" at="S5" action="check" cue="idleLook">Find the approved term for “exit”.</beat>
       <beat start="12:00:20" end="12:03:30" at="S5" action="read" cue="think">Compare the digital and printed guide.</beat>
       <beat start="12:03:30" end="12:03:51" at="S5" action="present" cue="M_Talking_Variations_006 + talkGather" scene="M12"/>
@@ -729,7 +729,7 @@
       <beat start="12:23:46" end="12:24:00" at="L3" action="settle" cue="prop · settle">Stow the work bag, pull the chair in and open the lunch box.</beat>
       <beat start="12:24:00" end="12:32:00" at="L3" action="eat" cue="prop · eat" scene="M23"/>
       <beat start="12:32:00" end="12:32:15" at="L3" action="reset" cue="settle">Pack the lunch box, wipe the place and push the chair in.</beat>
-      <walk n="4" start="12:32:15" end="12:32:28" from="L3" to="S5" clip="M_Walk_002" path="7,10 6.25,10.75 6.25,12 5.75,12.5 4,12.5 4,10.5 4.75,10.5"/>
+      <walk n="4" start="12:32:15" end="12:32:28" from="L3" to="S5" clip="M_Walk_002" reserve="1.5" path="7,10 6.25,10.75 6.25,12 5.75,12.5 4,12.5 4,10.5 4.75,10.5"/>
       <beat start="12:32:28" end="12:45:00" at="S5" action="check" cue="idleLook">Reopen the sent PDF on a different device.</beat>
     </person>
     <person id="Q" name="Quinn" role="Proofreader" home="S6">
@@ -758,20 +758,20 @@
       <beat start="11:45:00" end="11:45:50" at="P1" action="read" cue="think">Check the floor runner’s tablet for the delivery time.</beat>
       <walk n="1" start="11:45:50" end="11:46:00" from="P1" to="ST" clip="F_Walk_003" path="9,5 6.25,5 6,4.75 6,4.5 2.5,1"/>
       <beat start="11:46:00" end="11:48:17" at="ST" action="shelf" cue="prop · shelf">Count spare sleeves, labels and paper clips.</beat>
-      <walk n="2" start="11:48:17" end="11:48:30" from="ST" to="L1" clip="F_Walk_003" path="2.5,1 5.5,4 5.5,5.75 6,6.25 6,7.5 7,8.5"/>
+      <walk n="2" start="11:48:17" end="11:48:30" from="ST" to="L1" clip="F_Walk_003" carry="sheet" path="2.5,1 5.5,4 5.5,5.75 6,6.25 6,7.5 7,8.5"/>
       <beat start="11:48:30" end="11:53:00" at="L1" action="pack" cue="prop · pack">Set out six empty envelopes with the openings facing away.</beat>
       <beat start="11:53:00" end="11:53:50" at="L1" action="mark" cue="prop · mark">Number the envelopes in pencil.</beat>
       <beat start="11:53:50" end="11:53:55" at="L1" action="rise" cue="stand up">Take the sleeve count to the crossing.</beat>
-      <walk n="3" start="11:53:55" end="11:54:00" from="L1" to="JA" clip="F_Walk_003" path="7,8.5 6.25,7.75"/>
+      <walk n="3" start="11:53:55" end="11:54:00" from="L1" to="JA" clip="F_Walk_003" carry="sheet" path="7,8.5 6.25,7.75"/>
       <beat start="11:54:00" end="11:54:24" at="JA" action="point" cue="F_Talking_Variations_006 + point" scene="M06"/>
       <beat start="11:54:24" end="11:54:36" at="JA" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
-      <walk n="4" start="11:54:36" end="11:54:40" from="JA" to="GH" clip="F_Walk_003" path="6.25,7.75 6.5,7.75 6.75,7.5 6.75,6.5 6.25,6.5 5.75,6"/>
+      <walk n="4" start="11:54:36" end="11:54:40" from="JA" to="GH" clip="F_Walk_003" carry="sheet" path="6.25,7.75 6.5,7.75 6.75,7.5 6.75,6.5 6.25,6.5 5.75,6"/>
       <beat start="11:54:40" end="11:55:17" at="GH" action="handoff" cue="prop · handoff">Leave the count in Gia’s tray and check the large-print names.</beat>
       <walk n="5" start="11:55:17" end="11:55:25" from="GH" to="BR" clip="F_Walk_003" path="5.75,6 5.75,3.5 6.5,2.75 6.75,2.75 8.5,1"/>
       <beat start="11:55:25" end="11:58:41" at="BR" action="board" cue="prop · board">Mark the packing task ready and clear the board ledge.</beat>
       <walk n="6" start="11:58:41" end="11:58:50" from="BR" to="ST" clip="F_Walk_003" path="8.5,1 8,1 6.75,2.25 3.75,2.25 2.5,1"/>
       <beat start="11:58:50" end="11:59:57" at="ST" action="shelf" cue="prop · shelf">Collect two larger sleeves and a roll of tape.</beat>
-      <walk n="7" start="11:59:57" end="12:00:10" from="ST" to="L1" clip="F_Walk_003" path="2.5,1 5.5,4 5.5,5.75 6,6.25 6,7.5 7,8.5"/>
+      <walk n="7" start="11:59:57" end="12:00:10" from="ST" to="L1" clip="F_Walk_003" carry="sheet" path="2.5,1 5.5,4 5.5,5.75 6,6.25 6,7.5 7,8.5"/>
       <beat start="12:00:10" end="12:04:53" at="L1" action="pack" cue="prop · pack">Insert the large-print covers, leaving the last pocket open.</beat>
       <walk n="8" start="12:04:53" end="12:05:00" from="L1" to="RA" clip="F_Walk_003" path="7,8.5 7.5,8 8.5,8 8.5,8.25 9,8.75"/>
       <beat start="12:05:00" end="12:06:03" at="RA" action="check" cue="idleLook">Check the labels from the end of the table.</beat>
@@ -780,20 +780,20 @@
       <beat start="12:06:35" end="12:07:03" at="L1" action="pack" cue="prop · pack" scene="M15"/>
       <beat start="12:07:03" end="12:11:10" at="L1" action="pack" cue="prop · pack">Continue · Add the corrected cards as Uma sorts them.</beat>
       <beat start="12:11:10" end="12:12:47" at="L1" action="clear" cue="prop · clear">Stack finished packets at the east end and wipe the surface.</beat>
-      <walk n="10" start="12:12:47" end="12:13:00" from="L1" to="ST" clip="F_Walk_003" path="7,8.5 7,7 6,6 6,4.5 2.5,1"/>
+      <walk n="10" start="12:12:47" end="12:13:00" from="L1" to="ST" clip="F_Walk_003" carry="sheet" path="7,8.5 7,7 6,6 6,4.5 2.5,1"/>
       <beat start="12:13:00" end="12:15:41" at="ST" action="shelf" cue="prop · shelf">Put the surplus sleeves back in numerical order.</beat>
-      <walk n="11" start="12:15:41" end="12:15:50" from="ST" to="BR" clip="F_Walk_003" path="2.5,1 4,1 5.25,2.25 7.25,2.25 8.5,1"/>
+      <walk n="11" start="12:15:41" end="12:15:50" from="ST" to="BR" clip="F_Walk_003" carry="sheet" path="2.5,1 4,1 5.25,2.25 7.25,2.25 8.5,1"/>
       <beat start="12:15:50" end="12:21:58" at="BR" action="board" cue="prop · board">Tick off arrivals on the paper roster.</beat>
-      <walk n="12" start="12:21:58" end="12:22:10" from="BR" to="L1" clip="F_Walk_003" path="8.5,1 8.5,4.5 7,6 7,8.5"/>
+      <walk n="12" start="12:21:58" end="12:22:10" from="BR" to="L1" clip="F_Walk_003" carry="sheet" path="8.5,1 8.5,4.5 7,6 7,8.5"/>
       <beat start="12:22:10" end="12:22:38" at="L1" action="read" cue="think">Tally the first feedback responses on the tablet.</beat>
-      <walk n="13" start="12:22:38" end="12:22:50" from="L1" to="BR" clip="F_Walk_003" path="7,8.5 7,5.75 8,4.75 8,1.5 8.5,1"/>
+      <walk n="13" start="12:22:38" end="12:22:50" from="L1" to="BR" clip="F_Walk_003" carry="sheet" path="7,8.5 7,5.75 8,4.75 8,1.5 8.5,1"/>
       <beat start="12:22:50" end="12:28:41" at="BR" action="board" cue="prop · board">Transfer the counts and file the slips below the board.</beat>
       <walk n="14" start="12:28:41" end="12:28:50" from="BR" to="ST" clip="F_Walk_003" path="8.5,1 8,1 6.75,2.25 3.75,2.25 2.5,1"/>
       <beat start="12:28:50" end="12:34:41" at="ST" action="shelf" cue="prop · shelf">Sort reusable clips and refill the envelope boxes.</beat>
-      <walk n="15" start="12:34:41" end="12:34:50" from="ST" to="D2" clip="F_Walk_003" path="2.5,1 4,1 5.25,2.25 6,2.25 7,3.25"/>
+      <walk n="15" start="12:34:41" end="12:34:50" from="ST" to="D2" clip="F_Walk_003" carry="sheet" path="2.5,1 4,1 5.25,2.25 6,2.25 7,3.25"/>
       <beat start="12:34:50" end="12:40:00" at="D2" action="pack" cue="prop · pack">Prepare blank folders for tomorrow.</beat>
       <beat start="12:40:00" end="12:41:11" at="D2" action="clear" cue="prop · clear">Bundle the blanks and wipe the table.</beat>
-      <walk n="16" start="12:41:11" end="12:41:20" from="D2" to="ST" clip="F_Walk_003" path="7,3.25 4.75,3.25 2.5,1"/>
+      <walk n="16" start="12:41:11" end="12:41:20" from="D2" to="ST" clip="F_Walk_003" carry="sheet" path="7,3.25 4.75,3.25 2.5,1"/>
       <beat start="12:41:20" end="12:45:00" at="ST" action="shelf" cue="prop · shelf">Return the folders and close the shelf boxes.</beat>
     </person>
     <person id="S" name="Sol" role="Room lead" home="P2">
@@ -804,12 +804,12 @@
       <beat start="11:55:20" end="12:00:07" at="BC" action="read" cue="think">Read the revised print schedule on a tablet.</beat>
       <walk n="2" start="12:00:07" end="12:00:10" from="BC" to="BR" clip="M_Walk_001" path="9.5,1 8.5,1"/>
       <beat start="12:00:10" end="12:03:47" at="BR" action="board" cue="prop · board">Put the spare route card under a blue magnet.</beat>
-      <walk n="3" start="12:03:47" end="12:04:00" from="BR" to="L4" clip="M_Walk_001" path="8.5,1 8.5,5 9,5.5 9,9.75 8.75,10 8,10"/>
+      <walk n="3" start="12:03:47" end="12:04:00" from="BR" to="L4" clip="M_Walk_001" carry="sheet" path="8.5,1 8.5,5 9,5.5 9,9.75 8.75,10 8,10"/>
       <beat start="12:04:00" end="12:06:35" at="L4" action="read" cue="think">Reconcile the printed list with the tablet.</beat>
       <beat start="12:06:35" end="12:07:03" at="L4" action="read" cue="think" scene="M15"/>
       <beat start="12:07:03" end="12:10:40" at="L4" action="read" cue="think">Continue · Reconcile the printed list with the tablet.</beat>
       <beat start="12:10:40" end="12:11:16" at="L4" action="clear" cue="prop · clear">Take the roster and wipe the place.</beat>
-      <walk n="4" start="12:11:16" end="12:11:30" from="L4" to="BC" clip="M_Walk_001" path="8,10 8.75,10 8.75,7.75 9,7.5 9,4.75 8.5,4.25 8.5,2 9.5,1"/>
+      <walk n="4" start="12:11:16" end="12:11:30" from="L4" to="BC" clip="M_Walk_001" carry="sheet" path="8,10 8.75,10 8.75,7.75 9,7.5 9,4.75 8.5,4.25 8.5,2 9.5,1"/>
       <beat start="12:11:30" end="12:14:57" at="BC" action="board" cue="prop · board">Mark the six packets assembled.</beat>
       <walk n="5" start="12:14:57" end="12:15:00" from="BC" to="P2" clip="M_Walk_001" path="9.5,1 9.5,1.5 9.25,1.75"/>
       <beat start="12:15:00" end="12:16:00" at="P2" action="talk" cue="talkOneHand">Introduce the floor team on a headset call.</beat>
@@ -818,9 +818,9 @@
       <beat start="12:21:50" end="12:24:38" at="BC" action="board" cue="prop · board">Move all six magnets to complete.</beat>
       <walk n="7" start="12:24:38" end="12:25:00" from="BC" to="S3" clip="M_Walk_001" path="9.5,1 9.5,1.75 8.5,2.75 8.5,4.5 7,6 7,7.5 6.5,8 6.5,8.25 6.25,8.5 6.25,12 5.75,12.5 3,12.5 2,11.5 2,10.5 1.75,10.25 1.75,9.25"/>
       <beat start="12:25:00" end="12:31:45" at="S3" action="type" cue="type">Draft the afternoon rota on the laptop.</beat>
-      <beat start="12:31:45" end="12:31:59" at="S3" action="clear" cue="prop · clear">Put the spare paper and laptop in a bag.</beat>
-      <walk n="8" start="12:31:59" end="12:32:20" from="S3" to="P2" clip="M_Walk_001" path="1.75,9.25 1.75,10.25 1.75,11.25 2,11.5 3,11.5 4,12.5 5.75,12.5 5.75,10.25 6,10 6,7 7,6 7,5.75 8,4.75 8,3 9.25,1.75"/>
-      <beat start="12:32:20" end="12:39:46" at="P2" action="board" cue="prop · board">Pin up the rota, then check tomorrow’s schedule.</beat>
+      <beat start="12:31:45" end="12:31:53" at="S3" action="clear" cue="prop · clear">Put the spare paper and laptop in a bag.</beat>
+      <walk n="8" start="12:31:53" end="12:32:14" from="S3" to="P2" clip="M_Walk_001" carry="sheet" path="1.75,9.25 1.75,10.25 1.75,11.25 2,11.5 3,11.5 4,12.5 5.75,12.5 5.75,10.25 6,10 6,7 7,6 7,5.75 8,4.75 8,3 9.25,1.75"/>
+      <beat start="12:32:14" end="12:39:46" at="P2" action="board" cue="prop · board">Pin up the rota, then check tomorrow’s schedule.</beat>
       <walk n="9" start="12:39:46" end="12:39:50" from="P2" to="KY" clip="M_Walk_001" path="9.25,1.75 10.25,1.75 11,2.5"/>
       <beat start="12:39:50" end="12:43:06" at="KY" action="talk" cue="talkOneHand">Brief the next host by phone in the quiet alcove.</beat>
       <walk n="10" start="12:43:06" end="12:43:10" from="KY" to="P2" clip="M_Walk_001" path="11,2.5 10.25,2.5 10,2.25 9.75,2.25 9.25,1.75"/>
@@ -831,17 +831,17 @@
       <beat start="11:45:00" end="11:45:37" at="P3" action="read" cue="think">Consult the maintenance list on a phone.</beat>
       <walk n="1" start="11:45:37" end="11:45:40" from="P3" to="WC" clip="M_Walk_002" path="2,7.25 1.25,7.25 1,7.5"/>
       <beat start="11:45:40" end="11:46:17" at="WC" action="shelf" cue="prop · shelf">Get the small watering can and a cloth.</beat>
-      <walk n="2" start="11:46:17" end="11:46:30" from="WC" to="WA" clip="M_Walk_002" path="1,7.5 3.75,7.5 4,7.75 5.5,7.75 6,8.25 6,12 6.25,12.25 8.75,12.25"/>
+      <walk n="2" start="11:46:17" end="11:46:30" from="WC" to="WA" clip="M_Walk_002" carry="can" path="1,7.5 3.75,7.5 4,7.75 5.5,7.75 6,8.25 6,12 6.25,12.25 8.75,12.25"/>
       <beat start="11:46:30" end="11:47:13" at="WA" action="fill" cue="prop · fill">Fill the can halfway at the cooler.</beat>
-      <walk n="3" start="11:47:13" end="11:47:20" from="WA" to="PT" clip="M_Walk_002" path="8.75,12.25 9.5,12.25 10.75,11 12.25,11 12.25,11.5 12.5,11.75 12.5,12 12.75,12.25"/>
+      <walk n="3" start="11:47:13" end="11:47:20" from="WA" to="PT" clip="M_Walk_002" carry="can" path="8.75,12.25 9.5,12.25 10.75,11 12.25,11 12.25,11.5 12.5,11.75 12.5,12 12.75,12.25"/>
       <beat start="11:47:20" end="11:48:31" at="PT" action="garden" cue="prop · garden">Check soil, pour at the roots and wipe the saucer.</beat>
-      <walk n="4" start="11:48:31" end="11:48:40" from="PT" to="ET" clip="M_Walk_002" path="12.75,12.25 12.75,9.75 15.5,7 15.5,5.75"/>
+      <walk n="4" start="11:48:31" end="11:48:40" from="PT" to="ET" clip="M_Walk_002" carry="can" path="12.75,12.25 12.75,9.75 15.5,7 15.5,5.75"/>
       <beat start="11:48:40" end="11:49:42" at="ET" action="garden" cue="prop · garden">Water the umbrella tree and turn the planter a quarter turn.</beat>
-      <walk n="5" start="11:49:42" end="11:50:00" from="ET" to="WT" clip="M_Walk_002" path="15.5,5.75 16.25,5 16.25,4 15.5,3.25 11,3.25 10,2.25 2.25,2.25 1.5,1.5"/>
+      <walk n="5" start="11:49:42" end="11:50:00" from="ET" to="WT" clip="M_Walk_002" delay="1.05" reserve="2.3" carry="can" path="15.5,5.75 16.25,5 16.25,4 15.5,3.25 11,3.25 10,2.25 2.25,2.25 1.5,1.5"/>
       <beat start="11:50:00" end="11:50:53" at="WT" action="garden" cue="prop · garden">Water the window tree and remove a dry leaf.</beat>
-      <walk n="6" start="11:50:53" end="11:51:00" from="WT" to="WG" clip="M_Walk_002" path="1.5,1.5 1.5,6.5"/>
+      <walk n="6" start="11:50:53" end="11:51:00" from="WT" to="WG" clip="M_Walk_002" carry="can" path="1.5,1.5 1.5,6.5"/>
       <beat start="11:51:00" end="11:52:16" at="WG" action="garden" cue="prop · garden">Check the west tree and empty the last water into the pot.</beat>
-      <walk n="7" start="11:52:16" end="11:52:20" from="WG" to="WC" clip="M_Walk_002" path="1.5,6.5 1.5,7 1,7.5"/>
+      <walk n="7" start="11:52:16" end="11:52:20" from="WG" to="WC" clip="M_Walk_002" carry="can" path="1.5,6.5 1.5,7 1,7.5"/>
       <beat start="11:52:20" end="11:53:48" at="WC" action="clear" cue="prop · clear">Rinse the cloth from the bottle and return the can.</beat>
       <walk n="8" start="11:53:48" end="11:54:00" from="WC" to="CF" clip="M_Walk_002" path="1,7.5 3.75,7.5 4,7.75 5.5,7.75 6,8.25 6,12 6.25,12.25 7,12.25"/>
       <beat start="11:54:00" end="11:56:33" at="CF" action="clear" cue="prop · clear">Brush coffee grounds away and refill the cup holder.</beat>
@@ -858,26 +858,26 @@
       <beat start="12:06:40" end="12:10:45" at="CF" action="clear" cue="prop · clear">Set out clean mugs and change the drip tray.</beat>
       <walk n="14" start="12:10:45" end="12:10:50" from="CF" to="QA" clip="M_Walk_002" path="7,12.25 9.5,12.25 9.5,11.75 9.75,11.5"/>
       <beat start="12:10:50" end="12:12:13" at="QA" action="read" cue="think">Check the lunch count on the phone.</beat>
-      <walk n="15" start="12:12:13" end="12:12:20" from="QA" to="RB" clip="M_Walk_002" path="9.75,11.5 9.75,11 9.5,10.75 6.75,10.75 6.5,10.5 6.5,10.25 6.25,10 6.25,9.5 6,9.25"/>
+      <walk n="15" start="12:12:13" end="12:12:20" from="QA" to="RB" clip="M_Walk_002" carry="tray" path="9.75,11.5 9.75,11 9.5,10.75 6.75,10.75 6.5,10.5 6.5,10.25 6.25,10 6.25,9.5 6,9.25"/>
       <beat start="12:12:20" end="12:13:22" at="RB" action="serve" cue="prop · serve">Put out napkins and lunch boxes at the cleared end.</beat>
-      <walk n="16" start="12:13:22" end="12:13:30" from="RB" to="WC" clip="M_Walk_002" path="6,9.25 6,8.25 5.75,8 1.5,8 1,7.5"/>
+      <walk n="16" start="12:13:22" end="12:13:30" from="RB" to="WC" clip="M_Walk_002" carry="tray" path="6,9.25 6,8.25 5.75,8 1.5,8 1,7.5"/>
       <beat start="12:13:30" end="12:17:58" at="WC" action="shelf" cue="prop · shelf">Return the carrier and replace the cupboard labels.</beat>
       <walk n="17" start="12:17:58" end="12:18:10" from="WC" to="TE" clip="M_Walk_002" path="1,7.5 3.75,7.5 4,7.75 5.5,7.75 6,8.25 6,12 6.25,12.25 8,12.25"/>
       <beat start="12:18:10" end="12:19:40" at="TE" action="brew" cue="prop · brew">Steep tea, remove the bag and wipe the counter.</beat>
-      <walk n="18" start="12:19:40" end="12:19:50" from="TE" to="LH" clip="M_Walk_002" path="8,12.25 6,12.25 5.75,12.5 2.25,12.5 0.75,11"/>
+      <walk n="18" start="12:19:40" end="12:19:50" from="TE" to="LH" clip="M_Walk_002" carry="cup" path="8,12.25 6,12.25 5.75,12.5 2.25,12.5 0.75,11"/>
       <beat start="12:19:50" end="12:21:11" at="LH" action="window" cue="idleShift">Take the tea to the lounge window.</beat>
-      <walk n="19" start="12:21:11" end="12:21:20" from="LH" to="CF" clip="M_Walk_002" path="0.75,11 1.5,11 2,11.5 3,11.5 4,12.5 6.75,12.5 7,12.25"/>
+      <walk n="19" start="12:21:11" end="12:21:20" from="LH" to="CF" clip="M_Walk_002" carry="cup" path="0.75,11 1.5,11 2,11.5 3,11.5 4,12.5 6.75,12.5 7,12.25"/>
       <beat start="12:21:20" end="12:22:54" at="CF" action="clear" cue="prop · clear">Return the cup and wipe the drip tray.</beat>
-      <walk n="20" start="12:22:54" end="12:23:00" from="CF" to="RB" clip="M_Walk_002" path="7,12.25 6.25,12.25 6.25,9.5 6,9.25"/>
+      <walk n="20" start="12:22:54" end="12:23:00" from="CF" to="RB" clip="M_Walk_002" carry="tray" path="7,12.25 6.25,12.25 6.25,9.5 6,9.25"/>
       <beat start="12:23:00" end="12:23:20" at="RB" action="serve" cue="prop · serve" scene="M22"/>
       <beat start="12:23:20" end="12:24:02" at="RB" action="serve" cue="prop · serve">Set out the second tray of lunch boxes.</beat>
-      <walk n="21" start="12:24:02" end="12:24:10" from="RB" to="WC" clip="M_Walk_002" path="6,9.25 6,8.25 5.75,8 1.5,8 1,7.5"/>
+      <walk n="21" start="12:24:02" end="12:24:10" from="RB" to="WC" clip="M_Walk_002" carry="tray" path="6,9.25 6,8.25 5.75,8 1.5,8 1,7.5"/>
       <beat start="12:24:10" end="12:27:55" at="WC" action="shelf" cue="prop · shelf">Put away the second carrier.</beat>
       <walk n="22" start="12:27:55" end="12:28:10" from="WC" to="PH" clip="M_Walk_002" path="1,7.5 3.75,7.5 4,7.75 8.25,7.75 8.5,8 8.5,8.25 8.75,8.5 8.75,10 9.5,10.75 11.75,10.75 12,11"/>
       <beat start="12:28:10" end="12:31:53" at="PH" action="shelf" cue="prop · shelf">Fold and store the spare reusable bags.</beat>
-      <walk n="23" start="12:31:53" end="12:32:00" from="PH" to="RA" clip="M_Walk_002" path="12,11 9.75,11 9.5,10.75 9.5,9.25 9,8.75"/>
+      <walk n="23" start="12:31:53" end="12:32:00" from="PH" to="RA" clip="M_Walk_002" carry="tray" path="12,11 9.75,11 9.5,10.75 9.5,9.25 9,8.75"/>
       <beat start="12:32:00" end="12:33:50" at="RA" action="serve" cue="prop · serve">Fetch the last tray and set out cutlery for four.</beat>
-      <walk n="24" start="12:33:50" end="12:34:00" from="RA" to="WC" clip="M_Walk_002" path="9,8.75 9,8.5 8.5,8 1.5,8 1,7.5"/>
+      <walk n="24" start="12:33:50" end="12:34:00" from="RA" to="WC" clip="M_Walk_002" carry="tray" path="9,8.75 9,8.5 8.5,8 1.5,8 1,7.5"/>
       <beat start="12:34:00" end="12:40:18" at="WC" action="file" cue="prop · file">Record the remaining portions and check cleaning supplies.</beat>
       <walk n="25" start="12:40:18" end="12:40:30" from="WC" to="CF" clip="M_Walk_002" path="1,7.5 3.75,7.5 4,7.75 5.5,7.75 6,8.25 6,12 6.25,12.25 7,12.25"/>
       <beat start="12:40:30" end="12:43:18" at="CF" action="clear" cue="prop · clear">Rinse the last mugs and leave the machine on standby.</beat>
@@ -893,7 +893,7 @@
       <beat start="11:49:30" end="11:50:35" at="RD" action="check" cue="idleLook">Check the shipment list on a clipboard.</beat>
       <beat start="11:50:35" end="11:50:57" at="RD" action="receive" cue="prop · receive" scene="M03"/>
       <beat start="11:50:57" end="11:51:09" at="RD" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
-      <walk n="3" start="11:51:09" end="11:51:20" from="RD" to="L2" clip="F_Walk_002" path="13,10.5 12,10.5 11.5,11 9.75,11 9.5,10.75 9.5,9.25 8.75,8.5 8,8.5"/>
+      <walk n="3" start="11:51:09" end="11:51:20" from="RD" to="L2" clip="F_Walk_002" carry="sheet" path="13,10.5 12,10.5 11.5,11 9.75,11 9.5,10.75 9.5,9.25 8.75,8.5 8,8.5"/>
       <beat start="11:51:20" end="11:56:00" at="L2" action="pack" cue="prop · pack">Sort the five delivered page bundles by group.</beat>
       <beat start="11:56:00" end="12:00:00" at="L2" action="mark" cue="prop · mark">Mark each empty sixth pocket with a removable tab.</beat>
       <beat start="12:00:00" end="12:04:19" at="L2" action="pack" cue="prop · pack">Add the short printed instructions and clips.</beat>
@@ -901,7 +901,7 @@
       <beat start="12:04:30" end="12:04:50" at="PK" action="check" cue="idleLook">Check the copy count and prepare the sorting tray.</beat>
       <beat start="12:04:50" end="12:05:14" at="PK" action="receive" cue="prop · receive" scene="M14"/>
       <beat start="12:05:14" end="12:05:39" at="PK" action="check" cue="idleLook">Secure the corrected stack in the tray.</beat>
-      <walk n="5" start="12:05:39" end="12:05:50" from="PK" to="L2" clip="F_Walk_002" path="13.75,11.25 12.5,11.25 12.25,11 9.75,11 9.5,10.75 9.5,8.25 8.25,8.25 8,8.5"/>
+      <walk n="5" start="12:05:39" end="12:05:50" from="PK" to="L2" clip="F_Walk_002" carry="sheet" path="13.75,11.25 12.5,11.25 12.25,11 9.75,11 9.5,10.75 9.5,8.25 8.25,8.25 8,8.5"/>
       <beat start="12:05:50" end="12:06:35" at="L2" action="pack" cue="prop · pack">Bring the copies to the table and sort them into pairs.</beat>
       <beat start="12:06:35" end="12:07:03" at="L2" action="check" cue="idleLook" scene="M15"/>
       <beat start="12:07:03" end="12:09:30" at="L2" action="pack" cue="prop · pack">Continue pairing corrected pages with their covers.</beat>
@@ -909,61 +909,61 @@
       <beat start="12:09:50" end="12:10:12" at="L2" action="present" cue="M_Talking_Variations_010 + talkGather" scene="M16"/>
       <beat start="12:10:12" end="12:10:30" at="L2" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
       <beat start="12:10:30" end="12:12:21" at="L2" action="clear" cue="prop · clear">Clear the tape and carry the empty tray away.</beat>
-      <walk n="6" start="12:12:21" end="12:12:30" from="L2" to="SH" clip="F_Walk_002" path="8,8.5 8.75,8.5 8.75,10 9.5,10.75 10.75,10.75 11,10.5"/>
+      <walk n="6" start="12:12:21" end="12:12:30" from="L2" to="SH" clip="F_Walk_002" carry="sheet" path="8,8.5 8.75,8.5 8.75,10 9.5,10.75 10.75,10.75 11,10.5"/>
       <beat start="12:12:30" end="12:15:16" at="SH" action="shelf" cue="prop · shelf">File the spare paper and bring back survey slips.</beat>
-      <walk n="7" start="12:15:16" end="12:15:20" from="SH" to="RD" clip="F_Walk_002" path="11,10.5 13,10.5"/>
+      <walk n="7" start="12:15:16" end="12:15:20" from="SH" to="RD" clip="F_Walk_002" carry="sheet" path="11,10.5 13,10.5"/>
       <beat start="12:15:20" end="12:20:27" at="RD" action="check" cue="idleLook">Count blank feedback slips for the observer.</beat>
       <walk n="8" start="12:20:27" end="12:20:30" from="RD" to="PK" clip="F_Walk_002" path="13,10.5 13.75,11.25"/>
       <beat start="12:20:30" end="12:24:03" at="PK" action="pack" cue="prop · pack">Fold used sleeves flat for recycling.</beat>
-      <walk n="9" start="12:24:03" end="12:24:20" from="PK" to="S4" clip="F_Walk_002" path="13.75,11.25 12.5,11.25 12.25,11 9.75,11 9.5,10.75 6.25,10.75 6.25,12 5.75,12.5 4,12.5 4,11 3.5,10.5 3,10.5 2.75,10.25 2.75,9.25"/>
+      <walk n="9" start="12:24:03" end="12:24:20" from="PK" to="S4" clip="F_Walk_002" delay="1.65" carry="sheet" path="13.75,11.25 12.5,11.25 12.25,11 9.75,11 9.5,10.75 6.25,10.75 6.25,12 5.75,12.5 4,12.5 4,11 3.5,10.5 3,10.5 2.75,10.25 2.75,9.25"/>
       <beat start="12:24:20" end="12:31:40" at="S4" action="file" cue="prop · file">Sort slips by room while Sol writes the rota.</beat>
-      <beat start="12:31:40" end="12:32:14" at="S4" action="clear" cue="prop · clear">Take the slips to the folder shelf.</beat>
-      <walk n="10" start="12:32:14" end="12:32:30" from="S4" to="PH" clip="F_Walk_002" path="2.75,9.25 2.75,10.25 3.25,10.25 3.5,10.5 3.5,12 4,12.5 9.25,12.5 10.75,11 12,11"/>
-      <beat start="12:32:30" end="12:37:26" at="PH" action="shelf" cue="prop · shelf">File each response under its group number.</beat>
+      <beat start="12:31:40" end="12:32:02" at="S4" action="clear" cue="prop · clear">Take the slips to the folder shelf.</beat>
+      <walk n="10" start="12:32:02" end="12:32:18" from="S4" to="PH" clip="F_Walk_002" carry="sheet" path="2.75,9.25 2.75,10.25 3.25,10.25 3.5,10.5 3.5,12 4,12.5 9.25,12.5 10.75,11 12,11"/>
+      <beat start="12:32:18" end="12:37:26" at="PH" action="shelf" cue="prop · shelf">File each response under its group number.</beat>
       <walk n="11" start="12:37:26" end="12:37:30" from="PH" to="PK" clip="F_Walk_002" path="12,11 13.5,11 13.75,11.25"/>
       <beat start="12:37:30" end="12:42:45" at="PK" action="pack" cue="prop · pack">Sort tomorrow’s mailing labels on the tray.</beat>
-      <walk n="12" start="12:42:45" end="12:42:50" from="PK" to="SH" clip="F_Walk_002" path="13.75,11.25 12.5,11.25 12.25,11 11.5,11 11,10.5"/>
+      <walk n="12" start="12:42:45" end="12:42:50" from="PK" to="SH" clip="F_Walk_002" carry="sheet" path="13.75,11.25 12.5,11.25 12.25,11 11.5,11 11,10.5"/>
       <beat start="12:42:50" end="12:45:00" at="SH" action="shelf" cue="prop · shelf">Return the unused labels and close the folder.</beat>
     </person>
     <person id="V" name="Vic" role="Copy operator" home="P5">
       <close-up>Drawer runners extend, a roller turns under a clear lip, pages accumulate in the output tray, then the tray empties.</close-up>
       <beat start="11:45:00" end="11:45:42" at="P5" action="read" cue="think">Check the copier’s job list on the tablet.</beat>
       <walk n="1" start="11:45:42" end="11:45:45" from="P5" to="PR" clip="F_Walk_003" path="14,11.75 14.25,11.75 14.75,11.25"/>
-      <beat start="11:45:45" end="11:47:37" at="PR" action="copy" cue="prop · copy">Run a single alignment page. Inspect the margins.</beat>
-      <walk n="2" start="11:47:37" end="11:47:40" from="PR" to="TR" clip="F_Walk_003" path="14.75,11.25 15.75,11.25"/>
+      <beat start="11:45:45" end="11:47:37" at="PR" action="copy" copies="1" cue="prop · copy">Run a single alignment page. Inspect the margins.</beat>
+      <walk n="2" start="11:47:37" end="11:47:40" from="PR" to="TR" clip="F_Walk_003" carry="sheet" path="14.75,11.25 15.75,11.25"/>
       <beat start="11:47:40" end="11:50:23" at="TR" action="clear" cue="prop · clear">Empty the catch tray and separate scrap paper.</beat>
-      <walk n="3" start="11:50:23" end="11:50:30" from="TR" to="SH" clip="F_Walk_003" path="15.75,11.25 14.75,11.25 14.25,11.75 13,11.75 12.25,11 11.5,11 11,10.5"/>
+      <walk n="3" start="11:50:23" end="11:50:30" from="TR" to="SH" clip="F_Walk_003" carry="sheet" path="15.75,11.25 14.75,11.25 14.25,11.75 13,11.75 12.25,11 11.5,11 11,10.5"/>
       <beat start="11:50:30" end="11:52:24" at="SH" action="shelf" cue="prop · shelf">Retrieve a pack of cream card and a spare cartridge.</beat>
-      <walk n="4" start="11:52:24" end="11:52:30" from="SH" to="PR" clip="F_Walk_003" path="11,10.5 12,10.5 13.25,11.75 14.25,11.75 14.75,11.25"/>
+      <walk n="4" start="11:52:24" end="11:52:30" from="SH" to="PR" clip="F_Walk_003" carry="sheet" path="11,10.5 12,10.5 13.25,11.75 14.25,11.75 14.75,11.25"/>
       <beat start="11:52:30" end="11:54:30" at="PR" action="reach" cue="low reach">Open the bottom drawer and load the card.</beat>
       <beat start="11:54:30" end="11:55:40" at="PR" action="check" cue="idleLook">Check page size, duplex setting and the held queue.</beat>
-      <beat start="11:55:40" end="11:56:45" at="PR" action="copy" cue="prop · copy">Run Dev’s one-page proof and check the reverse.</beat>
+      <beat start="11:55:40" end="11:56:45" at="PR" action="copy" copies="1" cue="prop · copy">Run Dev’s one-page proof and check the reverse.</beat>
       <beat start="11:56:45" end="11:57:11" at="PR" action="present" cue="M_Talking_Variations_002 + talkGather" scene="M08"/>
       <beat start="11:57:11" end="11:58:40" at="PR" action="copy" cue="prop · copy">Hold the proof in the scanning tray and inspect the margins.</beat>
       <beat start="11:58:40" end="12:01:17" at="PR" action="send" cue="type">Scan the proof back to Dev’s inbox.</beat>
-      <walk n="5" start="12:01:17" end="12:01:20" from="PR" to="TR" clip="F_Walk_003" path="14.75,11.25 15.75,11.25"/>
+      <walk n="5" start="12:01:17" end="12:01:20" from="PR" to="TR" clip="F_Walk_003" carry="sheet" path="14.75,11.25 15.75,11.25"/>
       <beat start="12:01:20" end="12:03:12" at="TR" action="file" cue="prop · file">Separate the superseded sample from clean stock.</beat>
       <walk n="6" start="12:03:12" end="12:03:15" from="TR" to="PR" clip="F_Walk_003" path="15.75,11.25 14.75,11.25"/>
-      <beat start="12:03:15" end="12:04:50" at="PR" action="copy" cue="prop · copy">Run the six copies. Check the first and last sheets.</beat>
+      <beat start="12:03:15" end="12:04:50" at="PR" action="copy" copies="6" cue="prop · copy">Run the six copies. Check the first and last sheets.</beat>
       <beat start="12:04:50" end="12:05:14" at="PR" action="handoff" cue="prop · handoff" scene="M14"/>
       <beat start="12:05:14" end="12:05:20" at="PR" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
       <beat start="12:05:20" end="12:07:44" at="PR" action="clear" cue="prop · clear">Close the bypass tray and release the printer.</beat>
       <walk n="7" start="12:07:44" end="12:07:50" from="PR" to="SH" clip="F_Walk_003" path="14.75,11.25 12.5,11.25 12.25,11 11.5,11 11,10.5"/>
       <beat start="12:07:50" end="12:10:34" at="SH" action="shelf" cue="prop · shelf">Return the spare cartridge to its carton.</beat>
-      <walk n="8" start="12:10:34" end="12:10:40" from="SH" to="PR" clip="F_Walk_003" path="11,10.5 13.25,10.5 14,11.25 14.75,11.25"/>
+      <walk n="8" start="12:10:34" end="12:10:40" from="SH" to="PR" clip="F_Walk_003" carry="sheet" path="11,10.5 13.25,10.5 14,11.25 14.75,11.25"/>
       <beat start="12:10:40" end="12:15:57" at="PR" action="copy" cue="prop · copy">Scan the signed covers into the workshop folder.</beat>
-      <walk n="9" start="12:15:57" end="12:16:00" from="PR" to="PK" clip="F_Walk_003" path="14.75,11.25 13.75,11.25"/>
+      <walk n="9" start="12:15:57" end="12:16:00" from="PR" to="PK" clip="F_Walk_003" carry="sheet" path="14.75,11.25 13.75,11.25"/>
       <beat start="12:16:00" end="12:19:47" at="PK" action="file" cue="prop · file">Sort the job receipts by account.</beat>
       <walk n="10" start="12:19:47" end="12:19:50" from="PK" to="PR" clip="F_Walk_003" path="13.75,11.25 14.75,11.25"/>
       <beat start="12:19:50" end="12:24:10" at="PR" action="clear" cue="prop · clear">Clean the scanner glass and realign its guide.</beat>
       <beat start="12:24:10" end="12:28:14" at="PR" action="copy" cue="prop · copy">Scan Omar’s blank feedback template for the next group.</beat>
-      <walk n="11" start="12:28:14" end="12:28:20" from="PR" to="SH" clip="F_Walk_003" path="14.75,11.25 13.25,11.25 12.5,10.5 11,10.5"/>
+      <walk n="11" start="12:28:14" end="12:28:20" from="PR" to="SH" clip="F_Walk_003" carry="sheet" path="14.75,11.25 13.25,11.25 12.5,10.5 11,10.5"/>
       <beat start="12:28:20" end="12:33:54" at="SH" action="shelf" cue="prop · shelf">Put remaining card into its wrapper.</beat>
-      <walk n="12" start="12:33:54" end="12:34:00" from="SH" to="PR" clip="F_Walk_003" path="11,10.5 13.25,10.5 14,11.25 14.75,11.25"/>
-      <beat start="12:34:00" end="12:36:37" at="PR" action="copy" cue="prop · copy">Make a set of blank labels for tomorrow.</beat>
-      <walk n="13" start="12:36:37" end="12:36:40" from="PR" to="TR" clip="F_Walk_003" path="14.75,11.25 15.75,11.25"/>
+      <walk n="12" start="12:33:54" end="12:34:00" from="SH" to="PR" clip="F_Walk_003" carry="sheet" path="11,10.5 13.25,10.5 14,11.25 14.75,11.25"/>
+      <beat start="12:34:00" end="12:36:37" at="PR" action="copy" copies="1" cue="prop · copy">Make a set of blank labels for tomorrow.</beat>
+      <walk n="13" start="12:36:37" end="12:36:40" from="PR" to="TR" clip="F_Walk_003" carry="sheet" path="14.75,11.25 15.75,11.25"/>
       <beat start="12:36:40" end="12:39:37" at="TR" action="check" cue="idleLook">Check the cut edges and carry over the label roll.</beat>
-      <walk n="14" start="12:39:37" end="12:39:40" from="TR" to="PR" clip="F_Walk_003" path="15.75,11.25 14.75,11.25"/>
+      <walk n="14" start="12:39:37" end="12:39:40" from="TR" to="PR" clip="F_Walk_003" carry="sheet" path="15.75,11.25 14.75,11.25"/>
       <beat start="12:39:40" end="12:45:00" at="PR" action="file" cue="prop · file">Clear the queue and log the page count.</beat>
     </person>
     <person id="W" name="Wen" role="Delivery liaison" home="P6">
@@ -975,9 +975,9 @@
       <beat start="11:48:30" end="11:48:55" at="EA" action="receive" cue="prop · receive">Accept the sealed carton from the offstage courier and sign.</beat>
       <beat start="11:48:55" end="11:49:25" at="EA" action="handoff" cue="prop · handoff" scene="M01"/>
       <beat start="11:49:25" end="11:49:43" at="EA" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
-      <walk n="3" start="11:49:43" end="11:49:46" from="EA" to="EB" clip="M_Walk_001" path="16.5,2.75 15.5,2.75"/>
+      <walk n="3" start="11:49:43" end="11:49:46" from="EA" to="EB" clip="M_Walk_001" carry="box" path="16.5,2.75 15.5,2.75"/>
       <beat start="11:49:46" end="11:49:57" at="EB" action="pack" cue="prop · pack">Hold the carton against the body and secure the flap.</beat>
-      <walk n="4" start="11:49:57" end="11:50:08" from="EB" to="PK" clip="M_Walk_001" path="15.5,2.75 15.5,3.25 16.25,4 16.25,5 15.75,5.5 15.75,8 14,9.75 14,11 13.75,11.25"/>
+      <walk n="4" start="11:49:57" end="11:50:08" from="EB" to="PK" clip="M_Walk_001" carry="box" path="15.5,2.75 15.5,3.25 16.25,4 16.25,5 15.75,5.5 15.75,8 14,9.75 14,11 13.75,11.25"/>
       <beat start="11:50:08" end="11:50:35" at="PK" action="receive" cue="prop · receive">Open the carton at the packing ledge. Find five bundles and message Kemi about page six.</beat>
       <beat start="11:50:35" end="11:50:57" at="PK" action="handoff" cue="prop · handoff" scene="M03"/>
       <beat start="11:50:57" end="11:51:10" at="PK" action="reset" cue="settle">Finish the exchange and gather belongings.</beat>
@@ -990,70 +990,70 @@
       <beat start="11:58:50" end="12:00:33" at="KY" action="talk" cue="talkOneHand">Confirm the replacement can be printed in-house.</beat>
       <walk n="8" start="12:00:33" end="12:00:40" from="KY" to="EB" clip="M_Walk_001" path="11,2.5 15.25,2.5 15.5,2.75"/>
       <beat start="12:00:40" end="12:04:53" at="EB" action="file" cue="prop · file">Sign the supplier’s digital credit note on the tablet.</beat>
-      <walk n="9" start="12:04:53" end="12:05:10" from="EB" to="L3" clip="M_Walk_001" path="15.5,2.75 12,2.75 9.75,5 9.75,7.75 9.5,8 9.5,9.5 8.5,10.5 7.5,10.5 7,10"/>
+      <walk n="9" start="12:04:53" end="12:05:10" from="EB" to="L3" clip="M_Walk_001" carry="sheet" path="15.5,2.75 12,2.75 9.75,5 9.75,7.75 9.5,8 9.5,9.5 8.5,10.5 7.5,10.5 7,10"/>
       <beat start="12:05:10" end="12:06:35" at="L3" action="pack" cue="prop · pack">Put a return label on each empty shipping sleeve.</beat>
       <beat start="12:06:35" end="12:07:03" at="L3" action="mark" cue="prop · mark" scene="M15"/>
       <beat start="12:07:03" end="12:10:20" at="L3" action="pack" cue="prop · pack">Continue · Put a return label on each empty shipping sleeve.</beat>
       <beat start="12:10:20" end="12:11:52" at="L3" action="clear" cue="prop · clear">Pack the label roll to its case.</beat>
-      <walk n="10" start="12:11:52" end="12:12:10" from="L3" to="EB" clip="M_Walk_001" path="7,10 7.5,10.5 9.25,10.5 9.5,10.75 11.75,10.75 15.5,7 15.5,5.75 16.25,5 16.25,3.5 15.5,2.75"/>
+      <walk n="10" start="12:11:52" end="12:12:10" from="L3" to="EB" clip="M_Walk_001" carry="sheet" path="7,10 7.5,10.5 9.25,10.5 9.5,10.75 11.75,10.75 15.5,7 15.5,5.75 16.25,5 16.25,3.5 15.5,2.75"/>
       <beat start="12:12:10" end="12:12:23" at="EB" action="check" cue="idleLook">Check the guest entry QR card from the corridor side.</beat>
       <walk n="11" start="12:12:23" end="12:12:30" from="EB" to="KA" clip="M_Walk_001" path="15.5,2.75 12.25,2.75 11.5,2 11.5,1.5 11.25,1.25"/>
       <beat start="12:12:30" end="12:12:55" at="KA" action="listen" cue="nod" scene="M17"/>
-      <walk n="12" start="12:12:55" end="12:13:02" from="KA" to="EB" clip="M_Walk_001" path="11.25,1.25 11.25,1.75 11.5,2 14.75,2 15.5,2.75"/>
+      <walk n="12" start="12:12:55" end="12:13:02" from="KA" to="EB" clip="M_Walk_001" carry="sheet" path="11.25,1.25 11.25,1.75 11.5,2 14.75,2 15.5,2.75"/>
       <beat start="12:13:02" end="12:15:27" at="EB" action="check" cue="idleLook">Continue · Check the guest entry QR card from the corridor side.</beat>
       <walk n="13" start="12:15:27" end="12:15:30" from="EB" to="EC" clip="M_Walk_001" path="15.5,2.75 14.5,2.75"/>
       <beat start="12:15:30" end="12:17:40" at="EC" action="talk" cue="talkOneHand">Welcome the observer at the door and point to the guest screen.</beat>
       <beat start="12:17:40" end="12:22:16" at="EC" action="read" cue="think">Update the arrival ledger from the phone.</beat>
       <walk n="14" start="12:22:16" end="12:22:30" from="EC" to="ST" clip="M_Walk_001" path="14.5,2.75 12.25,2.75 11.5,2 7,2 6.75,2.25 3.75,2.25 2.5,1"/>
       <beat start="12:22:30" end="12:25:55" at="ST" action="shelf" cue="prop · shelf">File the original shipping slip with the supplier folders.</beat>
-      <walk n="15" start="12:25:55" end="12:26:10" from="ST" to="EB" clip="M_Walk_001" path="2.5,1 4,1 5.25,2.25 15,2.25 15.5,2.75"/>
+      <walk n="15" start="12:25:55" end="12:26:10" from="ST" to="EB" clip="M_Walk_001" carry="sheet" path="2.5,1 4,1 5.25,2.25 15,2.25 15.5,2.75"/>
       <beat start="12:26:10" end="12:32:33" at="EB" action="talk" cue="talkOneHand">Confirm tomorrow’s slot with the courier.</beat>
-      <walk n="16" start="12:32:33" end="12:32:40" from="EB" to="KA" clip="M_Walk_001" path="15.5,2.75 12.25,2.75 11.5,2 11.5,1.5 11.25,1.25"/>
+      <walk n="16" start="12:32:33" end="12:32:40" from="EB" to="KA" clip="M_Walk_001" carry="sheet" path="15.5,2.75 12.25,2.75 11.5,2 11.5,1.5 11.25,1.25"/>
       <beat start="12:32:40" end="12:34:29" at="KA" action="handoff" cue="prop · handoff">Leave tomorrow’s receiving schedule in Kemi’s tray.</beat>
-      <walk n="17" start="12:34:29" end="12:34:40" from="KA" to="D1" clip="M_Walk_001" path="11.25,1.25 7.75,1.25 6.75,2.25 5.25,2.25 5.25,1.25"/>
+      <walk n="17" start="12:34:29" end="12:34:40" from="KA" to="D1" clip="M_Walk_001" carry="sheet" path="11.25,1.25 7.75,1.25 6.75,2.25 5.25,2.25 5.25,1.25"/>
       <beat start="12:34:40" end="12:39:50" at="D1" action="file" cue="prop · file">Reconcile the parcel receipts on the laptop.</beat>
       <beat start="12:39:50" end="12:40:55" at="D1" action="clear" cue="prop · clear">Close the laptop and clear the receipts.</beat>
-      <walk n="18" start="12:40:55" end="12:41:10" from="D1" to="EB" clip="M_Walk_001" path="5.25,1.25 5.25,2.25 10.25,2.25 10.5,2 14.75,2 15.5,2.75"/>
+      <walk n="18" start="12:40:55" end="12:41:10" from="D1" to="EB" clip="M_Walk_001" carry="sheet" path="5.25,1.25 5.25,2.25 10.25,2.25 10.5,2 14.75,2 15.5,2.75"/>
       <beat start="12:41:10" end="12:41:13" at="EB" action="check" cue="idleLook">Check the door sign, then finish the delivery log.</beat>
-      <walk n="19" start="12:41:13" end="12:41:20" from="EB" to="KA" clip="M_Walk_001" path="15.5,2.75 12.25,2.75 11.5,2 11.5,1.5 11.25,1.25"/>
+      <walk n="19" start="12:41:13" end="12:41:20" from="EB" to="KA" clip="M_Walk_001" carry="sheet" path="15.5,2.75 12.25,2.75 11.5,2 11.5,1.5 11.25,1.25"/>
       <beat start="12:41:20" end="12:41:41" at="KA" action="point" cue="M_Talking_Variations_006 + point" scene="M28"/>
-      <walk n="20" start="12:41:41" end="12:41:48" from="KA" to="EB" clip="M_Walk_001" path="11.25,1.25 11.25,1.75 11.5,2 14.75,2 15.5,2.75"/>
+      <walk n="20" start="12:41:41" end="12:41:48" from="KA" to="EB" clip="M_Walk_001" carry="sheet" path="11.25,1.25 11.25,1.75 11.5,2 14.75,2 15.5,2.75"/>
       <beat start="12:41:48" end="12:45:00" at="EB" action="check" cue="idleLook">Continue · Check the door sign, then finish the delivery log.</beat>
     </person>
     <person id="X" name="Xavi" role="Camera operator" home="P7">
       <close-up>A lens cap dangles from a cord. The red recording light only appears during a take and the tablet shows the selected still.</close-up>
       <beat start="11:45:00" end="11:46:17" at="P7" action="check" cue="idleLook">Fit the lens cap strap and check the battery.</beat>
-      <walk n="1" start="11:46:17" end="11:46:20" from="P7" to="J3" clip="M_Walk_002" path="11.75,4.5 11,4.5"/>
+      <walk n="1" start="11:46:17" end="11:46:20" from="P7" to="J3" clip="M_Walk_002" carry="camera" path="11.75,4.5 11,4.5"/>
       <beat start="11:46:20" end="11:48:49" at="J3" action="camera" cue="prop · camera">Frame the unoccupied board edge and check the exposure.</beat>
-      <walk n="2" start="11:48:49" end="11:49:00" from="J3" to="PA" clip="M_Walk_002" path="11,4.5 8.75,4.5 8.5,4.25 8.5,3.75 7.5,2.75 4.75,2.75 3.5,1.5"/>
+      <walk n="2" start="11:48:49" end="11:49:00" from="J3" to="PA" clip="M_Walk_002" carry="camera" path="11,4.5 8.75,4.5 8.5,4.25 8.5,3.75 7.5,2.75 4.75,2.75 3.5,1.5"/>
       <beat start="11:49:00" end="11:52:23" at="PA" action="camera" cue="prop · camera">Photograph the old instruction card laid on a folder.</beat>
-      <walk n="3" start="11:52:23" end="11:52:30" from="PA" to="WB" clip="M_Walk_002" path="3.5,1.5 3.5,4 1.75,5.75"/>
+      <walk n="3" start="11:52:23" end="11:52:30" from="PA" to="WB" clip="M_Walk_002" carry="camera" path="3.5,1.5 3.5,4 1.75,5.75"/>
       <beat start="11:52:30" end="11:52:40" at="WB" action="camera" cue="prop · camera">Focus on the edge of the rug. Ask Lin for a phone-only shot.</beat>
       <beat start="11:52:40" end="11:53:00" at="WB" action="camera" cue="prop · camera" scene="M05"/>
       <beat start="11:53:00" end="11:55:14" at="WB" action="camera" cue="prop · camera">Record a close view of the phone screen, then review the crop.</beat>
-      <walk n="4" start="11:55:14" end="11:55:30" from="WB" to="PK" clip="M_Walk_002" path="1.75,5.75 2,5.75 4,7.75 8.25,7.75 8.5,8 8.5,8.25 8.75,8.5 8.75,10 9.5,10.75 13.25,10.75 13.75,11.25"/>
+      <walk n="4" start="11:55:14" end="11:55:30" from="WB" to="PK" clip="M_Walk_002" carry="camera" path="1.75,5.75 2,5.75 4,7.75 8.25,7.75 8.5,8 8.5,8.25 8.75,8.5 8.75,10 9.5,10.75 13.25,10.75 13.75,11.25"/>
       <beat start="11:55:30" end="11:57:27" at="PK" action="camera" cue="prop · camera">Photograph the saved tracking label for the receiving record.</beat>
-      <walk n="5" start="11:57:27" end="11:57:40" from="PK" to="J3" clip="M_Walk_002" path="13.75,11.25 12.5,11.25 12.25,11 9.75,11 9.5,10.75 9.5,5.25 9.75,5 10.5,5 11,4.5"/>
+      <walk n="5" start="11:57:27" end="11:57:40" from="PK" to="J3" clip="M_Walk_002" carry="camera" path="13.75,11.25 12.5,11.25 12.25,11 9.75,11 9.5,10.75 9.5,5.25 9.75,5 10.5,5 11,4.5"/>
       <beat start="11:57:40" end="12:01:03" at="J3" action="camera" cue="prop · camera">Record the screen showing the new route.</beat>
-      <walk n="6" start="12:01:03" end="12:01:10" from="J3" to="RA" clip="M_Walk_002" path="11,4.5 10.25,4.5 9.75,5 9.75,7.75 9.5,8 9.5,8.25 9,8.75"/>
+      <walk n="6" start="12:01:03" end="12:01:10" from="J3" to="RA" clip="M_Walk_002" carry="camera" path="11,4.5 10.25,4.5 9.75,5 9.75,7.75 9.5,8 9.5,8.25 9,8.75"/>
       <beat start="12:01:10" end="12:03:41" at="RA" action="camera" cue="prop · camera">Frame the colour tabs from the end of the table.</beat>
-      <walk n="7" start="12:03:41" end="12:03:50" from="RA" to="KY" clip="M_Walk_002" path="9,8.75 9,5.75 10.5,4.25 10.5,3 11,2.5"/>
+      <walk n="7" start="12:03:41" end="12:03:50" from="RA" to="KY" clip="M_Walk_002" carry="camera" path="9,8.75 9,5.75 10.5,4.25 10.5,3 11,2.5"/>
       <beat start="12:03:50" end="12:07:01" at="KY" action="check" cue="idleLook">Review the shots on the rear screen and change the battery.</beat>
-      <walk n="8" start="12:07:01" end="12:07:10" from="KY" to="RA" clip="M_Walk_002" path="11,2.5 11,3.75 9.75,5 9.75,7.75 9.5,8 9.5,8.25 9,8.75"/>
+      <walk n="8" start="12:07:01" end="12:07:10" from="KY" to="RA" clip="M_Walk_002" carry="camera" path="11,2.5 11,3.75 9.75,5 9.75,7.75 9.5,8 9.5,8.25 9,8.75"/>
       <beat start="12:07:10" end="12:09:13" at="RA" action="camera" cue="prop · camera">Take a still of the six packets with the labels turned away.</beat>
-      <walk n="9" start="12:09:13" end="12:09:20" from="RA" to="J3" clip="M_Walk_002" path="9,8.75 9,5.75 9.75,5 10.5,5 11,4.5"/>
+      <walk n="9" start="12:09:13" end="12:09:20" from="RA" to="J3" clip="M_Walk_002" carry="camera" path="9,8.75 9,5.75 9.75,5 10.5,5 11,4.5"/>
       <beat start="12:09:20" end="12:14:30" at="J3" action="camera" cue="prop · camera">Rehearse a slow pan of the demonstration screen.</beat>
       <beat start="12:14:30" end="12:21:26" at="J3" action="camera" cue="prop · camera">Record the demonstration screen during the pilot.</beat>
-      <walk n="10" start="12:21:26" end="12:21:30" from="J3" to="KY" clip="M_Walk_002" path="11,4.5 11,2.5"/>
+      <walk n="10" start="12:21:26" end="12:21:30" from="J3" to="KY" clip="M_Walk_002" carry="camera" path="11,4.5 11,2.5"/>
       <beat start="12:21:30" end="12:24:40" at="KY" action="check" cue="idleLook">Review the take and mark the clean ending.</beat>
       <walk n="11" start="12:24:40" end="12:25:00" from="KY" to="S5" clip="M_Walk_002" path="11,2.5 11,3.75 10.5,4.25 8.75,4.25 7,6 7,7.5 6.5,8 6.5,8.25 6.25,8.5 6.25,12 5.75,12.5 4,12.5 4,10.5 4.75,10.5"/>
       <beat start="12:25:00" end="12:30:00" at="S5" action="type" cue="type">Import the clips and trim the opening on a laptop.</beat>
       <beat start="12:30:00" end="12:30:19" at="S5" action="present" cue="M_Talking_Variations_003 + talkGather" scene="M25"/>
       <beat start="12:30:19" end="12:31:20" at="S5" action="type" cue="type">Continue · Import the clips and trim the opening on a laptop.</beat>
       <beat start="12:31:20" end="12:31:41" at="S5" action="clear" cue="prop · clear">Save the cut and clear the laptop for lunch.</beat>
-      <walk n="12" start="12:31:41" end="12:32:00" from="S5" to="J3" clip="M_Walk_002" path="4.75,10.5 4,10.5 4,12.5 5.75,12.5 5.75,10.25 6,10 6,7 7.5,5.5 9.25,5.5 9.75,5 10.5,5 11,4.5"/>
+      <walk n="12" start="12:31:41" end="12:32:00" from="S5" to="J3" clip="M_Walk_002" carry="camera" path="4.75,10.5 4,10.5 4,12.5 5.75,12.5 5.75,10.25 6,10 6,7 7.5,5.5 9.25,5.5 9.75,5 10.5,5 11,4.5"/>
       <beat start="12:32:00" end="12:36:36" at="J3" action="camera" cue="prop · camera">Pick up a detail of the final screen for the recap.</beat>
-      <walk n="13" start="12:36:36" end="12:36:40" from="J3" to="KY" clip="M_Walk_002" path="11,4.5 11,2.5"/>
+      <walk n="13" start="12:36:36" end="12:36:40" from="J3" to="KY" clip="M_Walk_002" carry="camera" path="11,4.5 11,2.5"/>
       <beat start="12:36:40" end="12:39:15" at="KY" action="check" cue="idleLook">Review the edit on the camera display.</beat>
       <walk n="14" start="12:39:15" end="12:39:20" from="KY" to="J4" clip="M_Walk_002" path="11,2.5 11,3.75 11.75,4.5"/>
       <beat start="12:39:20" end="12:45:00" at="J4" action="file" cue="prop · file">Copy the selected take to the tablet and pack the lens.</beat>

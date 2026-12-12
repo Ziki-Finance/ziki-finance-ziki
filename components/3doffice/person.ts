@@ -1,23 +1,30 @@
 import type * as T from "three";
 import { CREW_LOOKS, CREW_SIZE, type CrewPose } from "@/components/agent-robots/crew-rig";
 import { chance, type Kit } from "./furniture";
+import { handProps } from "./props";
 import { portrait } from "./portrait";
 import type { Bones, Motion } from "./motion";
 import { HIP_HEIGHT, JOINTS, LEG } from "./skeleton";
 
-type Role = "desk" | "sofa" | "stand";
+export type Contact = {
+  seat: string;
+  typing: boolean;
+  item: string;
+  lift: number;
+  eating: boolean;
+  slide: number;
+};
 const UNIT = HIP_HEIGHT / (CREW_SIZE.height - CREW_SIZE.hipY);
 
 export type Person = {
   group: T.Group;
-  pose: Role;
   head: T.Object3D;
   capture: () => void;
-  animate: (pose: CrewPose, motion: Motion | undefined, t: number, seated: boolean, blend: number, typing: boolean) => void;
+  animate: (pose: CrewPose, motion: Motion | undefined, t: number, contact: Contact, blend: number) => void;
 };
 
 /** All roles use the same parent-relative chains. Local forward is -Z. */
-export function person(kit: Kit, key: string, pose: Role, seed: number, seatY = 0.505): Person {
+export function person(kit: Kit, key: string, seed: number): Person {
   const { THREE, tube, block } = kit;
   const c = CREW_LOOKS[key]!.colours;
   const group = new THREE.Group();
@@ -90,26 +97,29 @@ export function person(kit: Kit, key: string, pose: Role, seed: number, seatY = 
     LeftUpLeg: left.thigh, LeftLeg: left.knee, LeftFoot: left.foot, LeftToeBase: left.toes,
     RightUpLeg: right.thigh, RightLeg: right.knee, RightFoot: right.foot, RightToeBase: right.toes,
   };
-  if (pose === "sofa") {
-    const lap = seatY + 0.174;
-    block(group, [0.391, 0.022, 0.26], [0, lap, -0.3], c.laptop);
-    kit.plate(group, [0.35, 0.16], [0, lap + 0.012, -0.32], "keys", true);
-    block(group, [0.391, 0.25, 0.018], [0, lap + 0.125, -0.456], c.laptopShade).rotation.x = -0.23;
-    kit.plate(group, [0.36, 0.22], [0, lap + 0.125, -0.444], "screenCode").rotation.x = -0.23;
-    oval(group, 0, lap + 0.125, -0.468, 0.029, 0.029, 0.008, c.white);
-  }
+  const carry = handProps(kit, group, left.wrist);
+  const laptop = joint(group, 0, 0.59, -0.3);
+  block(laptop, [0.391, 0.022, 0.26], [0, 0, 0], c.laptop);
+  kit.plate(laptop, [0.35, 0.16], [0, 0.012, -0.02], "keys", true);
+  block(laptop, [0.391, 0.25, 0.018], [0, 0.125, -0.156], c.laptopShade).rotation.x = -0.23;
+  kit.plate(laptop, [0.36, 0.22], [0, 0.125, -0.144], "screenCode").rotation.x = -0.23;
+  oval(laptop, 0, 0.125, -0.168, 0.029, 0.029, 0.008, c.white);
   const joints = JOINTS.map((name) => bones[name]);
   const previous = joints.map((b) => b.quaternion.clone());
   const position = Hips.position.clone();
   const sides = [left, right];
 
   return {
-    group, pose, head: Head,
+    group, head: Head,
     capture() {
       position.copy(Hips.position);
       joints.forEach((b, i) => previous[i]!.copy(b.quaternion));
     },
-    animate(p, motion, t, seated, blend, typing) {
+    animate(p, motion, t, { seat, typing, item, lift, eating, slide }, blend) {
+      const seated = Boolean(seat);
+      const sofa = seat.startsWith("S");
+      const seatY = sofa ? 0.423 : 0.505;
+      laptop.scale.setScalar(sofa ? 1 : 0);
       if (!motion || seated) {
         for (const bone of joints) bone.quaternion.identity();
         Hips.position.set(0, seated ? seatY + 0.075 - HIP_HEIGHT : p.bob * UNIT, 0);
@@ -127,20 +137,46 @@ export function person(kit: Kit, key: string, pose: Role, seed: number, seatY = 
           arm.rotation.set(-(i ? p.backShoulder : p.frontShoulder), 0, sign * (0.04 + ((i ? p.backArmOut : p.frontArmOut) ?? 0)));
           elbow.rotation.x = -(i ? p.backElbow : p.frontElbow);
           if (seated && typing) {
-            const sofa = pose === "sofa";
             const tap = Math.max(0, sign * Math.sin(t * Math.PI * 8));
-            arm.rotation.set(sofa ? 0.18 : 0.67, sign * (sofa ? 0.39 : 0.25), 0, "YXZ");
-            elbow.rotation.x = (sofa ? 1.12 : 1.13) + 0.07 * tap;
+            arm.rotation.set(sofa ? 0.18 : 0.92, sign * (sofa ? 0.39 : 0.25), 0, "YXZ");
+            elbow.rotation.x = (sofa ? 1.12 : 0.88) + 0.07 * tap;
             wrist.rotation.x = -0.2 - 0.2 * tap;
           }
         });
       }
-      motion?.apply(bones, t, seated, group.position.y > 0.7);
+      motion?.apply(bones, t, seated);
+      if (slide > 0) {
+        Hips.position.y -= slide * 0.472;
+        Spine.rotation.x = slide * 0.26;
+        for (const { thigh, knee, foot } of sides) {
+          thigh.rotation.x = 1.49 + slide * 0.46;
+          knee.rotation.x = -1.49 + slide * 0.67;
+          foot.rotation.x = -thigh.rotation.x - knee.rotation.x;
+        }
+      }
+      let tilt = 0;
+      if (item) {
+        // Keep the walk in the legs and free arm while the occupied hand holds its load.
+        const camera = item === "camera";
+        const drink = item === "cup" || item === "bottle" || item === "bite";
+        const can = item === "can";
+        const both = camera || item === "box" || item === "tray";
+        const raise = drink || camera ? lift : 0;
+        for (const side of both ? sides : [left]) {
+          const sign = side === left ? -1 : 1;
+          side.shoulder.quaternion.identity();
+          side.arm.rotation.set(0.37 + 0.82 * raise, sign * (camera ? 0.26 : both ? 0.055 : can ? 0.03 : 0.29), 0, "YXZ");
+          side.elbow.rotation.set((can ? 0.56 : 1.19) + 0.68 * raise, 0, 0);
+          side.wrist.quaternion.identity();
+        }
+        tilt = can ? -1.03 * lift : drink ? 0.77 * lift : item === "sheet" ? -0.45 : 0;
+      }
       if (blend < 1) {
         const weight = 1 - blend * blend * (3 - 2 * blend);
         Hips.position.lerp(position, weight);
         joints.forEach((b, i) => b.quaternion.slerp(previous[i]!, weight));
       }
+      carry(item, tilt, eating);
     },
   };
 }

@@ -273,9 +273,6 @@ const SHELF_BLUE = 0x7ea3ea;
 const BOOKS = [0x8f6fd8, 0xe9963a, 0xd84a4a, 0x4aa3d8, 0x5fb85f, 0xf2f2f2, 0xe7c04a];
 const SCREENS: Picture[] = ["screenWindow", "screenDoc", "screenCode", "screenChart"];
 
-/** Where a desk's sitter is, from the desk's middle. */
-export const DESK_SEAT_Z = 0.66;
-
 /**
  * A cream desk: a top on a drawer unit at one side and a panel at the other, with a monitor showing something, a
  * keyboard, a mouse on its mat, and a few things that differ from desk to desk. `on` lights its screen.
@@ -522,10 +519,6 @@ export function tree(kit: Kit, seed: number): T.Group {
   ball(g, 0.2, [0.22, y + 0.2, -0.12], 0x278a33);
   return g;
 }
-
-/** Where a sofa's two sitters are, from its middle; they face +z. */
-export const SOFA_SEATS: [number, number][] = [[-0.45, 0.1], [0.45, 0.1]];
-export const SOFA_SEAT_Y = 0.4;
 
 /** A blue two-seat sofa: seat and back cushions between two rounded arms; its front is +z. */
 export function sofa(kit: Kit): T.Group {

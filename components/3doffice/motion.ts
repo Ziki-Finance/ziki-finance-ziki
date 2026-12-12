@@ -4,7 +4,7 @@ import { FRAME_SIZE, JOINTS, MOTION_VERSION, type Take, type Joint } from "./ske
 
 export type Bones = Record<Joint, T.Object3D>;
 export type Motion = Take & {
-  apply: (bones: Bones, time: number, seated: boolean, onDesk: boolean) => void;
+  apply: (bones: Bones, time: number, seated: boolean) => void;
 };
 
 export async function loadMotions(THREE: typeof T, signal: AbortSignal) {
@@ -21,16 +21,15 @@ export async function loadMotions(THREE: typeof T, signal: AbortSignal) {
     q.set(data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!).normalize();
   return takes.map((take): Motion => ({
     ...take,
-    apply(bones, time, seated, onDesk) {
+    apply(bones, time, seated) {
       const cursor = Math.min(1, Math.max(0, time / take.duration)) * (take.frames - 1);
       const frame = Math.min(take.frames - 2, Math.floor(cursor));
       const k = cursor - frame;
       const start = take.offset + FRAME_SIZE * frame;
       const position = (i: number) => (data[start + i]! * (1 - k) + data[start + FRAME_SIZE + i]! * k) / 1000;
-      // Preserve the chair contact during conversations. Keep the centre of
-      // gravity over the table even for dance takes with travelling steps.
+      // Seated takes move only the upper body. Keep dancing feet in the reserved floor space.
       if (!seated) {
-        const radius = onDesk ? 0.18 : 0.38;
+        const radius = take.name.includes("_Dances_") ? 0.16 : 0.25;
         const x = position(0), z = position(2);
         const scale = radius / Math.max(radius, Math.hypot(x, z));
         bones.Hips.position.set(x * scale, position(1), z * scale);
