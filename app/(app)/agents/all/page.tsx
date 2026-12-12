@@ -7,6 +7,7 @@ import { loadOwnAgents, type DashboardAgent } from "@/lib/dashboard-overview";
 import { agentLately } from "@/lib/agent-activity";
 import { activeIdleLabel, activityGroup, compareByActivity, isActive, type AgentActivity } from "@/lib/agents-dock";
 import { Office3D, type OfficeAgent } from "@/components/3doffice";
+import { BackButton } from "./back-button";
 import { agentPageHref } from "@/lib/header-nav";
 import { agentsLink, agentsMutedClass, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
 
@@ -59,7 +60,8 @@ export default async function AllAgentsPage() {
   const organisationId = await currentOrganisationIdFor(user.id);
   const now = new Date();
   const heading = (
-    <div className="space-y-1">
+    <div className="flex items-center gap-3">
+      <BackButton />
       <h1 className="text-3xl font-extrabold tracking-tight text-zk-text">All agents</h1>
     </div>
   );
