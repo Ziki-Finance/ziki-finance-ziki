@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { loadOwnAgents, type DashboardAgent } from "@/lib/dashboard-overview";
 import { agentLately } from "@/lib/agent-activity";
-import { activeIdleLabel, compareByActivity, isActive, type AgentActivity } from "@/lib/agents-dock";
+import { activeIdleLabel, activityGroup, compareByActivity, isActive, type AgentActivity } from "@/lib/agents-dock";
+import { Office3D, type OfficeAgent } from "@/components/3doffice";
 import { agentPageHref } from "@/lib/header-nav";
 import { agentsLink, agentsMutedClass, agentsSurface } from "@/app/(app)/settings/agents/agents-ui";
 
@@ -93,9 +94,17 @@ export default async function AllAgentsPage() {
     (a, b) => compareByActivity(activityOf(a.agent.id), activityOf(b.agent.id)) || RANK[a.agent.status] - RANK[b.agent.status] || a.agent.name.localeCompare(b.agent.name),
   );
 
+  // The office over the list (#1723): each agent in its cubicle, in the list's order.
+  const office: OfficeAgent[] = rows.map(({ agent }) => {
+    const activity = activityOf(agent.id);
+    const label = activeIdleLabel({ status: agent.status, doneLastWeek: activity?.deliveredLastWeek ?? 0, recentAt: activity?.recentAt ?? null, weekScore: activity?.weekScore ?? 0 });
+    return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status, group: activityGroup(activity), label: label ?? STATUS_LABEL[agent.status] };
+  });
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       {heading}
+      <Office3D agents={office} />
       {rows.length === 0 ? (
         <p className={agentsMutedClass}>No agents work in this organisation yet.</p>
       ) : (
