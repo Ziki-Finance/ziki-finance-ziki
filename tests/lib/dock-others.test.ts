@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeIdleLabel, activityGroup, ownDockAgents, rankOtherDockAgents } from "@/lib/agents-dock";
+import { activeIdleLabel, activityGroup, compareInAllAgents, ownDockAgents, rankOtherDockAgents } from "@/lib/agents-dock";
 
 const agent = (id: string) => ({ id });
 const HOUR = 3_600_000;
@@ -56,5 +56,22 @@ describe("what an idle agent says (#1725)", () => {
   it("an inactive one, or one that isn't idle, keeps its status", () => {
     expect(activeIdleLabel({ status: "idle", doneLastWeek: 0, weekScore: 0 })).toBeNull();
     expect(activeIdleLabel({ status: "working", doneLastWeek: 4, weekScore: 4 })).toBeNull();
+  });
+});
+
+describe("All agents' order (#1740)", () => {
+  const row = (name: string, deliveredInAll: number, activity?: { recentAt: number | null; weekScore: number }) => ({ id: name, name, deliveredInAll, activity });
+
+  it("keeps the last 12 hours first, then goes by what each delivered in all, then by name", () => {
+    const now = Date.now();
+    const rows = [
+      row("twelve", 12, { recentAt: null, weekScore: 9 }),
+      row("none-b", 0),
+      row("earlier", 500, { recentAt: now - 5 * HOUR, weekScore: 3 }),
+      row("eighty", 80),
+      row("none-a", 0),
+      row("latest", 1, { recentAt: now - HOUR, weekScore: 1 }),
+    ];
+    expect(rows.sort(compareInAllAgents).map((r) => r.name)).toEqual(["latest", "earlier", "eighty", "twelve", "none-a", "none-b"]);
   });
 });

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { activeIn } from "@/lib/agents/active-in";
 import { audit } from "@/lib/agents/audit";
 import { deactivateAgent } from "@/lib/agents/registry";
 import { removeMembership } from "@/lib/membership-admin";
@@ -7,7 +8,8 @@ import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import type { AppRole } from "@/lib/roles";
 
 /**
- * Removing an agent (#agent-removal), from the ⋯ menu on a project's Settings → Agents:
+ * Removing an agent (#agent-removal), from the ⋯ menu on a project's Settings → Agents, or several from All agents
+ * (lib/agents/bulk-removal.ts):
  * - from the project (its owner or an organisation admin): its key keeps working in the organisation's other projects, but this project's routes refuse
  *   it, and its open work here is handed back (a ProjectAgentRemoval row);
  * - from the organisation: it is switched off there, its keys stop and its open work there is handed back
@@ -59,6 +61,36 @@ export async function removeAgentFromProject(actor: RemovalActor, input: { agent
       { actorUserId: actor.id, db: tx },
     );
   });
+  return { ok: true };
+}
+
+/**
+ * An agent's owner from one project (#1740): someone who was let into that project only loses it, and each of their
+ * agents is removed from it. A member of the organisation reaches every project, so they can't be removed from one.
+ */
+export async function removeOwnerFromProject(actor: RemovalActor, input: { agentId: string; projectId: string }): Promise<RemovalResult> {
+  const [project, agent] = await Promise.all([
+    prisma.project.findUnique({ where: { id: input.projectId }, select: { id: true, organisationId: true } }),
+    prisma.agent.findUnique({ where: { id: input.agentId }, select: { ownerUserId: true } }),
+  ]);
+  if (!project || !agent) return { ok: false, error: "That agent or project doesn't exist." };
+  if (!(await isAdminOfOrganisation(actor, project.organisationId))) {
+    return { ok: false, error: "Only an organisation admin can remove someone from a project." };
+  }
+  const [member, own] = await Promise.all([
+    prisma.membership.findUnique({
+      where: { organisationId_userId: { organisationId: project.organisationId, userId: agent.ownerUserId } },
+      select: { id: true },
+    }),
+    prisma.agent.findMany({ where: { ownerUserId: agent.ownerUserId, ...activeIn(project.organisationId) }, select: { id: true } }),
+  ]);
+  if (member) return { ok: false, error: "They belong to the organisation, so they can open all its projects. Remove them from the organisation instead." };
+  const { count } = await prisma.projectMembership.deleteMany({ where: { projectId: project.id, userId: agent.ownerUserId } });
+  if (!count) return { ok: false, error: "They aren't a member of this project." };
+  for (const { id } of own) {
+    const removed = await removeAgentFromProject(actor, { agentId: id, projectId: project.id });
+    if (!removed.ok) return removed;
+  }
   return { ok: true };
 }
 

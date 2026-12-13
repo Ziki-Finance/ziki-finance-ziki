@@ -68,6 +68,20 @@ export function compareByActivity(
 }
 
 /**
+ * All agents' order (#1740): whoever picked up or delivered something in the last 12 hours first, as in the bar; then
+ * everyone else by what they delivered in this organisation in all, the most first. Ties go to the name, then the id.
+ */
+export function compareInAllAgents(
+  a: { id: string; name: string; activity: GroupSignals; deliveredInAll: number },
+  b: { id: string; name: string; activity: GroupSignals; deliveredInAll: number },
+): number {
+  const aRecent = activityGroup(a.activity) === "recent";
+  const bRecent = activityGroup(b.activity) === "recent";
+  if (aRecent !== bRecent) return aRecent ? -1 : 1;
+  return (aRecent ? compareByActivity(a.activity, b.activity) : b.deliveredInAll - a.deliveredInAll) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}
+
+/**
  * Which of other people's agents stand in the bar, in order (#dock-others, #1725): by compareByActivity, ties to
  * everything each delivered in this organisation, then the order given. At most `max` of them; when fewer are active,
  * the inactive fill the rest.

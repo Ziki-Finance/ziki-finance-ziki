@@ -98,6 +98,11 @@ function refusalMessage(code: string): string {
   return MEMBERSHIP_ADMIN_ERRORS.failed;
 }
 
+/** What to tell someone who may not remove a member. */
+export function memberRemovalError(refusal: NonNullable<MemberRemovalRefusal>): string {
+  return refusalMessage(refusal === "not-allowed" ? "remove-not-allowed" : refusal);
+}
+
 /** Run `fn` in a transaction when `db` can start one. A client already inside one just runs it. */
 async function inTransaction<T>(db: Db, fn: (tx: Db) => Promise<T>): Promise<T> {
   if ("$transaction" in db && typeof db.$transaction === "function") {
@@ -203,10 +208,7 @@ export async function removeMembership(
       target,
       ownerCount: owners,
     });
-    if (refusal || !target) {
-      const code = refusal === "not-allowed" ? "remove-not-allowed" : (refusal ?? "not-found");
-      return { ok: false, error: refusalMessage(code) };
-    }
+    if (refusal || !target) return { ok: false, error: memberRemovalError(refusal ?? "not-found") };
 
     await tx.membership.delete({ where: { id: target.id } });
     await switchOffAgentsIn(tx, input.targetUserId, input.organisationId);
