@@ -61,6 +61,8 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   duplicate_changed: "duplicate changed",
   blocker_changed: "blocker changed",
   parent_changed: "parent changed",
+  triaged: "triaged",
+  reproduction_recorded: "reproduction recorded",
 };
 
 export function createdSummary(title: string): string {

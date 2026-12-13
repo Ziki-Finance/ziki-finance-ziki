@@ -5,7 +5,7 @@ import { toSingleQueryParam } from "@/lib/search";
 /**
  * What kind of change a piece of work is (#work-segments): a fix, a new feature or a design change. The lists for
  * people group by it, a few of each with a link to all of that kind (`?category=`). It is read from the work's type
- * (a type named like "Design" or "Feat") or, untyped, its title's tag ("[UI/UX] …", "[Feature] …"); anything else is a fix.
+ * (a type named like "Design" or "Feature") or, untyped, its title's tag ("[UI/UX] …", "[Feature] …"); anything else is a fix.
  */
 export type WorkCategory = "fix" | "feature" | "design";
 
@@ -23,7 +23,8 @@ export const WORK_KIND_PARAM = "kind";
 /** The type a new report of this kind starts with: the first type named for it, or null. */
 export function typeForCategory<T extends { id: string; name: string }>(category: WorkCategory, types: T[]): T | null {
   if (category === "design") return types.find((type) => DESIGN_TYPE.test(type.name)) ?? null;
-  if (category === "feature") return types.find((type) => !DESIGN_TYPE.test(type.name) && FEATURE_TYPE.test(type.name)) ?? null;
+  // Its own type first: an Enhancement counts as a feature too, but is no name for a new one.
+  if (category === "feature") return types.find((type) => /^feat(ure)?$/i.test(type.name)) ?? types.find((type) => !DESIGN_TYPE.test(type.name) && FEATURE_TYPE.test(type.name)) ?? null;
   return types.find((type) => /^fix$|bug/i.test(type.name)) ?? null;
 }
 

@@ -27,7 +27,7 @@ export const DEFAULT_BUG_TEMPLATE = `### Steps to reproduce
 `;
 
 /** The type that gets {@link DEFAULT_BUG_TEMPLATE} on a fresh install. */
-export const DEFAULT_TEMPLATE_TYPE = "Fix";
+export const DEFAULT_TEMPLATE_TYPE = "Bug";
 
 /** Comparison form: line endings and trailing space don't make text "typed". */
 function canonical(text: string | null | undefined): string {

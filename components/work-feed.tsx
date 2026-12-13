@@ -22,7 +22,7 @@ import { cleanTitle } from "@/lib/issue-title";
 import { GroupingTag } from "@/components/grouping-tag";
 import type { Substatus } from "@prisma/client";
 import { ICON_YELLOW, PILL_TONES, TILE_TONES, toneForName, type PillTone } from "@/lib/pill-tones";
-import { STATUS_BADGE } from "@/lib/status-badge";
+import { STATUS_BADGE, TRIAGE_PENDING_BADGE } from "@/lib/status-badge";
 import { WORK_FEED_PILL, WorkFeedSectionBar, WorkFeedSectionTitle } from "@/components/work-feed-layout";
 
 /** What a section of the feed holds, and what it asks of you (#work-feed). */
@@ -35,6 +35,8 @@ export type WorkFeedItem = {
   title: string;
   /** #1501: a Feature or an Epic, labelled left of its title; null for an ordinary ticket. */
   grouping?: "feature" | "epic" | null;
+  /** Open and not triaged yet (lib/triage-labels.ts): its badge says so. */
+  triagePending?: boolean;
   href: string;
   /** When it last changed: its newest history entry, else its last update. */
   at: Date;
@@ -112,8 +114,8 @@ function ThumbsUp() {
 export const PILL = WORK_FEED_PILL;
 
 /** A card's status (#work-feed): one word for where it is, in its colour, with an icon beside it. */
-export function StatusBadge({ substatus, className = "" }: { substatus: Substatus; className?: string }) {
-  const badge = STATUS_BADGE[substatus];
+export function StatusBadge({ substatus, triagePending = false, className = "" }: { substatus: Substatus; triagePending?: boolean; className?: string }) {
+  const badge = triagePending ? TRIAGE_PENDING_BADGE : STATUS_BADGE[substatus];
   return (
     <span className={`${PILL} ${className}`} style={PILL_TONES[badge.tone]}>
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
@@ -276,7 +278,7 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                     ) : item.canConfirm || item.confirmed ? (
                       <ConfirmLive item={item} className="max-sm:hidden" />
                     ) : (
-                      <StatusBadge substatus={item.substatus} className="max-sm:hidden" />
+                      <StatusBadge substatus={item.substatus} triagePending={item.triagePending} className="max-sm:hidden" />
                     )}
                   </div>
                   </div>

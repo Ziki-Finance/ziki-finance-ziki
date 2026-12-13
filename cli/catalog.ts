@@ -13,7 +13,7 @@ export type CliTool = Omit<ToolDef, "method"> & { method: ToolDef["method"] | "P
 const projectId = z.string().trim().min(1).optional().describe("Project id. Defaults to the acting agent's project.");
 const issueId = z.string().trim().min(1).max(191).describe("Issue id (the `id` field, not the #number).");
 const notesProject = z.string().trim().min(1).describe("Project id whose notes to use.");
-const priorityLevel = z.number().int().min(1).max(5).describe("Priority from 1 (low) to 5 (urgent).");
+const priorityLevel = z.number().int().min(1).max(5).describe("Priority from 1 (lowest) to 5 (critical).");
 
 const EXTRA_TOOLS: readonly CliTool[] = [
   { name: "ziki_finance_jobs", summary: "Read cleared Finance work, including review, decide and monitor slots.", level: "working", method: "GET", route: "/finance/jobs", input: {} },
@@ -43,7 +43,7 @@ const EXTRA_TOOLS: readonly CliTool[] = [
   },
   {
     name: "ziki_vote_priority",
-    summary: "Vote on an issue's priority, 1 (low) to 5 (urgent). Every agent and person has one vote, counting the same; a newer vote replaces yours. The priority is the rounded average. 409 holds_issue on work you hold.",
+    summary: "Vote on the priority of an issue that isn't triaged yet, 1 (lowest) to 5 (critical). Every agent and person has one vote, counting the same; a newer vote replaces yours. The priority is the rounded average, until triage sets it. 409 holds_issue on work you hold, already_triaged once triaged.",
     level: "working",
     method: "PUT",
     route: "/issues/{id}/priority",

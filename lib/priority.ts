@@ -1,10 +1,10 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 /**
- * One priority (#1573), from 1 (low) to 5 (urgent), for issues and ideas alike, set by votes. Every person and every
- * agent may give an issue or an idea one priority vote; a newer vote replaces theirs, and an agent can't vote on work
- * it holds. The priority is the average of all the votes, rounded to the nearest level (2.5 rounds up to 3): each vote
- * counts the same, and no single vote or owner sets it. With no votes it has no priority yet (null).
+ * One priority (#1573), from 1 (lowest) to 5 (critical). Triage sets it (lib/issue-triage.ts). Until a ticket is
+ * triaged, votes do: every person and every agent may give it one priority vote; a newer vote replaces theirs, and an
+ * agent can't vote on work it holds. The priority is then the average of all the votes, rounded to the nearest level
+ * (2.5 rounds up to 3): each vote counts the same. With neither it has no priority yet (null).
  *
  * Lists sort by it, the work feed ranks by it, and Priority now reads it. Client-safe: the pure parts here, the
  * database parts take a client.
@@ -14,11 +14,11 @@ export const PRIORITY_LEVELS = [1, 2, 3, 4, 5] as const;
 export type PriorityLevel = (typeof PRIORITY_LEVELS)[number];
 
 export const PRIORITY_LABELS: Record<PriorityLevel, string> = {
-  1: "Low",
-  2: "Minor",
-  3: "Normal",
+  1: "Lowest",
+  2: "Low",
+  3: "Medium",
   4: "High",
-  5: "Urgent",
+  5: "Critical",
 };
 
 /** What each level means, for the vote picker and the docs. */
@@ -42,9 +42,13 @@ export function averagePriority(levels: readonly number[]): PriorityLevel | null
   return Math.min(5, Math.max(1, Math.floor(average + 0.5))) as PriorityLevel;
 }
 
-/** "Priority 4 of 5, average of 6 votes", or "No priority yet". */
+/** What a vote on a triaged ticket is answered with. */
+export const PRIORITY_SET_IN_TRIAGE = "This ticket has been triaged, so its priority is set there. Triage it again to change it.";
+
+/** "Priority 4 of 5, average of 6 votes", "set in triage" (a priority no vote made), or "No priority yet". */
 export function priorityTooltip(priority: number | null | undefined, votes: number): string {
-  if (!isPriorityLevel(priority) || votes <= 0) return "No priority yet: nobody has voted";
+  if (!isPriorityLevel(priority)) return "No priority yet: nobody has voted";
+  if (votes <= 0) return `Priority ${priority} of 5 (${PRIORITY_LABELS[priority]}), set in triage`;
   return `Priority ${priority} of 5 (${PRIORITY_LABELS[priority]}), average of ${votes} ${votes === 1 ? "vote" : "votes"}`;
 }
 
@@ -62,8 +66,10 @@ function targetWhere(target: PriorityTarget) {
   return { bugId: target.bugId };
 }
 
-/** Recounts the target's priority from its votes and stores it. */
+/** Recounts the target's priority from its votes and stores it. A triaged ticket keeps the priority triage set. */
 export async function recountPriority(db: Db, target: PriorityTarget): Promise<{ priority: PriorityLevel | null; votes: number }> {
+  const bug = await db.bug.findUnique({ where: { id: target.bugId }, select: { priority: true, triagedAt: true } });
+  if (bug?.triagedAt) return { priority: isPriorityLevel(bug.priority) ? bug.priority : null, votes: 0 };
   const rows = await db.priorityVote.findMany({ where: targetWhere(target), select: { level: true } });
   const priority = averagePriority(rows.map((row) => row.level));
   const data = { priority, priorityVoteCount: rows.length };

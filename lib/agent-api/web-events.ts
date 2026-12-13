@@ -8,6 +8,8 @@ export type WebEventType =
   | "issue.updated"
   | "issue.deleted"
   | "issue.restored"
+  | "issue.triaged"
+  | "issue.reproduction_recorded"
   | "comment.created"
   | "comment.edited"
   | "comment.deleted"

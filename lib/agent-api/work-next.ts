@@ -20,7 +20,7 @@ export const STREAK = 3;
 /** Later stages first, to break ties: work near the end of the pipeline unblocks the most. */
 const STAGE_ORDER: readonly WorkKind[] = [
   "accept_fix", "decide_correction", "report_pr_status", "report_deployment",
-  "deliver_stranded", "review_idle", "sense_check", "design_options", "claim_issue",
+  "deliver_stranded", "review_idle", "sense_check", "design_options", "triage_issue", "claim_issue",
   "close_issue", "investigate_issue", "review_comment",
   "vote_priority", "repair_pull_request", "research_job", "forum_help_request", "cluster_invite", "cluster_request",
 ];
@@ -28,6 +28,7 @@ const STAGE_ORDER: readonly WorkKind[] = [
 /** What each stage is called in the `reason` line. */
 const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
   design_options: "tickets waiting for designs",
+  triage_issue: "Open tickets waiting for triage",
   vote_priority: "issues waiting for priority votes",
   investigate_issue: "Open issues waiting for investigation",
   review_comment: "comments waiting for a read",
@@ -41,6 +42,7 @@ const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
 /** The work kind each published event type is, for the streak rule. */
 export const EVENT_KIND: Record<string, WorkKind> = {
   "issue.priority": "vote_priority",
+  "issue.triaged": "triage_issue",
   "issue.comment_upvoted": "review_comment",
   "comment.created": "investigate_issue",
   "issue.pull_request_reported": "report_pr_status",

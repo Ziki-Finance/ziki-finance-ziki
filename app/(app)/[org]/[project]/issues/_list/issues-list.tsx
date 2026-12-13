@@ -107,6 +107,7 @@ import { liveCheck, liveConfirmLabel, liveFactLabel, type LiveCheck } from "@/li
 import { latestPullRequestReports } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { IssueRowStatus } from "@/components/issue-row-status";
+import { triagePending } from "@/lib/triage-labels";
 import { DELIVERED_MEANING } from "@/lib/labels";
 import { mergePathOf } from "@/lib/merge-history";
 import { IssuesToolsToggle } from "@/components/issues-tools-toggle";
@@ -741,7 +742,7 @@ export async function IssuesList({
   const feed = feedView && !assetsView
     ? await loadOrEmpty("work feed", async () => {
         const select = {
-          id: true, number: true, title: true, updatedAt: true, projectId: true, status: true, grouping: true,
+          id: true, number: true, title: true, updatedAt: true, projectId: true, status: true, grouping: true, track: true, triagedAt: true,
           project: { select: { slug: true, organisation: { select: { slug: true } } } },
           assignee: { select: { name: true } },
           // #last-change: the newest history entry, to say who changed it and what.
@@ -779,6 +780,7 @@ export async function IssuesList({
             number: row.number,
             title: row.title,
             grouping: row.grouping,
+            triagePending: triagePending(row),
             href,
             at: row.activities[0]?.createdAt ?? row.updatedAt,
             lastChange: row.activities[0] ? { by: row.activities[0].actor?.name ?? null, what: ACTIVITY_LABELS[row.activities[0].type] } : null,
@@ -1144,6 +1146,8 @@ export async function IssuesList({
         substatus: true,
         // A closed issue says why it was closed (#close-reasons).
         closeReason: true,
+        track: true,
+        triagedAt: true,
         priorityVoteCount: true,
         projectId: true,
         project: { select: { slug: true, organisation: { select: { slug: true } } } },
@@ -1201,7 +1205,7 @@ export async function IssuesList({
   if (indexedBugIds && "bugs" in listed && (forcePgFallback || listed.bugs.length < Math.min(pagination.take, Math.max(0, totalCount - pagination.skip)))) {
     // The index is eventually consistent. If validation drops a stale hit, use the established query for this request rather than render a short page.
     listed = await db.bug.findMany({ where, select: {
-      id: true, number: true, title: true, status: true, substatus: true, closeReason: true, priorityVoteCount: true,
+      id: true, number: true, title: true, status: true, substatus: true, closeReason: true, track: true, triagedAt: true, priorityVoteCount: true,
       projectId: true, project: { select: { slug: true, organisation: { select: { slug: true } } } }, isDeleted: true, isBoosted: true, priority: true, createdAt: true, updatedAt: true,
       pullRequestUrl: true, type: { select: { name: true, security: true } }, reporter: { select: { name: true, role: true, image: true } },
       assignee: { select: { name: true, role: true, image: true } },
@@ -1943,7 +1947,7 @@ export async function IssuesList({
                     // #1573: the priority, and a click votes on it.
                     const importance = (
                       <PriorityPicker target={{ kind: "issue", id: bug.id }} priority={bug.priority} votes={bug.priorityVoteCount}
-                        yourVote={yourPriorityVotes.get(bug.id) ?? null} canVote={canVoteOnPriority && !bug.isDeleted} />
+                        yourVote={yourPriorityVotes.get(bug.id) ?? null} canVote={canVoteOnPriority && !bug.isDeleted && !bug.triagedAt} />
                     );
                     // Your Work: which kind of your work this is, and the next step (lib/whats-next.ts).
                     const next = isMyWorkTab
@@ -1954,6 +1958,7 @@ export async function IssuesList({
                     const status = (
                       <IssueRowStatus substatus={bug.substatus} stage={stage} work={work}
                         closeReason={bug.closeReason}
+                        triagePending={triagePending(bug)}
                         mergePath={bug.status === "resolved" && bug.pullRequestUrl ? mergePathOf(bug) : null} />
                     );
                     // #live-confirm: on a Live row, the status as it is, then how many of the 3 people found it on prod.

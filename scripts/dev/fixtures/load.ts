@@ -26,6 +26,7 @@
  * every run.
  */
 import { applySampleFamilies } from "./families";
+import { applySampleTriage } from "./triage";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import bcrypt from "bcryptjs";
@@ -172,6 +173,8 @@ export async function loadFixtures(options: { db?: PrismaClient; addExistingUser
     await table("message", fx.messages ?? []);
     // #1501: sample Epics and Features, with Demo tickets filed under them (families.ts).
     await applySampleFamilies(db, { organisationId: ORGANISATION_ID, projectId: PROJECT_ID, reporterId: ids.get("fx-user-demo")! });
+    // Some Open tickets triaged, some with reproductions; the rest wait for triage (triage.ts).
+    await applySampleTriage(db, { organisationId: ORGANISATION_ID, projectId: PROJECT_ID, userId: ids.get("fx-user-demo")! });
 
     // A second, empty organisation: an account as it is right after signing up (fresh.ts).
     await loadFreshOrganisation(db, passwordHash);

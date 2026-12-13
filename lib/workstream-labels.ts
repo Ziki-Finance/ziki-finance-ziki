@@ -4,6 +4,7 @@ import type { WorkKind } from "@/lib/agent-api/work";
 export const KIND_LABEL: Partial<Record<WorkKind, string>> = {
   active_claim: "Work in hand",
   claim_window: "Claims waiting for their window",
+  triage_issue: "Tickets to triage",
   claim_issue: "Issues to claim",
   investigate_issue: "Issues to investigate",
   review_comment: "Comments to upvote",

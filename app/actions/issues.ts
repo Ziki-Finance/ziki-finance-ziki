@@ -46,7 +46,9 @@ import {
   editPullRequestUrlSchema,
   updateBugSchema,
 } from "@/lib/validations/issue";
-import { isPriorityLevel, recountPriority, setPriorityVote, type PriorityLevel } from "@/lib/priority";
+import { recordReproduction } from "@/lib/issue-triage";
+import { REPRODUCTION_RESULTS } from "@/lib/triage-labels";
+import { isPriorityLevel, PRIORITY_SET_IN_TRIAGE, recountPriority, setPriorityVote, type PriorityLevel } from "@/lib/priority";
 import {
   canDeleteTicket,
   canRestoreTicket,
@@ -1325,6 +1327,30 @@ export async function addCommentAction(
   bugId: string,
   formData: FormData,
 ): Promise<ActionResult> {
+  return saveComment(bugId, formData);
+}
+
+/**
+ * A person's try at reproducing a ticket, from its Triage card: posts what they did and saw as a comment and records
+ * the result with it. The latest result is the ticket's state; every one is kept.
+ */
+export async function recordReproductionAction(bugId: string, result: string, formData: FormData): Promise<ActionResult> {
+  const tried = REPRODUCTION_RESULTS.find((value) => value === result);
+  if (!tried) return { error: "Say whether you could reproduce it." };
+  return saveComment(bugId, formData, async (tx, { commentId, userId }) => {
+    const { id } = await recordReproduction(tx, { bugId, commentId, result: tried, actor: { userId, agentId: null } });
+    await publishWebEvent(tx, {
+      bugId, type: "issue.reproduction_recorded", actorUserId: userId, payload: { reproductionId: id, result: tried, commentId },
+    });
+  });
+}
+
+/** Saves a person's comment; `also` writes what it stands for (a reproduction result) in the same transaction. */
+async function saveComment(
+  bugId: string,
+  formData: FormData,
+  also?: (tx: Prisma.TransactionClient, saved: { commentId: string; userId: string }) => Promise<void>,
+): Promise<ActionResult> {
   const userId = await requireUserId();
 
   const limit = await consumeRateLimit(
@@ -1445,6 +1471,7 @@ export async function addCommentAction(
         authorId: userId,
       },
     });
+    await also?.(tx, { commentId: created.id, userId });
     return created.id;
   });
 
@@ -1501,8 +1528,8 @@ export async function requestRetestAction(
 export type PriorityVoteResult = ActionResult & { priority?: number | null; votes?: number; yourVote?: number | null };
 
 /**
- * A person's own priority vote (#1573) on a ticket, from 1 (low) to 5 (urgent); null takes it away. A
- * newer vote replaces theirs. The priority is the average of every vote, rounded to the nearest level.
+ * A person's own priority vote (#1573) on a ticket that isn't triaged yet, from 1 (lowest) to 5 (critical); null takes
+ * it away. A newer vote replaces theirs. The priority is the average of every vote, rounded to the nearest level.
  */
 export async function votePriorityAction(
   target: { kind: "issue"; id: string },
@@ -1515,8 +1542,9 @@ export async function votePriorityAction(
   const limit = await consumeRateLimit(`priority-vote:${userId}`, ACTION_RATE_LIMITS.toggleVote);
   if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
 
-  const row = await prisma.bug.findUnique({ where: { id: target.id }, select: { id: true, isDeleted: true, organisationId: true, projectId: true } });
+  const row = await prisma.bug.findUnique({ where: { id: target.id }, select: { id: true, isDeleted: true, organisationId: true, projectId: true, triagedAt: true } });
   if (!row || row.isDeleted) return { error: "Issue not found" };
+  if (row.triagedAt) return { error: PRIORITY_SET_IN_TRIAGE };
   const votingUser = await requireUser();
   if (!(await canContributeToProject(votingUser, row.projectId, row.organisationId))) {
     return { error: "You must be a member of this project to vote." };

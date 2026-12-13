@@ -10,7 +10,7 @@ type Row = { id: string; bugId: string | null; ideaId: string | null; userId: st
 
 function fakeDb() {
   const votes: Row[] = [];
-  const bugs = new Map<string, { priority: number | null; priorityVoteCount: number }>([["bug-1", { priority: null, priorityVoteCount: 0 }]]);
+  const bugs = new Map<string, { priority: number | null; priorityVoteCount: number; triagedAt?: Date }>([["bug-1", { priority: null, priorityVoteCount: 0 }]]);
   let next = 0;
   const db = {
     priorityVote: {
@@ -25,7 +25,10 @@ function fakeDb() {
       update: async ({ where, data }: { where: { id: string }; data: { level: number } }) => Object.assign(votes.find((row) => row.id === where.id)!, data),
       delete: async ({ where }: { where: { id: string } }) => votes.splice(votes.findIndex((row) => row.id === where.id), 1)[0],
     },
-    bug: { update: async ({ where, data }: { where: { id: string }; data: { priority: number | null; priorityVoteCount: number } }) => Object.assign(bugs.get(where.id)!, data) },
+    bug: {
+      findUnique: async ({ where }: { where: { id: string } }) => bugs.get(where.id) ?? null,
+      update: async ({ where, data }: { where: { id: string }; data: { priority: number | null; priorityVoteCount: number } }) => Object.assign(bugs.get(where.id)!, data),
+    },
   };
   return { db: db as never, bugs, votes };
 }
@@ -62,6 +65,12 @@ describe("setPriorityVote", () => {
     const cleared = await setPriorityVote(state.db, { bugId: "bug-1" }, { userId: "ada", agentId: null }, null);
     expect(cleared).toMatchObject({ priority: null, votes: 0, changed: true });
     expect(state.bugs.get("bug-1")).toEqual({ priority: null, priorityVoteCount: 0 });
+  });
+
+  it("leaves the priority triage set alone", async () => {
+    state.bugs.set("bug-1", { priority: 5, priorityVoteCount: 0, triagedAt: new Date() });
+    expect(await setPriorityVote(state.db, { bugId: "bug-1" }, { userId: "ada", agentId: null }, 1)).toMatchObject({ priority: 5, votes: 0 });
+    expect(state.bugs.get("bug-1")).toMatchObject({ priority: 5, priorityVoteCount: 0 });
   });
 });
 

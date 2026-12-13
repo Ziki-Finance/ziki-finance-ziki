@@ -4,12 +4,12 @@ import type { AgentContext } from "@/lib/agents/require-agent";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import { issueIdFor } from "@/lib/issue-ref";
-import { isPriorityLevel, priorityVotes, setPriorityVote, type PriorityLevel } from "@/lib/priority";
+import { isPriorityLevel, PRIORITY_SET_IN_TRIAGE, priorityVotes, setPriorityVote, type PriorityLevel } from "@/lib/priority";
 
 /**
  * The agent API's priority votes (#1573): `GET/PUT/DELETE /api/v1/issues/{id}/priority`. Every agent has its own
- * vote, from 1 (low) to 5 (urgent); a newer vote replaces it, DELETE takes it away. An agent can't vote on a ticket it
- * holds.
+ * vote, from 1 (lowest) to 5 (critical); a newer vote replaces it, DELETE takes it away. An agent can't vote on a
+ * ticket it holds, nor on one that has been triaged: triage set its priority.
  */
 
 export const priorityVoteSchema = z
@@ -22,16 +22,17 @@ export const priorityVoteSchema = z
 type Scope = { organisationId: string; projectId: string };
 
 /** The ticket the path names, in the agent's project. */
-async function ticketFor(scope: Scope, ref: string): Promise<{ id: string; number: number }> {
+async function ticketFor(scope: Scope, ref: string): Promise<{ id: string; number: number; triagedAt: Date | null }> {
   const id = await issueIdFor(prisma, ref, scope.organisationId);
-  const issue = id ? await prisma.bug.findFirst({ where: { id, organisationId: scope.organisationId, projectId: scope.projectId, isDeleted: false }, select: { id: true, number: true } }) : null;
+  const issue = id ? await prisma.bug.findFirst({ where: { id, organisationId: scope.organisationId, projectId: scope.projectId, isDeleted: false }, select: { id: true, number: true, triagedAt: true } }) : null;
   if (!issue) throw new IssueApiError(404, "Issue not found in this project.");
   return issue;
 }
 
 /** PUT (a level) or DELETE (null): the agent's own vote. */
 export async function agentPriorityVote(agent: AgentContext, scope: Scope, ref: string, level: PriorityLevel | null) {
-  const { id, number } = await ticketFor(scope, ref);
+  const { id, number, triagedAt } = await ticketFor(scope, ref);
+  if (triagedAt) throw new IssueApiError(409, PRIORITY_SET_IN_TRIAGE, { error: "already_triaged", message: PRIORITY_SET_IN_TRIAGE });
   if (level !== null) {
     const holds = await prisma.issueClaim.findFirst({ where: { bugId: id, agentId: agent.agentId, releasedAt: null, status: { in: ["requested", "active"] } }, select: { id: true } });
     if (holds) throw new IssueApiError(409, "You can't vote on the priority of work you hold.", { error: "holds_issue", message: "You can't vote on the priority of work you hold." });

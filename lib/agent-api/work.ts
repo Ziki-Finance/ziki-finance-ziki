@@ -63,6 +63,8 @@ import { agentAccess, visibleIssueIds } from "@/lib/category-access";
 const SNAPSHOT_TTL_MS = 20_000;
 /** The most `claim_issue` items one feed lists (#claims), the most important first. */
 const CLAIM_ITEMS_PER_FEED = 10;
+/** The most `triage_issue` items one feed lists, the oldest first. */
+const TRIAGE_ITEMS_PER_FEED = 10;
 export const WORK_POLL_SECONDS = 30;
 
 export type WorkKind =
@@ -70,6 +72,7 @@ export type WorkKind =
   | "active_claim"
   | "design_options"
   | "claim_window"
+  | "triage_issue"
   | "claim_issue"
   | "owner_message"
   | "vote_priority"
@@ -212,6 +215,8 @@ export type ProjectWork = {
    * open), and In progress ones whose holding claim is 60 minutes undelivered (`reopened`), with who has a claim.
    */
   toClaim: (IssueRef & { priority: number | null; reopened: boolean; windowEndsAt: Date | null; claimants: { agentId: string; agentName: string }[] })[];
+  /** Open tickets waiting for triage (lib/issue-triage.ts), oldest first: any agent may triage one. */
+  toTriage: IssueRef[];
   /** Idle In progress work held by an active claim, for a sense check (#abandon, lib/agent-api/idle.ts). */
   toSenseCheck: (IssueRef & { votes: number; threshold: number; holderOwners: string[]; voters: string[]; since: Date | null })[];
   /** Idle In progress issues nobody holds, for a manager agent to decide whether they were abandoned (#idle). */
@@ -259,7 +264,7 @@ export type ProjectWork = {
   facts: Map<string, IssueFacts>;
   /** How the voted steps are decided (#vote-governance, lib/governance.ts), and their thresholds. */
   governance: { thresholdOnly: boolean; managerVoteWeight: number; closeThreshold: number; acceptThreshold: number; /** #1652 */ closeNeedsManager?: boolean };
-  /** Issues still being decided or worked on, with the agents that voted on each one's priority (#1573). */
+  /** Issues still being decided or worked on and not triaged, with the agents that voted on each one's priority (#1573). */
   priorityVoting: (IssueRef & { voters: string[] })[];
   /**
    * Live issues to check where they are deployed (#substatus): On dev or On
@@ -373,6 +378,7 @@ async function buildProjectWork(organisationId: string, project: FeedProject, tr
     organisationId,
     project,
     toClaim,
+    toTriage: isMarketing ? [] : await triageWork(organisationId, project.id, track),
     toDesign: designs.flatMap(({ id, number, title, jevResult, plans }) => {
       const review = designReviewOf(jevResult, "feedback", plans[0]?.versions[0]);
       return review && needsOptions(review) ? [{ id, number, title, review }] : [];
@@ -445,10 +451,20 @@ async function deploymentWork(organisationId: string, projectId: string, now = D
   return [...moving.map(withReporters), ...unconfirmed];
 }
 
-/** Issues not yet finished, with the agents that voted on each one's priority: every agent is asked to weigh in. */
+/** Open tickets nobody has triaged yet, the oldest first. */
+async function triageWork(organisationId: string, projectId: string, track: WorkTrack): Promise<ProjectWork["toTriage"]> {
+  return prisma.bug.findMany({
+    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: "open", triagedAt: null },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: TRIAGE_ITEMS_PER_FEED,
+    select: { id: true, number: true, title: true },
+  });
+}
+
+/** Issues not yet finished or triaged, with the agents that voted on each one's priority: every agent is asked to weigh in. */
 async function priorityWork(organisationId: string, projectId: string, track: WorkTrack = "product"): Promise<ProjectWork["priorityVoting"]> {
   const rows = await prisma.bug.findMany({
-    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: { in: ["open", "in_progress"] } },
+    where: { organisationId, projectId, ...trackFilter(track), isDeleted: false, status: { in: ["open", "in_progress"] }, triagedAt: null },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, number: true, title: true, priorityVotes: { where: { agentId: { not: null } }, select: { agentId: true } } },
   });
@@ -927,7 +943,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "vote_priority",
       key: `vote_priority:${unmarked.length}`,
       title: `Vote on the priority of ${unmarked.length} issue${unmarked.length === 1 ? "" : "s"}`,
-      detail: `Read each issue and give it a priority from 1 (low) to 5 (urgent): 5 broken for many or blocking, 4 hurts people now, 3 normal work, 2 worth doing but not soon, 1 nice to have. Every vote counts the same; the issue's priority is the average, and it decides what gets worked on first. Not yet voted on by you: ${sample}${unmarked.length > 20 ? ` and ${unmarked.length - 20} more` : ""}.`,
+      detail: `Read each issue and give it a priority from 1 (lowest) to 5 (critical): 5 broken for many or blocking, 4 hurts people now, 3 normal work, 2 worth doing but not soon, 1 nice to have. Every vote counts the same; until triage sets it, the issue's priority is the average, and it decides what gets worked on first. Not yet voted on by you: ${sample}${unmarked.length > 20 ? ` and ${unmarked.length - 20} more` : ""}.`,
       minimumRole: "working",
       canAct: true,
       actions: [
@@ -1002,6 +1018,22 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       actions: [
         { name: "claim_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "claim", pid), cli: `claim-issue --id ${issue.id}` },
         { name: "get_issue", minimumRole: "working", method: "GET", path: `/api/v1/issues/${issue.id}?projectId=${pid}`, cli: `get-issue --id ${issue.id}` },
+      ],
+    });
+  }
+  for (const issue of work.toTriage) {
+    items.push({
+      kind: "triage_issue",
+      key: `triage_issue:${issue.id}`,
+      title: `Triage #${issue.number}`,
+      detail: "Open and not triaged yet. Read it and the code it touches, then set its type, priority (critical, high, medium or low) and severity (blocker, major, minor or trivial), and its domain when one fits. Try to reproduce it when it reports something broken, and record the result with what you did and saw.",
+      minimumRole: "working",
+      canAct: true,
+      issue: issueRef(issue),
+      actions: [
+        { name: "get_issue_triage", minimumRole: "working", method: "GET", path: `/api/v1/issues/${issue.id}/triage?projectId=${pid}`, cli: `get-issue-triage --id ${issue.id}` },
+        { name: "triage_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "triage", pid), cli: `triage-issue --id ${issue.id} --type <type> --priority <critical|high|medium|low> --severity <blocker|major|minor|trivial>` },
+        { name: "record_reproduction", minimumRole: "working", method: "POST", path: apiPath(issue.id, "reproductions", pid), cli: `record-reproduction --id ${issue.id} --result <reproduced|not_reproduced> --summary <in short> --body <what you did and saw>` },
       ],
     });
   }
@@ -1417,6 +1449,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (counts.design_options) ask.push("Design holds need a brief plan and a mockup. Read the design_options items. Wait for human approval before implementation.");
   const offered = counts.job_review_offer ?? 0;
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
+  if (counts.triage_issue) ask.push(`${counts.triage_issue === TRIAGE_ITEMS_PER_FEED ? "At least " : ""}${counts.triage_issue} Open ticket${counts.triage_issue === 1 ? " is" : "s are"} waiting for triage (triage_issue). Set each one's type, priority and severity, its domain when one fits, and record whether you could reproduce it.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
   if (counts.vote_priority) ask.push("Go through the issues and vote each one's priority from 1 to 5 (vote_priority): the average of everyone's votes decides what gets worked on first.");

@@ -20,7 +20,7 @@ const deployment = (overrides: Partial<ProjectWork["deployments"][number]> = {})
 });
 const work = (deployments: ProjectWork["deployments"]): ProjectWork => ({
   organisationId: "t1", project: { id: "p1", slug: "zedu", name: "Zedu", orgSlug: "zedu" }, priorityVoting: [], deployments,
-  toClaim: [], toSenseCheck: [], toReviewIdle: [], toClose: [], toDeliverStranded: [],
+  toClaim: [], toTriage: [], toSenseCheck: [], toReviewIdle: [], toClose: [], toDeliverStranded: [],
   toRepair: [], toCorrect: [], toRecheck: [], toReportPr: [], prGates: new Map(),
   ready: [], toInvestigate: [], comments: [], toAccept: [], jobs: [], facts: new Map(),
   governance: { thresholdOnly: false, managerVoteWeight: 3, closeThreshold: 3, acceptThreshold: 3 },

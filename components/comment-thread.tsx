@@ -452,16 +452,17 @@ export function IssueComments({
   children?: ReactNode;
 }) {
   // Two tabs (#comment-tabs): Comments, the default and first, holds every comment, a person's or an agent's; Activity
-  // holds the agents' steps on the issue (claims, deliveries, merge reviews). A link to the steps opens Activity.
+  // holds the agents' steps on the issue (claims, deliveries, merge reviews). A link to the steps opens Activity, and
+  // a link to a comment opens Comments.
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
   const [chosen, setChosen] = useState<"plan" | "comments" | "activity" | null>(null);
   useEffect(() => {
-    if (!plan) return;
-    const showPlan = () => {
-      if (window.location.hash === "#design-plan" || window.location.hash === "#designs") setChosen("plan");
+    const follow = () => {
+      if (window.location.hash.startsWith("#comment-")) setChosen("comments");
+      else if (plan && (window.location.hash === "#design-plan" || window.location.hash === "#designs")) setChosen("plan");
     };
-    window.addEventListener("hashchange", showPlan);
-    return () => window.removeEventListener("hashchange", showPlan);
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
   }, [plan]);
   const leavePlan = (next: "comments" | "activity") => {
     // Following the same sidebar link again must trigger a new hashchange.
@@ -470,10 +471,11 @@ export function IssueComments({
     }
     setChosen(next);
   };
-  const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : plan ? "plan" : "comments");
+  const tab = chosen ?? (hash === "#conversation" && agentActivity ? "activity" : plan && !hash.startsWith("#comment-") ? "plan" : "comments");
   useEffect(() => {
     // When the Comments tab was open, the gallery didn't exist when the browser followed the link.
     if (tab === "plan" && hash === "#designs") document.getElementById("designs")?.scrollIntoView();
+    if (tab === "comments" && hash.startsWith("#comment-")) document.getElementById(hash.slice(1))?.scrollIntoView();
   }, [tab, hash]);
   if (count === 0 && !composer && !agentActivity && !plan) return null;
   const tabClass = (current: boolean) =>

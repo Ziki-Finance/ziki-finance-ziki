@@ -293,8 +293,8 @@ async function ensureDefaultTypes() {
   const defaults = [
     { name: "Marketing", description: "Marketing and promotion related tasks" },
     { name: "Design", description: "UI/UX and visual design tasks" },
-    { name: "Fix", description: "Bug fixes and defect resolutions" },
-    { name: "Feat", description: "New features and enhancements" },
+    { name: "Bug", description: "Something that doesn't behave as it should" },
+    { name: "Feature", description: "New functionality" },
   ];
 
   for (const item of defaults) {

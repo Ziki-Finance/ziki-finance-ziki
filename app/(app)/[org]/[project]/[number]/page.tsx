@@ -97,6 +97,8 @@ import { canEditTicket } from "@/lib/ticket-editing";
 import { DeleteIssueButton } from "@/components/delete-issue-button";
 import { RestoreIssueButton } from "@/components/restore-issue-button";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
+import { TriageCard, TriagePill } from "@/components/triage-card";
+import { readTriage, triageTypes } from "@/lib/issue-triage";
 import { ChildTickets, GroupingTag, ParentCard } from "@/components/ticket-family";
 import { NameAsItems, SetParentItem } from "@/components/ticket-family-menu-items";
 import { familyVisibility, ticketFamily } from "@/lib/ticket-parents";
@@ -1384,7 +1386,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
             priority={bug.priority}
             votes={bug.priorityVoteCount}
             yourVote={bug.priorityVotes[0]?.level ?? null}
-            canVote={!bug.isDeleted && canContribute}
+            canVote={!bug.isDeleted && canContribute && !bug.triagedAt}
             showLabel
           />
         }
@@ -1653,6 +1655,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   const family = await loadOptional("ticket family", null, () =>
     ticketFamily(bug.id, familyVisibility(organisationId, viewer)));
   const parentTicket = family?.parent ?? null;
+
+  // Its triage: shown from when the ticket is Open, and set while it is.
+  const triage = bug.status === "feedback" ? null : await loadOptional("triage", null, async () => ({
+    view: await readTriage(bug.id),
+    types: bug.status === "open" && organisationId ? await triageTypes(prisma, organisationId, viewer) : [],
+  }));
 
   return (
     <div className="issue-detail-scope flex flex-col gap-5 pb-10">
@@ -1970,6 +1978,15 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
           {/* #1501: the Epic and Features it sits under, first. */}
           {family ? <ParentCard ancestors={family.ancestors} /> : null}
+          {triage && (bug.status === "open" || triage.view.triagedAt || triage.view.reproduction) ? (
+            <TriageCard
+              bugId={bug.id}
+              triage={triage.view}
+              types={triage.types}
+              canTriage={bug.status === "open" && !bug.isDeleted && canContribute}
+              canReproduce={!bug.isDeleted && canContribute}
+            />
+          ) : null}
           {/* People first (#people): who reported it and who has it, each "Person (agent)" on one line, with when they filed it or got it. */}
           <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
             <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
@@ -2052,6 +2069,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   {stateLabel(bug.substatus)}
                 </Badge>
               )}
+              {triage?.view.pending && !bug.isDeleted ? <TriagePill tone="yellow">Triage pending</TriagePill> : null}
             </div>
             {/* The progress report, abridged to six steps (#status-progress). */}
             {!bug.isDeleted ? (

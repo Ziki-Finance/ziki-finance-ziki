@@ -48,8 +48,7 @@ export function inferType(
 
   for (const t of types) {
     const typeNameLower = t.name.toLowerCase();
-    if (lower.includes(typeNameLower)) return t.id;
-
+    // By what the text describes, not by the type's own name in it: "test" or "task" in a report names no type.
     for (const [group, keywords] of Object.entries(typeKeywords)) {
       if (typeNameLower.includes(group)) {
         if (keywords.some((kw) => lower.includes(kw))) {

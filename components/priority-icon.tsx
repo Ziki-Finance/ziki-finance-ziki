@@ -2,7 +2,7 @@ import { isPriorityLevel, priorityTooltip } from "@/lib/priority";
 
 /**
  * The priority mark (#1573), the same on issues and ideas: dashes with no priority yet, one to four signal bars for
- * 1 to 4, and a red rounded square with "!" for 5 (Urgent). Its tooltip says the level and how many votes made it.
+ * 1 to 4, and a red rounded square with "!" for 5 (Critical). Its tooltip says the level and how many votes made it, or that triage set it.
  */
 export function PriorityIcon({ priority, votes, size = 16 }: { priority: number | null | undefined; votes: number; size?: number }) {
   const label = priorityTooltip(priority, votes);

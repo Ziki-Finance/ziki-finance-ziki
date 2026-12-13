@@ -79,7 +79,7 @@ export async function expediteBugAction(
 
   const bug = await prisma.bug.findUnique({
     where: { id: bugId, ...bugInOrganisation(organisationId) },
-    select: { id: true, number: true, title: true, isDeleted: true, project: { select: { slug: true } } },
+    select: { id: true, number: true, title: true, isDeleted: true, triagedAt: true, project: { select: { slug: true } } },
   });
 
   if (!bug || bug.isDeleted) {
@@ -89,8 +89,10 @@ export async function expediteBugAction(
   const now = new Date();
 
   await prisma.$transaction(async (tx) => {
-    // #1573: expediting is a priority 5 vote by this person (one priority, set by votes; no separate boost).
-    await setPriorityVote(tx, { bugId }, { userId: user.id, agentId: null }, 5);
+    // #1573: expediting is a priority 5 vote by this person (no separate boost). A triaged ticket takes no votes, so
+    // expediting it raises the priority triage set.
+    if (bug.triagedAt) await tx.bug.update({ where: { id: bugId }, data: { priority: 5 } });
+    else await setPriorityVote(tx, { bugId }, { userId: user.id, agentId: null }, 5);
 
     // Record activity log with urgency metadata
     await tx.bugActivity.create({

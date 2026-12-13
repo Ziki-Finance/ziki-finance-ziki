@@ -44,6 +44,8 @@ const ACTION_LABELS: Record<string, string> = {
   "issue.deleted": "Deleted",
   "issue.restored": "Restored",
   "issue.priority": "Voted on priority",
+  "issue.triaged": "Triaged",
+  "issue.reproduction_recorded": "Recorded a reproduction of",
   "idea.priority": "Voted on an idea's priority",
   "issue.interest": "Showed interest in",
   "issue.close_suggested": "Suggested closing",

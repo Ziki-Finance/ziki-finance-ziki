@@ -10,7 +10,7 @@ import { PRODUCT_TRACK } from "@/lib/marketing/track";
 /**
  * Who may see which categories of work (#category-access).
  *
- * Every ticket has a type (Fix, Feat, Security, Marketing, …): that is its category. An organisation's owners
+ * Every ticket has a type (Bug, Feature, Security, Marketing, …): that is its category. An organisation's owners
  * and admins (and the site super admin) see every type. Each member sees every type except the ones an owner or
  * admin turned off on the member's page (`Membership.hiddenTypeIds`). Everyone else, a project-only contributor or
  * a public visitor, sees every type except security work.

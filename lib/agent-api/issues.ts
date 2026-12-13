@@ -44,6 +44,7 @@ import { findSecretsInFields } from "@/lib/security/secrets";
 import { latestSendBack } from "@/lib/send-backs";
 import { issueBlockers } from "@/lib/issue-blockers-server";
 import { issueReopens } from "@/lib/reopen-work";
+import { readTriage } from "@/lib/issue-triage";
 import { lineComments } from "@/lib/line-comments";
 
 export { IssueApiError };
@@ -63,6 +64,8 @@ function enumFilter<T extends string>(name: string, raw: string | null, allowed:
 const attachmentIdsSchema = z.array(idSchema).max(MAX_ATTACHMENTS_PER_ITEM).optional();
 // #730: an agent's comment leads with its point, in at most two sentences, then the full body.
 export const agentCommentSchema = commentSchema.extend({ summary: entrySummary, label: commentLabel.optional(), reason: actionReason, projectId: idSchema.optional(), attachmentIds: attachmentIdsSchema }).strict();
+
+type AgentCommentInput = Omit<z.infer<typeof agentCommentSchema>, "projectId">;
 
 /**
  * Push protection for agents (#secret-protection): every string in a write's
@@ -267,8 +270,10 @@ export const issueSelect = {
   // #marketing-assets: the marketing asset it is on, or null.
   assetId: true,
   createdByAgentId: true, projectId: true, createdAt: true, updatedAt: true, proofLinks: true,
-  // #1573: its priority, 1 to 5 (null while nobody has voted), and how many votes it has.
+  // #1573: its priority, 1 to 5 (null while nobody has voted), and how many votes made it (0 once triage set it).
   priority: true, priorityVoteCount: true,
+  // Triage: how bad it is, its area, and when it was triaged (null on an Open ticket: triage pending).
+  severity: true, domain: true, triagedAt: true,
   // #one-ticket: where it came from (`public` from the feedback form) and where review stands while it is Feedback.
   source: true, reviewApprovalsNeeded: true, vettedAt: true,
   // #544: whether a fix is linked, and at which commit. Without these a
@@ -447,6 +452,8 @@ export async function readAgentIssue(scope: Scope, id: string, agent: AgentConte
     claims: await currentHolds(issue.id),
     // #1713: the ticket's plan as it is now, approved or not, for the agent doing the work to follow; null without one.
     plan, designReview,
+    // Its triage, with who did it and every try at reproducing it, newest first.
+    triage: await readTriage(issue.id),
     // #1501: its place in its family: Feature or Epic (or null), the ticket it sits under, and the ones under it.
     ...(await agentFamilyBrief(issue.id, familyVisibility(scope.organisationId, viewer, agent.agentId))),
     // #live-confirmed: who confirmed the live work, or null.
@@ -566,6 +573,20 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
   }
   const input = agentCommentSchema.parse(raw);
   const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
+  return NextResponse.json({ comment: await postAgentComment(agent, scope, issueRef, input) }, { status: 201 });
+}
+
+/**
+ * Posts an agent's comment by the rules every comment follows (place, repeats, cited files, attachments, events).
+ * `also` writes what the comment stands for, in the same transaction: a reproduction result, for one.
+ */
+export async function postAgentComment(
+  agent: AgentContext,
+  scope: Scope,
+  issueRef: string,
+  input: Pick<AgentCommentInput, "summary" | "body"> & Partial<AgentCommentInput>,
+  also?: (tx: Prisma.TransactionClient, comment: { id: string; bugId: string }) => Promise<void>,
+) {
   const comment = await prisma.$transaction(async (tx) => {
     // #457: the path may be the readable number (`123`, `ZE-123`) or the id.
     const resolvedId = await issueIdFor(tx, issueRef, scope.organisationId);
@@ -642,10 +663,11 @@ ${body}`) : [];
       actorAgentId: agent.agentId,
       bugId,
     });
+    await also?.(tx, { id: created.id, bugId });
     return { created, queued };
   });
   if (comment.queued) startAudioAfterResponse();
-  return NextResponse.json({ comment: comment.created }, { status: 201 });
+  return comment.created;
 }
 
 /**

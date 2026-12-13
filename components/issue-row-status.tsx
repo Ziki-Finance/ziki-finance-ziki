@@ -65,11 +65,14 @@ export function IssueRowStatus({
   work,
   mergePath,
   closeReason = null,
+  triagePending = false,
 }: {
   /** The issue's substatus (#substatus): the row says which step of its status it is at. */
   substatus: string;
   /** Why a closed issue was closed (#close-reasons): shown as "Closed: not reproducible". */
   closeReason?: string | null;
+  /** Open and not triaged yet (lib/triage-labels.ts): said in place of Ready to take. */
+  triagePending?: boolean;
   stage: IssueStage | undefined;
   work: IssueRowWork | null;
   /** Where the merged fix has got to; null or absent before it merges. */
@@ -150,6 +153,9 @@ export function IssueRowStatus({
         ) : null}
       </span>
     );
+  }
+  if (triagePending) {
+    return <span className={`issue-row-status ${PILL}`} style={TONE.yellow}>Triage pending</span>;
   }
   if (stage === "ready") {
     return (

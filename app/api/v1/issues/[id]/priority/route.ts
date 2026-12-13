@@ -5,7 +5,7 @@ import { agentPriorityVote, priorityVoteSchema, readPriority } from "@/lib/agent
 import type { PriorityLevel } from "@/lib/priority";
 
 /**
- * The issue's priority (#1573), 1 (low) to 5 (urgent): the rounded average of every priority vote.
+ * The issue's priority (#1573), 1 (lowest) to 5 (critical): set by triage, or until then the rounded average of every priority vote.
  * GET reads it with its votes; PUT `{ "level": 4 }` casts or replaces your vote; DELETE takes it away.
  * 409 `holds_issue` when you vote on an issue you hold.
  */

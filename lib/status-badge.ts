@@ -39,3 +39,8 @@ export const STATUS_BADGE: Record<Substatus, { label: string; tone: PillTone; ic
   // Closed: a box.
   closed: { label: "Closed", tone: "grey", icon: "M21 8v13H3V8M1 3h22v5H1zM10 12h4" },
 };
+
+/** An Open ticket nobody has triaged yet: a tag. */
+export const TRIAGE_PENDING_BADGE: { label: string; tone: PillTone; icon: string } = {
+  label: "Triage pending", tone: "yellow", icon: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01",
+};

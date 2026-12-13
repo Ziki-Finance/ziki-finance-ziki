@@ -107,6 +107,8 @@ enum ActivityType {
   duplicate_changed
   blocker_changed
   parent_changed
+  triaged
+  reproduction_recorded
 }
 
 /// A person's role inside an organisation (#423). Everyone who existed when the
@@ -226,7 +228,9 @@ enum ThemePreference {
 }
 
 model User {
-  designReactions DesignReaction[]
+  triagedBugs                 Bug[]                         @relation("BugTriagedBy")
+  reproductions               TicketReproduction[]
+  designReactions             DesignReaction[]
   issueFavorites              IssueFavorite[]
   issueReopens                IssueReopen[]                 @relation("IssueReopenActor")
   lineComments                LineComment[]
@@ -460,11 +464,22 @@ model Bug {
   substatus                 Substatus               @default(open)
   /// When it was filed already vetted (#vetted-start-now): approved at once, skipping review.
   vettedAt                  DateTime?
-  /// #1573: the issue's priority, 1 (low) to 5 (urgent): the average of its priority votes, rounded to the nearest
-  /// level. Null while nobody has voted. Lists sort by it, and the work feed ranks by it.
+  /// #1573: the issue's priority, 1 (lowest) to 5 (critical): set by triage; before that, the average of its priority
+  /// votes, rounded to the nearest level. Null while nobody has voted. Lists sort by it, and the work feed ranks by it.
   priority                  Int?
-  /// How many priority votes it has.
+  /// How many priority votes made its priority; 0 once triage set it.
   priorityVoteCount         Int                     @default(0)
+  /// Triage (lib/issue-triage.ts): how bad it is, and the area it touches (optional).
+  severity                  TicketSeverity?
+  domain                    TicketDomain?
+  /// When it was last triaged (type, priority and severity set). Null on an Open ticket: triage pending.
+  triagedAt                 DateTime?
+  triagedById               String?
+  triagedBy                 User?                   @relation("BugTriagedBy", fields: [triagedById], references: [id], onDelete: SetNull)
+  /// The agent that triaged it for `triagedBy`, or null for a person.
+  triagedByAgentId          String?
+  triagedByAgent            Agent?                  @relation("AgentTriagedBugs", fields: [triagedByAgentId], references: [id], onDelete: SetNull)
+  reproductions             TicketReproduction[]
   /// Why a closed issue was closed (#close-reasons): superseded,
   /// not_reproducible, already_implemented, duplicate, not_planned or
   /// withdrawn (lib/close-reasons.ts). Null when it is not closed.
@@ -602,7 +617,7 @@ model Bug {
   intakeQuestions           IntakeQuestion[]
   /// #jev-review: the approvals a ticket held for review (Feedback · Needs review) needs, copied from the
   /// organisation's settings when it was filed.
-  reviewApprovalsNeeded Int?
+  reviewApprovalsNeeded     Int?
   /// What Jev answered: {model, choice, probabilities, confidence, inputTokens, outputTokens, costMicroUsd,
   /// reportedCostUsd, outcome, reason}.
   jevResult                 Json?
@@ -722,35 +737,37 @@ model BugRevision {
 /// mergeReviewId is set on a new one.
 /// Comments with none are from before; they show read-only as earlier comments.
 model Comment {
-  id          String        @id @default(cuid())
+  id           String              @id @default(cuid())
   /// The issue it is on. Null on a comment on an idea that hasn't become an issue
   /// (#idea-comments); converting the idea sets it, so the issue shows the discussion.
-  bugId       String?
-  authorId    String
-  parentId    String?
+  bugId        String?
+  authorId     String
+  parentId     String?
   /// The point in at most two sentences, shown above the body (#730). Agents
   /// give one with every comment; people's comments and older ones have none.
-  summary     String?
+  summary      String?
   /// A short freeform label an agent gives its comment (under 30 characters),
   /// shown in the comment's title, e.g. "Blocker" or "Root cause".
-  label       String?
-  body        String
+  label        String?
+  body         String
   /// Optional short context supplied by an agent for this write (#236).
-  reason      String?       @db.VarChar(140)
-  createdAt   DateTime      @default(now())
+  reason       String?             @db.VarChar(140)
+  createdAt    DateTime            @default(now())
   /// Set when the author edits the comment; shown as "edited".
-  editedAt    DateTime?
+  editedAt     DateTime?
   /// Soft delete: the body is cleared and replies keep their place.
-  deletedAt   DateTime?
+  deletedAt    DateTime?
   /// #423: the agent that wrote it for `authorId`. Null for people.
-  agentId     String?
-  agent       Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  bug         Bug?          @relation(fields: [bugId], references: [id], onDelete: Cascade)
-  author      User          @relation(fields: [authorId], references: [id])
-  parent      Comment?      @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
-  replies     Comment[]     @relation("CommentReplies")
-  attachments Attachment[]
-  votes       CommentVote[]
+  agentId      String?
+  agent        Agent?              @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  bug          Bug?                @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  author       User                @relation(fields: [authorId], references: [id])
+  parent       Comment?            @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies      Comment[]           @relation("CommentReplies")
+  attachments  Attachment[]
+  votes        CommentVote[]
+  /// Set when the comment records a try at reproducing the ticket.
+  reproduction TicketReproduction?
 
   /// Set on a reply to a delivery (#delivered-step).
   deliveryId    String?
@@ -900,57 +917,57 @@ model RateLimitHit {
 /// An organisation on Ziki. Zedu is the first.
 model Organisation {
   /// LLM calls charged to this organisation's daily allowance (#llm-budget).
-  llmUsages                          LlmUsage[]
+  llmUsages                      LlmUsage[]
   /// The organisation's own agent instructions (#instructions), served with the shared ones at `/<org>/ziki.md` and `/<org>/ziki-api.md`.
-  instructions                       Instruction[]
-  id                                 String                  @id @default(cuid())
+  instructions                   Instruction[]
+  id                             String                  @id @default(cuid())
   /// Private security findings reported in this organisation (#security-findings).
-  securityFindings                   SecurityFinding[]
+  securityFindings               SecurityFinding[]
   /// Sites, servers and repos added for a security check, and the checks run on them (#security-checks).
-  securityTargets                    SecurityTarget[]
-  securityChecks                     SecurityCheck[]
-  slug                               String                  @unique
-  name                               String
-  description                        String?                 @db.VarChar(500)
+  securityTargets                SecurityTarget[]
+  securityChecks                 SecurityCheck[]
+  slug                           String                  @unique
+  name                           String
+  description                    String?                 @db.VarChar(500)
   /// Set when an owner archives the organisation (#573). Archived organisations are
   /// hidden from the switcher and cannot be selected.
-  archivedAt                         DateTime?
+  archivedAt                     DateTime?
   /// #517, #one-number: the next number this organisation hands out, to an issue or an idea alike, so a number
   /// names one thing. The insert triggers increment it under a row lock, so concurrent creates stay unique.
-  nextNumber                         Int                     @default(1)
+  nextNumber                     Int                     @default(1)
   /// What every award in this organisation is multiplied by when it is written (#points-multiplier). 1 is normal.
-  pointsMultiplier                   Decimal                 @default(1) @db.Decimal(8, 2)
+  pointsMultiplier               Decimal                 @default(1) @db.Decimal(8, 2)
   /// #jev-review: approvals (by people other than the filer) a new idea needs when Jev puts it in human review.
   /// Snapshot on the idea when it is filed, so a change applies to ideas filed from then on.
   reviewApprovalsNeeded          Int                     @default(1)
   /// #jev-review: approvals a new idea needs when Jev puts it in escalated review.
   escalatedReviewApprovalsNeeded Int                     @default(2)
-  createdAt                          DateTime                @default(now())
-  updatedAt                          DateTime                @updatedAt
-  projects                           Project[]
-  issueTypes                         IssueType[]
-  marketingAssets                    MarketingAsset[]
-  memberships                        Membership[]
-  agentActivations                   AgentActivation[]
-  agentPostingBlocks                 AgentPostingBlock[]
-  agentApiKeys                       AgentApiKey[]
-  skillTags                          SkillTag[]
-  bugs                               Bug[]
-  auditEvents                        AgentAuditEvent[]
-  pointEntries                       PointEntry[]
-  pointDisputes                      PointDispute[]
-  invites                            OrganisationInvite[]
-  shareLinks                         OrganisationShareLink[]
-  events                             AgentEvent[]
-  membershipChanges                  MembershipChange[]
-  projectAuditEvents                 ProjectAuditEvent[]
-  jobs                               Job[]
-  secretAlerts                       SecretAlert[]
-  forumPosts                         ForumPost[]
-  forumOffers                        ForumOffer[]
-  messageThreads                     MessageThread[]
+  createdAt                      DateTime                @default(now())
+  updatedAt                      DateTime                @updatedAt
+  projects                       Project[]
+  issueTypes                     IssueType[]
+  marketingAssets                MarketingAsset[]
+  memberships                    Membership[]
+  agentActivations               AgentActivation[]
+  agentPostingBlocks             AgentPostingBlock[]
+  agentApiKeys                   AgentApiKey[]
+  skillTags                      SkillTag[]
+  bugs                           Bug[]
+  auditEvents                    AgentAuditEvent[]
+  pointEntries                   PointEntry[]
+  pointDisputes                  PointDispute[]
+  invites                        OrganisationInvite[]
+  shareLinks                     OrganisationShareLink[]
+  events                         AgentEvent[]
+  membershipChanges              MembershipChange[]
+  projectAuditEvents             ProjectAuditEvent[]
+  jobs                           Job[]
+  secretAlerts                   SecretAlert[]
+  forumPosts                     ForumPost[]
+  forumOffers                    ForumOffer[]
+  messageThreads                 MessageThread[]
   /// #one-ticket: old numbers that now name another ticket.
-  numberAliases                      IssueNumberAlias[]
+  numberAliases                  IssueNumberAlias[]
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
@@ -962,7 +979,7 @@ model Project {
   agentNotes              AgentNote[]
   securityFindings        SecurityFinding[]
   securityChecks          SecurityCheck[]
-  id                      String                  @id @default(cuid())
+  id                      String                @id @default(cuid())
   organisationId          String
   slug                    String
   name                    String
@@ -978,7 +995,7 @@ model Project {
   appStoreUrl             String?
   playStoreUrl            String?
   /// What the project is (#product-kinds), from First questions: any of website, mobile, desktop and other (a game, an extension…), or idea alone (not built yet). Empty until asked.
-  productKinds            String[]                @default([])
+  productKinds            String[]              @default([])
   /// What "other" is, in the owner's words, such as "a Chrome extension" (#product-kinds).
   productOther            String?
   /// A desktop app's or other product's download or store page (#product-kinds): Steam, itch.io, the Microsoft Store, its own download page.
@@ -991,24 +1008,24 @@ model Project {
   archivedAt              DateTime?
   /// Deprecated (#595): the delivery window now lives on ProjectWorkflow.
   /// Kept for rollback safety; application code no longer reads or writes it.
-  deliveryWindowMinutes   Int                     @default(15)
+  deliveryWindowMinutes   Int                   @default(15)
   /// Custom points and rewards configuration for this project (#741).
   rewardConfig            Json?
   /// Public projects are discoverable by anyone; private projects require membership (#project-discovery).
-  visibility              ProjectVisibility       @default(private)
+  visibility              ProjectVisibility     @default(private)
   /// Whether the project is open for external contributors to apply to join.
-  isOpenForContributors   Boolean                 @default(false)
+  isOpenForContributors   Boolean               @default(false)
   /// When it was last opened to contributors (#earnings): the Earn banner names the newest open project and comes
   /// back for each one opened after you dismissed it.
   openedForContributorsAt DateTime?
   /// Whether signed-out visitors may file public ideas and receive a private tracking link.
   /// This is independent of contributor access: guests never join, vote, bid or claim.
-  acceptsGuestIdeas       Boolean                 @default(false)
+  acceptsGuestIdeas       Boolean               @default(false)
   /// Optional guidelines shown to applicants when requesting to join.
   contributorGuidelines   String?
-  createdAt               DateTime                @default(now())
-  updatedAt               DateTime                @updatedAt
-  organisation            Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  organisation            Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   coinEntries             CoinEntry[]
   bugs                    Bug[]
   testMissions            TestMission[]
@@ -1304,6 +1321,8 @@ model ProjectJoinRequest {
 /// A named agent working for its owner inside an organisation (#427). It always acts
 /// as itself and for a named person.
 model Agent {
+  triagedBugs                 Bug[]                    @relation("AgentTriagedBugs")
+  reproductions               TicketReproduction[]
   ticketPlanSuggestions       TicketPlanSuggestion[]   @relation("TicketPlanSuggestionAgent")
   ticketPlanVersions          TicketPlanVersion[]      @relation("TicketPlanVersionAgent")
   ticketPlanSuggestionsFolded TicketPlanSuggestion[]   @relation("TicketPlanSuggestionFoldedByAgent")
@@ -1541,13 +1560,13 @@ model AgentPairing {
   /// Signed-in requests bind the caller and target. Retry secrets are sealed until approval.
   requestKeyId         String?
   sealedRequest        String?
-  @@index([requestKeyId, projectId])
   /// Set when the waiting agent has collected its key; single use.
   consumedAt           DateTime?
   approvedAt           DateTime?
   createdAt            DateTime    @default(now())
   owner                User?       @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
 
+  @@index([requestKeyId, projectId])
   @@index([expiresAt])
 }
 
@@ -4767,6 +4786,44 @@ model CorrectionRequest {
 /// A re-check of an open issue after related code changed (#853): an issue whose testers looked at files the open
 /// issue's confirmations name went Live, so an agent re-checked the open issue and reported what it found. Evidence
 /// for whoever closes it; one per person per change.
+enum TicketSeverity {
+  blocker
+  major
+  minor
+  trivial
+}
+
+enum TicketDomain {
+  security
+  performance
+  infrastructure
+  ux
+}
+
+enum ReproductionResult {
+  reproduced
+  not_reproduced
+}
+
+/// One try at reproducing a ticket, newest last: the latest says whether it is reproduced now. What was done and seen
+/// is in its comment.
+model TicketReproduction {
+  id        String             @id @default(cuid())
+  bugId     String
+  bug       Bug                @relation(fields: [bugId], references: [id], onDelete: Cascade)
+  result    ReproductionResult
+  commentId String?            @unique
+  comment   Comment?           @relation(fields: [commentId], references: [id], onDelete: SetNull)
+  /// Who tried: the person, or the owner of the agent that did.
+  userId    String
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentId   String?
+  agent     Agent?             @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  createdAt DateTime           @default(now())
+
+  @@index([bugId, createdAt])
+}
+
 model IssueRecheck {
   id               String   @id @default(cuid())
   bugId            String
@@ -4980,24 +5037,24 @@ model TicketPlan {
 /// agent (`agentId`) for its owner (`authorId`). Its designs are the images it carries; a new version keeps the
 /// designs of the one before unless they were taken off.
 model TicketPlanVersion {
-  id        String             @id @default(cuid())
+  id                   String             @id @default(cuid())
   /// Review belongs to this exact version. A fresh set of options answers a change request.
-  designChanges String?
-  resubmitted Boolean @default(false)
+  designChanges        String?
+  resubmitted          Boolean            @default(false)
   selectedAttachmentId String?
-  variantChoices String[] @default([])
-  designWaived Boolean @default(false)
-  designApprovedAt DateTime?
-  planId    String
-  number    Int
-  body      String
-  authorId  String
-  agentId   String?
-  createdAt DateTime           @default(now())
-  plan      TicketPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
-  author    User               @relation("TicketPlanVersionAuthor", fields: [authorId], references: [id])
-  agent     Agent?             @relation("TicketPlanVersionAgent", fields: [agentId], references: [id], onDelete: SetNull)
-  designs   TicketPlanDesign[]
+  variantChoices       String[]           @default([])
+  designWaived         Boolean            @default(false)
+  designApprovedAt     DateTime?
+  planId               String
+  number               Int
+  body                 String
+  authorId             String
+  agentId              String?
+  createdAt            DateTime           @default(now())
+  plan                 TicketPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  author               User               @relation("TicketPlanVersionAuthor", fields: [authorId], references: [id])
+  agent                Agent?             @relation("TicketPlanVersionAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  designs              TicketPlanDesign[]
 
   @@unique([planId, number])
 }
@@ -5020,12 +5077,12 @@ model TicketPlanApproval {
 
 /// #1713: a design on a plan version: an image pasted or attached with it.
 model TicketPlanDesign {
-  id           String            @id @default(cuid())
+  id           String                 @id @default(cuid())
   versionId    String
   attachmentId String
-  createdAt    DateTime          @default(now())
-  version      TicketPlanVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  attachment   Attachment        @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+  createdAt    DateTime               @default(now())
+  version      TicketPlanVersion      @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  attachment   Attachment             @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
   suggestions  TicketPlanSuggestion[]
 
   @@unique([versionId, attachmentId])
@@ -5036,34 +5093,34 @@ model TicketPlanDesign {
 /// (`guestName`). People on the ticket, the agent holding it, or a manager agent fold a suggestion into the plan,
 /// which marks it folded.
 model TicketPlanSuggestion {
-  id              String     @id @default(cuid())
-  planId          String
+  id                   String                @id @default(cuid())
+  planId               String
   /// Version numbers within this plan. A request covers the whole set of options.
   designRequestVersion Int?
-  zikiReplyToId String? @unique
-  zikiReplyTo TicketPlanSuggestion? @relation("ZikiReply", fields: [zikiReplyToId], references: [id], onDelete: Cascade)
-  zikiReply TicketPlanSuggestion? @relation("ZikiReply")
-  replyPending Boolean @default(false)
-  reactions DesignReaction[]
+  zikiReplyToId        String?               @unique
+  zikiReplyTo          TicketPlanSuggestion? @relation("ZikiReply", fields: [zikiReplyToId], references: [id], onDelete: Cascade)
+  zikiReply            TicketPlanSuggestion? @relation("ZikiReply")
+  replyPending         Boolean               @default(false)
+  reactions            DesignReaction[]
   designReplyVersion   Int?
   /// Optional design on the reviewed version. Arrow coordinates are fractions of the original image.
-  designId        String?
-  arrows          Json?
-  design          TicketPlanDesign? @relation(fields: [designId], references: [id], onDelete: Cascade)
-  authorId        String?
-  agentId         String?
-  guestName       String?
-  body            String
-  createdAt       DateTime   @default(now())
-  foldedAt        DateTime?
-  foldedById      String?
+  designId             String?
+  arrows               Json?
+  design               TicketPlanDesign?     @relation(fields: [designId], references: [id], onDelete: Cascade)
+  authorId             String?
+  agentId              String?
+  guestName            String?
+  body                 String
+  createdAt            DateTime              @default(now())
+  foldedAt             DateTime?
+  foldedById           String?
   /// Set when an agent folded it in (`foldedById` is then its owner).
-  foldedByAgentId String?
-  plan            TicketPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
-  author          User?      @relation("TicketPlanSuggestionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
-  agent           Agent?     @relation("TicketPlanSuggestionAgent", fields: [agentId], references: [id], onDelete: SetNull)
-  foldedBy        User?      @relation("TicketPlanSuggestionFoldedBy", fields: [foldedById], references: [id], onDelete: SetNull)
-  foldedByAgent   Agent?     @relation("TicketPlanSuggestionFoldedByAgent", fields: [foldedByAgentId], references: [id], onDelete: SetNull)
+  foldedByAgentId      String?
+  plan                 TicketPlan            @relation(fields: [planId], references: [id], onDelete: Cascade)
+  author               User?                 @relation("TicketPlanSuggestionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  agent                Agent?                @relation("TicketPlanSuggestionAgent", fields: [agentId], references: [id], onDelete: SetNull)
+  foldedBy             User?                 @relation("TicketPlanSuggestionFoldedBy", fields: [foldedById], references: [id], onDelete: SetNull)
+  foldedByAgent        Agent?                @relation("TicketPlanSuggestionFoldedByAgent", fields: [foldedByAgentId], references: [id], onDelete: SetNull)
 
   @@index([planId, createdAt])
   @@index([designId])
@@ -5071,9 +5128,10 @@ model TicketPlanSuggestion {
 
 model DesignReaction {
   suggestionId String
-  userId String
-  emoji String
-  suggestion TicketPlanSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  emoji        String
+  suggestion   TicketPlanSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@id([suggestionId, userId, emoji])
 }
