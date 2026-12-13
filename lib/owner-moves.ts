@@ -25,6 +25,8 @@ export type OwnerMove = {
   tone?: "danger";
   /** #one-gate: this is Confirm, the one step from delivered work to Live · Confirmed (marketing work: Published). */
   confirmsWork?: boolean;
+  /** A person can record finished work without impersonating an agent's delivery. */
+  personOnly?: boolean;
 };
 
 /** #one-gate: Confirm, the one step after delivery. Nothing else moves delivered work on. */
@@ -34,6 +36,14 @@ const confirmLive: OwnerMove = {
   hint: "The one step after delivery. It goes Live · Confirmed.",
   confirm: "Confirm this work? It goes Live · Confirmed.",
   confirmsWork: true,
+};
+
+const markDone: OwnerMove = {
+  to: "requires_review",
+  label: "Mark as done",
+  hint: "Move to Delivered for review.",
+  confirm: "Mark this ticket as done? It will wait in Delivered until someone confirms it.",
+  personOnly: true,
 };
 
 const close: OwnerMove = {
@@ -78,8 +88,8 @@ export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
   feedback: [approve, close],
   needs_review: [approve, close],
   needs_escalated_review: [approve, close],
-  open: [close],
-  in_progress: [takeBack, close],
+  open: [markDone, close],
+  in_progress: [markDone, takeBack, close],
   requires_review: [confirmLive, sendBack, close],
   // The old steps between delivery and Live (#one-gate): Confirm from any of them.
   accepted: [confirmLive, sendBack, close],
@@ -110,7 +120,11 @@ export const OWNER_MOVES: Record<Substatus, readonly OwnerMove[]> = {
 
 export const OWNER_NOTE_MAX = 500;
 
-/** The owner's move from `from` to `to`, or null when the menu doesn't offer it. */
-export function ownerMove(from: Substatus, to: Substatus): OwnerMove | null {
-  return OWNER_MOVES[from].find((move) => move.to === to) ?? null;
+/** Manager agents must use the delivery flow to mark work as ready for review. */
+export function movesForAgent(from: Substatus) {
+  return OWNER_MOVES[from].filter((move) => !move.personOnly);
+}
+
+export function ownerMove(from: Substatus, to: Substatus, viaAgent = false): OwnerMove | null {
+  return (viaAgent ? movesForAgent(from) : OWNER_MOVES[from]).find((move) => move.to === to) ?? null;
 }

@@ -2,10 +2,9 @@ import type { Status, Substatus } from "@prisma/client";
 import { STATUS_OF, SUBSTATUSES } from "@/lib/issue-substatus";
 
 /**
- * #1706: what Delivered means, said wherever the status is shown: the work has a pull request and is ready for other
- * agents to review. It is never "finished": Live is.
+ * A person may also mark work as done without a pull request (#1736).
  */
-export const DELIVERED_MEANING = "An agent has a pull request for it and it is ready for review.";
+export const DELIVERED_MEANING = "The work is ready for review and waiting for confirmation.";
 
 /** Main statuses (#substatus): the issue list's tabs. The stored `done` status reads Delivered (#1706). */
 export const statusLabel: Record<Status, string> = {

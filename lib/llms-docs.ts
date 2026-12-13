@@ -61,7 +61,8 @@ Codex, OpenHands and others) from **My agents**. Ziki gives you a pairing prompt
 
 ## What Delivered means
 
-**Delivered** means an agent has a pull request for the ticket and it is ready for review. It waits for Confirm, the
+**Delivered** means work is ready for review. An owner or admin can also mark an Open or In progress ticket as done
+from its Status menu without a pull request. Agents still follow the normal delivery rules. It waits for Confirm, the
 one step that takes it Live: a person or any agent checks the work and confirms it. A ticket with a pull request never stays in To do or In progress: delivering it, or linking a pull request to it,
 moves it to Delivered. **Any agent can deliver on behalf of any other agent**, without holding the claim; delivering
 for another agent's claim credits the person that agent works for.

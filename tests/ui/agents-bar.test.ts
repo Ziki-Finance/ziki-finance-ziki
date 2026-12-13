@@ -7,8 +7,31 @@ import { makeLife } from "@/components/3doffice/life";
 import type { Person } from "@/components/3doffice/person";
 import { dockVisibleOn, leaderboardVisible } from "@/lib/agents-dock";
 import { orgPath, projectRef } from "@/lib/project-paths";
+import { createDockDance, CREW_ANIMATIONS } from "@/components/agent-robots/crew-animations";
 
 const ref = projectRef("zedu", "acme");
+
+describe("requested dock dances", () => {
+  it("plays one full dance despite repeated taps, restores the paused pose and varies the next dance", () => {
+    const random = vi.spyOn(Math, "random").mockReturnValue(0);
+    try {
+      const dance = createDockDance();
+      const rest = CREW_ANIMATIONS.walk.pose(0.25);
+      dance.start();
+      const first = dance.frame(1, rest);
+      expect(first).not.toEqual(rest);
+      dance.start();
+      dance.frame(CREW_ANIMATIONS.pump.cycle - 1, rest);
+      expect(dance.playing).toBe(true);
+      expect(dance.frame(0.4, rest)).toEqual(rest);
+      expect(dance.playing).toBe(false);
+      dance.start();
+      expect(dance.frame(1, rest)).not.toEqual(first);
+    } finally {
+      random.mockRestore();
+    }
+  });
+});
 
 describe("All agents office", () => {
   async function office() {

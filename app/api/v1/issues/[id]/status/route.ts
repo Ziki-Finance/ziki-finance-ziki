@@ -4,7 +4,7 @@ import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issu
 import { prisma } from "@/lib/prisma";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { handMoveBodySchema, moveIssueByHand } from "@/lib/issue-hand-move";
-import { OWNER_MOVES, OWNER_NOTE_MAX } from "@/lib/owner-moves";
+import { movesForAgent, OWNER_NOTE_MAX } from "@/lib/owner-moves";
 import { hasLevel } from "@/lib/agents/levels";
 
 export const runtime = "nodejs";
@@ -36,13 +36,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     });
     if (!bug) return NextResponse.json({ error: "not_found", message: "Issue not found." }, { status: 404 });
     // #one-gate: any agent may Confirm delivered work (a move forward); the other hand moves stay a manager's.
-    const confirms = OWNER_MOVES[bug.substatus].some((move) => move.to === parsed.data.substatus && move.confirmsWork);
+    const moves = movesForAgent(bug.substatus);
+    const confirms = moves.some((move) => move.to === parsed.data.substatus && move.confirmsWork);
     if (!confirms && !hasLevel(agent.level, "manager")) {
       return NextResponse.json({ error: "insufficient_level", message: "Only a manager or merger agent can move an issue by hand, other than confirming delivered work." }, { status: 403 });
     }
     const result = await moveIssueByHand({ userId: agent.ownerId, name: null, agent: { id: agent.agentId, name: agent.name } }, bug.id, parsed.data.substatus, parsed.data.note ?? "", parsed.data.closeReason);
     if (!result.ok) {
-      const allowed = OWNER_MOVES[bug.substatus].map((move) => move.to);
+      const allowed = moves.map((move) => move.to);
       return NextResponse.json({ error: result.error, message: result.message, ...(result.error === "move_not_available" ? { allowed } : {}) }, { status: result.status });
     }
     return NextResponse.json({ issueId: bug.id, from: result.from, to: result.to, ...(result.sendBack ? { sendBack: result.sendBack } : {}) });

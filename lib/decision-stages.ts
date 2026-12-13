@@ -1,3 +1,5 @@
+import { DELIVERED_MEANING } from "@/lib/labels";
+
 /**
  * The pipeline: one step per ticket substatus, so every substatus always has its place (#substatus).
  *
@@ -69,11 +71,10 @@ export const decisionStageInfo: Record<
     // The step is the delivery; the status it puts the issue in is Delivered · Requires review (the step's caption).
     label: "Delivered",
     entry: ["review", "reviews"],
-    // #1706: Delivered means an agent has a pull request and it is ready for review.
-    description: "An agent has a pull request and it is ready for review: it waits for Confirm",
+    description: DELIVERED_MEANING,
     emptyTitle: "Not confirmed yet",
     emptyText: "A person or any agent checks the delivered work and confirms it, which takes it Live. A merge review can send it back.",
-    notReached: "Starts once the agent holding the claim delivers its work.",
+    notReached: "Starts when work is delivered or an owner or admin marks it as done.",
   },
   done: {
     label: "Verified",

@@ -81,6 +81,7 @@ vi.mock("@/lib/agent-api/pull-request-report", async (importOriginal) => ({
 }));
 
 import { ownerMove } from "@/lib/owner-moves";
+import { moveIssueByHand } from "@/lib/issue-hand-move";
 import { ownerApproveTicketAction, ownerMoveIssueAction } from "@/app/actions/owner-moves";
 import { confirmWorkAction } from "@/app/actions/human-steps";
 import { agentConfirmLiveWork } from "@/lib/agent-api/live-confirmation";
@@ -107,6 +108,34 @@ beforeEach(() => {
 });
 
 describe("owner moves (#owner-control)", () => {
+  it.each(["open", "in_progress"] as const)("marks %s work as delivered without confirming it or replacing its holder", async (from) => {
+    bugFindUnique.mockResolvedValue({ ...inProgress, status: from, substatus: from });
+    bugFindUniqueOrThrow.mockResolvedValue({ substatus: from });
+    expect(await ownerMoveIssueAction("bug-1", "requires_review", "Checked locally")).toEqual({ ok: true });
+    expect(bugUpdate).toHaveBeenCalledWith({
+      where: { id: "bug-1" }, data: { status: "done", substatus: "requires_review" },
+    });
+    expect(claimUpdateMany).toHaveBeenCalledWith({
+      where: { bugId: "bug-1", status: "active", releasedAt: null, deliveredAt: null },
+      data: { deliveredAt: expect.any(Date) },
+    });
+    expect(activityCreateMany.mock.calls[0][0].data[0]).toMatchObject({
+      actorId: "user-1", metadata: { from, to: "requires_review", note: "Checked locally" },
+    });
+    expect(creditAcceptedWork).not.toHaveBeenCalled();
+  });
+
+  it("keeps manual delivery off held tickets and out of agent and non-admin hands", async () => {
+    expect(ownerMove("needs_review", "requires_review")).toBeNull();
+    expect(ownerMove("closed", "requires_review")).toBeNull();
+    organisationAccessFor.mockResolvedValue({ admin: false });
+    expect(await ownerMoveIssueAction("bug-1", "requires_review", "")).toHaveProperty("error");
+    const manager = { userId: "user-1", name: null, agent: { id: "a1", name: "Manager" } };
+    expect(await moveIssueByHand(manager, "bug-1", "requires_review", "")).toMatchObject({ ok: false, error: "move_not_available" });
+    expect(bugUpdate).not.toHaveBeenCalled();
+    expect(claimUpdateMany).not.toHaveBeenCalled();
+  });
+
   it("offers only the moves listed for the current step", () => {
     expect(ownerMove("in_progress", "open")).not.toBeNull();
     // #one-gate: Confirm is the one step from delivered work to Live; where it is deployed is a side status, not a move.

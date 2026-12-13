@@ -657,7 +657,7 @@ function othersRoomFor(agents: DockAgent[]): number {
  * PixiJS stage with light blue clouds behind them. Each works at its desk and now and then stands up for a break, each
  * at its own time: one with deliveries today dances at its desk and says so over its name while it does. Now and
  * then one (never two at once) goes for a walk, waves and comes back.
- * Each name rides over its figure's head and follows it; clicking it shows the agent big.
+ * The name opens the profile preview. The figure itself plays one dance in place.
  */
 function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: number; height: number }) {
   // Clicking a name shows it big, above the bar, with a link to its page; a click outside or Escape closes it.
@@ -672,12 +672,13 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
   // Each name follows its figure: the stage says where the figure is, and the name moves there directly, without a
   // re-render each frame.
   const names = useRef<(HTMLDivElement | null)[]>([]);
+  const dance = useRef<((index: number) => void) | null>(null);
   const stageHeight = othersStageHeight(height);
   const onMove = (index: number, x: number, top: number) => {
     const name = names.current[index];
     if (name) {
       name.style.transform = `translate(${x}px, ${top - 14}px) translateX(-50%)`;
-      name.style.opacity = "1";
+      name.style.visibility = "visible";
     }
   };
   const bigIndex = big ? agents.findIndex((agent) => agent.id === big.id) : -1;
@@ -726,6 +727,8 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
         {/* One PixiJS stage draws faint clouds drifting behind, and every figure and desk, each in its own spot, never
             past the round settings button before them. */}
         <CrewStage
+          key={agents.map(agent => agent.id).join(",")}
+          danceRef={dance}
           members={cast}
           scenery
           routine
@@ -742,7 +745,7 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
             <li key={agent.id}>
               {/* The name and, over it while it dances, what it delivered today; hidden until the stage has said where
                   its figure is, then following it. */}
-              <div ref={(el) => { names.current[i] = el; }} className="absolute left-0 top-0 opacity-0">
+              <div ref={(el) => { names.current[i] = el; }} className="invisible absolute left-0 top-0">
                 {/* Over the name: the tickets it got done in the last 7 days, and, over that while it dances, what it
                     delivered today. */}
                 <div className="pointer-events-none absolute bottom-full left-1/2 mb-0.5 flex -translate-x-1/2 flex-col items-center gap-1">
@@ -765,6 +768,13 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
                 >
                   {firstName(agent.name)}
                 </button>
+                <button
+                  type="button"
+                  aria-label={`Make ${agent.name} dance`}
+                  title="Dance"
+                  onClick={() => dance.current?.(i)}
+                  className="pointer-events-auto absolute left-1/2 top-full h-11 w-9 -translate-x-1/2 cursor-pointer touch-manipulation rounded-lg focus-visible:outline-2 focus-visible:outline-electric-blue"
+                />
               </div>
             </li>
           ))}

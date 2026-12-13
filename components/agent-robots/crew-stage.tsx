@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type * as Pixi from "pixi.js";
-import { blendPose, CREW_ANIMATIONS, CREW_DANCES, type CrewAnimation, type CrewAnimationName } from "@/components/agent-robots/crew-animations";
+import { blendPose, createDockDance, CREW_ANIMATIONS, CREW_DANCES, type CrewAnimation, type CrewAnimationName } from "@/components/agent-robots/crew-animations";
 import { CREW_LOOKS, CREW_SIZE, type CrewLookName, type CrewPose } from "@/components/agent-robots/crew-rig";
 import { buildCrew, hipsAbove, type Crew } from "@/components/agent-robots/pixi-crew";
 import { buildScenery } from "@/components/agent-robots/crew-scenery";
@@ -105,6 +105,7 @@ export function CrewStage({
   className,
   onMove,
   onCelebrate,
+  danceRef,
   scenery = false,
   routine = false,
 }: {
@@ -116,6 +117,7 @@ export function CrewStage({
   className?: string;
   onMove?: (index: number, x: number, top: number) => void;
   onCelebrate?: (index: number, celebrating: boolean) => void;
+  danceRef?: RefObject<((index: number) => void) | null>;
   scenery?: boolean;
   routine?: boolean;
 }) {
@@ -201,6 +203,7 @@ export function CrewStage({
         breaks: number;
         breakMove: CrewAnimation;
         dancing: boolean;
+        requestedDance: ReturnType<typeof createDockDance>;
         nextWalkAt: number;
         seen: string;
       };
@@ -237,6 +240,7 @@ export function CrewStage({
           breaks: 0,
           breakMove: CREW_ANIMATIONS.idle,
           dancing: false,
+          requestedDance: createDockDance(),
           // The first may walk after a minute; the others after one to five minutes.
           nextWalkAt: i === 0 ? WALK_EVERY_MIN_S : WALK_EVERY_MIN_S + Math.random() * (WALK_EVERY_MAX_S - WALK_EVERY_MIN_S),
           seen: "",
@@ -381,7 +385,7 @@ export function CrewStage({
         figure.pose = figure.animation.pose(figure.t);
       };
 
-      const draw = (figure: Figure, i: number) => {
+      const draw = (figure: Figure, i: number, pose: CrewPose) => {
         const desk = routine || figure.animation.props === "desk";
         figure.crew.station.visible = desk;
         if (!routine) figure.crew.setDevice(figure.animation.props === "device");
@@ -396,10 +400,10 @@ export function CrewStage({
         figure.crew.root.position.set(figure.pos, hips);
         // Facing the way it walks; standing, it keeps facing the way it last went.
         figure.crew.root.scale.set(figure.dir * size, size);
-        figure.crew.setPose(figure.pose);
+        figure.crew.setPose(pose);
         // Where its name goes: over its head, wherever it is.
         const atX = Math.round(figure.pos * scale);
-        const atTop = Math.round((hips - (HEAD_TOP + figure.pose.bob) * size) * scale);
+        const atTop = Math.round((hips - (HEAD_TOP + pose.bob) * size) * scale);
         const seen = `${atX},${atTop}`;
         if (seen !== figure.seen) {
           figure.seen = seen;
@@ -408,28 +412,48 @@ export function CrewStage({
       };
 
       const step = (dt: number) => {
-        clock += dt;
-        scene?.drift(dt);
+        if (!still) {
+          clock += dt;
+          scene?.drift(dt);
+        }
         figures.forEach((figure, i) => {
+          // Freeze the exact pose, seat, walking lane and timers. A tap never signals a delivery.
+          if (figure.requestedDance.playing) {
+            draw(figure, i, figure.requestedDance.frame(dt, figure.pose));
+            return;
+          }
+          if (still && dt > 0) return;
           if (routine) live(figure, i, dt);
           else pacing(figure, dt);
-          draw(figure, i);
+          draw(figure, i, figure.pose);
         });
       };
 
       step(0);
+      if (danceRef && routine) {
+        danceRef.current = (i) => {
+          const figure = figures[i];
+          if (!figure || figure.dancing || figure.requestedDance.playing) return;
+          figure.requestedDance.start();
+          if (still) stage.ticker.start();
+        };
+      }
+      stage.ticker.add((ticker) => {
+        step(Math.min(ticker.deltaMS / 1000, 0.1));
+        // Reduced motion keeps the dock still except for the dance explicitly requested.
+        if (still && !figures.some(f => f.requestedDance.playing)) stage.ticker.stop();
+      });
       if (still) {
         stage.render();
         stage.ticker.stop();
-        return;
       }
-      stage.ticker.add((ticker) => step(Math.min(ticker.deltaMS / 1000, 0.1)));
     })();
     return () => {
       cancelled = true;
+      if (danceRef) danceRef.current = null;
       app?.destroy(true, { children: true });
     };
-  }, [cast, slotWidth, width, height, scale, pace, scenery, routine]);
+  }, [cast, slotWidth, width, height, scale, pace, scenery, routine, danceRef]);
 
   return <div ref={host} aria-hidden="true" className={className} style={{ width: width * scale, height: height * scale }} />;
 }

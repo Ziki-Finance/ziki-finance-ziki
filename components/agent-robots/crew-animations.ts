@@ -739,6 +739,35 @@ export const CREW_GESTURES = ["point", "wave", "cheer", "thumbsUp", "shrug", "bo
 
 export const CREW_ANIMATIONS = Object.fromEntries([idle, walk, type, point, wave, pump, stomp, ...MOVES].map((a) => [a.name, a])) as Record<CrewAnimationName, CrewAnimation>;
 
+/** One requested dance per figure. The stage pauses its routine until the last pose blends back. */
+export function createDockDance() {
+  let last: CrewAnimation | undefined;
+  let elapsed = 0;
+  let playing = false;
+  const blend = 0.3;
+  return {
+    get playing() { return playing; },
+    start() {
+      if (playing) return;
+      const choices = CREW_DANCES.filter(name => name !== last?.name);
+      last = CREW_ANIMATIONS[choices[Math.floor(Math.random() * choices.length)]!];
+      elapsed = 0;
+      playing = true;
+    },
+    frame(dt: number, rest: CrewPose): CrewPose {
+      if (!playing || !last) return rest;
+      elapsed += dt;
+      const remaining = last.cycle + blend - elapsed;
+      if (remaining <= 0) {
+        playing = false;
+        return rest;
+      }
+      const pose = last.pose(Math.min(elapsed, last.cycle));
+      return blendPose(rest, pose, Math.min(1, elapsed / blend, remaining / blend));
+    },
+  };
+}
+
 /** Partway (`k` from 0 to 1, eased) from one pose to another: how one move turns into the next without a jump. */
 export function blendPose(from: CrewPose, to: CrewPose, k: number): CrewPose {
   const e = EASES.inOut(Math.min(1, Math.max(0, k)));

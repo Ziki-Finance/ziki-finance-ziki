@@ -81,7 +81,7 @@ export function OwnerStatusMenu({ bugId, substatus, label, chipClassName, github
         setError(result.error);
         return;
       }
-      toast(`Done: ${chosen.label.toLowerCase()}.`);
+      toast(chosen.to === "requires_review" ? "Marked as done. Waiting for confirmation in Delivered." : `Done: ${chosen.label.toLowerCase()}.`);
       close();
     });
   };
@@ -167,7 +167,7 @@ export function OwnerStatusMenu({ bugId, substatus, label, chipClassName, github
           ) : (
             <ul role="menu" className="m-0 flex list-none flex-col p-0">
               <li className="px-2.5 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-zk-muted" role="presentation">
-                As the owner, you can
+                Change status
               </li>
               {[...regular, ...danger].map((move, index) => (
                 <li key={`${move.to}-${move.label}`} role="none">

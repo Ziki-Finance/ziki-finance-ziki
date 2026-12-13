@@ -52,7 +52,7 @@ export async function moveIssueByHand(
   });
   if (!existing || existing.isDeleted) return fail(404, "not_found", "Issue not found");
 
-  const move = ownerMove(existing.substatus, to);
+  const move = ownerMove(existing.substatus, to, by.agent !== null);
   if (!move) return fail(409, "move_not_available", "That move isn't available from this step any more. Refresh the page to see where the issue is now.");
 
   const trimmed = note.trim();
@@ -101,8 +101,8 @@ export async function moveIssueByHand(
   const moved = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Bug" WHERE id = ${bugId} FOR UPDATE`;
     // Someone else may have moved it since the page loaded.
-    const fresh = await tx.bug.findUniqueOrThrow({ where: { id: bugId }, select: { substatus: true } });
-    if (fresh.substatus !== existing.substatus) return false;
+    const fresh = await tx.bug.findUniqueOrThrow({ where: { id: bugId }, select: { substatus: true, isDeleted: true } });
+    if (fresh.isDeleted || fresh.substatus !== existing.substatus) return false;
 
     // #1621: delivered (or shipped) work sent back says why and what clears it, before its claims are released.
     if ((target === "in_progress" || target === "open") && ["done", "merge", "resolved"].includes(existing.status)) {
@@ -114,6 +114,13 @@ export async function moveIssueByHand(
       });
     }
     await tx.bug.update({ where: { id: bugId }, data });
+    // As with a manually linked PR, stop the clocks but keep holders for Confirm or send-back.
+    if (to === "requires_review") {
+      await tx.issueClaim.updateMany({
+        where: { bugId, status: "active", releasedAt: null, deliveredAt: null },
+        data: { deliveredAt: new Date() },
+      });
+    }
     // #claims: delivered work sent back to In progress is back with its claim, with a new 6 hours.
     if (target === "in_progress" && existing.status !== "in_progress") await restartClaimClocks(tx, bugId);
 
