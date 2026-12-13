@@ -77,7 +77,9 @@ export function ActiveSessions({
   const showToast = useToast();
 
   const sessions = initialSessions.filter((session) => !revokedIds.has(session.id));
-  const otherSessionsCount = sessions.filter((session) => !session.isCurrent).length;
+  const currentSession = sessions.find((session) => session.isCurrent);
+  const otherSessions = sessions.filter((session) => !session.isCurrent);
+  const otherSessionsCount = otherSessions.length;
 
   async function handleSignOutOne(target: ActiveSessionView) {
     if (pendingId || pendingAll) return;
@@ -138,13 +140,54 @@ export function ActiveSessions({
     }
   }
 
+  function renderSession(session: ActiveSessionView) {
+    const isSigningOut = pendingId === session.id;
+    return (
+      <div
+        key={session.id}
+        className="flex items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1"
+      >
+        <div className="flex min-w-0 items-center gap-3.5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-panel bg-zk-chip text-zk-text2">
+            <DeviceIcon type={session.deviceType} />
+          </span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-zk-text">{session.device}</span>
+              {session.isCurrent ? (
+                <span className="inline-flex items-center rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-[11px] font-bold leading-4 text-zk-ok-fg">
+                  This device
+                </span>
+              ) : null}
+            </div>
+            <span className="text-xs text-zk-muted">
+              {session.location} &middot; {session.ipAddress} &middot; {session.lastActiveText}
+            </span>
+          </div>
+        </div>
+
+        {!session.isCurrent ? (
+          <button
+            type="button"
+            disabled={isSigningOut || pendingAll}
+            aria-label={isSigningOut ? `Signing out… ${session.device}` : `Sign out ${session.device}`}
+            onClick={() => handleSignOutOne(session)}
+            className="shrink-0 rounded-full px-2.5 py-1.5 text-[13px] font-bold text-zk-bad-fg transition hover:bg-zk-bad-soft disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isSigningOut ? "Signing out…" : "Sign out"}
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <section className="flex flex-col gap-4 rounded-panel border border-zk-border bg-zk-surface p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h2 className="m-0 text-lg font-bold text-zk-text">Active sessions</h2>
           <span className="text-[13px] text-zk-muted">
-            Devices and browsers currently signed in to your account. {sessions.length} active.
+            {sessions.length} {sessions.length === 1 ? "active session" : "active sessions"} on your account.
           </span>
         </div>
         <button
@@ -171,52 +214,25 @@ export function ActiveSessions({
       </div>
 
       <div className="divide-y divide-zk-divider">
-        {sessions.map((session) => {
-          const isSigningOut = pendingId === session.id;
-          return (
-            <div
-              key={session.id}
-              className="flex items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1"
-            >
-              <div className="flex min-w-0 items-center gap-3.5">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-panel bg-zk-chip text-zk-text2">
-                  <DeviceIcon type={session.deviceType} />
-                </span>
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-zk-text">{session.device}</span>
-                    {session.isCurrent ? (
-                      <span className="inline-flex items-center rounded-full bg-zk-ok-bg px-2.5 py-0.5 text-[11px] font-bold leading-4 text-zk-ok-fg">
-                        This device
-                      </span>
-                    ) : null}
-                  </div>
-                  <span className="text-xs text-zk-muted">
-                    {session.location} &middot; {session.ipAddress} &middot; {session.lastActiveText}
-                  </span>
-                </div>
-              </div>
-
-              {!session.isCurrent ? (
-                <button
-                  type="button"
-                  disabled={isSigningOut || pendingAll}
-                  aria-label={isSigningOut ? `Signing out… ${session.device}` : `Sign out ${session.device}`}
-                  onClick={() => handleSignOutOne(session)}
-                  className="shrink-0 rounded-full px-2.5 py-1.5 text-[13px] font-bold text-zk-bad-fg transition hover:bg-zk-bad-soft disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isSigningOut ? "Signing out…" : "Sign out"}
-                </button>
-              ) : null}
+        {currentSession ? renderSession(currentSession) : null}
+        {otherSessionsCount > 0 ? (
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-zk-accent outline-none marker:hidden hover:text-zk-blue focus-visible:ring-2 focus-visible:ring-electric-blue [&::-webkit-details-marker]:hidden">
+              <span>{otherSessionsCount} other {otherSessionsCount === 1 ? "session" : "sessions"}</span>
+              <svg className="h-4 w-4 shrink-0 text-zk-muted transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </summary>
+            <div className="divide-y divide-zk-divider border-t border-zk-divider">
+              {otherSessions.map(renderSession)}
             </div>
-          );
-        })}
+          </details>
+        ) : null}
+        {sessions.length === 0 ? (
+          <p className="m-0 py-3 text-sm text-zk-muted">No active sessions.</p>
+        ) : null}
       </div>
 
-      <p className="m-0 rounded-panel border border-dashed border-zk-border bg-zk-bg px-4 py-3 text-xs leading-relaxed text-zk-muted">
-        &ldquo;Sign out of all other devices&rdquo; ends every session except this one, so you stay
-        signed in here. Signed-out devices must log in again.
-      </p>
     </section>
   );
 }

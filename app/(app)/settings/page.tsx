@@ -126,6 +126,7 @@ export default async function SettingsPage(props: {
           sessionId: (await auth().catch(() => null))?.user?.sessionId,
           sessionVersion: settings?.sessionVersion ?? 0,
           headers: await headers().catch(() => null),
+          historyLimit: 3,
         })
       : null;
 
@@ -258,12 +259,12 @@ export default async function SettingsPage(props: {
                       />
                     </div>
                   ) : null}
-                  <section className={card}>
+                  <section className="flex flex-col gap-2.5 rounded-panel border border-zk-border bg-zk-surface px-5 py-4">
                     <div>
-                      <h2 className="m-0 text-lg font-bold text-zk-text">Connected services</h2>
-                      <p className="m-0 mt-1 text-sm text-zk-muted">Review integrations and agent activity for your account.</p>
+                      <h2 className="m-0 text-base font-bold text-zk-text">Connected services</h2>
+                      <p className="m-0 mt-0.5 text-[13px] text-zk-muted">Integrations and agent activity for your account.</p>
                     </div>
-                    <div className="flex flex-col gap-0.5">
+                    <div className="flex flex-col gap-0">
                       <LinkRow href="/settings/webhooks" label="Webhooks" />
                       <LinkRow href="/settings/audit" label="Agent activity log" />
                     </div>
