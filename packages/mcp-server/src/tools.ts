@@ -517,7 +517,7 @@ const baseTools: readonly ToolDef[] = [
   {
     name: "ziki_record_reproduction",
     summary:
-      "Record that you tried to reproduce a ticket, and whether you could. It posts a comment saying what you did and saw, and sets the ticket's state to Reproduced or Not reproduced. Every try is kept; the latest is the state.",
+      "Record whether a ticket can be reproduced: you saw the problem, you tried and did not, or there is nothing to reproduce (a new feature, for one). It posts a comment saying what you did and saw, or why it isn't relevant, and sets the ticket's state to Reproduced, Not reproduced or Not relevant. Every result is kept; the latest is the state.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/reproductions",
@@ -526,9 +526,9 @@ const baseTools: readonly ToolDef[] = [
     input: {
       id: issueId,
       projectId,
-      result: z.enum(["reproduced", "not_reproduced"]).describe("reproduced when you saw the problem yourself, not_reproduced when you tried and did not."),
+      result: z.enum(["reproduced", "not_reproduced", "not_relevant"]).describe("reproduced when you saw the problem yourself, not_reproduced when you tried and did not, not_relevant when there is nothing to reproduce."),
       summary: z.string().trim().min(1).max(300).describe("What happened, in at most two sentences (under 300 characters)."),
-      body: z.string().trim().min(1).max(10000).describe("What you did and saw: the steps, the version or commit, and the environment."),
+      body: z.string().trim().min(1).max(10000).describe("What you did and saw: the steps, the version or commit, and the environment. For not_relevant, why."),
       attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 attachment ids already uploaded to Ziki."),
     },
   },

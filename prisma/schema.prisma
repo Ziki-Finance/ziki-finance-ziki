@@ -4803,6 +4803,8 @@ enum TicketDomain {
 enum ReproductionResult {
   reproduced
   not_reproduced
+  /// There is nothing to reproduce: a new feature, for one.
+  not_relevant
 }
 
 /// One try at reproducing a ticket, newest last: the latest says whether it is reproduced now. What was done and seen

@@ -1978,15 +1978,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
           {/* #1501: the Epic and Features it sits under, first. */}
           {family ? <ParentCard ancestors={family.ancestors} /> : null}
-          {triage && (bug.status === "open" || triage.view.triagedAt || triage.view.reproduction) ? (
-            <TriageCard
-              bugId={bug.id}
-              triage={triage.view}
-              types={triage.types}
-              canTriage={bug.status === "open" && !bug.isDeleted && canContribute}
-              canReproduce={!bug.isDeleted && canContribute}
-            />
-          ) : null}
           {/* People first (#people): who reported it and who has it, each "Person (agent)" on one line, with when they filed it or got it. */}
           <section className="flex flex-col gap-2 rounded-panel border border-zk-border bg-zk-surface px-4 py-3.5">
             <span className="text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">People</span>
@@ -2129,6 +2120,15 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
               </p>
             ) : null}
           </section>
+          {triage && (bug.status === "open" || triage.view.triagedAt || triage.view.reproduction) ? (
+            <TriageCard
+              bugId={bug.id}
+              triage={triage.view}
+              types={triage.types}
+              canTriage={bug.status === "open" && !bug.isDeleted && canContribute}
+              canReproduce={!bug.isDeleted && canContribute}
+            />
+          ) : null}
 
 
           {/* Links, under People: the GitHub PR (the linked one too), where it is live, and the idea it

@@ -17,8 +17,9 @@ export const SEVERITY_LABELS: Record<TicketSeverity, string> = { blocker: "Block
 export const DOMAINS = ["security", "performance", "infrastructure", "ux"] as const satisfies readonly TicketDomain[];
 export const DOMAIN_LABELS: Record<TicketDomain, string> = { security: "Security", performance: "Performance", infrastructure: "Infrastructure", ux: "UX" };
 
-export const REPRODUCTION_RESULTS = ["reproduced", "not_reproduced"] as const satisfies readonly ReproductionResult[];
-export const REPRODUCTION_LABELS: Record<ReproductionResult, string> = { reproduced: "Reproduced", not_reproduced: "Not reproduced" };
+/** not_relevant: there is nothing to reproduce, as in a new feature. */
+export const REPRODUCTION_RESULTS = ["reproduced", "not_reproduced", "not_relevant"] as const satisfies readonly ReproductionResult[];
+export const REPRODUCTION_LABELS: Record<ReproductionResult, string> = { reproduced: "Reproduced", not_reproduced: "Not reproduced", not_relevant: "Not relevant" };
 
 /** Whether a ticket still waits for triage: Open, in the product's work, and never triaged. */
 export function triagePending(ticket: { status: string; track: string; triagedAt: Date | string | null }): boolean {

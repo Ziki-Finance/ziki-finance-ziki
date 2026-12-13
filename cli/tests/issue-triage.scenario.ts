@@ -61,4 +61,10 @@ describe("triaging an Open ticket", () => {
     expect(issue.comments.map((comment: { id: string }) => comment.id)).toEqual(expect.arrayContaining([first.comment.id, second.comment.id]));
     expect(issue.triage.reproductions[0].comment.id).toBe(second.comment.id);
   });
+
+  it("takes not relevant when there is nothing to reproduce", async () => {
+    const fresh = await fileIssue("ada", "CLI triage: add a dark theme to invoices");
+    const { triage } = await ok("bob", "record-reproduction", { id: fresh, result: "not_relevant", summary: "Nothing to reproduce.", body: "This asks for something new, so there is no problem to see." });
+    expect(triage).toMatchObject({ pending: true, reproduction: "not_relevant" });
+  });
 });

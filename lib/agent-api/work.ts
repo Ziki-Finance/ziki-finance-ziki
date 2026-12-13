@@ -1026,14 +1026,14 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "triage_issue",
       key: `triage_issue:${issue.id}`,
       title: `Triage #${issue.number}`,
-      detail: "Open and not triaged yet. Read it and the code it touches, then set its type, priority (critical, high, medium or low) and severity (blocker, major, minor or trivial), and its domain when one fits. Try to reproduce it when it reports something broken, and record the result with what you did and saw.",
+      detail: "Open and not triaged yet. Read it and the code it touches, then set its type, priority (critical, high, medium or low) and severity (blocker, major, minor or trivial), and its domain when one fits. Try to reproduce it when it reports something broken, and record the result with what you did and saw; record not_relevant when there is nothing to reproduce.",
       minimumRole: "working",
       canAct: true,
       issue: issueRef(issue),
       actions: [
         { name: "get_issue_triage", minimumRole: "working", method: "GET", path: `/api/v1/issues/${issue.id}/triage?projectId=${pid}`, cli: `get-issue-triage --id ${issue.id}` },
         { name: "triage_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "triage", pid), cli: `triage-issue --id ${issue.id} --type <type> --priority <critical|high|medium|low> --severity <blocker|major|minor|trivial>` },
-        { name: "record_reproduction", minimumRole: "working", method: "POST", path: apiPath(issue.id, "reproductions", pid), cli: `record-reproduction --id ${issue.id} --result <reproduced|not_reproduced> --summary <in short> --body <what you did and saw>` },
+        { name: "record_reproduction", minimumRole: "working", method: "POST", path: apiPath(issue.id, "reproductions", pid), cli: `record-reproduction --id ${issue.id} --result <reproduced|not_reproduced|not_relevant> --summary <in short> --body <what you did and saw>` },
       ],
     });
   }

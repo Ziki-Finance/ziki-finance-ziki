@@ -6,8 +6,8 @@ import { recordAgentReproduction, reproductionSchema } from "@/lib/agent-api/iss
 export const runtime = "nodejs";
 
 /**
- * POST `{ result, summary, body, attachmentIds? }`: you tried to reproduce the ticket. `result` is `reproduced` or
- * `not_reproduced`; the rest is the comment that says what you did and saw, posted on the ticket with it. Every try is
+ * POST `{ result, summary, body, attachmentIds? }`: whether the ticket can be reproduced. `result` is `reproduced`,
+ * `not_reproduced` or `not_relevant` (nothing to reproduce); the rest is the comment that says what you did and saw, posted on the ticket with it. Every try is
  * kept, and the latest is the ticket's state. Read them with the ticket or its triage.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
