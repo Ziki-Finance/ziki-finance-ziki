@@ -50,6 +50,9 @@ function lastSeen(at: Date | null, recentAt: number | null): Date | null {
   return !at || recentAt > at.getTime() ? new Date(recentAt) : at;
 }
 
+/** The ticket it works on now, one it is stuck on too; null when it has none. */
+const heldIssue = (agent: DashboardAgent) => (agent.status === "working" || agent.status === "stuck" ? agent.issue : null);
+
 /**
  * All agents (#1723): every agent in the organisation you are in, your own and everyone else's, offline ones too, so
  * nothing the agents bar leaves out is lost. Whoever picked up or delivered something in the last 12 hours comes first
@@ -102,8 +105,10 @@ export default async function AllAgentsPage() {
   const selectable = rows.filter(({ yours }) => isAdmin || yours).map(({ agent }) => agent.id);
   const canSelect = selectable.length > 0 && (isAdmin || organisation.projects.length > 0);
 
-  // The office over the list (#1723): each agent in its cubicle, in the list's order.
-  const office: OfficeAgent[] = rows.map(({ agent }) => {
+  // The office over the list (#1723): each agent in its cubicle, in the list's order. Only those that hold work now or
+  // have delivered here (#1742): the rest are in the list alone.
+  const inOffice = rows.filter(({ agent }) => heldIssue(agent) || (activityOf(agent.id)?.inProgress ?? 0) > 0 || (deliveredInAll.get(agent.id) ?? 0) > 0);
+  const office: OfficeAgent[] = inOffice.map(({ agent }) => {
     const activity = activityOf(agent.id);
     const deliveredLastWeek = activity?.deliveredLastWeek ?? 0;
     const label = activeIdleLabel({ status: agent.status, doneLastWeek: deliveredLastWeek, recentAt: activity?.recentAt ?? null, weekScore: activity?.weekScore ?? 0 });
@@ -143,7 +148,7 @@ export default async function AllAgentsPage() {
                 const label = activeIdleLabel({ status: agent.status, doneLastWeek: done, recentAt: activity?.recentAt ?? null, weekScore: activity?.weekScore ?? 0 });
                 const tone = agent.status === "idle" && isActive(activity) ? "active" : agent.status;
                 const holding = activity?.inProgress ?? 0;
-                const held = agent.status === "working" || agent.status === "stuck" ? agent.issue : null;
+                const held = heldIssue(agent);
                 return (
                   <tr key={agent.id} className="border-b border-zk-divider last:border-0">
                     {canSelect ? <td className="py-3 pl-4"><SelectAgent id={agent.id} name={agent.name} /></td> : null}

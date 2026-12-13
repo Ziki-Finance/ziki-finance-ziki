@@ -33,7 +33,9 @@ import { CreatorFilter } from "@/components/creator-filter";
 import { MY_WORK_PARAM, TRACK_PARAM, myWorkWhere, parseMyWorkFilter, parseTrackFilter, trackWhere, yourWorkWhere } from "@/lib/my-work-filter";
 import { IDEA_KINDS, IDEA_KIND_PARAM, WORK_CATEGORY_PARAM, categoryTypesFor, ideaCategoryWhere, ideaKindOf, ideaKindWhere, parseIdeaKind, parseWorkCategory, workCategoryWhere, type CategoryTypes } from "@/lib/work-category";
 import { ComingSoonPanel } from "@/components/coming-soon-panel";
-import { WorkFeed, type JustAddedIdea, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
+import { WorkFeed, type JustAddedIdea, type WorkFeedApprovals, type WorkFeedItem, type WorkFeedKind } from "@/components/work-feed";
+import { approvableTickets } from "@/lib/approvable-tickets";
+import { feedSectionWhere, type FeedSection } from "@/lib/work-feed-sections";
 import { WORK_TAG_TONE, whatsNext } from "@/lib/whats-next";
 import { CLAIM_REOPEN_MS, claimClock, clockElapsed, type ClockInput } from "@/lib/claim-clock";
 import { IDEA_SORT_COOKIE, ISSUE_SORT_COOKIE, getIdeaOrderBy, parseIdeaSort } from "@/lib/list-sort";
@@ -180,8 +182,7 @@ const FEED_SECTIONS = [
   { key: "waiting", title: "Todo" },
   // #1706: Delivered: an agent has a pull request and it is ready for review (every delivered step up to Live).
   { key: "needs", title: "Delivered" },
-] as const;
-type FeedSection = (typeof FEED_SECTIONS)[number]["key"];
+] as const satisfies readonly { key: FeedSection; title: string }[];
 /** One section's statuses in full (`?step=`), in pipeline order: its steps bar under the breadcrumbs filters by one. */
 const FEED_SECTION_STEPS: Record<FeedSection, readonly Substatus[]> = {
   waiting: ["open"],
@@ -208,24 +209,6 @@ const ACCEPTED_SUBSTATUSES: Substatus[] = ["accepted", "ready_to_merge", "error"
 const DELIVERED_TAB_WHERE: Prisma.BugWhereInput = {
   OR: [{ substatus: { in: ACCEPTED_SUBSTATUSES } }, { status: "resolved", liveConfirmedAt: { not: null } }],
 };
-
-/** Which issues one Work Feed section holds (#work-feed-sections), as of now. */
-function feedSectionWhere(section: FeedSection): Prisma.BugWhereInput {
-  if (section === "needs") {
-    // Done (#delivered-section): what waits for you: delivered work waiting for Confirm, and Live work you haven't
-    // said looks fine yet. Once verified or confirmed it moves to the Live tab (DELIVERED_TAB_WHERE).
-    return { OR: [
-      { substatus: "requires_review" },
-      { status: "resolved", substatus: { not: "merged_broken" }, liveConfirmedAt: null },
-    ] };
-  }
-  if (section === "waiting") {
-    return { substatus: "open" };
-  }
-  // In Progress: work under way, whether its agent is checking in or it has stalled, and force-merged work found
-  // broken, waiting for a fix.
-  return { substatus: { in: ["in_progress", "merged_broken"] } };
-}
 
 /** A feed claim's clocks, with its agent's pause. */
 function feedClock(claim: FeedClaim | undefined, now: number) {
@@ -697,7 +680,7 @@ export async function IssuesList({
   const stepParam = toSingleQueryParam(params[OVERVIEW_STEP_PARAM]);
   const overviewStep: Substatus | null = overviewSection ? FEED_SECTION_STEPS[overviewSection].find((step) => step === stepParam) ?? null : null;
   type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[]; hint?: string | null };
-  const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>() };
+  const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>(), approvals: {} as WorkFeedApprovals };
   // Human Review (#ideas-section): everything still at the idea stage, the ideas Jev held for review included, this project's open ideas newest first,
   // each with Approve while you may review it (#jev-review; marked once you approved it). The one the chat just filed flashes there.
   // On the organisation-wide list (every project), every project's ideas.
@@ -739,6 +722,12 @@ export async function IssuesList({
     : [[] as JustAddedIdea[], 0, 0];
   // Marketing's assets (`?assets=1`, #marketing-assets): the inbox shows every asset in place of the tasks, so none load.
   const assetsView = Boolean(marketing) && toSingleQueryParam(params.assets) === "1";
+  // What may be approved together (#1737), by section: the whole section within the page's filters, not only its cards.
+  // Anyone in the organisation confirms delivered work; a plan's approval is for those who may work on the project.
+  const approvalsIn = async (db: typeof prisma, section: FeedSection, sectionFilter: Prisma.BugWhereInput): Promise<WorkFeedApprovals> => {
+    if (section === "active" || !userId || isDeletedView || !(section === "needs" ? isOrgMember : canContribute)) return {};
+    return { [section]: await approvableTickets(db, section, sectionFilter, userId) };
+  };
   const feed = feedView && !assetsView
     ? await loadOrEmpty("work feed", async () => {
         const select = {
@@ -856,7 +845,8 @@ export async function IssuesList({
               // #1706: the Delivered section says what Delivered means.
               return { key, title, count, items, hint: key === "needs" ? DELIVERED_MEANING : null };
             }));
-            return { items: [], groups, total: 0, page: 1, counts, steps: new Map<Substatus, number>() };
+            const approvals: WorkFeedApprovals = Object.assign({}, ...(await Promise.all(FEED_SECTIONS.map(({ key }) => approvalsIn(db, key, where)))));
+            return { items: [], groups, total: 0, page: 1, counts, steps: new Map<Substatus, number>(), approvals };
           }
           const wholeSection: Prisma.BugWhereInput = { AND: [where, feedSectionWhere(overviewSection)] };
           // The steps bar (`?step=`): the section narrowed to one status, with every status's count.
@@ -889,7 +879,8 @@ export async function IssuesList({
               })();
           const items = rows.map((row) => toItem(row, overviewSection));
           if (overviewSection === "needs" && page === 1 && items[0]) items[0] = { ...items[0], justDelivered: true };
-          return { items, groups: null, total, page, counts, steps };
+          const approvals = await approvalsIn(db, overviewSection, overviewStep ? { AND: [where, { substatus: overviewStep }] } : where);
+          return { items, groups: null, total, page, counts, steps, approvals };
         }
         // Human Review lists ideas only (above), no issues; the Coming soon tabs list nothing.
         if (overviewTab === "features" || COMING_SOON[overviewTab]) return emptyFeed;
@@ -901,7 +892,7 @@ export async function IssuesList({
           db.bug.groupBy({ by: ["status"], where, _count: { _all: true } }),
         ]);
         const counts = new Map(byStatus.map((group) => [group.status as string, group._count._all]));
-        return { items: rows.map((row) => toItem(row, null)), groups: null, total, page, counts, steps: new Map<Substatus, number>() };
+        return { items: rows.map((row) => toItem(row, null)), groups: null, total, page, counts, steps: new Map<Substatus, number>(), approvals: {} };
       }, emptyFeed)
     : emptyFeed;
   // An Overview tab's address, with the Status filter when one is picked.
@@ -1802,6 +1793,15 @@ export async function IssuesList({
           <WorkFeed
             items={feed.items}
             groups={feed.groups?.map((group) => ({ ...group, moreHref: group.count > group.items.length ? sectionHref(group.key) : null }))}
+            // One section in full has the same bar over its cards as on the Work Feed.
+            section={overviewSection ? {
+              key: overviewSection,
+              title: `${FEED_SECTIONS.find(({ key }) => key === overviewSection)?.title}${overviewStep ? ` · ${substatusLabel[overviewStep]}` : ""}`,
+              count: feed.total,
+            } : undefined}
+            // #1737: Approve all and Select tickets, and where those tickets are, for the question before it.
+            approvals={feed.approvals}
+            approvalScope={[allProjects ? "in every project" : `in ${project.name}`, isMyWorkTab ? "assigned to you" : null, creatorId || favoritesOnly ? "with this page's filters" : null].filter(Boolean).join(", ")}
             justAdded={justAdded}
             justAddedCount={ideasShownCount}
             // Marketing's assets (#marketing-assets): every asset, as grids, in place of the tasks.

@@ -75,6 +75,7 @@ vi.mock("@/app/actions/owner-moves", () => ({
   ownerCloseFeedbackAction: vi.fn(),
   ownerReopenWorkAction: vi.fn(),
 }));
+vi.mock("@/app/actions/approve-tickets", () => ({ approveTicketsAction: vi.fn() }));
 vi.mock("@/app/actions/human-steps", () => ({
   verifyDeliveredWorkAction: vi.fn(),
   confirmLiveWorkAction: vi.fn(),

@@ -9,6 +9,8 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { confirmWorkAction } from "@/app/actions/human-steps";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { ApproveDialog, ApproveMenu, ApproveSelectionBar } from "@/components/approve-many";
+import type { ApprovableTicket, ApprovalSection } from "@/lib/approvable-tickets";
 import { quickReviewTicketAction as quickReviewIdeaAction } from "@/app/actions/ticket-review";
 import { IdeaReviewBadge } from "@/components/idea-review-badge";
 import type { ReviewStateValue } from "@/lib/idea-review-labels";
@@ -136,7 +138,10 @@ const FIRST_GROUPS = new Set(["active"]);
 /** Sections left out while they are empty: In Progress and Done (`needs`). Todo always shows. */
 const HIDDEN_WHEN_EMPTY = new Set(["active", "needs"]);
 
-export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {}, lead }: {
+/** The tickets you may approve together (#1737), by section; a section you can't approve in is left out. */
+export type WorkFeedApprovals = Partial<Record<ApprovalSection, ApprovableTicket[]>>;
+
+export function WorkFeed({ items, groups, section, approvals = {}, approvalScope = "", title, toolbar, empty, footer, justAdded = [], justAddedCount = 0, ideasTools, groupActions = {}, lead }: {
   items: WorkFeedItem[];
   /** Above the list, under the tabs: Marketing's assets grid. */
   lead?: React.ReactNode;
@@ -156,6 +161,11 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
    * a few cards, and a link to all of it. Given instead of `items`.
    */
   groups?: { key: string; title: string; count: number; items: WorkFeedItem[]; moreHref: string | null; hint?: string | null }[];
+  /** One section in full: its bar over `items`. */
+  section?: { key: string; title: string; count: number };
+  approvals?: WorkFeedApprovals;
+  /** Where the tickets to approve are, in words: "in Web, assigned to you". */
+  approvalScope?: string;
   title: string;
   /** The tabs and the Status filter, at the top right. */
   toolbar?: React.ReactNode;
@@ -192,6 +202,46 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
       return next;
     });
 
+  // Approving many (#1737): the section whose tickets are being chosen, and what the question is about while it is open.
+  const [choosing, setChoosing] = useState<{ key: ApprovalSection; chosen: ReadonlySet<string> } | null>(null);
+  const [approving, setApproving] = useState<{ key: ApprovalSection; title: string; tickets: ApprovableTicket[] } | null>(null);
+  const approvableIn = (key: string | undefined) => (key === "needs" || key === "waiting" ? approvals[key] : undefined);
+  // The chosen tickets that still wait for your approval.
+  const chosenIn = (key: string | undefined) => (choosing && choosing.key === key ? (approvableIn(key) ?? []).filter((ticket) => choosing.chosen.has(ticket.id)) : []);
+  const approveMenu = (key: string, sectionTitle: string, shown: WorkFeedItem[]) => {
+    const tickets = approvableIn(key);
+    if (!tickets) return null;
+    const ids = new Set(tickets.map((ticket) => ticket.id));
+    return (
+      <ApproveMenu
+        title={sectionTitle}
+        total={tickets.length}
+        shown={shown.filter((item) => ids.has(item.id)).length}
+        onAll={() => setApproving({ key: key as ApprovalSection, title: sectionTitle, tickets })}
+        onSelect={() => {
+          setChoosing({ key: key as ApprovalSection, chosen: new Set() });
+          if (collapsed.has(key)) toggle(key);
+        }}
+      />
+    );
+  };
+  const selectionBar = (key: string, sectionTitle: string) =>
+    choosing?.key === key ? (
+      <ApproveSelectionBar
+        selected={chosenIn(key).length}
+        onApprove={() => setApproving({ key: choosing.key, title: sectionTitle, tickets: chosenIn(key) })}
+        onCancel={() => setChoosing(null)}
+      />
+    ) : null;
+  const choose = (id: string, on: boolean) =>
+    setChoosing((current) => {
+      if (!current) return current;
+      const chosen = new Set(current.chosen);
+      if (on) chosen.add(id);
+      else chosen.delete(id);
+      return { ...current, chosen };
+    });
+
   // One Work Feed section: a grey bar with its arrow, status circle, title and count, its actions and a link to all of
   // it on the right, then a few cards.
   const groupSection = (group: NonNullable<typeof groups>[number]) => {
@@ -221,11 +271,13 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                     Show all {group.count} →
                   </Link>
                 ) : null}
+                <div className={group.moreHref ? "" : "ml-auto"}>{approveMenu(group.key, group.title, group.items)}</div>
               </WorkFeedSectionBar>
+              {selectionBar(group.key, group.title)}
               {open ? (
                 <div id={`work-feed-${group.key}-cards`}>
                   {group.items.length > 0
-                    ? cards(group.items, group.title, null)
+                    ? cards(group.items, group.title, null, group.key)
                     : (
                     <p className="m-0 rounded-xl bg-zk-bg px-4 py-4 text-[13px] text-zk-muted">Nothing here right now.</p>
                   )}
@@ -237,7 +289,10 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
 
 
   // The tickets as rows divided by a single thin line, no cards (`lead` goes first: the new ideas in Needs your OK).
-  const cards = (list: WorkFeedItem[], label: string, lead?: React.ReactNode) => (
+  const cards = (list: WorkFeedItem[], label: string, lead?: React.ReactNode, sectionKey?: string) => {
+    // While choosing tickets to approve (#1737): those on this list that may be.
+    const selectable = choosing && choosing.key === sectionKey ? new Set((approvableIn(sectionKey) ?? []).map((ticket) => ticket.id)) : null;
+    return (
         <ul className="m-0 flex list-none flex-col divide-y divide-zk-border p-0" aria-label={label}>
           {lead}
           {list.map((item) => {
@@ -249,6 +304,19 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
                   {/* The newest delivery (#just-delivered): who delivered it, with a dancing agent and fireworks. */}
                   {item.justDelivered ? <JustDelivered by={item.deliveredBy} /> : null}
                   <div className="flex items-center gap-4 bg-zk-surface px-3 py-3.5 transition hover:bg-zk-chip">
+                    {selectable ? (
+                      <span className="flex w-4 shrink-0 justify-center">
+                        {selectable.has(item.id) ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${formatIssueNumber(item.number)} ${cleanTitle(item.title)}`}
+                            checked={choosing?.chosen.has(item.id) ?? false}
+                            onChange={(event) => choose(item.id, event.target.checked)}
+                            className="h-4 w-4 cursor-pointer accent-electric-blue-strong"
+                          />
+                        ) : null}
+                      </span>
+                    ) : null}
                     {/* The row opens the issue itself. */}
                     <Link href={item.href} className={`flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left ${focus}`}>
                       <IssueThumb item={item} />
@@ -286,7 +354,8 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
             );
           })}
         </ul>
-  );
+    );
+  };
 
   // Waiting for review (#ideas-section): the suggestions (Fixes and Features) waiting for your OK, a page at a time, with the
   // filter at the right of the heading.
@@ -323,10 +392,33 @@ export function WorkFeed({ items, groups, title, toolbar, empty, footer, justAdd
         // A tab's list, or one section in full; on Human Review the new tickets come first.
         <div className="flex flex-col gap-6">
           {ideasSection}
-          {items.length > 0 ? cards(items, "Work", null) : null}
+          {items.length > 0 ? (
+            <div>
+              {section ? (
+                <WorkFeedSectionBar>
+                  <SectionGlyph sectionKey={section.key} />
+                  <WorkFeedSectionTitle id={`work-feed-${section.key}`} count={section.count}>{section.title}</WorkFeedSectionTitle>
+                  <div className="ml-auto">{approveMenu(section.key, section.title, items)}</div>
+                </WorkFeedSectionBar>
+              ) : null}
+              {section ? selectionBar(section.key, section.title) : null}
+              {cards(items, "Work", null, section?.key)}
+            </div>
+          ) : null}
         </div>
       )}
       {footer ? <div className="mt-3">{footer}</div> : null}
+      {approving ? (
+        <ApproveDialog
+          section={approving.key}
+          scope={[approving.title, approvalScope].filter(Boolean).join(", ")}
+          tickets={approving.tickets}
+          onClose={(done) => {
+            setApproving(null);
+            if (done) setChoosing(null);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

@@ -10,8 +10,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 /** The panel's least width (its `min-w-[220px]`). */
 const PANEL_WIDTH = 220;
 
-/** `plain`: the dots alone, with no circle around them (a row's menu in a list). */
-export function IssueActionsMenu({ children, plain = false }: { children: ReactNode; plain?: boolean }) {
+/**
+ * `plain`: the dots alone, with no circle around them (a row's menu in a list). `label` names the menu. Children given as
+ * a function get `close`, for an action that has nothing more to show in the panel.
+ */
+export function IssueActionsMenu({ children, plain = false, label = "More actions" }: { children: ReactNode | ((close: () => void) => ReactNode); plain?: boolean; label?: string }) {
   const [open, setOpen] = useState(false);
   // Which edge the panel lines up with: the button's right, unless that would run it off the left of the screen.
   const [alignLeft, setAlignLeft] = useState(false);
@@ -51,8 +54,8 @@ export function IssueActionsMenu({ children, plain = false }: { children: ReactN
       <button
         ref={buttonRef}
         type="button"
-        aria-label="More actions"
-        title="More actions"
+        aria-label={label}
+        title={label}
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={panelId}
@@ -76,7 +79,7 @@ export function IssueActionsMenu({ children, plain = false }: { children: ReactN
           id={panelId}
           className={`absolute ${alignLeft ? "left-0" : "right-0"} top-full z-30 mt-2 flex min-w-[240px] max-w-[calc(100vw-2rem)] flex-col items-stretch gap-0.5 rounded-2xl border border-zk-border bg-zk-surface p-1.5 shadow-none`}
         >
-          {children}
+          {typeof children === "function" ? children(() => setOpen(false)) : children}
         </div>
       ) : null}
     </div>
