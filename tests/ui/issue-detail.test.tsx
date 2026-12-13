@@ -37,7 +37,7 @@ import { projectRef } from "@/lib/project-paths";
 import { DecisionCard } from "@/components/decision-card";
 import { decisionFor, type DecisionIssue, type DecisionSuggestion } from "@/lib/your-decision";
 
-import { designSelection, screenGroups } from "@/lib/plan-design";
+import { designSelection, screenGroups, designDiscussions, replacementFor } from "@/lib/plan-design";
 import { PlanDesigns } from "@/components/plan-designs";
 import { PlanSuggestionList } from "@/components/plan-share";
 vi.mock("@/app/actions/ticket-plan", () => ({}));
@@ -612,6 +612,15 @@ describe("review a screen in a plan", () => {
     expect(designSelection([designs[1]], [])).toEqual([]);
   });
 
+  it("keeps image threads separate by revision and never pairs replacement screens by position", () => {
+    const groups = designDiscussions([note, { ...note, id: "reply" },
+      { ...note, id: "new", design: { ...note.design, version: 2 } }, { id: "general" }]);
+    expect(groups.map(g => g.map(n => n.id))).toEqual([[note.id, "reply"], ["new"], ["general"]]);
+    const revised = { ...designs[0], id: "revised" };
+    expect(replacementFor(designs[0], [designs[1], revised])).toEqual(revised);
+    expect(replacementFor(designs[0], [designs[1]])).toBeUndefined();
+  });
+
   it("counts feedback on a hidden layout and reopens its original image from discussion after a revision", async () => {
     const show = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
     Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
@@ -624,7 +633,7 @@ describe("review a screen in a plan", () => {
       ui.rerender(<PlanDesigns designs={designs} version={2} suggestions={[note]} />);
       expect(screen.queryByRole("button", { name: /comment/ })).toBeNull();
       ui.rerender(<PlanSuggestionList suggestions={[note]} screens={[{ number: 1, designs }]} version={2} />);
-      fireEvent.click(screen.getByRole("button"));
+      fireEvent.click(screen.getByRole("button", { name: /Show comment on/ }));
       expect(await screen.findByRole("img", { name: designs[2].filename })).toHaveAttribute("src", "/shot/2");
       expect(screen.getByRole("button", { name: /arrows/i, pressed: true })).toBeVisible();
       expect(screen.queryByRole("textbox")).toBeNull();

@@ -2,9 +2,36 @@ import { z } from "zod";
 
 export const MAX_DESIGN_ARROWS = 12;
 const coordinate = z.number().min(0).max(1);
-export const designArrows = z.array(z.object({
-  x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate,
-}).strict().refine(a => a.x1 !== a.x2 || a.y1 !== a.y2)).max(MAX_DESIGN_ARROWS);
+const bounds = { x1: coordinate, y1: coordinate, x2: coordinate, y2: coordinate };
+export const designArrows = z.array(z.union([
+  z.object({ ...bounds, kind: z.literal("arrow").optional() }).strict().refine(a => a.x1 !== a.x2 || a.y1 !== a.y2),
+  z.object({ ...bounds, kind: z.literal("rectangle") }).strict().refine(a => a.x1 !== a.x2 && a.y1 !== a.y2),
+  z.object({ ...bounds, kind: z.literal("freehand"), points: z.array(z.tuple([coordinate, coordinate])).min(2).max(512) }).strict(),
+  z.object({ ...bounds, kind: z.literal("text"), text: z.string().trim().min(1).max(100) }).strict(),
+])).max(MAX_DESIGN_ARROWS);
+
+export const designEmoji = ["👍", "❤️", "🎉", "👀"] as const;
+export type DesignEmoji = typeof designEmoji[number];
+
+/** Match only an unchanged attachment or one unambiguous screen name. */
+export function replacementFor<T extends { id: string; filename: string }>(old: T, designs: T[]) {
+  const same = designs.find(d => d.id === old.id);
+  if (same) return same;
+  const title = (d: T) => d.filename.replace(/\.[^.]+$/, "").trim().toLowerCase();
+  const matches = designs.filter(d => title(d) === title(old));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function designDiscussions<T extends { id: string; design?: { version: number; attachmentId: string } }>(notes: T[]) {
+  const groups = new Map<string, T[]>();
+  for (const note of notes) {
+    const key = note.design ? note.design.version + ":" + note.design.attachmentId : "note:" + note.id;
+    const group = groups.get(key);
+    if (group) group.push(note);
+    else groups.set(key, [note]);
+  }
+  return [...groups.values()];
+}
 
 export const designFeedback = z.object({
   attachmentId: z.string().min(1).max(191),

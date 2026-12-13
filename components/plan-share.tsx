@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { LocalTime } from "@/components/local-time";
 import { BASE_PATH } from "@/lib/base-path";
 import { addPlanSuggestionAction, approveSharedPlanAction, foldPlanSuggestionAction, setPlanPublicAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
-import { Acknowledgement, PlanDesigns, type Review } from "@/components/plan-designs";
+import { designDiscussions, replacementFor } from "@/lib/plan-design";
+import { DesignResponses, PlanDesigns, type Review } from "@/components/plan-designs";
 import type { Decision } from "@/components/design-decision";
 import type { DesignThread, PlanDesign, PlanSuggestion } from "@/lib/ticket-plan";
 
@@ -49,56 +50,77 @@ function DesignReply({ reply, version, showHistory }: Pick<DiscussionProps, "ver
 
 /** The plan's edit suggestions, oldest first; `onFold` adds Fold into plan to the ones not folded yet. */
 export function PlanSuggestionList({ suggestions, screens, review, decision, designThreads, version, showHistory, onFold, pending = false }: DiscussionProps & { onFold?: (id: string) => void; pending?: boolean }) {
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const preview = suggestions.find(s => s.id === previewId);
-  const reviewed = screens.find(v => v.number === preview?.design?.version);
-  const current = reviewed?.number === version;
+  const [preview, setPreview] = useState<{ attachmentId: string; version: number; note?: PlanSuggestion } | null>(null);
+  const latest = screens.find(v => v.number === version);
+  const clicked = screens.find(v => v.number === preview?.version);
+  const base = latest?.designs.length ? latest : clicked;
+  const router = useRouter();
+  const waiting = suggestions.some(s => s.thinking);
+  useEffect(() => {
+    if (!waiting) return;
+    const interval = setInterval(() => router.refresh(), 2200);
+    return () => clearInterval(interval);
+  }, [router, waiting]);
   if (!suggestions.length) return <p className="m-0 mb-3 text-[13px] text-zk-muted">No comments yet.</p>;
-  return (
-    <>
-    {preview && reviewed && <PlanDesigns designs={reviewed.designs} suggestions={suggestions} version={reviewed.number}
-      review={current ? review : undefined} decision={current ? decision : undefined}
-      preview={{ note: preview, close: () => setPreviewId(null) }} />}
-    <ul className="m-0 mb-3 flex list-none flex-col gap-2 p-0" data-testid="plan-suggestions">
-      {suggestions.map((suggestion) => {
-        const thread = designThreads?.[suggestion.id];
-        const target = suggestion.design;
+  const canReact = Boolean(review && !("token" in review && review.asGuest));
+  const openNote = (note: PlanSuggestion) => {
+    if (note.design) setPreview({ note, version: note.design.version, attachmentId: note.design.attachmentId });
+  };
+  return <>
+    {preview && base && <PlanDesigns key={preview.attachmentId + preview.version} designs={base.designs}
+      suggestions={suggestions} version={base.number} versions={screens}
+      review={base === latest ? review : undefined} decision={base === latest ? decision : undefined}
+      preview={{ ...preview, close: () => setPreview(null) }} />}
+    <ul className="m-0 mb-3 flex list-none flex-col gap-3 p-0" data-testid="plan-suggestions">
+      {designDiscussions(suggestions).map(group => {
+        const first = group[0];
+        const target = first.design;
+        const old = target && target.version !== version;
         const image = target && screens.find(v => v.number === target.version)?.designs.find(d => d.id === target.attachmentId);
-        return (
-          <li key={suggestion.id} className={`flow-root rounded-xl border border-zk-border px-3.5 py-2.5 ${suggestion.folded ? "opacity-70" : ""}`}>
-            {image && target && (
-              <button type="button" className="float-left mr-3 mb-1 w-20 cursor-zoom-in rounded-control focus-visible:ring-2 focus-visible:ring-zk-blue"
-                onClick={() => setPreviewId(suggestion.id)} aria-label={"Show comment on " + image.filename + ", version " + target.version}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
-                <img alt="" src={image.url} loading="lazy" className="aspect-[4/3] w-full rounded-control border border-zk-border object-contain" />
-              </button>
-            )}
-            <div className="flow-root min-w-0 wrap-anywhere">
-            {target && <p className="m-0 mb-1 text-xs font-semibold text-zk-text">Design · {image?.filename.split(" -- ")[0].replace(/\.[^.]+$/, "")} · v{target.version}</p>}
-            {thread ? <p className="m-0 mb-1 text-xs font-semibold text-zk-text">Design changes requested · v{thread.version}</p> : null}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="m-0 text-[12.5px] text-zk-muted">
-                <span className="font-semibold text-zk-text">{suggestion.by}</span>
-                {suggestion.from !== "person" ? <span className="ml-1 rounded-full bg-zk-chip px-1.5 py-0.5 text-[11px]">{suggestion.from === "agent" ? "Agent" : "Guest"}</span> : null}
-                {" · "}<LocalTime date={suggestion.at} />
-                {suggestion.folded ? <> · folded into the plan by {suggestion.folded.by}</> : null}
-              </p>
-              {onFold && !suggestion.folded ? (
-                <button type="button" disabled={pending} onClick={() => onFold(suggestion.id)} className="h-7 rounded-full border border-zk-border px-3 text-[12px] font-semibold text-zk-text hover:bg-zk-chip disabled:opacity-50">
-                  Fold into plan
-                </button>
-              ) : null}
+        const replacement = image && latest && replacementFor(image, latest.designs);
+        const title = (d: PlanDesign) => d.filename.replace(/\.[^.]+$/, "");
+        const comments = group.map((note, i) => {
+          const thread = designThreads?.[note.id];
+          return <div key={note.id} className={(i || old ? "mt-3 border-l-2 border-zk-border pl-3 " : "") + "min-w-0 wrap-anywhere"}>
+            {thread && <p className="m-0 mb-1 text-xs font-semibold">Design changes requested · v{thread.version}</p>}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zk-muted">
+              <span><strong className="text-zk-text">{note.by}</strong>
+                {note.from === "agent" ? " · Agent" : note.from === "guest" ? " · Guest" : ""} · <LocalTime date={note.at} />
+                {note.folded ? <> · folded into the plan by {note.folded.by}</> : null}
+              </span>
+              {onFold && !old && !note.folded && note.from !== "ziki" && <button type="button" disabled={pending}
+                onClick={() => onFold(note.id)} className="h-7 rounded-full border border-zk-border px-3 font-semibold text-zk-text hover:bg-zk-chip">Fold into plan</button>}
             </div>
-            <p className="m-0 mt-1 whitespace-pre-wrap text-[13.5px] text-zk-text">{suggestion.body}</p>
-            <Acknowledgement note={suggestion} />
-            {thread?.reply ? <DesignReply reply={thread.reply} version={version} showHistory={showHistory} /> : null}
-            </div>
-          </li>
-        );
+            {image ? <button type="button" className="mt-1 block w-full text-left text-sm whitespace-pre-wrap hover:text-zk-accent" onClick={() => openNote(note)}>{note.body}</button>
+              : <p className="m-0 mt-1 text-sm whitespace-pre-wrap">{note.body}</p>}
+            <DesignResponses note={note} enabled={canReact && !old} />
+            {thread?.reply && <DesignReply reply={thread.reply} version={version} showHistory={showHistory} />}
+          </div>;
+        });
+        return <li key={first.id} className="flex items-start gap-3 rounded-xl border border-zk-border px-3.5 py-3">
+          {image && target && <button type="button" className="w-16 shrink-0 cursor-zoom-in sm:w-20"
+            onClick={() => openNote(first)} aria-label={"Show comment on " + image.filename + ", version " + target.version}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
+            <img alt="" src={image.url} loading="lazy" className="aspect-[4/3] w-full rounded-control border border-zk-border object-contain" />
+          </button>}
+          <div className="min-w-0 flex-1">
+            {target && image && <p className="m-0 mb-1 text-xs font-semibold text-zk-text">{title(image)} · v{target.version}</p>}
+            {old ? <>
+              <div className="text-xs text-zk-muted">Old design{latest?.designs.length ? <>, replaced with{" "}
+                <button type="button" className="font-semibold text-zk-accent hover:underline"
+                  onClick={() => setPreview({ version, attachmentId: (replacement ?? latest.designs[0]).id })}>
+                  {replacement ? title(replacement) : "revised designs (v" + version + ")"}
+                </button></> : null}
+              </div>
+              <details className="mt-2"><summary className="cursor-pointer text-xs font-medium text-zk-text2">
+                {group.length} {group.length === 1 ? "reply" : "replies"}
+              </summary>{comments}</details>
+            </> : comments}
+          </div>
+        </li>;
       })}
     </ul>
-    </>
-  );
+  </>;
 }
 
 /** The plan's edit suggestions on the ticket page: read, fold into the plan, and add one. */

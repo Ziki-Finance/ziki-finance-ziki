@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { optionalUser, requireUser } from "@/lib/auth-helpers";
 import { headers } from "next/headers";
-import type { DesignFeedback } from "@/lib/plan-design";
+import { after } from "next/server";
+import { replyToDesign } from "@/lib/design-acknowledgement";
+import { designEmoji, type DesignEmoji, type DesignFeedback } from "@/lib/plan-design";
 import { canContributeToProject } from "@/lib/project-permissions";
 import { ACTION_RATE_LIMITS, RATE_LIMIT_MESSAGE, clientIpFrom, consumeRateLimit } from "@/lib/rate-limit";
 import { addCommentAction, editBugContentAction } from "@/app/actions/issues";
@@ -164,6 +166,27 @@ async function planOnTicket(bugId: string, planId: string) {
   return prisma.ticketPlan.findFirst({ where: { id: planId, bugId, discardedAt: null }, select: { id: true } });
 }
 
+export async function reactToDesignAction(suggestionId: string, emoji: DesignEmoji): Promise<Result> {
+  if (typeof suggestionId !== "string" || !designEmoji.includes(emoji)) return { error: "Unknown reaction." };
+  const note = await prisma.ticketPlanSuggestion.findUnique({
+    where: { id: suggestionId },
+    select: { design: { select: { version: { select: { id: true } } } },
+      plan: { select: { bugId: true, discardedAt: true, versions: { orderBy: { number: "desc" }, take: 1, select: { id: true } } } } },
+  });
+  if (!note?.design || note.plan.discardedAt || note.design.version.id !== note.plan.versions[0]?.id)
+    return { error: "This design is read-only." };
+  const found = await ticketFor(note.plan.bugId);
+  if ("error" in found) return { error: found.error! };
+  const userId = found.user.id;
+  const limit = await consumeRateLimit("design-reaction:" + userId, ACTION_RATE_LIMITS.addComment);
+  if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
+  const data = { userId, suggestionId, emoji };
+  const removed = await prisma.designReaction.deleteMany({ where: data });
+  if (!removed.count) await prisma.designReaction.createMany({ data: [data], skipDuplicates: true });
+  refresh();
+  return { ok: true };
+}
+
 /** #1713: make a plan's link public (anyone with it reads and suggests edits) or private again. */
 export async function setPlanPublicAction(bugId: string, planId: string, isPublic: boolean): Promise<Result> {
   const found = await ticketFor(bugId);
@@ -186,7 +209,8 @@ export async function addPlanSuggestionAction(bugId: string, planId: string, bod
   const limit = await consumeRateLimit(`plan-suggestion:${found.user.id}`, ACTION_RATE_LIMITS.addComment);
   if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
   try {
-    await addPlanSuggestion({ planId, body: String(body ?? ""), authorId: found.user.id, design });
+    const id = await addPlanSuggestion({ planId, body: String(body ?? ""), authorId: found.user.id, design });
+    if (design) after(() => replyToDesign(id));
   } catch (error) {
     if (error instanceof PlanError) return { error: error.message };
     throw error;
@@ -223,7 +247,8 @@ export async function sharedPlanSuggestionAction(token: string, body: string, gu
   const limit = await consumeRateLimit(who, member ? ACTION_RATE_LIMITS.addComment : { max: 5, windowMs: 10 * 60 * 1000 });
   if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
   try {
-    await addPlanSuggestion({ planId: plan.id, body: String(body ?? ""), authorId: member ? user!.id : null, guestName: member ? null : String(guestName ?? ""), design });
+    const id = await addPlanSuggestion({ planId: plan.id, body: String(body ?? ""), authorId: member ? user!.id : null, guestName: member ? null : String(guestName ?? ""), design });
+    if (design && member) after(() => replyToDesign(id));
   } catch (error) {
     if (error instanceof PlanError) return { error: error.message };
     throw error;

@@ -13,8 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   const { token, id } = await params;
   const notFound = () => NextResponse.json({ error: "File not found" }, { status: 404 });
   const plan = await loadSharedPlan(token);
-  if (!plan || !plan.designs.some((design) => design.id === id)) return notFound();
-  if (!plan.isPublic) {
+  if (!plan || !plan.versions.some(v => v.designs.some(design => design.id === id))) return notFound();
+  if (!plan.isPublic || !plan.designs.some(d => d.id === id)) {
     const user = await optionalUser();
     if (!user || !(await canContributeToProject(user, plan.ticket.projectId, plan.ticket.organisationId))) return notFound();
   }

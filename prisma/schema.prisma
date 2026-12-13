@@ -226,6 +226,7 @@ enum ThemePreference {
 }
 
 model User {
+  designReactions DesignReaction[]
   issueFavorites              IssueFavorite[]
   issueReopens                IssueReopen[]                 @relation("IssueReopenActor")
   lineComments                LineComment[]
@@ -5036,7 +5037,11 @@ model TicketPlanSuggestion {
   planId          String
   /// Version numbers within this plan. A request covers the whole set of options.
   designRequestVersion Int?
-  designAcknowledgement String?
+  zikiReplyToId String? @unique
+  zikiReplyTo TicketPlanSuggestion? @relation("ZikiReply", fields: [zikiReplyToId], references: [id], onDelete: Cascade)
+  zikiReply TicketPlanSuggestion? @relation("ZikiReply")
+  replyPending Boolean @default(false)
+  reactions DesignReaction[]
   designReplyVersion   Int?
   /// Optional design on the reviewed version. Arrow coordinates are fractions of the original image.
   designId        String?
@@ -5059,4 +5064,13 @@ model TicketPlanSuggestion {
 
   @@index([planId, createdAt])
   @@index([designId])
+}
+
+model DesignReaction {
+  suggestionId String
+  userId String
+  emoji String
+  suggestion TicketPlanSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([suggestionId, userId, emoji])
 }

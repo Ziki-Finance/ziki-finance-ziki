@@ -250,6 +250,7 @@ function PlanCard({ bugId, plan, currentUserId, canTakePart, rights }: { bugId: 
           </div>
         ) : (
           <PlanContent key={plan.version} current body={plan.body} designs={plan.designs} version={plan.version} suggestions={plan.suggestions}
+            versions={plan.versions.map(v => ({ number: v.number, designs: v.designs }))}
             decision={plan.designReview && rights ? { bugId, review: plan.designReview, rights } : undefined}
             review={canTakePart && !approvedDesign ? { bugId, planId: plan.id } : undefined} />
         )}

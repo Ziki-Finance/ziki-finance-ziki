@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { designFields, designReviewOf, type DesignReview } from "@/lib/design-review";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { acknowledgeDesign } from "@/lib/design-acknowledgement";
 import { askZikiLlm, type ZikiLlmMessage } from "@/lib/ziki-llm";
 import { linkAttachments } from "@/lib/attachment-link";
 import { logger } from "@/lib/logger";
@@ -61,10 +60,15 @@ export type DesignThread = {
   reply: { version: number; by: string; at: Date } | null;
 };
 
-export type PlanSuggestion = { id: string; body: string; acknowledgement?: string; by: string; from: "person" | "agent" | "guest"; at: Date; folded: { at: Date; by: string } | null; design?: DesignFeedback };
+export type PlanSuggestion = {
+  id: string; body: string; by: string; from: "person" | "agent" | "guest" | "ziki"; at: Date;
+  folded: { at: Date; by: string } | null; design?: DesignFeedback;
+  replyTo?: string; thinking?: boolean; reactions?: Record<string, number>;
+};
 
 const SUGGESTION_SELECT = {
-  designAcknowledgement: true, designRequestVersion: true, designReplyVersion: true,
+  zikiReplyToId: true, replyPending: true, reactions: { select: { emoji: true } },
+  designRequestVersion: true, designReplyVersion: true,
   arrows: true,
   design: { select: { attachmentId: true, version: { select: { number: true } } } },
   id: true, body: true, guestName: true, createdAt: true, foldedAt: true,
@@ -78,12 +82,17 @@ type SuggestionRow = PlanRow["suggestions"][number];
 
 function suggestionView(c: SuggestionRow): PlanSuggestion {
   return {
-    ...(c.designAcknowledgement ? { acknowledgement: c.designAcknowledgement } : {}),
+    ...(c.zikiReplyToId ? { replyTo: c.zikiReplyToId } : {}),
+    ...(c.replyPending && Date.now() - c.createdAt.getTime() < 120000 ? { thinking: true } : {}),
+    ...(c.reactions?.length ? { reactions: c.reactions.reduce<Record<string, number>>((counts, r) => {
+      counts[r.emoji] = (counts[r.emoji] ?? 0) + 1;
+      return counts;
+    }, {}) } : {}),
     ...(c.design ? { design: { attachmentId: c.design.attachmentId, version: c.design.version.number, arrows: designArrows.catch([]).parse(c.arrows) } } : {}),
     id: c.id,
     body: c.body,
-    by: c.agent?.name ?? c.author?.name ?? c.guestName ?? "Guest",
-    from: c.agent ? "agent" : c.author ? "person" : "guest",
+    by: c.zikiReplyToId ? "Ziki" : c.agent?.name ?? c.author?.name ?? c.guestName ?? "Guest",
+    from: c.zikiReplyToId ? "ziki" : c.agent ? "agent" : c.author ? "person" : "guest",
     at: c.createdAt,
     folded: c.foldedAt ? { at: c.foldedAt, by: c.foldedByAgent?.name ?? c.foldedBy?.name ?? "Someone" } : null,
   };
@@ -101,6 +110,7 @@ export const attachmentUrl = (id: string) => `/api/attachments/${id}`;
 
 const DESIGN_SELECT = { orderBy: { createdAt: "asc" }, select: { attachment: { select: { id: true, filename: true, contentType: true } } } } as const;
 
+const discussionOrder = [{ createdAt: "asc" as const }, { id: "asc" as const }];
 const PLAN_SELECT = {
   bug: { select: { jevResult: true, status: true } },
   id: true, createdAt: true, updatedAt: true, discardedAt: true, shareToken: true, isPublic: true, context: true,
@@ -110,7 +120,7 @@ const PLAN_SELECT = {
     orderBy: { number: "desc" },
     select: { ...designFields, body: true, createdAt: true, author: { select: { name: true } }, agent: { select: { name: true } }, designs: DESIGN_SELECT },
   },
-  suggestions: { orderBy: { createdAt: "asc" }, select: SUGGESTION_SELECT },
+  suggestions: { orderBy: discussionOrder, select: SUGGESTION_SELECT },
   approvals: { select: { userId: true, guestName: true, version: true, createdAt: true, user: { select: { name: true } } }, orderBy: { createdAt: "asc" } },
 } as const;
 
@@ -491,11 +501,9 @@ export async function addPlanSuggestion(input: { planId: string; body: string; a
     }
     target = { designId: current.designs[0].id, arrows };
   }
-  const designAcknowledgement = target.designId && !input.agentId
-    ? await acknowledgeDesign({ designId: target.designId, authorId: input.authorId, body, arrows: target.arrows ?? [] })
-    : null;
   const made = await prisma.ticketPlanSuggestion.create({
-    data: { planId: input.planId, body, authorId: input.authorId ?? null, agentId: input.agentId ?? null, guestName, designAcknowledgement, ...target },
+    data: { planId: input.planId, body, authorId: input.authorId ?? null, agentId: input.agentId ?? null, guestName,
+      replyPending: Boolean(target.designId && !input.agentId && input.authorId), ...target },
     select: { id: true },
   });
   return made.id;
@@ -510,6 +518,8 @@ export async function foldPlanSuggestion(bugId: string, planId: string, suggesti
   const plan = await planOn(bugId, planId);
   const comment = await prisma.ticketPlanSuggestion.findFirst({ where: { id: suggestionId, planId: plan.id }, select: { ...SUGGESTION_SELECT } });
   if (!comment) throw new PlanError("Suggestion not found.");
+  if (comment.zikiReplyToId || (comment.design && comment.design.version.number !== plan.version))
+    throw new PlanError("Only feedback on the current design can be folded into the plan.");
   if (comment.foldedAt) return;
   const view = suggestionView(comment);
   const current = plan;

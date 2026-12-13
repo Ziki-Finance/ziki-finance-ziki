@@ -51,8 +51,10 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
   }
 
   // Public links expose only the current designs. Never publish replies informed by private project notes.
-  const suggestions = plan.suggestions.filter(s => !s.design || s.design.version === plan.version)
-    .map(s => member || s.from === "guest" ? s : { ...s, acknowledgement: undefined });
+  const suggestions = member ? plan.suggestions : plan.suggestions
+    .filter(s => s.from !== "ziki" && (!s.design || s.design.version === plan.version))
+    .map(s => ({ ...s, thinking: false }));
+  const screens = (member ? plan.versions : plan.versions.slice(0, 1)).map(v => ({ number: v.number, designs: v.designs }));
   const review = { token, asGuest: !member };
   return (
     <main className="mx-auto max-w-3xl px-5 py-10" data-testid="shared-plan">
@@ -91,13 +93,13 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
           {plan.approvals.length ? ` · 👍 ${plan.approvals.length}` : ""}
         </p>
         <PlanContent current key={plan.version} body={plan.body} designs={plan.designs} version={plan.version}
-          suggestions={suggestions} review={review} />
+          versions={screens} suggestions={suggestions} review={review} />
       </article>
 
 
       <section aria-label="Discussion" className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
         <h2 className="m-0 mb-3 text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Discussion</h2>
-        <PlanSuggestionList version={plan.version} designThreads={plan.designThreads} suggestions={suggestions} review={review} screens={[{ number: plan.version, designs: plan.designs }]} />
+        <PlanSuggestionList version={plan.version} designThreads={plan.designThreads} suggestions={suggestions} review={review} screens={screens} />
         <SharedPlanSuggestionForm ticketReview={Boolean(plan.designReview)} token={token} asGuest={!member} approvedByMe={Boolean(user && plan.approvals.some((a) => a.userId === user.id))} />
       </section>
     </main>

@@ -22,7 +22,8 @@ const saveSuggestion = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     ticketPlanVersion: { findFirst: vi.fn(async () => ({ number: 2, designs: [{ id: "screen" }] })) },
-    ticketPlanSuggestion: { create: saveSuggestion },
+    ticketPlanSuggestion: { create: saveSuggestion, findFirst: vi.fn(), updateMany: vi.fn() },
+    $transaction: (fn: (tx: object) => unknown) => fn(prisma),
     ticketPlanDesign: { findUniqueOrThrow: vi.fn(async () => ({
       version: { body: "Allow reconnection", plan: { bug: { projectId: "p", organisationId: "o" } } },
       attachment: { filename: "Connect.png", contentType: "image/png", data: Buffer.from("image") },
@@ -47,6 +48,7 @@ vi.mock("@/lib/attachment-retention", () => ({ pruneUnlinkedUploads: vi.fn(async
 vi.mock("@/lib/organisation-context", () => ({ currentOrganisationIdFor: vi.fn(async () => "organisation-ziki") }));
 vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets: vi.fn(async () => ({ ok: true })) }));
 
+import { replyToDesign, acknowledgeDesign } from "@/lib/design-acknowledgement";
 import { addPlanSuggestion } from "@/lib/ticket-plan";
 const assistant = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ziki-llm", () => ({ askZikiLlm: assistant }));
@@ -330,25 +332,45 @@ describe("feedback on lines of a pull request (#694)", () => {
   });
 });
 
-it("keeps one clarification with the human annotation and saves the original even during an outage", async () => {
-  const saved: { body: string; designAcknowledgement: string | null }[] = [];
+it("saves human marks before AI, keeps one reply on the same revision and ends pending work on failure", async () => {
+  const saved: { id: string; body: string; replyPending?: boolean; zikiReplyToId?: string; designId: string }[] = [];
   saveSuggestion.mockImplementation(async ({ data }) => {
-    saved.push({ body: data.body, designAcknowledgement: data.designAcknowledgement ?? null });
-    return { id: "n" };
+    const row = { ...data, id: String(saved.length) };
+    saved.push(row);
+    return row;
   });
+  const pending = (id: string) => saved.find(s => s.id === id && s.replyPending);
+  vi.mocked(prisma.ticketPlanSuggestion.findFirst).mockImplementation((async ({ where }: { where: { id: string } }) => pending(where.id) ?? null) as never);
+  vi.mocked(prisma.ticketPlanSuggestion.updateMany).mockImplementation((async ({ where }: { where: { id: string } }) => {
+    const row = pending(where.id);
+    if (row) row.replyPending = false;
+    return { count: row ? 1 : 0 };
+  }) as never);
   assistant.mockImplementationOnce(async input => ({
     status: "ok", value: { reply: input.messages[0].content.includes("Remember the last device") &&
-      input.messages[0].content.includes("Allow reconnection") && input.image ? "Show your last device first?" : "" },
+      input.messages[0].content.includes("Allow reconnection") && input.image ? "Got it. Show the last project first. Is that correct?" : "",
+      blocker: "clear", clarification: "Should it have a separate label?" },
   })).mockRejectedValueOnce(new Error("offline"));
+  const box = { x1: 0, y1: 0, x2: 0.4, y2: 0.7 };
   const feedback = { planId: "plan", authorId: "member", body: "Put it first",
-    design: { attachmentId: "image", version: 2, arrows: [{ x1: 0, y1: 0, x2: 0.4, y2: 0.7 }] } };
-  await addPlanSuggestion(feedback);
-  await addPlanSuggestion({ ...feedback, agentId: "agent" });
-  await addPlanSuggestion({ ...feedback, body: "Move this one" });
+    design: { attachmentId: "image", version: 2, arrows: [box, { ...box, kind: "rectangle" as const },
+      { ...box, kind: "text" as const, text: "Here" },
+      { ...box, kind: "freehand" as const, points: [[0,0],[1,1]] as [number, number][] }] } };
+  const first = await addPlanSuggestion(feedback);
+  expect(saved).toMatchObject([{ body: feedback.body, replyPending: true, arrows: feedback.design.arrows }]);
+  await replyToDesign(first);
+  await replyToDesign(first);
+  expect(saved[1]).toMatchObject({ zikiReplyToId: first, designId: "screen", body: "Got it. Show the last project first." });
+  const agent = await addPlanSuggestion({ ...feedback, agentId: "agent" });
+  await replyToDesign(agent);
+  const last = await addPlanSuggestion({ ...feedback, body: "Move this one" });
+  await replyToDesign(last);
+  expect(saved).toHaveLength(4);
+  expect(saved[3]).toMatchObject({ body: "Move this one", replyPending: false });
   await expect(addPlanSuggestion({ ...feedback, design: { ...feedback.design, version: 1 } })).rejects.toThrow();
-  expect(saved).toMatchObject([
-    { body: feedback.body, designAcknowledgement: "Show your last device first?" },
-    { body: feedback.body, designAcknowledgement: null },
-    { body: "Move this one", designAcknowledgement: expect.any(String) },
-  ]);
+  await expect(acknowledgeDesign({ designId: "screen", arrows: [], body: "Remove the banner" })).resolves.not.toContain("?");
+  assistant.mockResolvedValueOnce({ status: "ok", value: { reply: "You want one removed.", blocker: "unknown_target",
+    clarification: "Which of the two banners? Can you confirm?" } });
+  await expect(acknowledgeDesign({ designId: "screen", authorId: "member", arrows: [], body: "Remove it" }))
+    .resolves.toBe("You want one removed. Which of the two banners?");
 });
