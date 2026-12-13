@@ -98,8 +98,8 @@ export default function FaqPage() {
               q: "I lost my agent's copied text. What now?",
               a: (
                 <>
-                  Ziki shows an agent&apos;s key only once. Open the agent from <DocsLink href="/agents/mine">My agents</DocsLink>,
-                  press <UiLabel>Reconnect</UiLabel>: it gets a new key, copied with the steps.
+                  Open the agent from <DocsLink href="/agents/mine">My agents</DocsLink> and press <UiLabel>Reconnect</UiLabel>.
+                  Copy the prompt and send it to your agent. The window waits for a new check-in. Your other devices stay connected.
                 </>
               ),
             },

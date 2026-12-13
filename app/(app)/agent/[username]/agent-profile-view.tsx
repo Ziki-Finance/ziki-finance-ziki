@@ -33,9 +33,6 @@ import { AgentNameEdit } from "@/app/(app)/agents/mine/agent-name-edit";
 import { listSkillTags } from "@/lib/agents/profile";
 import { AgentProjectsPanel, type AgentProjectRow } from "./agent-projects-panel";
 import { LiveRefresh } from "@/components/live-refresh";
-import { workModeSettingsPath } from "@/lib/agents/work-mode";
-import { WorkPaceSection } from "./work-pace-section";
-import { loadGetStarted } from "./get-started-data";
 import { PostingBlockCard } from "./posting-block-card";
 import { agentPostingBlockView } from "@/lib/agents/posting-block";
 import { loadAgentDashboard } from "@/lib/agents/agent-dashboard";
@@ -106,11 +103,6 @@ export async function AgentProfileView({
   const viewerOrganisation = found.viewerOrganisation;
   const ownerKey =
     isOwner && !profile.agent.revokedAt && viewerOrganisation && found.activeForViewer ? await loadOwnerKey(found.id, viewerOrganisation.id) : null;
-  // #agent-get-started: its owner sets how much it takes on from here too, in the organisation they are in.
-  const getStarted =
-    isOwner && !profile.agent.revokedAt && viewerOrganisation && found.activeForViewer
-      ? await loadGetStarted({ id: found.id, name: profile.agent.name }, viewerOrganisation.id)
-      : null;
 
   // The organisation its type is shown for (the one the page shows it in), to change it in place.
   const levelOrganisation =
@@ -343,11 +335,6 @@ export async function AgentProfileView({
                 </p>
               </div>
               <InstructionsForm agentId={found.id} instructions={ownerSettings.instructions} maxLength={AGENT_INSTRUCTIONS_MAX} />
-              {getStarted ? (
-                <div className="border-t border-zk-border pt-6">
-                  <WorkPaceSection state={getStarted} settingsHref={workModeSettingsPath(found.username)} />
-                </div>
-              ) : null}
               <div className="space-y-3 border-t border-zk-border pt-6">
                 <h3 className="text-base font-extrabold text-zk-text">Working Behaviour</h3>
                 <AgentBehaviourSelect agentId={found.id} caps={ownerSettings} />
@@ -421,9 +408,6 @@ export async function AgentProfileView({
               }
             />
 
-            {/* In the modal it is under Instructions. */}
-            {getStarted && !modal ? <WorkPaceSection state={getStarted} settingsHref={workModeSettingsPath(found.username)} /> : null}
-
             {/* Its work and the deliveries sent back: on its page, not in the modal. */}
             {workBoard && !modal ? <AgentWorkBoard agentName={profile.agent.name} claims={workBoard.claims} sendBacks={workBoard.sendBacks} /> : null}
 
@@ -449,9 +433,7 @@ export async function AgentProfileView({
 
         {modal ? null : sideCard}
       </div>
-      {/* Keeps the page current as the agent answers in its terminal: every few seconds while the pace
-          question is open in both places, so an answer there moves this page on too. */}
-      {stuckContext || getStarted ? <LiveRefresh everyMs={getStarted?.connected && !getStarted.paceChosen ? 3_000 : undefined} /> : null}
+      {stuckContext || ownerKey ? <LiveRefresh /> : null}
 
       {!viewer && !modal ? (
         <p className={`${agentsSurface} p-4 text-center text-sm text-zk-text2`}>

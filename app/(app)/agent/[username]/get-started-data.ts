@@ -1,10 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { workAlertView } from "@/lib/agents/work-alerts";
-import { paceOf, type WorkPace } from "@/lib/agents/work-pace";
-
-/** How long after an agent is added the card keeps saying Ziki is finding work for it. */
-const WELCOME_WAIT_MS = 30 * 60_000;
 
 export type GetStartedItem = { key: string; action: string; number: number; title: string; url: string };
 
@@ -20,39 +16,28 @@ export type GetStartedAlert = {
 export type GetStartedState = {
   agentId: string;
   agentName: string;
-  pace: WorkPace | "custom" | null;
-  /** Its owner has answered how much it takes on (here, in the terminal, or with limits on the Work limits page). */
-  paceChosen: boolean;
-  /** Its key has been used: the agent has called in at least once. */
-  connected: boolean;
-  /** Newly connected and never alerted here: its welcome (the work it can do now) is on the way. */
-  welcomeDue: boolean;
   alert: GetStartedAlert | null;
 };
 
 /**
- * Where the agent's setup stands for its owner (#agent-get-started): how
- * much it takes on, and the work Ziki has picked out for it
+ * The work Ziki has picked out for the agent
  * (its open work alert in the organisation the owner is in). Null while the
  * agent is paused.
  */
 export async function loadGetStarted(
   agent: { id: string; name: string },
   organisationId: string,
-  now: Date = new Date(),
 ): Promise<GetStartedState | null> {
-  const [row, used, alertRow, anyAlert] = await Promise.all([
+  const [row, alertRow] = await Promise.all([
     prisma.agent.findUnique({
       where: { id: agent.id },
-      select: { maxActiveTasks: true, dailyTaskLimit: true, paceSetAt: true, pausedAt: true, createdAt: true },
+      select: { pausedAt: true },
     }),
-    prisma.agentApiKey.findFirst({ where: { agentId: agent.id, lastUsedAt: { not: null } }, select: { id: true } }),
     prisma.workAlert.findFirst({
       where: { agentId: agent.id, organisationId, status: "sent", endedAt: null },
       orderBy: { createdAt: "desc" },
       include: { project: { select: { id: true, name: true } } },
     }),
-    prisma.workAlert.findFirst({ where: { agentId: agent.id, organisationId }, select: { id: true } }),
   ]);
   if (!row || row.pausedAt) return null;
 
@@ -69,18 +54,9 @@ export async function loadGetStarted(
     };
   }
 
-  const connected = Boolean(used);
-  // The welcome comes within a minute of first connecting, when there is work it can do; after
-  // WELCOME_WAIT_MS with none, there was nothing waiting, so the card stops saying it is looking.
-  const welcomeDue = connected && !anyAlert && now.getTime() - row.createdAt.getTime() < WELCOME_WAIT_MS;
-  // Once chosen, step 1 shrinks to one line and step 2 says where its work stands, so the card stays small.
   return {
     agentId: agent.id,
     agentName: agent.name,
-    pace: paceOf(row),
-    paceChosen: Boolean(row.paceSetAt),
-    connected,
-    welcomeDue,
     alert,
   };
 }

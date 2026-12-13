@@ -64,8 +64,7 @@ export function AgentKeyPanel({
         <ConnectAgentModalButton
           agentId={agentId}
           agentName={agentName}
-          apiKey={apiKey}
-          organisationName={organisationName}
+          label={connected ? "Reconnect" : "Connect agent"}
           startOpen={startOpen}
           className={apiKey ? agentsSecondaryBtn : agentsPrimaryBtn}
         />

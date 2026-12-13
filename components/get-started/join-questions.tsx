@@ -6,14 +6,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IdeaChat } from "@/components/idea-chat";
 import { NeedPicker, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/get-started/need-picker";
-import { WaitingLine } from "@/app/(app)/settings/agents/connect/connect-agent-flow";
+import { PromptPreview, WaitingLine } from "@/app/(app)/settings/agents/connect/connect-agent-flow";
 import { checkAgentConnectedAction } from "@/app/(app)/settings/agents/connect/actions";
-import { answerAlertForMyAgentAction, answerSetupQuestionAction } from "@/app/actions/agent-get-started";
+import { answerAlertForMyAgentAction } from "@/app/actions/agent-get-started";
 import { joinAgentConnectAction, joinAgentStateAction, listJoinAgentsAction, saveJoinAnswersAction } from "@/app/actions/join-questions";
 import { quickReviewTicketAction as quickReviewIdeaAction } from "@/app/actions/ticket-review";
 import type { GetStartedState } from "@/app/(app)/agent/[username]/get-started-data";
 import { copyText } from "@/lib/clipboard";
-import { WORK_PACES, WORK_PACE_HINTS, WORK_PACE_LABELS, type WorkPace } from "@/lib/agents/work-pace";
 import { STRENGTH_OPTIONS, type FirstThing, type JoinAgent, type Strength } from "@/lib/join-questions";
 
 /**
@@ -36,9 +35,9 @@ import { STRENGTH_OPTIONS, type FirstThing, type JoinAgent, type Strength } from
  * again on any device. The agent steps reuse the agent page's own actions.
  */
 
-type Step = "agent" | "name" | "connect" | "pace" | "work" | "agentDone" | "strengths" | "first";
+type Step = "agent" | "name" | "connect" | "work" | "agentDone" | "strengths" | "first";
 
-const AGENT_STEPS: Step[] = ["agent", "connect", "pace", "work"];
+const AGENT_STEPS: Step[] = ["agent", "connect", "work"];
 const SELF_STEPS: Step[] = ["agent", "strengths", "first"];
 
 type Props = {
@@ -91,7 +90,6 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
   const [skipped, setSkipped] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(false);
   // The setup answer being saved, shown picked meanwhile.
-  const [picking, setPicking] = useState<string | null>(null);
   const [answer, setAnswer] = useState<"yes" | "later" | "pasteLater" | null>(null);
   const [strengths, setStrengths] = useState<Strength[]>([]);
   const [saved, setSaved] = useState(false);
@@ -181,8 +179,7 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
       return;
     }
     setAgentState(state);
-    if (!state.paceChosen) setStep("pace");
-    else startWork();
+    startWork();
   }
 
   function startWork() {
@@ -260,22 +257,6 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     const ok = await copyText(connect.setupText);
     setCopied(ok);
     setError(ok ? null : "Couldn't copy. Check your browser's clipboard permission and try again.");
-  }
-
-  async function answerSetup(value: { pace: WorkPace }) {
-    if (!agentState) return;
-    setPicking(value.pace);
-    setBusy(true);
-    setError(null);
-    const result = await answerSetupQuestionAction(agentState.agentId, value).catch(() => ({ ok: false as const, error: "Could not save that. Please try again." }));
-    if (!result.ok) {
-      setBusy(false);
-      setPicking(null);
-      return setError(result.error);
-    }
-    await goToSetup(agentState.agentId);
-    setBusy(false);
-    setPicking(null);
   }
 
   async function answerWork(reply: "yes" | "later") {
@@ -481,17 +462,8 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
             <>
               {heading(`Paste this into\n${connect.name}`)}
               {lead("Copy it, paste it into your agent's chat and send it. It holds your agent's key for this team, so it's shown only here.")}
-              <div className="mt-7 flex items-center gap-2 rounded-2xl border border-zk-border bg-zk-chip p-2 pl-3.5">
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-zk-text2" aria-hidden="true">
-                  {connect.setupText.split("\n")[0]}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void copy()}
-                  className={`inline-flex h-9 shrink-0 items-center rounded-control px-4 text-xs font-semibold text-white ${copied ? "bg-zk-ok-fg" : "bg-electric-blue-strong hover:bg-zk-ink"}`}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </button>
+              <div className="mt-5">
+                <PromptPreview name={connect.name} text={connect.setupText} copied={copied} onCopy={copy} />
               </div>
               <div className="mt-4">
                 <WaitingLine name={connect.name} />
@@ -502,20 +474,6 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
                   I&apos;ll paste it later
                 </button>,
               )}
-            </>
-          ) : null}
-
-          {step === "pace" && agentState ? (
-            <>
-              {heading("How much should it\ntake on?")}
-              {lead(`${agentState.agentName} asks the same in your terminal: whichever you answer first counts. It uses your AI tool's allowance for each task, so start light and raise it later.`)}
-              <ul className="mt-7 flex w-full list-none flex-col gap-3 p-0">
-                {WORK_PACES.map((pace) =>
-                  option(pace, picking === pace, () => void answerSetup({ pace }), pace === "light" ? "🌱" : pace === "steady" ? "🚶" : "🏃", WORK_PACE_LABELS[pace], WORK_PACE_HINTS[pace]),
-                )}
-              </ul>
-              {busy ? <p role="status" className="m-0 mt-3 text-sm text-zk-muted">Saving…</p> : null}
-              {errorLine}
             </>
           ) : null}
 

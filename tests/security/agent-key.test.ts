@@ -24,10 +24,10 @@ vi.mock("@/lib/prisma", () => ({
 import { generateApiKey, hashSecret } from "@/lib/agents/keys";
 import { AgentLevelError } from "@/lib/agents/levels";
 import { AgentAuthError, agentErrorResponse, requireAgent } from "@/lib/agents/require-agent";
-import { activateAgent, setAgentPublic } from "@/lib/agents/registry";
+import { activateAgent, reconnectKey, setAgentPublic } from "@/lib/agents/registry";
 import { agentCapSummary, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
 import { approvePairing, collectPairing } from "@/lib/agents/pairing";
-import { openSecret } from "@/lib/secret-box";
+import { openSecret, sealSecret } from "@/lib/secret-box";
 
 const KEY = "ziki_valid-key-for-tests";
 const request = (authorization?: string) => ({
@@ -81,6 +81,17 @@ beforeEach(() => {
 
 /** Agent keys (#427): a valid key resolves its agent; missing, malformed, wrong, revoked and foreign keys are refused. */
 describe("requireAgent (#427)", () => {
+  it("records an explicit check-in even inside the normal one-minute activity window", async () => {
+    const lastUsedAt = new Date(Date.now() - 3000);
+    findUnique.mockResolvedValue(keyRow({ lastUsedAt }));
+    await requireAgent(request(`Bearer ${KEY}`));
+    expect(update).not.toHaveBeenCalled();
+    await requireAgent(request(`Bearer ${KEY}`), { checkIn: true });
+    const change = update.mock.calls[0][0];
+    expect(change.where.id).toBe("key1");
+    expect(change.data.lastUsedAt.getTime()).toBeGreaterThan(lastUsedAt.getTime());
+  });
+
   it("rejects a request with no key without touching the database", async () => {
     expect((await failure(requireAgent(request()))).code).toBe("missing_key");
     expect((await failure(requireAgent(request("Bearer")))).code).toBe("missing_key");
@@ -400,6 +411,40 @@ describe("reconnecting a paired agent (#agent-reconnect)", () => {
     expect(result.ok).toBe(false);
     expect(tx.agentPairing.updateMany).not.toHaveBeenCalled();
     expect(tx.agentApiKey.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("reopening an agent's connection prompt", () => {
+  it("reuses a readable live key and leaves other devices alone even when a legacy seal cannot open", async () => {
+    vi.stubEnv("NEXTAUTH_SECRET", "a-test-secret-long-enough");
+    try {
+      const live = [{ id: "legacy", sealedKey: "unreadable" }, { id: "working", sealedKey: sealSecret(KEY) }];
+      const tx = {
+        $queryRaw: vi.fn(),
+        agentActivation: { findFirst: vi.fn().mockResolvedValue({ organisation: { name: "Team" } }) },
+        agentApiKey: {
+          findMany: async () => live,
+          create: async ({ data }: { data: { sealedKey: string } }) => {
+            live.push({ id: "extra", sealedKey: data.sealedKey });
+            return { id: "extra" };
+          },
+        },
+        agentAuditEvent: { create: vi.fn() },
+      };
+      registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
+      const open = () => reconnectKey("owner", "agent", "team");
+      expect(await open()).toMatchObject({ raw: KEY, id: "working" });
+      expect(live).toHaveLength(2);
+      live.pop();
+      const fallback = await open();
+      expect(fallback?.id).toBe("extra");
+      expect(await open()).toEqual(fallback);
+      expect(live.map(k => k.id)).toEqual(["legacy", "extra"]);
+      tx.agentActivation.findFirst.mockResolvedValue(null);
+      expect(await open()).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

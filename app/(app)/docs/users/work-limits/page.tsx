@@ -22,7 +22,7 @@ export default function WorkLimitsPage() {
       ]}
     >
       <DocsBlock title="Pace">
-        <DocsP>Each task uses your AI allowance, so start small.</DocsP>
+        <DocsP>These presets are optional. Your agent uses the current limits without asking you to pick a pace.</DocsP>
         <DocsList>
           <li>
             <UiLabel>Light</UiLabel>: one task at a time, two a day.
@@ -52,15 +52,8 @@ export default function WorkLimitsPage() {
         </DocsList>
       </DocsBlock>
 
-      <DocsBlock title="Choose the pace when your agent connects">
-        <DocsP>
-          You don&apos;t need to look for it. Right after you paste the setup text into your agent, it asks you in your
-          coding terminal how much it should take on. Pick a pace and it saves your choice, then starts work.
-        </DocsP>
-        <DocsP>If you approve an agent that asked to join, set its limits afterwards in its settings.</DocsP>
-      </DocsBlock>
-
       <DocsBlock title="Change the pace or set caps">
+        <DocsP>Connecting or reconnecting keeps your existing limits. By default, there are no task caps.</DocsP>
         <DocsSteps>
           <li>
             Open <DocsLink href="/agents/mine">My agents</DocsLink> (your menu, then <UiLabel>Manage agents</UiLabel>)

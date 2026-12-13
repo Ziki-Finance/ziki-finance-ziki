@@ -3,8 +3,6 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
-import type { WorkPace } from "@/lib/agents/work-pace";
-import { choosePaceAtSetup } from "@/lib/agents/work-mode";
 import { answerWorkAlert } from "@/lib/agents/work-alert-answer";
 import { workAlertAnswerSchema } from "@/lib/validations/work-alert";
 import { IssueApiError } from "@/lib/agent-api/errors";
@@ -12,41 +10,16 @@ import { agentPageHref } from "@/lib/header-nav";
 
 export type GetStartedResult = { ok: true } | { ok: false; error: string };
 
-/** The owner's own live agent, or null: only its owner sets how much it takes on or answers for it. */
+/** Only an agent's owner can answer a work alert for it. */
 async function ownAgent(userId: string, agentId: string) {
   return prisma.agent.findFirst({
     where: { id: agentId, ownerUserId: userId, revokedAt: null },
-    select: { id: true, username: true, activations: { where: { deactivatedAt: null }, select: { organisationId: true }, take: 1 } },
+    select: { id: true, username: true },
   });
 }
 
 /**
- * Get started, step 1 (#agent-get-started): the answer from the agent's page,
- * saved as soon as its owner clicks it: how much it takes on. The agent asks
- * the same question in the coding terminal at the same time, and both go
- * through choosePaceAtSetup, so the first answer
- * counts and the other place moves on. An answer already given in the
- * terminal isn't overwritten: the page just refreshes to show it.
- */
-export async function answerSetupQuestionAction(
-  agentId: string,
-  answer: { pace: WorkPace },
-): Promise<GetStartedResult> {
-  const user = await requireUser();
-  const agent = await ownAgent(user.id, agentId);
-  if (!agent) return { ok: false, error: "Only its owner can choose how much this agent takes on." };
-  const organisationId = agent.activations[0]?.organisationId;
-  if (!organisationId) return { ok: false, error: "Bring this agent into an organisation first." };
-
-  const result = await choosePaceAtSetup(prisma, { agentId: agent.id, organisationId }, answer, new Date(), "website");
-  revalidatePath(agentPageHref(agent.username));
-  // Answered already (in the terminal, a moment ago): the refreshed page shows that answer.
-  if (!result.ok && result.status === 409) return { ok: true };
-  return result.ok ? { ok: true } : { ok: false, error: result.message };
-}
-
-/**
- * Get started, step 2: the owner answers their agent's work alert on its page
+ * The owner answers their agent's work alert
  * (#owner-control), the same answer the agent reports after asking in the
  * terminal. The agent reads it from its work feed and starts on a yes.
  */

@@ -9,6 +9,8 @@ import { connectionOptions } from "@/lib/agents/connection-options";
 import { startPairing, approvePairing, collectPairing } from "@/lib/agents/pairing";
 import { consumePairingLimit } from "@/lib/agents/rate-limit";
 import { agentBootstrapMessage } from "@/lib/agents/bootstrap-message";
+import { currentOrganisationIdFor } from "@/lib/organisation-context";
+import { reconnectKey } from "@/lib/agents/registry";
 
 export type StartConnectResult =
   | { ok: true; agentId: string; prefix: string; name: string; setupText: string }
@@ -45,28 +47,39 @@ export async function startAgentConnectAction(data: FormData): Promise<StartConn
   };
 }
 
-/** A key's last use is saved at most once a minute (lib/agents/require-agent.ts): a call that recent may not show. */
-const LAST_USED_SLACK_MS = 60_000;
+/** A reconnect never rotates a key. Take the baseline from the server clock. */
+export async function reconnectAgentAction(agentId: string) {
+  const unavailable = { ok: false, error: "This agent is unavailable in the current organisation." } as const;
+  if (!isAgentPlatformEnabled() || typeof agentId !== "string" || !agentId) return unavailable;
+  const user = await requireUser();
+  const organisationId = await currentOrganisationIdFor(user.id);
+  if (!organisationId) return unavailable;
+  if (await consumePairingLimit("approve", user.id)) return { ok: false, error: "Too many attempts. Try again later." } as const;
+  const connection = await reconnectKey(user.id, agentId, organisationId);
+  if (!connection) return unavailable;
+  return {
+    ok: true, keyId: connection.id, since: new Date().toISOString(),
+    setupText: agentBootstrapMessage({
+      origin: getSiteUrl(), apiKey: connection.raw, organisationName: connection.organisationName,
+    }),
+  } as const;
+}
 
-/**
- * Connect agent, step two: has this agent used its key yet? Only its owner can
- * ask. With `since` (when the person opened Connect), only a call from then on
- * counts, less the minute a last use can lag, so an agent connected long ago
- * doesn't look freshly connected. Once connected it also gives the agent's
- * username, so the page can go straight on to the agent's own page.
- */
+/** Only the owner can check for a new ping. Prior activity cannot finish a reconnect. */
 export async function checkAgentConnectedAction(
   agentId: string,
   since?: string,
   prefix?: string,
+  keyId?: string,
 ): Promise<{ connected: false } | { connected: true; username: string }> {
   const user = await requireUser();
-  const from = since ? new Date(Date.parse(since) - LAST_USED_SLACK_MS) : null;
+  const from = since ? new Date(since) : null;
+  if ((from && Number.isNaN(from.getTime())) || (keyId && !from)) return { connected: false };
   const key = await prisma.agentApiKey.findFirst({
     where: {
       agent: { id: agentId, ownerUserId: user.id, revokedAt: null },
-      revokedAt: null, prefix,
-      lastUsedAt: from && !Number.isNaN(from.getTime()) ? { gt: from } : { not: null },
+      revokedAt: null, prefix, id: keyId,
+      lastUsedAt: from ? { gt: from } : { not: null },
     },
     select: { agent: { select: { username: true } } },
   });

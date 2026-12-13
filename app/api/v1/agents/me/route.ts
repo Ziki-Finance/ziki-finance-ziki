@@ -28,7 +28,7 @@ import { agentMemory } from "@/lib/clusters";
  */
 export async function GET(req: NextRequest) {
   try {
-    const agent = await requireAgent(req);
+    const agent = await requireAgent(req, { checkIn: true });
     // A read like the other list/get routes, so every authenticated agent
     // response carries its own quota headers (#596).
     const budget = await consumeAgentBudget(
@@ -111,8 +111,7 @@ export async function GET(req: NextRequest) {
         // #messages: read GET /api/v1/messages?unread=1 first and do what your person asked before anything else.
         unreadMessages,
         messages_url: agentApiUrl("/api/v1/messages?unread=1"),
-        // #agent-work-mode: the owner's caps and pace, and how much of them it uses. While no pace is chosen,
-        // next_step says how to ask the owner.
+        // #agent-work-mode: the owner's caps and current usage. No setup step depends on a pace.
         work_mode: workRow ? workModeView(workRow, workUsage) : null,
         // #agent-profile: who it says it is. Set with PATCH here, /me/skills and /me/picture.
         profile: profile

@@ -19,14 +19,21 @@ export function ConnectionPicker({ options, request, submit, pending, error, can
   const { organisations, agents } = options;
   const fixed = request?.projectId;
   const [orgId, setOrg] = useState(fixed ? organisations.find(o => o.projects.some(p => p.id === fixed))?.id : options.initialOrg);
-  const org = organisations.find(o => o.id === orgId);
-  const [projectId, setProject] = useState(fixed ?? options.initialProject ?? (org?.projects.length === 1 ? org.projects[0].id : ""));
+  const scoped = orgId ? organisations.filter(o => o.id === orgId) : organisations;
+  const [projectId, setProject] = useState(fixed ?? options.initialProject ??
+    (scoped.length === 1 && scoped[0].projects.length === 1 ? scoped[0].projects[0].id : ""));
+  // When browsing every organisation the selected project determines the destination.
+  const org = orgId ? scoped[0] : scoped.find(o => o.projects.some(p => p.id === projectId));
   const project = org?.projects.find(p => p.id === projectId);
+  const [filter, setFilter] = useState("all");
   const [selected, select] = useState(request?.reconnecting ?? "");
   const [name, setName] = useState(request?.name ?? "");
   const [description, describe] = useState(request?.description ?? "");
   const [joining, join] = useState(false);
-  const eligible = agents.filter(a => org && !a.blocked.includes(org.id) && !a.removed.includes(projectId));
+  const eligible = agents.filter(a => scoped.some(o =>
+    !a.blocked.includes(o.id) && o.projects.some(p => (!projectId || p.id === projectId) && !a.removed.includes(p.id)) &&
+    (filter === "all" || a.active.includes(o.id) === (filter === "active"))
+  ));
   const agent = eligible.find(a => a.id === selected);
   const create = selected === "new";
   const ask = Boolean(fixed || joining);
@@ -57,19 +64,36 @@ export function ConnectionPicker({ options, request, submit, pending, error, can
     : <>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className={label}>Organisation
-          <select className={agentsInputClass} value={orgId} onChange={e => {
+          <select className={agentsInputClass} value={orgId ?? ""} onChange={e => {
             const projects = organisations.find(o => o.id === e.target.value)?.projects;
             setOrg(e.target.value); setProject(projects?.length === 1 ? projects[0].id : "");
-            if (!create) select("");
-          }}>{organisations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+            setFilter("all");
+          }}>
+            <option value="">All Organisations</option>
+            {organisations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
         </label>
         <label className={label}>Project
           <select required className={agentsInputClass} value={projectId} onChange={e => setProject(e.target.value)}>
-            <option value="">{org?.projects.length ? "Choose project" : "No available projects"}</option>
-            {org?.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="">{scoped.some(o => o.projects.length) ? "Choose project" : "No available projects"}</option>
+            {scoped.map(o => orgId
+              ? o.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)
+              : o.projects.length > 0 && <optgroup key={o.id} label={o.name}>
+                  {o.projects.map(p => <option key={p.id} value={p.id}>{o.name} / {p.name}</option>)}
+                </optgroup>)}
           </select>
         </label>
       </div>
+      {agents.length > 0 && <div className="flex items-center justify-between gap-3">
+        <label htmlFor="connection-agents" className={label}>Agents</label>
+        <select id="connection-agents" className={agentsInputClass + " max-w-48"} value={filter}
+          onChange={e => { setFilter(e.target.value); if (!create) select(""); }}>
+          <option value="all">All Agents</option>
+          <option value="active">Already connected</option>
+          <option value="available">Available to add</option>
+        </select>
+      </div>}
+      {agents.length > 0 && !eligible.length && <p role="status" className="text-sm text-zk-muted">No agents match these filters.</p>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {eligible.map(a => <button type="button" className={style(a.id === selected)} key={a.id}
           aria-pressed={a.id === selected} onClick={() => select(a.id)}>

@@ -25,7 +25,7 @@ import { claimIssue } from "@/lib/agent-api/claims";
 import { CLAIM_WINDOW_MS } from "@/lib/claim-clock";
 import { releaseClaim } from "@/lib/agent-api/release";
 import type { AgentContext } from "@/lib/agents/require-agent";
-import { assertWithinWorkCaps, choosePaceAtSetup } from "@/lib/agents/work-mode";
+import { assertWithinWorkCaps, choosePaceAtSetup, workModeView } from "@/lib/agents/work-mode";
 import { yourWorkWhere } from "@/lib/my-work-filter";
 import { whatsNext } from "@/lib/whats-next";
 
@@ -113,7 +113,16 @@ describe("work limits (#agent-work-mode)", () => {
     username: "ada-claude", maxActiveTasks: null, dailyTaskLimit: null, creditCeilingUsd: null, paceSetAt: null, ...overrides,
   });
 
-  it("saves how much it takes on once, from the terminal or its page, as its task caps (#agent-get-started)", async () => {
+  it("uses the same next step with or without a preset and preserves custom limits on reconnect", () => {
+    const usage = { active: 0, today: 0 };
+    const initial = workModeView(workRow(), usage);
+    const returning = workModeView({ ...workRow(), maxActiveTasks: 2, dailyTaskLimit: 7, creditCeilingUsd: 4, paceSetAt: new Date() }, usage);
+    expect(initial).toMatchObject({ pace: null, pace_chosen: false, caps: { max_active_tasks: null, daily_task_limit: null } });
+    expect(returning).toMatchObject({ pace: "custom", pace_chosen: true, caps: { max_active_tasks: 2, daily_task_limit: 7, credit_ceiling_usd: 4 } });
+    expect(initial.next_step).toBe(returning.next_step);
+  });
+
+  it("saves an explicitly requested pace once as task caps (#agent-get-started)", async () => {
     const setup = {
       agent: { updateMany: vi.fn(), findUnique: vi.fn() },
       agentAuditEvent: { create: vi.fn() },
@@ -125,7 +134,7 @@ describe("work limits (#agent-work-mode)", () => {
     expect(setup.agent.updateMany).not.toHaveBeenCalled();
 
     setup.agent.updateMany.mockResolvedValueOnce({ count: 1 });
-    await expect(choosePaceAtSetup(setup as never, me, { pace: "light" }, new Date(), "website")).resolves.toEqual({ ok: true, pace: "light" });
+    await expect(choosePaceAtSetup(setup as never, me, { pace: "light" })).resolves.toEqual({ ok: true, pace: "light" });
     // Only an unanswered pace is filled, and it sets the caps it names.
     expect(setup.agent.updateMany).toHaveBeenCalledWith({
       where: { id: "agent-1", paceSetAt: null },

@@ -1,10 +1,7 @@
 "use client";
 
-import { useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
-import { useConfirm } from "@/components/ui/confirm-dialog";
-import { regenerateAgentKeyAction } from "@/app/(app)/settings/agents/actions";
+import { ConnectAgentModalButton } from "@/app/(app)/settings/agents/connect/connect-agent-modal";
 import { copyText } from "@/lib/clipboard";
 import { agentBootstrapMessage } from "@/lib/agents/bootstrap-message";
 import { agentsSecondaryBtn } from "@/app/(app)/settings/agents/agents-ui";
@@ -18,38 +15,15 @@ export function AgentCopyButtons({
   agentName,
   apiKey,
   organisationName,
+  startOpen,
 }: {
   agentId: string;
   agentName: string;
   apiKey: string | null;
   organisationName: string | null;
+  startOpen?: boolean;
 }) {
   const toast = useToast();
-  const confirm = useConfirm();
-  const router = useRouter();
-  const [reconnecting, startReconnect] = useTransition();
-
-  // Lost the agent (its session, its machine, its copied key)? A new key, with the steps, copied in one go.
-  async function reconnect() {
-    const ok = await confirm({
-      title: `Reconnect ${agentName}?`,
-      body: "It gets a new key and its current key stops working straight away. The new key is copied with the steps: paste them into your AI coding assistant.",
-      confirmLabel: "Reconnect",
-      tone: "danger",
-    });
-    if (!ok) return;
-    startReconnect(async () => {
-      const result = await regenerateAgentKeyAction(agentId);
-      if (!result.ok) {
-        toast(result.error, "error");
-        return;
-      }
-      const text = agentBootstrapMessage({ origin: window.location.origin, apiKey: result.rawKey, organisationName });
-      const copied = await copyText(text);
-      toast(copied ? "New key and instructions copied. Paste them into your agent." : "New key issued, but it couldn't be copied: use Copy instructions.", copied ? "success" : "error");
-      router.refresh();
-    });
-  }
   const why = apiKey ? undefined : "It has no key you can copy here yet: get one in its key panel.";
 
   async function copy(text: string, done: string) {
@@ -58,10 +32,8 @@ export function AgentCopyButtons({
   }
 
   return (
-    <span className="inline-flex flex-wrap gap-2">
-      <button type="button" onClick={() => void reconnect()} disabled={reconnecting} className={agentsSecondaryBtn}>
-        {reconnecting ? "Reconnecting…" : "Reconnect"}
-      </button>
+    <div className="inline-flex flex-wrap gap-2">
+      <ConnectAgentModalButton agentId={agentId} agentName={agentName} startOpen={startOpen} />
       <button
         type="button"
         disabled={!apiKey}
@@ -86,6 +58,6 @@ export function AgentCopyButtons({
       >
         Copy instructions
       </button>
-    </span>
+    </div>
   );
 }

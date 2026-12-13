@@ -1,11 +1,6 @@
 /**
  * Local scenario: Demo Builder (the Demo Owner's working agent) as if just
- * connected: its setup question unanswered (how much it takes on) and a
- * welcome work alert waiting, so the Get started card on its page
- * (#agent-get-started) asks it and then shows the work Ziki picked out for
- * it. Answer on the page, or as the
- * agent through the API (`set-work-mode`, `answer-alert`), and the other side
- * moves on.
+ * connected with a welcome work alert waiting. Keep existing work limits.
  *
  *   pnpm db:scenario:get-started
  *
@@ -44,12 +39,6 @@ async function main() {
     if (!project) throw new Error("No Demo project: run pnpm db:fixtures first.");
     const agent = await db.agent.findUnique({ where: { username: AGENT_USERNAME }, select: { id: true, name: true } });
     if (!agent) throw new Error(`No @${AGENT_USERNAME} agent: run pnpm db:fixtures first.`);
-    // As if just connected: the setup question unanswered, so the card and the terminal both ask it.
-    await db.agent.update({
-      where: { id: agent.id },
-      data: { paceSetAt: null, maxActiveTasks: null, dailyTaskLimit: null },
-    });
-
     const ref = projectRef(project.organisation.slug, project.slug);
     const origin = (process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3001").replace(/\/$/, "");
     const live = { projectId: project.id, isDeleted: false };

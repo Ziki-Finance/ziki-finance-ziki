@@ -5,13 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { WORK_ROW_SELECT, choosePaceAtSetup, workCapUsage, workModeView } from "@/lib/agents/work-mode";
 
 /**
- * POST /api/v1/agents/me/work-mode — save how much you take on, as your
- * person answered in the coding terminal while you set up (#terminal-work-mode,
- * #agent-get-started): `{ "pace": "light" | "steady" | "busy" }`, which sets
- * your task caps. It only fills an empty answer: 409 `pace_already_set` once
- * given, on the agent's page or earlier here, since only the owner changes it
- * afterwards, on the agent's Work limits page. 400 `invalid_work_mode` for any
- * other body. 200 with `work_mode` as `GET /api/v1/agents/me` shows it.
+ * POST /api/v1/agents/me/work-mode saves an initial preset by explicit request.
+ * Connecting an agent never requires this call. Only owners change saved limits.
  */
 export async function POST(request: NextRequest) {
   return agentIssueRequest(request, "agents.work_mode_setup", "working", "agent:me", async (agent) => {

@@ -164,6 +164,33 @@ describe("pairing an agent (#431)", () => {
     expect(data.get("projectId")).toBe("ziki");
   });
 
+  it("browses across organisations but connects only the chosen agent to the selected project's organisation", async () => {
+    pairAgentAction.mockReset();
+    pairAgentAction.mockResolvedValue({ ok: true, step: "done", name: "Editor" });
+    const agent = { count: 0, history: [], avatar: null, blocked: [], removed: [] };
+    render(<PairForm initialCode="ABCD-2345"
+      pending={{ name: "Desktop", model: null, description: null, level: "working", instructions: null, reconnecting: null, projectId: null }}
+      unknownCode={false} options={{ ...options, agents: [
+        { ...agent, id: "one", name: "Editor", active: ["org-ziki"] },
+        { ...agent, id: "two", name: "Builder", active: ["org-acme"] },
+        { ...agent, id: "three", name: "Removed", active: ["org-acme"], removed: ["acme"] },
+      ] }} />);
+    const user = userEvent.setup({ delay: null });
+    await user.selectOptions(screen.getByLabelText("Organisation"), "All Organisations");
+    await user.selectOptions(screen.getByLabelText("Project"), "acme");
+    await user.selectOptions(screen.getByLabelText("Agents"), "active");
+    expect(screen.queryByRole("button", { name: /Editor/ })).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Agents"), "All Agents");
+    expect(screen.queryByRole("button", { name: /Removed/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Editor/ }));
+    await user.click(screen.getByRole("button", { name: "Connect Editor" }));
+    expect(pairAgentAction).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pairAgentAction).toHaveBeenCalledTimes(1));
+    const sent = pairAgentAction.mock.calls[0][1] as FormData;
+    expect(Object.fromEntries(sent)).toMatchObject({ agentId: "one", organisationId: "org-acme", projectId: "acme", allowJoin: "yes" });
+  });
+
   it("formats the pairing code and won't continue until it is valid", () => {
     render(<PairForm initialCode="" pending={null} unknownCode={false} options={options} />);
     const input = screen.getByLabelText(/Pairing code/) as HTMLInputElement;

@@ -107,6 +107,7 @@ export default async function AgentsPage({
         _count: { select: { claims: true, createdBugs: true, comments: true } },
         apiKeys: {
           where: { revokedAt: null },
+          orderBy: { createdAt: "desc" },
           select: { id: true, prefix: true, sealedKey: true, lastUsedAt: true, organisationId: true },
         },
       },
@@ -195,6 +196,8 @@ export default async function AgentsPage({
           toolbarEnd={
             openAgent.revokedAt ? null : (
               <AgentCopyButtons
+                key={openAgent.id}
+                startOpen={query.connect === "1"}
                 agentId={openAgent.id}
                 agentName={openAgent.name}
                 apiKey={manageItems.find((item) => item.id === openAgent.id)?.apiKeys.find((key) => key.apiKey)?.apiKey ?? null}

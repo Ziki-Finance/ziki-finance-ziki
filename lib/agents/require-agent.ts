@@ -74,7 +74,7 @@ const LAST_USED_THROTTLE_MS = 60 * 1000;
 /** A key used after this long unused (or for the first time) is a new connection: its agent's activity logs it. */
 export const CONNECTION_GAP_MS = 15 * 60 * 1000;
 
-export async function requireAgent(request: HeaderSource): Promise<AgentContext> {
+export async function requireAgent(request: HeaderSource, { checkIn = false } = {}): Promise<AgentContext> {
   if (!isAgentPlatformEnabled()) throw new AgentPlatformDisabledError();
   const auth = authorizationToken(request.headers.get("authorization"));
   // No header (or a Bearer with no token) is a missing key; a header that was
@@ -122,11 +122,12 @@ export async function requireAgent(request: HeaderSource): Promise<AgentContext>
   const guestOrganisationId = await guestOrganisationFor(prisma, request.url, agent.activations ?? []);
   const guestStay = guestOrganisationId ? agent.activations?.find((stay) => stay.organisationId === guestOrganisationId) : undefined;
 
-  // Update lastUsedAt on successful auth, throttled to at most once per minute (#535)
+  // An explicit identity check must register even if this key was just used.
+  // Normal work still updates at most once per minute (#535).
   const now = new Date();
   if (
     typeof prisma.agentApiKey?.update === "function" &&
-    (!key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS)
+    (checkIn || !key.lastUsedAt || now.getTime() - key.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS)
   ) {
     await Promise.resolve(
       prisma.agentApiKey.update({

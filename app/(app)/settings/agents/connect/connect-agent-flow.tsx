@@ -27,8 +27,7 @@ const CLOSE_AFTER_MS = 2500;
  * Connect agent in three beats: name it, copy one piece of text into the
  * agent, and watch it connect. There is nothing to press after pasting: the
  * dialog waits from the moment the text is ready and, once the agent calls
- * in, goes on to the agent's own page. The text holds the agent's key, so it
- * is copied, never shown in full.
+ * in, goes on to the agent's own page.
  */
 export function ConnectAgentFlow({
   ready,
@@ -70,7 +69,7 @@ export function ConnectAgentFlow({
     if (step !== "copy" || !open || !agentId) return;
     let cancelled = false;
     const check = async () => {
-      const result = await checkAgentConnectedAction(agentId, undefined, agent?.prefix);
+      const result = await checkAgentConnectedAction(agentId, undefined, agent?.prefix).catch(() => ({ connected: false as const }));
       if (cancelled || !result.connected) return;
       setUsername(result.username);
       setStep("connected");
@@ -152,7 +151,7 @@ export function ConnectAgentFlow({
             event.preventDefault();
             close();
           }}
-          className="m-auto w-[min(38rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-6 text-zk-text shadow-none backdrop:bg-black/50"
+          className="m-auto max-h-[90dvh] overflow-y-auto w-[min(38rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-6 text-zk-text shadow-none backdrop:bg-black/50"
         >
           {step === "name" ? (
             <div className="space-y-4">
@@ -167,23 +166,8 @@ export function ConnectAgentFlow({
               <h2 id="connect-agent-title" className="text-lg font-extrabold">
                 Copy this into {agent.name}
               </h2>
-              <div className="flex items-center gap-2 rounded-2xl border border-zk-border bg-zk-chip p-2 pl-3.5">
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-zk-text2" aria-hidden="true">
-                  {agent.setupText.split("\n")[0]}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className={`inline-flex h-9 shrink-0 items-center rounded-full px-4 text-xs font-bold text-white ${
-                    copied ? "bg-zk-ok-fg" : "bg-electric-blue-strong hover:bg-zk-ink"
-                  }`}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </button>
-              </div>
-              <p className={agentsMutedClass}>
-                Paste it into your agent and send it. It holds your agent&apos;s key, so it is only shown here once.
-              </p>
+              <PromptPreview name={agent.name} text={agent.setupText} copied={copied} onCopy={handleCopy} />
+              <p className={agentsMutedClass}>Paste this into your agent and send it. Keep the prompt private because it contains your key.</p>
               {error ? <p role="alert" className="text-sm font-semibold text-zk-bad-fg">{error}</p> : null}
               <WaitingLine name={agent.name} />
               <div className="flex justify-end">
@@ -214,6 +198,22 @@ export function ConnectAgentFlow({
         </dialog>
       ) : null}
     </>
+  );
+}
+
+/** Display exactly what Copy sends, including the last line on narrow screens. */
+export function PromptPreview({ name, text, copied, onCopy }: {
+  name: string; text: string; copied: boolean; onCopy: () => void;
+}) {
+  return (
+    <div className="min-w-0 overflow-hidden rounded-panel border border-zk-border bg-zk-chip">
+      <div className="flex items-center justify-between gap-3 border-b border-zk-border px-3 py-2">
+        <span className="text-xs font-semibold text-zk-text2">Setup prompt</span>
+        <button type="button" className={agentsPrimaryBtn} onClick={onCopy}>{copied ? "Copied" : "Copy"}</button>
+      </div>
+      <textarea readOnly spellCheck={false} aria-label={`Instructions for ${name}`} value={text}
+        className="block h-[clamp(8rem,32dvh,20rem)] w-full resize-none overflow-y-auto overscroll-contain bg-transparent p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-zk-text2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-zk-accent" />
+    </div>
   );
 }
 

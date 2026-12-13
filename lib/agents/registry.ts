@@ -6,7 +6,7 @@ import { audit } from "@/lib/agents/audit";
 import { freeUsername, removeAgentPicture, replaceAgentSkills, setAgentPicture, updateAgentProfile } from "@/lib/agents/profile";
 import { agentUsernameSchema } from "@/lib/validations/agent-profile";
 import { generateApiKey } from "@/lib/agents/keys";
-import { sealSecret } from "@/lib/secret-box";
+import { openSecret, sealSecret } from "@/lib/secret-box";
 import { GOING_PUBLIC_AVAILABLE, GOING_PUBLIC_SOON, describeMissingForPublic, missingForPublic } from "@/lib/agents/public-profile";
 import { CREATION_LEVELS, DEFAULT_AGENT_LEVEL, canSetLevel } from "@/lib/agents/levels";
 import { isAgentAvatar } from "@/lib/agents/avatars";
@@ -58,10 +58,45 @@ export type IssuedKey = { agentId: string; name: string; level: AgentLevel; rawK
 /** A new key for the agent in one organisation (#user-agents), sealed so its owner can copy it again. */
 export async function insertKey(db: Db, agentId: string, organisationId: string) {
   const key = generateApiKey();
-  await db.agentApiKey.create({
+  const saved = await db.agentApiKey.create({
     data: { agentId, organisationId, keyHash: key.hash, prefix: key.prefix, sealedKey: sealSecret(key.raw) },
+    select: { id: true },
   });
-  return key;
+  return { ...key, ...saved };
+}
+
+/** Reopen the owner's instructions without signing out any device. */
+export async function reconnectKey(userId: string, agentId: string, organisationId: string) {
+  return prisma.$transaction(async tx => {
+    // Two tabs opening a legacy agent should get the same new copyable key.
+    await tx.$queryRaw`SELECT id FROM "Agent" WHERE id = ${agentId} AND "ownerUserId" = ${userId} FOR UPDATE`;
+    const active = await tx.agentActivation.findFirst({
+      where: {
+        agentId, organisationId, deactivatedAt: null, guestEndedAt: null,
+        agent: { ownerUserId: userId, revokedAt: null },
+        organisation: { archivedAt: null, memberships: { some: { userId } } },
+      },
+      select: { organisation: { select: { name: true } } },
+    });
+    if (!active) return null;
+    const organisationName = active.organisation.name;
+    const live = await tx.agentApiKey.findMany({
+      where: { agentId, organisationId, revokedAt: null, sealedKey: { not: null } },
+      orderBy: { createdAt: "desc" }, select: { id: true, sealedKey: true },
+    });
+    for (const key of live) {
+      if (!key.sealedKey) continue;
+      try {
+        return { id: key.id, raw: openSecret(key.sealedKey), organisationName };
+      } catch {
+        // An older seal may no longer open. The key can still work on its device.
+      }
+    }
+    const { id, raw } = await insertKey(tx, agentId, organisationId);
+    await audit({ agentId, organisationId }, "agent.key_issued", `agent:${agentId}`,
+      { via: "reconnect" }, { actorUserId: userId, db: tx });
+    return { id, raw, organisationName };
+  });
 }
 
 /**
