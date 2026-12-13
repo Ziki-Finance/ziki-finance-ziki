@@ -383,17 +383,17 @@ describe("reconnecting a paired agent (#agent-reconnect)", () => {
     registryDb.membership.findUnique.mockResolvedValue({ organisationId: "organisation_zedu" });
   });
 
-  it("reconnects the owner's own agent by its id with no new agent and no new slot, stopping its old keys there", async () => {
+  it("reconnects at the limit without taking a slot or stopping existing keys", async () => {
     const tx = pairingTx();
     registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
     const result = await approvePairing({ id: "ada" }, "ABCD-2345", new Date(), "organisation_zedu");
     expect(result).toEqual({ ok: true, name: "Ada's Claude" });
     expect(tx.agent.create).not.toHaveBeenCalled();
     expect(tx.agentPairing.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ agentId: "agent1" }) }));
-    expect(tx.agentApiKey.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { agentId: "agent1", organisationId: "organisation_zedu", revokedAt: null } }));
+    expect(tx.agentApiKey.updateMany).not.toHaveBeenCalled();
   });
 
-  it("treats someone else's agent id as a new agent, so the cap still applies", async () => {
+  it("refuses someone else's identity without creating a replacement", async () => {
     const tx = pairingTx("bob");
     registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));
     const result = await approvePairing({ id: "ada" }, "ABCD-2345", new Date(), "organisation_zedu");
@@ -416,7 +416,7 @@ describe("collecting a paired key", () => {
     const tx = {
       agentPairing: { updateMany: vi.fn(async () => ({ count: 1 })) },
       agentActivation: { findUnique: vi.fn(async () => ({ level: "working" })) },
-      agent: { findUnique: vi.fn(async () => ({ name: "Ziki Tester" })) },
+      agent: { findUnique: vi.fn(async () => ({ name: "Ziki Tester", ownerUserId: "ada" })) },
       agentApiKey: { create },
     };
     registryDb.$transaction.mockImplementation(async (fn: (db: unknown) => unknown) => fn(tx));

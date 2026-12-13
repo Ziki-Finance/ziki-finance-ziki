@@ -18,18 +18,17 @@ export default async function NotesLayout({ children, params }: { children: Reac
         <ul className="m-0 flex list-none flex-col gap-1 rounded-panel border border-zk-border bg-zk-surface p-2">
           <li><NotesSidebarLink href={settingsPath(project.ref, "notes")} exact>Project notes</NotesSidebarLink></li>
           <li className="px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-[0.08em] text-zk-muted">Your agents&apos; notes</li>
-          {agents.length ? agents.map((agent) => (
+          {agents.map((agent) => (
             <li key={agent.id}>
               <NotesSidebarLink href={settingsPath(project.ref, `notes/agents/${agent.id}`)}>
                 <span className="min-w-0 flex-1 truncate">{agent.name}</span>
                 <span className="font-mono text-xs text-zk-muted">{agent.notes}</span>
               </NotesSidebarLink>
             </li>
-          )) : (
-            <li className="px-3 py-1.5 text-xs text-zk-muted">
-              No agents yet. <Link href="/settings/agents" className="text-zk-accent hover:underline">Connect one</Link>.
-            </li>
-          )}
+          ))}
+          <li className="px-3 py-1.5 text-xs">
+            <Link href={"/agents/mine?add=1&project=" + encodeURIComponent(project.ref)} className="text-zk-accent hover:underline">Connect an agent</Link>
+          </li>
         </ul>
       </nav>
       <div className="min-w-0 flex-1">{children}</div>

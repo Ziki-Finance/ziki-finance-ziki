@@ -1,6 +1,8 @@
 import { freeUsername } from "@/lib/agents/profile";
 import type { AgentLevel, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { sealSecret, openSecret } from "@/lib/secret-box";
+import type { AgentContext } from "@/lib/agents/require-agent";
 import { audit } from "@/lib/agents/audit";
 import { generateDeviceCode, generateUserCode, hashSecret, normalizeUserCode } from "@/lib/agents/keys";
 import { organisationForOwner } from "@/lib/agents/membership";
@@ -26,7 +28,7 @@ import { workSettingsData, type WorkSettings } from "@/lib/agents/work-mode";
  *
  * Reconnecting (#agent-reconnect): an agent's id is its identity and outlives its keys. One that lost its key or
  * signed out asks again with `agent_id`. If the person who approves owns that agent, approving reconnects it (a new
- * key, its other keys there revoked, no new agent and no new slot). Anyone else approving gets a new agent.
+ * key without affecting other connections). Owners can also choose an identity without a saved id.
  */
 export const PAIRING_TTL_MS = 15 * 60 * 1000;
 /** How often the agent should poll, in seconds. */
@@ -116,6 +118,8 @@ export async function startPairing(
 }
 
 export type PendingPairing = {
+  projectId: string | null;
+  requestKeyId: string | null;
   id: string;
   proposedName: string;
   proposedModel: string | null;
@@ -150,11 +154,53 @@ export async function findPendingPairing(userCode: string, now = new Date()): Pr
   if (!code) return null;
   return prisma.agentPairing.findFirst({
     where: { codeHash: hashSecret(code), approvedAt: null, expiresAt: { gt: now } },
-    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedInstructions: true, proposedDescription: true, reconnectAgentId: true, expiresAt: true },
+    select: { id: true, proposedName: true, proposedModel: true, proposedLevel: true, proposedInstructions: true, proposedDescription: true, reconnectAgentId: true, projectId: true, requestKeyId: true, expiresAt: true },
   });
 }
 
 export type ApprovePairingResult = { ok: true; name: string } | { ok: false; error: string };
+
+export async function allowedProject(tx: Prisma.TransactionClient, userId: string, projectId: string, organisationId?: string) {
+  return tx.project.findFirst({
+    where: { id: projectId, organisationId, archivedAt: null, organisation: { archivedAt: null, memberships: { some: { userId } } } },
+    select: { id: true, slug: true, name: true, organisationId: true },
+  });
+}
+
+/** Repeated authenticated requests share a code only within the same source credential. */
+export async function requestProject(agent: AgentContext, projectId: string): Promise<StartPairingResult> {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "AgentApiKey" WHERE id = ${agent.keyId} FOR UPDATE`;
+    const project = await allowedProject(tx, agent.ownerId, projectId);
+    const agentId = agent.agentId;
+    const unavailable = { ok: false, error: "This project is unavailable." } as const;
+    if (!project || agent.guest || await tx.projectAgentRemoval.findUnique({ where: { projectId_agentId: { projectId, agentId } } })) return unavailable;
+    const activation = await tx.agentActivation.findUnique({ where: { agentId_organisationId: { agentId, organisationId: project.organisationId } } });
+    if (activation?.deactivatedAt || activation?.guestEndedAt) return unavailable;
+    const requestKeyId = agent.keyId;
+    const pending = await tx.agentPairing.findFirst({
+      where: { projectId, requestKeyId, approvedAt: null, expiresAt: { gt: new Date() } },
+    });
+    if (pending?.sealedRequest) {
+      const { userCode, deviceCode } = JSON.parse(openSecret(pending.sealedRequest));
+      return { ok: true, userCode, deviceCode, expiresAt: pending.expiresAt } as const;
+    }
+    const userCode = generateUserCode(), deviceCode = generateDeviceCode();
+    const expiresAt = new Date(Date.now() + PAIRING_TTL_MS);
+    await tx.agentPairing.create({ data: {
+      projectId, requestKeyId, reconnectAgentId: agentId, proposedName: agent.name,
+      sealedRequest: sealSecret(JSON.stringify({ userCode, deviceCode })),
+      codeHash: hashSecret(normalizeUserCode(userCode)!), deviceCodeHash: hashSecret(deviceCode), expiresAt,
+    } });
+    return { ok: true, userCode, deviceCode, expiresAt } as const;
+  });
+}
+
+export async function denyPairing(code: string, userId: string) {
+  const pending = await findPendingPairing(code);
+  if (!pending || (pending.requestKeyId && !await reconnectingAgent(prisma, pending.reconnectAgentId, userId))) return false;
+  return (await prisma.agentPairing.deleteMany({ where: { id: pending.id, approvedAt: null } })).count === 1;
+}
 
 const CODE_NOT_FOUND = "That code doesn't match a waiting agent. It may have expired; ask the agent for a new one.";
 const NO_ORGANISATION = "Join or create a team before you register agents.";
@@ -194,6 +240,7 @@ export async function approvePairing(
   work?: WorkSettings,
   name?: unknown,
   description?: unknown,
+  choice?: { agentId: string | null; projectId: string; allowJoin: boolean },
 ): Promise<ApprovePairingResult> {
   const code = normalizeUserCode(userCode);
   if (!code) return { ok: false, error: CODE_NOT_FOUND };
@@ -215,34 +262,46 @@ export async function approvePairing(
 
   const codeHash = hashSecret(code);
   const result = await prisma.$transaction(async (tx) => {
-    const asked = await tx.agentPairing.findUnique({ where: { codeHash }, select: { reconnectAgentId: true, proposedLevel: true } });
-    const reconnect = await reconnectingAgent(tx, asked?.reconnectAgentId ?? null, owner.id);
+    const asked = await tx.agentPairing.findUnique({ where: { codeHash } });
+    if (!asked) return { ok: false, error: CODE_NOT_FOUND } as const;
+    const id = choice ? choice.agentId : asked.reconnectAgentId;
+    const reconnect = await reconnectingAgent(tx, id, owner.id);
+    const refused = { ok: false, error: "This agent or project is unavailable. Check your selection." } as const;
+    if (id && !reconnect) return refused;
+    if (asked.requestKeyId && (!reconnect || reconnect.id !== asked.reconnectAgentId || asked.projectId !== choice?.projectId ||
+      !await tx.agentApiKey.findFirst({ where: { id: asked.requestKeyId, agentId: reconnect.id, revokedAt: null } }))) return refused;
+    if (choice && (!choice.projectId || !await allowedProject(tx, owner.id, choice.projectId, organisation))) return refused;
     if (reconnect) {
       // An admin who switched it off in this organisation decides whether it comes back, not a pairing.
       const activation = await tx.agentActivation.findUnique({
         where: { agentId_organisationId: { agentId: reconnect.id, organisationId: organisation } },
-        select: { deactivatedAt: true },
+        select: { deactivatedAt: true, guestEndedAt: true },
       });
-      if (activation?.deactivatedAt) {
+      if (choice && (!activation && !choice.allowJoin || await tx.projectAgentRemoval.findUnique({
+        where: { projectId_agentId: { agentId: reconnect.id, projectId: choice.projectId } },
+      }))) return refused;
+      if (activation?.deactivatedAt || activation?.guestEndedAt) {
         return { ok: false, error: `${reconnect.name} was switched off in this organisation. Pick another one, or ask an admin to bring it back.` } as const;
       }
     }
     // Checked before the pairing is claimed, so hitting the cap does not burn
     // the code the person already typed (#511). Reconnecting takes no new slot.
-    if (!reconnect && (await countActiveAgents(tx, owner.id)) >= MAX_ACTIVE_AGENTS_PER_OWNER) return { ok: false, error: AGENT_LIMIT_MESSAGE } as const;
+    if (!reconnect) {
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${owner.id} FOR UPDATE`;
+      if ((await countActiveAgents(tx, owner.id)) >= MAX_ACTIVE_AGENTS_PER_OWNER) return { ok: false, error: AGENT_LIMIT_MESSAGE } as const;
+    }
     const approved = await tx.agentPairing.updateMany({
       where: { codeHash, approvedAt: null, ownerUserId: null, expiresAt: { gt: now }, OR: [{ proposedLevel: null }, { proposedLevel: { in: [...SELF_REGISTRATION_LEVELS] } }] },
-      data: { ownerUserId: owner.id, organisationId: organisation, approvedAt: now, ...(reconnect ? { agentId: reconnect.id } : {}) },
+      data: { ownerUserId: owner.id, organisationId: organisation, approvedAt: now, projectId: choice?.projectId, sealedRequest: null, ...(reconnect ? { agentId: reconnect.id } : {}) },
     });
     if (approved.count !== 1) return { ok: false, error: CODE_NOT_FOUND } as const;
     if (reconnect) {
-      // The same agent: active here (as it asked, if it is new here); a key it may have lost stops, and it collects a new one.
+      // Existing grants and credentials stay intact.
       await tx.agentActivation.upsert({
         where: { agentId_organisationId: { agentId: reconnect.id, organisationId: organisation } },
         create: { agentId: reconnect.id, organisationId: organisation, level: asked?.proposedLevel ?? DEFAULT_AGENT_LEVEL },
         update: {},
       });
-      await tx.agentApiKey.updateMany({ where: { agentId: reconnect.id, organisationId: organisation, revokedAt: null }, data: { revokedAt: now } });
       await audit(
         { agentId: reconnect.id, organisationId: organisation },
         "agent.reconnected",
@@ -370,7 +429,7 @@ async function attachApprovedAgent(
 }
 
 export type CollectResult =
-  | { status: "issued"; key: IssuedKey; organisationId: string }
+  | { status: "issued"; key: IssuedKey; organisationId: string; project?: { id: string; name: string; slug: string } | null }
   | { status: "pending" }
   | { status: "expired" }
   | { status: "used" }
@@ -385,6 +444,8 @@ export async function collectPairing(deviceCode: unknown, now = new Date()): Pro
   const pairing = await prisma.agentPairing.findUnique({
     where: { deviceCodeHash },
     select: {
+      projectId: true,
+      requestKeyId: true,
       id: true,
       proposedName: true,
       proposedModel: true,
@@ -422,14 +483,23 @@ export async function collectPairing(deviceCode: unknown, now = new Date()): Pro
       const [activation, agent] = await Promise.all([
         tx.agentActivation.findUnique({
           where: { agentId_organisationId: { agentId, organisationId } },
-          select: { level: true },
+          select: { level: true, deactivatedAt: true, guestEndedAt: true },
         }),
-        tx.agent.findUnique({ where: { id: agentId }, select: { name: true } }),
+        tx.agent.findUnique({ where: { id: agentId }, select: { name: true, revokedAt: true, ownerUserId: true } }),
       ]);
+      if (!agent || agent.revokedAt || agent.ownerUserId !== ownerUserId || !activation || activation.deactivatedAt || activation.guestEndedAt)
+        return { status: "invalid" } as const;
+      const project = pairing.projectId ? await allowedProject(tx, ownerUserId, pairing.projectId, organisationId) : null;
+      if (pairing.projectId && (!project || await tx.projectAgentRemoval.findUnique({
+        where: { projectId_agentId: { agentId, projectId: pairing.projectId } },
+      }))) return { status: "invalid" } as const;
+      if (pairing.requestKeyId && !await tx.agentApiKey.findFirst({ where: { id: pairing.requestKeyId, agentId, revokedAt: null } }))
+        return { status: "invalid" } as const;
       // Sealed like every agent key, so its owner can copy it again from Your agents.
       const key = await insertKey(tx, agentId, organisationId);
       return {
         status: "issued",
+        project,
         key: { agentId, name: agent?.name ?? pairing.proposedName, level: activation?.level ?? pairing.proposedLevel ?? DEFAULT_AGENT_LEVEL, rawKey: key.raw, prefix: key.prefix },
         organisationId,
       } as const;

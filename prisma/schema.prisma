@@ -1533,6 +1533,11 @@ model AgentPairing {
   /// The identity (agent id) the asking agent gave (#agent-reconnect): if the person approving owns that agent,
   /// approving reconnects it with a new key instead of making a new agent.
   reconnectAgentId     String?
+  projectId            String?
+  /// Signed-in requests bind the caller and target. Retry secrets are sealed until approval.
+  requestKeyId         String?
+  sealedRequest        String?
+  @@index([requestKeyId, projectId])
   /// Set when the waiting agent has collected its key; single use.
   consumedAt           DateTime?
   approvedAt           DateTime?

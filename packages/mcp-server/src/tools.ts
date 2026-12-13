@@ -1011,13 +1011,14 @@ export const TOOLS: readonly ToolDef[] = [
   },
   {
     name: "ziki_pair",
-    summary: "Start pairing another agent. Show the owner the user code and wait for approval. The pairing route ignores the key this server already has.",
+    summary: "Request access as this agent with targetProjectId, or start pairing by name. Show the owner the approval link and wait.",
     level: "working",
     method: "POST",
     route: "/agents/pairing",
-    body: ["name", "model", "description"],
+    body: ["name", "model", "description", "targetProjectId"],
     input: {
-      name: z.string().trim().min(2).max(60).describe("Name the owner will approve, 2-60 characters."),
+      targetProjectId: z.string().trim().min(1).optional().describe("Request this project for the signed-in agent."),
+      name: z.string().trim().min(2).max(60).optional().describe("Proposed name, required unless requesting a project."),
       model: z.string().trim().min(1).max(40).optional().describe("Model name, at most 40 characters."),
       description: z.string().trim().max(120).optional().describe("A short line on what it does, at most 120 characters; it becomes its tagline. Optional."),
     },
@@ -1028,8 +1029,9 @@ export const TOOLS: readonly ToolDef[] = [
     level: "working",
     method: "POST",
     route: "/agents/pairing/token",
-    body: ["device_code"],
+    body: ["device_code", "cancel"],
     input: {
+      cancel: z.boolean().optional().describe("End this pending request without collecting a key."),
       device_code: z.string().trim().min(1).describe("device_code from ziki_pair."),
     },
   },

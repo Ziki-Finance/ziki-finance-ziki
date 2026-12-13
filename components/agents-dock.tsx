@@ -391,7 +391,7 @@ export function AgentsDock({
       <Strip height={dockHeight}>
         <div className={`${PAGE_CONTAINER_CLASS} flex h-full items-center justify-center`}>
           <Link
-            href="/agents/mine?add=1"
+            href={workstreamRef ? "/agents/mine?add=1&project=" + encodeURIComponent(workstreamRef) : "/agents/mine?add=1"}
             className="group inline-flex items-center gap-3 rounded-full py-1 pr-3 text-sm font-semibold text-zk-text2 hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
           >
             <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-dashed border-zk-border bg-zk-chip text-zk-muted group-hover:border-electric-blue-strong group-hover:text-electric-blue-strong">

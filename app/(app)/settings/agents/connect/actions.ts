@@ -5,38 +5,42 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth-helpers";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { getSiteUrl } from "@/lib/site-url";
-import { createAgent } from "@/lib/agents/registry";
-import { currentOrganisationIdFor } from "@/lib/organisation-context";
+import { connectionOptions } from "@/lib/agents/connection-options";
+import { startPairing, approvePairing, collectPairing } from "@/lib/agents/pairing";
+import { consumePairingLimit } from "@/lib/agents/rate-limit";
 import { agentBootstrapMessage } from "@/lib/agents/bootstrap-message";
 
 export type StartConnectResult =
-  | { ok: true; agentId: string; name: string; setupText: string }
+  | { ok: true; agentId: string; prefix: string; name: string; setupText: string }
   | { ok: false; error: string };
 
-/**
- * Connect agent, step one: register the named agent and hand back the text
- * the person pastes into it. The text carries the new key, so it is shown once.
- */
-export async function startAgentConnectAction(input: { name: string }): Promise<StartConnectResult> {
+export async function loadConnections(project?: string) {
+  const user = await requireUser();
+  return connectionOptions(user.id, project);
+}
+
+export async function startAgentConnectAction(data: FormData): Promise<StartConnectResult> {
   if (!isAgentPlatformEnabled()) return { ok: false, error: "The agent platform is turned off on this site." };
   const user = await requireUser();
-  // #user-agents: created active in the organisation you are in.
-  const result = await createAgent(user, { name: input.name });
-  if (!result.ok) return { ok: false, error: result.error };
-
-  const organisationId = await currentOrganisationIdFor(user.id);
-  const organisation = organisationId
-    ? await prisma.organisation.findUnique({ where: { id: organisationId }, select: { name: true } })
-    : null;
+  if (await consumePairingLimit("approve", user.id)) return { ok: false, error: "Too many attempts. Try again later." };
+  const selected = String(data.get("agentId") ?? "");
+  const organisationId = String(data.get("organisationId") ?? "");
+  const projectId = String(data.get("projectId") ?? "");
+  if (!selected || !organisationId || !projectId) return { ok: false, error: "Choose an agent and project." };
+  const organisation = await prisma.organisation.findUnique({ where: { id: organisationId }, select: { name: true } });
+  const pairing = await startPairing({ name: selected === "new" ? data.get("name") : "Connect agent" });
+  if (!pairing.ok) return pairing;
+  const approved = await approvePairing(user, pairing.userCode, new Date(), organisationId, undefined, undefined, undefined, undefined, {
+    agentId: selected === "new" ? null : selected, projectId, allowJoin: data.get("allowJoin") === "yes",
+  });
+  if (!approved.ok) return approved;
+  const result = await collectPairing(pairing.deviceCode);
+  if (result.status !== "issued") return { ok: false, error: "Could not finish connecting. Choose your agent and retry." };
   revalidatePath("/agents/mine");
   return {
-    ok: true,
-    agentId: result.key.agentId,
-    name: result.key.name,
+    ok: true, agentId: result.key.agentId, name: result.key.name, prefix: result.key.prefix,
     setupText: agentBootstrapMessage({
-      origin: getSiteUrl(),
-      apiKey: result.key.rawKey,
-      organisationName: organisation?.name ?? null,
+      origin: getSiteUrl(), apiKey: result.key.rawKey, organisationName: organisation?.name, projectId,
     }),
   };
 }
@@ -54,13 +58,14 @@ const LAST_USED_SLACK_MS = 60_000;
 export async function checkAgentConnectedAction(
   agentId: string,
   since?: string,
+  prefix?: string,
 ): Promise<{ connected: false } | { connected: true; username: string }> {
   const user = await requireUser();
   const from = since ? new Date(Date.parse(since) - LAST_USED_SLACK_MS) : null;
   const key = await prisma.agentApiKey.findFirst({
     where: {
       agent: { id: agentId, ownerUserId: user.id, revokedAt: null },
-      revokedAt: null,
+      revokedAt: null, prefix,
       lastUsedAt: from && !Number.isNaN(from.getTime()) ? { gt: from } : { not: null },
     },
     select: { agent: { select: { username: true } } },

@@ -4,7 +4,8 @@ import { clientRateLimitKey, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { PAIRING_LINK_MESSAGE } from "@/lib/agents/pairing-link";
 import { absoluteUrl } from "@/lib/site-url";
 import { consumePairingLimit } from "@/lib/agents/rate-limit";
-import { PAIRING_POLL_INTERVAL, pairingApprovalPath, startPairing } from "@/lib/agents/pairing";
+import { PAIRING_POLL_INTERVAL, pairingApprovalPath, startPairing, requestProject } from "@/lib/agents/pairing";
+import { requireAgent, agentErrorResponse } from "@/lib/agents/require-agent";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { agentPlatformDisabledResponse } from "@/lib/agents/platform-gate";
 
@@ -34,9 +35,18 @@ export async function POST(req: NextRequest) {
   // #505: switched off means switched off, not just hidden in Settings.
   if (!isAgentPlatformEnabled()) return agentPlatformDisabledResponse();
   const body = (await req.json().catch(() => null)) as
-    | { name?: unknown; model?: unknown; description?: unknown; level?: unknown; instructions?: unknown; agent_id?: unknown }
+    | { name?: unknown; model?: unknown; description?: unknown; level?: unknown; instructions?: unknown; agent_id?: unknown; targetProjectId?: unknown }
     | null;
-  const result = await startPairing({
+  let result;
+  if (body?.targetProjectId !== undefined) {
+    if (typeof body.targetProjectId !== "string" || !body.targetProjectId || body.targetProjectId.length > 191)
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    try {
+      result = await requestProject(await requireAgent(req), body.targetProjectId);
+    } catch (error) {
+      return agentErrorResponse(error);
+    }
+  } else result = await startPairing({
     name: body?.name,
     model: body?.model,
     description: body?.description,

@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth-helpers";
 import { isAgentLevel } from "@/lib/agents/levels";
 import type { AgentLevel } from "@prisma/client";
 import { consumePairingLimit } from "@/lib/agents/rate-limit";
-import { approvePairing, findPendingPairing, reconnectingAgent } from "@/lib/agents/pairing";
+import { denyPairing, approvePairing, findPendingPairing, reconnectingAgent } from "@/lib/agents/pairing";
 import { prisma } from "@/lib/prisma";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { activateAgent, createAgent, deactivateAgent, deleteAgent, regenerateKey, setAgentLevel } from "@/lib/agents/registry";
@@ -135,7 +135,9 @@ export type PairingActionResult =
       instructions: string | null;
       /** The name of the person's own agent this reconnects (#agent-reconnect); null makes a new agent. */
       reconnecting: string | null;
+      projectId: string | null;
     }
+  | { ok: true; step: "denied" }
   | { ok: true; step: "done"; name: string }
   | { ok: false; error: string };
 
@@ -152,7 +154,12 @@ export async function pairAgentAction(
   if (await consumePairingLimit("approve", user.id)) return { ok: false, error: RATE_LIMIT_MESSAGE };
 
   const code = String(formData.get("code") ?? "");
+  if (formData.get("intent") === "deny") {
+    return await denyPairing(code, user.id) ? { ok: true, step: "denied" } : { ok: false, error: "This request is no longer available." };
+  }
   if (formData.get("intent") === "approve") {
+    const chosen = String(formData.get("agentId") ?? "");
+    if (!chosen) return { ok: false, error: "Choose an agent." };
     // The owner names it, may describe it, and picks the organisation it joins; the rest is set later in its settings.
     const organisationId = formData.get("organisationId");
     const result = await approvePairing(
@@ -164,6 +171,7 @@ export async function pairAgentAction(
       undefined,
       formData.get("name") ?? undefined,
       formData.get("description") ?? undefined,
+      { agentId: chosen === "new" ? null : chosen, projectId: String(formData.get("projectId") ?? ""), allowJoin: formData.get("allowJoin") === "yes" },
     );
     if (!result.ok) return result;
     revalidatePath("/agents/mine");
@@ -183,7 +191,8 @@ export async function pairAgentAction(
     description: pending.proposedDescription,
     level: pending.proposedLevel ?? "working",
     instructions: pending.proposedInstructions,
-    reconnecting: (await reconnectingAgent(prisma, pending.reconnectAgentId, user.id))?.name ?? null,
+    reconnecting: (await reconnectingAgent(prisma, pending.reconnectAgentId, user.id))?.id ?? null,
+    projectId: pending.projectId,
   };
 }
 

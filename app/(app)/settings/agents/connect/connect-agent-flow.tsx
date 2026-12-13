@@ -6,10 +6,11 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { copyText } from "@/lib/clipboard";
 import { agentModalHref } from "@/lib/header-nav";
-import { checkAgentConnectedAction, startAgentConnectAction } from "./actions";
+import { useProjectRef } from "@/lib/use-project-ref";
+import type { ConnectionOptions } from "@/lib/agents/connection-options";
+import { ConnectionPicker } from "./connection-picker";
+import { loadConnections, checkAgentConnectedAction, startAgentConnectAction } from "./actions";
 import {
-  agentsInputClass,
-  agentsLabelClass,
   agentsMutedClass,
   agentsPrimaryBtn,
   agentsSecondaryBtn,
@@ -34,6 +35,7 @@ export function ConnectAgentFlow({
   next,
   openOnLoad = false,
   closeHref,
+  initial,
 }: {
   /** False until you are in an organisation: the agent is created active there. */
   ready: boolean;
@@ -43,14 +45,16 @@ export function ConnectAgentFlow({
   openOnLoad?: boolean;
   /** Where closing it goes (My agents without ?add=1). */
   closeHref?: string;
+  initial?: ConnectionOptions;
 }) {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(openOnLoad);
   const [step, setStep] = useState<Step>("name");
-  const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [agent, setAgent] = useState<{ id: string; name: string; setupText: string } | null>(null);
+  const [options, setOptions] = useState<ConnectionOptions | null>(initial ?? null);
+  const ref = useProjectRef();
+  const [agent, setAgent] = useState<{ id: string; prefix: string; name: string; setupText: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -66,7 +70,7 @@ export function ConnectAgentFlow({
     if (step !== "copy" || !open || !agentId) return;
     let cancelled = false;
     const check = async () => {
-      const result = await checkAgentConnectedAction(agentId);
+      const result = await checkAgentConnectedAction(agentId, undefined, agent?.prefix);
       if (cancelled || !result.connected) return;
       setUsername(result.username);
       setStep("connected");
@@ -77,7 +81,7 @@ export function ConnectAgentFlow({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [step, open, agentId]);
+  }, [step, open, agentId, agent?.prefix]);
 
   // Connected: let the robot dance, then go on to the agent's page (or where the caller asked).
   const destination = next ?? (username ? agentModalHref(username) : null);
@@ -97,12 +101,13 @@ export function ConnectAgentFlow({
   /** Every opening starts from a blank name. */
   function openDialog() {
     setStep("name");
-    setName("");
+    setOptions(null);
     setError(null);
     setAgent(null);
     setCopied(false);
     setUsername(null);
     setOpen(true);
+    loadConnections(ref ?? undefined).then(setOptions).catch(() => setError("Could not load projects. Close and try again."));
   }
 
   function close() {
@@ -110,17 +115,16 @@ export function ConnectAgentFlow({
     if (closeHref) router.replace(closeHref, { scroll: false });
   }
 
-  function handleCreate(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function handleCreate(data: FormData) {
     if (!ready) return;
     setError(null);
     startTransition(async () => {
-      const result = await startAgentConnectAction({ name: name.trim() });
+      const result = await startAgentConnectAction(data).catch(() => ({ ok: false as const, error: "Connection interrupted. Reopen to check your agents and retry." }));
       if (!result.ok) {
         setError(result.error);
         return;
       }
-      setAgent({ id: result.agentId, name: result.name, setupText: result.setupText });
+      setAgent({ id: result.agentId, prefix: result.prefix, name: result.name, setupText: result.setupText });
       setStep("copy");
     });
   }
@@ -148,39 +152,14 @@ export function ConnectAgentFlow({
             event.preventDefault();
             close();
           }}
-          className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-6 text-zk-text shadow-none backdrop:bg-black/50"
+          className="m-auto w-[min(38rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-6 text-zk-text shadow-none backdrop:bg-black/50"
         >
           {step === "name" ? (
-            <form onSubmit={handleCreate} className="space-y-4">
-              <h2 id="connect-agent-title" className="text-lg font-extrabold">
-                Name your agent
-              </h2>
-              <div className="space-y-1.5">
-                <label htmlFor="connect-agent-name" className={agentsLabelClass}>
-                  Agent name
-                </label>
-                <input
-                  id="connect-agent-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="e.g. Claude"
-                  required
-                  // The dialog opens for this one field.
-                  // eslint-disable-next-line jsx-a11y/no-autofocus
-                  autoFocus
-                  className={agentsInputClass}
-                />
-              </div>
-              {error ? <p role="alert" className="text-sm font-semibold text-zk-bad-fg">{error}</p> : null}
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={close} className={agentsSecondaryBtn}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={isPending || !name.trim()} className={agentsPrimaryBtn}>
-                  {isPending ? "Creating…" : "Continue"}
-                </button>
-              </div>
-            </form>
+            <div className="space-y-4">
+              <h2 id="connect-agent-title" className="text-xl font-extrabold">Connect an agent</h2>
+              {options ? <ConnectionPicker options={options} submit={handleCreate} pending={isPending} error={error} cancel={close} />
+                : <><p role="status">{error ?? "Loading agents…"}</p><button className={agentsSecondaryBtn} onClick={close}>Cancel</button></>}
+            </div>
           ) : null}
 
           {step === "copy" && agent ? (

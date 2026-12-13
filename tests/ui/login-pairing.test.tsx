@@ -115,15 +115,17 @@ describe("the sign-in form's code step (#648)", () => {
 });
 
 describe("pairing an agent (#431)", () => {
+  const options = {
+    organisations: ["ziki", "acme"].map(slug => ({ id: "org-" + slug, name: slug, slug, projects: [{ id: slug, name: slug, slug }] })),
+    agents: [], atLimit: false, initialOrg: "org-ziki", initialProject: "ziki", invalidTarget: false,
+  };
   const renderForm = (instructions: string | null) =>
     render(
       <PairForm
         initialCode="ABCD-2345"
-        pending={{ name: "Ada's Claude", model: "Claude", description: null, level: "working", instructions, reconnecting: null }}
+        pending={{ name: "Ada's Claude", model: "Claude", description: null, level: "working", instructions, reconnecting: null, projectId: null }}
         unknownCode={false}
-        organisations={[{ id: "org-ziki", name: "Ziki" }, { id: "org-acme", name: "Acme" }]}
-        currentOrganisationId="org-ziki"
-        limitAgents={null}
+        options={options}
       />,
     );
 
@@ -131,11 +133,12 @@ describe("pairing an agent (#431)", () => {
     pairAgentAction.mockReset();
     pairAgentAction.mockResolvedValue({ ok: false, error: "Open an organisation first." });
     renderForm("Focus on desktop bugs.");
+    fireEvent.click(screen.getByRole("button", { name: /New agent/ }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Desktop fixer" } });
     fireEvent.change(screen.getByLabelText("Organisation"), { target: { value: "org-acme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
     await screen.findByText("Open an organisation first.");
-    fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
     await waitFor(() => expect(pairAgentAction).toHaveBeenCalledTimes(2));
     const resubmitted = pairAgentAction.mock.calls[1][1] as FormData;
     expect(resubmitted.get("name")).toBe("Desktop fixer");
@@ -143,27 +146,26 @@ describe("pairing an agent (#431)", () => {
     expect(resubmitted.get("instructions")).toBe("Focus on desktop bugs.");
   });
 
-  it("lists the agents to delete while at the cap, and not once this one is approved", async () => {
+  it("can pick an existing agent on a fresh install at the cap", async () => {
     pairAgentAction.mockReset();
-    pairAgentAction.mockResolvedValue({ ok: true, step: "done", name: "Ada's Claude" });
-    render(
-      <PairForm
-        initialCode="ABCD-2345"
-        pending={{ name: "Ada's Claude", model: "Claude", description: null, level: "working", instructions: null, reconnecting: null }}
-        unknownCode={false}
-        organisations={[{ id: "org-ziki", name: "Ziki" }]}
-        currentOrganisationId="org-ziki"
-        limitAgents={[{ id: "a1", name: "Old bot", model: null, lastActiveAt: null, claimsLast30Days: 0 }]}
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Approve agent" }));
-    await screen.findByText("Agent approved");
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    pairAgentAction.mockResolvedValue({ ok: true, step: "done", name: "Old bot" });
+    render(<PairForm initialCode="ABCD-2345"
+      pending={{ name: "Desktop", model: null, description: null, level: "working", instructions: null, reconnecting: null, projectId: null }}
+      unknownCode={false} options={{ ...options, atLimit: true, agents: [
+        { id: "a1", name: "Old bot", count: 3, history: [], avatar: null, active: ["org-ziki"], blocked: [], removed: [] },
+      ] }} />);
+    fireEvent.click(screen.getByRole("button", { name: /New agent/ }));
+    expect(screen.getByRole("button", { name: "Create agent" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Old bot/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Connect Old bot" }));
+    await screen.findByText("Old bot connected");
+    const data = pairAgentAction.mock.calls[0][1] as FormData;
+    expect(data.get("agentId")).toBe("a1");
+    expect(data.get("projectId")).toBe("ziki");
   });
 
   it("formats the pairing code and won't continue until it is valid", () => {
-    render(<PairForm initialCode="" pending={null} unknownCode={false} organisations={[{ id: "org-ziki", name: "Ziki" }]} currentOrganisationId="org-ziki" limitAgents={null} />);
+    render(<PairForm initialCode="" pending={null} unknownCode={false} options={options} />);
     const input = screen.getByLabelText(/Pairing code/) as HTMLInputElement;
     expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(input, { target: { value: "abcd2345" } });

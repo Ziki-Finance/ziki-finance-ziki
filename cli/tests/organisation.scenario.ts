@@ -198,6 +198,20 @@ describe("the organisation around the issues", () => {
       expect(JSON.stringify(pending.json)).toMatch(/authorization_pending|pending/);
     });
 
+    it("reuses a signed-in project request until it is cancelled", async context => {
+      const request = () => ziki("pair", "--target-project-id", projectId, "--as", "ada");
+      const first = await request();
+      skipIfPairingLimited(first, context);
+      expect(first.code, first.out).toBe(0);
+      const code = first.json.device_code;
+      expect(code).toBeTruthy();
+      expect((await request()).json.device_code).toEqual(code);
+      const cancel = await ziki("collect-pairing-token", "--device-code", code, "--cancel", "--as", "ada");
+      expect(cancel.json.cancelled).toBe(true);
+      const ended = await ziki("collect-pairing-token", "--device-code", code, "--as", "ada");
+      expect(ended.json.body.error).toBe("invalid_grant");
+    });
+
     it("accepts an old role name at pairing and maps it to a class", async (context) => {
       const legacy = await ziki("request", "POST", "/api/v1/agents/pairing", "--body", JSON.stringify({ name: unique("Legacy"), level: "contributor" }), "--as", "ada");
       skipIfPairingLimited(legacy, context);

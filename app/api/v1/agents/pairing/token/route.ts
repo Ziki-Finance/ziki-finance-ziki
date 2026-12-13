@@ -6,6 +6,7 @@ import { collectPairing } from "@/lib/agents/pairing";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { agentPlatformDisabledResponse } from "@/lib/agents/platform-gate";
 import { prisma } from "@/lib/prisma";
+import { hashSecret } from "@/lib/agents/keys";
 import { SAVE_CREDENTIALS_MESSAGE, WATCH_WORK_MESSAGE } from "@/lib/agents/pairing-link";
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -26,7 +27,12 @@ export async function POST(req: NextRequest) {
 
   // #505: switched off means switched off, not just hidden in Settings.
   if (!isAgentPlatformEnabled()) return agentPlatformDisabledResponse();
-  const body = (await req.json().catch(() => null)) as { device_code?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { device_code?: unknown; cancel?: unknown } | null;
+  if (body?.cancel === true) {
+    if (typeof body.device_code === "string" && body.device_code.length <= 200)
+      await prisma.agentPairing.deleteMany({ where: { deviceCodeHash: hashSecret(body.device_code), consumedAt: null } });
+    return NextResponse.json({ cancelled: true }, { headers: NO_STORE });
+  }
   const result = await collectPairing(body?.device_code);
   switch (result.status) {
     case "issued": {
@@ -39,6 +45,7 @@ export async function POST(req: NextRequest) {
           agent: { id: result.key.agentId, name: result.key.name, level: result.key.level },
           // #user-agents: the key works in every project of this organisation; GET /api/v1/agents/me lists them with their work URLs.
           organisation_id: result.organisationId,
+          project: result.project ? { id: result.project.id, name: result.project.name, slug: result.project.slug } : null,
           org_slug: organisation?.slug ?? null,
           message: `${SAVE_CREDENTIALS_MESSAGE} Confirm with GET /api/v1/agents/me. ${WATCH_WORK_MESSAGE}`,
         },
@@ -62,7 +69,7 @@ export async function POST(req: NextRequest) {
       );
     case "invalid":
       return NextResponse.json(
-        { error: "invalid_grant", message: "Unknown device code." },
+        { error: "invalid_grant", message: "The connection was denied, cancelled or is no longer available." },
         { status: 400, headers: NO_STORE },
       );
   }

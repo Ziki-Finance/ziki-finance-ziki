@@ -22,6 +22,7 @@ function setupSteps(site: string): string {
 export function agentBootstrapMessage(input: {
   origin: string;
   apiKey: string;
+  projectId?: string;
   /** The organisation the key works in (#user-agents): every project there. */
   organisationName?: string | null;
 }): string {
@@ -36,7 +37,7 @@ API key: ${input.apiKey}
 Confirm with GET ${site}/api/v1/agents/me and header Authorization: Bearer ${input.apiKey}, and use that key for every request. It works in every project of ${organisation}.
 
 Then save the key and your agent id (the id in that response) in your key file, so you never need me to paste it again:
-${keyFileGuide()}
+${input.projectId ? keyFileGuide().replace('"projectId": null', '"projectId": ' + JSON.stringify(input.projectId)) + "\nStart in this project and keep any other organisation credentials separate." : keyFileGuide()}
 
 ${setupSteps(site)}`;
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ConnectAgentFlow } from "@/app/(app)/settings/agents/connect/connect-agent-flow";
+import { connectionOptions } from "@/lib/agents/connection-options";
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
@@ -49,7 +50,7 @@ const CREATE_AGENT_HREF = "/agents/mine?add=1";
 export default async function AgentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ agent?: string | string[]; connect?: string | string[]; tab?: string | string[]; add?: string | string[] }>;
+  searchParams: Promise<{ agent?: string | string[]; connect?: string | string[]; tab?: string | string[]; project?: string; add?: string | string[] }>;
 }) {
   if (!isAgentPlatformEnabled()) {
     return (
@@ -211,7 +212,7 @@ export default async function AgentsPage({
         </AgentModal>
       ) : null}
       {/* Add Agent: name it, copy one piece of text into it, and it connects (#agent-connect). */}
-      {query.add === "1" && organisationId && !openAgent ? <ConnectAgentFlow ready openOnLoad closeHref={MANAGE_AGENTS_HREF} /> : null}
+      {query.add === "1" && organisationId && !openAgent ? <ConnectAgentFlow ready initial={await connectionOptions(user.id, query.project)} openOnLoad closeHref={MANAGE_AGENTS_HREF} /> : null}
       <OnCallInvites userId={user.id} />
       <OnCallSetup userId={user.id} />
       {/* With agents listed, the list puts the search beside this heading and Add Agent under it. */}
