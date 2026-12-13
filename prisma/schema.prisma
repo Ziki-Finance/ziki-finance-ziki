@@ -784,6 +784,9 @@ model Attachment {
   contentType           String
   size                  Int
   data                  Bytes
+  /// Voice notes stay on the attachment, under its permissions and deletion rules.
+  transcriptionStatus   String?
+  transcript            String?
   createdAt             DateTime               @default(now())
   uploader              User                   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
   bug                   Bug?                   @relation(fields: [bugId], references: [id], onDelete: Cascade)
@@ -4709,7 +4712,7 @@ model RepositoryFileList {
 /// separate worker could run the same jobs later.
 model BackgroundJob {
   id        String    @id @default(cuid())
-  /// What to do: `github.event` or `github.sweep` (lib/jobs/handlers.ts).
+  /// Registered job kind, including audio.transcribe (lib/jobs/handlers.ts).
   kind      String
   /// Unique per kind, so the same work is queued once: a webhook's delivery id, an installation's sweep window.
   key       String

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { transcribeRecording } from "@/lib/jobs/audio";
 
 /**
  * #llm-budget: every LLM call is charged to its organisation's daily allowance, and nobody gets past it. The worst
@@ -418,6 +419,28 @@ describe("charging an LLM call to the organisation's daily allowance", () => {
     expect(outcomes.filter((o) => o.status === "structured")).toHaveLength(fits);
     expect(outcomes.filter((o) => o.status === "budget_exhausted")).toHaveLength(20 - fits);
     expect(spent("org-a")).toBe(fits * USAGE_COST);
+  });
+
+  it("charges speech once to the filing organisation and refuses it without allowance", async () => {
+    const model = "openai/whisper-large-v3-turbo";
+    store.rates.set(model, { model, inputUsdPerMillion: new Prisma.Decimal(3), outputUsdPerMillion: new Prisma.Decimal(0) });
+    vi.stubEnv("OPEN_ROUTER_KEY", "mock-speech");
+    const send = vi.fn(async () => Response.json({ text: "Save is broken.", usage: { seconds: 5.94, cost: 0.00001979 } }));
+    vi.stubGlobal("fetch", send);
+    try {
+      const file = { contentType: "audio/mpeg", data: new Uint8Array([0x49, 0x44, 0x33]) };
+      const actor = { organisationId: "org-a", agentId: "agent-a" };
+      expect(await transcribeRecording(file, actor, "voice")).toMatchObject({ transcriptionStatus: "ready" });
+      expect(usages()).toMatchObject([{ bugId: "voice", status: "settled", purpose: "audio_transcription", costMicroUsd: 18 }]);
+      expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - 18);
+      expect((await llmBudgetFor("org-b")).usedMicroUsd).toBe(0);
+      store.settings = { freeDailyMicroUsd: 18, paidDailyMicroUsd: 18 };
+      expect(await transcribeRecording(file, actor, "another")).toEqual({ transcriptionStatus: "budget_exhausted" });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(spent("org-a")).toBe(18);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("refuses once the day's allowance can't cover another call, and makes no call", async () => {

@@ -277,22 +277,7 @@ const EXTRA_TOOLS: readonly CliTool[] = [
   },
 ];
 
-/**
- * #llm-budget: `POST /api/v1/issues/llm-structured` takes exactly what `ziki_create_issue` does; Ziki's LLM writes the
- * ticket up first, charged to the organisation's daily LLM allowance.
- */
-const createTicket = (TOOLS as readonly CliTool[]).find((tool) => tool.name === "ziki_create_issue");
-const LLM_TOOLS: readonly CliTool[] = createTicket
-  ? [{
-      ...createTicket,
-      name: "ziki_create_issue_llm_structured",
-      summary:
-        "File a ticket as ziki_create_issue does, but Ziki's LLM first writes the title and description up as a structured report (summary, problem, proposed solution, acceptance criteria). Each call is charged to the organisation's daily LLM allowance: when it is used up the answer is 402 llm_budget_exhausted (with upgradeUrl) and nothing is created. Marketing tasks, security findings and descriptions already in the standard headings are saved as sent, free. The answer adds llm: structured, usage (tokens, costUsd) and budget (allowanceUsd, usedUsd, remainingUsd).",
-      route: "/issues/llm-structured",
-    }]
-  : [];
-
-export const CLI_TOOLS: readonly CliTool[] = [...(TOOLS as readonly CliTool[]), ...EXTRA_TOOLS, ...LLM_TOOLS];
+export const CLI_TOOLS: readonly CliTool[] = [...(TOOLS as readonly CliTool[]), ...EXTRA_TOOLS];
 
 export function commandName(tool: Pick<CliTool, "name">): string {
   return tool.name.replace(/^ziki_/, "").replace(/_/g, "-");

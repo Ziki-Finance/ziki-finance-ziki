@@ -10,6 +10,18 @@ export type AttachmentView = {
   filename: string;
   contentType: string;
   size: number;
+  transcript?: string | null;
+  transcriptionStatus?: string | null;
+};
+
+const voiceStatus: Record<string, string> = {
+  pending: "Transcribing…",
+  failed: "Transcription failed after several attempts.",
+  silent: "No speech detected.",
+  unreadable: "This recording could not be read.",
+  unavailable: "Transcription is unavailable.",
+  budget_exhausted: "The daily AI allowance is used up.",
+  withheld: "Transcript hidden because it may contain a credential.",
 };
 
 /** A plain left click opens the preview; ctrl/cmd/shift/alt or middle clicks keep the link's own new-tab behaviour. */
@@ -90,6 +102,14 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
               <audio controls preload="metadata" src={href(a.id)} className="h-9 w-full" aria-label={`Play ${a.filename}`}>
                 <a href={href(a.id)}>{a.filename}</a>
               </audio>
+              {a.transcript ? (
+                <details className="text-sm text-zk-text">
+                  <summary className="cursor-pointer text-zk-text2">Transcript</summary>
+                  <p className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words">{a.transcript}</p>
+                </details>
+              ) : a.transcriptionStatus ? (
+                <span className="text-xs text-zk-muted">{voiceStatus[a.transcriptionStatus]}</span>
+              ) : null}
             </li>
           ))}
         </ul>

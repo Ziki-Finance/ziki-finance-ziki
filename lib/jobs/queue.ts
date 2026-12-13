@@ -21,9 +21,9 @@ export const MAX_ATTEMPTS = 8;
 export const STALE_LOCK_MS = 10 * 60_000;
 export const KEEP_DONE_MS = 14 * 24 * 60 * 60_000;
 
-export type JobKind = "github.event" | "github.sweep" | "github.merge-recheck" | "github.file-list";
+export type JobKind = "github.event" | "github.sweep" | "github.merge-recheck" | "github.file-list" | "audio.transcribe";
 export type ClaimedJob = { id: string; kind: string; key: string; payload: Prisma.JsonValue; attempts: number };
-export type JobHandler = (payload: Prisma.JsonValue) => Promise<void>;
+export type JobHandler = (payload: Prisma.JsonValue, attempt: number) => Promise<void>;
 
 /** How long after a failed attempt the job runs again: 1, 2, 4 … minutes, at most 6 hours. Pure: tested on its own. */
 export function retryDelayMs(attempts: number): number {
@@ -31,8 +31,8 @@ export function retryDelayMs(attempts: number): number {
 }
 
 /** Queue `kind` once for `key`. Returns false when it was already queued. */
-export async function enqueue(kind: JobKind, key: string, payload: Prisma.InputJsonValue, runAt: Date = new Date()): Promise<boolean> {
-  const created = await prisma.backgroundJob.createMany({ data: [{ kind, key, payload, runAt }], skipDuplicates: true });
+export async function enqueue(kind: JobKind, key: string, payload: Prisma.InputJsonValue, runAt: Date = new Date(), db: Pick<Prisma.TransactionClient, "backgroundJob"> = prisma): Promise<boolean> {
+  const created = await db.backgroundJob.createMany({ data: [{ kind, key, payload, runAt }], skipDuplicates: true });
   return created.count === 1;
 }
 
@@ -90,7 +90,7 @@ export async function drainJobs(
       const handler = handlers[job.kind];
       try {
         if (!handler) throw new Error(`No handler for job kind ${job.kind}.`);
-        await handler(job.payload);
+        await handler(job.payload, job.attempts);
         await finish(job, null);
         ran++;
       } catch (error) {

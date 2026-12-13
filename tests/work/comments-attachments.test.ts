@@ -36,6 +36,8 @@ vi.mock("@/lib/prisma", () => ({
     membership: { findUnique: vi.fn() },
     projectMembership: { findUnique: vi.fn() },
     attachment: {
+      findFirst: vi.fn(),
+      updateMany: vi.fn(),
       findUnique: vi.fn(),
       delete: vi.fn(),
       create: vi.fn(async ({ data }: { data: { filename: string; contentType: string; size: number } }) => ({ id: "att-new", filename: data.filename, contentType: data.contentType, size: data.size })),
@@ -57,6 +59,8 @@ import { prisma } from "@/lib/prisma";
 import { GET, DELETE } from "@/app/api/attachments/[id]/route";
 import { POST as upload } from "@/app/api/uploads/route";
 import { checkAttachment } from "@/lib/attachments";
+import { transcribeAudioJob } from "@/lib/jobs/audio";
+import { MAX_ATTEMPTS } from "@/lib/jobs/queue";
 import { canDeleteComment, canEditComment } from "@/lib/comment-permissions";
 import { markLineCommentAddressed, parsePatch } from "@/lib/line-comments";
 
@@ -291,6 +295,64 @@ describe("audio attachments", () => {
 
     const beyond = await GET(new NextRequest("http://localhost:3000/api/attachments/att-1", { headers: { range: "bytes=500-" } }), { params: Promise.resolve({ id: "att-1" }) });
     expect(beyond.status).toBe(416);
+  });
+});
+
+vi.mock("@/lib/llm-budget", () => ({
+  reserveLlmBudget: async () => ({ ok: true, reservation: { id: "speech" } }),
+  settleLlmUsage: vi.fn(), releaseLlmReservation: vi.fn(), linkLlmUsageToTicket: vi.fn(),
+}));
+
+describe("background voice notes", () => {
+  const job = { bugId: "ticket", commentId: "comment", fileIds: ["voice"], writeReport: false };
+  const read = vi.mocked(prisma.attachment.findFirst) as unknown as ReturnType<typeof vi.fn>;
+  const write = vi.mocked(prisma.attachment.updateMany) as unknown as ReturnType<typeof vi.fn>;
+
+  async function processNote(response: Response, attempt = 1, status = "pending") {
+    const ticket = vi.mocked(prisma.bug.findFirst) as unknown as ReturnType<typeof vi.fn>;
+    ticket.mockResolvedValueOnce({ organisationId: "org" });
+    write.mockReset().mockResolvedValue({ count: 1 });
+    read.mockReset().mockResolvedValueOnce({ transcriptionStatus: status, comment: { agentId: "author" } })
+      .mockResolvedValueOnce({ contentType: "audio/webm", data: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]) });
+    const fetchSpeech = vi.fn(async () => response);
+    vi.stubEnv("OPEN_ROUTER_KEY", "test-only");
+    vi.stubGlobal("fetch", fetchSpeech);
+    try {
+      await transcribeAudioJob(job, attempt);
+      return fetchSpeech.mock.calls.length;
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }
+
+  it("keeps the transcript with the recording and never pays again for a completed file", async () => {
+    await processNote(Response.json({ text: "  Save is broken. ", usage: { seconds: 2 } }));
+    expect(write.mock.calls[0][0].data).toEqual({ transcriptionStatus: "ready", transcript: "Save is broken." });
+    expect(await processNote(new Response(), 2, "ready")).toBe(0);
+    expect(write.mock.calls).toHaveLength(0);
+  });
+
+  it("stops before reading audio if the parent is deleted or no longer eligible", async () => {
+    const ticket = vi.mocked(prisma.bug.findFirst) as unknown as ReturnType<typeof vi.fn>;
+    ticket.mockResolvedValueOnce(null);
+    read.mockReset();
+    await transcribeAudioJob(job, 1);
+    expect(read.mock.calls).toHaveLength(0);
+  });
+
+  it("keeps an unreadable recording without retrying a format error", async () => {
+    await processNote(new Response("private diagnostics", { status: 415 }));
+    expect(write.mock.calls[0][0].data).toEqual({ transcriptionStatus: "unreadable" });
+  });
+
+  it("keeps silence distinct from a service failure and never stores provider diagnostics", async () => {
+    await processNote(Response.json({ text: " ", usage: { seconds: 1 } }));
+    expect(write.mock.calls[0][0].data).toEqual({ transcriptionStatus: "silent" });
+    await expect(processNote(new Response("private diagnostics", { status: 503 }))).rejects.toThrow(/^Audio transcription will retry$/);
+    expect(write.mock.calls).toHaveLength(0);
+    await processNote(new Response("private diagnostics", { status: 503 }), MAX_ATTEMPTS);
+    expect(write.mock.calls[0][0].data).toEqual({ transcriptionStatus: "failed" });
   });
 });
 

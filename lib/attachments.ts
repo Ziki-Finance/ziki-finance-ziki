@@ -165,7 +165,7 @@ export function sanitizeFilename(name: string, contentType = ""): string {
   return `attachment.${ext}`;
 }
 
-const AUDIO_FILE_EXTENSION: Record<string, string> = {
+export const AUDIO_FILE_EXTENSION: Record<string, string> = {
   "audio/mpeg": "mp3",
   "audio/aac": "aac",
   "audio/ogg": "ogg",

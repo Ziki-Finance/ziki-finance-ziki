@@ -11,6 +11,19 @@ import { ok, refused, unique } from "./helpers";
 const headed = "## Summary\nSave does nothing.\n\n## Problem\nPressing Save loses the change.\n\n## Acceptance Criteria\n- [ ] Save keeps the change";
 
 describe("filing a ticket through the LLM endpoint", () => {
+  it("accepts a recording alone, returns the pending ticket and replays the same upload", async () => {
+    const bytes = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
+    const file = await ok("ada", "upload-attachment", { filename: "report.webm", dataBase64: bytes.toString("base64") });
+    const attachmentIds = [file.attachment?.id ?? file.id];
+    const flags = { attachmentIds, idempotencyKey: randomUUID() };
+    const created = await ok("ada", "create-issue-llm-structured", flags);
+    expect(created.issue.status).toBe("feedback");
+    expect(created.llm).toMatchObject({ queued: true, charged: false });
+    expect(created.issue.attachments).toMatchObject([{ id: attachmentIds[0], transcriptionStatus: "pending", transcript: null }]);
+    const repeated = await ok("ada", "create-issue-llm-structured", flags);
+    expect(repeated).toMatchObject({ replayed: true, issue: { id: created.issue.id } });
+  });
+
   it("saves an already structured ticket as sent, uncharged, and reports the budget", async () => {
     const created = await ok("ada", "create-issue-llm-structured", {
       title: unique("CLI llm: save does nothing"),

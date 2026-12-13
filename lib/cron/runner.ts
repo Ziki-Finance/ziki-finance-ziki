@@ -238,7 +238,8 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     // jobs that are due (webhook events, sweeps), and delete finished ones after two weeks.
     try {
       const sweepsQueued = await scheduleGitHubSweeps();
-      const jobs = await drainJobs(JOB_HANDLERS, { budgetMs: 40_000 });
+      // Take one at a time so long voice notes never strand a batch of locked jobs.
+      const jobs = await drainJobs(JOB_HANDLERS, { budgetMs: 40_000, batch: 1 });
       const pruned = await pruneDoneJobs();
       const res = { sweepsQueued, ...jobs, pruned };
       recordSweepSuccess("githubStatus");

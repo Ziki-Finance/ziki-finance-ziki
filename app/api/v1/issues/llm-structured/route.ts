@@ -4,7 +4,8 @@ import { agentIssueRequest } from "@/lib/agent-api/issues";
 import { createAgentTicket } from "@/lib/agent-api/file-ticket";
 
 /**
- * POST JSON (or multipart) exactly as `POST /api/v1/issues`, but Ziki's LLM writes the title and description up as a
+ * Voice reports accept audio alone or with notes. They return a ticket immediately and queue the write-up.
+ * Otherwise POST JSON (or multipart) as `POST /api/v1/issues`, but Ziki's LLM writes the title and description up as a
  * structured ticket before it is saved (#llm-budget). Each call is charged to the organisation's daily LLM allowance;
  * when that is used up it is `402 llm_budget_exhausted` and nothing is created. A marketing task, a security finding
  * or a body already in the standard headings is saved as sent, without a call. The response adds `llm`: what was

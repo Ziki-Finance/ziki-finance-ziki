@@ -52,7 +52,7 @@ const idempotencyKey = z
 const cursor = z.string().optional().describe("Opaque cursor from a previous response.");
 const wait = z.number().int().min(0).max(25).optional().describe("Long-poll seconds (0-25); returns as soon as something new arrives.");
 
-export const TOOLS: readonly ToolDef[] = [
+const baseTools: readonly ToolDef[] = [
   {
     name: "ziki_get_work",
     summary:
@@ -1952,6 +1952,23 @@ export const TOOLS: readonly ToolDef[] = [
       closeReason: z
         .enum(["duplicate", "outdated", "dismissed", "expired", "policy"])
         .describe("Reason for closing the thread."),
+    },
+  },
+];
+
+const createTicket = baseTools.find(tool => tool.name === "ziki_create_issue")!;
+export const TOOLS: readonly ToolDef[] = [
+  ...baseTools,
+  {
+    ...createTicket,
+    name: "ziki_create_issue_llm_structured",
+    route: "/issues/llm-structured",
+    summary: "File a spoken product report. Upload a recording with ziki_upload_attachment and send its id in attachmentIds with optional notes. The ticket returns immediately. Read it again for the transcript and write-up. Without audio, send title, summaryPlaintext and description. Ziki writes up text before saving it. The daily AI allowance applies. Use ordinary filing for private security evidence.",
+    input: {
+      ...createTicket.input,
+      title: z.string().trim().min(3).max(200).optional().describe("Short title, 3–200 characters. Optional with a recording."),
+      description: z.string().trim().max(5000).optional().describe("Written notes to accompany audio, or the full report (10–5000 characters) without audio."),
+      summaryPlaintext: z.string().trim().min(20).max(300).optional().describe("Plain summary in up to three lines, 20–300 characters. Optional with a recording."),
     },
   },
 ];

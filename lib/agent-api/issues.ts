@@ -33,6 +33,7 @@ import { logger } from "@/lib/logger";
 import { invalidInputBody, IssueApiError } from "@/lib/agent-api/errors";
 import { latestPullRequestReport, pullRequestStateView } from "@/lib/agent-api/pull-request-report";
 import { agentAttachmentUrl } from "@/lib/agent-api/attachment-read";
+import { queueAudio, startAudioAfterResponse } from "@/lib/jobs/audio";
 import { entrySummary } from "@/lib/agent-api/entry-fields";
 import { actionReason } from "@/lib/agent-api/action-reason";
 import { agentAccess, canSeeWork } from "@/lib/category-access";
@@ -421,9 +422,10 @@ export async function readAgentIssue(scope: Scope, id: string, agent: AgentConte
       where: { deletedAt: null }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
       select: { id: true, summary: true, body: true, reason: true, authorId: true, agentId: true, parentId: true, deliveryId: true, mergeReviewId: true, createdAt: true, editedAt: true, _count: { select: { votes: true } } },
     }, attachments: {
-      // #645: metadata only; agents read the bytes at `url` (#722).
+      // Deleted comments must never expose their recordings or transcripts.
+      where: { OR: [{ commentId: null }, { comment: { deletedAt: null } }] },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, filename: true, contentType: true, size: true, commentId: true, createdAt: true },
+      select: { id: true, filename: true, contentType: true, size: true, commentId: true, createdAt: true, transcript: true, transcriptionStatus: true },
     }, rechecks: {
       // #853: what agents found re-checking it after related code changed, newest first.
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -626,7 +628,7 @@ ${body}`) : [];
         createdAt: true,
       },
     });
-    await linkAgentAttachments(tx, agent, { requested: input.attachmentIds, text: body, bugId, commentId: created.id });
+    const queued = await linkAgentAttachments(tx, agent, { requested: input.attachmentIds, text: body, bugId, commentId: created.id });
     await tx.bugActivity.create({ data: {
       bugId, actorId: agent.ownerId, type: "commented", summary: commentedSummary(body),
       metadata: { commentId: created.id, commentPreview: commentPreview(body) },
@@ -640,9 +642,10 @@ ${body}`) : [];
       actorAgentId: agent.agentId,
       bugId,
     });
-    return created;
+    return { created, queued };
   });
-  return NextResponse.json({ comment }, { status: 201 });
+  if (comment.queued) startAudioAfterResponse();
+  return NextResponse.json({ comment: comment.created }, { status: 201 });
 }
 
 /**
@@ -657,7 +660,7 @@ async function linkAgentAttachments(
   tx: Prisma.TransactionClient,
   agent: AgentContext,
   input: { requested?: string[]; text: string; bugId: string; commentId?: string | null },
-): Promise<void> {
+): Promise<boolean> {
   const requested = [...new Set(input.requested ?? [])];
   if (requested.length > 0) {
     const linked = await linkAttachments(tx, { ids: requested, uploaderId: agent.ownerId, bugId: input.bugId, commentId: input.commentId ?? null });
@@ -669,6 +672,7 @@ async function linkAgentAttachments(
   if (referenced.length > 0) {
     await linkAttachments(tx, { ids: referenced, uploaderId: agent.ownerId, bugId: input.bugId, commentId: input.commentId ?? null });
   }
+  return queueAudio(tx, input.bugId, input.commentId ?? null, [...requested, ...referenced], false);
 }
 
 /** #1501: a ticket's family for the agent read: `grouping`, `parent` (with `ancestors` from the top down) and `children`. */

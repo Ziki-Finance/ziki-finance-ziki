@@ -535,8 +535,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       // Files on the issue and on its comments (#215); never the file contents here.
       loadOptional("attachments", [], () =>
         prisma.attachment.findMany({
-          where: { bugId: id },
-          select: { id: true, filename: true, contentType: true, size: true, commentId: true },
+          where: { bugId: id, OR: [{ commentId: null }, { comment: { deletedAt: null } }] },
+          select: { id: true, filename: true, contentType: true, size: true, commentId: true, transcript: true, transcriptionStatus: true },
           orderBy: { createdAt: "asc" },
         }),
       ),

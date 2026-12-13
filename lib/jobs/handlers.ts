@@ -1,11 +1,13 @@
 import "server-only";
 import type { JobHandler } from "@/lib/jobs/queue";
+import { transcribeAudioJob } from "@/lib/jobs/audio";
 import { applyGitHubEvent, recheckMergeWaiting, type GitHubEventPayload } from "@/lib/github/events";
 import { sweepInstallation } from "@/lib/github/sweep";
 import { readRepositoryFileList } from "@/lib/comment-quality";
 
 /** What each background job kind does (lib/jobs/queue.ts). */
 export const JOB_HANDLERS: Record<string, JobHandler> = {
+  "audio.transcribe": transcribeAudioJob,
   "github.event": async (payload) => {
     const { event, data } = payload as { event: string; data: GitHubEventPayload };
     await applyGitHubEvent(event, data);
