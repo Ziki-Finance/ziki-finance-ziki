@@ -81,6 +81,7 @@ export async function quickReviewTicketAction(bugId: string, decision: ReviewDec
 const designInput = z.object({
   bugId: z.string().min(1), versionId: z.string().min(1).nullable(),
   action: z.enum(["approve", "changes", "waive"]),
+  variantChoices: z.array(z.string().min(1)).max(10).optional(),
   option: z.string().min(1).optional(), note: z.string().trim().max(2000).optional(),
   plan: z.string().trim().max(2000).optional(), warningAccepted: z.boolean().optional(),
 }).strict();
@@ -97,7 +98,7 @@ export async function designDecisionAction(input: z.infer<typeof designInput>): 
   try {
     const result = await recordTicketReview({
       user, bugId: data.bugId, decision: data.action === "changes" ? "reject" : "approve", note: data.note,
-      design: { versionId: data.versionId, option: data.action === "approve" ? data.option : undefined, waive: data.action === "waive", plan: data.plan },
+      design: { versionId: data.versionId, variantChoices: data.variantChoices, option: data.action === "approve" ? data.option : undefined, waive: data.action === "waive", plan: data.plan },
     });
     revalidatePath("/[org]/[project]", "layout");
     return { approved: result.approved };

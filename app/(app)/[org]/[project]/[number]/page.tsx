@@ -113,7 +113,7 @@ import { CopyIssueSummaryButton } from "@/components/copy-issue-summary-button";
 import { EditableIssueDescription } from "@/components/editable-issue-description";
 import { SecurityFindingPanel } from "@/components/security-finding-panel";
 import { findingForBug } from "@/lib/security-findings";
-import { categoryViewerFor, categoryViewerForUserId, scopedPrisma, visibleIssueIds } from "@/lib/category-access";
+import { categoryViewerFor, categoryViewerForUserId, scopedPrisma, issueAccessWhere, visibleIssueIds } from "@/lib/category-access";
 import { PadlockIcon } from "@/components/category-badge";
 import { IssueLinks } from "@/components/issue-links";
 import { EarlierPullRequests } from "@/components/earlier-pull-requests";
@@ -339,6 +339,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
   // #category-access: work in a type this person may not see is a 404, and so is anything that names it.
   const viewer = await categoryViewerFor(user, organisationId);
   const db = scopedPrisma(viewer);
+  const activeDuplicates = { ...issueAccessWhere(viewer), isDeleted: false, status: { not: "closed" as const } };
   const canTriage = isOrgAdmin;
   const canDelete = isOrgAdmin || (isOrgMember && canDeleteTicket(user.role, access.membershipRole));
   if (!lookup) {
@@ -412,12 +413,12 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         // #786: what did the work of an issue closed as done elsewhere.
         doneByIssue: { select: { id: true, number: true, title: true, status: true, isDeleted: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } } },
         duplicates: {
-          where: { isDeleted: false },
+          where: activeDuplicates,
           select: { id: true, number: true, title: true, status: true, project: { select: { slug: true, organisation: { select: { slug: true } } } } },
           orderBy: { number: "asc" },
           take: 20,
         },
-        _count: { select: { duplicates: { where: { isDeleted: false } } } },
+        _count: { select: { duplicates: { where: activeDuplicates } } },
       },
     })
     .then(async (bug) => {

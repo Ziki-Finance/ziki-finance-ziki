@@ -350,17 +350,18 @@ export const TOOLS: readonly ToolDef[] = [
   {
     name: "ziki_propose_plan",
     summary:
-      "Write a ticket's plan (#1713). Give its context: what it is about overall, in simple words someone who has never seen the ticket understands (at most 255 characters, shown at the top of the plan's page). Then the whole plan as Markdown. Start with a short high-level Summary (two or three sentences: what will be done and why, in plain words) before any detail, then Approach, Steps, Out of scope and Open questions. It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). For UI changes, build a local HTML and CSS mockup with sample data, capture browser screenshots of the important states and upload them. Include their attachmentIds for Proposed design. For a design hold, a plan is mandatory. Start with one or two short sentences in plain language. Provide at least two alternatives for the same task, one named screenshot per option. New images replace the whole set on held design tickets. Read the comments, arrows and changes before resubmitting. Only human reviewers can approve or waive mockups. Wait for approval before implementation.",
+      "Write a ticket's plan (#1713). Give its context: what it is about overall, in simple words someone who has never seen the ticket understands (at most 255 characters, shown at the top of the plan's page). Then the whole plan as Markdown. Start with a short high-level Summary (two or three sentences: what will be done and why, in plain words) before any detail, then Approach, Steps, Out of scope and Open questions. It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). For UI changes, build a local HTML and CSS mockup with sample data, capture browser screenshots of the important states and upload them. Include their attachmentIds for Proposed design. For a design hold, a plan is mandatory. Start with one or two short sentences in plain language. Recommend one design. Show separate screens in flow order. Only when a real question is unresolved, group alternatives by naming the screenshots `Screen -- Layout.png` with the same screen name and a different descriptive layout name. Keep comparisons and A/B prompts out of the plan. Reviewers choose inside the viewer. New images replace the whole set on held design tickets. Read the comments, arrows and changes before resubmitting. Only human reviewers can approve or waive mockups. Wait for approval before implementation.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/plan",
     projectScoped: true,
-    body: ["body", "context", "attachmentIds"],
+    body: ["body", "context", "attachmentIds", "replaceDesigns"],
     input: {
       id: issueId,
       projectId,
       context: z.string().trim().max(255).optional().describe("What the plan is about overall, in simple words someone who has never seen the ticket understands. At most 255 characters; shown at the top of the plan's page."),
       body: z.string().trim().min(1).max(20000).describe("The whole plan, in Markdown."),
+      replaceDesigns: z.boolean().optional().describe("Replace the current screenshots with the complete new set. Previous versions stay available."),
       attachmentIds: z.array(z.string()).max(10).optional().describe("Ids of images you uploaded: the plan's designs."),
     },
   },

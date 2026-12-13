@@ -18,8 +18,17 @@ const organisationAccessFor = vi.hoisted(() =>
 );
 vi.mock("@/lib/organisation-access", () => ({ organisationAccessFor }));
 
+const saveSuggestion = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    ticketPlanVersion: { findFirst: vi.fn(async () => ({ number: 2, designs: [{ id: "screen" }] })) },
+    ticketPlanSuggestion: { create: saveSuggestion },
+    ticketPlanDesign: { findUniqueOrThrow: vi.fn(async () => ({
+      version: { body: "Allow reconnection", plan: { bug: { projectId: "p", organisationId: "o" } } },
+      attachment: { filename: "Connect.png", contentType: "image/png", data: Buffer.from("image") },
+    })) },
+    projectNotes: { findUnique: vi.fn(async () => ({ body: "Remember the last device" })) },
+    projectNoteEntry: { findMany: vi.fn(async () => []) },
     bug: { findFirst: vi.fn() },
     issueNumberAlias: { findUnique: vi.fn(async () => null) },
     comment: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
@@ -38,6 +47,9 @@ vi.mock("@/lib/attachment-retention", () => ({ pruneUnlinkedUploads: vi.fn(async
 vi.mock("@/lib/organisation-context", () => ({ currentOrganisationIdFor: vi.fn(async () => "organisation-ziki") }));
 vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets: vi.fn(async () => ({ ok: true })) }));
 
+import { addPlanSuggestion } from "@/lib/ticket-plan";
+const assistant = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ziki-llm", () => ({ askZikiLlm: assistant }));
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { GET, DELETE } from "@/app/api/attachments/[id]/route";
@@ -316,4 +328,27 @@ describe("feedback on lines of a pull request (#694)", () => {
     await expect(markLineCommentAddressed(db as never, { bugId: "b1", commentId: "c1", agentId: "a2", commitSha: "abc1234" })).rejects.toMatchObject({ status: 403, code: "not_holder" });
     expect(db.lineComment.update).not.toHaveBeenCalled();
   });
+});
+
+it("keeps one clarification with the human annotation and saves the original even during an outage", async () => {
+  const saved: { body: string; designAcknowledgement: string | null }[] = [];
+  saveSuggestion.mockImplementation(async ({ data }) => {
+    saved.push({ body: data.body, designAcknowledgement: data.designAcknowledgement ?? null });
+    return { id: "n" };
+  });
+  assistant.mockImplementationOnce(async input => ({
+    status: "ok", value: { reply: input.messages[0].content.includes("Remember the last device") &&
+      input.messages[0].content.includes("Allow reconnection") && input.image ? "Show your last device first?" : "" },
+  })).mockRejectedValueOnce(new Error("offline"));
+  const feedback = { planId: "plan", authorId: "member", body: "Put it first",
+    design: { attachmentId: "image", version: 2, arrows: [{ x1: 0, y1: 0, x2: 0.4, y2: 0.7 }] } };
+  await addPlanSuggestion(feedback);
+  await addPlanSuggestion({ ...feedback, agentId: "agent" });
+  await addPlanSuggestion({ ...feedback, body: "Move this one" });
+  await expect(addPlanSuggestion({ ...feedback, design: { ...feedback.design, version: 1 } })).rejects.toThrow();
+  expect(saved).toMatchObject([
+    { body: feedback.body, designAcknowledgement: "Show your last device first?" },
+    { body: feedback.body, designAcknowledgement: null },
+    { body: "Move this one", designAcknowledgement: expect.any(String) },
+  ]);
 });

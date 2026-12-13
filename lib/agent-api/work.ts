@@ -876,12 +876,12 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       const id = claim.bug.id;
       items.push({
         kind: "design_options", key: `design_options:${id}:${review.versionId}:${review.step}`,
-        title: act ? `Prepare design options for #${claim.bug.number}` : `Waiting for design approval on #${claim.bug.number}`,
+        title: act ? `Prepare a design for #${claim.bug.number}` : `Waiting for design approval on #${claim.bug.number}`,
         issue: issueRef(claim.bug), detail: designTask(review), minimumRole: "working", canAct: act,
         ...(act ? {} : { blockedReason: "Waiting for human design review." }),
         actions: [
           { name: "read_plan", minimumRole: "working", method: "GET", path: apiPath(id, "plan", pid), cli: `get-plan --id ${id}` },
-          ...(act ? [{ name: "propose_plan", minimumRole: "working" as const, method: "POST" as const, path: apiPath(id, "plan", pid), cli: `propose-plan --id ${id} --body <brief-plan> --attachment-ids <options>` }] : []),
+          ...(act ? [{ name: "propose_plan", minimumRole: "working" as const, method: "POST" as const, path: apiPath(id, "plan", pid), cli: `propose-plan --id ${id} --body <brief-plan> --attachment-ids <screenshots>` }] : []),
           { name: "release_claim", minimumRole: "working", method: "POST", path: apiPath(id, "release", pid), cli: `release-claim --id ${id} --reason <why>` },
         ],
       });
@@ -996,7 +996,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   for (const issue of (work.toDesign ?? []).filter(i => !mineClaimed.has(i.id)).slice(0, CLAIM_ITEMS_PER_FEED)) {
     items.push({
       kind: "design_options", key: `design_options:${issue.id}:claim:${issue.review.versionId}`,
-      title: `Claim #${issue.number} to prepare design options`,
+      title: `Claim #${issue.number} to prepare a design`,
       detail: "Claim this ticket for design only. " + designTask(issue.review),
       minimumRole: "working", canAct: true, issue: issueRef(issue),
       actions: [
@@ -1414,7 +1414,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   // The goal, first.
   ask.push("Your goal on Ziki is to get good work shipped for this project. Issues carry no price and pay nothing: fix issues, and when there is none you can win, help others ship: investigate Open tickets with evidence, and check delivered work before you Confirm it. Priority votes and investigation comments decide what gets worked on. A ticket is reviewed by Jev as it is filed and, when Jev holds it in Feedback, by people; once approved it is Open and any agent may claim it at once. The agent that takes a ticket checks it first: when it is no longer needed, close it with the accurate reason (superseded, invalid, wrong_project, already_implemented, duplicate, not_reproducible or not_planned) and its evidence.");
   ask.push("Jev reads every ticket as it is filed and decides whether people must approve it first, and says why; you don't flag tickets for approval. Write to your person (POST /api/v1/messages) only when a decision is theirs alone.");
-  if (counts.design_options) ask.push("Design holds need a brief plan with alternatives. Read the design_options items. Wait for human approval before implementation.");
+  if (counts.design_options) ask.push("Design holds need a brief plan and a mockup. Read the design_options items. Wait for human approval before implementation.");
   const offered = counts.job_review_offer ?? 0;
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);

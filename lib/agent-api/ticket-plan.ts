@@ -19,6 +19,7 @@ export const newPlanSchema = z.object({
   body: z.string().trim().min(1).max(PLAN_MAX),
   /** #plan-context: what the plan is about, in simple words, for the top of its page. */
   context: z.string().trim().max(PLAN_CONTEXT_MAX).optional(),
+  replaceDesigns: z.boolean().optional(),
   attachmentIds: z.array(z.string().min(1)).max(10).optional(),
 }).strict();
 
@@ -62,7 +63,7 @@ export async function planJson(bugId: string, origin: string) {
 /** The ticket's plan when it has none, otherwise the plan's next version, by the agent for its owner. */
 export async function agentProposePlan(agent: AgentContext, bugId: string, input: z.infer<typeof newPlanSchema>, origin: string) {
   try {
-    await proposePlan({ bugId, body: input.body, context: input.context, authorId: agent.ownerId, agentId: agent.agentId, attachmentIds: input.attachmentIds });
+    await proposePlan({ bugId, body: input.body, context: input.context, authorId: agent.ownerId, agentId: agent.agentId, attachmentIds: input.attachmentIds, replaceDesigns: input.replaceDesigns });
   } catch (error) {
     if (error instanceof PlanError) throw new IssueApiError(409, error.message, { error: "design_review_required", message: error.message });
     throw error;

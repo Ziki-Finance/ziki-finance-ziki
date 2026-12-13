@@ -9,6 +9,7 @@ import { publish } from "@/lib/agent-api/events";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { assigneeChangedSummary, createdSummary, statusChangedSummary } from "@/lib/activity-log";
 import { FEEDBACK_SUBSTATUSES, REVIEW_SUBSTATUSES, moveTo } from "@/lib/issue-substatus";
+import { designSelection } from "@/lib/plan-design";
 import { designFields } from "@/lib/design-review";
 import type { ReviewCategory } from "@/lib/review-category";
 import { securityTypeIds } from "@/lib/category-access";
@@ -668,6 +669,7 @@ export async function ticketReviewSummary(db: Db, bugId: string): Promise<Ticket
 export type DesignDecision = {
   versionId: string | null;
   option?: string;
+  variantChoices?: string[];
   waive?: boolean;
   plan?: string;
 };
@@ -681,7 +683,7 @@ async function reviewDesign(tx: Tx, ticket: LockedTicket, userId: string, decisi
   const bugId = ticket.id;
   const load = () => tx.ticketPlanVersion.findFirst({
     where: { plan: { bugId, discardedAt: null } }, orderBy: { number: "desc" },
-    select: { ...designFields, planId: true, designs: { select: { attachmentId: true } } },
+    select: { ...designFields, planId: true, designs: { orderBy: { createdAt: "asc" }, select: { attachmentId: true, attachment: { select: { filename: true } } } } },
   });
   let version = await load();
   if ((version?.id ?? null) !== input.versionId) designConflict("The plan changed. Reload the ticket and review the current version.");
@@ -694,29 +696,34 @@ async function reviewDesign(tx: Tx, ticket: LockedTicket, userId: string, decisi
   if (!version) designConflict("Write a brief plan first. Only the designs can be waived.");
   const { id, planId, number, designs } = version;
   if (decision === "reject") {
-    if (!note || !designs.length || version.designChanges) designConflict("Review the current options and explain what should change.");
-    await tx.ticketPlanVersion.update({ where: { id }, data: { designChanges: note, selectedAttachmentId: null, designWaived: false } });
+    if (!note || !designs.length || version.designChanges) designConflict("Review the current designs and explain what should change.");
+    await tx.ticketPlanVersion.update({ where: { id }, data: { designChanges: note, variantChoices: [], selectedAttachmentId: null, designWaived: false } });
     await tx.ticketPlanSuggestion.create({ data: { planId, authorId: userId, body: note, designRequestVersion: number } });
     await tx.ticketPlanApproval.deleteMany({ where: { planId, version: number } });
     await tx.issueReview.deleteMany({ where: { bugId } });
     await tx.bugActivity.create({ data: { bugId, actorId: userId, type: "edited", summary: "Requested design changes on plan v" + number, metadata: { versionId: id, note } } });
     return id;
   }
-  if (!input.waive && (version.designChanges || designs.length < 2 || !designs.some(d => d.attachmentId === input.option))) {
-    designConflict("Choose an option from the current proposal or explicitly approve without designs.");
+  if (!input.waive && (version.designChanges || !designs.some(d => d.attachmentId === input.option))) {
+    designConflict("Choose a design from the current proposal or explicitly approve without designs.");
   }
-  const selectedAttachmentId = input.waive ? null : input.option!;
+  const variantChoices = input.waive ? [] : designSelection(
+    designs.map(d => ({ id: d.attachmentId, filename: d.attachment.filename })), input.variantChoices ?? [],
+  );
+  if (!variantChoices) designConflict("Select a design for each undecided screen.");
+  const selectedAttachmentId = input.waive ? null : variantChoices[0] ?? version.selectedAttachmentId ?? designs[0].attachmentId;
   const designWaived = input.waive === true;
   if ((version.selectedAttachmentId || version.designWaived) &&
-      (version.selectedAttachmentId !== selectedAttachmentId || version.designWaived !== designWaived)) {
-    designConflict("Reviewers must agree on one option. Request changes to reconsider the choice.");
+      (version.selectedAttachmentId !== selectedAttachmentId || version.designWaived !== designWaived ||
+       version.variantChoices.join(",") !== variantChoices.join(","))) {
+    designConflict("Reviewers must agree on the design. Request changes to reconsider the choice.");
   }
   if (!version.selectedAttachmentId && !version.designWaived) {
     // Pre-existing ordinary reviews did not choose this version.
     await tx.issueReview.deleteMany({ where: { bugId } });
     await tx.ticketPlanApproval.deleteMany({ where: { planId, version: number } });
   }
-  await tx.ticketPlanVersion.update({ where: { id }, data: { selectedAttachmentId, designWaived } });
+  await tx.ticketPlanVersion.update({ where: { id }, data: { selectedAttachmentId, variantChoices, designWaived } });
   await tx.ticketPlanApproval.upsert({
     where: { planId_userId: { planId, userId } }, create: { planId, userId, version: number },
     update: { version: number, createdAt: new Date() },
@@ -792,8 +799,8 @@ export async function recordTicketReview(input: {
     if (designVersionId && !existing) {
       await tx.bugActivity.create({ data: {
         bugId: locked.id, actorId: input.user.id, type: "edited",
-        summary: input.design?.waive ? "Approved the plan without designs" : "Approved a design option",
-        metadata: { versionId: designVersionId, option: input.design?.option ?? null, waived: Boolean(input.design?.waive) },
+        summary: input.design?.waive ? "Approved the plan without designs" : "Approved the designs and plan",
+        metadata: { versionId: designVersionId, variantChoices: input.design?.variantChoices ?? [], option: input.design?.option ?? null, waived: Boolean(input.design?.waive) },
       } });
     }
     if (approvals >= needed) {

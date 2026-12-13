@@ -249,7 +249,7 @@ function PlanCard({ bugId, plan, currentUserId, canTakePart, rights }: { bugId: 
             </div>
           </div>
         ) : (
-          <PlanContent current body={plan.body} designs={plan.designs} version={plan.version} suggestions={plan.suggestions}
+          <PlanContent key={plan.version} current body={plan.body} designs={plan.designs} version={plan.version} suggestions={plan.suggestions}
             decision={plan.designReview && rights ? { bugId, review: plan.designReview, rights } : undefined}
             review={canTakePart && !approvedDesign ? { bugId, planId: plan.id } : undefined} />
         )}
@@ -290,7 +290,10 @@ function PlanCard({ bugId, plan, currentUserId, canTakePart, rights }: { bugId: 
         {error ? <p role="alert" className="m-0 mt-2 text-[13px] text-zk-bad-fg">{error}</p> : null}
       </article>
       <PlanSuggestions version={plan.version} designThreads={plan.designThreads} showHistory={setHistory}
-        bugId={bugId} planId={plan.id} suggestions={plan.suggestions.filter(s => !s.design)}
+        bugId={bugId} planId={plan.id} suggestions={plan.suggestions}
+        screens={plan.versions.map(v => ({ number: v.number, designs: v.designs }))}
+        decision={plan.designReview && rights ? { bugId, review: plan.designReview, rights } : undefined}
+        review={canTakePart && !approvedDesign ? { bugId, planId: plan.id } : undefined}
         canTakePart={canTakePart && !approvedDesign} canFold={!plan.designReview} />
     </>
   );

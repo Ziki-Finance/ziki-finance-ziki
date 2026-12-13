@@ -27,7 +27,7 @@ const STAGE_ORDER: readonly WorkKind[] = [
 
 /** What each stage is called in the `reason` line. */
 const STAGE_WORDS: Partial<Record<WorkKind, string>> = {
-  design_options: "tickets waiting for design options",
+  design_options: "tickets waiting for designs",
   vote_priority: "issues waiting for priority votes",
   investigate_issue: "Open issues waiting for investigation",
   review_comment: "comments waiting for a read",

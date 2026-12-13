@@ -37,6 +37,8 @@ export async function askZikiLlm<T>(input: {
   purpose: string;
   system: string;
   messages: ZikiLlmMessage[];
+  /** A reviewed screenshot, with the marked coordinates supplied in the last user turn. */
+  image?: { type: "base64"; media_type: "image/png" | "image/jpeg" | "image/webp"; data: string };
   schema: z.ZodType<T>;
   maxTokens: number;
   effort?: "low" | "medium" | "high";
@@ -52,7 +54,7 @@ export async function askZikiLlm<T>(input: {
     actor: input.actor,
     purpose: input.purpose,
     model: ZIKI_LLM_MODEL,
-    worstCase: { inputTokens: textBytes + PROMPT_OVERHEAD_TOKENS, outputTokens: input.maxTokens },
+    worstCase: { inputTokens: textBytes + PROMPT_OVERHEAD_TOKENS + (input.image ? 4096 : 0), outputTokens: input.maxTokens },
   });
   if (!reserved.ok) {
     if (reserved.reason === "not_configured") logger.error(`${log} No LLM allowance or no price for ${ZIKI_LLM_MODEL} is set (super admin, LLM budget).`);
@@ -68,7 +70,10 @@ export async function askZikiLlm<T>(input: {
       max_tokens: input.maxTokens,
       output_config: { effort: input.effort ?? "low", format: zodOutputFormat(input.schema as z.ZodType<T> & z.ZodObject) },
       system: input.system,
-      messages: input.messages,
+      messages: input.messages.map((message, index): Anthropic.MessageParam =>
+        input.image && index === input.messages.length - 1 && message.role === "user"
+          ? { role: "user", content: [{ type: "image", source: input.image }, { type: "text", text: message.content }] }
+          : message),
     });
   } catch (error) {
     if (error instanceof Anthropic.APIError) logger.error(`${log} Claude API error ${error.status}.`, error);

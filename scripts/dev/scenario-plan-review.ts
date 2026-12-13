@@ -115,7 +115,9 @@ async function designGate(db: PrismaClient, project: { id: string; organisationI
     resubmitted: "Show the last device in the agent chooser",
     approved: "Make the agent list easier to scan",
     waived: "Clarify the label on the connect button",
-    practice: "Try a design review with two options",
+    practice: "Review the agent chooser",
+    grouped: "Review connecting a computer",
+    single: "Review the sign-in screen",
     override: "Try the warning when no plan has been submitted",
   };
   const feedback = "Show the last device and make it clear that a full account can still connect.";
@@ -139,8 +141,8 @@ async function designGate(db: PrismaClient, project: { id: string; organisationI
         const versionId = planId + "-v" + v;
         const body = key === "waived" ? "Change the button to “Connect this computer” so people know what happens next."
           : "## Summary\n\nLet people reuse an agent when they connect a computer. " +
-            (v === 2 ? "Both options now show the last device and explain the full account limit." : "They can keep their work even when all five slots are taken.") +
-            "\n\n## Options\n\nA list fits more names on small screens. Cards make the profile pictures easier to recognise.";
+            (v === 2 ? "The updated screen shows the last device and explains the full account limit." : "They can keep their work even when all five slots are taken.") +
+            "\n\n## Steps\n\nChoose an agent and confirm the computer.";
         await tx.ticketPlanVersion.create({ data: {
           id: versionId, planId, number: v, authorId: owner, body,
           designChanges: changed && v === 1 ? feedback : null, resubmitted: v === 2,
@@ -151,11 +153,12 @@ async function designGate(db: PrismaClient, project: { id: string; organisationI
           planId, body: feedback, authorId: owner, designRequestVersion: v, designReplyVersion: key === "resubmitted" ? 2 : null,
         } });
         if (key === "waived") continue;
-        for (const [i, screen] of (v === 2 ? ["revised", "cards2"] : ["choose", "cards"]).entries()) {
+        const images = key === "grouped" ? ["choose", "cards", "confirm"] : [v === 2 ? "revised" : "choose"];
+        for (const [i, screen] of images.entries()) {
           const data = screens.get(screen)!;
           const attachmentId = versionId + "-" + i;
           await tx.attachment.create({ data: {
-            id: attachmentId, filename: i === 0 ? "Compact list.png" : "Profile cards.png",
+            id: attachmentId, filename: key === "grouped" ? ["Choose an agent -- List.png", "Choose an agent -- Cards.png", "Confirm device.png"][i] : "Choose an agent.png",
             contentType: "image/png", data, size: data.length, bugId: id, uploaderId: owner,
           } });
           await tx.ticketPlanDesign.create({ data: { versionId, attachmentId, createdAt: new Date(Date.now() + i) } });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, useTransition, type PointerEvent } from "react";
 import { useRouter } from "next/navigation";
 import { addPlanSuggestionAction, foldPlanSuggestionAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
 import { ApprovalButton } from "@/components/approval-card";
@@ -8,11 +8,11 @@ import { useDesignDecision, type Decision } from "@/components/design-decision";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
-import { MAX_DESIGN_ARROWS, type DesignArrow } from "@/lib/plan-design";
+import { screenGroups, MAX_DESIGN_ARROWS, type DesignArrow } from "@/lib/plan-design";
 import type { PlanDesign, PlanSuggestion } from "@/lib/ticket-plan";
 import { FIELD_CONTROL, GHOST_ACTION, PRIMARY_ACTION, SECONDARY_ACTION } from "@/lib/ui-style";
 
-type Review = { bugId: string; planId: string } | { token: string; asGuest: boolean };
+export type Review = { bugId: string; planId: string } | { token: string; asGuest: boolean };
 type Props = {
   designs: PlanDesign[];
   suggestions: PlanSuggestion[];
@@ -20,6 +20,7 @@ type Props = {
   review?: Review;
   decision?: Decision;
   current?: boolean;
+  preview?: { note: PlanSuggestion; close: () => void };
   onRemove?: (id: string) => void;
 };
 
@@ -95,11 +96,27 @@ function Drawing({ notes, draft, onDraw, focus }: {
   );
 }
 
-export function PlanDesigns({ designs, suggestions, version, review, decision, current, onRemove }: Props) {
+export function Acknowledgement({ note }: { note: PlanSuggestion }) {
+  return note.acknowledgement ? (
+    <p className="m-0 mt-2 border-l-2 border-zk-border pl-3 text-[13px] text-zk-text2 wrap-anywhere">
+      <strong className="mr-1 text-zk-text">Ziki</strong> {note.acknowledgement}
+    </p>
+  ) : null;
+}
+
+function outside(event: PointerEvent<HTMLDialogElement>) {
+  const box = event.currentTarget.getBoundingClientRect();
+  return event.target === event.currentTarget &&
+    (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
+}
+
+export function PlanDesigns({ designs, suggestions, version, review, decision, current, onRemove, preview }: Props) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, setSelected] = useState("");
-  const [focused, setFocused] = useState<string | null>(null);
+  const backdrop = useRef<number | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [selected, setSelected] = useState(preview?.note.design?.attachmentId ?? "");
+  const [focused, setFocused] = useState<string | null>(preview?.note.id ?? null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [name, setName] = useState("");
   const [drawing, setDrawing] = useState(true);
@@ -111,22 +128,41 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
   const [changes, setChanges] = useState("");
   const { busy, error: decisionError, submit, clearError } = useDesignDecision();
   const pending = posting || busy;
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(preview));
+  const highlighted = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (preview && !dialog.current?.open) {
+      dialog.current?.showModal();
+      highlighted.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [preview]);
   if (!designs.length) return null;
-  const index = Math.max(0, designs.findIndex(d => d.id === selected));
-  const design = designs[index];
-  const canDecide = decision && decision.rights.allowed && !decision.review.changes;
-  const canApprove = (id: string) => decision && canDecide && decision.review.step !== "requested" && !decision.rights.voted && !decision.review.waived
-    && (!decision.review.selectedAttachmentId || decision.review.selectedAttachmentId === id);
+  const screens = screenGroups(designs);
+  const index = Math.max(0, screens.findIndex(g => g.items.some(d => d.id === selected)));
+  const screen = screens[index];
+  const design = screen.items.find(d => d.id === selected) ?? screen.items[0];
+  const variants = screens.filter(g => g.items.length > 1);
+  const votes = decision?.review.variantChoices ?? [];
+  const choices = votes.length ? votes : picked;
+  const missing = variants.find(g => !g.items.some(d => choices.includes(d.id)));
+  const canDecide = decision && decision.rights.allowed && !decision.review.changes &&
+    ["provided", "resubmitted"].includes(decision.review.step);
+  const canApprove = canDecide && !decision.rights.voted && !decision.review.waived;
+  const notesFor = (items: PlanDesign[]) => suggestions.filter(s =>
+    s.design?.version === version && items.some(d => d.id === s.design?.attachmentId));
   const close = () => dialog.current?.close();
   async function approve(option: PlanDesign) {
-    if (!decision || pending || !canApprove(option.id)) return;
+    if (!decision || pending || !canApprove) return;
+    if (missing) {
+      open(screens.indexOf(missing));
+      return;
+    }
     if (!expanded && !await confirm({
       title: "Approve this design and plan?",
-      body: "The agent will build “" + option.filename.replace(/\.[^.]+$/, "") + "” once the ticket has enough approvals.",
+      body: "This approves the plan and all its screens for implementation.",
       confirmLabel: "Approve",
     })) return;
-    submit({ bugId: decision.bugId, versionId: decision.review.versionId, action: "approve", option: option.id }, close);
+    submit({ bugId: decision.bugId, versionId: decision.review.versionId, action: "approve", option: option.id, variantChoices: choices }, close);
   }
   function requestChanges() {
     if (!decision || !canDecide || pending || !changes.trim()) return;
@@ -135,7 +171,7 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
       close();
     });
   }
-  const notes = suggestions.filter(s => s.design?.attachmentId === design.id && s.design.version <= version);
+  const notes = notesFor([design]);
   const draft = drafts[design.id] ?? emptyDraft;
   const update = (patch: Partial<Draft>) => {
     setSent(false);
@@ -144,7 +180,8 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
   const guest = review && "token" in review && review.asGuest;
   const choose = (i: number) => {
     clearError();
-    setSelected(designs[(i + designs.length) % designs.length].id);
+    const items = screens[(i + screens.length) % screens.length].items;
+    setSelected((items.find(d => choices.includes(d.id)) ?? items[0]).id);
     setFocused(null);
     setError("");
     setSent(false);
@@ -179,10 +216,10 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
       ? sharedPlanSuggestionAction(review.token, draft.text, name, target)
       : addPlanSuggestionAction(review.bugId, review.planId, draft.text, target), true);
   };
-  const nav = designs.length > 1 ? (
+  const nav = screens.length > 1 ? (
     <span className="inline-flex shrink-0 items-center gap-1 text-xs tabular-nums text-zk-muted">
       <button type="button" className={GHOST_ACTION + " !px-2"} aria-label="Previous design" onClick={() => choose(index - 1)} disabled={pending}>←</button>
-      {index + 1} / {designs.length}
+      {index + 1} / {screens.length}
       <button type="button" className={GHOST_ACTION + " !px-2"} aria-label="Next design" onClick={() => choose(index + 1)} disabled={pending}>→</button>
     </span>
   ) : null;
@@ -192,7 +229,8 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
       {notes.length ? (
         <ol className="m-0 flex list-none flex-col gap-3 p-0">
           {notes.map((n, i) => (
-            <li key={n.id} className="flex items-start gap-2">
+            <li key={n.id} ref={focused === n.id ? highlighted : undefined}
+              className={"flex items-start gap-2 rounded-control " + (focused === n.id ? "bg-zk-tint p-2" : "")}>
               {n.design?.arrows.length ? (
                 <button type="button" aria-label={"Show arrows for comment " + (i + 1)} aria-pressed={focused === n.id}
                   className="flex size-6 shrink-0 items-center justify-center rounded-full bg-zk-bad-fg text-xs font-bold text-white aria-pressed:ring-2 aria-pressed:ring-zk-blue"
@@ -204,6 +242,7 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
                   {n.design?.version !== version ? " · v" + n.design?.version : ""}
                 </p>
                 <p className="m-0 mt-1 whitespace-pre-wrap wrap-anywhere">{n.body}</p>
+                <Acknowledgement note={n} />
                 {n.folded ? <small className="text-zk-muted">Folded into plan</small> : !decision && review && "bugId" in review ? (
                   <button type="button" disabled={pending} className="mt-1 text-xs font-semibold text-zk-accent hover:underline"
                     onClick={() => run(() => foldPlanSuggestionAction(review.bugId, review.planId, n.id))}>Fold into plan</button>
@@ -232,36 +271,54 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
   );
 
   return (
-    <section id={current ? "designs" : undefined} aria-label="Proposed design" data-testid="plan-designs" className="my-5 min-w-0 scroll-mt-24">
+    <section id={current ? "designs" : undefined} aria-label="Proposed design" data-testid="plan-designs" className={preview ? "contents" : "my-5 min-w-0 scroll-mt-24"}>
+      {!preview && <>
       <h3 className="m-0 mb-3 text-base font-bold text-zk-text">Proposed design</h3>
       <div className="flex flex-wrap gap-3">
-        {designs.map((d, i) => (
+        {screens.map(({ label, items }, i) => {
+          const d = items.find(item => votes.includes(item.id)) ?? items[0];
+          const count = notesFor(items).length;
+          return (
           <div key={d.id} className="min-w-0 w-[calc(50%_-_0.375rem)] max-w-48">
-            <button type="button" aria-label={"Open " + d.filename} aria-haspopup="dialog"
+            <button type="button" aria-label={"Open " + label + (count ? ", " + count + (count === 1 ? " comment" : " comments") : "")} aria-haspopup="dialog"
               onClick={() => open(i)} disabled={pending}
-              className="group block w-full cursor-zoom-in rounded-control text-left focus-visible:ring-2 focus-visible:ring-zk-blue">
+              className="group relative block w-full cursor-zoom-in rounded-control text-left focus-visible:ring-2 focus-visible:ring-zk-blue">
               {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
               <img src={d.url} alt="" loading="lazy"
                 className="block aspect-[4/3] w-full rounded-control border border-zk-border bg-zk-surface object-contain shadow-sm transition-colors group-hover:border-zk-blue" />
+              {count > 0 && (
+                <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-zk-border bg-zk-surface px-2 py-1 text-xs font-semibold text-zk-accent shadow-sm">
+                  <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+                    <path d="M3 2h10a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 13 12H7l-4 3v-3a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 3 2Z" />
+                  </svg>{count}
+                </span>
+              )}
               <span className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-zk-text2 group-hover:text-zk-accent">
-                <span className="truncate">{d.filename.replace(/\.(?:png|jpe?g|gif|webp|avif)$/i, "") || d.filename}</span>
+                <span className="truncate">{label}</span>
                 <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3 shrink-0 text-zk-muted" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M10 2h4v4m0-4L9 7M6 14H2v-4m0 4 5-5" />
                 </svg>
               </span>
             </button>
-            {canApprove(d.id) ? (
-              <ApprovalButton disabled={pending} onClick={() => approve(d)}
-                aria-label={"Approve " + d.filename.replace(/\.[^.]+$/, "")}
+            {canApprove ? (
+              <ApprovalButton disabled={pending} onClick={() => variants.length ? open(i) : approve(d)}
+                aria-label={"Approve " + label}
                 className="mt-2" />
             ) : null}
           </div>
-        ))}
+        ); })}
       </div>
+      </>}
       {!expanded && decisionError ? <p role="alert" className="mt-2 text-sm text-zk-bad-fg">{decisionError}</p> : null}
       <dialog ref={dialog} aria-label="Review proposed design"
-        className="fixed inset-0 m-auto max-h-[96dvh] w-[96vw] max-w-screen-2xl overflow-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-xl backdrop:bg-black/65"
-        onClose={() => { setExpanded(false); setFocused(null); }}
+        className="fixed inset-0 m-auto max-h-[92dvh] w-[92vw] max-w-screen-2xl overflow-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-xl backdrop:bg-black/65"
+        onPointerDown={e => { backdrop.current = e.button === 0 && outside(e) ? e.pointerId : null; }}
+        onPointerUp={e => {
+          if (backdrop.current === e.pointerId && outside(e)) close();
+          backdrop.current = null;
+        }}
+        onPointerCancel={() => { backdrop.current = null; }}
+        onClose={() => { setExpanded(false); setFocused(null); preview?.close(); }}
         onKeyDown={e => {
           e.stopPropagation();
           if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || pending) return;
@@ -271,12 +328,25 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
         {expanded ? (
           <>
             <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-zk-border bg-zk-surface px-3 py-2 sm:px-5">
-              <strong className="min-w-0 flex-1 truncate text-sm">{design.filename}</strong>
+              <strong className="min-w-0 flex-1 truncate text-sm">{screen.label} · v{version}</strong>
               {nav}
               <button type="button" aria-label="Close design" className={GHOST_ACTION + " !px-3 !text-xl"} onClick={() => dialog.current?.close()}>×</button>
             </header>
             <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_21rem]">
               <div className="flex min-w-0 flex-col bg-zk-bg p-3 sm:p-5">
+                {screen.items.length > 1 && (
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {screen.items.map(item => (
+                      <button key={item.id} type="button" disabled={pending} aria-pressed={item.id === design.id}
+                        className={SECONDARY_ACTION + " aria-pressed:border-zk-blue aria-pressed:!bg-zk-tint aria-pressed:!text-zk-accent"}
+                        onClick={() => { choose(index); setSelected(item.id); }}>
+                        {item.filename.replace(/\.[^.]+$/, "").split(" -- ").slice(1).join(" -- ")}
+                        {choices.includes(item.id) ? " ✓" : ""}
+                        {notesFor([item]).length ? " (" + notesFor([item]).length + ")" : ""}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {review && !requesting ? (
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-zk-text2">
                     <button type="button" aria-pressed={drawing} disabled={pending} onClick={() => setDrawing(!drawing)}
@@ -303,7 +373,7 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
                       <>
                         <label className="font-semibold">What should change in the designs?
                           <textarea rows={3} maxLength={2000} className={FIELD_CONTROL + " mt-2 py-2 font-normal"}
-                            placeholder="Describe what the next options should address." value={changes} onChange={e => setChanges(e.target.value)} />
+                            placeholder="Describe what the revised design should address." value={changes} onChange={e => setChanges(e.target.value)} />
                         </label>
                         <p className="m-0 text-xs text-zk-muted">The agent will revise the designs. Your request will appear in the discussion below the plan.</p>
                         <div className="flex flex-wrap gap-2">
@@ -313,13 +383,17 @@ export function PlanDesigns({ designs, suggestions, version, review, decision, c
                       </>
                     ) : (
                       <>
-                        {canApprove(design.id) ? (
-                          <p className="m-0 text-zk-text2">Approve this option and the plan for the agent to build.</p>
-                        ) : decision.review.selectedAttachmentId && decision.review.selectedAttachmentId !== design.id ? (
-                          <p className="m-0 text-zk-text2">Another option has a vote. Review that option or request changes.</p>
+                        {canApprove && screen.items.length > 1 && !votes.length ? (
+                          <button type="button" className={SECONDARY_ACTION} disabled={pending || picked.includes(design.id)}
+                            onClick={() => setPicked([...picked.filter(id => !screen.items.some(d => d.id === id)), design.id])}>
+                            {picked.includes(design.id) ? "Selected" : "Use this layout"}
+                          </button>
                         ) : null}
                         <div className="flex flex-wrap gap-2">
-                          {canApprove(design.id) ? <ApprovalButton disabled={pending} onClick={() => approve(design)}>Approve design and plan</ApprovalButton> : null}
+                          {canApprove && !missing && (screen.items.length === 1 || choices.includes(design.id)) ?
+                            <ApprovalButton disabled={pending} onClick={() => approve(design)}>Approve design and plan</ApprovalButton>
+                            : canApprove && missing && missing !== screen ?
+                              <button type="button" className={SECONDARY_ACTION} onClick={() => choose(screens.indexOf(missing))}>Review {missing.label}</button> : null}
                           <button type="button" disabled={pending} className={SECONDARY_ACTION + " h-8! px-3! text-xs!"} onClick={() => { clearError(); setRequesting(true); }}>Request design changes</button>
                         </div>
                       </>

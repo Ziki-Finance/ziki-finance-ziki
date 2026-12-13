@@ -145,7 +145,7 @@ describe("itemsFor", () => {
         id: "c1", status: "active", clockStartedAt: new Date(), windowEndsAt: null, deliveredAt: null, agent: { pausedAt: null },
         bug: { ...ticket, status: "feedback", pullRequestUrl: null, jevResult: { category: "design_change" },
           plans: [{ approvals: [], versions: [{ id: "v1", number: 1, designChanges, resubmitted: false, designApprovedAt: null,
-            selectedAttachmentId: null, designWaived: false, designs: [{ attachmentId: "a" }, { attachmentId: "b" }] }] }] },
+            selectedAttachmentId: null, variantChoices: [], designWaived: false, designs: [{ attachmentId: "a" }] }] }] },
       }] };
       const held = itemsFor(agent("working"), project, mine).filter(i => i.issue?.id === ticket.id);
       expect(held).toHaveLength(1);

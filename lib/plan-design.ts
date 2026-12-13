@@ -14,3 +14,31 @@ export const designFeedback = z.object({
 
 export type DesignFeedback = z.infer<typeof designFeedback>;
 export type DesignArrow = DesignFeedback["arrows"][number];
+
+/** A shared descriptive prefix opts screenshots into one screen. Ordinary files stay separate. */
+export function screenGroups<T extends { id: string; filename: string }>(designs: T[]) {
+  const groups = new Map<string, { label: string; items: T[] }>();
+  for (const design of designs) {
+    const title = design.filename.replace(/\.[^.]+$/, "");
+    const parts = title.match(/^(.+?) -- (.+)$/);
+    const label = parts?.[1].trim() || title;
+    const key = parts ? "screen:" + label : "image:" + design.id;
+    const group = groups.get(key) ?? { label, items: [] };
+    group.items.push(design);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** Canonical screen order lets reviewers vote from different steps of the same flow. */
+export function designSelection(designs: { id: string; filename: string }[], choices: string[]) {
+  const screens = screenGroups(designs).filter(group => group.items.length > 1);
+  if (screens.length !== choices.length) return null;
+  const ids: string[] = [];
+  for (const screen of screens) {
+    const match = screen.items.find(item => choices.includes(item.id));
+    if (!match) return null;
+    ids.push(match.id);
+  }
+  return ids;
+}

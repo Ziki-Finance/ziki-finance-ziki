@@ -178,7 +178,7 @@ export async function setPlanPublicAction(bugId: string, planId: string, isPubli
   return { ok: true };
 }
 
-/** #1713: an edit suggestion on a plan from someone on the ticket, as written (never through Ziki's LLM). */
+/** #1713: an edit suggestion on a plan from someone on the ticket, as written, with a separate acknowledgement for design comments. */
 export async function addPlanSuggestionAction(bugId: string, planId: string, body: string, design?: DesignFeedback): Promise<Result> {
   const found = await ticketFor(bugId);
   if ("error" in found) return { error: found.error! };

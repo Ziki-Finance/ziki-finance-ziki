@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { designFields, designReviewOf, type DesignReview } from "@/lib/design-review";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { acknowledgeDesign } from "@/lib/design-acknowledgement";
 import { askZikiLlm, type ZikiLlmMessage } from "@/lib/ziki-llm";
 import { linkAttachments } from "@/lib/attachment-link";
 import { logger } from "@/lib/logger";
@@ -60,10 +61,10 @@ export type DesignThread = {
   reply: { version: number; by: string; at: Date } | null;
 };
 
-export type PlanSuggestion = { id: string; body: string; by: string; from: "person" | "agent" | "guest"; at: Date; folded: { at: Date; by: string } | null; design?: DesignFeedback };
+export type PlanSuggestion = { id: string; body: string; acknowledgement?: string; by: string; from: "person" | "agent" | "guest"; at: Date; folded: { at: Date; by: string } | null; design?: DesignFeedback };
 
 const SUGGESTION_SELECT = {
-  designRequestVersion: true, designReplyVersion: true,
+  designAcknowledgement: true, designRequestVersion: true, designReplyVersion: true,
   arrows: true,
   design: { select: { attachmentId: true, version: { select: { number: true } } } },
   id: true, body: true, guestName: true, createdAt: true, foldedAt: true,
@@ -77,6 +78,7 @@ type SuggestionRow = PlanRow["suggestions"][number];
 
 function suggestionView(c: SuggestionRow): PlanSuggestion {
   return {
+    ...(c.designAcknowledgement ? { acknowledgement: c.designAcknowledgement } : {}),
     ...(c.design ? { design: { attachmentId: c.design.attachmentId, version: c.design.version.number, arrows: designArrows.catch([]).parse(c.arrows) } } : {}),
     id: c.id,
     body: c.body,
@@ -213,11 +215,11 @@ async function lockPlanTicket(tx: Tx, bugId: string) {
  * Add a version to a plan: its text, by a person (or an agent for its owner). It keeps the designs of the version
  * before, less `removeDesignIds`, and adds the images among `attachmentIds` (the author's own uploads). Answers its number.
  */
-async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; removeDesignIds?: string[] }): Promise<number> {
+async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; replaceDesigns?: boolean; removeDesignIds?: string[] }): Promise<number> {
   const held = await lockPlanTicket(tx, input.bugId);
   const active = await tx.ticketPlan.findFirst({ where: { id: input.planId, bugId: input.bugId, discardedAt: null }, select: { id: true } });
   if (!active) throw new PlanError("This plan has changed. Refresh the ticket.");
-  const previous = await tx.ticketPlanVersion.findFirst({ where: { planId: input.planId }, orderBy: { number: "desc" }, select: { ...designFields, designs: { select: { attachmentId: true } } } });
+  const previous = await tx.ticketPlanVersion.findFirst({ where: { planId: input.planId }, orderBy: { number: "desc" }, select: { ...designFields, designs: { orderBy: { createdAt: "asc" }, select: { attachmentId: true } } } });
   const ids = [...new Set(input.attachmentIds ?? [])];
   if (ids.length) await linkAttachments(tx, { ids, uploaderId: input.authorId, bugId: input.bugId });
   // Only images now on this ticket: an id that wasn't the author's upload is left out.
@@ -225,9 +227,13 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
     ? (await tx.attachment.findMany({ where: { id: { in: ids }, bugId: input.bugId, contentType: { startsWith: "image/" } }, select: { id: true } })).map((a) => a.id)
     : [];
   const removed = new Set(input.removeDesignIds ?? []);
-  const replacing = held && added.length > 0;
-  if (held && input.agentId && (ids.length || previous?.designChanges || !previous?.designs.length) && added.length < 2) {
-    throw new PlanError("Attach at least two different design options for the same task.");
+  if ((held || input.replaceDesigns) && added.length !== ids.length) {
+    throw new PlanError("Check that all screenshots belong to this ticket.");
+  }
+  if (input.replaceDesigns && !added.length) throw new PlanError("Upload the replacement designs first.");
+  const replacing = (held || input.replaceDesigns) && added.length > 0;
+  if (held && input.agentId && (ids.length || previous?.designChanges || !previous?.designs.length) && !added.length) {
+    throw new PlanError("Attach a screenshot of the proposed design.");
   }
   if (replacing) {
     const prior = previous?.designChanges ? previous.designs.map(d => d.attachmentId) : [];
@@ -235,13 +241,13 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
     const hashes = new Map(images.map(image => [image.id, createHash("sha256").update(image.data).digest("hex")]));
     const options = new Set(added.map(id => hashes.get(id)));
     if (options.size !== added.length) throw new PlanError("Use different screenshots for each option.");
-    if (prior.length && added.length >= 2 && prior.length === added.length && prior.every(id => options.has(hashes.get(id)))) {
+    if (prior.length && prior.length === added.length && prior.every(id => options.has(hashes.get(id)))) {
       throw new PlanError("Include a revised design before resubmitting.");
     }
   }
   const designs = replacing ? ids.filter(id => added.includes(id))
     : [...new Set([...(previous?.designs ?? []).map((d) => d.attachmentId).filter((id) => !removed.has(id)), ...added])];
-  const answered = replacing && designs.length >= 2;
+  const answered = replacing && designs.length > 0;
   if (held) {
     await tx.issueReview.deleteMany({ where: { bugId: input.bugId } });
   }
@@ -273,7 +279,7 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
  * A plan from the chat or an agent: the ticket's plan when it has none, otherwise the next version of its plan. With
  * `attachmentIds` (the author's own uploads) as designs. Answers whether it started the plan, and the version.
  */
-export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; context?: string | null }): Promise<{ started: boolean; version: number }> {
+export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; replaceDesigns?: boolean; context?: string | null }): Promise<{ started: boolean; version: number }> {
   const context = input.context?.trim().replace(/\s+/g, " ").slice(0, PLAN_CONTEXT_MAX) || null;
   return prisma.$transaction(async (tx) => {
     await lockPlanTicket(tx, input.bugId);
@@ -334,7 +340,7 @@ export async function approvePlan(bugId: string, planId: string, userId: string)
 async function ordinaryPlan(planId: string) {
   const plan = await prisma.ticketPlan.findUnique({ where: { id: planId }, select: {
     bug: { select: { status: true, jevResult: true } },
-    versions: { orderBy: { number: "desc" }, take: 1, select: { ...designFields, designs: { select: { attachmentId: true } } } },
+    versions: { orderBy: { number: "desc" }, take: 1, select: { ...designFields, designs: { orderBy: { createdAt: "asc" }, select: { attachmentId: true } } } },
   } });
   if (!plan || designReviewOf(plan.bug.jevResult, plan.bug.status, plan.versions[0])) {
     throw new PlanError("A design decision must be made on the ticket by a reviewer.");
@@ -388,7 +394,7 @@ function decisionPrompt(ticket: { number: number; title: string; description: st
     "  Approach, Steps, Out of scope, and Open questions while any remain. Keep what the person decided; don't invent",
     "  decisions nobody made. List them as open questions. For UI work without designs, ask the working agent to build a",
     "  local HTML and CSS mockup and attach browser screenshots under Proposed design before implementation.",
-    "  For a design hold, keep it brief. Show at least two alternatives for the same task and wait for a human to approve.",
+    "  For a design hold, keep it brief. Recommend one design, keep alternatives out of the plan and wait for a human to approve.",
     "  With a current plan, start from it and change only what they said. Images sent with a",
     "  plan are its designs: refer to them as the attached designs. With a plan, also give its context: what it is about",
     "  overall, in simple words someone who has never seen the ticket understands, at most 255 characters.",
@@ -462,7 +468,7 @@ export async function setPlanPublic(bugId: string, planId: string, isPublic: boo
 }
 
 /**
- * An edit suggestion on a plan, as written: never sent to Ziki's LLM. Someone on the ticket, an agent (for its owner
+ * Only human design feedback gets a clarification. Someone on the ticket, an agent (for its owner
  * `authorId`), or a named guest with the plan's public link. Answers its id.
  */
 export async function addPlanSuggestion(input: { planId: string; body: string; authorId?: string | null; agentId?: string | null; guestName?: string | null; design?: DesignFeedback }): Promise<string> {
@@ -485,8 +491,11 @@ export async function addPlanSuggestion(input: { planId: string; body: string; a
     }
     target = { designId: current.designs[0].id, arrows };
   }
+  const designAcknowledgement = target.designId && !input.agentId
+    ? await acknowledgeDesign({ designId: target.designId, authorId: input.authorId, body, arrows: target.arrows ?? [] })
+    : null;
   const made = await prisma.ticketPlanSuggestion.create({
-    data: { planId: input.planId, body, authorId: input.authorId ?? null, agentId: input.agentId ?? null, guestName, ...target },
+    data: { planId: input.planId, body, authorId: input.authorId ?? null, agentId: input.agentId ?? null, guestName, designAcknowledgement, ...target },
     select: { id: true },
   });
   return made.id;

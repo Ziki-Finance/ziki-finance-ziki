@@ -4976,6 +4976,7 @@ model TicketPlanVersion {
   designChanges String?
   resubmitted Boolean @default(false)
   selectedAttachmentId String?
+  variantChoices String[] @default([])
   designWaived Boolean @default(false)
   designApprovedAt DateTime?
   planId    String
@@ -5030,6 +5031,7 @@ model TicketPlanSuggestion {
   planId          String
   /// Version numbers within this plan. A request covers the whole set of options.
   designRequestVersion Int?
+  designAcknowledgement String?
   designReplyVersion   Int?
   /// Optional design on the reviewed version. Arrow coordinates are fractions of the original image.
   designId        String?

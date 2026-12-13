@@ -37,6 +37,12 @@ import { projectRef } from "@/lib/project-paths";
 import { DecisionCard } from "@/components/decision-card";
 import { decisionFor, type DecisionIssue, type DecisionSuggestion } from "@/lib/your-decision";
 
+import { designSelection, screenGroups } from "@/lib/plan-design";
+import { PlanDesigns } from "@/components/plan-designs";
+import { PlanSuggestionList } from "@/components/plan-share";
+vi.mock("@/app/actions/ticket-plan", () => ({}));
+vi.mock("@/app/actions/ticket-review", () => ({}));
+
 const PR = "https://github.com/emerjent/ziki/pull/42";
 
 const review: MergeReviewView = {
@@ -589,5 +595,42 @@ describe("Last updated on the issue page (#1640)", () => {
     expect(await issueLastUpdatedAt(db(null, null, new Date("2026-12-04T10:00:00Z")), "b1", row)).toEqual(new Date("2026-12-04T10:00:00Z"));
     // With nothing newer, it is the issue's own last write.
     expect(await issueLastUpdatedAt(db(null, null, null), "b1", row)).toEqual(row);
+  });
+});
+
+describe("review a screen in a plan", () => {
+  const designs = ["Choose -- List.png", "Confirm.png", "Choose -- Cards.png"]
+    .map((filename, i) => ({ id: String(i), filename, contentType: "image/png", url: "/shot/" + i }));
+  const note = { id: "n", by: "Bea", at: new Date(), body: "Show my last device", folded: null, from: "person" as const,
+    design: { attachmentId: "2", version: 1, arrows: [{ x1: 0, y1: 0, x2: 1, y2: 1 }] } };
+
+  it("keeps the steps in order and requires a real selection for each undecided screen", () => {
+    expect(screenGroups(designs).map(g => g.items.map(i => i.id))).toEqual([["0", "2"], ["1"]]);
+    expect(designSelection(designs, ["1"])).toBeNull();
+    expect(designSelection(designs, [])).toBeNull();
+    expect(designSelection(designs, ["2"])).toEqual(["2"]);
+    expect(designSelection([designs[1]], [])).toEqual([]);
+  });
+
+  it("counts feedback on a hidden layout and reopens its original image from discussion after a revision", async () => {
+    const show = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true, value(this: HTMLDialogElement) { this.setAttribute("open", ""); },
+    });
+    try {
+      const ui = render(<PlanDesigns designs={designs} version={1} suggestions={[note]} />);
+      expect(screen.getByRole("button", { name: /Choose.*1 comment/ })).toBeVisible();
+      expect(screen.getAllByRole("button")).toHaveLength(2);
+      ui.rerender(<PlanDesigns designs={designs} version={2} suggestions={[note]} />);
+      expect(screen.queryByRole("button", { name: /comment/ })).toBeNull();
+      ui.rerender(<PlanSuggestionList suggestions={[note]} screens={[{ number: 1, designs }]} version={2} />);
+      fireEvent.click(screen.getByRole("button"));
+      expect(await screen.findByRole("img", { name: designs[2].filename })).toHaveAttribute("src", "/shot/2");
+      expect(screen.getByRole("button", { name: /arrows/i, pressed: true })).toBeVisible();
+      expect(screen.queryByRole("textbox")).toBeNull();
+    } finally {
+      if (show) Object.defineProperty(HTMLDialogElement.prototype, "showModal", show);
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    }
   });
 });

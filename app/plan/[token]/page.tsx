@@ -26,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
 /**
  * A plan's own page (#1713), at its unguessable link. Someone on the ticket always sees it; anyone else only once it is
  * made public, when they can suggest edits without joining the organisation. Edit suggestions are the plan's own, apart
- * from the ticket's, and never go through Ziki's LLM.
+ * from the ticket's, with private context kept off public links.
  */
 export default async function SharedPlanPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -50,6 +50,10 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
     );
   }
 
+  // Public links expose only the current designs. Never publish replies informed by private project notes.
+  const suggestions = plan.suggestions.filter(s => !s.design || s.design.version === plan.version)
+    .map(s => member || s.from === "guest" ? s : { ...s, acknowledgement: undefined });
+  const review = { token, asGuest: !member };
   return (
     <main className="mx-auto max-w-3xl px-5 py-10" data-testid="shared-plan">
       <header className="mb-6 flex items-center gap-3">
@@ -87,14 +91,13 @@ export default async function SharedPlanPage({ params }: { params: Promise<{ tok
           {plan.approvals.length ? ` · 👍 ${plan.approvals.length}` : ""}
         </p>
         <PlanContent current key={plan.version} body={plan.body} designs={plan.designs} version={plan.version}
-          suggestions={plan.suggestions.filter(s => s.design && plan.designs.some(d => d.id === s.design?.attachmentId))}
-          review={{ token, asGuest: !member }} />
+          suggestions={suggestions} review={review} />
       </article>
 
 
       <section aria-label="Discussion" className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
         <h2 className="m-0 mb-3 text-xs font-bold uppercase tracking-[0.08em] text-zk-muted">Discussion</h2>
-        <PlanSuggestionList version={plan.version} designThreads={plan.designThreads} suggestions={plan.suggestions.filter(s => !s.design)} />
+        <PlanSuggestionList version={plan.version} designThreads={plan.designThreads} suggestions={suggestions} review={review} screens={[{ number: plan.version, designs: plan.designs }]} />
         <SharedPlanSuggestionForm ticketReview={Boolean(plan.designReview)} token={token} asGuest={!member} approvedByMe={Boolean(user && plan.approvals.some((a) => a.userId === user.id))} />
       </section>
     </main>

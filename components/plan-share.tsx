@@ -5,17 +5,22 @@ import { useRouter } from "next/navigation";
 import { LocalTime } from "@/components/local-time";
 import { BASE_PATH } from "@/lib/base-path";
 import { addPlanSuggestionAction, approveSharedPlanAction, foldPlanSuggestionAction, setPlanPublicAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
-import type { DesignThread, PlanSuggestion } from "@/lib/ticket-plan";
+import { Acknowledgement, PlanDesigns, type Review } from "@/components/plan-designs";
+import type { Decision } from "@/components/design-decision";
+import type { DesignThread, PlanDesign, PlanSuggestion } from "@/lib/ticket-plan";
 
 /**
  * #1713: a plan's link and its edit suggestions. Invite opens the plan's link (an unguessable UUID), private by default;
  * made public, anyone with it can read the plan and suggest edits without joining. Agents suggest edits through the
- * API. Suggestions are apart from the ticket's suggestions, never go through Ziki's LLM, and are folded into the plan by
+ * API. Suggestions are apart from the ticket's suggestions, and are folded into the plan by
  * people on the ticket, the agent holding it, or a manager agent.
  */
 
 type DiscussionProps = {
   suggestions: PlanSuggestion[];
+  screens: { number: number; designs: PlanDesign[] }[];
+  review?: Review;
+  decision?: Decision;
   designThreads?: Record<string, DesignThread>;
   version: number;
   showHistory?: (version: number) => void;
@@ -43,14 +48,33 @@ function DesignReply({ reply, version, showHistory }: Pick<DiscussionProps, "ver
 }
 
 /** The plan's edit suggestions, oldest first; `onFold` adds Fold into plan to the ones not folded yet. */
-export function PlanSuggestionList({ suggestions, designThreads, version, showHistory, onFold, pending = false }: DiscussionProps & { onFold?: (id: string) => void; pending?: boolean }) {
+export function PlanSuggestionList({ suggestions, screens, review, decision, designThreads, version, showHistory, onFold, pending = false }: DiscussionProps & { onFold?: (id: string) => void; pending?: boolean }) {
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const preview = suggestions.find(s => s.id === previewId);
+  const reviewed = screens.find(v => v.number === preview?.design?.version);
+  const current = reviewed?.number === version;
   if (!suggestions.length) return <p className="m-0 mb-3 text-[13px] text-zk-muted">No comments yet.</p>;
   return (
+    <>
+    {preview && reviewed && <PlanDesigns designs={reviewed.designs} suggestions={suggestions} version={reviewed.number}
+      review={current ? review : undefined} decision={current ? decision : undefined}
+      preview={{ note: preview, close: () => setPreviewId(null) }} />}
     <ul className="m-0 mb-3 flex list-none flex-col gap-2 p-0" data-testid="plan-suggestions">
       {suggestions.map((suggestion) => {
         const thread = designThreads?.[suggestion.id];
+        const target = suggestion.design;
+        const image = target && screens.find(v => v.number === target.version)?.designs.find(d => d.id === target.attachmentId);
         return (
-          <li key={suggestion.id} className={`rounded-xl border border-zk-border px-3.5 py-2.5 ${suggestion.folded ? "opacity-70" : ""}`}>
+          <li key={suggestion.id} className={`flow-root rounded-xl border border-zk-border px-3.5 py-2.5 ${suggestion.folded ? "opacity-70" : ""}`}>
+            {image && target && (
+              <button type="button" className="float-left mr-3 mb-1 w-20 cursor-zoom-in rounded-control focus-visible:ring-2 focus-visible:ring-zk-blue"
+                onClick={() => setPreviewId(suggestion.id)} aria-label={"Show comment on " + image.filename + ", version " + target.version}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
+                <img alt="" src={image.url} loading="lazy" className="aspect-[4/3] w-full rounded-control border border-zk-border object-contain" />
+              </button>
+            )}
+            <div className="flow-root min-w-0 wrap-anywhere">
+            {target && <p className="m-0 mb-1 text-xs font-semibold text-zk-text">Design · {image?.filename.split(" -- ")[0].replace(/\.[^.]+$/, "")} · v{target.version}</p>}
             {thread ? <p className="m-0 mb-1 text-xs font-semibold text-zk-text">Design changes requested · v{thread.version}</p> : null}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="m-0 text-[12.5px] text-zk-muted">
@@ -66,11 +90,14 @@ export function PlanSuggestionList({ suggestions, designThreads, version, showHi
               ) : null}
             </div>
             <p className="m-0 mt-1 whitespace-pre-wrap text-[13.5px] text-zk-text">{suggestion.body}</p>
+            <Acknowledgement note={suggestion} />
             {thread?.reply ? <DesignReply reply={thread.reply} version={version} showHistory={showHistory} /> : null}
+            </div>
           </li>
         );
       })}
     </ul>
+    </>
   );
 }
 

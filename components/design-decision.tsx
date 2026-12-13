@@ -45,7 +45,7 @@ export function DesignDecision({ bugId, review, designs, rights, reviewers }: {
   const finished = review.step === "approved" || review.step === "waived";
   const showDesigns = !finished && designs.length > 0 && !review.changes && !review.waived;
   const canWaive = rights?.allowed && !rights.voted && !finished && !review.selectedAttachmentId;
-  const selected = designs.find(d => d.id === review.selectedAttachmentId);
+  const selected = designs.filter(d => review.variantChoices?.includes(d.id));
 
   async function waive() {
     if (!review.versionId && !writing) { setWriting(true); return; }
@@ -65,8 +65,8 @@ export function DesignDecision({ bugId, review, designs, rights, reviewers }: {
         <strong className={finished ? "inline-flex rounded-full bg-zk-ok-bg px-2.5 py-1 text-xs text-zk-ok-fg" : "font-semibold"}>
           {review.step === "changes_requested" ? "Design changes requested" : designLabels[review.step]}
         </strong>
-        {selected ? <p className="m-0 mt-1 text-sm text-zk-text2">{selected.filename.replace(/\.[^.]+$/, "")}</p> : null}
-        {review.step === "requested" && !review.waived ? <p className="m-0 mt-1 text-xs text-zk-muted">Waiting for a brief plan and two design options.</p> : null}
+        {selected.map(d => <p key={d.id} className="m-0 mt-1 text-sm text-zk-text2">{d.filename.replace(/\.[^.]+$/, "")}</p>)}
+        {review.step === "requested" && !review.waived ? <p className="m-0 mt-1 text-xs text-zk-muted">Waiting for a brief plan and a mockup.</p> : null}
         {review.waived && !finished ? <p className="m-0 mt-1 text-xs text-zk-muted">A reviewer proposed skipping visual review.</p> : null}
         {finished && reviewers.length ? <p className="m-0 mt-1 text-xs text-zk-muted">Approved by {reviewers.join(", ")}</p> : null}
         {rights?.voted ? <p className="m-0 mt-1 text-xs text-zk-ok-fg">Your approval is recorded.</p> : null}

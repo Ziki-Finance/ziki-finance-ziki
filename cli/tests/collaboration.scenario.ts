@@ -136,6 +136,21 @@ describe("working on issues together", () => {
     expect(JSON.stringify(marked)).toContain(id);
   });
 
+  it("replaces a plan gallery on request, preserving earlier images for reviewers", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const upload = async (filename: string) => {
+      const file = await ok("ada", "upload-attachment", { filename, dataBase64: png });
+      return file.attachment?.id ?? file.id;
+    };
+    const first = await upload("Connect.png");
+    const next = await upload("Revise.png");
+    await ok("ada", "propose-plan", { id, body: "Show the device.", attachmentIds: [first] });
+    await ok("ada", "propose-plan", { id, body: "Show the last device.", attachmentIds: [next], replaceDesigns: true });
+    const result = await ok("bob", "get-plan", { id });
+    expect(result.plan.designs).toMatchObject([{ id: next }]);
+    expect(result.plan.versions[1].designs).toMatchObject([{ id: first }]);
+  });
+
   it("uploads an attachment and files a ticket with it", async () => {
     // A 1×1 transparent PNG.
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";

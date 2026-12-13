@@ -47,7 +47,7 @@ const db = vi.hoisted(() => ({
   organisation: { findUnique: vi.fn() },
   issueReview: { findUnique: vi.fn(), create: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
   ticketPlanVersion: { findFirst: vi.fn(), update: vi.fn() },
-  ticketPlanApproval: { deleteMany: vi.fn() },
+  ticketPlanApproval: { deleteMany: vi.fn(), upsert: vi.fn() },
   ticketPlanSuggestion: { create: vi.fn() },
   membership: { findUnique: vi.fn() },
   projectMembership: { findUnique: vi.fn() },
@@ -224,6 +224,20 @@ describe("reviewNewTicket", () => {
     await expect(ownerApproveTicket({ organisationId: "t1", projectId: "p1" }, "ada", "b1")).rejects.toMatchObject({ status: 409 });
     expect(state.reviews).toHaveLength(0);
     expect(state.ticket.status).toBe("feedback");
+  });
+
+  it("accepts a single revised screenshot, but never a stale image", async () => {
+    await reviewNewTicket("b1", actor, { ask: askWith(answer("human_review", 0.9, "design_change")) });
+    db.ticketPlanVersion.findFirst.mockResolvedValue({
+      id: "v2", planId: "plan", number: 2, resubmitted: true, designs: [{ attachmentId: "new", attachment: { filename: "Connect.png" } }],
+    });
+    const vote = (option: string) => recordTicketReview({
+      user: { id: "bob" }, bugId: "b1", decision: "approve", design: { versionId: "v2", option },
+    });
+    await expect(vote("old")).rejects.toMatchObject({ status: 409 });
+    expect(state.ticket.status).toBe("feedback");
+    expect(await vote("new")).toMatchObject({ approved: true, approvals: 1 });
+    expect(state.ticket.status).toBe("open");
   });
 
   it("keeps a design revision request on the reviewed version and rejects stale feedback", async () => {
