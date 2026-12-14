@@ -12,17 +12,19 @@ export type ToolbarFilterGroup = { label?: string; options: ToolbarFilterOption[
  * button that opens a menu. Each option is a link, so the list filters on the
  * server. The button names what is on, so the active filter shows while closed.
  */
-export function ToolbarFilterMenu({ groups, summary, label = "Filter" }: {
+export function ToolbarFilterMenu({ groups, summary, label = "Filter", multiple = false }: {
   groups: ToolbarFilterGroup[];
   /** The button's name, "Filter" unless it picks one thing (e.g. "Projects"). */
   label?: string;
   /** What is on, e.g. "My Work"; empty when nothing beyond the default is. */
   summary?: string;
+  /** Several options can be on at once: the menu stays open while you pick them. */
+  multiple?: boolean;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
+  const [position, setPosition] = useState<{ top: number; right: number; maxHeight: number } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -36,7 +38,10 @@ export function ToolbarFilterMenu({ groups, summary, label = "Filter" }: {
       const target = event.target as Node;
       if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) setOpen(false);
     };
-    const close = () => setOpen(false);
+    const close = (event: Event) => {
+      // Scrolling the menu itself keeps it open.
+      if (!(event.target instanceof Node && menuRef.current?.contains(event.target))) setOpen(false);
+    };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
     window.addEventListener("resize", close);
@@ -58,7 +63,8 @@ export function ToolbarFilterMenu({ groups, summary, label = "Filter" }: {
         aria-expanded={open}
         onClick={() => {
           const rect = buttonRef.current?.getBoundingClientRect();
-          if (rect) setPosition({ top: rect.bottom + 6, right: window.innerWidth - rect.right });
+          // Under the button's right edge, moved right when the menu (min-w-52) would leave the screen on the left.
+          if (rect) setPosition({ top: rect.bottom + 6, right: Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - 224)), maxHeight: Math.max(200, window.innerHeight - rect.bottom - 22) });
           setOpen(!open);
         }}
         className={`${TOOL_BUTTON} ${summary ? TOOL_BUTTON_ON : ""} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue`}
@@ -71,19 +77,21 @@ export function ToolbarFilterMenu({ groups, summary, label = "Filter" }: {
         <div
           ref={menuRef}
           role="menu"
-          style={{ position: "fixed", top: position.top, right: position.right }}
-          className="z-50 min-w-52 rounded-xl border border-zk-border bg-zk-surface py-1.5 text-left shadow-none"
+          style={{ position: "fixed", ...position }}
+          className="z-50 min-w-52 overflow-y-auto overscroll-contain rounded-xl border border-zk-border bg-zk-surface py-1.5 text-left shadow-none"
         >
           {groups.map((group, index) => (
             <div key={group.label ?? index} className={index > 0 ? "mt-1 border-t border-zk-divider pt-1" : ""}>
               {group.label ? <p className="m-0 px-3 pb-0.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-zk-muted">{group.label}</p> : null}
               {group.options.map((option) => (
                 <Link
-                  key={option.href}
+                  key={option.label}
                   href={option.href}
+                  scroll={!multiple}
+                  replace={multiple}
                   role="menuitemcheckbox"
                   aria-checked={option.selected}
-                  onClick={() => setOpen(false)}
+                  onClick={multiple ? undefined : () => setOpen(false)}
                   className="flex items-center gap-2 px-3 py-1.5 text-[13px] text-zk-text hover:bg-zk-chip"
                 >
                   <span className="flex w-4 justify-center text-zk-accent" aria-hidden="true">

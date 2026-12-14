@@ -1,4 +1,4 @@
-import type { Prisma, ReproductionResult, TicketDomain, TicketSeverity } from "@prisma/client";
+import type { ReproductionResult, TicketDomain, TicketSeverity } from "@prisma/client";
 
 /**
  * Triage in words: what the choices are and how each reads. Client-safe; the rules are in lib/issue-triage.ts.
@@ -30,11 +30,6 @@ export function triagePending(ticket: { status: string; track: string; triagedAt
 export const TRIAGE_STATUSES = ["pending", "triaged"] as const;
 export type TriageStatus = (typeof TRIAGE_STATUSES)[number];
 export const TRIAGE_STATUS_LABELS: Record<TriageStatus, string> = { pending: "Triage pending", triaged: "Triaged" };
-
-/** The Open tickets of the product with this triage status: the same rule as `triagePending`. */
-export function triageStatusWhere(status: TriageStatus): Prisma.BugWhereInput {
-  return { status: "open", track: { not: "marketing" }, triagedAt: status === "pending" ? null : { not: null } };
-}
 
 /** The triage priority a stored level stands for. Votes can also leave a 1 (Lowest), which triage has no name for. */
 export function triagePriorityOf(level: number | null): TriagePriority | null {
