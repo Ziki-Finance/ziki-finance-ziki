@@ -8,10 +8,10 @@ import {
   updateIssueTypeAction,
 } from "@/app/actions/issue-types";
 import { getIssueTypeBadgeClass } from "@/lib/issue-type-styles";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { WORK_FEED_CARD, WORK_FEED_CARD_LIST, WorkFeedSectionBar, WorkFeedSectionTitle } from "@/components/work-feed-layout";
 import { DEFAULT_BUG_TEMPLATE, TEMPLATE_MAX } from "@/lib/issue-templates";
 import { InUseNotice, type InUse } from "@/components/in-use-notice";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -40,6 +40,7 @@ export function AdminIssueTypesManager({
   const [inUse, setInUse] = useState<InUse | null>(null);
   const [editingType, setEditingType] = useState<IssueTypeWithCount | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [filter, setFilter] = useState<"all" | "active" | "inactive">("all");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [template, setTemplate] = useState("");
@@ -48,6 +49,13 @@ export function AdminIssueTypesManager({
   const [pending, startTransition] = useTransition();
   const confirm = useConfirm();
   const toast = useToast();
+  const activeCount = types.filter((type) => type.isActive).length;
+  const visibleTypes = types.filter((type) => filter === "all" || type.isActive === (filter === "active"));
+  const typeFilters = [
+    { id: "all" as const, label: "All types", count: types.length },
+    { id: "active" as const, label: "Active", count: activeCount },
+    { id: "inactive" as const, label: "Inactive", count: types.length - activeCount },
+  ];
 
   function startCreate() {
     setName("");
@@ -159,16 +167,16 @@ export function AdminIssueTypesManager({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1">
           <h2 className="text-xl font-bold tracking-tight text-zk-text">Issue types</h2>
-          <p className="mt-1 max-w-2xl text-sm text-zk-text2">
-            The kinds of issue people can file in this organisation (Marketing, Design, Fix, Feat, etc.).
+          <p className="max-w-2xl text-sm text-zk-text2">
+            Choose the labels people can use when they file work in this organisation.
           </p>
         </div>
         {!isCreating && !editingType && (
-          <Button onClick={startCreate}>Add new type</Button>
+          <Button onClick={startCreate} className="shrink-0">Add issue type</Button>
         )}
       </div>
 
@@ -198,20 +206,20 @@ export function AdminIssueTypesManager({
       {error ? (
         <div
           role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          className="rounded-panel border border-zk-bad-bd bg-zk-bad-bg p-4 text-sm text-zk-bad-fg"
         >
           {error}
         </div>
       ) : null}
 
       {(isCreating || editingType) && (
-        <div className="rounded-xl border border-slate-200 bg-card p-6 shadow-none">
-          <h2 className="text-lg font-medium text-slate-900">
+        <div className={`${WORK_FEED_CARD} bg-zk-surface p-4 sm:p-6`}>
+          <h2 className="text-lg font-semibold text-zk-text">
             {editingType ? `Edit "${editingType.name}"` : "Create new issue type"}
           </h2>
           <form onSubmit={handleSave} className="mt-4 space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="typeName" className="text-sm font-medium text-slate-700">
+              <label htmlFor="typeName" className="text-sm font-medium text-zk-text">
                 Name
               </label>
               <Input
@@ -226,7 +234,7 @@ export function AdminIssueTypesManager({
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="typeDescription" className="text-sm font-medium text-slate-700">
+              <label htmlFor="typeDescription" className="text-sm font-medium text-zk-text">
                 Description (optional)
               </label>
               <Textarea
@@ -240,7 +248,7 @@ export function AdminIssueTypesManager({
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="typeTemplate" className="text-sm font-medium text-slate-700">
+              <label htmlFor="typeTemplate" className="text-sm font-medium text-zk-text">
                 Report template (optional)
               </label>
               <Textarea
@@ -253,7 +261,7 @@ export function AdminIssueTypesManager({
                 value={template}
                 onChange={(e) => setTemplate(e.target.value)}
               />
-              <div id="typeTemplateHelp" className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <div id="typeTemplateHelp" className="flex flex-wrap items-center justify-between gap-2 text-xs text-zk-muted">
                 <span>
                   Markdown. Pre-fills the description when a reporter picks this type. Leave
                   empty for no template.
@@ -261,7 +269,7 @@ export function AdminIssueTypesManager({
                 {!template.trim() ? (
                   <button
                     type="button"
-                    className="font-medium text-teal-700 hover:underline"
+                    className="font-medium text-zk-accent underline-offset-2 hover:underline"
                     onClick={() => setTemplate(DEFAULT_BUG_TEMPLATE)}
                   >
                     Use the bug template
@@ -276,10 +284,10 @@ export function AdminIssueTypesManager({
                 id="typeActive"
                 checked={isActive}
                 onChange={(e) => setIsActive(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                className="h-4 w-4 rounded border-zk-border accent-electric-blue focus-visible:outline-2 focus-visible:outline-electric-blue"
               />
-              <label htmlFor="typeActive" className="text-sm font-medium text-slate-700">
-                Active (available for selection on issue creation form)
+              <label htmlFor="typeActive" className="text-sm text-zk-text2">
+                Available for selection when someone files an issue
               </label>
             </div>
 
@@ -300,97 +308,73 @@ export function AdminIssueTypesManager({
         </div>
       )}
 
-      {/* #211: `overflow-hidden` clipped the Actions column on narrow screens,
-          making Delete unreachable. Scroll instead, matching the users table
-          in app/(app)/superadmin/users/page.tsx. */}
-      <div className="overflow-x-auto overflow-y-hidden rounded-xl border border-slate-200 bg-card shadow-none">
-        <table className="min-w-full divide-y divide-slate-200 text-sm">
-          <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Description</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Issues</th>
-              <th className="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {types.map((type) => (
-              <tr key={type.id} className="hover:bg-slate-50/80">
-                <td className="px-4 py-3 font-medium text-slate-900">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${getIssueTypeBadgeClass(
-                      type.name,
-                    )}`}
-                  >
-                    {type.name}
-                  </span>
-                </td>
-                <td className="max-w-xs px-4 py-3 text-slate-600">
-                  {type.description || <span className="text-slate-500">—</span>}
-                  {type.template ? (
-                    <span className="mt-1 block text-xs text-teal-700">Has a report template</span>
-                  ) : null}
-                </td>
-                <td className="px-4 py-3">
-                  <Badge
-                    className={
-                      type.isActive
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-slate-100 text-slate-600"
-                    }
-                  >
-                    {type.isActive ? "Active" : "Inactive"}
-                  </Badge>
-                </td>
-                <td className="px-4 py-3 text-slate-600">
-                  {type._count.bugs} issue{type._count.bugs === 1 ? "" : "s"}
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => startEdit(type)}
-                      className="inline-flex min-h-11 items-center text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline sm:min-h-0"
-                    >
+      <div className={`${WORK_FEED_CARD} space-y-4 bg-zk-surface p-3 sm:p-5`}>
+        <div role="group" aria-label="Filter issue types" className="flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-full bg-zk-bg p-1">
+          {typeFilters.map(({ id, label, count }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={filter === id}
+              onClick={() => setFilter(id)}
+              className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] transition focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-electric-blue ${filter === id ? "bg-zk-surface font-semibold text-zk-accent" : "font-medium text-zk-muted hover:text-zk-text"}`}
+            >
+              {label}
+              <span className="rounded-full bg-zk-chip px-1.5 py-px text-[11px] font-semibold tabular-nums text-zk-text2">{count}</span>
+            </button>
+          ))}
+        </div>
+
+        <div role="region" aria-labelledby="issue-types-list-heading" className="space-y-3">
+          <WorkFeedSectionBar>
+            <WorkFeedSectionTitle id="issue-types-list-heading" count={visibleTypes.length}>
+              {filter === "all" ? "Available issue types" : filter === "active" ? "Active issue types" : "Inactive issue types"}
+            </WorkFeedSectionTitle>
+          </WorkFeedSectionBar>
+          {visibleTypes.length > 0 ? (
+            <ul className={WORK_FEED_CARD_LIST} aria-label="Issue types">
+              {visibleTypes.map((type) => (
+                <li key={type.id} className="flex min-w-0 flex-col gap-3 rounded-panel border border-zk-border bg-zk-surface p-3 transition hover:bg-zk-chip sm:flex-row sm:items-center sm:justify-between sm:p-4">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getIssueTypeBadgeClass(type.name)}`}>{type.name}</span>
+                      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${type.isActive ? "bg-zk-ok-bg text-zk-ok-fg" : "bg-zk-chip text-zk-muted"}`}>
+                        {type.isActive ? "Active" : "Inactive"}
+                      </span>
+                    </div>
+                    <p className="m-0 break-words text-sm text-zk-text2">
+                      {type.description || "No description"}
+                    </p>
+                    <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zk-muted">
+                      <span>{type._count.bugs} issue{type._count.bugs === 1 ? "" : "s"}</span>
+                      {type.template ? <><span aria-hidden="true">·</span><span>Report template included</span></> : null}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+                    <button type="button" disabled={pending} onClick={() => startEdit(type)} className="inline-flex min-h-9 items-center text-[13px] font-medium text-zk-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-electric-blue disabled:opacity-50">
                       Edit
                     </button>
-                    <span aria-hidden="true">·</span>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => handleToggle(type.id)}
-                      className="inline-flex min-h-11 items-center text-xs font-medium text-teal-700 hover:text-teal-900 hover:underline sm:min-h-0"
-                    >
+                    <button type="button" disabled={pending} onClick={() => handleToggle(type.id)} className="inline-flex min-h-9 items-center text-[13px] font-medium text-zk-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-electric-blue disabled:opacity-50">
                       {type.isActive ? "Deactivate" : "Activate"}
                     </button>
-                    <span aria-hidden="true">·</span>
                     <button
                       type="button"
                       disabled={pending}
                       onClick={() => handleDelete(type)}
-                      // Clickable when in use: it explains why it cannot
-                      // delete rather than looking dead (#314). So no not-allowed cursor either.
-                      className={`inline-flex min-h-11 items-center text-xs font-medium hover:underline sm:min-h-0 ${
-                        type._count.bugs > 0
-                          ? "text-slate-600 hover:text-slate-800"
-                          : "text-red-600 hover:text-red-800"
-                      }`}
+                      aria-label={`Delete issue type ${type.name}`}
+                      className={`inline-flex min-h-9 items-center text-[13px] font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-electric-blue disabled:opacity-50 ${type._count.bugs > 0 ? "text-zk-muted hover:text-zk-text" : "text-zk-bad-fg hover:text-zk-bad-fg"}`}
                     >
                       Delete
                     </button>
                   </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {types.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-slate-500">
-            No issue types defined.
-          </p>
-        ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p role="status" className="m-0 rounded-panel bg-zk-bg px-4 py-6 text-center text-sm text-zk-muted">
+              {types.length === 0 ? "No issue types yet. Add a type to help people route new work." : `No ${filter} issue types.`}
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );
