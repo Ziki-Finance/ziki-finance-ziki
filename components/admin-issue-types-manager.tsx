@@ -176,7 +176,7 @@ export function AdminIssueTypesManager({
           </p>
         </div>
         {!isCreating && !editingType && (
-          <Button onClick={startCreate} className="shrink-0">Add issue type</Button>
+          <Button onClick={startCreate} className="shrink-0">Add new type</Button>
         )}
       </div>
 
