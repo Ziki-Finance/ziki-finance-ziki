@@ -126,7 +126,7 @@ export default async function OrgAgentsPage() {
           ) : (
             <div className="space-y-5">
               {ownGroups.map((group) => (
-                <section key={group.id} aria-labelledby={`agent-group-${group.id}`}>
+                <section key={group.id} aria-labelledby={`agent-group-${group.id}`} className="org-settings-list-section">
                   <WorkFeedSectionBar>
                     <WorkFeedSectionTitle id={`agent-group-${group.id}`} count={group.agents.length}>{group.label}</WorkFeedSectionTitle>
                   </WorkFeedSectionBar>

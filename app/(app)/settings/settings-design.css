@@ -15,6 +15,7 @@
 .settings-navigation > a > span:last-child { min-width: 0; }
 .settings-content > div { gap: 20px; }
 .settings-design section { min-width: 0; padding: 24px; border-radius: var(--radius-panel); }
+.settings-design .org-settings-list-section { padding: 0; border: 0; border-radius: 0; background: transparent; }
 .settings-design section > div:first-child { row-gap: 12px; }
 .settings-design form { min-width: 0; }
 .settings-design :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { max-width: 100%; border-color: var(--zk-border); background-color: var(--zk-surface); color: var(--zk-text); border-radius: var(--radius-control); box-shadow: none; }

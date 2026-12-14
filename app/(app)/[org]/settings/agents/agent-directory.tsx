@@ -55,7 +55,7 @@ export function AgentDirectory({ mine, organisation, blocked, rowClass, teamHref
       {current === "mine" ? mine.content : null}
       {current === "blocked" ? blocked.content : null}
       {current === "organisation" ? (
-        <section aria-labelledby="organisation-agents-heading" className="space-y-3">
+        <section aria-labelledby="organisation-agents-heading" className="org-settings-list-section space-y-3">
           {organisation.length > 0 ? (
             <input
               type="search"

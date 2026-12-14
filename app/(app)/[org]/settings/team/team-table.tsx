@@ -7,6 +7,7 @@ import { Avatar } from "@/components/avatar";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { LocalTime } from "@/components/local-time";
 import { MemberActionsMenu, MemberRoleActions } from "@/components/member-role-actions";
+import { WORK_FEED_CARD_LIST } from "@/components/work-feed-layout";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -65,11 +66,11 @@ const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensiti
 /** A group's heading and count, then its cards on the grey well, as the Work Feed lays out New ideas. */
 function TeamSection({ id, title, count, children }: { id: string; title: string; count: number; children: ReactNode }) {
   return (
-    <section aria-labelledby={id}>
+    <section aria-labelledby={id} className="org-settings-list-section">
       <h2 id={id} className="mb-2 px-1 text-[15px] font-semibold text-zk-text">
         {title} <span className="ml-1 text-[13px] font-medium tabular-nums text-zk-muted">{count}</span>
       </h2>
-      <ul className="m-0 flex list-none flex-col gap-2 rounded-panel bg-zk-bg p-2" aria-label={title}>
+      <ul className={WORK_FEED_CARD_LIST} aria-label={title}>
         {children}
       </ul>
     </section>
