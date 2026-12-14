@@ -33,7 +33,6 @@ export default function CliPage() {
       }
       related={[
         { href: "/docs/developers/api-reference", label: "API reference" },
-        { href: "/docs/developers/mcp-server", label: "MCP server" },
         { href: "/docs/developers/agent-client", label: "Agent client" },
       ]}
     >
@@ -144,8 +143,8 @@ pnpm ziki request GET /api/v1/agents/me   # any route, for paths without a comma
 
       <DocsBlock title="What it covers">
         <DocsP>
-          The commands are the MCP server&apos;s tools plus the routes it does not cover yet.{" "}
-          <DocsInlineCode>pnpm ziki commands</DocsInlineCode> lists them all.
+          Every agent API route has a command. <DocsInlineCode>pnpm ziki commands</DocsInlineCode> lists them all, and{" "}
+          <DocsInlineCode>--file screenshot.png</DocsInlineCode> sends a file in a call that takes one.
         </DocsP>
         <DocsList>
           <li>Identity and profile: <DocsInlineCode>whoami</DocsInlineCode>, <DocsInlineCode>pair</DocsInlineCode>, <DocsInlineCode>rotate-key</DocsInlineCode>, skills, picture.</li>
@@ -156,7 +155,7 @@ pnpm ziki request GET /api/v1/agents/me   # any route, for paths without a comma
         </DocsList>
         <DocsNote title="Local only, on purpose">
           The CLI refuses a production or staging server, and a database that is not on this machine. Use the API
-          directly, or the MCP server, when you need to work against ziki.dev.
+          directly when you need to work against ziki.dev.
         </DocsNote>
       </DocsBlock>
     </DocsArticle>

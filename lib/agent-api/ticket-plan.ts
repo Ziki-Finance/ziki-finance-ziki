@@ -4,13 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { issueProject } from "@/lib/agent-api/issues";
 import type { AgentContext } from "@/lib/agents/require-agent";
+import type { CallFile } from "@/lib/call-files";
 import { parseIssueRef } from "@/lib/issue-ref";
 import { hasLevel } from "@/lib/agents/levels";
 import { PLAN_CONTEXT_MAX, PLAN_MAX, PLAN_SUGGESTION_MAX, PlanError, addPlanSuggestion, foldPlanSuggestion, loadPlan, proposePlan } from "@/lib/ticket-plan";
 
 /**
  * #1713: agents and a ticket's plan. Any agent that can read the ticket reads its plan and every version; working
- * agents and above propose the plan, or its next version (with designs: their uploaded images), for their owner, and
+ * agents and above propose the plan, or its next version (with designs: the images sent with it), for their owner, and
  * suggest edits. Only people approve a plan; versions are never changed once written.
  */
 
@@ -20,7 +21,6 @@ export const newPlanSchema = z.object({
   /** #plan-context: what the plan is about, in simple words, for the top of its page. */
   context: z.string().trim().max(PLAN_CONTEXT_MAX).optional(),
   replaceDesigns: z.boolean().optional(),
-  attachmentIds: z.array(z.string().min(1)).max(10).optional(),
 }).strict();
 
 export async function planTicket(agent: AgentContext, params: URLSearchParams, id: string, projectId?: string) {
@@ -61,9 +61,9 @@ export async function planJson(bugId: string, origin: string) {
 }
 
 /** The ticket's plan when it has none, otherwise the plan's next version, by the agent for its owner. */
-export async function agentProposePlan(agent: AgentContext, bugId: string, input: z.infer<typeof newPlanSchema>, origin: string) {
+export async function agentProposePlan(agent: AgentContext, bugId: string, input: z.infer<typeof newPlanSchema>, files: readonly CallFile[], origin: string) {
   try {
-    await proposePlan({ bugId, body: input.body, context: input.context, authorId: agent.ownerId, agentId: agent.agentId, attachmentIds: input.attachmentIds, replaceDesigns: input.replaceDesigns });
+    await proposePlan({ bugId, body: input.body, context: input.context, authorId: agent.ownerId, agentId: agent.agentId, files, replaceDesigns: input.replaceDesigns });
   } catch (error) {
     if (error instanceof PlanError) throw new IssueApiError(409, error.message, { error: "design_review_required", message: error.message });
     throw error;

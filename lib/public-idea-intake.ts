@@ -6,6 +6,7 @@ import { z } from "zod";
 import { publish } from "@/lib/agent-api/events";
 import { findSimilarIssues } from "@/lib/agent-api/create-policy";
 import { checkAttachment } from "@/lib/attachments";
+import { CallFileError, holdStorage } from "@/lib/call-files";
 import { stripGitHubMarkup } from "@/lib/github-paste";
 import { prisma } from "@/lib/prisma";
 import {
@@ -357,9 +358,11 @@ export async function createPublicIdea(
         await tx.publicSubmission.create({ data: { bugId: created.id, userId: dependencies.submittedById } });
       }
       if (checkedScreenshot) {
+        await holdStorage(tx, project.organisationId, checkedScreenshot.bytes.byteLength);
         await tx.attachment.create({
           data: {
             uploaderId: reporter.id,
+            organisationId: project.organisationId,
             bugId: created.id,
             filename: checkedScreenshot.filename,
             contentType: checkedScreenshot.contentType,
@@ -389,6 +392,7 @@ export async function createPublicIdea(
     await (dependencies.review ?? reviewNewTicket)(idea.id, { organisationId: project.organisationId, userId: dependencies.submittedById ?? null });
     return { status: 201, ideaId: idea.id, ideaNumber: idea.number, trackingPath, replayed: false };
   } catch (error) {
+    if (error instanceof CallFileError) return { status: 413, error: "too_large", message: "This project can't take more files at the moment. Send your report without the screenshot." };
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const replay = await db.bug.findUnique({
         where: { publicTrackingTokenHash: tokenHash },

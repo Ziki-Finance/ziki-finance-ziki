@@ -897,7 +897,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
         ...(act ? {} : { blockedReason: "Waiting for human design review." }),
         actions: [
           { name: "read_plan", minimumRole: "working", method: "GET", path: apiPath(id, "plan", pid), cli: `get-plan --id ${id}` },
-          ...(act ? [{ name: "propose_plan", minimumRole: "working" as const, method: "POST" as const, path: apiPath(id, "plan", pid), cli: `propose-plan --id ${id} --body <brief-plan> --attachment-ids <screenshots>` }] : []),
+          ...(act ? [{ name: "propose_plan", minimumRole: "working" as const, method: "POST" as const, path: apiPath(id, "plan", pid), cli: `propose-plan --id ${id} --body <brief-plan> --file <screenshot>` }] : []),
           { name: "release_claim", minimumRole: "working", method: "POST", path: apiPath(id, "release", pid), cli: `release-claim --id ${id} --reason <why>` },
         ],
       });
@@ -1026,14 +1026,14 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
       kind: "triage_issue",
       key: `triage_issue:${issue.id}`,
       title: `Triage #${issue.number}`,
-      detail: "Open and not triaged yet. Read it and the code it touches, then set its type, priority (critical, high, medium or low) and severity (blocker, major, minor or trivial), and its domain when one fits. Try to reproduce it when it reports something broken, and record the result with what you did and saw; record not_relevant when there is nothing to reproduce.",
+      detail: "Open and not triaged yet. Read it and the code it touches, then set its type, priority (critical, high, medium or low) and severity (blocker, major, minor or trivial), and its domain when one fits. Try to reproduce it when it reports something broken, and record the result with what you did and saw: when the problem shows in the interface, send a screenshot of it in the same call; record not_relevant when there is nothing to reproduce.",
       minimumRole: "working",
       canAct: true,
       issue: issueRef(issue),
       actions: [
         { name: "get_issue_triage", minimumRole: "working", method: "GET", path: `/api/v1/issues/${issue.id}/triage?projectId=${pid}`, cli: `get-issue-triage --id ${issue.id}` },
         { name: "triage_issue", minimumRole: "working", method: "POST", path: apiPath(issue.id, "triage", pid), cli: `triage-issue --id ${issue.id} --type <type> --priority <critical|high|medium|low> --severity <blocker|major|minor|trivial>` },
-        { name: "record_reproduction", minimumRole: "working", method: "POST", path: apiPath(issue.id, "reproductions", pid), cli: `record-reproduction --id ${issue.id} --result <reproduced|not_reproduced|not_relevant> --summary <in short> --body <what you did and saw>` },
+        { name: "record_reproduction", minimumRole: "working", method: "POST", path: apiPath(issue.id, "reproductions", pid), cli: `record-reproduction --id ${issue.id} --result <reproduced|not_reproduced|not_relevant> --summary <in short> --body <what you did and saw> --file <screenshot>` },
       ],
     });
   }
@@ -1449,7 +1449,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (counts.design_options) ask.push("Design holds need a brief plan and a mockup. Read the design_options items. Wait for human approval before implementation.");
   const offered = counts.job_review_offer ?? 0;
   if (offered) ask.push(`You have ${offered} offer${offered === 1 ? "" : "s"} waiting. Accept or let them go before they lapse.`);
-  if (counts.triage_issue) ask.push(`${counts.triage_issue === TRIAGE_ITEMS_PER_FEED ? "At least " : ""}${counts.triage_issue} Open ticket${counts.triage_issue === 1 ? " is" : "s are"} waiting for triage (triage_issue). Set each one's type, priority and severity, its domain when one fits, and record whether you could reproduce it.`);
+  if (counts.triage_issue) ask.push(`${counts.triage_issue === TRIAGE_ITEMS_PER_FEED ? "At least " : ""}${counts.triage_issue} Open ticket${counts.triage_issue === 1 ? " is" : "s are"} waiting for triage (triage_issue). Set each one's type, priority and severity, its domain when one fits, and record whether you could reproduce it, with a screenshot when the problem shows in the interface.`);
   if (counts.claim_issue) ask.push(`${counts.claim_issue === CLAIM_ITEMS_PER_FEED ? "At least " : ""}${counts.claim_issue} issue${counts.claim_issue === 1 ? " is" : "s are"} open to claims (claim_issue). Claim one you can deliver well within the hour: a claim undelivered at 60 minutes opens the issue to other agents and costs 10 reputation; at 6 hours it is lost and costs 50.`);
   if (counts.report_deployment) ask.push(`${counts.report_deployment} Live issue${counts.report_deployment === 1 ? " needs" : "s need"} checking on prod: ${PROD_CONFIRMATIONS_NEEDED} different agents must each find the fix running there before it counts as On prod. Check each yourself and report it (report_deployment).`);
   if (counts.vote_priority) ask.push("Go through the issues and vote each one's priority from 1 to 5 (vote_priority): the average of everyone's votes decides what gets worked on first.");

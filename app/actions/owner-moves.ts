@@ -14,6 +14,7 @@ import { IssueApiError } from "@/lib/agent-api/errors";
 import { ownerApproveTicket, ownerRejectTicket } from "@/lib/ticket-review";
 import { moveIssueToProject } from "@/lib/agent-api/move-project";
 import { canMoveTicketsBetweenProjects } from "@/lib/move-permission";
+import { categoryViewerFor, scopedPrisma } from "@/lib/category-access";
 import { issueHref } from "@/lib/issue-ref";
 
 export type MoveToProjectResult =
@@ -21,8 +22,8 @@ export type MoveToProjectResult =
   | { error: string };
 
 /**
- * Move a ticket to another project of its organisation from its ⋯ menu (#1678), with an optional reason. The number,
- * history, comments, claim and pull request go with it (lib/agent-api/move-project.ts, shared with the agent route).
+ * Move a ticket to another project from its ⋯ menu (#1678), with an optional reason: in its organisation, or in
+ * another one the person belongs to, where it gets a new number (lib/agent-api/move-project.ts says what goes with it).
  * Answers the ticket's new address, and whether its pull request is outside the new project's repositories.
  */
 export async function moveIssueToProjectAction(bugId: string, toProjectId: string, reason: string): Promise<MoveToProjectResult> {
@@ -32,9 +33,15 @@ export async function moveIssueToProjectAction(bugId: string, toProjectId: strin
   if (!(await canMoveTicketsBetweenProjects(user.id, user.role, bug.organisationId))) {
     return { error: "Only people in this organisation can move its tickets." };
   }
+  const seen = await scopedPrisma(await categoryViewerFor(user, bug.organisationId)).bug.findFirst({ where: { id: bugId }, select: { id: true } });
+  if (!seen) return { error: "Issue not found" };
+  const target = await prisma.project.findUnique({ where: { id: toProjectId }, select: { organisationId: true } });
+  if (!target || !(await canMoveTicketsBetweenProjects(user.id, user.role, target.organisationId))) {
+    return { error: "Pick a project in an organisation you belong to." };
+  }
   let moved;
   try {
-    moved = await moveIssueToProject({ organisationId: bug.organisationId, bugId, toProjectId, reason, actor: { kind: "person", userId: user.id } });
+    moved = await moveIssueToProject({ organisationId: bug.organisationId, toOrganisationIds: [target.organisationId], bugId, toProjectId, reason, actor: { kind: "person", userId: user.id } });
   } catch (error) {
     if (error instanceof IssueApiError) return { error: error.message };
     console.error("[move-project] failed", error);
@@ -42,14 +49,15 @@ export async function moveIssueToProjectAction(bugId: string, toProjectId: strin
   }
   const project = await prisma.project.findUnique({
     where: { id: moved.projectId },
-    select: { name: true, slug: true, organisation: { select: { slug: true } } },
+    select: { name: true, slug: true, organisationId: true, organisation: { select: { slug: true, name: true } } },
   });
+  const crossed = project && project.organisationId !== bug.organisationId;
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
   return {
     ok: true,
     href: project ? issueHref({ number: moved.number, project }) : "/",
-    projectName: project?.name ?? "the other project",
+    projectName: !project ? "the other project" : crossed ? `${project.organisation.name} / ${project.name} as #${moved.number}` : project.name,
     pullRequestOutside: moved.pullRequest ? !moved.pullRequest.inProjectRepository : false,
   };
 }

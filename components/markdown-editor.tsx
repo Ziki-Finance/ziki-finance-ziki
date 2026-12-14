@@ -47,16 +47,9 @@ import {
   type FormatAction,
 } from "@/lib/markdown-toolbar";
 import { applyTextChange } from "@/lib/editor-dom";
-import { formatBytes, maxBytesForFile } from "@/lib/attachments";
+import { MAX_ATTACHMENTS_PER_ITEM, formatBytes, maxBytesForFile } from "@/lib/attachments";
 import { VoiceRecorder } from "@/components/voice-recorder";
-import {
-  filesFrom,
-  isFileDrag,
-  markdownFor,
-  nameForPasted,
-  placeholderFor,
-  replacePlaceholder,
-} from "@/lib/editor-upload";
+import { addressableName, filesFrom, filesNamedIn, isFileDrag, markdownFor, nameForPasted, withObjectUrls } from "@/lib/editor-files";
 
 export type MarkdownEditorHandle = {
   focus: () => void;
@@ -139,9 +132,9 @@ export type MarkdownEditorProps = {
    * is named by a visible label rather than by `aria-label`.
    */
   labelId?: string;
-  onUploadingChange?: (uploading: boolean) => void;
-  /** Disable file uploads for surfaces without attachment linking. */
-  allowUploads?: boolean;
+  /** The files the text names, held until the form is sent. Without them the editor takes no files. */
+  files?: readonly File[];
+  onFilesChange?: (files: File[]) => void;
 } & Omit<
   TextareaHTMLAttributes<HTMLTextAreaElement>,
   "value" | "onChange" | "children"
@@ -214,8 +207,8 @@ export const MarkdownEditor = forwardRef<
     onBlur,
     onInvalid,
     labelId,
-    onUploadingChange,
-    allowUploads = true,
+    files,
+    onFilesChange,
     ...rest
   },
   ref,
@@ -225,29 +218,7 @@ export const MarkdownEditor = forwardRef<
   const listboxId = `${fieldId}-mention-listbox`;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [tab, setTab] = useState<EditorTab>("write");
-  // #305: uploads finish after the person has kept typing, so they patch
-  // the latest text, not the text from when they started.
-  const valueRef = useRef(value);
-  const onChangeRef = useRef(onChange);
-  useEffect(() => {
-    valueRef.current = value;
-    onChangeRef.current = onChange;
-  });
-  const [uploading, setUploading] = useState(0);
-  const onUploadingChangeRef = useRef(onUploadingChange);
-  useEffect(() => {
-    onUploadingChangeRef.current = onUploadingChange;
-  });
-  useEffect(() => {
-    const isUploading = uploading > 0;
-    onUploadingChangeRef.current?.(isUploading);
-    return () => {
-      if (isUploading) {
-        onUploadingChangeRef.current?.(false);
-      }
-    };
-  }, [uploading]);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -402,96 +373,47 @@ export const MarkdownEditor = forwardRef<
   };
 
   /**
-   * #305: upload pasted or dropped files. A placeholder goes in at the caret
-   * straight away and is swapped for the real Markdown, or removed with a
-   * message if the upload fails, so no broken image is ever left behind.
+   * #305: hold pasted or dropped files and name each in the text at the caret, on its own line. They are sent with the
+   * form; nothing leaves the browser before that.
    */
-  const uploadFiles = (files: File[], pasted: boolean) => {
-    if (files.length === 0 || disabled) return;
-    if (!allowUploads) {
-      setUploadError("File uploads are not supported here. Add a link instead.");
+  const addFiles = (added: File[], pasted: boolean) => {
+    if (added.length === 0 || disabled) return;
+    if (!files || !onFilesChange) {
+      setFileError("Files can't be added here. Add a link instead.");
       return;
     }
-    setUploadError(null);
-    const tooLarge = files.filter((file) => file.size > maxBytesForFile(file));
-    if (tooLarge.length) {
-      setUploadError(
-        tooLarge
-          .map(
-            (file) =>
-              `${file.name}: ${formatBytes(file.size)} is over the ${formatBytes(maxBytesForFile(file))} limit`,
-          )
-          .join(" "),
-      );
-    }
-    const valid = files.filter((file) => file.size <= maxBytesForFile(file));
+    const valid = added.filter((file) => file.size <= maxBytesForFile(file));
+    setFileError(
+      added
+        .filter((file) => !valid.includes(file))
+        .map((file) => `${file.name}: ${formatBytes(file.size)} is over the ${formatBytes(maxBytesForFile(file))} limit`)
+        .join(" ") || null,
+    );
     if (valid.length === 0) return;
-    const jobs = valid.map((file) => ({
-      file,
-      name: pasted ? nameForPasted(file) : file.name,
-      token: Math.random().toString(36).slice(2, 10),
-    }));
+    // A file whose line was deleted is let go here, so its name is free again.
+    const kept = filesNamedIn(value, files);
+    const names = kept.map((file) => file.name);
+    const held = valid.map((file) => {
+      const name = addressableName(pasted ? nameForPasted(file) : file.name, names);
+      names.push(name);
+      return new File([file], name, { type: file.type });
+    });
+    if (names.length > MAX_ATTACHMENTS_PER_ITEM) {
+      setFileError(`At most ${MAX_ATTACHMENTS_PER_ITEM} files at once.`);
+      return;
+    }
     const textarea = textareaRef.current;
-    // Each file on its own line, like GitHub, so two never run together.
     const caret = textarea?.selectionStart ?? value.length;
     const before = caret > 0 && value[caret - 1] !== "\n" ? "\n" : "";
-    const text = before + jobs.map((j) => placeholderFor(j.token, j.name)).join("\n");
+    const text = before + held.map(markdownFor).join("\n");
     const selected = textarea ? (textarea.selectionEnd ?? 0) - (textarea.selectionStart ?? 0) : 0;
     if (maxLength && value.length - selected + text.length > maxLength) {
-      setUploadError("There isn't room left in this field for another file.");
+      setFileError("There isn't room left in this field for another file.");
       return;
     }
+    onFilesChange([...kept, ...held]);
     setTab("write");
     insertAtCaret(text);
-
-    for (const job of jobs) {
-      setUploading((n) => n + 1);
-      const body = new FormData();
-      body.set("file", job.file, job.name);
-      void fetch("/api/uploads", { method: "POST", body })
-        .then(async (res) => {
-          const data = (await res.json().catch(() => ({}))) as {
-            id?: string;
-            filename?: string;
-            contentType?: string;
-            error?: string;
-          };
-          if (!res.ok || !data.id) throw new Error(data.error || "The upload failed. Try again.");
-          return markdownFor(
-            { filename: data.filename ?? job.name, contentType: data.contentType ?? job.file.type },
-            data.id,
-          );
-        })
-        .then(
-          (markdown) => ({ markdown, error: null as string | null }),
-          (error: unknown) => ({
-            markdown: "",
-            error: `${job.name}: ${error instanceof Error ? error.message : "The upload failed."}`,
-          }),
-        )
-        .then(({ markdown, error }) => {
-          const current = valueRef.current;
-          let next = replacePlaceholder(current, job.token, markdown);
-          // #732: the finished Markdown (attachment URL included) is longer
-          // than the placeholder it replaced, so the insert-time check above
-          // can pass and the field still land over its limit. Never go over
-          // silently: drop the swap the way a failed upload is dropped, and
-          // say why, so the field stays valid and room can be made to try
-          // the upload again.
-          if (next !== null && maxLength !== undefined && next.length > maxLength) {
-            setUploadError(
-              `${job.name}: there isn't room left in this field for the finished upload. Remove something and try again.`,
-            );
-            next = replacePlaceholder(current, job.token, "");
-          }
-          if (next !== null) {
-            valueRef.current = next;
-            onChangeRef.current(next);
-          }
-          if (error) setUploadError(error);
-          setUploading((n) => n - 1);
-        });
-    }
   };
 
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
@@ -513,7 +435,7 @@ export const MarkdownEditor = forwardRef<
     setDragging(false);
     if (disabled) return;
     textareaRef.current?.focus();
-    uploadFiles(filesFrom(event.dataTransfer), false);
+    addFiles(filesFrom(event.dataTransfer), false);
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -527,7 +449,7 @@ export const MarkdownEditor = forwardRef<
     const files = filesFrom(clipboard);
     if (files.length > 0) {
       event.preventDefault();
-      uploadFiles(files, true);
+      addFiles(files, true);
       return;
     }
 
@@ -613,8 +535,8 @@ export const MarkdownEditor = forwardRef<
                 />
               ) : null}
               {/* #audio-attachments: a voice note goes in as a link, like a dropped file. */}
-              {allowUploads ? (
-                <VoiceRecorder compact disabled={disabled} onRecorded={(file) => uploadFiles([file], false)} />
+              {files ? (
+                <VoiceRecorder compact disabled={disabled} onRecorded={(file) => addFiles([file], false)} />
               ) : null}
             </div>
             {canScrollLeft && (
@@ -729,7 +651,7 @@ export const MarkdownEditor = forwardRef<
         {!writing ? (
           <div className="max-h-96 overflow-y-auto rounded-b-lg px-3 py-2">
             <RichText
-              content={value}
+              content={files?.length ? withObjectUrls(value, files) : value}
               className="mt-0"
               renderMentions={renderMentions}
             />
@@ -737,27 +659,24 @@ export const MarkdownEditor = forwardRef<
         ) : null}
       </div>
 
-      {uploadError ? (
+      {fileError ? (
         <div role="alert" className="flex items-start justify-between gap-2 rounded-md bg-red-50 px-2 py-1 text-xs text-zk-bad-fg">
-          <span>{uploadError}</span>
+          <span>{fileError}</span>
           <button
             type="button"
             className="shrink-0 font-medium underline-offset-2 hover:underline"
-            onClick={() => setUploadError(null)}
+            onClick={() => setFileError(null)}
           >
             Dismiss
           </button>
         </div>
       ) : null}
-      <p aria-live="polite" className="text-xs text-zk-muted empty:hidden">
-        {uploading > 0 ? `Uploading ${uploading} file${uploading === 1 ? "" : "s"}…` : ""}
-      </p>
 
       <div className="flex flex-wrap items-start justify-between gap-2">
         {footer}
         {maxLength ? (
           <div className="ml-auto flex shrink-0 items-center gap-2">
-            {!disabled && allowUploads ? <span className="text-xs text-zk-muted">Paste or drop images · </span> : null}
+            {!disabled && files ? <span className="text-xs text-zk-muted">Paste or drop images · </span> : null}
             <CharacterCounter
               length={value.length}
               max={maxLength}

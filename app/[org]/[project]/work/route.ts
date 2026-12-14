@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ org
   const { org, project: slug } = await context.params;
   return agentIssueRequest(request, "work.read", "read", null, async (agent) => {
     const project = await prisma.project.findFirst({
-      // The slug is the URL people share; the MCP and CLI tools pass the project id they hold.
+      // The slug is the URL people share; the CLI passes the project id it holds.
       where: { organisationId: agent.organisationId, organisation: { slug: decodeURIComponent(org) }, OR: [{ slug: decodeURIComponent(slug) }, { id: slug }] },
       select: { id: true, slug: true, name: true, organisation: { select: { slug: true } } },
     });

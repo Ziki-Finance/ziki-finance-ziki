@@ -322,10 +322,10 @@ describe("Confirm (#one-gate, #live-confirmed)", () => {
   it("lets any agent move an issue to another project (#move-project)", async () => {
     const scope = { organisationId: "org-1", projectId: "web" };
     const worker = { agentId: "agent-w", ownerId: "owner-1", organisationId: "org-1", level: "working" as const };
-    const issue = { id: "bug-1", number: 7, projectId: "web", project: { name: "Web" } };
+    const issue = { id: "bug-1", number: 7, organisationId: "org-1", projectId: "web", project: { name: "Web" }, organisation: { name: "Org" } };
     const body = { toProjectId: "desktop", reason: "It is the desktop app's sign-in." };
     bugFindFirst.mockResolvedValue(issue);
-    projectFindFirst.mockResolvedValue({ id: "desktop", name: "Desktop" });
+    projectFindFirst.mockResolvedValue({ id: "desktop", name: "Desktop", organisationId: "org-1" });
 
     expect(await agentMoveIssueToProject(worker, scope, "bug-1", body)).toEqual({ issueId: "bug-1", number: 7, fromProjectId: "web", projectId: "desktop", pullRequest: null });
     expect(bugUpdateMany).toHaveBeenCalledWith({ where: { id: "bug-1", projectId: "web" }, data: { projectId: "desktop" } });
@@ -334,7 +334,7 @@ describe("Confirm (#one-gate, #live-confirmed)", () => {
     });
 
     bugUpdateMany.mockClear();
-    projectFindFirst.mockResolvedValue({ id: "web", name: "Web" });
+    projectFindFirst.mockResolvedValue({ id: "web", name: "Web", organisationId: "org-1" });
     await expect(agentMoveIssueToProject(worker, scope, "bug-1", { ...body, toProjectId: "web" })).rejects.toMatchObject({ status: 409, body: { error: "same_project" } });
     expect(bugUpdateMany).not.toHaveBeenCalled();
   });

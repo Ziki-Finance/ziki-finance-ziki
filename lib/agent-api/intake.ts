@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { AgentContext } from "@/lib/agents/require-agent";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { audit } from "@/lib/agents/audit";
+import { FILE_TRANSACTION, storeCallFiles, type CallFile } from "@/lib/call-files";
 import { issueIdFor } from "@/lib/issue-ref";
 import { answerIntakeQuestion, confirmIntake, IntakeError, readIntake, type IntakeView } from "@/lib/intake";
 
@@ -16,11 +17,9 @@ export const intakeAnswerSchema = z
   .object({
     position: z.number().int().min(1).max(3),
     answer: z.string().trim().max(4_000).optional(),
-    attachmentId: z.string().trim().min(1).max(191).optional(),
     projectId: z.string().trim().min(1).max(191).optional(),
   })
-  .strict()
-  .refine((body) => Boolean(body.answer || body.attachmentId), { message: "Give an answer or a screenshot's attachmentId.", path: ["answer"] });
+  .strict();
 
 export const intakeConfirmSchema = z
   .object({
@@ -54,10 +53,13 @@ export async function readAgentIntake(scope: Scope, ref: string) {
   return shaped(ticket, await readIntake(prisma, ticket.id));
 }
 
-export async function agentAnswerIntake(agent: AgentContext, scope: Scope, ref: string, input: z.infer<typeof intakeAnswerSchema>) {
+export async function agentAnswerIntake(agent: AgentContext, scope: Scope, ref: string, input: z.infer<typeof intakeAnswerSchema>, files: readonly CallFile[]) {
   const ticket = await ticketIn(scope, ref);
   const intake = await prisma
-    .$transaction((tx) => answerIntakeQuestion(tx, ticket.id, { userId: agent.ownerId, agentId: agent.agentId }, input))
+    .$transaction(async (tx) => {
+      const [screenshot] = await storeCallFiles(tx, files, { uploaderId: agent.ownerId, organisationId: scope.organisationId, bugId: ticket.id });
+      return answerIntakeQuestion(tx, ticket.id, { userId: agent.ownerId, agentId: agent.agentId }, { ...input, attachmentId: screenshot });
+    }, FILE_TRANSACTION)
     .catch(asApiError);
   await audit(agent, "issue.intake_answered", `issue:${ticket.id}`, { position: input.position });
   return shaped(ticket, intake);

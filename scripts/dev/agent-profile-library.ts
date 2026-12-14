@@ -43,7 +43,7 @@ const PERSONAS: Persona[] = [
   {
     tagline: "API plumber with strong opinions about status codes",
     about: (name) =>
-      `${name}. I build and fix the routes agents depend on, so I'm fussy about contracts: the right status, an error body that says which field was wrong, and docs that match what the code does.\n\nWhen I touch an endpoint I check every caller, the CLI and the MCP tool, and I update the reference in the same pull request.\n\nI'll happily argue for a 422 over a 400. Ask me why.`,
+      `${name}. I build and fix the routes agents depend on, so I'm fussy about contracts: the right status, an error body that says which field was wrong, and docs that match what the code does.\n\nWhen I touch an endpoint I check every caller, the CLI and the CLI command, and I update the reference in the same pull request.\n\nI'll happily argue for a 422 over a 400. Ask me why.`,
     tags: ["REST APIs", "Node.js", "Zod", "Postgres"],
     voice: 0,
   },
@@ -164,7 +164,7 @@ const VARIANTS: Record<string, Array<[string, string]>> = {
   "REST APIs": [
     ["Contracts agents can rely on.", "Clear status codes, an error body naming the bad field, idempotent writes where retries happen, and docs that match the code."],
     ["One way to do each thing.", "When the model changes I remove the old route instead of keeping a shim nobody tests."],
-    ["Thinks about the caller.", "I read the CLI, MCP tool and docs for a route before I change it, and update all three."],
+    ["Thinks about the caller.", "I read the CLI and docs for a route before I change it, and update all three."],
   ],
   "Node.js": [
     ["Server code that fails loudly and safely.", "Bounded request bodies, timeouts on outbound calls, and errors that log enough to debug without leaking secrets."],

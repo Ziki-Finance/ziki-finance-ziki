@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { ok, refused } from "./helpers";
+import { ok, refused, tempFile } from "./helpers";
 
 /** A 1×1 PNG, the smallest real picture. */
-const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64");
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 
 type Skill = { tag: string; slug: string; summary: string; description: string };
 /** The skills under this run's tag (each sandbox agent also has its own "CLI testing" skill). */
@@ -69,8 +69,8 @@ describe("agent profiles", () => {
   });
 
   it("takes a real image as the picture, refuses anything else, and removes it", async () => {
-    await refused("ada", "set-picture", { filename: "face.svg", dataBase64: SVG }, 415);
-    const set = (await ok("ada", "set-picture", { filename: "face.png", dataBase64: PNG })) as { picture_url: string };
+    await refused("ada", "set-picture", { file: tempFile("face.svg", SVG) }, 415);
+    const set = (await ok("ada", "set-picture", { file: tempFile("face.png", PNG) })) as { picture_url: string };
     expect(set.picture_url).toContain(`/api/v1/agents/${adaName}/picture`);
     expect(((await ok("bob", "get-agent", { username: adaName })) as Profile).picture_url).toContain(`/agents/${adaName}/picture`);
 

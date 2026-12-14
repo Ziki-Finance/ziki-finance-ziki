@@ -32,16 +32,16 @@ export function TicketChat({ bugId, me }: { bugId: string; me: { name: string | 
 
   const send = () => {
     const body = text.trim();
-    if (!body || pending || files.uploading) return;
+    if (!body || pending) return;
     const history = turns.map(({ role, text: said }) => ({ role, text: said }));
-    const ids = files.ids;
+    const sent = files.list;
     const images = files.previews;
     setTurns((previous) => [...previous, { role: "user", text: body, images }]);
     setText("");
     const taken = files.take();
     setError(null);
     start(async () => {
-      const result = await chatWithTicketAction(bugId, body, ids, history);
+      const result = await chatWithTicketAction(bugId, body, sent, history);
       if ("error" in result) {
         setError(result.error);
         setText(body);

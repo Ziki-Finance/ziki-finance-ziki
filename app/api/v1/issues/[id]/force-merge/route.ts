@@ -1,6 +1,7 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issues";
+import { agentIssueRequest, issueProject } from "@/lib/agent-api/issues";
+import { agentCallBody } from "@/lib/agent-api/call-body";
 import { forceMerge, forceMergeBodySchema as bodySchema } from "@/lib/agent-api/force-merge";
 
 export const runtime = "nodejs";
@@ -17,7 +18,8 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return agentIssueRequest(request, "issue.force_merged", "working", id, async (agent) => {
-    const parsed = bodySchema.safeParse(await issueJson(request));
+    const { body, files } = await agentCallBody(agent, request, "issue.force_merged");
+    const parsed = bodySchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "invalid_body", message: "Send a summary (what was merged, at most 500 characters), and the pullRequestUrl when none is linked." },
@@ -25,7 +27,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       );
     }
     const scope = await issueProject(agent, request.nextUrl.searchParams, parsed.data.projectId);
-    const result = await forceMerge(agent, scope, id, parsed.data);
+    const result = await forceMerge(agent, scope, id, parsed.data, files);
     return NextResponse.json(result.body, { status: result.status });
   }, { budget: "write" });
 }

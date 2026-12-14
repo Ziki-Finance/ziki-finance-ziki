@@ -249,7 +249,6 @@ vi.mock("@/lib/agents/agent-removal", async (importOriginal) => ({
   isRemovedFromProject: vi.fn(async () => false),
 }));
 vi.mock("@/lib/marketing/assets", () => ({ assetForWork: vi.fn(async () => null) }));
-vi.mock("@/lib/attachment-link", () => ({ linkAttachments: vi.fn(async () => 0), attachmentIdsInMarkdown: () => [] }));
 vi.mock("@/lib/workflow", () => ({ workflowFor: vi.fn(async () => ({})) }));
 // #jev-review: the new ticket's review is its own test (tests/intake/ticket-review.test.ts).
 vi.mock("@/lib/ticket-review", async (importOriginal) => ({

@@ -71,8 +71,8 @@ import { Prisma, type ActivityType, type Substatus } from "@prisma/client";
 import { parseResolutionNote } from "@/lib/resolution-note";
 import { isUntouchedTemplate, UNFILLED_TEMPLATE_MESSAGE } from "@/lib/issue-templates";
 import { getForeignKeyErrorMessage } from "@/lib/foreign-key-errors";
-import { parseAttachmentIds } from "@/lib/attachments";
-import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
+import { FILE_TRANSACTION, storeCallFiles } from "@/lib/call-files";
+import { callFileMessage, webCallFiles } from "@/lib/web-call-files";
 import {
   bugInOrganisation,
   currentOrganisationIdFor,
@@ -291,6 +291,11 @@ export async function createBugAction(
     return fieldError(secrets.field === "description" || secrets.field === "proofLinks" || secrets.field === "rationale" ? secrets.field : "title", secrets.message);
   }
 
+  // The files sent with the report, and the images its description shows (#305).
+  const sent = await webCallFiles(formData.getAll("file"), { organisationId, projectId, userId, source: "issue" }, parsed.data.description);
+  if (sent.error !== undefined) return { error: sent.error };
+  const { files, text: typedDescription } = sent;
+
   // #security-findings: a security report. It is filed in the organisation's Security type, so only who may see
   // security work sees it (#category-access).
   const security = formData.get("security") === "on" || formData.get("security") === "true";
@@ -339,13 +344,13 @@ export async function createBugAction(
   // #llm-budget: charged to this organisation's daily LLM allowance; when it is used up the idea is still saved as
   // typed, and the person is told why it wasn't written up.
   const structuring = track === "product" && !severity
-    ? await structureIdea({ title: parsed.data.title, description: parsed.data.description }, { organisationId, userId })
+    ? await structureIdea({ title: parsed.data.title, description: typedDescription }, { organisationId, userId })
     : null;
   const structured = structuring?.status === "structured" ? structuring.idea : null;
   const llmNotice = structuring?.status === "budget_exhausted" ? LLM_BUDGET_NOTICE : undefined;
   const ticketTitle = structured?.title ?? parsed.data.title;
   // #502: mentions resolve only to members of the ticket's organisation.
-  const description = await resolveOrganisationMentions(prisma, organisationId, structured?.description ?? parsed.data.description);
+  const description = await resolveOrganisationMentions(prisma, organisationId, structured?.description ?? typedDescription);
 
   // #one-ticket: every report is a ticket. A product one starts in Feedback (Jev judges it below); marketing work is
   // Open for agents at once (#marketing-tickets).
@@ -353,13 +358,12 @@ export async function createBugAction(
   let ticket: { id: string; number: number };
   try {
     ticket = await prisma.$transaction(async (tx) => {
-      const attachmentIds = [...new Set([...parseAttachmentIds(formData.get("attachmentIds")), ...attachmentIdsInMarkdown(description)])];
       if (marketing) {
         const filed = await fileVettedTicket(tx, {
           organisationId, projectId, userId, note: MARKETING_TICKET_NOTE, title: ticketTitle, description,
           typeId, assetId, track, rationale, proofLinks: parsed.data.proofLinks, userName: user.name ?? null,
         });
-        await linkAttachments(tx, { ids: attachmentIds, uploaderId: userId, bugId: filed.issueId });
+        await storeCallFiles(tx, files, { uploaderId: userId, organisationId, bugId: filed.issueId });
         return { id: filed.issueId, number: filed.issueNumber };
       }
       const created = await tx.bug.create({
@@ -383,8 +387,7 @@ export async function createBugAction(
       if (severity) {
         await createFinding(tx, { organisationId, projectId, bugId: created.id, reporterId: userId, severity, title: ticketTitle, description });
       }
-      // Files uploaded while writing the report (#215), and images pasted or dropped into the description (#305).
-      await linkAttachments(tx, { ids: attachmentIds, uploaderId: userId, bugId: created.id });
+      await storeCallFiles(tx, files, { uploaderId: userId, organisationId, bugId: created.id });
       // #600 / #534: agents hear about tickets people file.
       await publish(tx, {
         organisationId,
@@ -406,11 +409,11 @@ export async function createBugAction(
       // The LLM call that wrote it up, if one did, now names the ticket (#llm-budget).
       if (structuring && "usageId" in structuring) await linkLlmUsageToTicket(tx, structuring.usageId, created.id);
       return created;
-    });
+    }, files.length ? FILE_TRANSACTION : undefined);
   } catch (error) {
     const foreignKey = foreignKeyError(error);
     if (foreignKey) return { error: foreignKey };
-    throw error;
+    return { error: callFileMessage(error) };
   }
   // #jev-review: Jev judges it now: it opens at once, or waits in Feedback for people to review it. Never fails the filing.
   if (!marketing) await reviewNewTicket(ticket.id, { organisationId, userId });
@@ -923,18 +926,21 @@ export async function editBugContentAction(
   // The issue must be in the organisation the editor is working in.
   const inOrganisation = await prisma.bug.findUnique({
     where: { id: bugId, ...bugInOrganisation(await currentOrganisationIdFor(userId)) },
-    select: { id: true },
+    select: { organisationId: true, projectId: true },
   });
   if (!inOrganisation) return { error: TICKET_EDIT_ERRORS.notFound };
 
+  const sent = await webCallFiles(formData.getAll("file"), { ...inOrganisation, userId, source: "issue", bugId }, String(formData.get("description") ?? ""));
+  if (sent.error !== undefined) return { error: sent.error };
   const note = formData.get("note");
   const outcome = await editIssueContent({
     bugId,
     actor: { kind: "person", userId, role: user.role },
     title: String(formData.get("title") ?? ""),
-    description: String(formData.get("description") ?? ""),
+    description: sent.text,
+    files: sent.files,
     note: typeof note === "string" ? note : null,
-  });
+  }).catch((error: unknown) => ({ ok: false as const, message: callFileMessage(error), field: undefined }));
   if (!outcome.ok) {
     return outcome.field ? fieldError(outcome.field, outcome.message) : { error: outcome.message };
   }
@@ -1420,9 +1426,12 @@ async function saveComment(
 
   // #603: only agents in this issue's organisation can be mentioned.
   const agents = await mentionedAgents(prisma, bug.organisationId, parsed.data.body);
-  const normalizedBody = await normalizeMentionTags(parsed.data.body, bug.organisationId, agents);
+  const sent = await webCallFiles(formData.getAll("file"), { organisationId: bug.organisationId, projectId: bug.projectId, userId, source: "comment", bugId }, parsed.data.body);
+  if (sent.error !== undefined) return { error: sent.error };
+  const { files } = sent;
+  const normalizedBody = await normalizeMentionTags(sent.text, bug.organisationId, agents);
 
-  const commentId = await prisma.$transaction(async (tx) => {
+  const posted = await prisma.$transaction(async (tx) => {
     const created = await tx.comment.create({
       data: {
         bugId,
@@ -1434,18 +1443,8 @@ async function saveComment(
       },
       select: { id: true },
     });
-    // Files uploaded with the comment (#215).
-    await linkAttachments(tx, {
-      ids: [
-        ...new Set([
-          ...parseAttachmentIds(formData.get("attachmentIds")),
-          ...attachmentIdsInMarkdown(normalizedBody),
-        ]),
-      ],
-      uploaderId: userId,
-      bugId,
-      commentId: created.id,
-    });
+    // The files sent with the comment (#215).
+    await storeCallFiles(tx, files, { uploaderId: userId, organisationId: bug.organisationId, bugId, commentId: created.id });
     await tx.bugActivity.create({
       data: {
         bugId,
@@ -1472,8 +1471,10 @@ async function saveComment(
       },
     });
     await also?.(tx, { commentId: created.id, userId });
-    return created.id;
-  });
+    return { commentId: created.id };
+  }, files.length ? FILE_TRANSACTION : undefined).catch((error: unknown) => ({ error: callFileMessage(error) }));
+  if ("error" in posted) return { error: posted.error };
+  const { commentId } = posted;
 
   revalidatePath("/[org]/[project]", "layout");
   revalidateIssue();
@@ -1484,7 +1485,7 @@ async function saveComment(
 
 /**
  * Saves a guided retest request as a comment on the original Live issue.
- * The existing comment path owns attachment checks, activity
+ * The existing comment path owns file checks, activity
  * and agent events; this action never changes workflow or payout state.
  */
 export async function requestRetestAction(
@@ -1520,8 +1521,7 @@ export async function requestRetestAction(
     "",
     "Release information: No fixed version or update link is connected to this issue yet.",
   ].join("\n"));
-  const attachmentIds = formData.get("attachmentIds");
-  if (typeof attachmentIds === "string") comment.set("attachmentIds", attachmentIds);
+  for (const file of formData.getAll("file")) comment.append("file", file);
   return addCommentAction(bugId, comment);
 }
 

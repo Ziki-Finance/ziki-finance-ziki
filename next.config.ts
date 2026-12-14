@@ -162,8 +162,10 @@ const nextConfig: NextConfig = {
     authInterrupts: true,
     // CI's build was killed when the runner ran out of memory; this lowers webpack's peak memory (docs: guides/memory-usage).
     webpackMemoryOptimizations: true,
+    // Files travel in the call that uses them: 30 MB of them (lib/attachments.ts MAX_CALL_BYTES) and the rest of the form.
+    proxyClientMaxBodySize: "32mb",
     serverActions: {
-      bodySizeLimit: "10mb",
+      bodySizeLimit: "32mb",
     },
   },
   webpack: (config, { nextRuntime }) => {

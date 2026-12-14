@@ -192,7 +192,7 @@ The CLI scenarios drive the real agent API through `pnpm ziki`. **CI runs them o
 
 Run them locally only when either is true:
 
-- the change affects the API contracts or behaviour they exercise: `app/api/`, `lib/agent-api/`, `lib/agents/`, the MCP tool catalogue, `cli/`, or a migration those routes depend on;
+- the change affects the API contracts or behaviour they exercise: `app/api/`, `lib/agent-api/`, `lib/agents/`, `cli/`, or a migration those routes depend on;
 - you need them to diagnose a specific integration problem.
 
 Don't start a server or database for documentation-only or unrelated UI changes. See [`docs/cli.md`](./docs/cli.md).
@@ -214,7 +214,7 @@ Rules for the scenarios themselves:
 - They run against `localhost` only and refuse any other database or server. Never point them at production or staging.
 - They rebuild only their own `cli-test-<n>` organisations, one per parallel worker (`cli/tests/sandboxes.ts`). They never seed, reset or migrate a database, and never touch other accounts.
 - A failing scenario is a real API break until you show otherwise. Fix the code, or fix the scenario if the behaviour changed on purpose, and say which in the PR.
-- When you add an agent route, add a command for it (the MCP tool, or `cli/catalog.ts`) and a scenario that exercises it.
+- When you add an agent route, add a command for it (`cli/tools.ts` or `cli/catalog.ts`) and a scenario that exercises it.
 
 ## Migrations
 

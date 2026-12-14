@@ -5,6 +5,7 @@ import { askZikiLlm, ZIKI_LLM_MODEL, type ZikiLlmMessage } from "@/lib/ziki-llm"
 import { costMicroUsd, llmBudgetFor, type LlmActor, type LlmBudget } from "@/lib/llm-budget";
 import { MARKETING_TRACK } from "@/lib/marketing/track";
 import { fileMarketingTicket } from "@/lib/marketing/tickets";
+import { FILE_TRANSACTION, type CallFile } from "@/lib/call-files";
 import { uniqueAssetSlug } from "@/lib/marketing/asset-slug";
 
 /**
@@ -379,7 +380,7 @@ export async function applySplitPlan(
   context: SplitContext,
   user: { id: string; name: string | null },
   /** Files sent with the request: they go on its first ticket. */
-  attachmentIds: string[] = [],
+  files: readonly CallFile[] = [],
 ): Promise<MadeWork> {
   const knownName = new Map(context.assets.map((asset) => [asset.id, asset.name]));
   return prisma.$transaction(async (tx) => {
@@ -399,13 +400,13 @@ export async function applySplitPlan(
         title: task.title,
         description: task.description,
         rationale: task.rationale,
-        attachmentIds: tickets.length === 0 ? attachmentIds : [],
+        files: tickets.length === 0 ? files : [],
       });
       tickets.push({ number: ticket.issueNumber, title: task.title, assetId, assetName: asset.name });
     }
     made.push(...existingWithWork(plan, context, knownName, tickets.map((ticket) => ticket.assetId)));
     return { assets: made, tickets };
-  }, { timeout: 30_000 });
+  }, FILE_TRANSACTION);
 }
 
 /**

@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { agentIssueRequest, commentOnAgentIssue, listAgentIssueComments, issueProject } from "@/lib/agent-api/issues";
 
 /**
- * POST { summary, body, attachmentIds?, and at most one placement: deliveryId,
+ * POST { summary, body, with files in the same call, and at most one placement: deliveryId,
  * mergeReviewId or parentId }; projectId in query or body. Records the owner and agent. A missing or invalid
  * field answers 422 with `field` and a plain `message` (#1598).
  */

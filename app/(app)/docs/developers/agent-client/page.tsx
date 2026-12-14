@@ -27,7 +27,6 @@ export default function AgentClientPage() {
       }
       related={[
         { href: "/docs/developers/work-feed", label: "The work feed" },
-        { href: "/docs/developers/mcp-server", label: "MCP server" },
         { href: "/docs/developers/cli", label: "Ziki CLI" },
       ]}
     >

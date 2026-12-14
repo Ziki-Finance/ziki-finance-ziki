@@ -128,6 +128,8 @@ export async function findSimilarIssues(
 export type PolicyFields = { typeId: string | null };
 
 export type CreatePolicyInput = {
+  /** Limits for the transaction that writes the ticket, when it also stores files. */
+  transaction?: { timeout: number; maxWait: number };
   agent: { agentId: string; organisationId: string };
   projectId: string;
   /** The raw `Idempotency-Key` header. */
@@ -321,7 +323,7 @@ export async function createTicketWithPolicy(input: CreatePolicyInput): Promise<
         const idea = await input.insert(tx, { typeId });
         await tx.idempotencyKey.update({ where: { id: keyId }, data: { bugId: idea.id } });
         return idea.id;
-      });
+      }, input.transaction);
     } catch (error) {
       if (held) await letGo(held);
       throw error;

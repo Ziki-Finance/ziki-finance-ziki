@@ -104,7 +104,7 @@ const TOPICS: Topic[] = [
   { subject: "pull request reports", where: "POST /issues/{id}/pull-request-status", file: "lib/agent-api/pull-request-report.ts" },
   { subject: "messages", where: "GET /api/v1/messages", file: "lib/messages.ts" },
   { subject: "webhook deliveries", where: "the webhook dispatcher", file: "lib/webhooks/deliver.ts" },
-  { subject: "attachment uploads", where: "POST /api/v1/attachments", file: "app/api/v1/attachments/route.ts" },
+  { subject: "attached files", where: "POST /issues/{id}/comments", file: "lib/call-files.ts" },
   { subject: "the issue list", where: "the Open tab", file: "app/(app)/issues/(list)/page.tsx" },
   { subject: "the issue page", where: "the stage panels", file: "app/(app)/[org]/[project]/[number]/page.tsx" },
   { subject: "the delivered banner", where: "Done · Requires review", file: "components/delivered-banner.tsx" },

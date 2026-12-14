@@ -7,10 +7,14 @@ import {
   renameOrganisationAction,
   setOrganisationArchivedAction,
   updateOrganisationReviewAction,
+  updateStorageQuotaAction,
 } from "@/app/(app)/organisations/actions";
 import { prisma } from "@/lib/prisma";
 import { REVIEW_CATEGORIES, REVIEW_CATEGORY_LABEL, REVIEW_CATEGORY_MEANING } from "@/lib/review-category";
 import { REVIEW_APPROVAL_LIMITS } from "@/lib/workflow-config";
+import { storageUse } from "@/lib/call-files";
+import { STORAGE_QUOTA_MAX_MB, formatBytes } from "@/lib/attachments";
+import { isSuperAdmin } from "@/lib/roles";
 import { loadOrg } from "./org-context";
 import { organisationUsageReport } from "@/lib/llm-budget";
 import { LlmUsageBreakdown, OrganisationLlmAllowance } from "@/components/llm-usage-report";
@@ -27,6 +31,7 @@ export const metadata: Metadata = { title: "Organisation settings" };
 const sections = {
   general: "Organisation details",
   usage: "LLM usage",
+  files: "File storage",
   review: "Ticket review",
   lifecycle: "Archive or delete",
 } as const;
@@ -62,16 +67,17 @@ export default async function OrgSettingsPage({
 }: {
   searchParams: Promise<{ error?: string | string[]; notice?: string | string[]; section?: string | string[] }>;
 }) {
-  const { org } = await loadOrg();
+  const { user, org } = await loadOrg();
   if (!org) return null;
   const params = await searchParams;
   const requested = oneParam(params.section);
-  const section = requested === "usage" || requested === "review" ||
+  const section = requested === "usage" || requested === "files" || requested === "review" ||
     (requested === "lifecycle" && org.owner) ? requested : "general";
   const base = orgPath(org.slug);
   const options: { label: string; href: string; current: boolean }[] = [
     { label: sections.general, href: base, current: section === "general" },
     { label: sections.usage, href: base + "?section=usage", current: section === "usage" },
+    { label: sections.files, href: base + "?section=files", current: section === "files" },
     { label: sections.review, href: base + "?section=review", current: section === "review" },
   ];
   if (org.owner) {
@@ -97,6 +103,7 @@ export default async function OrgSettingsPage({
   ];
   // #llm-budget: the organisation's daily LLM allowance and what it spent; who spent it, for owners and admins.
   const llmUsage = section === "usage" ? await organisationUsageReport(org.id) : null;
+  const storage = section === "files" ? await storageUse(prisma, org.id) : null;
 
   return (
     <div className="min-w-0 space-y-5">
@@ -165,6 +172,50 @@ export default async function OrgSettingsPage({
               When the allowance runs out, Ziki saves ideas as entered.
             </p>
             {org.admin ? <LlmUsageBreakdown report={llmUsage} /> : null}
+          </div>
+        </GeneralSection>
+      ) : null}
+
+      {storage ? (
+        <GeneralSection id="files">
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-sm text-zk-text">
+                <span className="font-semibold">{formatBytes(storage.usedBytes)}</span> of {formatBytes(storage.quotaBytes)} used
+              </p>
+              <progress
+                aria-label="File storage used"
+                value={Math.min(storage.usedBytes, storage.quotaBytes)}
+                max={storage.quotaBytes}
+                className={"h-2 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-zk-chip [&::-moz-progress-bar]:bg-zk-accent [&::-webkit-progress-value]:bg-zk-accent bg-zk-chip"}
+              />
+            </div>
+            <p className="max-w-prose text-sm leading-6 text-zk-text2">
+              Screenshots, recordings and other files on this organisation&apos;s tickets and comments count towards it.
+              When it is full, new files are refused; tickets and comments without files still go through.
+            </p>
+            {isSuperAdmin(user.role) ? (
+              <form action={updateStorageQuotaAction} className="space-y-2 border-t border-zk-divider pt-4">
+                <input type="hidden" name="organisationId" value={org.id} />
+                <label htmlFor="storage-quota" className="text-sm font-medium text-zk-text">Quota in MB</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="storage-quota"
+                    name="storageQuotaMb"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={STORAGE_QUOTA_MAX_MB}
+                    step={1}
+                    required
+                    defaultValue={storage.quotaBytes / (1024 * 1024)}
+                    className={FIELD_CONTROL + " h-9 max-w-32 tabular-nums"}
+                  />
+                  <Button type="submit">Save quota</Button>
+                </div>
+                <p className="text-xs text-zk-muted">Only Ziki&apos;s super admin sees and changes this.</p>
+              </form>
+            ) : null}
           </div>
         </GeneralSection>
       ) : null}

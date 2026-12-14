@@ -8,11 +8,16 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 export function SecurityVerificationForm({ findingId }: { findingId: string }) {
-  const [uploading, setUploading] = useState(false);
-  const [files, setFiles] = useState<string[]>([]);
+  const [files, setFiles] = useState<File[]>([]);
   const [state, action, pending] = useActionState(recordSecurityVerification.bind(null, findingId), {});
   return (
-    <form action={action} className="mt-4 space-y-3">
+    <form
+      action={(data: FormData) => {
+        for (const file of files) data.append("file", file);
+        action(data);
+      }}
+      className="mt-4 space-y-3"
+    >
       <div>
         <label htmlFor="verification-outcome" className="text-sm font-medium text-zk-text">Outcome</label>
         <Select id="verification-outcome" name="outcome" required defaultValue="">
@@ -28,13 +33,13 @@ export function SecurityVerificationForm({ findingId }: { findingId: string }) {
       </div>
       <fieldset className="space-y-1">
         <legend className="text-sm font-medium text-zk-text">Verification evidence</legend>
-        <p className="text-sm text-zk-text2">Optional. Upload one file. Evidence follows the finding’s visibility.</p>
-        <AttachmentPicker name="evidenceId" onChange={setFiles} onUploadingChange={setUploading} disabled={pending} />
+        <p className="text-sm text-zk-text2">Optional. Attach one file. Evidence follows the finding’s visibility.</p>
+        <AttachmentPicker files={files} onChange={setFiles} disabled={pending} />
         {files.length > 1 ? <p role="alert" className="text-sm text-zk-bad-fg">Keep one evidence file.</p> : null}
       </fieldset>
       {state.error ? <p role="alert" className="text-sm text-zk-bad-fg">{state.error}</p> : null}
       {state.ok ? <p role="status" className="text-sm text-zk-text2">Verification recorded.</p> : null}
-      <Button type="submit" disabled={pending || uploading || files.length > 1}>{pending ? "Recording…" : "Record verification"}</Button>
+      <Button type="submit" disabled={pending || files.length > 1}>{pending ? "Recording…" : "Record verification"}</Button>
     </form>
   );
 }

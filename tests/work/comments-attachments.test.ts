@@ -40,13 +40,11 @@ vi.mock("@/lib/prisma", () => ({
       updateMany: vi.fn(),
       findUnique: vi.fn(),
       delete: vi.fn(),
-      create: vi.fn(async ({ data }: { data: { filename: string; contentType: string; size: number } }) => ({ id: "att-new", filename: data.filename, contentType: data.contentType, size: data.size })),
     },
   },
 }));
 vi.mock("@/lib/session-user", () => ({ resolveSessionUserId: vi.fn(async () => ({ userId: "user-1" })) }));
 vi.mock("@/lib/rate-limit", () => ({ consumeRateLimit: vi.fn(async () => ({ allowed: true })), RATE_LIMIT_MESSAGE: "Slow down." }));
-vi.mock("@/lib/attachment-retention", () => ({ pruneUnlinkedUploads: vi.fn(async () => 0) }));
 vi.mock("@/lib/organisation-context", () => ({ currentOrganisationIdFor: vi.fn(async () => "organisation-ziki") }));
 vi.mock("@/lib/security/secret-guard", () => ({ checkPostForSecrets: vi.fn(async () => ({ ok: true })) }));
 
@@ -57,7 +55,6 @@ vi.mock("@/lib/ziki-llm", () => ({ askZikiLlm: assistant }));
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { GET, DELETE } from "@/app/api/attachments/[id]/route";
-import { POST as upload } from "@/app/api/uploads/route";
 import { checkAttachment } from "@/lib/attachments";
 import { transcribeAudioJob } from "@/lib/jobs/audio";
 import { MAX_ATTEMPTS } from "@/lib/jobs/queue";
@@ -250,12 +247,6 @@ describe("audio attachments", () => {
   const MB = 1024 * 1024;
   beforeEach(() => vi.clearAllMocks());
 
-  function uploadRequest(bytes: Uint8Array<ArrayBuffer>, name: string) {
-    const form = new FormData();
-    form.set("file", new File([bytes], name, { type: "audio/webm" }));
-    return upload(new NextRequest("http://localhost:3000/api/uploads", { method: "POST", body: form }));
-  }
-
   it("accepts recorded and common audio by its bytes, and refuses what only claims to be audio", () => {
     expect(checkAttachment(webm(64), "voice-note.webm")).toMatchObject({ ok: true, kind: "audio", contentType: "audio/webm" });
     expect(checkAttachment(mp3, "song.mp3")).toMatchObject({ ok: true, kind: "audio", contentType: "audio/mpeg" });
@@ -270,16 +261,6 @@ describe("audio attachments", () => {
     const png = new Uint8Array(6 * MB);
     png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(checkAttachment(png, "shot.png")).toMatchObject({ ok: false, reason: "too-large" });
-  });
-
-  it("stores an uploaded voice note as audio, and refuses one over the limit with 413", async () => {
-    const saved = await uploadRequest(webm(2 * MB), "voice-note.webm");
-    expect(saved.status).toBe(201);
-    expect(await saved.json()).toMatchObject({ contentType: "audio/webm", filename: "voice-note.webm" });
-
-    const refused = await uploadRequest(webm(10 * MB + 1), "too-long.webm");
-    expect(refused.status).toBe(413);
-    expect(prisma.attachment.create).toHaveBeenCalledTimes(1);
   });
 
   it("serves audio inline and answers a Range request with just that part", async () => {

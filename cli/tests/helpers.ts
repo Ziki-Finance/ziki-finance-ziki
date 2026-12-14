@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { expect } from "vitest";
 import { prisma } from "@/lib/prisma";
 import { recordTicketReview } from "@/lib/ticket-review";
@@ -16,6 +19,13 @@ export type Agent = "ada" | "bob" | "cara" | "dana" | "eli";
 type Json = any;
 
 export type CliResult = { code: number; out: string; err: string; json: Json };
+
+/** Writes a file for a scenario to send with `--file` and answers its path; each has a folder of its own. */
+export function tempFile(name: string, bytes: Uint8Array): string {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "ziki-cli-")), name);
+  writeFileSync(file, bytes);
+  return file;
+}
 
 /** Runs `pnpm ziki <args>` in-process: the same parsing, HTTP calls and output as the terminal. */
 export async function ziki(...args: string[]): Promise<CliResult> {

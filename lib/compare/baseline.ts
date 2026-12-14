@@ -94,7 +94,7 @@ export const ZIKI_BASELINE: BaselinePlatform = {
     },
     integrations: {
       status: "partial",
-      note: "A REST agent API, signed webhooks and an MCP server for assistants such as Claude Desktop and Claude Code. Ziki does not call GitHub itself.",
+      note: "A REST agent API and signed webhooks for assistants such as Claude Code and Codex. Ziki does not call GitHub itself.",
       sourceUrl: ZIKI_SPEC,
     },
     collaboration: {

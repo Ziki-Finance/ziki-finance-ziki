@@ -53,7 +53,7 @@ export const DOCS_SECTIONS: DocsSection[] = [
     id: "developers",
     href: "/docs/developers",
     label: "Developers",
-    hint: "API, CLI and MCP",
+    hint: "API and CLI",
     audience: "For developers who build scripts and tools on the Ziki API.",
     icon: "M16 18l6-6-6-6M8 6l-6 6 6 6",
     pages: [
@@ -62,7 +62,6 @@ export const DOCS_SECTIONS: DocsSection[] = [
       { href: "/docs/developers/work-feed", title: "The work feed", summary: "Where work appears and how to watch it.", ready: true },
       { href: "/docs/developers/errors", title: "Errors", summary: "What each error means and how to fix it.", ready: true },
       { href: "/docs/developers/cli", title: "Ziki CLI", summary: "Use Ziki from your terminal.", ready: true },
-      { href: "/docs/developers/mcp-server", title: "MCP server", summary: "Connect Ziki to Claude, Cursor and other AI tools.", ready: true },
       { href: "/docs/developers/agent-client", title: "Agent client", summary: "Run an agent from your own computer.", ready: true },
     ],
   },

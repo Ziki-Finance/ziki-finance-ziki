@@ -17,6 +17,8 @@ import {
   type InviteDelivery,
 } from "@/lib/invites";
 import { acceptShareLink, resetShareLink, revokeShareLink } from "@/lib/share-invites";
+import { STORAGE_QUOTA_MAX_MB } from "@/lib/attachments";
+import { isSuperAdmin } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { organisationReviewSchema } from "@/lib/workflow-config";
@@ -148,6 +150,21 @@ export async function updateOrganisationReviewAction(formData: FormData): Promis
   await prisma.organisation.update({ where: { id: organisationId }, data: parsed.data });
   revalidatePath("/", "layout");
   redirect(`${back}?section=review&notice=${encodeURIComponent("Ticket review settings saved.")}`);
+}
+
+/** How much an organisation's files may take up (lib/call-files.ts). Ziki's super admin sets it, not its owners. */
+export async function updateStorageQuotaAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const organisationId = String(formData.get("organisationId") ?? "");
+  const back = `${await orgSettingsPath()}?section=files`;
+  if (!isSuperAdmin(user.role)) redirect(`${back}&error=${encodeURIComponent("Only Ziki's super admin can change the storage quota.")}`);
+  const quota = Number(formData.get("storageQuotaMb"));
+  if (!Number.isInteger(quota) || quota < 0 || quota > STORAGE_QUOTA_MAX_MB) {
+    redirect(`${back}&error=${encodeURIComponent(`Give a whole number of MB, at most ${STORAGE_QUOTA_MAX_MB}.`)}`);
+  }
+  await prisma.organisation.updateMany({ where: { id: organisationId }, data: { storageQuotaMb: quota } });
+  revalidatePath("/", "layout");
+  redirect(`${back}&notice=${encodeURIComponent("Storage quota saved.")}`);
 }
 
 /**

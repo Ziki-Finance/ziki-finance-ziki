@@ -30,7 +30,7 @@ function plainClick(event: MouseEvent) {
 }
 
 /**
- * Attachments on an issue, idea or comment (#215): images inline, audio as players (#audio-attachments), other files
+ * Attachments on an issue, idea or comment (#215): images inline, audio and video as players (#audio-attachments), other files
  * as links. A click opens the file in a preview over the page (#attachment-preview) instead of leaving it.
  */
 export function AttachmentList({ attachments }: { attachments: AttachmentView[] }) {
@@ -40,9 +40,10 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
   const href = (id: string) => `${BASE_PATH}/api/attachments/${id}`;
   const images = attachments.filter((a) => attachmentKind(a.contentType) === "image");
   const audio = attachments.filter((a) => attachmentKind(a.contentType) === "audio");
-  const files = attachments.filter((a) => !["image", "audio"].includes(attachmentKind(a.contentType)));
+  const videos = attachments.filter((a) => attachmentKind(a.contentType) === "video");
+  const files = attachments.filter((a) => !["image", "audio", "video"].includes(attachmentKind(a.contentType)));
   // The preview steps through them in the order they're shown.
-  const ordered = [...images, ...audio, ...files];
+  const ordered = [...images, ...videos, ...audio, ...files];
   const previews = ordered.map((a) => ({ ...a, url: href(a.id) }));
   const openOnClick = (id: string) => (event: MouseEvent) => {
     if (!plainClick(event)) return;
@@ -72,6 +73,27 @@ export function AttachmentList({ attachments }: { attachments: AttachmentView[] 
                   className="h-28 w-auto max-w-[16rem] object-contain"
                 />
               </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {videos.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {videos.map((a) => (
+            <li key={a.id} className="flex max-w-xl flex-col gap-1.5 rounded-lg border border-zk-border bg-zk-surface px-3 py-2">
+              <a
+                href={href(a.id)}
+                onClick={openOnClick(a.id)}
+                target="_blank"
+                rel="noopener"
+                className="truncate text-sm text-zk-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
+              >
+                {a.filename} <span className="text-xs text-zk-muted">{formatBytes(a.size)}</span>
+              </a>
+              {/* eslint-disable-next-line jsx-a11y/media-has-caption -- a person's own recording has no caption track to offer; the filename above labels it. */}
+              <video controls preload="metadata" src={href(a.id)} className="max-h-96 w-full rounded" aria-label={`Play ${a.filename}`}>
+                <a href={href(a.id)}>{a.filename}</a>
+              </video>
             </li>
           ))}
         </ul>

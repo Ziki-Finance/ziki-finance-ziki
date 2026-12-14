@@ -1,9 +1,7 @@
 /**
  * Screen capture for the inline idea box (#idea-chat): one frame of a shared
  * screen, tab or window (cropped afterwards with AreaCropper), and a short
- * screen recording kept as a handful of still frames. Attachments are images,
- * PDFs and text only (lib/attachments.ts), so a recording is saved as its
- * frames, not as a video.
+ * screen recording kept as a handful of still frames, which Jev can read.
  */
 
 /** The longest a recording runs before it stops itself. */

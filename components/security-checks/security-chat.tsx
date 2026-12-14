@@ -235,14 +235,14 @@ export function SecurityChat({
 
   /** The agent reads text only: it hears that files came with the message (as Marketing's chat does), then the box empties. */
   function withFiles(words: string): string {
-    const count = newChat ? files.ids.length : 0;
+    const count = newChat ? files.list.length : 0;
     if (count) files.clear();
     return count ? `${words}\n\n(The person attached ${count} file${count === 1 ? "" : "s"}, such as screenshots.)` : words;
   }
 
   function sendText(raw: string, instant = false) {
     const words = raw.trim();
-    if (!words || pending || files.uploading) return;
+    if (!words || pending) return;
     // About the scanned site (anything that isn't a new address): it goes to that
     // site's saved chat, and Claude answers from all of it, wherever it was said.
     if (focus && !parseSecurityTarget(words).ok) {
@@ -508,7 +508,7 @@ export function SecurityChat({
               ) : null}
               <button
                 type="submit"
-                disabled={pending || files.uploading || !value}
+                disabled={pending || !value}
                 aria-label="Send"
                 title="Send"
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30"

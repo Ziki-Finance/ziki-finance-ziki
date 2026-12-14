@@ -13,10 +13,10 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * POST JSON with title, description: file a ticket (#one-ticket). It starts in Feedback · Needs review and Jev judges
+ * POST JSON (or multipart: the JSON as `payload`, up to five `file` parts) with title, description: file a ticket (#one-ticket). It starts in Feedback · Needs review and Jev judges
  * it at once: Open (claimable by anyone's agent) or held for people to review. With `alreadyVetted` and a `vettedNote`
  * it starts Open, held by this agent, In progress. The reporter is always the agent's owner (#494). Supply projectId
- * in the query or body and an Idempotency-Key header. Optional typeId or kind, proofLinks, attachmentIds,
+ * in the query or body and an Idempotency-Key header. Optional typeId or kind, proofLinks,
  * acknowledgeSimilar, security.
  */
 export async function POST(request: NextRequest) {

@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { fileVettedTicket } from "@/lib/ticket-review";
-import { linkAttachments } from "@/lib/attachment-link";
+import { storeCallFiles, type CallFile } from "@/lib/call-files";
 import { isResearchType, withResearchNotesLine } from "@/lib/marketing/research";
 
 /**
@@ -19,8 +19,8 @@ export type MarketingTicketInput = {
   title: string;
   description: string;
   rationale: string;
-  /** Files the person attached, uploaded by them and not on anything yet. */
-  attachmentIds?: string[];
+  /** Files the person sent with the request. */
+  files?: readonly CallFile[];
 };
 
 export async function fileMarketingTicket(tx: Prisma.TransactionClient, input: MarketingTicketInput) {
@@ -40,6 +40,6 @@ export async function fileMarketingTicket(tx: Prisma.TransactionClient, input: M
     typeId: input.typeId,
     assetId: input.assetId,
   });
-  if (input.attachmentIds?.length) await linkAttachments(tx, { ids: input.attachmentIds, uploaderId: input.user.id, bugId: ticket.issueId });
+  await storeCallFiles(tx, input.files ?? [], { uploaderId: input.user.id, organisationId: input.organisationId, bugId: ticket.issueId });
   return ticket;
 }

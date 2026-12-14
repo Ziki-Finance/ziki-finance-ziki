@@ -23,7 +23,7 @@ describe("the CLI itself", () => {
     expect(result.err).toMatch(/Can't reach the local server/);
   });
 
-  it("lists every API command, including the ones the MCP server doesn't have yet", async () => {
+  it("lists every API command, from both tables", async () => {
     const result = await ziki("commands");
     expect(result.code).toBe(0);
     expect(result.out.split("\n")).toHaveLength(CLI_TOOLS.length);

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { callFileMessage, webCallFiles } from "@/lib/web-call-files";
 import { prisma } from "@/lib/prisma";
 import { optionalUser, requireUser } from "@/lib/auth-helpers";
 import { headers } from "next/headers";
@@ -36,24 +37,24 @@ const refresh = () => revalidatePath("/[org]/[project]/[number]", "page");
 export async function chatWithTicketAction(
   bugId: string,
   text: string,
-  attachmentIds: string[] = [],
+  attached: File[] = [],
   history: { role: "user" | "assistant"; text: string }[] = [],
 ): Promise<TicketChatResult> {
   const found = await ticketFor(bugId);
   if ("error" in found) return { error: found.error! };
   const body = String(text ?? "").trim().slice(0, CHAT_MESSAGE_MAX);
   if (!body) return { error: "Write a message first." };
-  const ids = Array.isArray(attachmentIds) ? attachmentIds.filter((id): id is string => typeof id === "string").slice(0, 10) : [];
   const limit = await consumeRateLimit(`ticket-chat:${found.user.id}`, ACTION_RATE_LIMITS.addComment);
   if (!limit.allowed) return { error: RATE_LIMIT_MESSAGE };
 
-  const images = ids.length ? await prisma.attachment.count({ where: { id: { in: ids }, contentType: { startsWith: "image/" } } }) : 0;
+  const sent = await webCallFiles(Array.isArray(attached) ? attached : [], { organisationId: found.bug.organisationId, projectId: found.bug.projectId, userId: found.user.id, source: "comment", bugId });
+  if (sent.error !== undefined) return { error: sent.error };
   const decided = await decideChatMessage({
     bugId,
     organisationId: found.bug.organisationId,
     userId: found.user.id,
     text: body,
-    images,
+    images: sent.files.filter((file) => file.kind === "image").length,
     history: (Array.isArray(history) ? history : []).filter((t) => t && typeof t.text === "string").map((t) => ({ role: t.role === "assistant" ? "assistant" as const : "user" as const, content: t.text.slice(0, CHAT_MESSAGE_MAX) })),
   });
 
@@ -83,19 +84,18 @@ export async function chatWithTicketAction(
 
   if (decided.ok && decided.decision.kind === "plan") {
     try {
-      const made = await proposePlan({ bugId, body: decided.decision.plan!, context: decided.decision.context, authorId: found.user.id, attachmentIds: ids });
+      const made = await proposePlan({ bugId, body: decided.decision.plan!, context: decided.decision.context, authorId: found.user.id, files: sent.files });
       refresh();
       return { ok: true, kind: "plan", reply: reply || (made.started ? "Made it the ticket's plan." : `Made it version ${made.version} of the plan.`), edited };
     } catch (error) {
-      if (error instanceof PlanError) return { error: error.message };
-      throw error;
+      return { error: error instanceof PlanError ? error.message : callFileMessage(error) };
     }
   }
 
   // A comment, or Ziki couldn't decide: post it as typed, so nothing is lost.
   const form = new FormData();
   form.set("body", body);
-  if (ids.length) form.set("attachmentIds", ids.join(","));
+  for (const file of attached) form.append("file", file);
   const posted = await addCommentAction(bugId, form);
   if (posted?.error) return { error: posted.error };
   refresh();

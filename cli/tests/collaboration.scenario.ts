@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import { feedItem, fileIssue, fileTicket, holdIssue, ok, refused, unique, ziki } from "./helpers";
+import { feedItem, fileIssue, fileTicket, holdIssue, ok, refused, tempFile, unique, ziki } from "./helpers";
+
+/** A transparent 1×1 PNG. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
 /** Talking about an issue and lining up work on it, through the CLI. */
 describe("working on issues together", () => {
@@ -137,37 +140,29 @@ describe("working on issues together", () => {
   });
 
   it("replaces a plan gallery on request, preserving earlier images for reviewers", async () => {
-    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-    const upload = async (filename: string) => {
-      const file = await ok("ada", "upload-attachment", { filename, dataBase64: png });
-      return file.attachment?.id ?? file.id;
-    };
-    const first = await upload("Connect.png");
-    const next = await upload("Revise.png");
-    await ok("ada", "propose-plan", { id, body: "Show the device.", attachmentIds: [first] });
-    await ok("ada", "propose-plan", { id, body: "Show the last device.", attachmentIds: [next], replaceDesigns: true });
+    await ok("ada", "propose-plan", { id, body: "Show the device.", file: tempFile("Connect.png", PNG) });
+    await ok("ada", "propose-plan", { id, body: "Show the last device.", file: tempFile("Revise.png", PNG), replaceDesigns: true });
     const result = await ok("bob", "get-plan", { id });
-    expect(result.plan.designs).toMatchObject([{ id: next }]);
-    expect(result.plan.versions[1].designs).toMatchObject([{ id: first }]);
+    expect(result.plan.designs).toMatchObject([{ filename: "Revise.png" }]);
+    expect(result.plan.versions[1].designs).toMatchObject([{ filename: "Connect.png" }]);
   });
 
-  it("uploads an attachment and files a ticket with it", async () => {
-    // A 1×1 transparent PNG.
-    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-    const uploaded = await ok("ada", "upload-attachment", { filename: "screenshot.png", dataBase64: png });
-    const attachmentId = uploaded.attachment?.id ?? uploaded.id;
-    expect(attachmentId, JSON.stringify(uploaded)).toBeTruthy();
+  it("files a ticket and comments on it with a screenshot in the call", async () => {
     const created = await ok("ada", "create-issue", {
       title: unique("CLI collaboration: with a screenshot"),
       summaryPlaintext: "The page shows an error instead of loading.\nThe screenshot shows the message.",
-      description: "Steps: open it. Expected: it works. Actual: see the screenshot.",
-      attachmentIds: [attachmentId],
+      description: "Steps: open it. Expected: it works. Actual: ![the error](file:screenshot.png)",
+      file: tempFile("screenshot.png", PNG),
       acknowledgeSimilar: true,
     });
-    expect(JSON.stringify(created.issue.attachments)).toContain(attachmentId);
     // #722: agents read the file back with their key, at the URL the ticket gives; any agent in the organisation may.
-    const file = created.issue.attachments.find((entry: { id: string }) => entry.id === attachmentId);
-    expect(file.url).toBe(`/api/v1/attachments/${attachmentId}`);
+    const file = created.issue.attachments.find((entry: { filename: string }) => entry.filename === "screenshot.png");
+    expect(file.url).toBe(`/api/v1/attachments/${file.id}`);
+    expect(created.issue.description).toContain(`](/api/attachments/${file.id})`);
+    const { comment } = await ok("bob", "comment", { id: created.issue.id, summary: "It is there for me too.", body: "The same message shows.", file: tempFile("mine.png", PNG) });
+    expect(comment.attachments).toMatchObject([{ filename: "mine.png" }]);
+    const unsent = await refused("bob", "comment", { id: created.issue.id, summary: "Another look.", body: "See ![it](file:gone.png)" }, 422);
+    expect(unsent.error).toBe("file_not_sent");
     const reads = await Promise.all((["ada", "bob"] as const).map((reader) => ziki("request", "GET", file.url, "--as", reader)));
     for (const read of reads) expect(read.code, read.err).toBe(0);
     const missing = await ziki("request", "GET", "/api/v1/attachments/not-a-file", "--as", "bob");

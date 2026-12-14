@@ -74,7 +74,7 @@ pnpm verify:status    # what each run covered, for the PR's test plan
 
 `verify:ready` runs every phase even when one fails, keeps a complete log per phase, and reuses a pass only when nothing it depends on has changed. `verify:recheck` runs a full suite again only when a shared input changed (dependencies, configs, the Prisma schema, the runtime), and says so. Don't run tests, lint or typecheck between edits, and don't rerun the full suite after a passing recheck. AGENTS.md ("Testing") has the details.
 
-CI is the release gate: on every PR it runs lint, typecheck, the unit suite, the standalone MCP package, the build, the Playwright end-to-end tests and the CLI scenarios, on the final commit. All PRs must pass CI before they can be merged.
+CI is the release gate: on every PR it runs lint, typecheck, the unit suite, the build, the Playwright end-to-end tests and the CLI scenarios, on the final commit. All PRs must pass CI before they can be merged.
 
 ## Testing Guidelines
 
@@ -92,7 +92,7 @@ Diagnostic commands, for a specific question rather than routine use: `pnpm vite
 When adding or modifying backend route handlers, add the decisive cases to the matching file in the critical suite under `tests/` (see AGENTS.md, "The critical suite"):
 - **Authentication & Authorization**: Verify that unauthenticated requests receive `401 Unauthorized` and role gates enforce `403 Forbidden` / `404 Not Found`.
 - **Input Validation**: Check that malformed payloads or missing query parameters return `400 Bad Request`.
-- **Rate Limiting**: Test rate-limited endpoints (e.g. `/api/uploads`, `/api/issues/similar`) to verify `429 Too Many Requests` behavior.
+- **Rate Limiting**: Test rate-limited endpoints (e.g. `/api/issues/similar`) to verify `429 Too Many Requests` behavior.
 - **Database Interaction**: Mock `@/lib/prisma` calls cleanly with `vi.mock("@/lib/prisma")` to test both successful operations and DB failure handling (`500` / `503`).
 - **Headers & Response Formatting**: Verify `Content-Type`, `Content-Disposition`, and cache control headers (e.g. for CSV export or attachment downloads).
 

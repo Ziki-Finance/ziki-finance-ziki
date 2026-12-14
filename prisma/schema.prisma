@@ -789,12 +789,14 @@ model Comment {
 }
 
 /// Files attached to an issue or a comment (#215): screenshots, logs, PDFs,
-/// HAR files. Stored in Postgres (max 5 MB, checked in lib/attachments.ts)
-/// and only served to signed-in users. Uploaded first, then linked to the
-/// issue or comment when it's saved; until then only the uploader can see it.
+/// HAR files, audio and video. Stored in Postgres (limits in lib/attachments.ts) and only served to
+/// signed-in users. Sent in the call that writes what they belong to, and stored with it (lib/call-files.ts).
 model Attachment {
   id                    String                 @id @default(cuid())
   uploaderId            String
+  /// Whose storage quota it counts towards. Null on a person's own profile picture.
+  organisationId        String?
+  organisation          Organisation?          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   bugId                 String?
   commentId             String?
   filename              String
@@ -818,6 +820,7 @@ model Attachment {
   @@index([commentId])
   @@index([securityFindingId])
   @@index([uploaderId, createdAt])
+  @@index([organisationId])
 }
 
 /// #1573: one priority vote on an issue or an idea, from 1 (low) to 5 (urgent). Each person and each agent has one
@@ -968,6 +971,9 @@ model Organisation {
   messageThreads                 MessageThread[]
   /// #one-ticket: old numbers that now name another ticket.
   numberAliases                  IssueNumberAlias[]
+  /// How many megabytes its tickets' and comments' files may take up in all (lib/call-files.ts).
+  storageQuotaMb                 Int                     @default(1024)
+  attachments                    Attachment[]
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.

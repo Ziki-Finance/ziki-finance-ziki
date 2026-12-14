@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { decisionBodySchema, reviewBodySchema } from "../lib/finance/decision-rules";
-import { TOOLS, type ToolDef } from "../packages/mcp-server/src/tools";
+import { TOOLS, type ToolDef } from "./tools";
 
 /**
- * Every operation the CLI offers. The MCP server's catalogue is the base, so
- * the two never drift apart; the routes it doesn't cover yet are added here in
- * the same shape. A command's name is its tool name without `ziki_`, with
+ * Every operation the CLI offers: the table in tools.ts, and below it the
+ * routes described here in the same shape. A command's name is its tool name without `ziki_`, with
  * dashes: `ziki_create_issue` → `create-issue`.
  */
 export type CliTool = Omit<ToolDef, "method"> & { method: ToolDef["method"] | "PUT" | "PATCH" };

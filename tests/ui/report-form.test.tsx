@@ -25,7 +25,7 @@ vi.mock("@/app/actions/issues", () => ({
   createBugAction: vi.fn(),
 }));
 
-/** Reporting an issue: a valid report is submitted, a failure shows the error and keeps what was typed, and nothing is sent while a file is still uploading. */
+/** Reporting an issue: a valid report is submitted, a failure shows the error and keeps what was typed, and attached files go with it. */
 const mockedCreateBug = vi.mocked(createBugAction);
 const mockedRethrow = vi.mocked(unstable_rethrow);
 
@@ -146,67 +146,17 @@ describe("CreateBugForm optimistic submission", () => {
     expect(titleInput().value).toBe("App crashes on launch");
   }, 15000);
 
-  it("disables submit button and prevents submission while an attachment is uploading (#734)", async () => {
-    // The file input lives inside its label. user.upload clicks that input, and
-    // the label can open the dialog again, so more than one request may be in
-    // flight. Resolving only the last one leaves the button disabled.
-    const finishUpload: Array<() => void> = [];
-    const originalFetch = global.fetch;
-    global.fetch = vi.fn().mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finishUpload.push(() =>
-            resolve({
-              ok: true,
-              json: async () => ({ id: "att-456", size: 4096 }),
-            }),
-          );
-        }),
-    );
-
+  it("sends the attached file with the report, in the same submission", async () => {
     mockedCreateBug.mockImplementationOnce((formData) => {
       capturedFormData = formData;
       return Promise.resolve({ ok: true });
     });
-
-    try {
-      const { container } = renderForm();
-      await fillValidForm(user);
-
-      const fileInput = container.querySelector(
-        'input[type="file"]',
-      ) as HTMLInputElement;
-      expect(fileInput).toBeTruthy();
-
-      const file = new File(["content"], "diag.png", { type: "image/png" });
-      await user.upload(fileInput, file);
-
-      // Submit button should be disabled and show Uploading…
-      await waitFor(() => {
-        expect(submitButton().disabled).toBe(true);
-      });
-
-      // Attempting to submit form while uploading should be prevented
-      const form = container.querySelector("form") as HTMLFormElement;
-      form.requestSubmit();
-      expect(mockedCreateBug).not.toHaveBeenCalled();
-
-      // Resolve every upload started by the dialog.
-      finishUpload.splice(0).forEach((finish) => finish());
-
-      // Button becomes enabled
-      await waitFor(() => {
-        expect(submitButton().disabled).toBe(false);
-      });
-
-      // Submit should now succeed with attachment included
-      await user.click(submitButton());
-      await waitFor(() => expect(mockedCreateBug).toHaveBeenCalledTimes(1));
-
-      expect(String(capturedFormData?.get("attachmentIds"))).toContain("att-456");
-    } finally {
-      global.fetch = originalFetch;
-    }
+    const { container } = renderForm();
+    await fillValidForm(user);
+    await user.upload(container.querySelector('input[type="file"]') as HTMLInputElement, new File(["content"], "diag.png", { type: "image/png" }));
+    await user.click(submitButton());
+    await waitFor(() => expect(mockedCreateBug).toHaveBeenCalledTimes(1));
+    expect((capturedFormData?.getAll("file") as File[]).map((file) => file.name)).toEqual(["diag.png"]);
   }, 15000);
 
 });

@@ -11,6 +11,7 @@ import { MARKETING_REQUEST_MAX, type MarketingRequestAnswer, type MarketingTurn 
 import { llmBudgetExhaustedMessage } from "@/lib/llm-budget";
 import { financeHref } from "@/lib/finance-paths";
 import { issuePath } from "@/lib/issue-ref";
+import { callFileMessage, webCallFiles } from "@/lib/web-call-files";
 import { prisma } from "@/lib/prisma";
 import { marketingAssetPath, marketingPath, type ProjectRef } from "@/lib/project-paths";
 import { requireProject } from "@/lib/project-route";
@@ -88,7 +89,7 @@ function cleanTurns(history: unknown): MarketingTurn[] {
 export async function sendMarketingRequestAction(
   slug: ProjectRef,
   history: unknown,
-  attachmentIds: unknown = [],
+  attached: unknown = [],
   /** Sent from one asset's page: the request's tasks all go on that asset, or into it when it is a folder. */
   assetId: unknown = null,
 ): Promise<MarketingRequestAnswer> {
@@ -105,6 +106,9 @@ export async function sendMarketingRequestAction(
 
   const limit = checkRateLimit(`marketing-request:${context.user.id}`, REQUEST_RATE_LIMIT);
   if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
+
+  const sent = await webCallFiles(Array.isArray(attached) ? attached : [], { organisationId: context.organisationId, projectId: context.project.id, userId: context.user.id, source: "issue" });
+  if (sent.error !== undefined) return { ok: false, error: sent.error };
 
   const focus = typeof assetId === "string" && assetId
     ? await prisma.marketingAsset.findFirst({
@@ -127,8 +131,12 @@ export async function sendMarketingRequestAction(
   if (outcome.status === "unavailable") return { ok: false, error: "Ziki's LLM isn't available on this server right now, so nothing was made." };
   if (outcome.status === "failed") return { ok: false, error: "Ziki's LLM couldn't work out what to make of that. Try again, or put it another way." };
 
-  const files = Array.isArray(attachmentIds) ? attachmentIds.filter((id): id is string => typeof id === "string").slice(0, 20) : [];
-  const made = await applySplitPlan(outcome.plan, split, { id: context.user.id, name: context.user.name ?? null }, files);
+  let made: Awaited<ReturnType<typeof applySplitPlan>>;
+  try {
+    made = await applySplitPlan(outcome.plan, split, { id: context.user.id, name: context.user.name ?? null }, sent.files);
+  } catch (error) {
+    return { ok: false, error: callFileMessage(error) };
+  }
   if (made.assets.length || made.tickets.length) {
     revalidatePath(marketingPath(slug));
     revalidatePath(`/${org}/marketing`);

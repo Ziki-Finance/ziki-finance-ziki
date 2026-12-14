@@ -107,7 +107,7 @@ import { ClaimTicketItem, CloseIssueItem, MoveToProjectItem, ReopenWorkItem, Sto
 import { ClaimTicketLink } from "@/components/claim-ticket-link";
 import { OWNER_MOVES } from "@/lib/owner-moves";
 import { githubMismatch } from "@/lib/agent-api/live-confirmation";
-import { projectsForOrganisation } from "@/lib/project-context";
+import { moveTargetsFor } from "@/lib/move-permission";
 import { issueReopens } from "@/lib/reopen-work";
 import { ownerMove } from "@/lib/owner-moves";
 import { heldByMyAgent, webAgentFor } from "@/lib/web-agent";
@@ -954,8 +954,8 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
         loadOptional("viewer agent", null, () => webAgentFor(user.id, bug.organisationId)),
         loadOptional("my agent's hold", null, () => heldByMyAgent(user.id, bug.id)),
       ]);
-  // #1678: owners, admins and people whose agent is a manager move the ticket to another project from the ⋯ menu.
-  // #1678: anyone in the organisation may move a ticket to another of its projects.
+  // #1678: anyone in the organisation may move a ticket to another of its projects, or to one in another organisation
+  // they belong to.
   const canMoveProject = !bug.isDeleted && (isOrgMember || isOrgAdmin);
   // #one-gate: before a Confirm on delivered work, what GitHub says that doesn't match (a warning, never a blocker).
   const confirmGithubWarning =
@@ -964,9 +964,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
       : null;
   // Claim Ticket: anyone with access takes an unfinished ticket at once, unless their agent already holds it.
   const canClaimTicket = !bug.isDeleted && canContribute && bug.status !== "closed" && bug.status !== "resolved" && myHold?.status !== "active";
-  const otherProjects = canMoveProject
-    ? (await projectsForOrganisation(prisma, bug.organisationId)).filter((project) => project.id !== bug.projectId)
-    : [];
+  const moveTargets = canMoveProject ? await moveTargetsFor(user.id, bug.organisationId, bug.projectId) : [];
   const myWorkingAgent = myHold ? myHold.agent.name : null;
   const prActivity = activities.find((a) => {
     const meta = a.metadata as Record<string, unknown> | null;
@@ -1854,7 +1852,7 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 {/* #owner-control: the owner closes it here, not from the Status chip. #1652: so does anyone with access,
                     unless the project says closing needs a manager. */}
                 {(canTriage || (canContribute && !workflow.closeNeedsManager)) && ownerMove(bug.substatus, "closed") ? <CloseIssueItem bugId={bug.id} /> : null}
-                {otherProjects.length > 0 ? <MoveToProjectItem bugId={bug.id} projects={otherProjects.map(({ id, name }) => ({ id, name }))} /> : null}
+                {moveTargets.length > 0 ? <MoveToProjectItem bugId={bug.id} organisationId={bug.organisationId} projects={moveTargets} /> : null}
                 {canDeleteHere ? (
                   <DeleteIssueButton bugId={bug.id} bugTitle={bug.title} counts={keptCounts} menuItem />
                 ) : null}

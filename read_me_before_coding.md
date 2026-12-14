@@ -17,9 +17,9 @@ Read this before you change any code in this repository. It is short on purpose.
 
 ## Changing names or behaviour agents see
 
-Agents and webhook consumers read the API, the MCP tools, the CLI, event types, payload fields and the agent docs. A change to any of them is a change to all of them, made together:
+Agents and webhook consumers read the API, the CLI, event types, payload fields and the agent docs. A change to any of them is a change to all of them, made together:
 
-- **Code:** routes, MCP tools (`packages/mcp-server`), CLI commands, event types, JSON fields and error codes.
+- **Code:** routes, CLI commands (`cli/tools.ts`, `cli/catalog.ts`), event types, JSON fields and error codes.
 - **Stored data:** a migration moves rows that hold the old names to the new ones: past events, webhook subscriptions, audit rows, activity metadata and enum values. Leave words people wrote themselves (notes, reasons, comments) as they are.
 - **Agent docs:** `ziki.md` and `ziki-api.md` are built from the `Instruction` table, so they change only through a migration that updates the template rows. A feature isn't ready to go live until those docs describe it. Write the docs migration as exact phrase replacements, and check each phrase matches exactly one row before applying it.
 - **No aliases for old names** unless the architect asks for them. Say in the PR that it breaks connected agents.

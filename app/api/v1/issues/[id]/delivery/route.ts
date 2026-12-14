@@ -1,6 +1,7 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { after, NextResponse, type NextRequest } from "next/server";
-import { agentIssueRequest, issueJson, issueProject } from "@/lib/agent-api/issues";
+import { agentIssueRequest, issueProject } from "@/lib/agent-api/issues";
+import { agentCallBody } from "@/lib/agent-api/call-body";
 import { deliverWork, listDeliveries } from "@/lib/agent-api/delivery";
 import { eventStreamBus, ORGANISATION_WRITE } from "@/lib/events/stream-bus";
 import { syncPullRequestStatus } from "@/lib/github/sync";
@@ -17,7 +18,7 @@ export const runtime = "nodejs";
  *     "screenshots": ["…"], "testResults": "…" }   // at least one
  *
  * Marketing work has no pull request: it sends `deliverableText`,
- * `deliverableUrls` and/or `attachmentIds` instead, with a `summary`, a `description` and optional
+ * `deliverableUrls` and/or files in the same call instead, with a `summary`, a `description` and optional
  * `screenshots` (docs/marketing-migration-plan.md, M-API-3).
  *
  * 201 with the delivery; delivering again replaces it (200, `replaced`). The
@@ -31,7 +32,8 @@ export const runtime = "nodejs";
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return agentIssueRequest(request, "issues.delivery", "working", id, async (agent) => {
-    const result = await deliverWork(agent, id, await issueJson(request));
+    const { body, files } = await agentCallBody(agent, request, "issues.delivery");
+    const result = await deliverWork(agent, id, body, files);
     if (result.status === 200 || result.status === 201) {
       eventStreamBus.emit(ORGANISATION_WRITE, agent.organisationId);
       return NextResponse.json({ delivery: result.delivery, replaced: result.replaced, covers: result.covers }, { status: result.status });

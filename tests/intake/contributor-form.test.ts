@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   project: { findFirst: vi.fn() },
   bug: { create: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
-  attachment: { create: vi.fn() },
+  attachment: { create: vi.fn(), aggregate: vi.fn(async () => ({ _sum: { size: 0 } })) },
+  organisation: { findUniqueOrThrow: vi.fn(async () => ({ storageQuotaMb: 1024 })) },
   user: { upsert: vi.fn() },
   publicSubmission: { create: vi.fn() },
   $queryRaw: vi.fn(),

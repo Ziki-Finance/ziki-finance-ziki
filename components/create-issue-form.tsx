@@ -18,6 +18,8 @@ import { isIssueCreatedRedirect } from "@/lib/issue-created-redirect";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { useFormDraft } from "@/components/use-form-draft";
 import { buildDraftKey, saveDraftToStorage } from "@/lib/form-drafts";
+import { filesProblem } from "@/lib/attachments";
+import { filesNamedIn, withDistinctNames } from "@/lib/editor-files";
 import { reportedFromLine } from "@/lib/reported-from";
 import { DraftBanner } from "@/components/draft-banner";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -130,15 +132,14 @@ export function CreateIssueForm({
       proofLinks: "",
     },
   );
-  const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
+  const [attached, setAttached] = useState<File[]>([]);
+  // Pictures pasted or dropped into the description, which names them.
+  const [described, setDescribed] = useState<File[]>([]);
   const [mode, setMode] = useState<"report" | "detailed">(inModal ? "report" : "detailed");
   // #security-findings: a private report. Its details stay hidden until authorized disclosure.
   const [security, setSecurity] = useState(defaultSecurity);
   const [severity, setSeverity] = useState<SecuritySeverity | "">("");
   const [includeFrom, setIncludeFrom] = useState(Boolean(reportedFrom));
-  const [editorUploading, setEditorUploading] = useState(false);
-  const [pickerUploading, setPickerUploading] = useState(false);
-  const isUploading = editorUploading || pickerUploading;
   const [error, setError] = useState<string | null>(null);
   // True when the request itself failed (network / server error), so the
   // person can simply retry; validation errors from the server aren't retryable.
@@ -151,7 +152,7 @@ export function CreateIssueForm({
   const dirty =
     values.title.trim() !== "" ||
     (values.description.trim() !== "" && values.description !== untouchedDescription) ||
-    attachmentIds.length > 0;
+    attached.length > 0;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -193,10 +194,13 @@ export function CreateIssueForm({
       className="create-issue-form space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || isUploading) return;
-        setError(null);
+        if (pending) return;
+        const files = withDistinctNames([...filesNamedIn(values.description, described), ...attached]);
+        const problem = filesProblem(files);
+        setError(problem);
         setCanRetry(false);
         errs.clear();
+        if (problem) return;
         const formData = new FormData();
         formData.set("title", values.title);
         formData.set(
@@ -205,7 +209,7 @@ export function CreateIssueForm({
             ? `${values.description.trimEnd()}\n\n${reportedFromLine(reportedFrom)}`
             : values.description,
         );
-        formData.set("attachmentIds", attachmentIds.join(","));
+        for (const file of files) formData.append("file", file);
         formData.set("isReport", mode === "report" ? "true" : "false");
         // The project the form was opened in (#project-urls); the action checks it is in the organisation.
         if (projectId) formData.set("projectId", projectId);
@@ -315,7 +319,8 @@ export function CreateIssueForm({
               }
               value={values.description}
               onChange={(val) => setValue("description", val)}
-              onUploadingChange={setEditorUploading}
+              files={described}
+              onFilesChange={setDescribed}
               users={mentionUsers}
               {...errs.attrs("description")}
               footer={
@@ -338,9 +343,8 @@ export function CreateIssueForm({
               or recording export straight to the report.
             </p>
             <AttachmentPicker
-              name="attachmentIdsPicker"
-              onChange={setAttachmentIds}
-              onUploadingChange={setPickerUploading}
+              files={attached}
+              onChange={setAttached}
               disabled={pending}
             />
           </fieldset>
@@ -442,7 +446,7 @@ export function CreateIssueForm({
           {canRetry ? (
             <button
               type="button"
-              disabled={pending || isUploading}
+              disabled={pending}
               onClick={() => formRef.current?.requestSubmit()}
               className="text-sm font-medium text-teal-700 underline-offset-2 hover:underline disabled:opacity-50"
             >
@@ -468,13 +472,13 @@ export function CreateIssueForm({
           <Button type="button" variant="secondary" className="create-cancel" onClick={() => onCancel?.()}>
             Cancel
           </Button>
-          <Button className="create-submit" type="submit" disabled={pending || isUploading}>
-            {pending ? "Sending…" : isUploading ? "Uploading…" : "Send report"}
+          <Button className="create-submit" type="submit" disabled={pending}>
+            {pending ? "Sending…" : "Send report"}
           </Button>
         </div>
       ) : (
-        <Button className="create-submit" type="submit" disabled={pending || isUploading}>
-          {pending ? "Creating…" : isUploading ? "Uploading…" : "Create issue"}
+        <Button className="create-submit" type="submit" disabled={pending}>
+          {pending ? "Creating…" : "Create issue"}
         </Button>
       )}
       {/* While the idea goes to Claude to be written up, show the work happening. */}

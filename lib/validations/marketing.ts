@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { deliveryReceiptSchema } from "@/lib/delivery-receipt";
 import { entryDescription, entrySummary } from "@/lib/agent-api/entry-fields";
-import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
 import { revisionLimitSchema } from "@/lib/workflow-config";
 
 /**
@@ -29,9 +28,8 @@ export const marketingIdeaFieldsSchema = z.object({
 });
 
 /**
- * A marketing delivery: the finished work as Markdown, links or files, with no
- * pull request. Strict, so a pull request is refused. At least one of them is
- * required (docs/ziki-for-agents.md, "Delivering marketing work").
+ * A marketing delivery: the finished work as Markdown, links or files sent in the same call, with no
+ * pull request. Strict, so a pull request is refused. deliverWork requires at least one of them (docs/ziki-for-agents.md, "Delivering marketing work").
  */
 export const marketingDeliveryBodySchema = z
   .object({
@@ -41,16 +39,11 @@ export const marketingDeliveryBodySchema = z
     description: entryDescription,
     deliverableText: deliverableText.optional(),
     deliverableUrls: z.array(httpUrl).max(20).optional(),
-    attachmentIds: z.array(z.string().trim().min(1).max(191)).max(MAX_ATTACHMENTS_PER_ITEM).optional(),
     screenshots: z.array(z.string().trim().min(1).max(2048)).max(20).optional(),
     /** What was checked about the work, what was not, and what the reviewer should look at (#delivery-receipt). */
     receipt: deliveryReceiptSchema.optional(),
   })
-  .strict()
-  .refine((body) => Boolean(body.deliverableText) || (body.deliverableUrls?.length ?? 0) + (body.attachmentIds?.length ?? 0) > 0, {
-    message: "Include the finished work as Markdown, a link or a file.",
-    path: ["deliverableUrls"],
-  });
+  .strict();
 
 const briefText = (label: string, max: number) =>
   z.string().trim().max(max, `Keep the ${label} to ${max} characters or fewer.`).default("");

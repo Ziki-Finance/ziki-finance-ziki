@@ -5,6 +5,7 @@ import { audit } from "@/lib/agents/audit";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import { agentCommentSchema, postAgentComment } from "@/lib/agent-api/issues";
+import type { CallFile } from "@/lib/call-files";
 import { agentAccess } from "@/lib/category-access";
 import { issueIdFor } from "@/lib/issue-ref";
 import { readTriage, recordReproduction, triageTicket, triageTypes, type TriageInput } from "@/lib/issue-triage";
@@ -45,9 +46,9 @@ export const reproductionSchema = agentCommentSchema
   .extend({ result: z.enum(REPRODUCTION_RESULTS) })
   .strict();
 
-export async function recordAgentReproduction(agent: AgentContext, scope: Scope, ref: string, input: Omit<z.infer<typeof reproductionSchema>, "projectId">) {
+export async function recordAgentReproduction(agent: AgentContext, scope: Scope, ref: string, input: Omit<z.infer<typeof reproductionSchema>, "projectId">, files: readonly CallFile[]) {
   const { result, ...comment } = input;
-  const posted = await postAgentComment(agent, scope, ref, comment, async (tx, { id: commentId, bugId }) => {
+  const posted = await postAgentComment(agent, scope, ref, comment, files, async (tx, { id: commentId, bugId }) => {
     const reproduction = await recordReproduction(tx, { bugId, commentId, result, actor: { userId: agent.ownerId, agentId: agent.agentId } });
     await audit(agent, "issue.reproduction_recorded", `issue:${bugId}`, { result, commentId }, { db: tx, bugId });
     await publish(tx, {

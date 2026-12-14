@@ -4,7 +4,7 @@ import { CLI_TOOLS } from "@/cli/catalog";
 import { apiNotFound, createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { mergeReviewBodySchema } from "@/lib/agent-api/merge";
 import { z } from "zod";
-import { TOOLS } from "@/packages/mcp-server/src/tools";
+import { TOOLS } from "@/cli/tools";
 import { agentMessageSchema, markAgentReadSchema } from "@/lib/messages";
 import { agentCommentSchema } from "@/lib/agent-api/issues";
 import { createJobSchema, jobReviewSchema, submitJobSchema } from "@/lib/validations/job";
@@ -40,7 +40,7 @@ import {
   closeForumPostSchema,
 } from "@/lib/forum";
 
-/** The HTTP contract agents rely on: unknown routes and methods answer JSON errors with the allowed methods, and every MCP/CLI tool sends exactly the fields its route accepts. */
+/** The HTTP contract agents rely on: unknown routes and methods answer JSON errors with the allowed methods, and every CLI command sends exactly the fields its route accepts. */
 describe("agent API HTTP errors", () => {
   it("returns a JSON 404 for unknown API routes", async () => {
     const response = apiNotFound();
@@ -74,8 +74,7 @@ describe("agent API HTTP errors", () => {
 });
 
 /**
- * The MCP server (packages/mcp-server) builds its tool inputs from its own zod
- * shapes. These checks fail when a route's body schema gains, renames or
+ * The CLI (cli/tools.ts) builds its inputs from its own zod shapes. These checks fail when a route's body schema gains, renames or
  * requires a field the matching tool doesn't have, so the tools can't drift
  * from the API (#612).
  */
@@ -90,7 +89,7 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_update_preference: agentPreferenceUpdateSchema,
   ziki_deliver: deliveryBodySchema,
   ziki_create_issue: createTicketSchema,
-  // The route's own schema: the shared comment fields plus summary (#730), projectId and attachmentIds.
+  // The route's own schema: the shared comment fields plus summary (#730) and projectId.
   ziki_comment: agentCommentSchema,
   ziki_move_issue_to_project: moveProjectSchema,
   ziki_update_project_settings: projectSettingsPatchSchema,
@@ -131,9 +130,8 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_close_forum_post: closeForumPostSchema,
 };
 
-// The agent comment route extends the shared comment schema with attachmentIds; ticket
-// creation's own schema (lib/agent-api/file-ticket.ts `createTicketSchema`) already has both.
-const AGENT_LAYER_FIELDS = new Set(["attachmentIds", "acknowledgeSimilar"]);
+// Fields the agent layer reads beside the shared schema.
+const AGENT_LAYER_FIELDS = new Set(["acknowledgeSimilar"]);
 
 // Fields on the shared schema that the agent route deliberately does not take (it picks only some of
 // them), so a tool must not offer them.
@@ -157,8 +155,8 @@ const shapeOf = (schema: z.ZodType) => {
 };
 const isRequired = (field: z.ZodType) => !field.safeParse(undefined).success;
 
-describe("MCP tools match the route body schemas", () => {
-  it("exposes issue-list search and track filters in MCP and CLI", () => {
+describe("CLI commands match the route body schemas", () => {
+  it("exposes issue-list search and track filters in the CLI", () => {
     const describedAs = (field: unknown) => (field as z.ZodType | undefined)?.description;
     for (const tools of [TOOLS, CLI_TOOLS]) {
       const list = tools.find((tool) => tool.name === "ziki_list_issues")!;

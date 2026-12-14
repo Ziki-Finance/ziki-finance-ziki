@@ -12,9 +12,8 @@ export default defineConfig({
     // defaults, so they are spread back in. Nested checkouts (agent worktrees
     // under .claude/worktrees or .worktrees) hold a whole second copy of the
     // suite and are never part of this one; nor are build output, generated
-    // reports, Playwright specs (e2e, `pnpm e2e`), the standalone packages
-    // (packages/*, their own install and tests in ci.yml) or the CLI scenarios
-    // (cli/tests, `pnpm test:cli`). The unit suite itself lives in tests/.
+    // reports, Playwright specs (e2e, `pnpm e2e`) or the CLI scenarios (cli/tests,
+    // `pnpm test:cli`). The unit suite itself lives in tests/.
     exclude: [
       ...configDefaults.exclude,
       "**/.claude/**",
@@ -24,7 +23,6 @@ export default defineConfig({
       "test-results/**",
       "playwright-report/**",
       "e2e/**",
-      "packages/**",
       "cli/tests/**",
     ],
     coverage: {

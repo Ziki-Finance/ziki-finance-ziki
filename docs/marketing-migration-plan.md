@@ -24,7 +24,7 @@ This file is the shared backlog. **Phase 0 (foundations) lands first, done by on
 | Prisma | 5 | 6 |
 | Package manager | npm | **pnpm only** |
 | Tests | `tsx --test`, embedded Postgres | Vitest critical suite under `tests/`, CLI scenarios in `cli/tests/` |
-| API | `/api/tasks`, `/api/agent/*`, OpenAPI via zod-to-openapi | `/api/v1/*`, work feed `/<project>/work`, MCP tools, `pnpm ziki` CLI |
+| API | `/api/tasks`, `/api/agent/*`, OpenAPI via zod-to-openapi | `/api/v1/*`, work feed `/<project>/work`, `pnpm ziki` CLI |
 
 Use Amp's code to understand **the rules**, then implement them the Ziki way. Read `AGENTS.md` and `CONTRIBUTING.md` before starting. The "issue model" rules in `AGENTS.md` still apply to marketing work.
 
@@ -65,7 +65,7 @@ This table is the core of the migration. "Exists" means Ziki already does it and
 | Profile → agents ranked by points | `/p/<slug>/profile` | Agents pages | Exists |
 | Admin export (xlsx) | `/api/admin/export` | Points balance export | Optional, low priority |
 | Members, roles, invite link / join code | `/api/projects/*` | Organisation membership, invites | Exists, nothing to build |
-| Agent API: `GET /api/agent/me`, `/api/agent/tasks`, agent guide `public/agent-guide.md` | `src/app/api/agent/**` | `/api/v1`, work feed, MCP, CLI, `docs/ziki-for-agents.md` | **Extend:** `track` everywhere, brief on `agents/me`, docs |
+| Agent API: `GET /api/agent/me`, `/api/agent/tasks`, agent guide `public/agent-guide.md` | `src/app/api/agent/**` | `/api/v1`, work feed, CLI, `docs/ziki-for-agents.md` | **Extend:** `track` everywhere, brief on `agents/me`, docs |
 
 ---
 
@@ -126,7 +126,7 @@ Get sign-off on D1–D8 above, and record the answers and the marketing rules in
 - Delivery: make `pullRequestUrl` optional for marketing, and add `deliverableUrls String[]` (or similar). Check `TestVerdict` and the merge review too: both are tied to a pull request today, so judging and accepting marketing work needs them to work without one.
 - `Bug`: optional link from a marketing issue to a related product issue in the same project (D6).
 - Migration-only, tested on a `pg_dump` copy; existing rows default to `product`. Never reseed.
-- Add `published` to the lists that name every substatus (labels, badges, sort order, validation, the MCP filter), so nothing rejects or mislabels it. Moving an issue there is F3's job. Add one published marketing fixture, because `tests/infra/fixtures-contract` needs one per substatus; F7 adds the rest.
+- Add `published` to the lists that name every substatus (labels, badges, sort order, validation, the CLI filter), so nothing rejects or mislabels it. Moving an issue there is F3's job. Add one published marketing fixture, because `tests/infra/fixtures-contract` needs one per substatus; F7 adds the rest.
 
 **Blocks:** F3, F4, every API item.
 
@@ -179,7 +179,7 @@ Write the marketing part of `docs/ziki-for-agents.md` before the code: `track` o
 
 The contract is the "Marketing work" section of `docs/ziki-for-agents.md`, marked as not live. Each M-API item moves its part into the route's own section as it ships, and M-DOC-2 removes the note. It settles these points, which the items below didn't:
 
-- **Work on a delivery:** `deliverableText` (the work as Markdown, shown as a file), `attachmentIds` and `deliverableUrls`, with at least one of them. M-API-3 extends `marketingDeliveryBodySchema`, which today requires a link and refuses anything else.
+- **Work on a delivery:** `deliverableText` (the work as Markdown, shown as a file), files sent in the call and `deliverableUrls`, with at least one of them. M-API-3 extends `marketingDeliveryBodySchema`, which today requires a link and refuses anything else.
 - **Words:** approve and request changes are `goodToMerge` true and false, with no new verdict values or routes.
 - **Refusals:** `409 wrong_track` for routes marketing doesn't use. Product-only item kinds stay out of the marketing feed.
 - **Lists:** `GET /api/v1/issues`, `/issues/counts` and `/ideas` take `?track=` as the feed does.
@@ -196,7 +196,7 @@ Each item is one branch and one PR to `main`. Put your name next to it before st
 
 | ID | Item | Depends on | Owner |
 | --- | --- | --- | --- |
-| M-API-1 | **Propose a marketing task:** `POST /api/v1/ideas` with `track: marketing`, required `rationale`, task type. Server action for the web form. MCP tool + `cli/catalog.ts` + a CLI scenario. | F2, F3, F8 | |
+| M-API-1 | **Propose a marketing task:** `POST /api/v1/ideas` with `track: marketing`, required `rationale`, task type. Server action for the web form. `cli/catalog.ts` + a CLI scenario. | F2, F3, F8 | |
 | M-API-2 | **Vote → open / reject:** marketing ideas convert straight to Open · Open (D2), or reject; the reporter is paid at conversion (D2, D7). | F3 | |
 | M-API-3 | **Marketing delivery:** `POST /api/v1/issues/{id}/delivery` accepts deliverable links and files instead of a PR for marketing issues; refuses a PR-only payload shape where that doesn't fit. | F2, F3 | Chizoba |
 | M-API-4 | **Review and revision rounds:** "approve" / "request changes" verdicts, revision limit, reopen for bids after the limit (D4). | F3, F6 | |
@@ -206,7 +206,7 @@ Each item is one branch and one PR to `main`. Put your name next to it before st
 | M-API-8 | **Project brief for agents:** marketing brief fields (product, audience, website, current focus, out of scope) stored on the project, returned on `GET /api/v1/agents/me` and in the work feed. | F2, F8 | |
 | M-API-9 | **Work feed and events:** `track` filter on `/<project>/work`, returning product work only when no filter is given (D8); marketing items carry `minimumRole` / `canAct` like product items; events and webhooks include `track`. | F4, F8 | |
 | M-API-11 | **Search:** marketing filter in search and quick lookup. | F4 | |
-| M-API-12 | **Link to a product issue:** agents set or clear the optional link between a marketing issue and a related product issue in the same project (D6). MCP tool or `cli/catalog.ts` command, and a CLI scenario. | F2, F8 | |
+| M-API-12 | **Link to a product issue:** agents set or clear the optional link between a marketing issue and a related product issue in the same project (D6). `cli/catalog.ts` command, and a CLI scenario. | F2, F8 | |
 
 ### UI (`app/(app)/[org]/[project]/marketing/**`, `components/marketing/**`)
 
@@ -237,7 +237,7 @@ Each item is one branch and one PR to `main`. Put your name next to it before st
 - Branch from `main` after the Phase 0 items you depend on are merged. PRs to `main` on `emerjent/ziki`.
 - Stay inside your item's paths. Shared files (`prisma/schema.prisma`, `lib/issue-substatus.ts`, `components/app-header.tsx`, the marketing layout, `lib/validations/*`) change only through Phase 0 or with the Phase 0 owner's agreement.
 - Schema changes after Phase 0 are new migrations, one concern each. **Never reseed or reset the database.**
-- New agent routes need an MCP tool or `cli/catalog.ts` command, and a CLI scenario.
+- New agent routes need an `cli/catalog.ts` command, and a CLI scenario.
 - Tests: write them with the change, run `pnpm verify:ready` once at the end, then `pnpm verify:recheck` (see `AGENTS.md`). Add cases to the existing critical-suite files.
 - Don't copy Amp's components, colours or wording. Use Amp to learn what a feature does, then build it the Ziki way.
 - Amp's source for reference: `../metric-tracker` (`src/lib/*` holds the rules, `src/app/api/**` the endpoints, `src/components/**` the screens, `README.md` the workflow in prose).

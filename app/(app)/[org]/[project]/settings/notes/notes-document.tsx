@@ -61,7 +61,7 @@ export function NotesDocument({ projectId, notes, canEdit, revisions, historyLin
         {editing ? (
           <form onSubmit={(event) => { event.preventDefault(); save(); }} className="space-y-4">
             <label htmlFor="project-notes-body" className="block text-sm font-semibold text-zk-text">Official notes</label>
-            <MarkdownEditor id="project-notes-body" aria-label="Official notes" value={body} onChange={setBody} rows={14} allowUploads={false} required maxLength={100000} disabled={pending} placeholder="Document how this project works, its conventions and lessons agents should know." />
+            <MarkdownEditor id="project-notes-body" aria-label="Official notes" value={body} onChange={setBody} rows={14} required maxLength={100000} disabled={pending} placeholder="Document how this project works, its conventions and lessons agents should know." />
             <div>
               <label htmlFor="notes-change-summary" className="mb-2 block text-sm font-semibold text-zk-text">Change summary</label>
               <input id="notes-change-summary" value={reason} onChange={(event) => setReason(event.target.value)} required maxLength={500} disabled={pending} className="min-h-11 w-full rounded-lg border border-zk-border bg-zk-bg px-3 text-sm text-zk-text focus-visible:outline-2 focus-visible:outline-zk-accent" placeholder="Explain what changed and why" />

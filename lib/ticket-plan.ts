@@ -4,7 +4,7 @@ import { designFields, designReviewOf, type DesignReview } from "@/lib/design-re
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { askZikiLlm, type ZikiLlmMessage } from "@/lib/ziki-llm";
-import { linkAttachments } from "@/lib/attachment-link";
+import { FILE_TRANSACTION, storeCallFiles, type CallFile } from "@/lib/call-files";
 import { logger } from "@/lib/logger";
 import { designArrows, designFeedback, type DesignFeedback } from "@/lib/plan-design";
 
@@ -223,26 +223,27 @@ async function lockPlanTicket(tx: Tx, bugId: string) {
 
 /**
  * Add a version to a plan: its text, by a person (or an agent for its owner). It keeps the designs of the version
- * before, less `removeDesignIds`, and adds the images among `attachmentIds` (the author's own uploads). Answers its number.
+ * before, less `removeDesignIds`, and adds the images among `files`, sent in the same call. Answers its number.
  */
-async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; replaceDesigns?: boolean; removeDesignIds?: string[] }): Promise<number> {
+async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: string; authorId: string; agentId?: string | null; files?: readonly CallFile[]; replaceDesigns?: boolean; removeDesignIds?: string[] }): Promise<number> {
   const held = await lockPlanTicket(tx, input.bugId);
   const active = await tx.ticketPlan.findFirst({ where: { id: input.planId, bugId: input.bugId, discardedAt: null }, select: { id: true } });
   if (!active) throw new PlanError("This plan has changed. Refresh the ticket.");
   const previous = await tx.ticketPlanVersion.findFirst({ where: { planId: input.planId }, orderBy: { number: "desc" }, select: { ...designFields, designs: { orderBy: { createdAt: "asc" }, select: { attachmentId: true } } } });
-  const ids = [...new Set(input.attachmentIds ?? [])];
-  if (ids.length) await linkAttachments(tx, { ids, uploaderId: input.authorId, bugId: input.bugId });
-  // Only images now on this ticket: an id that wasn't the author's upload is left out.
-  const added = ids.length
-    ? (await tx.attachment.findMany({ where: { id: { in: ids }, bugId: input.bugId, contentType: { startsWith: "image/" } }, select: { id: true } })).map((a) => a.id)
-    : [];
-  const removed = new Set(input.removeDesignIds ?? []);
-  if ((held || input.replaceDesigns) && added.length !== ids.length) {
-    throw new PlanError("Check that all screenshots belong to this ticket.");
+  const files = input.files ?? [];
+  if (files.length) {
+    const { organisationId } = await tx.bug.findUniqueOrThrow({ where: { id: input.bugId }, select: { organisationId: true } });
+    await storeCallFiles(tx, files, { uploaderId: input.authorId, organisationId, bugId: input.bugId });
   }
-  if (input.replaceDesigns && !added.length) throw new PlanError("Upload the replacement designs first.");
+  // Images are the designs; any other file only goes on the ticket.
+  const added = files.filter((file) => file.kind === "image").map((file) => file.id);
+  const removed = new Set(input.removeDesignIds ?? []);
+  if ((held || input.replaceDesigns) && added.length !== files.length) {
+    throw new PlanError("Send the designs as images.");
+  }
+  if (input.replaceDesigns && !added.length) throw new PlanError("Send the replacement designs with the plan.");
   const replacing = (held || input.replaceDesigns) && added.length > 0;
-  if (held && input.agentId && (ids.length || previous?.designChanges || !previous?.designs.length) && !added.length) {
+  if (held && input.agentId && (files.length || previous?.designChanges || !previous?.designs.length) && !added.length) {
     throw new PlanError("Attach a screenshot of the proposed design.");
   }
   if (replacing) {
@@ -255,7 +256,7 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
       throw new PlanError("Include a revised design before resubmitting.");
     }
   }
-  const designs = replacing ? ids.filter(id => added.includes(id))
+  const designs = replacing ? added
     : [...new Set([...(previous?.designs ?? []).map((d) => d.attachmentId).filter((id) => !removed.has(id)), ...added])];
   const answered = replacing && designs.length > 0;
   if (held) {
@@ -287,9 +288,9 @@ async function addVersion(tx: Tx, input: { planId: string; bugId: string; body: 
 
 /**
  * A plan from the chat or an agent: the ticket's plan when it has none, otherwise the next version of its plan. With
- * `attachmentIds` (the author's own uploads) as designs. Answers whether it started the plan, and the version.
+ * the images among `files` as designs. Answers whether it started the plan, and the version.
  */
-export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; attachmentIds?: string[]; replaceDesigns?: boolean; context?: string | null }): Promise<{ started: boolean; version: number }> {
+export async function proposePlan(input: { bugId: string; body: string; authorId: string; agentId?: string | null; files?: readonly CallFile[]; replaceDesigns?: boolean; context?: string | null }): Promise<{ started: boolean; version: number }> {
   const context = input.context?.trim().replace(/\s+/g, " ").slice(0, PLAN_CONTEXT_MAX) || null;
   return prisma.$transaction(async (tx) => {
     await lockPlanTicket(tx, input.bugId);
@@ -299,7 +300,7 @@ export async function proposePlan(input: { bugId: string; body: string; authorId
     if (existing && context) await tx.ticketPlan.update({ where: { id: planId }, data: { context } });
     const version = await addVersion(tx, { ...input, planId });
     return { started: !existing, version };
-  });
+  }, input.files?.length ? FILE_TRANSACTION : undefined);
 }
 
 async function planOn(bugId: string, planId?: string | null, discarded = false) {

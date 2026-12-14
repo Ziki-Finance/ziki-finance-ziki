@@ -76,7 +76,7 @@ function addressIn(text: string): string | null {
 
 /** A turn as the page shows it: a reply also lists what was made from the request, or why nothing was. */
 type ChatTurn = MarketingTurn & {
-  attachmentIds?: string[];
+  fileCount?: number;
   assets?: MarketingMadeAsset[];
   tickets?: MarketingMadeTicket[];
   /** The request was refused because today's allowance is used up. */
@@ -86,7 +86,7 @@ type ChatTurn = MarketingTurn & {
 /** What the model reads back of a past turn: its text, and what was made from it. */
 function historyText(turn: ChatTurn): string {
   const parts = [turn.text];
-  if (turn.attachmentIds?.length) parts.push(`(The person attached ${turn.attachmentIds.length} file${turn.attachmentIds.length === 1 ? "" : "s"}, such as screenshots.)`);
+  if (turn.fileCount) parts.push(`(The person attached ${turn.fileCount} file${turn.fileCount === 1 ? "" : "s"}, such as screenshots.)`);
   if (turn.assets?.length) parts.push(`(Assets used: ${turn.assets.map((asset) => `"${asset.name}"`).join(", ")}.)`);
   if (turn.tickets?.length) parts.push(`(Tickets filed: ${turn.tickets.map((ticket) => `"${ticket.title}"`).join(", ")}.)`);
   return parts.join("\n\n");
@@ -116,7 +116,7 @@ function PromptStep({ slug, siteUrl, quota }: { slug: ProjectRef; siteUrl: strin
 
   function send(asked?: string) {
     const text = (asked ?? prompt).trim();
-    if (!text || pending || files.uploading) return;
+    if (!text || pending) return;
     // No website yet: the first message names it. It is saved, then the rest of the message (if any) goes on.
     if (!siteUrl) {
       const address = addressIn(text);
@@ -139,8 +139,8 @@ function PromptStep({ slug, siteUrl, quota }: { slug: ProjectRef; siteUrl: strin
       });
       return;
     }
-    const sentFiles = files.ids;
-    const shown: ChatTurn[] = [...turns, { role: "user", text, attachmentIds: sentFiles }];
+    const sentFiles = files.list;
+    const shown: ChatTurn[] = [...turns, { role: "user", text, fileCount: sentFiles.length }];
     setTurns(shown);
     if (!asked) setPrompt("");
     files.clear();
@@ -261,7 +261,7 @@ function PromptStep({ slug, siteUrl, quota }: { slug: ProjectRef; siteUrl: strin
           <div className="mt-2 flex items-center justify-between gap-2">
             <p id={hintId} className="sr-only">Enter to send, Shift+Enter for a new line.</p>
             {files.controls}
-            <button type="submit" disabled={pending || files.uploading || !prompt.trim() || outOfQuota} aria-label="Send" title="Send" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30">
+            <button type="submit" disabled={pending || !prompt.trim() || outOfQuota} aria-label="Send" title="Send" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30">
               {pending ? <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>}
             </button>
           </div>

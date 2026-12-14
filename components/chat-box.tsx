@@ -99,7 +99,6 @@ export function ChatBox({
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   }, [text, box]);
 
-  const uploading = files?.uploading ?? false;
   const shownError = error ?? files?.error ?? null;
 
   const shown = turns.length > 0 || pending;
@@ -249,7 +248,7 @@ export function ChatBox({
           <button
             type="button"
             onClick={onSend}
-            disabled={pending || uploading || !text.trim()}
+            disabled={pending || !text.trim()}
             aria-label={sendLabel}
             title="Send"
             className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30"

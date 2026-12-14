@@ -1,4 +1,5 @@
-import type { ZikiConfig } from "./config.js";
+/** Where the API is, the agent's key, and the project its calls are for. */
+export type ZikiConfig = { url: string; apiKey: string; projectId: string | null };
 
 export class ZikiApiError extends Error {
   constructor(
@@ -17,8 +18,8 @@ export type RequestSpec = {
   query?: Record<string, string | number | boolean | undefined>;
   body?: Record<string, unknown>;
   headers?: Record<string, string>;
-  /** Multipart upload. Sent as the `file` field instead of a JSON body. */
-  file?: { filename: string; dataBase64: string };
+  /** Files sent in the call: multipart `file` parts, with the body as the `payload` part. */
+  files?: { filename: string; bytes: Uint8Array }[];
   /** The path is at the site root, not under `/api/v1` (the project work feed). */
   siteRoute?: boolean;
 };
@@ -50,7 +51,7 @@ export class ZikiClient {
     return this.orgSlug;
   }
 
-  async request({ method, path, query, body, headers, file, siteRoute }: RequestSpec): Promise<unknown> {
+  async request({ method, path, query, body, headers, files, siteRoute }: RequestSpec): Promise<unknown> {
     const sitePath = siteRoute && path.includes(ORG_PLACEHOLDER) ? path.replace(ORG_PLACEHOLDER, encodeURIComponent(await this.org())) : path;
     const url = new URL(siteRoute ? sitePath : `/api/v1${path}`, this.config.url);
     for (const [key, value] of Object.entries(query ?? {})) {
@@ -62,10 +63,10 @@ export class ZikiClient {
       Accept: "application/json",
       ...headers,
     };
-    if (file) {
-      const bytes = Buffer.from(file.dataBase64, "base64");
+    if (files?.length) {
       const form = new FormData();
-      form.set("file", new Blob([bytes]), file.filename);
+      if (body) form.set("payload", JSON.stringify(body));
+      for (const file of files) form.append("file", new Blob([new Uint8Array(file.bytes)]), file.filename);
       payload = form;
     } else if (body) {
       requestHeaders["Content-Type"] = "application/json";

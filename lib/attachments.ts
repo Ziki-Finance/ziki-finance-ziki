@@ -1,7 +1,7 @@
 /**
  * File attachments on issues and comments (#215): screenshots, logs, PDFs
  * and HAR files, so people without a GitHub account can attach proof, and
- * voice notes and audio files (#audio-attachments), played inline.
+ * voice notes, audio files (#audio-attachments) and videos, played inline.
  *
  * Files are stored in Postgres (model Attachment), checked here before they
  * are saved, and only ever served to signed-in users.
@@ -10,35 +10,46 @@
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 /** Audio is bigger per minute than a screenshot: about 10 minutes of a voice note or an MP3. */
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
-/** The largest single file any kind allows: what an upload body is read up to. */
-export const MAX_UPLOAD_BYTES = Math.max(MAX_ATTACHMENT_BYTES, MAX_AUDIO_BYTES);
+/** A short screen recording. */
+export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+/** Files travel in the call that uses them (lib/call-files.ts): what all files of one call may add up to. */
+export const MAX_CALL_BYTES = 30 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_ITEM = 5;
+/** The most an organisation's storage quota can be set to: 1 TB. */
+export const STORAGE_QUOTA_MAX_MB = 1024 * 1024;
 
 /** Shown next to the file picker. */
 export const ATTACHMENT_HELP =
-  "PNG, JPG, GIF, WebP, PDF, a text log / JSON / HAR file (up to 5 MB), or audio: MP3, M4A, OGG, WebM, WAV, FLAC (up to 10 MB). 5 per issue or comment.";
+  "PNG, JPG, GIF, WebP, PDF, a text log / JSON / HAR file (up to 5 MB), audio: MP3, M4A, OGG, WebM, WAV, FLAC (up to 10 MB), or video: MP4, WebM, MOV (up to 25 MB). 5 files at once, 30 MB together.";
 
 /** For the file input's `accept`; the real check is on the server. */
 export const ATTACHMENT_ACCEPT =
-  "image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt,.log,.json,.har,.csv,audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.webm,.wav,.flac";
+  "image/png,image/jpeg,image/gif,image/webp,application/pdf,.txt,.log,.json,.har,.csv,audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.webm,.wav,.flac,video/mp4,video/webm,video/quicktime,.mp4,.mov";
 
-export type AttachmentKind = "image" | "pdf" | "text" | "audio";
+export type AttachmentKind = "image" | "pdf" | "text" | "audio" | "video";
 
-const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "webm", "wav", "flac", "mp4"]);
-
-/** Whether a file the browser holds looks like audio, to apply the audio size limit before uploading. */
-export function looksLikeAudio(file: { name: string; type: string }): boolean {
-  return file.type.startsWith("audio/") || AUDIO_EXTENSIONS.has(extensionOf(file.name));
-}
+const AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "ogg", "oga", "opus", "webm", "wav", "flac"]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "m4v"]);
 
 /** The size limit for one file of this kind. */
 export function maxBytesFor(kind: AttachmentKind): number {
-  return kind === "audio" ? MAX_AUDIO_BYTES : MAX_ATTACHMENT_BYTES;
+  return kind === "video" ? MAX_VIDEO_BYTES : kind === "audio" ? MAX_AUDIO_BYTES : MAX_ATTACHMENT_BYTES;
 }
 
-/** The size limit the browser applies before uploading a file (the server checks again by its bytes). */
+/** The size limit the browser applies to a file before it is sent (the server checks again by its bytes). */
 export function maxBytesForFile(file: { name: string; type: string }): number {
-  return looksLikeAudio(file) ? MAX_AUDIO_BYTES : MAX_ATTACHMENT_BYTES;
+  const extension = extensionOf(file.name);
+  if (file.type.startsWith("video/") || VIDEO_EXTENSIONS.has(extension)) return MAX_VIDEO_BYTES;
+  return file.type.startsWith("audio/") || AUDIO_EXTENSIONS.has(extension) ? MAX_AUDIO_BYTES : MAX_ATTACHMENT_BYTES;
+}
+
+/** Why these files can't be sent together, or null: one over its kind's limit, too many, or too much in all. */
+export function filesProblem(files: readonly { name: string; type: string; size: number }[]): string | null {
+  const large = files.find((file) => file.size > maxBytesForFile(file));
+  if (large) return `${large.name}: over ${formatBytes(maxBytesForFile(large))}. Try a smaller file.`;
+  if (files.length > MAX_ATTACHMENTS_PER_ITEM) return `At most ${MAX_ATTACHMENTS_PER_ITEM} files at once.`;
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  return total > MAX_CALL_BYTES ? `These files are ${formatBytes(total)} together. At most ${formatBytes(MAX_CALL_BYTES)} at once.` : null;
 }
 
 export type DetectedType = { contentType: string; kind: AttachmentKind };
@@ -91,8 +102,8 @@ export function detectAttachmentType(bytes: Uint8Array, filename: string): Detec
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) {
     return { contentType: "application/pdf", kind: "pdf" };
   }
-  const audio = detectAudioType(bytes);
-  if (audio) return { contentType: audio, kind: "audio" };
+  const media = detectMediaType(bytes);
+  if (media) return { contentType: media, kind: media.startsWith("video/") ? "video" : "audio" };
   const textType = TEXT_TYPES[extensionOf(filename)];
   if (textType && isUtf8Text(bytes)) {
     return { contentType: textType, kind: "text" };
@@ -103,10 +114,11 @@ export function detectAttachmentType(bytes: Uint8Array, filename: string): Detec
 /**
  * Audio by its container's signature (#audio-attachments): MP3 (ID3 tag or
  * an MPEG frame), AAC (ADTS), Ogg (Vorbis/Opus), WebM/Matroska (what browsers
- * record), WAV, FLAC, and MP4/M4A (what phones record). Called after the
+ * record), WAV, FLAC, and MP4/M4A (what phones record). WebM and MP4 also hold
+ * video, told apart by whether a video track is in them. Called after the
  * image checks, so a JPEG's FF D8 is never taken for an MPEG frame.
  */
-function detectAudioType(bytes: Uint8Array): string | null {
+function detectMediaType(bytes: Uint8Array): string | null {
   if (startsWith(bytes, [0x49, 0x44, 0x33])) return "audio/mpeg";
   if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) {
     // Layer 00 is AAC's ADTS framing, whose sync word is 12 bits long.
@@ -115,15 +127,37 @@ function detectAudioType(bytes: Uint8Array): string | null {
     return "audio/mpeg";
   }
   if (startsWith(bytes, [0x4f, 0x67, 0x67, 0x53])) return "audio/ogg";
-  if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return "audio/webm";
+  if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return hasWebmVideo(bytes) ? "video/webm" : "audio/webm";
   if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x41, 0x56, 0x45], 8)) return "audio/wav";
   if (startsWith(bytes, [0x66, 0x4c, 0x61, 0x43])) return "audio/flac";
   if (startsWith(bytes, [0x66, 0x74, 0x79, 0x70], 4)) {
     // HEIC and AVIF photos share the MP4 box format; they are not audio.
     const brand = String.fromCharCode(...bytes.subarray(8, 12));
-    return /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1|avif|avis)$/.test(brand) ? null : "audio/mp4";
+    if (/^(heic|heix|heim|heis|hevc|hevx|mif1|msf1|avif|avis)$/.test(brand)) return null;
+    if (!hasMp4Video(bytes)) return "audio/mp4";
+    return brand === "qt  " ? "video/quicktime" : "video/mp4";
   }
   return null;
+}
+
+const ascii = (text: string) => Array.from(text, (letter) => letter.charCodeAt(0));
+
+/** Whether `signature` is anywhere in the first `limit` bytes, with `accept` deciding on each place it is found. */
+function findsSignature(bytes: Uint8Array, signature: number[], accept: (at: number) => boolean, limit = bytes.length): boolean {
+  for (let at = bytes.indexOf(signature[0]); at !== -1 && at < limit; at = bytes.indexOf(signature[0], at + 1)) {
+    if (startsWith(bytes, signature, at) && accept(at)) return true;
+  }
+  return false;
+}
+
+/** A WebM track's codec id (V_VP9, V_AV1) sits in the header, ahead of the recording itself. */
+function hasWebmVideo(bytes: Uint8Array): boolean {
+  return findsSignature(bytes, ascii("V_"), (at) => /^[A-Z]$/.test(String.fromCharCode(bytes[at + 2] ?? 0)), 64 * 1024);
+}
+
+/** An MP4 names each track's kind in an `hdlr` box; the boxes may come after the recording, so all of it is searched. */
+function hasMp4Video(bytes: Uint8Array): boolean {
+  return findsSignature(bytes, ascii("hdlr"), (at) => startsWith(bytes, ascii("vide"), at + 12));
 }
 
 export type AttachmentCheck =
@@ -132,7 +166,7 @@ export type AttachmentCheck =
 
 export function checkAttachment(bytes: Uint8Array, filename: string): AttachmentCheck {
   if (bytes.byteLength === 0) return { ok: false, error: "That file is empty.", reason: "empty" };
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) return tooLarge(MAX_UPLOAD_BYTES);
+  if (bytes.byteLength > MAX_VIDEO_BYTES) return tooLarge(MAX_VIDEO_BYTES);
   const type = detectAttachmentType(bytes, filename);
   if (!type) {
     return { ok: false, error: "File type not supported.", reason: "type" };
@@ -161,6 +195,8 @@ export function sanitizeFilename(name: string, contentType = ""): string {
       ? "pdf"
       : contentType.startsWith("audio/")
         ? (AUDIO_FILE_EXTENSION[contentType] ?? "audio")
+        : contentType.startsWith("video/")
+          ? contentType === "video/quicktime" ? "mov" : contentType.slice(6)
         : "txt";
   return `attachment.${ext}`;
 }
@@ -178,6 +214,7 @@ export const AUDIO_FILE_EXTENSION: Record<string, string> = {
 export function attachmentKind(contentType: string): AttachmentKind {
   if (contentType.startsWith("image/")) return "image";
   if (contentType.startsWith("audio/")) return "audio";
+  if (contentType.startsWith("video/")) return "video";
   if (contentType === "application/pdf") return "pdf";
   return "text";
 }
@@ -185,21 +222,9 @@ export function attachmentKind(contentType: string): AttachmentKind {
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
-
-/** Ids posted with a form, as one comma-separated field; deduped and capped. */
-export function parseAttachmentIds(raw: FormDataEntryValue | null | undefined): string[] {
-  if (typeof raw !== "string") return [];
-  const ids = raw
-    .split(",")
-    .map((id) => id.trim())
-    .filter((id) => /^[a-z0-9]{8,40}$/i.test(id));
-  return [...new Set(ids)].slice(0, MAX_ATTACHMENTS_PER_ITEM);
-}
-
-/** Per-user upload limit (#215), checked with lib/rate-limit.ts. */
-export const UPLOAD_RATE_LIMIT = { max: 30, windowMs: 10 * 60 * 1000 };
 
 /**
  * Headers for serving an attachment. Images and PDFs open in the browser;
@@ -211,7 +236,7 @@ export function attachmentResponseHeaders(a: {
   contentType: string;
   size: number;
 }): Record<string, string> {
-  const inline = ["image", "pdf", "audio"].includes(attachmentKind(a.contentType));
+  const inline = ["image", "pdf", "audio", "video"].includes(attachmentKind(a.contentType));
   const ascii = a.filename.replace(/[^\x20-\x7e]/g, "_");
   return {
     "Content-Type": a.contentType,

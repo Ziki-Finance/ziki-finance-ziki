@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { editBugContentAction } from "@/app/actions/issues";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { filesNamedIn } from "@/lib/editor-files";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { RichText } from "@/components/rich-text";
 import { MentionText } from "@/components/comment-body";
@@ -46,13 +47,14 @@ export function EditableIssueDescription({
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [note, setNote] = useState("");
-  const [editorUploading, setEditorUploading] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const handleStartEdit = () => {
     setTitle(initialTitle);
     setDescription(initialDescription);
+    setFiles([]);
     setError(null);
     setIsEditing(true);
   };
@@ -67,12 +69,13 @@ export function EditableIssueDescription({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pending || editorUploading) return;
+    if (pending) return;
     setError(null);
 
     const formData = new FormData();
     formData.set("title", title);
     formData.set("description", description);
+    for (const file of filesNamedIn(description, files)) formData.append("file", file);
     if (note.trim()) formData.set("note", note.trim());
 
     startTransition(async () => {
@@ -167,7 +170,8 @@ export function EditableIssueDescription({
               name="description"
               value={description}
               onChange={setDescription}
-              onUploadingChange={setEditorUploading}
+              files={files}
+              onFilesChange={setFiles}
               users={mentionUsers}
               minLength={10}
               maxLength={5000}
@@ -198,12 +202,11 @@ export function EditableIssueDescription({
               type="submit"
               disabled={
                 pending ||
-                editorUploading ||
                 title.trim().length < 3 ||
                 description.trim().length < 10
               }
             >
-              {pending ? "Saving…" : editorUploading ? "Uploading…" : "Save"}
+              {pending ? "Saving…" : "Save"}
             </Button>
             <Button
               type="button"

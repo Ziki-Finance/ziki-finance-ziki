@@ -3,18 +3,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AreaCropper } from "@/components/area-cropper";
 import { CaptureError, MAX_RECORDING_SECONDS, captureScreenFrame, startScreenRecording, type ScreenRecording } from "@/components/idea-capture";
-import { BASE_PATH } from "@/lib/base-path";
+import { filesProblem } from "@/lib/attachments";
 
 /** `preview`: a local picture of an image, shown in the box and in the message it is sent with. */
-type Upload = { key: string; name: string; id?: string; error?: string; preview?: string };
+type Held = { key: string; file: File; preview?: string };
 
 /**
  * A chat box's attachments, the same on Your App and Marketing (#idea-chat): + opens a menu with Attach files,
- * Record screen and Capture area; the last two attach what's on screen (kept as images). Each file uploads as it's added; `ids` are the ones that made it.
- * `controls` is the row of buttons beside +, `chips` the files waiting to go, `dialog` the crop step of a capture.
+ * Record screen and Capture area; the last two attach what's on screen (kept as images). The files stay in the browser
+ * and are sent with the message. `controls` is the row of buttons beside +, `chips` the files waiting to go, `dialog`
+ * the crop step of a capture.
  */
 export function useChatAttachments({ disabled = false }: { disabled?: boolean } = {}) {
-  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [held, setHeld] = useState<Held[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [crop, setCrop] = useState<{ url: string; blob: Blob } | null>(null);
   const [recording, setRecording] = useState<{ seconds: number } | null>(null);
@@ -41,21 +42,20 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
     };
   }, [menuOpen]);
 
-  async function attach(files: FileList | File[] | null) {
-    for (const file of Array.from(files ?? []).slice(0, 5)) {
-      const key = `${file.name}-${Math.random().toString(36).slice(2)}`;
-      const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
-      setUploads((list) => [...list, { key, name: file.name, preview }]);
-      const body = new FormData();
-      body.set("file", file);
-      try {
-        const res = await fetch(`${BASE_PATH}/api/uploads`, { method: "POST", body });
-        const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
-        setUploads((list) => list.map((u) => (u.key !== key ? u : res.ok && data.id ? { ...u, id: data.id } : { ...u, error: data.error ?? "Upload failed" })));
-      } catch {
-        setUploads((list) => list.map((u) => (u.key === key ? { ...u, error: "Upload failed" } : u)));
-      }
-    }
+  function attach(files: FileList | File[] | null) {
+    const picked = Array.from(files ?? []);
+    if (!picked.length) return;
+    const problem = filesProblem([...held.map((one) => one.file), ...picked]);
+    setError(problem);
+    if (problem) return;
+    setHeld((list) => [
+      ...list,
+      ...picked.map((file) => ({
+        key: `${file.name}-${Math.random().toString(36).slice(2)}`,
+        file,
+        preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
+      })),
+    ]);
   }
 
   function captureFailed(thrown: unknown) {
@@ -79,14 +79,14 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
 
   function keepCapture(blob: Blob) {
     closeCrop();
-    void attach([new File([blob], `screen-capture-${Date.now()}.png`, { type: "image/png" })]);
+    attach([new File([blob], `screen-capture-${Date.now()}.png`, { type: "image/png" })]);
   }
 
   function keepRecording(frames: Blob[]) {
     recorderRef.current = null;
     setRecording(null);
     const stamp = Date.now();
-    void attach(frames.map((frame, index) => new File([frame], `screen-recording-${stamp}-${index + 1}.jpg`, { type: "image/jpeg" })));
+    attach(frames.map((frame, index) => new File([frame], `screen-recording-${stamp}-${index + 1}.jpg`, { type: "image/jpeg" })));
   }
 
   async function toggleRecording() {
@@ -120,7 +120,7 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
       >
         <svg viewBox="0 0 24 24" className={`h-5 w-5 transition ${menuOpen ? "rotate-45" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
       </button>
-      <input ref={fileRef} type="file" multiple hidden onChange={(event) => { void attach(event.target.files); event.target.value = ""; }} />
+      <input ref={fileRef} type="file" multiple hidden onChange={(event) => { attach(event.target.files); event.target.value = ""; }} />
       {menuOpen ? (
         <div role="menu" aria-label="Add" className="absolute left-0 top-full z-50 mt-2 w-56 rounded-xl border border-zk-border bg-zk-surface p-1.5 shadow-none">
           <button type="button" role="menuitem" className={item} onClick={() => {
@@ -160,22 +160,19 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
     </div>
   );
 
-  const remove = (key: string) => setUploads((list) => list.filter((x) => x.key !== key));
-  const chips: ReactNode = uploads.length ? (
+  const remove = (key: string) => setHeld((list) => list.filter((one) => one.key !== key));
+  const chips: ReactNode = held.length ? (
     <ul className="m-0 mt-1 flex list-none flex-wrap items-end gap-1.5 p-0">
-      {uploads.map((u) => u.preview ? (
-        // An image: a small preview, dimmed while it uploads.
-        <li key={u.key} className="relative" data-testid="chat-image-preview">
+      {held.map(({ key, file, preview }) => preview ? (
+        <li key={key} className="relative" data-testid="chat-image-preview">
           {/* eslint-disable-next-line @next/next/no-img-element -- a local preview of the pasted image */}
-          <img src={u.preview} alt={u.name} className={`h-14 w-14 rounded-lg border object-cover ${u.error ? "border-zk-bad-fg" : "border-zk-border"} ${!u.id && !u.error ? "opacity-50" : ""}`} />
-          {u.error ? <span className="absolute inset-x-0 bottom-0 rounded-b-lg bg-zk-bad-bg px-1 text-[10px] text-zk-bad-fg">{u.error}</span> : null}
-          <button type="button" aria-label={`Remove ${u.name}`} onClick={() => remove(u.key)} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-zk-text text-[12px] leading-none text-zk-surface">×</button>
+          <img src={preview} alt={file.name} className="h-14 w-14 rounded-lg border border-zk-border object-cover" />
+          <button type="button" aria-label={`Remove ${file.name}`} onClick={() => remove(key)} className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-zk-text text-[12px] leading-none text-zk-surface">×</button>
         </li>
       ) : (
-        <li key={u.key} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ${u.error ? "bg-zk-bad-bg text-zk-bad-fg" : "bg-zk-chip text-zk-text2"}`}>
-          <span className="max-w-48 truncate">{u.name}</span>
-          {u.error ? <span>· {u.error}</span> : !u.id ? <span>· uploading…</span> : null}
-          <button type="button" aria-label={`Remove ${u.name}`} onClick={() => remove(u.key)} className="ml-0.5 rounded-full px-1 hover:bg-zk-border">×</button>
+        <li key={key} className="inline-flex items-center gap-1 rounded-full bg-zk-chip px-2.5 py-1 text-xs text-zk-text2">
+          <span className="max-w-48 truncate">{file.name}</span>
+          <button type="button" aria-label={`Remove ${file.name}`} onClick={() => remove(key)} className="ml-0.5 rounded-full px-1 hover:bg-zk-border">×</button>
         </li>
       ))}
     </ul>
@@ -202,25 +199,23 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
   ) : null;
 
   return {
-    /** How many files are attached or uploading. */
-    count: uploads.length,
-    ids: uploads.filter((u) => u.id).map((u) => u.id!),
+    /** The files to send with the message. */
+    list: held.map((one) => one.file),
     /** The attached images' previews, to show in the message they are sent with. */
-    previews: uploads.filter((u) => u.id && u.preview).map((u) => u.preview!),
-    uploading: uploads.some((u) => !u.id && !u.error),
+    previews: held.flatMap((one) => (one.preview ? [one.preview] : [])),
     error,
     clear: () => {
-      setUploads([]);
+      setHeld([]);
       setError(null);
     },
     /** Take the attachments out of the box as a message is sent; `restore` puts them back if it fails. */
     take: () => {
-      const taken = uploads;
-      setUploads([]);
+      const taken = held;
+      setHeld([]);
       setError(null);
       return taken;
     },
-    restore: (taken: Upload[]) => setUploads(taken),
+    restore: (taken: Held[]) => setHeld(taken),
     controls,
     chips,
     dialog,
@@ -229,7 +224,7 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
       const pasted = Array.from(event.clipboardData?.files ?? []);
       if (!pasted.length || disabled) return;
       event.preventDefault();
-      void attach(pasted);
+      attach(pasted);
     },
   };
 }

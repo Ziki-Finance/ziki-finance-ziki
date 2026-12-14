@@ -2,9 +2,9 @@ import { z } from "zod";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { TOOLS, buildRequest } from "./tools.js";
+import { TOOLS, buildRequest } from "@/cli/tools";
 
-const repo = path.resolve(import.meta.dirname, "../../..");
+const repo = path.resolve(import.meta.dirname, "../..");
 // The agent instructions live in the database (#instructions): read them from the migrations that write the rows.
 const migrationsDir = path.join(repo, "prisma/migrations");
 const docs = readdirSync(migrationsDir)
@@ -58,7 +58,7 @@ describe("tool table matches the API", () => {
       ...(tool.query ?? []),
       ...(tool.body ?? []),
       ...Object.values(tool.headers ?? {}),
-      ...(tool.file ? [tool.file.filename, tool.file.data] : []),
+      ...(tool.files ? ["file"] : []),
     ]);
     if (tool.projectScoped) routed.add("projectId");
     const inputs = Object.keys(tool.input);
@@ -66,7 +66,7 @@ describe("tool table matches the API", () => {
     for (const key of routed) expect(inputs.includes(key), `${key} has no input field`).toBe(true);
   });
 
-  it("describes every field so the assistant can use it", () => {
+  it("describes every field, for the command's help", () => {
     for (const tool of TOOLS) {
       for (const [key, schema] of Object.entries(tool.input)) {
         expect((schema as z.ZodType).description, `${tool.name}.${key}`).toBeTruthy();
@@ -139,6 +139,17 @@ describe("buildRequest", () => {
 
   it("refuses a bare merge review before calling the API", () => {
     expect(() => buildRequest(tool("ziki_merge_fix"), { id: "i", verdict: "accept" }, { projectId: "p" })).toThrow();
+  });
+
+  it("sends the files at the given paths in the call, counted in the idempotency key", () => {
+    const input = { title: "Bug title", summaryPlaintext: "Pressing Save does nothing on the page.", description: "Steps to reproduce" };
+    const plain = buildRequest(tool("ziki_create_issue"), input, { projectId: "p" });
+    const sent = buildRequest(tool("ziki_create_issue"), { ...input, file: [path.join(repo, "package.json")] }, { projectId: "p" });
+    expect(plain.files).toBeUndefined();
+    expect(sent.files).toMatchObject([{ filename: "package.json" }]);
+    expect(sent.body).not.toHaveProperty("file");
+    expect(sent.headers?.["Idempotency-Key"]).not.toBe(plain.headers?.["Idempotency-Key"]);
+    expect(() => buildRequest(tool("ziki_create_issue"), { ...input, file: ["no-such-file.png"] }, { projectId: "p" })).toThrow(/Can't read the file/);
   });
 
   it("rejects input the route would reject", () => {

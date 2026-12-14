@@ -35,11 +35,11 @@ export function AssetChat({ slug, assetId, assetName, isFolder, quota }: { slug:
 
   function send() {
     const body = text.trim();
-    if (!body || files.uploading || pending || outOfQuota) return;
+    if (!body || pending || outOfQuota) return;
     setError(null);
     // The conversation so far, so an answer to Ziki's question is read with the question.
     const history: MarketingTurn[] = [...turns, { role: "user", text: body }];
-    const sentFiles = files.ids;
+    const sentFiles = files.list;
     startTransition(async () => {
       try {
         const result = await sendMarketingRequestAction(slug, history, sentFiles, assetId);
@@ -99,7 +99,7 @@ export function AssetChat({ slug, assetId, assetName, isFolder, quota }: { slug:
           <button
             type="button"
             onClick={send}
-            disabled={pending || files.uploading || !text.trim() || outOfQuota}
+            disabled={pending || !text.trim() || outOfQuota}
             aria-label="Send"
             title="Send"
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zk-text text-zk-surface transition disabled:opacity-30"

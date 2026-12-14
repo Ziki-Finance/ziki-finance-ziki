@@ -72,7 +72,7 @@ export function IdeaChat({
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!panelRef.current?.contains(target) && !buttonRef.current?.contains(target) && !text.trim() && files.count === 0) setOpen(false);
+      if (!panelRef.current?.contains(target) && !buttonRef.current?.contains(target) && !text.trim() && files.list.length === 0) setOpen(false);
     };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointer);
@@ -80,7 +80,7 @@ export function IdeaChat({
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointer);
     };
-  }, [open, alwaysOpen, text, files.count]);
+  }, [open, alwaysOpen, text, files.list.length]);
 
   /**
    * File work as an idea: the first line is its title. From the project chat it stays on the page (#just-added): the
@@ -93,7 +93,7 @@ export function IdeaChat({
     data.set("proofLinks", "");
     data.set("projectId", projectId);
     data.set("isReport", "true");
-    if (files.ids.length) data.set("attachmentIds", files.ids.join(","));
+    for (const file of files.list) data.append("file", file);
     if (chatSlug) data.set("stay", "true");
     const result = await createBugAction(data);
     if (result?.error) {
@@ -135,7 +135,7 @@ export function IdeaChat({
   function send() {
     const body = text.trim();
     if (chatSlug) {
-      if (!body || pending || files.uploading) return;
+      if (!body || pending) return;
       talk(body);
       return;
     }
@@ -143,7 +143,6 @@ export function IdeaChat({
       setError("Say a little more: at least 10 characters.");
       return;
     }
-    if (files.uploading) return;
     setError(null);
     const data = new FormData();
     data.set("title", titleFrom(body));
@@ -151,7 +150,7 @@ export function IdeaChat({
     data.set("proofLinks", "");
     data.set("projectId", projectId);
     data.set("isReport", "true");
-    if (files.ids.length) data.set("attachmentIds", files.ids.join(","));
+    for (const file of files.list) data.append("file", file);
     if (onSent) data.set("stay", "true");
     startTransition(async () => {
       try {

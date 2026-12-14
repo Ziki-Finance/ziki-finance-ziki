@@ -1,125 +1,47 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { BASE_PATH } from "@/lib/base-path";
-import {
-  ATTACHMENT_ACCEPT,
-  ATTACHMENT_HELP,
-  MAX_ATTACHMENTS_PER_ITEM,
-  formatBytes,
-  maxBytesForFile,
-} from "@/lib/attachments";
+import { useId, useRef, useState } from "react";
+import { ATTACHMENT_ACCEPT, ATTACHMENT_HELP, MAX_ATTACHMENTS_PER_ITEM, formatBytes, maxBytesForFile } from "@/lib/attachments";
 import { VoiceRecorder } from "@/components/voice-recorder";
 
-type Item =
-  | { key: string; name: string; state: "uploading" }
-  | { key: string; name: string; state: "error"; error: string }
-  | { key: string; name: string; state: "done"; id: string; size: number };
-
 /**
- * Attach files to an issue or comment (#215). Each file uploads as soon as
- * it's picked, or recorded as a voice note (#audio-attachments); the ids go
- * out with the form as `attachmentIds`.
+ * Attach files to a ticket or a verification (#215), or record a voice note (#audio-attachments). The files stay in the
+ * browser, in the form's own `files`, and are sent with it.
  */
 export function AttachmentPicker({
-  name = "attachmentIds",
+  files,
   onChange,
-  onUploadingChange,
   disabled = false,
 }: {
-  name?: string;
-  onChange?: (ids: string[]) => void;
-  onUploadingChange?: (uploading: boolean) => void;
+  files: readonly File[];
+  onChange: (files: File[]) => void;
   disabled?: boolean;
 }) {
   const inputId = useId();
   const helpId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [items, setItems] = useState<Item[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
-  const doneIds = (list: Item[]) =>
-    list.flatMap((item) => (item.state === "done" ? [item.id] : []));
-
-  const isUploading = items.some((item) => item.state === "uploading");
-
-  const update = (fn: (list: Item[]) => Item[]) => setItems(fn);
-
-  // Tell the parent form after the render, never during it.
-  const idsKey = doneIds(items).join(",");
-  const onChangeRef = useRef(onChange);
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  });
-  useEffect(() => {
-    onChangeRef.current?.(idsKey ? idsKey.split(",") : []);
-  }, [idsKey]);
-
-  const onUploadingChangeRef = useRef(onUploadingChange);
-  useEffect(() => {
-    onUploadingChangeRef.current = onUploadingChange;
-  });
-  useEffect(() => {
-    onUploadingChangeRef.current?.(isUploading);
-    return () => {
-      if (isUploading) {
-        onUploadingChangeRef.current?.(false);
-      }
-    };
-  }, [isUploading]);
-
-  async function upload(file: File, key: string) {
-    const body = new FormData();
-    body.set("file", file);
-    try {
-      const res = await fetch(`${BASE_PATH}/api/uploads`, { method: "POST", body });
-      const data = (await res.json().catch(() => ({}))) as { id?: string; size?: number; error?: string };
-      update((list) =>
-        list.map((item) =>
-          item.key !== key
-            ? item
-            : res.ok && data.id
-              ? { key, name: file.name, state: "done", id: data.id, size: data.size ?? file.size }
-              : { key, name: file.name, state: "error", error: data.error ?? "Upload failed. Try again." },
-        ),
-      );
-    } catch {
-      update((list) =>
-        list.map((item) =>
-          item.key === key
-            ? { key, name: file.name, state: "error", error: navigator.onLine ? "Upload failed. Try again." : "You're offline." }
-            : item,
-        ),
-      );
-    }
-  }
-
-  function pick(files: FileList | File[] | null) {
-    if (!files) return;
-    const room = MAX_ATTACHMENTS_PER_ITEM - items.filter((i) => i.state !== "error").length;
-    const chosen = Array.from(files).slice(0, Math.max(0, room));
-    const added = chosen.map((file) => ({
-      file,
-      key: `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`,
-    }));
-    update((list) => [
-      ...list,
-      ...added.map(({ file, key }) =>
-        file.size > maxBytesForFile(file)
-          ? { key, name: file.name, state: "error" as const, error: `File is too large (max ${formatBytes(maxBytesForFile(file))}).` }
-          : { key, name: file.name, state: "uploading" as const },
-      ),
-    ]);
-    added
-      .filter(({ file }) => file.size <= maxBytesForFile(file))
-      .forEach(({ file, key }) => void upload(file, key));
+  function pick(picked: FileList | File[] | null) {
+    if (!picked) return;
+    const chosen = Array.from(picked);
+    const large = chosen.filter((file) => file.size > maxBytesForFile(file));
+    const fitting = chosen.filter((file) => file.size <= maxBytesForFile(file));
+    const added = fitting.slice(0, Math.max(0, MAX_ATTACHMENTS_PER_ITEM - files.length));
+    setError(
+      [
+        ...large.map((file) => `${file.name} is too large (max ${formatBytes(maxBytesForFile(file))}).`),
+        ...(added.length < fitting.length ? [`At most ${MAX_ATTACHMENTS_PER_ITEM} files.`] : []),
+      ].join(" ") || null,
+    );
+    if (added.length) onChange([...files, ...added]);
     if (inputRef.current) inputRef.current.value = "";
   }
 
-  const full = items.filter((i) => i.state !== "error").length >= MAX_ATTACHMENTS_PER_ITEM;
+  const full = files.length >= MAX_ATTACHMENTS_PER_ITEM;
 
   return (
     <div className="space-y-2">
-      <input type="hidden" name={name} value={doneIds(items).join(",")} />
       <div className="flex flex-wrap items-center gap-2">
         <label
           htmlFor={inputId}
@@ -154,32 +76,26 @@ export function AttachmentPicker({
           {ATTACHMENT_HELP}
         </span>
       </div>
-      {items.length > 0 ? (
+      {error ? <p role="alert" className="m-0 text-xs text-zk-bad-fg">{error}</p> : null}
+      {files.length > 0 ? (
         <ul className="space-y-1" aria-live="polite">
-          {items.map((item) => (
+          {files.map((file, index) => (
             <li
-              key={item.key}
+              key={`${index}-${file.name}-${file.size}`}
               className="flex items-center justify-between gap-3 rounded-xl border border-zk-border bg-zk-chip px-3 py-1.5 text-sm"
             >
-              <span className="min-w-0 truncate text-zk-text">{item.name}</span>
+              <span className="min-w-0 truncate text-zk-text">{file.name}</span>
               <span className="flex shrink-0 items-center gap-2 text-xs">
-                {item.state === "uploading" ? <span className="text-zk-muted">Uploading…</span> : null}
-                {item.state === "done" ? <span className="text-zk-muted">{formatBytes(item.size)}</span> : null}
-                {item.state === "error" ? (
-                  <span className="text-zk-bad-fg" role="alert">
-                    {item.error}
-                  </span>
-                ) : null}
-                {item.state !== "uploading" ? (
-                  <button
-                    type="button"
-                    onClick={() => update((list) => list.filter((i) => i.key !== item.key))}
-                    aria-label={`Remove ${item.name}`}
-                    className="rounded px-1 text-zk-muted hover:text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
-                  >
-                    ×
-                  </button>
-                ) : null}
+                <span className="text-zk-muted">{formatBytes(file.size)}</span>
+                <button
+                  type="button"
+                  onClick={() => onChange(files.filter((held) => held !== file))}
+                  aria-label={`Remove ${file.name}`}
+                  disabled={disabled}
+                  className="rounded px-1 text-zk-muted hover:text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
+                >
+                  ×
+                </button>
               </span>
             </li>
           ))}

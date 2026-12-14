@@ -45,7 +45,6 @@ export function resetConsecutiveFailures(): void {
 }
 
 export type RetentionPruneCounts = AgentRetentionCounts & {
-  unlinkedUploads: number;
   deletedParentAttachments: number;
 };
 
@@ -278,7 +277,6 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         status: "ok",
         pruned: {
           ...agentPrune,
-          unlinkedUploads: attachmentPrune.unlinked,
           deletedParentAttachments: attachmentPrune.deletedParents,
         },
       };

@@ -11,7 +11,7 @@ import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/pr
 import { moveTo } from "@/lib/issue-substatus";
 import { PRODUCT_STEP_ONLY_MESSAGE, trackRules } from "@/lib/marketing/track";
 import { screenshotLink } from "@/lib/agent-api/delivery";
-import { linkScreenshotUploads } from "@/lib/attachment-link";
+import { FILE_TRANSACTION, storeCallFiles, type CallFile } from "@/lib/call-files";
 import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 
 /**
@@ -112,6 +112,7 @@ export async function forceMerge(
   scope: { organisationId: string; projectId: string },
   issueRef: string,
   input: { pullRequestUrl?: string; summary: string; beforeScreenshots?: string[]; screenshots?: string[]; noVisualChange?: string },
+  files: readonly CallFile[] = [],
 ): Promise<ForceMergeResult> {
   if (input.pullRequestUrl !== undefined && !parsePullRequestUrl(input.pullRequestUrl)) {
     return fail(422, "invalid_url", "That is not a GitHub pull request URL.");
@@ -169,7 +170,7 @@ export async function forceMerge(
       status: 422,
       body: {
         error: "screenshots_required",
-        message: "Show the work: send screenshots of how it looks now (image links: https://… or /api/attachments/{id}; beforeScreenshots too if you have them), or noVisualChange with why there is nothing to see.",
+        message: "Show the work: send screenshots of how it looks now (images in this call, as file:<filename>, or https:// links; beforeScreenshots too if you have them), or noVisualChange with why there is nothing to see.",
         field: "screenshots",
       },
     };
@@ -201,8 +202,8 @@ export async function forceMerge(
         create: { bugId: bug.id, agentId: agent.agentId, beneficiaryUserId: claim.beneficiaryUserId, summary: input.summary, description, ...shown },
         update: input.noVisualChange ? { description, pullRequestUrl } : shown,
       });
-      await linkScreenshotUploads(tx, { links: [...shown.beforeScreenshots, ...shown.screenshots], uploaderId: agent.ownerId, bugId: bug.id });
     }
+    await storeCallFiles(tx, files, { uploaderId: agent.ownerId, organisationId: agent.organisationId, bugId: bug.id });
 
     await tx.bugActivity.create({
       data: {
@@ -244,7 +245,7 @@ export async function forceMerge(
       },
     });
     return true;
-  }).catch((error: unknown) => {
+  }, files.length ? FILE_TRANSACTION : undefined).catch((error: unknown) => {
     if (error instanceof ForceMergeRace) return false;
     throw error;
   });

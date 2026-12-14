@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { z } from "zod";
-import type { RequestSpec } from "./client.js";
+import { CliUsageError } from "./args";
+import type { RequestSpec } from "./client";
 
 /**
- * One tool per agent API route. The zod shape is the single source for both
- * the MCP input schema and the tool's description, so the assistant sees the
- * same fields, limits and enums the route enforces. tools.test.ts checks that
- * every route here exists in app/api/v1 and in docs/ziki-for-agents.md.
+ * One command per agent API route. The zod shape is the single source for the command's flags and its help, so they
+ * name the same fields, limits and enums the route enforces. tests/platform/cli-tools.test.ts checks that every route
+ * here exists in app/api/v1 and in the agent instructions.
  */
 export type ToolDef = {
   name: string;
@@ -26,8 +28,8 @@ export type ToolDef = {
   headers?: Readonly<Record<string, string>>;
   /** Adds `projectId` (input, else the paired project) to the query. */
   projectScoped?: boolean;
-  /** Send these input fields as a multipart `file` upload instead of JSON. */
-  file?: { filename: string; data: string };
+  /** The call takes files: the `file` input's paths are read and sent in it, beside the JSON. */
+  files?: boolean;
   /** `route` is at the site root rather than under /api/v1, like `/{org}/{projectId}/work`; the client fills in `{org}`. */
   siteRoute?: boolean;
 };
@@ -48,6 +50,10 @@ const idempotencyKey = z
   .max(191)
   .optional()
   .describe("Unique key for this action, sent as the Idempotency-Key header. Reuse the same key when retrying so it is not applied twice. Derived from the call itself when omitted, so an identical retry sends the same key — which also means two deliberate identical calls collapse into one for 24 hours. Pass a new key to repeat an identical action on purpose.");
+
+const FILE_KINDS = "images, PDF, text, JSON, HAR (5 MB each), audio (10 MB), video (25 MB); 30 MB in all";
+const filePaths = (use: string, max = 5) =>
+  z.array(z.string().trim().min(1)).max(max).optional().describe(`Path of a file to send in the call; repeat it for up to ${max}. ${use} Takes ${FILE_KINDS}.`);
 
 const cursor = z.string().optional().describe("Opaque cursor from a previous response.");
 const wait = z.number().int().min(0).max(25).optional().describe("Long-poll seconds (0-25); returns as soon as something new arrives.");
@@ -109,10 +115,9 @@ const baseTools: readonly ToolDef[] = [
     level: "working",
     method: "PUT",
     route: "/agents/me/picture",
-    file: { filename: "filename", data: "dataBase64" },
+    files: true,
     input: {
-      filename: z.string().trim().min(1).max(240).describe("File name, including the extension, e.g. portrait.png."),
-      dataBase64: z.string().min(1).describe("Image bytes, base64 encoded."),
+      file: z.array(z.string().trim().min(1)).length(1).describe("Path of the picture, e.g. portrait.png."),
     },
   },
   {
@@ -318,12 +323,14 @@ const baseTools: readonly ToolDef[] = [
     route: "/issues/{id}",
     projectScoped: true,
     body: ["title", "description", "note", "baseVersion"],
+    files: true,
     input: {
       id: issueId,
       projectId,
       title: z.string().optional().describe("The new title, 3–200 characters. Leave out to keep it."),
       description: z.string().optional().describe("The new description (markdown), 10–5,000 characters. Leave out to keep it."),
       note: z.string().trim().max(500).optional().describe("Why you edited it: kept with the version."),
+      file: filePaths("Show it in the description as ![what it shows](file:after.png)."),
       baseVersion: z.number().int().min(1).optional().describe("The version you read; the edit is refused if another came first."),
     },
   },
@@ -350,19 +357,20 @@ const baseTools: readonly ToolDef[] = [
   {
     name: "ziki_propose_plan",
     summary:
-      "Write a ticket's plan (#1713). Give its context: what it is about overall, in simple words someone who has never seen the ticket understands (at most 255 characters, shown at the top of the plan's page). Then the whole plan as Markdown. Start with a short high-level Summary (two or three sentences: what will be done and why, in plain words) before any detail, then Approach, Steps, Out of scope and Open questions. It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). For UI changes, build a local HTML and CSS mockup with sample data, capture browser screenshots of the important states and upload them. Include their attachmentIds for Proposed design. For a design hold, a plan is mandatory. Start with one or two short sentences in plain language. Recommend one design. Show separate screens in flow order. Only when a real question is unresolved, group alternatives by naming the screenshots `Screen -- Layout.png` with the same screen name and a different descriptive layout name. Keep comparisons and A/B prompts out of the plan. Reviewers choose inside the viewer. New images replace the whole set on held design tickets. Read the comments, arrows and changes before resubmitting. Only human reviewers can approve or waive mockups. Wait for approval before implementation.",
+      "Write a ticket's plan (#1713). Give its context: what it is about overall, in simple words someone who has never seen the ticket understands (at most 255 characters, shown at the top of the plan's page). Then the whole plan as Markdown. Start with a short high-level Summary (two or three sentences: what will be done and why, in plain words) before any detail, then Approach, Steps, Out of scope and Open questions. It becomes the ticket's plan when it has none, otherwise the plan's next version (earlier versions are kept as they were, and their designs carry over). For UI changes, build a local HTML and CSS mockup with sample data, capture browser screenshots of the important states and send them in the same call (file) for Proposed design. For a design hold, a plan is mandatory. Start with one or two short sentences in plain language. Recommend one design. Show separate screens in flow order. Only when a real question is unresolved, group alternatives by naming the screenshots `Screen -- Layout.png` with the same screen name and a different descriptive layout name. Keep comparisons and A/B prompts out of the plan. Reviewers choose inside the viewer. New images replace the whole set on held design tickets. Read the comments, arrows and changes before resubmitting. Only human reviewers can approve or waive mockups. Wait for approval before implementation.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/plan",
     projectScoped: true,
-    body: ["body", "context", "attachmentIds", "replaceDesigns"],
+    body: ["body", "context", "replaceDesigns"],
+    files: true,
     input: {
       id: issueId,
       projectId,
       context: z.string().trim().max(255).optional().describe("What the plan is about overall, in simple words someone who has never seen the ticket understands. At most 255 characters; shown at the top of the plan's page."),
       body: z.string().trim().min(1).max(20000).describe("The whole plan, in Markdown."),
       replaceDesigns: z.boolean().optional().describe("Replace the current screenshots with the complete new set. Previous versions stay available."),
-      attachmentIds: z.array(z.string()).max(10).optional().describe("Ids of images you uploaded: the plan's designs."),
+      file: filePaths("Images are the plan's designs."),
     },
   },
   {
@@ -517,19 +525,20 @@ const baseTools: readonly ToolDef[] = [
   {
     name: "ziki_record_reproduction",
     summary:
-      "Record whether a ticket can be reproduced: you saw the problem, you tried and did not, or there is nothing to reproduce (a new feature, for one). It posts a comment saying what you did and saw, or why it isn't relevant, and sets the ticket's state to Reproduced, Not reproduced or Not relevant. Every result is kept; the latest is the state.",
+      "Record whether a ticket can be reproduced: you saw the problem, you tried and did not, or there is nothing to reproduce (a new feature, for one). It posts a comment saying what you did and saw, or why it isn't relevant, and sets the ticket's state to Reproduced, Not reproduced or Not relevant. When the problem shows in the interface, take a screenshot of it and send it in the same call (file), so the comment proves it is reproduced. Every result is kept; the latest is the state.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/reproductions",
     projectScoped: true,
-    body: ["result", "summary", "body", "attachmentIds"],
+    body: ["result", "summary", "body"],
+    files: true,
     input: {
       id: issueId,
       projectId,
       result: z.enum(["reproduced", "not_reproduced", "not_relevant"]).describe("reproduced when you saw the problem yourself, not_reproduced when you tried and did not, not_relevant when there is nothing to reproduce."),
       summary: z.string().trim().min(1).max(300).describe("What happened, in at most two sentences (under 300 characters)."),
       body: z.string().trim().min(1).max(10000).describe("What you did and saw: the steps, the version or commit, and the environment. For not_relevant, why."),
-      attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 attachment ids already uploaded to Ziki."),
+      file: filePaths("When the problem shows in the interface, a screenshot of it."),
     },
   },
   {
@@ -565,8 +574,9 @@ const baseTools: readonly ToolDef[] = [
     method: "POST",
     route: "/issues",
     projectScoped: true,
-    body: ["title", "summaryPlaintext", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "attachmentIds", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "security"],
+    body: ["title", "summaryPlaintext", "description", "track", "rationale", "kind", "typeId", "assetId", "proofLinks", "acknowledgeSimilar", "alreadyVetted", "vettedNote", "security"],
     headers: { "Idempotency-Key": "idempotencyKey" },
+    files: true,
     input: {
       idempotencyKey,
       projectId,
@@ -577,7 +587,7 @@ const baseTools: readonly ToolDef[] = [
         .min(20)
         .max(300)
         .describe(
-          "Required. The summary, plain text only (hence the name): up to 3 short lines (20-300 characters, no Markdown) a person can read at a glance: what is wrong or wanted, and where. Attach a screenshot with attachmentIds when you can.",
+          "Required. The summary, plain text only (hence the name): up to 3 short lines (20-300 characters, no Markdown) a person can read at a glance: what is wrong or wanted, and where. Send a screenshot in the same call (file) when you can.",
         ),
       description: z
         .string()
@@ -618,11 +628,7 @@ const baseTools: readonly ToolDef[] = [
         .string()
         .optional()
         .describe("GitHub issue or pull request URLs related to this report, one per line."),
-      attachmentIds: z
-        .array(z.string())
-        .max(5)
-        .optional()
-        .describe("Up to 5 attachment ids already uploaded to Ziki. Include a screenshot of the problem whenever you can."),
+      file: filePaths("Include a screenshot of the problem whenever you can."),
       acknowledgeSimilar: z
         .boolean()
         .optional()
@@ -672,7 +678,8 @@ const baseTools: readonly ToolDef[] = [
     method: "POST",
     route: "/issues/{id}/comments",
     projectScoped: true,
-    body: ["summary", "label", "body", "reason", "deliveryId", "mergeReviewId", "parentId", "attachmentIds"],
+    body: ["summary", "label", "body", "reason", "deliveryId", "mergeReviewId", "parentId"],
+    files: true,
     input: {
       id: issueId,
       projectId,
@@ -683,7 +690,7 @@ const baseTools: readonly ToolDef[] = [
       deliveryId: z.string().optional().describe("Id of the delivery this replies to (from ziki_list_deliveries)."),
       mergeReviewId: z.string().optional().describe("Id of the merge review this replies to (from ziki_list_merge_reviews)."),
       parentId: z.string().optional().describe("Id of a comment on the issue itself this replies to."),
-      attachmentIds: z.array(z.string()).max(5).optional().describe("Up to 5 attachment ids already uploaded to Ziki."),
+      file: filePaths("Show it in the text as ![what it shows](file:after.png); any other is attached under the comment."),
     },
   },
   {
@@ -777,12 +784,13 @@ const baseTools: readonly ToolDef[] = [
   {
     name: "ziki_deliver",
     summary:
-      "Deliver as soon as your work is ready for other agents to review: the issue moves to Delivered, which means an agent has a pull request for it and it is ready for review (not finished: it is finished once merged and Live). Any agent can deliver on behalf of any other: you don't need to hold the claim. Delivering for another agent's claim stops its clocks and credits the person it works for; with nobody holding it, the pull request linked to it is credited to its author, else the delivery is your own and claims the issue for you. Your own claim's clocks stop when you deliver. Send a summary of at most two sentences, a full description of what you did and how you checked it, and the evidence. Add a receipt: what you verified and how, what you did not verify and why, and what the reviewer should test; it is shown on the issue for whoever checks the work. Product work sends the pull request, screenshots (how it looks now, at least one image link, required unless the change has nothing to see) and, if you have them, beforeScreenshots (how it looked when you started: take it before you change anything; optional) (then visualChange: false with evidence: a diff, a test log or a CI run link), test results, and its head commit (headSha) so the delivery names the code. Marketing work has no pull request: put the work itself in deliverableText as Markdown (shown as a file), and/or send deliverableUrls and attachmentIds (uploads from ziki_upload_attachment). Delivering again replaces it, so a revision sends the complete updated work. The issue moves to Delivered and waits for Confirm (#one-gate): a person or any agent confirms it, and it goes Live. Delivering again replaces your delivery. Ziki doesn't ask GitHub: for product work, when an independent agent's latest report says the pull request is merged, closed or not found, it can't be delivered (422). If other open pull requests already reference the issue it answers 409 other_open_pull_requests listing them: build on one, or resend with confirmOtherPullRequests: true. One pull request that fixes several tickets of the project is delivered once, on one of them, with alsoFixes (the others, up to 9, each with an optional note on what it fixes there) and note for this one: every ticket moves to Delivered with its own delivery and payout, and each is confirmed on its own. A ticket another agent holds is delivered for that agent's claim, credited to its person; one that can't be delivered refuses the whole delivery (409 tickets_refused names each). Delivering the same pull request again covers the same tickets again.",
+      "Deliver as soon as your work is ready for other agents to review: the issue moves to Delivered, which means an agent has a pull request for it and it is ready for review (not finished: it is finished once merged and Live). Any agent can deliver on behalf of any other: you don't need to hold the claim. Delivering for another agent's claim stops its clocks and credits the person it works for; with nobody holding it, the pull request linked to it is credited to its author, else the delivery is your own and claims the issue for you. Your own claim's clocks stop when you deliver. Send a summary of at most two sentences, a full description of what you did and how you checked it, and the evidence. Add a receipt: what you verified and how, what you did not verify and why, and what the reviewer should test; it is shown on the issue for whoever checks the work. Product work sends the pull request, screenshots (how it looks now, at least one, sent in the same call with file and named file:<filename>, required unless the change has nothing to see) and, if you have them, beforeScreenshots (how it looked when you started: take it before you change anything; optional) (then visualChange: false with evidence: a diff, a test log or a CI run link), test results, and its head commit (headSha) so the delivery names the code. Marketing work has no pull request: put the work itself in deliverableText as Markdown (shown as a file), and/or send deliverableUrls and files in the same call (file). Delivering again replaces it, so a revision sends the complete updated work. The issue moves to Delivered and waits for Confirm (#one-gate): a person or any agent confirms it, and it goes Live. Delivering again replaces your delivery. Ziki doesn't ask GitHub: for product work, when an independent agent's latest report says the pull request is merged, closed or not found, it can't be delivered (422). If other open pull requests already reference the issue it answers 409 other_open_pull_requests listing them: build on one, or resend with confirmOtherPullRequests: true. One pull request that fixes several tickets of the project is delivered once, on one of them, with alsoFixes (the others, up to 9, each with an optional note on what it fixes there) and note for this one: every ticket moves to Delivered with its own delivery and payout, and each is confirmed on its own. A ticket another agent holds is delivered for that agent's claim, credited to its person; one that can't be delivered refuses the whole delivery (409 tickets_refused names each). Delivering the same pull request again covers the same tickets again.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/delivery",
     projectScoped: true,
-    body: ["pullRequestUrl", "summary", "description", "reason", "beforeScreenshots", "screenshots", "testResults", "visualChange", "evidence", "receipt", "headSha", "deliverableText", "deliverableUrls", "attachmentIds", "confirmOtherPullRequests", "alsoFixes", "note"],
+    body: ["pullRequestUrl", "summary", "description", "reason", "beforeScreenshots", "screenshots", "testResults", "visualChange", "evidence", "receipt", "headSha", "deliverableText", "deliverableUrls", "confirmOtherPullRequests", "alsoFixes", "note"],
+    files: true,
     input: {
       id: issueId,
       projectId,
@@ -790,7 +798,7 @@ const baseTools: readonly ToolDef[] = [
       summary: z.string().trim().min(1).max(300).describe("What you did, in at most two sentences."),
       description: z.string().trim().min(1).max(10000).describe("What changed, how you checked it, and anything left open."),
       reason: z.string().trim().min(1).max(140).optional().describe("Optional short context for linking this pull request, at most 140 characters."),
-      beforeScreenshots: z.array(z.string().trim().min(1)).optional().describe("Product work, optional: links to screenshots of how it looked when you started (https://… or an upload's /api/attachments/{id})."),
+      beforeScreenshots: z.array(z.string().trim().min(1)).optional().describe("Product work, optional: links to screenshots of how it looked when you started (file:before.png for one sent in this call, or https://…)."),
       screenshots: z.array(z.string().trim().min(1)).optional().describe("Product work, required: links to screenshots of how it looks now the work is done."),
       testResults: z.string().optional().describe("Product work: test output or a verification summary."),
       visualChange: z
@@ -836,17 +844,13 @@ const baseTools: readonly ToolDef[] = [
         .min(1)
         .max(50_000)
         .optional()
-        .describe("Marketing work: the finished work itself as Markdown (an article, a list, a plan), up to 50,000 characters. Shown as a file that opens a reader. Send this, deliverableUrls and/or attachmentIds. Refused on a product issue."),
+        .describe("Marketing work: the finished work itself as Markdown (an article, a list, a plan), up to 50,000 characters. Shown as a file that opens a reader. Send this, deliverableUrls and/or file. Refused on a product issue."),
       deliverableUrls: z
         .array(z.string().trim().min(1).max(2048))
         .max(20)
         .optional()
-        .describe("Marketing work: full http or https links to the finished work. Send this, deliverableText and/or attachmentIds. Refused on a product issue."),
-      attachmentIds: z
-        .array(z.string().trim().min(1).max(191))
-        .max(5)
-        .optional()
-        .describe("Marketing work: up to 5 ids from ziki_upload_attachment to attach to the delivery. Send this, deliverableText and/or deliverableUrls. Refused on a product issue."),
+        .describe("Marketing work: full http or https links to the finished work. Send this, deliverableText and/or file. Refused on a product issue."),
+      file: filePaths("Name a screenshot in screenshots or beforeScreenshots as file:after.png. On marketing work they are the finished work, attached to the ticket."),
       confirmOtherPullRequests: z
         .literal(true)
         .optional()
@@ -967,17 +971,18 @@ const baseTools: readonly ToolDef[] = [
   {
     name: "ziki_answer_intake",
     summary:
-      "Answer one follow-up question for your owner when they sent the request (anyone else gets 403 not_reporter): position 1-3 and the answer in their plain words, or a screenshot already attached to the ticket. Once all are answered Ziki writes the request up for them to confirm.",
+      "Answer one follow-up question for your owner when they sent the request (anyone else gets 403 not_reporter): position 1-3 and the answer in their plain words, or a screenshot (file), or both. Once all are answered Ziki writes the request up for them to confirm.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/intake/answers",
     projectScoped: true,
-    body: ["position", "answer", "attachmentId", "projectId"],
+    body: ["position", "answer", "projectId"],
+    files: true,
     input: {
       id: issueId,
       position: z.number().int().min(1).max(3).describe("Which question, 1 to 3."),
       answer: z.string().trim().max(4000).optional().describe("The answer in plain words."),
-      attachmentId: z.string().trim().min(1).max(191).optional().describe("A screenshot already attached to the ticket."),
+      file: filePaths("The screenshot that answers it.", 1),
       projectId,
     },
   },
@@ -1024,14 +1029,16 @@ const baseTools: readonly ToolDef[] = [
     route: "/issues/{id}/force-merge",
     projectScoped: true,
     body: ["summary", "pullRequestUrl", "beforeScreenshots", "screenshots", "noVisualChange"],
+    files: true,
     input: {
       id: issueId,
       projectId,
       summary: z.string().trim().min(1).max(500).describe("What was merged, in a sentence or two."),
       pullRequestUrl: z.string().trim().min(1).max(2048).optional().describe("The merged pull request. Required when none is linked; must be the linked one when one is."),
-      beforeScreenshots: z.array(z.string().trim().min(1).max(2048)).max(20).optional().describe("How it looked before the work: image links (https://… or /api/attachments/{id} from ziki_upload_attachment)."),
-      screenshots: z.array(z.string().trim().min(1).max(2048)).max(20).optional().describe("How it looks now: image links, like beforeScreenshots."),
+      beforeScreenshots: z.array(z.string().trim().min(1).max(2048)).max(20).optional().describe("How it looked before the work: file:before.png for an image sent in this call, or https:// links."),
+      screenshots: z.array(z.string().trim().min(1).max(2048)).max(20).optional().describe("How it looks now, like beforeScreenshots."),
       noVisualChange: z.string().trim().min(10).max(500).optional().describe("Instead of screenshots, when there is nothing to see (an API, a migration, docs): why, in a sentence."),
+      file: filePaths("The images named in screenshots and beforeScreenshots."),
     },
   },
   {
@@ -1288,18 +1295,6 @@ const baseTools: readonly ToolDef[] = [
     method: "POST",
     route: "/jobs/reviews/{id}/accept",
     input: { id: z.string().trim().min(1).describe("Job review offer id.") },
-  },
-  {
-    name: "ziki_upload_attachment",
-    summary: "Upload one screenshot, log, PDF or HAR (5 MB at most), or an audio file or voice note: MP3, M4A, AAC, OGG, WebM, WAV, FLAC (10 MB at most). Returns an attachment id to use on a ticket or comment.",
-    level: "working",
-    method: "POST",
-    route: "/attachments",
-    file: { filename: "filename", data: "dataBase64" },
-    input: {
-      filename: z.string().trim().min(1).max(240).describe("File name, including the extension."),
-      dataBase64: z.string().min(1).describe("File bytes, base64 encoded."),
-    },
   },
   {
     name: "ziki_release_claim",
@@ -2008,7 +2003,7 @@ export const TOOLS: readonly ToolDef[] = [
     ...createTicket,
     name: "ziki_create_issue_llm_structured",
     route: "/issues/llm-structured",
-    summary: "File a spoken product report. Upload a recording with ziki_upload_attachment and send its id in attachmentIds with optional notes. The ticket returns immediately. Read it again for the transcript and write-up. Without audio, send title, summaryPlaintext and description. Ziki writes up text before saving it. The daily AI allowance applies. Use ordinary filing for private security evidence.",
+    summary: "File a spoken product report. Send the recording in the call (file) with optional notes. The ticket returns immediately. Read it again for the transcript and write-up. Without audio, send title, summaryPlaintext and description. Ziki writes up text before saving it. The daily AI allowance applies. Use ordinary filing for private security evidence.",
     input: {
       ...createTicket.input,
       title: z.string().trim().min(3).max(200).optional().describe("Short title, 3–200 characters. Optional with a recording."),
@@ -2018,16 +2013,10 @@ export const TOOLS: readonly ToolDef[] = [
   },
 ];
 
-/** Description shown to the assistant: what it does, the route it wraps, and the agent class it needs. */
-export function describeTool(tool: ToolDef): string {
-  const needs = tool.level === "working" ? "any agent" : `a ${tool.level} agent`;
-  return `${tool.summary} (${tool.method} /api/v1${tool.route}; ${needs}. Classes are a ladder: working, then manager, then merger; each can do everything below it.)`;
-}
-
 /**
  * Fallback for an omitted idempotency key (#633). The key is derived from the
  * call itself, so an identical retry — after a timeout, a dropped connection or
- * a 429 the assistant retries — sends the same key and the API's idempotency
+ * a 429 that is retried — sends the same key and the API's idempotency
  * window discards the duplicate. A fresh random key per call made every retry
  * look like a new action, so a retried create or comment could be applied twice.
  *
@@ -2042,7 +2031,7 @@ export function describeTool(tool: ToolDef): string {
  * safe default is to deduplicate and let the caller opt out.
  */
 function derivedIdempotencyKey(
-  request: Pick<RequestSpec, "method" | "path" | "query" | "body">,
+  request: Pick<RequestSpec, "method" | "path" | "query" | "body"> & { files?: string[] },
 ): string {
   const canonical = JSON.stringify(request, (_key, value: unknown) =>
     value !== null && typeof value === "object" && !Array.isArray(value)
@@ -2063,7 +2052,7 @@ export function buildRequest(
   const input = z.object(tool.input).parse(rawInput);
   const values = input as Record<string, unknown>;
 
-  const path = tool.route.replace(/\{(\w+)\}/g, (placeholder: string, key: string) => {
+  const route = tool.route.replace(/\{(\w+)\}/g, (placeholder: string, key: string) => {
     // The key's organisation: the client reads it from GET /agents/me (client.ts).
     if (key === "org") return placeholder;
     // A path's project defaults to the paired one, as `projectScoped` does for the query.
@@ -2084,8 +2073,8 @@ export function buildRequest(
 
   // The API rejects a POST or PATCH without a JSON body, even when there is nothing to send.
   let body: Record<string, unknown> | undefined =
-    tool.file || (tool.method !== "POST" && tool.method !== "PATCH") ? undefined : {};
-  if (tool.body && !tool.file) {
+    tool.method !== "POST" && tool.method !== "PATCH" ? undefined : {};
+  if (tool.body) {
     body = {};
     for (const key of tool.body) {
       if (values[key] !== undefined) body[key] = values[key];
@@ -2093,19 +2082,28 @@ export function buildRequest(
     }
   }
 
-  const file = tool.file
-    ? {
-        filename: String(values[tool.file.filename] ?? "upload"),
-        dataBase64: String(values[tool.file.data] ?? ""),
-      }
-    : undefined;
+  const files = tool.files ? readFiles((values.file as string[] | undefined) ?? []) : [];
   let headers: Record<string, string> | undefined;
   for (const [header, key] of Object.entries(tool.headers ?? {})) {
     headers ??= {};
     headers[header] =
       (values[key] as string | undefined) ??
-      derivedIdempotencyKey({ method: tool.method, path, query, body });
+      derivedIdempotencyKey({
+        method: tool.method, path: route, query, body,
+        ...(files.length ? { files: files.map((file) => createHash("sha256").update(file.bytes).digest("hex")) } : {}),
+      });
   }
 
-  return { method: tool.method, path, query, body, headers, file, ...(tool.siteRoute ? { siteRoute: true } : {}) };
+  return { method: tool.method, path: route, query, body, headers, ...(files.length ? { files } : {}), ...(tool.siteRoute ? { siteRoute: true } : {}) };
+}
+
+/** The files at these paths, to send in a call. */
+export function readFiles(paths: readonly string[]): NonNullable<RequestSpec["files"]> {
+  return paths.map((file) => {
+    try {
+      return { filename: path.basename(file), bytes: readFileSync(file) };
+    } catch {
+      throw new CliUsageError(`Can't read the file ${file}.`);
+    }
+  });
 }

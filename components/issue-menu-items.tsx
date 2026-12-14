@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { withdrawIssueAction } from "@/app/actions/withdraw-issue";
 import { claimTicketAction, releaseMyAgentAction } from "@/app/actions/human-steps";
 import { moveIssueToProjectAction, ownerMoveIssueAction, ownerReopenWorkAction } from "@/app/actions/owner-moves";
+import type { MoveTarget } from "@/lib/move-permission";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
 
 /**
@@ -231,11 +232,11 @@ const fieldClass =
   "w-full resize-y rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none";
 
 /**
- * #1678: move the ticket to another project of the organisation, with an optional reason. Its number, history,
- * comments, claim and pull request go with it; the page then opens at the ticket's new address. A pull request
- * outside the new project's repositories is called out, so it can be relinked from Pull request on the page.
+ * #1678: move the ticket to another project, of its organisation or of another one the person belongs to, with an
+ * optional reason. The page then opens at the ticket's new address. A pull request outside the new project's
+ * repositories is called out, so it can be relinked from Pull request on the page.
  */
-export function MoveToProjectItem({ bugId, projects }: { bugId: string; projects: { id: string; name: string }[] }) {
+export function MoveToProjectItem({ bugId, organisationId, projects }: { bugId: string; organisationId: string; projects: MoveTarget[] }) {
   const [projectId, setProjectId] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -244,6 +245,9 @@ export function MoveToProjectItem({ bugId, projects }: { bugId: string; projects
   const router = useRouter();
   const projectFieldId = useId();
   const reasonId = useId();
+  const organisations = new Map(projects.map((project) => [project.organisationId, project.organisation]));
+  const chosen = projects.find((project) => project.id === projectId);
+  const crosses = chosen && chosen.organisationId !== organisationId;
   return (
     <MenuForm label="Move to project…" icon={<><path d="M3 7h6l2 2h10v10H3z" /><path d="m13 14 3-3-3-3M8 11h8" /></>}>
       {(close) => (
@@ -273,7 +277,11 @@ export function MoveToProjectItem({ bugId, projects }: { bugId: string; projects
             });
           }}
         >
-          <p className="m-0 text-zk-text2">Its number, history, comments, claim and pull request move with it.</p>
+          <p className="m-0 text-zk-text2" aria-live="polite">
+            {crosses
+              ? `It gets a new number in ${chosen.organisation}; the old address still leads there. Its history, comments, files and pull request move with it. Links to other tickets are cut, and agents that don't work there let go of it.`
+              : "Its number, history, comments, claim and pull request move with it."}
+          </p>
           <label htmlFor={projectFieldId} className="flex flex-col gap-1 text-xs text-zk-muted">
             Move to
             <select
@@ -283,10 +291,14 @@ export function MoveToProjectItem({ bugId, projects }: { bugId: string; projects
               className="w-full rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none"
             >
               <option value="">Pick a project…</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
+              {[...organisations].map(([id, name]) => (
+                <optgroup key={id} label={name}>
+                  {projects.filter((project) => project.organisationId === id).map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </label>

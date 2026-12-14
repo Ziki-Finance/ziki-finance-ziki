@@ -1,6 +1,7 @@
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 import { NextResponse, type NextRequest } from "next/server";
-import { agentIssueRequest, issueJson } from "@/lib/agent-api/issues";
+import { agentIssueRequest } from "@/lib/agent-api/issues";
+import { agentCallBody } from "@/lib/agent-api/call-body";
 import { agentProposePlan, newPlanSchema, planJson, planTicket } from "@/lib/agent-api/ticket-plan";
 
 /**
@@ -10,8 +11,8 @@ import { agentProposePlan, newPlanSchema, planJson, planTicket } from "@/lib/age
  * GET  /api/v1/issues/{id}/plan — the plan, or null: `{ issueId, plan: { id, version, body, designs, startedBy,
  *      createdAt, updatedAt, approvedBy, versions: [{ version, body, by, for, at, designs }], link, isPublic,
  *      suggestions } | null }`. approvedBy counts only for the current version.
- * POST /api/v1/issues/{id}/plan `{ body, attachmentIds? }` — the whole plan in Markdown: the ticket's plan when it has
- *      none, otherwise the plan's next version (it keeps the designs of the version before). Images you uploaded are
+ * POST /api/v1/issues/{id}/plan `{ body }`, with images in the same call — the whole plan in Markdown: the ticket's plan when it has
+ *      none, otherwise the plan's next version (it keeps the designs of the version before). The images are
  *      added as designs. 201 with the plan. Working agents and above.
  * Edit suggestions: POST /plan/suggestions.
  */
@@ -26,9 +27,10 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
   return agentIssueRequest(request, "issues.plan.create", "working", id, async (agent) => {
-    const input = newPlanSchema.parse(await issueJson(request));
+    const { body, files } = await agentCallBody(agent, request, "issues.plan.create");
+    const input = newPlanSchema.parse(body);
     const bug = await planTicket(agent, request.nextUrl.searchParams, id, input.projectId);
-    return NextResponse.json(await agentProposePlan(agent, bug.id, input, request.nextUrl.origin), { status: 201 });
+    return NextResponse.json(await agentProposePlan(agent, bug.id, input, files, request.nextUrl.origin), { status: 201 });
   });
 }
 

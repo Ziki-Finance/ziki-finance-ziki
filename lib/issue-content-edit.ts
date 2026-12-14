@@ -6,7 +6,7 @@ import { audit } from "@/lib/agents/audit";
 import { publish } from "@/lib/agent-api/events";
 import { issueChangePayload, publishWebEvent } from "@/lib/agent-api/web-events";
 import { IssueApiError } from "@/lib/agent-api/errors";
-import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
+import { FILE_TRANSACTION, storeCallFiles, type CallFile } from "@/lib/call-files";
 import { resolveOrganisationMentions } from "@/lib/organisation-mentions";
 import { checkPostForSecrets } from "@/lib/security/secret-guard";
 import { organisationAccessFor } from "@/lib/organisation-access";
@@ -52,6 +52,8 @@ export async function editIssueContent(input: {
   description?: string;
   note?: string | null;
   baseVersion?: number;
+  /** Files sent with the edit: images the new description shows. */
+  files?: readonly CallFile[];
 }): Promise<EditOutcome> {
   const existing = await prisma.bug.findUnique({
     where: { id: input.bugId },
@@ -132,8 +134,8 @@ export async function editIssueContent(input: {
       where: { id: existing.id },
       data: { title: parsed.data.title, description, updatedAt: new Date() },
     });
-    // Images pasted into the edited description (#305); only the editor's own, not-yet-linked uploads are claimed.
-    await linkAttachments(tx, { ids: attachmentIdsInMarkdown(description), uploaderId: actorUserId, bugId: existing.id });
+    // Images pasted into the edited description (#305).
+    await storeCallFiles(tx, input.files ?? [], { uploaderId: actorUserId, organisationId: existing.organisationId, bugId: existing.id });
 
     const values = Object.fromEntries(changedFields.map((field) => [field, field === "title" ? parsed.data.title : description]));
     if (agent) {
@@ -158,7 +160,7 @@ export async function editIssueContent(input: {
       },
     });
     return 1 + (await tx.bugRevision.count({ where: { bugId: existing.id } }));
-  });
+  }, input.files?.length ? FILE_TRANSACTION : undefined);
   return { ok: true, issueId: existing.id, changedFields, version };
 }
 
@@ -168,6 +170,7 @@ export async function agentEditIssue(
   scope: { organisationId: string; projectId: string },
   issueRef: string,
   raw: unknown,
+  files: readonly CallFile[],
 ) {
   const body = agentEditIssueSchema.safeParse(raw);
   if (!body.success) {
@@ -186,6 +189,7 @@ export async function agentEditIssue(
     description: body.data.description,
     note: body.data.note,
     baseVersion: body.data.baseVersion,
+    files,
   });
   if (!outcome.ok) {
     throw new IssueApiError(outcome.status, outcome.message, { error: outcome.error, message: outcome.message, ...(outcome.field ? { field: outcome.field } : {}) });

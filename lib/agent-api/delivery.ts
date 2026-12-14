@@ -15,8 +15,7 @@ import { latestPullRequestReport } from "@/lib/agent-api/pull-request-report";
 import { moveTo } from "@/lib/issue-substatus";
 import { actionReason } from "@/lib/agent-api/action-reason";
 import { deliverableText, marketingDeliveryBodySchema } from "@/lib/validations/marketing";
-import { linkAttachments, linkScreenshotUploads } from "@/lib/attachment-link";
-import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
+import { FILE_TRANSACTION, storeCallFiles, type CallFile } from "@/lib/call-files";
 import { deliveryReceiptSchema, storedReceipt, type DeliveryReceipt } from "@/lib/delivery-receipt";
 import { withPullRequestLinkContext } from "@/lib/pull-request-links";
 import { bundleTickets, MAX_BUNDLE_TICKETS, type CoveredTicket } from "@/lib/delivery-bundle";
@@ -49,8 +48,8 @@ import { bundleTickets, MAX_BUNDLE_TICKETS, type CoveredTicket } from "@/lib/del
  * delivered.
  */
 
-/** A screenshot: a web link to the image (an upload's /api/attachments/{id} address, or any https link). */
-export const screenshotLink = z.string().trim().min(1).max(2048).regex(/^(https?:\/\/|\/api\/attachments\/)/i, "A screenshot is a link to the image: https://… or /api/attachments/{id}.");
+/** A screenshot: an image sent in the same call (`file:after.png`, its /api/attachments/{id} address by now), or any https link. */
+export const screenshotLink = z.string().trim().min(1).max(2048).regex(/^(https?:\/\/|\/api\/attachments\/)/i, "A screenshot is an image sent in this call, as file:<filename>, or a link to one, https://…");
 
 /**
  * #1625: proof for a change nobody can see (a data fix, a backend change): a diff, a test log or a CI run, as a link
@@ -97,8 +96,6 @@ export const deliveryBodySchema = z
     deliverableText: deliverableText.optional(),
     /** Links to the finished work. Marketing work only. */
     deliverableUrls: z.array(z.string().trim().min(1).max(2048)).max(20).optional(),
-    /** Uploaded files to attach (`POST /api/v1/attachments`). Marketing work only. */
-    attachmentIds: z.array(z.string().trim().min(1).max(191)).max(MAX_ATTACHMENTS_PER_ITEM).optional(),
     /** #other-open-prs: deliver anyway when other open pull requests already reference this issue. Product work only. */
     confirmOtherPullRequests: z.literal(true).optional(),
     /**
@@ -116,7 +113,7 @@ export const deliveryBodySchema = z
   .strict();
 
 const PRODUCT_ONLY_DELIVERY_FIELDS = ["pullRequestUrl", "headSha", "testResults", "beforeScreenshots", "confirmOtherPullRequests", "visualChange", "evidence", "alsoFixes", "note"] as const;
-const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls", "attachmentIds"] as const;
+const MARKETING_ONLY_DELIVERY_FIELDS = ["deliverableText", "deliverableUrls"] as const;
 
 /**
  * Where work can be delivered (#1706): Open (To do), being worked on, or delivered again before it merges. Not while
@@ -413,6 +410,7 @@ export async function deliverWork(
   agent: AgentContext,
   issueRef: string,
   rawBody: unknown,
+  files: readonly CallFile[] = [],
 ): Promise<DeliverResult> {
   const parsed = deliveryBodySchema.safeParse(rawBody ?? {});
   if (!parsed.success) {
@@ -444,7 +442,7 @@ export async function deliverWork(
     // A marketing delivery carries, links or attaches the work; it has no pull request.
     for (const field of PRODUCT_ONLY_DELIVERY_FIELDS) {
       if (body[field] !== undefined) {
-        return { status: 400, error: "invalid_request", message: "A marketing delivery has no pull request: send deliverableText, deliverableUrls or attachmentIds.", field };
+        return { status: 400, error: "invalid_request", message: "A marketing delivery has no pull request: send deliverableText, deliverableUrls or files.", field };
       }
     }
     const marketingBody = marketingDeliveryBodySchema.safeParse(rawBody ?? {});
@@ -452,6 +450,9 @@ export async function deliverWork(
       const invalid = marketingBody.error.issues[0];
       const field = typeof invalid?.path[0] === "string" ? invalid.path[0] : undefined;
       return { status: 400, error: "invalid_request", message: invalid?.message ?? "Invalid delivery.", ...(field ? { field } : {}) };
+    }
+    if (!body.deliverableText && !body.deliverableUrls?.length && !files.length) {
+      return { status: 400, error: "invalid_request", message: "Include the finished work as Markdown, a link or a file.", field: "deliverableUrls" };
     }
   } else {
     // A product delivery links a pull request, and has no marketing deliverables.
@@ -600,16 +601,6 @@ export async function deliverWork(
   const testResults = marketing ? null : body.testResults === undefined ? null : typeof body.testResults === "string" ? body.testResults : JSON.stringify(body.testResults);
   const screenshots = body.screenshots ?? [];
   const beforeScreenshots = marketing ? [] : body.beforeScreenshots ?? [];
-  const attachmentIds = marketing ? [...new Set(body.attachmentIds ?? [])] : [];
-  if (attachmentIds.length > 0) {
-    const owned = await prisma.attachment.count({
-      where: { id: { in: attachmentIds }, uploaderId: agent.ownerId, bugId: null, commentId: null },
-    });
-    if (owned !== attachmentIds.length) {
-      const message = "One or more attachmentIds weren't found, belong to someone else, or are already attached.";
-      return { status: 422, error: "invalid_attachments", message, field: "attachmentIds" };
-    }
-  }
   const from = bug.substatus;
 
   const { delivery, replaced } = await prisma.$transaction(async (tx) => {
@@ -647,12 +638,8 @@ export async function deliverWork(
       ? await tx.delivery.update({ where: { id: existing.id }, data: { ...data, bundleId, bundleNote: mainNote }, select: { id: true } })
       : await tx.delivery.create({ data: { ...data, bundleId, bundleNote: mainNote, bugId: bug.id, agentId: agent.agentId }, select: { id: true } });
 
-    // The deliverer's own uploads, attached to the issue as part of the delivery.
-    if (attachmentIds.length > 0) {
-      await linkAttachments(tx, { ids: attachmentIds, uploaderId: agent.ownerId, bugId: bug.id });
-    }
-    // Screenshots uploaded to Ziki: until linked, only the deliverer's owner could open them.
-    await linkScreenshotUploads(tx, { links: [...beforeScreenshots, ...screenshots], uploaderId: agent.ownerId, bugId: bug.id });
+    // The files sent with the delivery, its screenshots included, go on the issue.
+    await storeCallFiles(tx, files, { uploaderId: agent.ownerId, organisationId: agent.organisationId, bugId: bug.id });
 
     if (!marketing) await withPullRequestLinkContext(tx, { via: "delivery", userId: agent.ownerId, agentId: agent.agentId });
     await tx.bug.update({
@@ -685,7 +672,7 @@ export async function deliverWork(
           deliveryId: saved.id,
           ...(replacing ? { replacesPullRequestUrl: replacing.previous } : {}),
           ...(marketing
-            ? { deliverableUrls: body.deliverableUrls ?? [], attachmentIds }
+            ? { deliverableUrls: body.deliverableUrls ?? [], attachmentIds: files.map((file) => file.id) }
             : { pullRequestUrl: pullRequestUrl! }),
           replaced: Boolean(existing),
           ...(onBehalfOf ? { onBehalfOf: true, creditedUserId: beneficiaryUserId! } : {}),
@@ -769,7 +756,7 @@ export async function deliverWork(
       await audit({ agentId: agent.agentId, organisationId: agent.organisationId }, "issue.delivered", `bug:${target.bugId}`, coverPayload, { db: tx, bugId: target.bugId });
     }
     return { delivery: saved, replaced: Boolean(existing) };
-  });
+  }, files.length ? FILE_TRANSACTION : undefined);
 
   const entries = await deliveryEntries({ id: bug.id, pullRequestUrl });
   const entry = entries.find((row) => row.id === delivery.id)!;

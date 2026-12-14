@@ -1,5 +1,5 @@
-import { buildRequest, type ToolDef } from "../packages/mcp-server/src/tools";
-import { ZikiApiError, ZikiClient, type RequestSpec } from "../packages/mcp-server/src/client";
+import { buildRequest, readFiles, type ToolDef } from "./tools";
+import { ZikiApiError, ZikiClient, type RequestSpec } from "./client";
 import { CLI_TOOLS, commandName, findTool, toolPath, type CliTool } from "./catalog";
 import { CliUsageError, describeType, parseArgs, toKebab, toolInput } from "./args";
 import { CliEnvironmentError, localServerUrl } from "./env";
@@ -31,10 +31,10 @@ Calling the API:
   pnpm ziki commands [--search <text>]   Every API command, with its agent class
   pnpm ziki help <command>               A command's flags
   pnpm ziki <command> [--flag value ...] [--as <agent>]
-  pnpm ziki request <METHOD> <path> [--body <json>] [--as <agent>]   Any /api/v1 route
+  pnpm ziki request <METHOD> <path> [--body <json>] [--file <path>] [--as <agent>]   Any /api/v1 route
 
 Examples:
-  pnpm ziki create-issue --title "Save fails" --description "Steps: ..." --as ada
+  pnpm ziki create-issue --title "Save fails" --description "Steps: ..." --file screenshot.png --as ada
   pnpm ziki claim-issue --id <issueId> --as bob
   pnpm ziki work --as dana
 
@@ -182,7 +182,7 @@ export async function run(argv: readonly string[], io: CliIo = { out: console.lo
       }
       case "request": {
         const [method, path] = rest;
-        if (!method || !path) usage("Usage: pnpm ziki request <METHOD> <path> [--body <json>] [--as <agent>]");
+        if (!method || !path) usage("Usage: pnpm ziki request <METHOD> <path> [--body <json>] [--file <path>] [--as <agent>]");
         const agent = resolveAgent(readKeyring(), single(flags, "as"));
         const bodyText = single(flags, "body");
         let body: Record<string, unknown> | undefined;
@@ -195,7 +195,7 @@ export async function run(argv: readonly string[], io: CliIo = { out: console.lo
         }
         const [pathOnly, queryString] = path.replace(/^\/api\/v1/, "").split("?");
         const query = Object.fromEntries(new URLSearchParams(queryString ?? ""));
-        return await callApi(io, clientFor(agent, serverUrl), { method: method.toUpperCase() as RequestSpec["method"], path: pathOnly, query, body });
+        return await callApi(io, clientFor(agent, serverUrl), { method: method.toUpperCase() as RequestSpec["method"], path: pathOnly, query, body, files: readFiles(flags.file ?? []) });
       }
       default: {
         const tool = findTool(command);

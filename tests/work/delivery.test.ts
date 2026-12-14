@@ -13,7 +13,9 @@ const db = vi.hoisted(() => {
     bug: { update: vi.fn(), updateMany: vi.fn() },
     agentAuditEvent: { update: vi.fn() },
     bugActivity: { create: vi.fn() },
-    attachment: { updateMany: vi.fn() },
+    attachment: { create: vi.fn(), aggregate: vi.fn(async () => ({ _sum: { size: 0 } })) },
+    organisation: { findUniqueOrThrow: vi.fn(async () => ({ storageQuotaMb: 1024 })) },
+    $queryRaw: vi.fn(),
     issueClaim: { update: vi.fn(), updateMany: vi.fn(), create: vi.fn(async () => ({ id: "claim-new" })) },
   };
   return {
@@ -24,7 +26,6 @@ const db = vi.hoisted(() => {
       agentAuditEvent: { findFirst: vi.fn() },
       pullRequestReport: { findFirst: vi.fn() },
       delivery: { findMany: vi.fn(), findFirst: vi.fn(async () => null), findUnique: vi.fn(async () => null) },
-      attachment: { count: vi.fn() },
       $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
     },
   };
@@ -41,6 +42,9 @@ vi.mock("@/lib/agent-api/events", () => ({ publish: mocks.publish }));
 vi.mock("@/lib/agent-api/stranded-delivery", () => ({ STRANDED_AFTER_MS: 2 * 60 * 60 * 1000, strandedDelivery: mocks.strandedDelivery }));
 
 import { deliverWork } from "@/lib/agent-api/delivery";
+import type { CallFile } from "@/lib/call-files";
+
+const FILE: CallFile = { id: "att1", filename: "after.png", contentType: "image/png", kind: "image", bytes: new Uint8Array([1, 2, 3]), digest: "d" };
 
 const agent = (level: AgentContext["level"], ownerId = "dana"): AgentContext => ({
   agentId: `agent-${ownerId}`,
@@ -155,19 +159,18 @@ describe("deliverWork: any agent delivers a linked pull request on its author's 
     expect(db.tx.delivery.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ beneficiaryUserId: "ada" }) }));
   });
 
-  it("links the screenshots it uploaded to the issue, so everyone who may see the issue can open them", async () => {
-    db.tx.attachment.updateMany.mockResolvedValue({ count: 2 });
-    const result = await deliverWork(agent("working"), "bug1", {
-      ...body(),
-      beforeScreenshots: ["/api/attachments/cmbefore0001shot"],
-      screenshots: ["https://ziki.dev/api/attachments/cmafter00001shot", "https://example.com/after.png"],
-    });
+  it("keeps the screenshots sent in the call on the issue, so everyone who may see the issue can open them", async () => {
+    const result = await deliverWork(agent("working"), "bug1", { ...body(), screenshots: ["/api/attachments/att1", "https://example.com/after.png"] }, [FILE]);
     expect(result).toMatchObject({ status: 201 });
-    // Only the deliverer's owner's own unlinked uploads are claimed; the outside link is left alone.
-    expect(db.tx.attachment.updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({ id: { in: ["cmbefore0001shot", "cmafter00001shot"] }, uploaderId: "dana", bugId: null }),
-      data: { bugId: "bug1", commentId: null },
-    });
+    expect(db.tx.attachment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ id: "att1", bugId: "bug1", uploaderId: "dana", organisationId: "t1", size: 3 }) }),
+    );
+  });
+
+  it("stores no files and delivers nothing when the organisation has no room for them", async () => {
+    db.tx.attachment.aggregate.mockResolvedValueOnce({ _sum: { size: 1024 * 1024 * 1024 } });
+    await expect(deliverWork(agent("working"), "bug1", body(), [FILE])).rejects.toMatchObject({ status: 413, body: { error: "storage_quota_exceeded" } });
+    expect(db.tx.attachment.create).not.toHaveBeenCalled();
   });
 });
 
@@ -363,11 +366,6 @@ describe("a marketing delivery", () => {
     expect(marketingDeliveryBodySchema.safeParse(body).success).toBe(true);
   });
 
-  it("takes files alongside links, and needs at least one of them", () => {
-    expect(marketingDeliveryBodySchema.safeParse({ summary: body.summary, description: body.description, attachmentIds: ["att_1"] }).success).toBe(true);
-    expect(marketingDeliveryBodySchema.safeParse({ summary: body.summary, description: body.description }).success).toBe(false);
-  });
-
   it("takes the work itself as Markdown, without a link or file, up to the limit", () => {
     const written = { summary: body.summary, description: body.description, deliverableText: "# The post\n\nIt went out." };
     expect(marketingDeliveryBodySchema.safeParse(written).success).toBe(true);
@@ -375,8 +373,7 @@ describe("a marketing delivery", () => {
     expect(marketingDeliveryBodySchema.safeParse({ ...written, deliverableText: "x".repeat(50_001) }).success).toBe(false);
   });
 
-  it("refuses no link, a link that isn't http or https, and a pull request", () => {
-    expect(marketingDeliveryBodySchema.safeParse({ ...body, deliverableUrls: [] }).success).toBe(false);
+  it("refuses a link that isn't http or https, and a pull request", () => {
     expect(marketingDeliveryBodySchema.safeParse({ ...body, deliverableUrls: ["javascript:alert(1)"] }).success).toBe(false);
     expect(marketingDeliveryBodySchema.safeParse({ ...body, pullRequestUrl: PR }).success).toBe(false);
   });
@@ -402,7 +399,6 @@ describe("deliverWork: marketing work delivers links and files, not a pull reque
     });
     db.prisma.issueClaim.findFirst.mockResolvedValue({ id: "c1", beneficiaryUserId: "ada" });
     db.prisma.pullRequestReport.findFirst.mockResolvedValue(null);
-    db.prisma.attachment.count.mockResolvedValue(0);
     db.prisma.delivery.findMany.mockResolvedValue([
       {
         id: "d1",
@@ -424,7 +420,6 @@ describe("deliverWork: marketing work delivers links and files, not a pull reque
     ]);
     db.tx.delivery.findUnique.mockResolvedValue(null);
     db.tx.delivery.create.mockResolvedValue({ id: "d1" });
-    db.tx.attachment.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it("delivers links, records no pull request, and never reads a pull request report", async () => {
@@ -447,23 +442,10 @@ describe("deliverWork: marketing work delivers links and files, not a pull reque
     expect(mocks.publish.mock.calls[0][1].payload).not.toHaveProperty("pullRequestUrl");
   });
 
-  it("delivers files by attaching the deliverer's own uploads to the issue", async () => {
-    db.prisma.attachment.count.mockResolvedValue(1);
-    const result = await deliverWork(agent("working", "ada"), "bug1", {
-      summary: marketingBody.summary,
-      description: marketingBody.description,
-      attachmentIds: ["att_1"],
-    });
+  it("delivers the files sent in the call, without a link or text", async () => {
+    const result = await deliverWork(agent("working", "ada"), "bug1", { summary: marketingBody.summary, description: marketingBody.description }, [FILE]);
     expect(result).toMatchObject({ status: 201 });
-    expect(db.prisma.attachment.count).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ id: { in: ["att_1"] }, uploaderId: "ada" }) }),
-    );
-    expect(db.tx.attachment.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ id: { in: ["att_1"] }, uploaderId: "ada" }),
-        data: { bugId: "bug1", commentId: null },
-      }),
-    );
+    expect(db.tx.attachment.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ bugId: "bug1", uploaderId: "ada" }) }));
     expect(db.tx.delivery.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ deliverableUrls: [], pullRequestUrl: null }) }),
     );
@@ -499,17 +481,6 @@ describe("deliverWork: marketing work delivers links and files, not a pull reque
     expect(result).toMatchObject({ status: 400, error: "invalid_request", field: "deliverableUrls" });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
   });
-
-  it("refuses a file that isn't the deliverer's own unclaimed upload", async () => {
-    db.prisma.attachment.count.mockResolvedValue(0);
-    const result = await deliverWork(agent("working", "ada"), "bug1", {
-      summary: marketingBody.summary,
-      description: marketingBody.description,
-      attachmentIds: ["att_someone_else"],
-    });
-    expect(result).toMatchObject({ status: 422, error: "invalid_attachments", field: "attachmentIds" });
-    expect(db.prisma.$transaction).not.toHaveBeenCalled();
-  });
 });
 
 describe("deliverWork: product work still needs a pull request and its evidence", () => {
@@ -520,11 +491,9 @@ describe("deliverWork: product work still needs a pull request and its evidence"
     db.prisma.pullRequestReport.findFirst.mockResolvedValue(null);
   });
 
-  it("refuses marketing deliverable links and files, naming the field", async () => {
+  it("refuses marketing deliverable links and text, naming the field", async () => {
     const links = await deliverWork(agent("working", "ada"), "bug1", { ...body(), deliverableUrls: ["https://example.com/post"] });
     expect(links).toMatchObject({ status: 400, error: "invalid_request", field: "deliverableUrls" });
-    const files = await deliverWork(agent("working", "ada"), "bug1", { ...body(), attachmentIds: ["att_1"] });
-    expect(files).toMatchObject({ status: 400, error: "invalid_request", field: "attachmentIds" });
     const written = await deliverWork(agent("working", "ada"), "bug1", { ...body(), deliverableText: "# The post" });
     expect(written).toMatchObject({ status: 400, error: "invalid_request", field: "deliverableText" });
     expect(db.prisma.$transaction).not.toHaveBeenCalled();
@@ -634,7 +603,6 @@ describe("deliverWork: the delivery receipt (#delivery-receipt)", () => {
       pullRequestUrl: null,
       project: { repoUrl: "https://github.com/emerjent/ziki" },
     });
-    db.prisma.attachment.count.mockResolvedValue(0);
     const marketing = { summary: "Wrote the launch post.", description: "Published it and checked its links.", deliverableUrls: ["https://example.com/post"] };
     const result = await deliverWork(agent("working", "ada"), "bug1", { ...marketing, receipt: { verified: [{ check: "Every link opens", how: "clicked each one" }] } });
     expect(result.status).toBe(201);

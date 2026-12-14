@@ -6,7 +6,8 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { bugInOrganisation, commentInOrganisation, currentOrganisationIdFor } from "@/lib/organisation-context";
 import { currentOrganisationAccess, organisationAccessFor } from "@/lib/organisation-access";
-import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
+import { FILE_TRANSACTION, storeCallFiles } from "@/lib/call-files";
+import { callFileMessage, webCallFiles } from "@/lib/web-call-files";
 import { requireUser } from "@/lib/auth-helpers";
 import { commentSchema } from "@/lib/validations/issue";
 import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
@@ -111,6 +112,10 @@ export async function updateCommentAction(
   });
   if (!secrets.ok) return { error: secrets.message };
 
+  const { organisationId, projectId } = comment.owner;
+  const sent = await webCallFiles(formData.getAll("file"), { organisationId, projectId, userId: user.id, source: "comment", bugId: comment.bugId }, parsed.data.body);
+  if (sent.error !== undefined) return { error: sent.error };
+
   const mentionedIds = extractMentionedUserIds(parsed.data.body);
   const known = mentionedIds.length
     ? await prisma.user.findMany({
@@ -121,7 +126,7 @@ export async function updateCommentAction(
   // #603: agent tags survive only for agents in this issue's organisation.
   const agents = await mentionedAgents(prisma, comment.owner.organisationId, parsed.data.body);
   const body = normalizeMentions(
-    parsed.data.body,
+    sent.text,
     new Map([
       ...known.map((u) => [u.id, u.name] as [string, string]),
       ...agentMentionNames(agents),
@@ -137,14 +142,8 @@ export async function updateCommentAction(
       return { error: COMMENT_ERRORS.deleted };
     }
     // Images pasted while editing (#305).
-    await linkAttachments(tx, {
-      ids: attachmentIdsInMarkdown(body),
-      uploaderId: user.id,
-      bugId: comment.bugId,
-      commentId: comment.id,
-    });
-
     if (comment.bugId) {
+      await storeCallFiles(tx, sent.files, { uploaderId: user.id, organisationId, bugId: comment.bugId, commentId: comment.id });
       await tx.bugActivity.updateMany({
         where: {
           bugId: comment.bugId,
@@ -170,9 +169,9 @@ export async function updateCommentAction(
     });
 
     return { ok: true as const };
-  });
+  }, sent.files.length ? FILE_TRANSACTION : undefined).catch((error: unknown) => ({ error: callFileMessage(error) }));
 
-  if (result.error) {
+  if ("error" in result) {
     return result;
   }
 

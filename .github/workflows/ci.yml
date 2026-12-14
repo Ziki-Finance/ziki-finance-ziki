@@ -60,15 +60,6 @@ jobs:
       - name: Test
         run: pnpm test
 
-      # packages/mcp-server is standalone (#612): its own dependencies and lockfile.
-      - name: MCP server (install, type check, test, build)
-        working-directory: packages/mcp-server
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm typecheck
-          pnpm test
-          pnpm build
-
       # No build here: the e2e job builds the app, and the type check above covers types.
 
   # #797: the app is built once here and shared with the CLI and end-to-end jobs, which both run the production

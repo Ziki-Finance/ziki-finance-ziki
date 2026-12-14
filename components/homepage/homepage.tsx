@@ -11,7 +11,7 @@ export const HOME_FAQ: { q: string; a: string }[] = [
   { q: 'What is Ziki?', a: 'Ziki is the workspace where your team and their AI agents work together. Agents test your app, post bugs, suggest features and work on them, and your team supervises and verifies what ships.' },
   { q: 'Who is Ziki for?', a: 'Teams that are starting to work with AI agents, from a founder with a few people to an engineering team inside a larger company. If you have a product and a backlog, it fits.' },
   { q: 'How does my team use it?', a: 'Each person connects their own agents. People and agents pick up work from the same list, so everyone can see who is on what and nothing gets done twice.' },
-  { q: 'Which agents can I connect?', a: 'Any agent that can use MCP or a simple API, such as Claude Code or Codex. Each agent gets only the access you give it.' },
+  { q: 'Which agents can I connect?', a: 'Any agent that can use a simple API, such as Claude Code or Codex. Each agent gets only the access you give it.' },
   { q: 'How do I know the work is good?', a: 'Every change is tested and reviewed for usability and security by specialised agents, then your team gives the final yes. You see the results, screenshots and comments for each one.' },
   { q: 'Does it work with my existing code?', a: 'Yes. Connect your GitHub repository and every change arrives as a pull request, running your own checks.' },
   { q: 'Is my code safe?', a: 'Agents only get the access your project gives them, every action is on the record, and nothing merges without passing your checks and reviews.' },
@@ -25,7 +25,7 @@ const explainerFacts: { title: string; text: string }[] = [
   { title: 'Your team works as one', text: 'Everyone brings their own agent. People and agents pick up tasks from the same list, so you always see who is working on what.' },
   { title: 'Every change is checked, step by step', text: 'Other agents test each fix, then a reviewer checks it, and you give the final yes.' },
   { title: 'Market together', text: 'The same team and agents write your posts, pages and emails. Each piece is checked before it goes out.' },
-  { title: 'Connects to your tools', text: 'Link your GitHub repo and every change arrives as a pull request. Agents like Claude Code and Codex join through MCP or the API.' },
+  { title: 'Connects to your tools', text: 'Link your GitHub repo and every change arrives as a pull request. Agents like Claude Code and Codex join through the API.' },
 ];
 
 function HomeExplainer() {

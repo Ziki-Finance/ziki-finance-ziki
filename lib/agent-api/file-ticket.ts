@@ -11,16 +11,13 @@ import { audit } from "@/lib/agents/audit";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { publish } from "@/lib/agent-api/events";
 import { createTicketWithPolicy, hashCreateRequest } from "@/lib/agent-api/create-policy";
-import { issueJson, issueProject, normalizeOrganisationMentions, readAgentIssue } from "@/lib/agent-api/issues";
+import { issueProject, normalizeOrganisationMentions, readAgentIssue } from "@/lib/agent-api/issues";
 import { createBugSchema } from "@/lib/validations/issue";
-import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
-import { MAX_ATTACHMENTS_PER_ITEM, MAX_UPLOAD_BYTES, checkAttachment } from "@/lib/attachments";
-import { MULTIPART_OVERHEAD_BYTES, readLimitedMultipart } from "@/lib/attachment-body";
-import { createHash } from "node:crypto";
+import { agentCallBody } from "@/lib/agent-api/call-body";
+import { FILE_TRANSACTION, storeCallFiles, withFileDigests } from "@/lib/call-files";
 import { holdVettedTicket, reviewNewTicket } from "@/lib/ticket-review";
 import { structureIdea, STRUCTURING_PURPOSE, type StructuringOutcome } from "@/lib/idea-structuring";
 import { queueAudio, startAudioAfterResponse, VOICE_DESCRIPTION, VOICE_SUMMARY, VOICE_TITLE } from "@/lib/jobs/audio";
-import { findSecrets } from "@/lib/security/secrets";
 import { budgetJson, linkLlmUsageToTicket, llmBudgetExhaustedMessage, llmBudgetFor, llmUpgradeUrl, microToUsd } from "@/lib/llm-budget";
 import { createFinding, SECURITY_SEVERITIES } from "@/lib/security-findings";
 import { agentAccess, canSeeType, fallbackTypeId, securityTypeIdFor } from "@/lib/category-access";
@@ -35,7 +32,6 @@ import { moveTo } from "@/lib/issue-substatus";
  */
 
 const idSchema = z.string().trim().min(1).max(191);
-const attachmentIdsSchema = z.array(idSchema).max(MAX_ATTACHMENTS_PER_ITEM).optional();
 
 export const createTicketSchema = createBugSchema
   .pick({ title: true, description: true, proofLinks: true })
@@ -58,7 +54,6 @@ export const createTicketSchema = createBugSchema
     alreadyVetted: z.boolean().optional(),
     /** Where and by whom it was approved, for example "Approved by Mark, sheet row 42". Shown on the issue. */
     vettedNote: z.string().trim().min(5).max(300).optional(),
-    attachmentIds: attachmentIdsSchema,
     // Up to three plain lines a person can read at a glance (#report-summary). Named for its rule: plain text (#1669).
     summaryPlaintext: reportSummarySchema,
     /**
@@ -70,111 +65,15 @@ export const createTicketSchema = createBugSchema
   })
   .strict();
 
-/** Files the agent's owner uploaded, by id (all must link) or linked from the text (best effort). */
-async function linkAgentTicketAttachments(
-  tx: Prisma.TransactionClient,
-  agent: AgentContext,
-  input: { requested?: string[]; text: string; bugId: string },
-): Promise<void> {
-  const target = { bugId: input.bugId };
-  const requested = [...new Set(input.requested ?? [])];
-  if (requested.length > 0) {
-    const linked = await linkAttachments(tx, { ids: requested, uploaderId: agent.ownerId, ...target });
-    if (linked !== requested.length) {
-      throw new IssueApiError(422, "One or more attachmentIds weren't found, belong to someone else, or are already attached.");
-    }
-  }
-  const referenced = attachmentIdsInMarkdown(input.text).filter((id) => !requested.includes(id));
-  if (referenced.length > 0) {
-    await linkAttachments(tx, { ids: referenced, uploaderId: agent.ownerId, ...target });
-  }
-}
-
-/**
- * The create body (#722): JSON, or multipart/form-data with the same JSON in a
- * `payload` part and up to 5 `file` parts. Every file is checked before any is
- * stored, so one bad file creates nothing. Stored files join `attachmentIds`;
- * `digests` (their SHA-256) stand in for those new ids in the idempotency
- * hash, so a replay with the same files matches.
- */
-async function ticketCreateBody(agent: AgentContext, request: NextRequest, llmStructured: boolean): Promise<{ body: unknown; uploaded: string[]; digests: string[] }> {
-  const type = request.headers.get("content-type") ?? "";
-  if (!type.toLowerCase().startsWith("multipart/form-data")) return { body: await issueJson(request), uploaded: [], digests: [] };
-  const read = await readLimitedMultipart(request, MAX_ATTACHMENTS_PER_ITEM * MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES);
-  if (!read.ok) {
-    const message = read.reason === "too-large" ? "Over the size limit: up to 5 files of 5 MB each (10 MB for audio)." : "Send multipart/form-data with a `payload` part and `file` parts.";
-    throw new IssueApiError(read.status, message);
-  }
-  const raw = read.form.get("payload") ?? (llmStructured ? "{}" : null);
-  if (typeof raw !== "string") throw new IssueApiError(400, "Send the JSON fields as a `payload` part.");
-  let body: Record<string, unknown>;
-  try {
-    body = JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    throw new IssueApiError(400, "The `payload` part is not valid JSON.");
-  }
-  if (!body || Array.isArray(body) || typeof body !== "object") throw new IssueApiError(400, "Send an object as the payload.");
-  if (findSecrets(raw).length) throw new IssueApiError(422, "Remove credentials from the report before filing.");
-  const audio = llmStructured ? read.form.getAll("audio") : [];
-  if (audio.some(part => typeof part === "string")) throw new IssueApiError(415, "Attach a recording as a file.");
-  const files = [...read.form.getAll("file"), ...audio]
-    .filter((part): part is File => typeof part !== "string");
-  const existing = Array.isArray(body.attachmentIds) ? body.attachmentIds : [];
-  if (existing.length + files.length > MAX_ATTACHMENTS_PER_ITEM) {
-    throw new IssueApiError(422, `At most ${MAX_ATTACHMENTS_PER_ITEM} attachments per ticket.`);
-  }
-  const checked: { bytes: Uint8Array; filename: string; contentType: string }[] = [];
-  for (const file of files) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const check = checkAttachment(bytes, file.name);
-    if (!check.ok) throw new IssueApiError(check.reason === "too-large" ? 413 : 415, `${file.name}: ${check.error}`);
-    if (audio.includes(file) && check.kind !== "audio") throw new IssueApiError(415, "The audio part must be a recording.");
-    checked.push({ bytes, filename: check.filename, contentType: check.contentType });
-  }
-  const uploaded: string[] = [];
-  for (const file of checked) {
-    const saved = await prisma.attachment.create({
-      data: { uploaderId: agent.ownerId, filename: file.filename, contentType: file.contentType, size: file.bytes.byteLength, data: Buffer.from(file.bytes) },
-      select: { id: true },
-    });
-    uploaded.push(saved.id);
-  }
-  const digests = checked.map((file) => createHash("sha256").update(file.bytes).digest("hex"));
-  return { body: { ...body, attachmentIds: [...existing, ...uploaded] }, uploaded, digests };
-}
-
-/** Removes files a failed or replayed multipart create stored and nothing took. */
-async function dropUnused(uploaded: string[]): Promise<void> {
-  if (!uploaded.length) return;
-  await prisma.attachment
-    .deleteMany({ where: { id: { in: uploaded }, bugId: null, commentId: null } })
-    .catch((error: unknown) => console.error("[file-ticket] dropping unused uploads failed", error));
-}
-
 /**
  * `POST /api/v1/issues`, and `POST /api/v1/issues/llm-structured` with `llmStructured` (#llm-budget): the same create,
  * with Ziki's LLM writing the title and description up first, charged to the organisation's daily LLM allowance.
  */
 export async function createAgentTicket(agent: AgentContext, request: NextRequest, options: { llmStructured?: boolean } = {}) {
-  const { body, uploaded, digests } = await ticketCreateBody(agent, request, options.llmStructured === true);
-  try {
-    const response = await createTicketFromBody(agent, request, body, uploaded, digests, options.llmStructured === true);
-    if (response.status !== 201) await dropUnused(uploaded);
-    return response;
-  } catch (error) {
-    await dropUnused(uploaded);
-    throw error;
-  }
-}
-
-async function createTicketFromBody(agent: AgentContext, request: NextRequest, body: unknown, uploaded: string[], digests: string[], llmStructured: boolean) {
-  const parts = llmStructured ? z.object({ attachmentIds: attachmentIdsSchema }).safeParse(body) : null;
-  const ids = parts?.success ? parts.data.attachmentIds : undefined;
-  // Include linked recordings for a replay. Ownership is checked again by the
-  // atomic link, so a new submission cannot reuse another ticket's files.
-  const voice = !!(ids?.length && await prisma.attachment.findFirst({
-    where: { id: { in: ids }, uploaderId: agent.ownerId, contentType: { startsWith: "audio/" } }, select: { id: true },
-  }));
+  const { llmStructured = false } = options;
+  const { body, files } = await agentCallBody(agent, request, "issues.create");
+  // A recording on its own is a report: the rest is written from what it says.
+  const voice = llmStructured && files.some((file) => file.kind === "audio");
   const defaults = voice ? {
     title: VOICE_TITLE,
     summaryPlaintext: VOICE_SUMMARY,
@@ -208,21 +107,20 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
     throw new IssueApiError(403, message, { error: "type_not_allowed", message, field: "typeId" });
   }
   const vettedHold: { claim: { claimId: string; claimStatus: "active"; claimedAt: string } | null } = { claim: null };
-  const referencedIds = [...new Set(input.attachmentIds?.filter(id => !uploaded.includes(id)))];
+  const digests = files.map((file) => file.digest);
   const requestHash = hashCreateRequest({
     projectId: scope.projectId,
     beneficiaryUserId,
     title: input.title,
     summary: input.summaryPlaintext,
-    description: input.description,
-    proofLinks: input.proofLinks,
+    description: withFileDigests(input.description, files),
+    proofLinks: input.proofLinks?.map((link) => withFileDigests(link, files)),
     typeId: input.typeId ?? null,
     acknowledgeSimilar: input.acknowledgeSimilar ?? null,
     // Product requests hash as they always did, so their keys keep replaying.
     ...(track === "marketing" ? { track, rationale } : {}),
     ...(input.alreadyVetted ? { alreadyVetted: true, vettedNote: input.vettedNote } : {}),
-    // Files sent in this request hash by content, not by the ids they were just given (#722).
-    ...(referencedIds.length ? { attachmentIds: voice ? referencedIds : referencedIds.sort() } : {}),
+    // Files hash by content, not by the ids they were just given (#722).
     ...(digests.length ? { files: voice ? digests : [...digests].sort() } : {}),
     ...(input.assetId ? { assetId: input.assetId } : {}),
     ...(input.security ? { security: input.security.severity } : {}),
@@ -247,6 +145,7 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
     ...(llmStructured && !skipLlm && !voice
       ? { prepare: async () => { llm.outcome = await structureForAgent(agent, scope.organisationId, input); } }
       : {}),
+    ...(files.length ? { transaction: FILE_TRANSACTION } : {}),
     insert: async (tx, policy) => {
       const member = await tx.membership.findUnique({
         where: { organisationId_userId: { organisationId: scope.organisationId, userId: beneficiaryUserId } },
@@ -292,9 +191,9 @@ async function createTicketFromBody(agent: AgentContext, request: NextRequest, b
       if (severity) {
         await createFinding(tx, { ...scope, bugId: ticket.id, reporterId: beneficiaryUserId, severity, title, summary: input.summaryPlaintext, description });
       }
-      await linkAgentTicketAttachments(tx, agent, { requested: input.attachmentIds, text: description, bugId: ticket.id });
+      const stored = await storeCallFiles(tx, files, { uploaderId: agent.ownerId, organisationId: scope.organisationId, bugId: ticket.id });
       if (!severity && track === "product") {
-        const queued = await queueAudio(tx, ticket.id, null, [...(input.attachmentIds ?? []), ...attachmentIdsInMarkdown(description)], voice);
+        const queued = await queueAudio(tx, ticket.id, null, stored, voice);
         if (voice && !queued) throw new IssueApiError(422, "This recording cannot be sent for transcription.");
       }
       await audit(agent, "issue.created", `issue:${ticket.id}`, { beneficiaryUserId, number: ticket.number }, { db: tx, bugId: ticket.id });

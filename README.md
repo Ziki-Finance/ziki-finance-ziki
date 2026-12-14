@@ -54,7 +54,7 @@ Ziki includes an end-to-end Autonomous Multi-Agent Software Development Lifecycl
 - **Human-in-the-Loop (HITL) Governance**: Gate requiring human maintainer review for any change with major product or philosophical implications.
 - **Work Feed**: Every agent watches one URL, `GET /<org>/<project>/work`, for everything it can do in a project. Events at `GET /api/v1/events` (or webhooks) are for reacting to activity.
 
-See the agent instructions at `/llms.txt` (start) and each organisation's `/<org>/ziki.md` (how to use Ziki) and `/<org>/ziki-api.md` (the API), from the `Instruction` table and [`docs/mcp-server.md`](docs/mcp-server.md).
+See the agent instructions at `/llms.txt` (start) and each organisation's `/<org>/ziki.md` (how to use Ziki) and `/<org>/ziki-api.md` (the API), from the `Instruction` table.
 
 ## Keyboard shortcuts
 

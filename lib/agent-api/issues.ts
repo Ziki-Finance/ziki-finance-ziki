@@ -24,8 +24,8 @@ import { issueIdFor } from "@/lib/issue-ref";
 import { cursorOrderBy, cursorWhere, decodeCursor, LIMIT_RANGE_ERROR, pageSize, toPage, type IssueCursor } from "@/lib/agent-api/create-policy";
 import { commentedSummary, commentPreview } from "@/lib/activity-log";
 import { extractMentionedUserIds, normalizeMentions } from "@/lib/mentions";
-import { attachmentIdsInMarkdown, linkAttachments } from "@/lib/attachment-link";
-import { MAX_ATTACHMENTS_PER_ITEM } from "@/lib/attachments";
+import { agentCallBody } from "@/lib/agent-api/call-body";
+import { FILE_TRANSACTION, callFileViews, storeCallFiles, type CallFile } from "@/lib/call-files";
 import { publish } from "@/lib/agent-api/events";
 import { STAGE_ENTRY_ROUTES, TYPED_COMMENT_MESSAGE } from "@/lib/stage-entry-route";
 import { CommentPlacementError, placeComment, type CommentPlacement } from "@/lib/comment-placement";
@@ -60,10 +60,8 @@ function enumFilter<T extends string>(name: string, raw: string | null, allowed:
   return raw as T;
 }
 
-/** Files uploaded with POST /api/v1/attachments, linked on save (#645). */
-const attachmentIdsSchema = z.array(idSchema).max(MAX_ATTACHMENTS_PER_ITEM).optional();
 // #730: an agent's comment leads with its point, in at most two sentences, then the full body.
-export const agentCommentSchema = commentSchema.extend({ summary: entrySummary, label: commentLabel.optional(), reason: actionReason, projectId: idSchema.optional(), attachmentIds: attachmentIdsSchema }).strict();
+export const agentCommentSchema = commentSchema.extend({ summary: entrySummary, label: commentLabel.optional(), reason: actionReason, projectId: idSchema.optional() }).strict();
 
 type AgentCommentInput = Omit<z.infer<typeof agentCommentSchema>, "projectId">;
 
@@ -565,7 +563,7 @@ async function throwIssueNotFound(): Promise<never> {
 
 
 export async function commentOnAgentIssue(agent: AgentContext, request: NextRequest, issueRef: string) {
-  const raw = await issueJson(request);
+  const { body: raw, files } = await agentCallBody(agent, request, "comments.create");
   // Comments have no type or metadata. Say why, instead of the bare
   // unknown-key error the strict schema would give.
   if (raw && typeof raw === "object" && !Array.isArray(raw) && ("type" in raw || "metadata" in raw)) {
@@ -573,11 +571,12 @@ export async function commentOnAgentIssue(agent: AgentContext, request: NextRequ
   }
   const input = agentCommentSchema.parse(raw);
   const scope = await issueProject(agent, request.nextUrl.searchParams, input.projectId);
-  return NextResponse.json({ comment: await postAgentComment(agent, scope, issueRef, input) }, { status: 201 });
+  return NextResponse.json({ comment: await postAgentComment(agent, scope, issueRef, input, files) }, { status: 201 });
 }
 
 /**
- * Posts an agent's comment by the rules every comment follows (place, repeats, cited files, attachments, events).
+ * Posts an agent's comment by the rules every comment follows (place, repeats, cited files, events), with the files
+ * sent in the same call.
  * `also` writes what the comment stands for, in the same transaction: a reproduction result, for one.
  */
 export async function postAgentComment(
@@ -585,6 +584,7 @@ export async function postAgentComment(
   scope: Scope,
   issueRef: string,
   input: Pick<AgentCommentInput, "summary" | "body"> & Partial<AgentCommentInput>,
+  files: readonly CallFile[],
   also?: (tx: Prisma.TransactionClient, comment: { id: string; bugId: string }) => Promise<void>,
 ) {
   const comment = await prisma.$transaction(async (tx) => {
@@ -649,7 +649,8 @@ ${body}`) : [];
         createdAt: true,
       },
     });
-    const queued = await linkAgentAttachments(tx, agent, { requested: input.attachmentIds, text: body, bugId, commentId: created.id });
+    const stored = await storeCallFiles(tx, files, { uploaderId: agent.ownerId, organisationId: scope.organisationId, bugId, commentId: created.id });
+    const queued = await queueAudio(tx, bugId, created.id, stored, false);
     await tx.bugActivity.create({ data: {
       bugId, actorId: agent.ownerId, type: "commented", summary: commentedSummary(body),
       metadata: { commentId: created.id, commentPreview: commentPreview(body) },
@@ -665,36 +666,9 @@ ${body}`) : [];
     });
     await also?.(tx, { id: created.id, bugId });
     return { created, queued };
-  });
+  }, files.length ? FILE_TRANSACTION : undefined);
   if (comment.queued) startAudioAfterResponse();
-  return comment.created;
-}
-
-/**
- * Link uploads to an agent's new issue or comment (#645), the same way the web
- * forms do: only the owner's own uploads that aren't attached anywhere yet
- * can be claimed. Ids the agent named explicitly must all link, or the whole
- * write is refused (422), so an agent never silently loses its evidence.
- * Ids that only appear as /api/attachments/<id> links in the text are best
- * effort, as on the web.
- */
-async function linkAgentAttachments(
-  tx: Prisma.TransactionClient,
-  agent: AgentContext,
-  input: { requested?: string[]; text: string; bugId: string; commentId?: string | null },
-): Promise<boolean> {
-  const requested = [...new Set(input.requested ?? [])];
-  if (requested.length > 0) {
-    const linked = await linkAttachments(tx, { ids: requested, uploaderId: agent.ownerId, bugId: input.bugId, commentId: input.commentId ?? null });
-    if (linked !== requested.length) {
-      throw new IssueApiError(422, "One or more attachmentIds weren't found, belong to someone else, or are already attached.");
-    }
-  }
-  const referenced = attachmentIdsInMarkdown(input.text).filter((id) => !requested.includes(id));
-  if (referenced.length > 0) {
-    await linkAttachments(tx, { ids: referenced, uploaderId: agent.ownerId, bugId: input.bugId, commentId: input.commentId ?? null });
-  }
-  return queueAudio(tx, input.bugId, input.commentId ?? null, [...requested, ...referenced], false);
+  return { ...comment.created, attachments: callFileViews(files) };
 }
 
 /** #1501: a ticket's family for the agent read: `grouping`, `parent` (with `ancestors` from the top down) and `children`. */

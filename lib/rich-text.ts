@@ -4,7 +4,7 @@
  */
 
 const MARKDOWN_HINT =
-  /(\*\*|__|`|~~|https?:\/\/|^\s*[-*+] |^\s*[-*+] \[[ xX]\] |^\s*\d+\. |\[.+\]\((?:https?:\/\/|mailto:|\/api\/attachments\/)|^\s*> |^#{1,6}\s|^\s*(?:-\s*){3,}$|^\s*\|.*\|\s*$|\*[^*\s][^*]*\*|(?<![\w])_[^_\s][^_]*_(?![\w]))/m;
+  /(\*\*|__|`|~~|https?:\/\/|^\s*[-*+] |^\s*[-*+] \[[ xX]\] |^\s*\d+\. |\[.+\]\((?:https?:\/\/|mailto:|\/api\/attachments\/|blob:)|^\s*> |^#{1,6}\s|^\s*(?:-\s*){3,}$|^\s*\|.*\|\s*$|\*[^*\s][^*]*\*|(?<![\w])_[^_\s][^_]*_(?![\w]))/m;
 
 /** True when text likely contains Markdown we should render (vs plain wrap). */
 export function looksLikeMarkdown(text: string): boolean {
@@ -224,6 +224,8 @@ const INLINE_IMAGE_HOSTS = new Set([
  * read time (tracking pixels, #119), so only https GitHub image hosts load.
  */
 export function inlineImageSrc(url: string): string | null {
+  // A picture the browser holds for a text not sent yet, in the editor's preview. Only this page can have made it.
+  if (/^blob:https?:\/\//i.test(url.trim())) return url.trim();
   const href = safeHref(url);
   if (!href) return null;
   // Our own uploads (#305): same origin, so nothing is leaked by loading them.
@@ -290,7 +292,7 @@ export function cleanTrailingUrl(rawUrl: string): { href: string; trailing: stri
  * produce (#724).
  */
 export const INLINE_RE =
-  /(!?\[(?:[^\]\\]|\\.)*\]\((?:https?:\/\/|mailto:|\/api\/attachments\/)[^)\s]*\)|`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\s][^*]*\*|(?<![\w])_[^_\s][^_]*_(?![\w])|(?<![\w/.-])(https?:\/\/[^\s<>"]+))/g;
+  /(!?\[(?:[^\]\\]|\\.)*\]\((?:https?:\/\/|mailto:|\/api\/attachments\/|blob:)[^)\s]*\)|`[^`]+`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\s][^*]*\*|(?<![\w])_[^_\s][^_]*_(?![\w])|(?<![\w/.-])(https?:\/\/[^\s<>"]+))/g;
 
 export const MARKDOWN_TARGET_RE = /^(!?)\[((?:[^\]\\]|\\.)*)\]\(([^)\s]+)\)$/;
 

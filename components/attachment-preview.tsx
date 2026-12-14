@@ -108,6 +108,10 @@ function PreviewBody({ file }: { file: PreviewAttachment }) {
   if (kind === "pdf") {
     return <iframe src={file.url} title={file.filename} className="h-[calc(92vh-52px)] w-full border-0 bg-white" />;
   }
+  if (kind === "video") {
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a person's own recording has no caption track to offer; the header names it.
+    return <video controls preload="metadata" src={file.url} className="max-h-[calc(92vh-52px)] w-full" aria-label={`Play ${file.filename}`} />;
+  }
   if (kind === "audio") {
     return (
       <div className="flex w-full flex-col items-center gap-3 px-8 py-12">
