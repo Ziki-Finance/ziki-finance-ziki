@@ -59,19 +59,23 @@ describe("what an idle agent says (#1725)", () => {
   });
 });
 
-describe("All agents' order (#1740)", () => {
-  const row = (name: string, deliveredInAll: number, activity?: { recentAt: number | null; weekScore: number }) => ({ id: name, name, deliveredInAll, activity });
+describe("All agents' order", () => {
+  const row = (name: string, status: string, deliveredLastWeek: number, deliveredInAll: number, inProgress = 0) =>
+    ({ id: name, name, status, deliveredInAll, activity: { recentAt: null, deliveredLastWeek, weekScore: deliveredLastWeek + inProgress } });
 
-  it("keeps the last 12 hours first, then goes by what each delivered in all, then by name", () => {
-    const now = Date.now();
+  it("puts those at work first by their last 7 days, then everyone else by what each delivered in all", () => {
     const rows = [
-      row("twelve", 12, { recentAt: null, weekScore: 9 }),
-      row("none-b", 0),
-      row("earlier", 500, { recentAt: now - 5 * HOUR, weekScore: 3 }),
-      row("eighty", 80),
-      row("none-a", 0),
-      row("latest", 1, { recentAt: now - HOUR, weekScore: 1 }),
+      row("offline-most", "offline", 0, 500),
+      row("idle-nothing", "idle", 0, 80),
+      row("holding", "working", 0, 2, 1),
+      row("offline-this-week", "offline", 3, 100),
+      row("busy", "idle", 9, 12),
+      row("steady", "working", 4, 300, 1),
+      row("none-b", "offline", 0, 0),
+      row("none-a", "offline", 0, 0),
     ];
-    expect(rows.sort(compareInAllAgents).map((r) => r.name)).toEqual(["latest", "earlier", "eighty", "twelve", "none-a", "none-b"]);
+    expect(rows.sort(compareInAllAgents).map((r) => r.name)).toEqual(
+      ["busy", "steady", "holding", "offline-most", "offline-this-week", "idle-nothing", "none-a", "none-b"],
+    );
   });
 });

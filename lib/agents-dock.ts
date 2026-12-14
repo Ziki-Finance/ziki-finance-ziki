@@ -67,18 +67,20 @@ export function compareByActivity(
   return (b?.weekScore ?? 0) - (a?.weekScore ?? 0);
 }
 
+/** What All agents sorts an agent by. */
+type InAllAgents = { id: string; name: string; status: string; activity: (NonNullable<GroupSignals> & { deliveredLastWeek?: number }) | null | undefined; deliveredInAll: number };
+
 /**
- * All agents' order (#1740): whoever picked up or delivered something in the last 12 hours first, as in the bar; then
- * everyone else by what they delivered in this organisation in all, the most first. Ties go to the name, then the id.
+ * All agents' order: first those at work, shown in green: not offline, and delivered something in the last 7 days or
+ * have a ticket in progress; the most delivered in those 7 days first. Then everyone else by what they delivered in
+ * this organisation in all. Ties go to everything delivered, then the name, then the id.
  */
-export function compareInAllAgents(
-  a: { id: string; name: string; activity: GroupSignals; deliveredInAll: number },
-  b: { id: string; name: string; activity: GroupSignals; deliveredInAll: number },
-): number {
-  const aRecent = activityGroup(a.activity) === "recent";
-  const bRecent = activityGroup(b.activity) === "recent";
-  if (aRecent !== bRecent) return aRecent ? -1 : 1;
-  return (aRecent ? compareByActivity(a.activity, b.activity) : b.deliveredInAll - a.deliveredInAll) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+export function compareInAllAgents(a: InAllAgents, b: InAllAgents): number {
+  const atWork = (agent: InAllAgents) => agent.status === "working" || (agent.status !== "offline" && isActive(agent.activity));
+  const aAtWork = atWork(a);
+  if (aAtWork !== atWork(b)) return aAtWork ? -1 : 1;
+  const lastWeek = aAtWork ? (b.activity?.deliveredLastWeek ?? 0) - (a.activity?.deliveredLastWeek ?? 0) : 0;
+  return lastWeek || b.deliveredInAll - a.deliveredInAll || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 }
 
 /**

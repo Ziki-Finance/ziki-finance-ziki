@@ -55,8 +55,8 @@ const heldIssue = (agent: DashboardAgent) => (agent.status === "working" || agen
 
 /**
  * All agents (#1723): every agent in the organisation you are in, your own and everyone else's, offline ones too, so
- * nothing the agents bar leaves out is lost. Whoever picked up or delivered something in the last 12 hours comes first
- * (#1725), then everyone else by what they delivered in all (#1740). Choose some to remove them together.
+ * nothing the agents bar leaves out is lost. Those at work come first, then everyone else by what they delivered in all
+ * (compareInAllAgents). Choose some to remove them together.
  */
 export default async function AllAgentsPage() {
   const user = await requireUser();
@@ -99,15 +99,15 @@ export default async function AllAgentsPage() {
   const deliveredInAll = new Map(everDelivered.map((row) => [row.agentId, row._count.bugId]));
   const ownerOf = new Map(owners.map((row) => [row.id, row.owner.name ?? row.owner.email.split("@")[0]]));
   const activityOf = (id: string): AgentActivity | undefined => lately.get(id);
-  const orderOf = ({ agent }: (typeof everyone)[number]) => ({ id: agent.id, name: agent.name, activity: activityOf(agent.id), deliveredInAll: deliveredInAll.get(agent.id) ?? 0 });
+  const orderOf = ({ agent }: (typeof everyone)[number]) => ({ id: agent.id, name: agent.name, status: agent.status, activity: activityOf(agent.id), deliveredInAll: deliveredInAll.get(agent.id) ?? 0 });
   const rows = everyone.sort((a, b) => compareInAllAgents(orderOf(a), orderOf(b)));
   // Your own agents, or anyone's when you are an admin: the single removals' rule (lib/agents/agent-removal.ts).
   const selectable = rows.filter(({ yours }) => isAdmin || yours).map(({ agent }) => agent.id);
   const canSelect = selectable.length > 0 && (isAdmin || organisation.projects.length > 0);
 
-  // The office over the list (#1723): each agent in its cubicle, in the list's order. Only those that hold work now or
-  // have delivered here (#1742): the rest are in the list alone.
-  const inOffice = rows.filter(({ agent }) => heldIssue(agent) || (activityOf(agent.id)?.inProgress ?? 0) > 0 || (deliveredInAll.get(agent.id) ?? 0) > 0);
+  // The office over the list (#1723): each agent in its cubicle, in the list's order. Only those that
+  // delivered something in the last 7 days, the number beside each name: the rest are in the list alone.
+  const inOffice = rows.filter(({ agent }) => (activityOf(agent.id)?.deliveredLastWeek ?? 0) > 0);
   const office: OfficeAgent[] = inOffice.map(({ agent }) => {
     const activity = activityOf(agent.id);
     const deliveredLastWeek = activity?.deliveredLastWeek ?? 0;

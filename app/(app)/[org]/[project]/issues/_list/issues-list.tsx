@@ -109,7 +109,7 @@ import { liveCheck, liveConfirmLabel, liveFactLabel, type LiveCheck } from "@/li
 import { latestPullRequestReports } from "@/lib/agent-api/pull-request-report";
 import { PROJECT_REPOSITORIES_SELECT, repoForPullRequest } from "@/lib/github/project-repositories";
 import { IssueRowStatus } from "@/components/issue-row-status";
-import { triagePending } from "@/lib/triage-labels";
+import { TRIAGE_STATUS_LABELS, TRIAGE_STATUSES, triagePending, triageStatusWhere, type TriageStatus } from "@/lib/triage-labels";
 import { DELIVERED_MEANING } from "@/lib/labels";
 import { mergePathOf } from "@/lib/merge-history";
 import { IssuesToolsToggle } from "@/components/issues-tools-toggle";
@@ -190,6 +190,8 @@ const FEED_SECTION_STEPS: Record<FeedSection, readonly Substatus[]> = {
   needs: ["requires_review", "on_dev", "on_staging", "on_prod", "published", "force_merged"],
 };
 const OVERVIEW_STEP_PARAM = "step";
+/** Todo in full, narrowed to one triage status (`?triage=`): its bar has these in place of its one status, Open. */
+const OVERVIEW_TRIAGE_PARAM = "triage";
 /** How many suggestions the Human Review tab shows on a page (pages under it). */
 const NEW_TICKETS_SHOWN = 30;
 /** A feed card's holding claim, with what its clocks need (#claims). */
@@ -679,8 +681,12 @@ export async function IssuesList({
   const overviewSection: FeedSection | null = overviewTab === "all" ? FEED_SECTIONS.find(({ key }) => key === sectionParam)?.key ?? null : null;
   const stepParam = toSingleQueryParam(params[OVERVIEW_STEP_PARAM]);
   const overviewStep: Substatus | null = overviewSection ? FEED_SECTION_STEPS[overviewSection].find((step) => step === stepParam) ?? null : null;
+  // Marketing's tickets aren't triaged.
+  const triageFilters = overviewSection === "waiting" && area !== "marketing";
+  const triageParam = toSingleQueryParam(params[OVERVIEW_TRIAGE_PARAM]);
+  const overviewTriage: TriageStatus | null = triageFilters ? TRIAGE_STATUSES.find((value) => value === triageParam) ?? null : null;
   type FeedGroup = { key: FeedSection; title: string; count: number; items: WorkFeedItem[]; hint?: string | null };
-  const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>(), approvals: {} as WorkFeedApprovals };
+  const emptyFeed = { items: [] as WorkFeedItem[], groups: null as FeedGroup[] | null, total: 0, page: 1, counts: new Map<string, number>(), steps: new Map<Substatus, number>(), triage: new Map<TriageStatus, number>(), approvals: {} as WorkFeedApprovals };
   // Human Review (#ideas-section): everything still at the idea stage, the ideas Jev held for review included, this project's open ideas newest first,
   // each with Approve while you may review it (#jev-review; marked once you approved it). The one the chat just filed flashes there.
   // On the organisation-wide list (every project), every project's ideas.
@@ -846,9 +852,14 @@ export async function IssuesList({
               return { key, title, count, items, hint: key === "needs" ? DELIVERED_MEANING : null };
             }));
             const approvals: WorkFeedApprovals = Object.assign({}, ...(await Promise.all(FEED_SECTIONS.map(({ key }) => approvalsIn(db, key, where)))));
-            return { items: [], groups, total: 0, page: 1, counts, steps: new Map<Substatus, number>(), approvals };
+            return { items: [], groups, total: 0, page: 1, counts, steps: new Map<Substatus, number>(), triage: new Map<TriageStatus, number>(), approvals };
           }
-          const wholeSection: Prisma.BugWhereInput = { AND: [where, feedSectionWhere(overviewSection)] };
+          // Todo narrowed to one triage status (`?triage=`), with each one's count.
+          const scope: Prisma.BugWhereInput = overviewTriage ? { AND: [where, triageStatusWhere(overviewTriage)] } : where;
+          const triage = new Map<TriageStatus, number>(triageFilters
+            ? await Promise.all(TRIAGE_STATUSES.map(async (value) => [value, await db.bug.count({ where: { AND: [where, feedSectionWhere(overviewSection), triageStatusWhere(value)] } })] as const))
+            : []);
+          const wholeSection: Prisma.BugWhereInput = { AND: [scope, feedSectionWhere(overviewSection)] };
           // The steps bar (`?step=`): the section narrowed to one status, with every status's count.
           const sectionWhere: Prisma.BugWhereInput = overviewStep ? { AND: [wholeSection, { substatus: overviewStep }] } : wholeSection;
           const [bySubstatus, ...sectionCounts] = await Promise.all([
@@ -879,8 +890,8 @@ export async function IssuesList({
               })();
           const items = rows.map((row) => toItem(row, overviewSection));
           if (overviewSection === "needs" && page === 1 && items[0]) items[0] = { ...items[0], justDelivered: true };
-          const approvals = await approvalsIn(db, overviewSection, overviewStep ? { AND: [where, { substatus: overviewStep }] } : where);
-          return { items, groups: null, total, page, counts, steps, approvals };
+          const approvals = await approvalsIn(db, overviewSection, overviewStep ? { AND: [scope, { substatus: overviewStep }] } : scope);
+          return { items, groups: null, total, page, counts, steps, triage, approvals };
         }
         // Human Review lists ideas only (above), no issues; the Coming soon tabs list nothing.
         if (overviewTab === "features" || COMING_SOON[overviewTab]) return emptyFeed;
@@ -892,12 +903,12 @@ export async function IssuesList({
           db.bug.groupBy({ by: ["status"], where, _count: { _all: true } }),
         ]);
         const counts = new Map(byStatus.map((group) => [group.status as string, group._count._all]));
-        return { items: rows.map((row) => toItem(row, null)), groups: null, total, page, counts, steps: new Map<Substatus, number>(), approvals: {} };
+        return { items: rows.map((row) => toItem(row, null)), groups: null, total, page, counts, steps: new Map<Substatus, number>(), triage: new Map<TriageStatus, number>(), approvals: {} };
       }, emptyFeed)
     : emptyFeed;
   // An Overview tab's address, with the Status filter when one is picked.
-  const overviewHref = (tab: OverviewTab, state: string | null, mine: boolean = isMyWorkTab, section: FeedSection | null = null, step: Substatus | null = null) =>
-    listHref(new URLSearchParams({ status: YOUR_WORK_STATUS, ...(tab === "all" ? {} : { [OVERVIEW_TAB_PARAM]: tab }), ...(state ? { [OVERVIEW_STATE_PARAM]: state } : {}), ...(mine ? { [OVERVIEW_MINE_PARAM]: "1" } : {}), ...(section ? { [OVERVIEW_SECTION_PARAM]: section } : {}), ...(section && step ? { [OVERVIEW_STEP_PARAM]: step } : {}) }));
+  const overviewHref = (tab: OverviewTab, state: string | null, mine: boolean = isMyWorkTab, section: FeedSection | null = null, step: Substatus | null = null, triage: TriageStatus | null = null) =>
+    listHref(new URLSearchParams({ status: YOUR_WORK_STATUS, ...(tab === "all" ? {} : { [OVERVIEW_TAB_PARAM]: tab }), ...(state ? { [OVERVIEW_STATE_PARAM]: state } : {}), ...(mine ? { [OVERVIEW_MINE_PARAM]: "1" } : {}), ...(section ? { [OVERVIEW_SECTION_PARAM]: section } : {}), ...(section && step ? { [OVERVIEW_STEP_PARAM]: step } : {}), ...(section && triage ? { [OVERVIEW_TRIAGE_PARAM]: triage } : {}) }));
   // The same Overview tab in another project, or every project.
   const overviewProjectHref = (target: ProjectRef) =>
     listHrefIn(target, new URLSearchParams({ status: YOUR_WORK_STATUS, ...(overviewTab === "all" ? {} : { [OVERVIEW_TAB_PARAM]: overviewTab }), ...(overviewState ? { [OVERVIEW_STATE_PARAM]: overviewState } : {}), ...(isMyWorkTab ? { [OVERVIEW_MINE_PARAM]: "1" } : {}) }));
@@ -965,7 +976,15 @@ export async function IssuesList({
   ) : null;
   // The section's statuses under the breadcrumbs (#work-feed-sections): click one to see only it, again to see them all.
   // Every status of the section, empty ones too, so each section has the same bar.
-  const sectionSteps = overviewSection
+  // Todo has one status, so its bar has the triage statuses instead.
+  const sectionSteps = triageFilters
+    ? TRIAGE_STATUSES.map((value) => ({
+        label: TRIAGE_STATUS_LABELS[value],
+        count: feed.triage.get(value) ?? 0,
+        href: overviewHref("all", null, isMyWorkTab, overviewSection, null, value === overviewTriage ? null : value),
+        selected: value === overviewTriage,
+      }))
+    : overviewSection
     ? FEED_SECTION_STEPS[overviewSection]
         .map((step) => ({
           label: substatusLabel[step],
@@ -992,7 +1011,7 @@ export async function IssuesList({
       {/* The statuses get a row of their own under the breadcrumbs and Projects, centred across the card. */}
       {sectionCrumbs ? (
         <div className="order-last mt-2 basis-full">
-          <StatusStepper steps={sectionSteps} />
+          <StatusStepper steps={sectionSteps} label={triageFilters ? "Filter by triage status" : undefined} />
         </div>
       ) : null}
     </>
@@ -1796,7 +1815,7 @@ export async function IssuesList({
             // One section in full has the same bar over its cards as on the Work Feed.
             section={overviewSection ? {
               key: overviewSection,
-              title: `${FEED_SECTIONS.find(({ key }) => key === overviewSection)?.title}${overviewStep ? ` · ${substatusLabel[overviewStep]}` : ""}`,
+              title: `${FEED_SECTIONS.find(({ key }) => key === overviewSection)?.title}${overviewTriage ? ` · ${TRIAGE_STATUS_LABELS[overviewTriage]}` : overviewStep ? ` · ${substatusLabel[overviewStep]}` : ""}`,
               count: feed.total,
             } : undefined}
             // #1737: Approve all and Select tickets, and where those tickets are, for the question before it.
@@ -1831,8 +1850,8 @@ export async function IssuesList({
               <ComingSoonPanel {...COMING_SOON[overviewTab]!} />
             ) : (
               <WhimsicalEmptyState
-                title={OVERVIEW_EMPTY[overviewTab].title}
-                description={OVERVIEW_EMPTY[overviewTab].description}
+                title={overviewTriage ? `Nothing in Todo is ${TRIAGE_STATUS_LABELS[overviewTriage].toLowerCase()}` : OVERVIEW_EMPTY[overviewTab].title}
+                description={overviewTriage ? `Click ${TRIAGE_STATUS_LABELS[overviewTriage]} again to see all of Todo.` : OVERVIEW_EMPTY[overviewTab].description}
                 showClear={false}
                 showCreate={false}
               />
@@ -1850,8 +1869,8 @@ export async function IssuesList({
               />
             ) : undefined) : feed.total > FEED_PAGE_SIZE ? (
               <PaginationControls
-                basePath={overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep).split("?")[0]}
-                queryParams={Object.fromEntries(new URLSearchParams(overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep).split("?")[1] ?? ""))}
+                basePath={overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep, overviewTriage).split("?")[0]}
+                queryParams={Object.fromEntries(new URLSearchParams(overviewHref(overviewTab, overviewState, isMyWorkTab, overviewSection, overviewStep, overviewTriage).split("?")[1] ?? ""))}
                 page={feed.page}
                 totalPages={Math.ceil(feed.total / FEED_PAGE_SIZE)}
                 totalCount={feed.total}
