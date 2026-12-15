@@ -2,6 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ListBox, ListBoxItem } from "react-aria-components";
+import {
+  createColumnHelper,
+  createSortedRowModel,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  tableFeatures,
+  useTable,
+} from "@tanstack/react-table";
 import { RowAge } from "@/components/issue-row-meta";
 import { marketingAssetPath, type ProjectRef } from "@/lib/project-paths";
 import { AddAsset } from "./add-asset";
@@ -17,7 +27,7 @@ function newLabel(name: string): string {
 
 /**
  * The inbox icon in the Marketing task list's top row (#marketing-assets): it opens the assets in place of the tasks
- * (`?assets=1`), and closes them again.
+ * (`/<org>/marketing/assets`), and closes them again.
  */
 export function AssetsButton({ href, on, count }: { href: string; on: boolean; count: number }) {
   return (
@@ -58,6 +68,27 @@ function barTone(at: number): string {
   const mix = scaled - index;
   const [from, to] = [BAR_STOPS[index], BAR_STOPS[index + 1]];
   return `rgb(${from.map((value, channel) => Math.round(value + (to[channel] - value) * mix)).join(",")})`;
+}
+
+/**
+ * A quality score's colour, from the meter's colours by how good it is: orange up to 55%, into lime around 70%,
+ * green from 80% and deep green near 100%.
+ */
+const QUALITY_STOPS: readonly [number, readonly [number, number, number]][] = [
+  [0, BAR_STOPS[0]],
+  [55, BAR_STOPS[0]],
+  [70, BAR_STOPS[1]],
+  [82, BAR_STOPS[2]],
+  [100, BAR_STOPS[3]],
+];
+function qualityTone(score: number): string {
+  const value = Math.min(Math.max(score, 0), 100);
+  const upper = QUALITY_STOPS.findIndex(([at]) => at >= value);
+  if (upper <= 0) return `rgb(${QUALITY_STOPS[0][1].join(",")})`;
+  const [fromAt, from] = QUALITY_STOPS[upper - 1];
+  const [toAt, to] = QUALITY_STOPS[upper];
+  const mix = toAt === fromAt ? 1 : (value - fromAt) / (toAt - fromAt);
+  return `rgb(${from.map((channel, index) => Math.round(channel + (to[index] - channel) * mix)).join(",")})`;
 }
 
 /**
@@ -110,7 +141,7 @@ const stripe = (color: string | null) => (color ? { boxShadow: `inset 4px 0 0 ${
 /** A thin white line down a column name's left, through the header band's full height, halfway into the gap. */
 const SPLIT = "relative before:absolute before:-left-2 before:-top-1 before:-bottom-1 before:w-px before:bg-zk-surface before:content-['']";
 
-const COLUMNS = "grid-cols-[40px_minmax(0,1.4fr)_100px_minmax(0,1fr)_minmax(140px,1.2fr)_96px_88px]";
+const COLUMNS = "grid-cols-[minmax(0,2.6fr)_100px_minmax(0,1fr)_56px_84px_80px]";
 
 /** An asset's status, from how complete it is and the work open on it, as a soft pill. */
 type AssetStatus = { label: string; fg: string; bg: string; bd: string };
@@ -162,29 +193,48 @@ const GLOBE = (
   </svg>
 );
 
-/**
- * Each asset's short code, in the lighter first column: its type's first letter and its place among the type's assets
- * by when they were added (P-01 is the first page).
- */
-function assetCodes(assets: MarketingAssetRow[], typeName: (id: string) => string): Map<string, string> {
-  const codes = new Map<string, string>();
-  const seen = new Map<string, number>();
-  for (const asset of [...assets].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a.id.localeCompare(b.id))) {
-    const place = (seen.get(asset.typeId) ?? 0) + 1;
-    seen.set(asset.typeId, place);
-    codes.set(asset.id, `${(typeName(asset.typeId).charAt(0) || "A").toUpperCase()}-${String(place).padStart(2, "0")}`);
-  }
-  return codes;
-}
+/** One row of the assets table: an asset, or a folder with the assets it holds (#asset-folders), and what its cells show. */
+type GridRow = {
+  asset: MarketingAssetRow;
+  /** A folder's assets; null for an asset. */
+  items: MarketingAssetRow[] | null;
+  typeName: string;
+  color: string | null;
+  host: string | null;
+  quality: number | null;
+  qualityNote: string | null;
+  openWork: number;
+  status: AssetStatus;
+};
+
+/** Status, worst first, so sorting by it puts what needs attention together. */
+const STATUS_RANK = [STATUS.notStarted, STATUS.needsWork, STATUS.toDo, STATUS.inProgress, STATUS.complete];
+
+// TanStack Table (#marketing-assets): sorting only; the sidebar's type is picked before the rows reach the table.
+const features = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric, basic: sortFn_basic },
+});
+const column = createColumnHelper<typeof features, GridRow>();
+const columns = column.columns([
+  column.accessor((row) => row.asset.name, { id: "asset", header: "Asset", sortFn: "alphanumeric" }),
+  column.accessor((row) => row.typeName, { id: "type", header: "Type", sortFn: "alphanumeric" }),
+  column.accessor((row) => row.host ?? "", { id: "address", header: "Address", sortFn: "alphanumeric" }),
+  column.accessor((row) => row.quality ?? -1, { id: "quality", header: "Quality", sortFn: "basic" }),
+  column.accessor((row) => STATUS_RANK.indexOf(row.status), { id: "status", header: "Status", sortFn: "basic" }),
+  column.accessor((row) => new Date(row.asset.updatedAt).getTime(), { id: "updated", header: "Updated", sortFn: "basic" }),
+]);
 
 /**
- * Every asset (#marketing-assets), shown in place of the tasks, as one table: a strip across the top, All and then each
- * type with how many assets it has and a meter of their average quality, which also picks one; then a row
- * per asset: its code, name, type, address, quality, status and when it last changed. A folder (#asset-folders)
- * is one row, with how many it holds; its sub-assets are listed on its page. A row opens the asset's page.
+ * Every asset (#marketing-assets), shown in place of the tasks: a sidebar of All and then each type with how many
+ * assets it has (its average quality on hover), which picks one; beside it a table with a row per asset: its name,
+ * type, address, quality, status and when it last changed, sorted by clicking a column's name. A folder
+ * (#asset-folders) is one row, with how many it holds; its sub-assets are listed on its page. A row opens the asset's
+ * page.
  */
 export function AssetsGrid({ slug, data }: { slug: ProjectRef; data: MarketingAssets }) {
-  // The type picked in the strip; null is All.
+  // The type picked in the sidebar; null is All.
   const [typeId, setTypeId] = useState<string | null>(null);
   const picked = data.types.find((type) => type.id === typeId) ?? null;
   const typeName = (id: string) => data.types.find((type) => type.id === id)?.name ?? "";
@@ -193,13 +243,28 @@ export function AssetsGrid({ slug, data }: { slug: ProjectRef; data: MarketingAs
     return index < 0 ? null : TYPE_TONES[index % TYPE_TONES.length];
   };
   const inView = picked ? data.assets.filter((asset) => asset.typeId === picked.id) : data.assets;
-  const byName = (a: MarketingAssetRow, b: MarketingAssetRow) => typeName(a.typeId).localeCompare(typeName(b.typeId)) || a.name.localeCompare(b.name);
   const ids = new Set(inView.map((asset) => asset.id));
-  const childrenOf = (folderId: string) => inView.filter((asset) => asset.parentId === folderId);
-  // Top level: every asset not inside a folder that is shown. A folder's sub-assets are on the folder's page.
-  const top = inView.filter((asset) => !asset.parentId || !ids.has(asset.parentId)).sort(byName);
-  // Codes count every asset of a type, whichever is picked, so a row keeps its code.
-  const codes = assetCodes(data.assets, typeName);
+  // Top level: every asset not inside a folder that is shown, by type then name until a column is sorted.
+  const rows: GridRow[] = inView
+    .filter((asset) => !asset.parentId || !ids.has(asset.parentId))
+    .sort((a, b) => typeName(a.typeId).localeCompare(typeName(b.typeId)) || a.name.localeCompare(b.name))
+    .map((asset) => {
+      const items = asset.isFolder ? inView.filter((item) => item.parentId === asset.id) : null;
+      const openWork = asset.openWork + (items ?? []).reduce((sum, item) => sum + item.openWork, 0);
+      return {
+        asset,
+        items,
+        typeName: typeName(asset.typeId),
+        color: typeTone(asset.typeId),
+        host: asset.url ? asset.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : null,
+        quality: items ? (asset.score ?? averageQuality(items)) : asset.score,
+        qualityNote: asset.scoreNote,
+        openWork,
+        status: assetStatus(items ? averageCompletion(items) : asset.completion, openWork),
+      };
+    });
+  const table = useTable({ features, columns, data: rows });
+  const cells = [{ id: null as string | null, name: "All", assets: data.assets }, ...data.types.map((type) => ({ id: type.id as string | null, name: type.name, assets: data.assets.filter((asset) => asset.typeId === type.id) }))];
 
   if (data.types.length === 0) {
     return (
@@ -210,59 +275,68 @@ export function AssetsGrid({ slug, data }: { slug: ProjectRef; data: MarketingAs
     );
   }
   return (
-    <section aria-label="Assets">
-      {/* All, then the types: each a cell with how many assets it has and, under it, their average quality. */}
-      <div className="pb-3">
-        <div role="toolbar" aria-label="Asset types" className="grid grid-flow-col auto-cols-fr overflow-x-auto rounded-xl border border-zk-border">
-          {[{ id: null as string | null, name: "All", assets: data.assets }, ...data.types.map((type) => ({ id: type.id as string | null, name: type.name, assets: data.assets.filter((asset) => asset.typeId === type.id) }))].map((cell) => {
-            const on = (picked?.id ?? null) === cell.id;
+    <section aria-label="Assets" className="flex flex-col gap-4 md:flex-row md:items-start">
+      {/* A sidebar: All, then the types, each with its icon and how many assets it has; one picks the table's rows. */}
+      <ListBox
+        aria-label="Asset types"
+        selectionMode="single"
+        disallowEmptySelection
+        selectedKeys={[typeId ?? "all"]}
+        onSelectionChange={(keys) => {
+          const key = keys === "all" ? "all" : [...keys][0];
+          setTypeId(key === "all" || key === undefined ? null : String(key));
+        }}
+        className="flex shrink-0 flex-col rounded-panel border border-zk-border bg-zk-surface p-1.5 outline-none md:sticky md:top-4 md:w-44"
+      >
+        {cells.map((cell) => (
+          <ListBoxItem
+            key={cell.id ?? "all"}
+            id={cell.id ?? "all"}
+            textValue={cell.name}
+            className={({ isSelected, isFocusVisible }) =>
+              `flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[12.5px] text-zk-text outline-none transition ${isSelected ? "bg-zk-chip font-semibold" : "font-medium hover:bg-zk-bg"} ${isFocusVisible ? "ring-2 ring-electric-blue" : ""}`
+            }
+          >
+            {({ isSelected }) => (
+              <>
+                {/* The type's colour, as the stripe down its rows. */}
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: typeTone(cell.id) ?? "var(--zk-border, #e2e2e2)" }} />
+                <TypeIcon name={cell.name} />
+                <span className="min-w-0 flex-1 truncate" title={`Average quality ${outOfTen(averageQuality(cell.assets) ?? 0)} out of 10`}>{cell.name}</span>
+                <span className={`shrink-0 rounded px-1 text-[11px] tabular-nums ${isSelected ? "bg-zk-surface text-zk-text" : "text-zk-muted"}`}>
+                  {cell.assets.filter((asset) => !asset.isFolder).length}
+                </span>
+              </>
+            )}
+          </ListBoxItem>
+        ))}
+      </ListBox>
+      {/* The table. */}
+      <div role="table" aria-label={picked ? `${picked.name} assets` : "Every asset"} className="min-w-0 flex-1 overflow-hidden overflow-x-auto rounded-panel border border-zk-border bg-zk-surface">
+        {/* The column names in a thin grey band, as the other tables' headers; each sorts the rows. */}
+        <div role="row" className={`grid ${COLUMNS} items-center gap-4 border-b border-zk-border bg-zk-text/[0.07] px-3 py-1 text-[10.5px] text-zk-text2`}>
+          {table.getHeaderGroups()[0].headers.map((header, index) => {
+            const sorted = header.column.getIsSorted();
             return (
-              <button
-                key={cell.id ?? "all"}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setTypeId(cell.id)}
-                style={stripe(typeTone(cell.id))}
-                className={`min-w-[120px] border-r border-zk-border px-3.5 py-2.5 text-left transition last:border-r-0 ${focus} ${on ? "bg-zk-bg" : "hover:bg-zk-bg/60"}`}
+              <span
+                key={header.id}
+                role="columnheader"
+                aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : "none"}
+                className={`${index > 0 ? SPLIT : ""} ${header.id === "updated" ? "flex items-center justify-end gap-2" : ""}`}
               >
-                <span className="flex items-baseline justify-between gap-2 whitespace-nowrap">
-                  <span className={`min-w-0 truncate text-[13.5px] text-zk-text ${on ? "font-semibold" : "font-medium"}`}>{cell.name}</span>
-                  <span className="shrink-0 text-[12.5px] tabular-nums text-zk-muted">{cell.assets.filter((asset) => !asset.isFolder).length}</span>
-                </span>
-                {/* How complete they are, on average (#asset-completion). */}
-                <span className="mt-1.5 flex w-full whitespace-nowrap">
-                  <ScoreMeter score={averageQuality(cell.assets)} tenths />
-                </span>
-              </button>
+                <button type="button" onClick={header.column.getToggleSortingHandler()} className={`inline-flex items-center gap-1 rounded hover:text-zk-text ${focus}`}>
+                  {String(header.column.columnDef.header)}
+                  <span aria-hidden="true" className="w-2 text-zk-muted">{sorted === "asc" ? "↑" : sorted === "desc" ? "↓" : ""}</span>
+                </button>
+                {header.id === "updated" && picked ? <AddAsset slug={slug} typeId={picked.id} label={newLabel(picked.name)} iconOnly /> : null}
+              </span>
             );
           })}
         </div>
-      </div>
-      {/* The table. */}
-      <div role="table" aria-label={picked ? `${picked.name} assets` : "Every asset"} className="min-w-0 overflow-x-auto border border-zk-border bg-zk-surface shadow-[0_1px_2px_rgba(16,24,40,0.05),0_4px_12px_rgba(16,24,40,0.06)]">
-        {/* The column names in a thin grey band, as the other tables' headers. */}
-        <div role="row" className={`grid ${COLUMNS} items-center gap-4 border-b border-zk-border bg-zk-text/[0.07] px-3 py-1 text-[10.5px] text-zk-text2`}>
-          <span role="columnheader">Code</span>
-          <span role="columnheader" className={SPLIT}>Asset</span>
-          <span role="columnheader" className={SPLIT}>Type</span>
-          <span role="columnheader" className={SPLIT}>Address</span>
-          <span role="columnheader" className={SPLIT}>Quality</span>
-          <span role="columnheader" className={SPLIT}>Status</span>
-          <span role="columnheader" className={`${SPLIT} flex items-center justify-end gap-2`}>
-            Updated
-            {picked ? <AddAsset slug={slug} typeId={picked.id} label={newLabel(picked.name)} iconOnly /> : null}
-          </span>
-        </div>
-        {top.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="m-0 px-3 py-8 text-center text-[13px] text-zk-muted">Nothing in {picked?.name ?? "the library"} yet. Ask for a page, a post or a video in the box above.</p>
         ) : (
-          top.map((asset) =>
-            asset.isFolder ? (
-              <FolderRow key={asset.id} slug={slug} folder={asset} code={codes.get(asset.id) ?? ""} items={childrenOf(asset.id)} typeName={typeName(asset.typeId)} color={typeTone(asset.typeId)} />
-            ) : (
-              <AssetRow key={asset.id} slug={slug} asset={asset} code={codes.get(asset.id) ?? ""} typeName={typeName(asset.typeId)} color={typeTone(asset.typeId)} />
-            ),
-          )
+          table.getRowModel().rows.map((row) => <AssetGridRow key={row.id} slug={slug} row={row.original} />)
         )}
       </div>
     </section>
@@ -271,55 +345,41 @@ export function AssetsGrid({ slug, data }: { slug: ProjectRef; data: MarketingAs
 
 const rowClass = `grid ${COLUMNS} items-center gap-4 border-b border-zk-divider px-3 py-1.5 text-[11.5px] transition last:border-b-0 hover:bg-zk-bg`;
 
-/**
- * An asset's quality and status cells: how good it is (#asset-score) as the toolbar's meter, then its status (which
- * also reads how complete it is, #asset-completion).
- */
-function MeasureCells({ completion, score, scoreNote, openWork }: { completion: number | null; score: number | null; scoreNote: string | null; openWork: number }) {
+/** An asset's quality, as one percentage coloured by how good it is; a dash until it is rated. */
+function QualityCell({ score, note }: { score: number | null; note: string | null }) {
   return (
-    <>
-      <span role="cell" className="flex min-w-0">
-        <ScoreMeter score={score} tenths title={score === null ? "Not rated yet" : `Quality ${outOfTen(score)} out of 10${scoreNote ? `: ${scoreNote}` : ""}`} />
-      </span>
-      <span role="cell" className="flex min-w-0" title={openWork ? `${openWork} open ${openWork === 1 ? "ticket" : "tickets"}` : "Nothing open"}>
-        <StatusPill status={assetStatus(completion, openWork)} />
-      </span>
-    </>
-  );
-}
-
-/** One asset as a table row, its type's colour down the left edge. */
-function AssetRow({ slug, asset, code, typeName, color }: { slug: ProjectRef; asset: MarketingAssetRow; code: string; typeName: string; color: string | null }) {
-  const host = asset.url ? asset.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") : null;
-  return (
-    <Link role="row" href={marketingAssetPath(slug, asset.slug)} style={stripe(color)} className={`${rowClass} ${focus}`}>
-      <span role="cell" className="truncate tabular-nums text-zk-muted/80">{code}</span>
-      <span role="cell" className="truncate font-semibold text-zk-text">{asset.name}</span>
-      <span role="cell" className="flex min-w-0 items-center gap-1.5 text-zk-muted"><TypeIcon name={typeName} /><span className="truncate">{typeName}</span></span>
-      <span role="cell" className="flex min-w-0 items-center gap-1.5 text-zk-muted">{host ? <>{GLOBE}<span className="truncate">{host}</span></> : null}</span>
-      <MeasureCells completion={asset.completion} score={asset.score} scoreNote={asset.scoreNote} openWork={asset.openWork} />
-      <span role="cell" className="text-right tabular-nums text-zk-text2"><RowAge date={asset.updatedAt} sort="updated" /></span>
-    </Link>
+    <span role="cell" className="flex min-w-0" title={score === null ? "Not rated yet" : `Quality ${score}%${note ? `: ${note}` : ""}`}>
+      {score === null ? (
+        <span className="text-zk-muted">–</span>
+      ) : (
+        <span className="rounded-md px-1.5 py-0.5 font-semibold tabular-nums text-zk-text" style={{ backgroundColor: qualityTone(score) }}>{score}%</span>
+      )}
+    </span>
   );
 }
 
 /**
- * A folder of assets (#asset-folders) as one row, like an asset's: a folder icon, its name, how many it holds and how
- * complete they are on average. It opens the folder's page, which lists them.
+ * One row, its type's colour down the left edge: an asset, or a folder (#asset-folders) with a folder icon and how
+ * many it holds. It opens the asset's or the folder's page.
  */
-function FolderRow({ slug, folder, code, items, typeName, color }: { slug: ProjectRef; folder: MarketingAssetRow; code: string; items: MarketingAssetRow[]; typeName: string; color: string | null }) {
+function AssetGridRow({ slug, row }: { slug: ProjectRef; row: GridRow }) {
+  const { asset, items } = row;
   return (
-    <Link role="row" href={marketingAssetPath(slug, folder.slug)} style={stripe(color)} className={`${rowClass} ${focus}`}>
-      <span role="cell" className="truncate tabular-nums text-zk-muted/80">{code}</span>
+    <Link role="row" href={marketingAssetPath(slug, asset.slug)} style={stripe(row.color)} className={`${rowClass} ${focus}`}>
       <span role="cell" className="flex min-w-0 items-center gap-1.5">
-        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="#f7c948" stroke="#d99e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /></svg>
-        <span className="min-w-0 truncate font-semibold text-zk-text">{folder.name}</span>
-        <span className="shrink-0 tabular-nums text-zk-muted">{items.length}</span>
+        {items ? (
+          <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="#f7c948" stroke="#d99e0b" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /></svg>
+        ) : null}
+        <span className="min-w-0 truncate font-semibold text-zk-text">{asset.name}</span>
+        {items ? <span className="shrink-0 tabular-nums text-zk-muted">{items.length}</span> : null}
       </span>
-      <span role="cell" className="flex min-w-0 items-center gap-1.5 text-zk-muted"><TypeIcon name={typeName} /><span className="truncate">{typeName}</span></span>
-      <span role="cell" />
-      <MeasureCells completion={averageCompletion(items)} score={folder.score ?? averageQuality(items)} scoreNote={folder.scoreNote} openWork={folder.openWork + items.reduce((sum, item) => sum + item.openWork, 0)} />
-      <span role="cell" className="text-right tabular-nums text-zk-text2"><RowAge date={folder.updatedAt} sort="updated" /></span>
+      <span role="cell" className="flex min-w-0 items-center gap-1.5 text-zk-muted"><TypeIcon name={row.typeName} /><span className="truncate">{row.typeName}</span></span>
+      <span role="cell" className="flex min-w-0 items-center gap-1.5 text-zk-muted">{row.host ? <>{GLOBE}<span className="truncate">{row.host}</span></> : null}</span>
+      <QualityCell score={row.quality} note={row.qualityNote} />
+      <span role="cell" className="flex min-w-0" title={row.openWork ? `${row.openWork} open ${row.openWork === 1 ? "ticket" : "tickets"}` : "Nothing open"}>
+        <StatusPill status={row.status} />
+      </span>
+      <span role="cell" className="text-right tabular-nums text-zk-text2"><RowAge date={asset.updatedAt} sort="updated" /></span>
     </Link>
   );
 }

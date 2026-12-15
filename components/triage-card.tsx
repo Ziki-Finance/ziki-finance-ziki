@@ -153,14 +153,16 @@ function TriageForm({ bugId, triage, types, onDone }: { bugId: string; triage: T
 }
 
 function Field({ label, value, onChange, options, empty }: { label: string; value: string; onChange: (value: string) => void; options: [string, string][]; empty: string }) {
-  const id = useId();
   return (
     <div className="flex items-center gap-3">
-      <label htmlFor={id} className="w-16 shrink-0 text-xs text-zk-muted">{label}</label>
-      <Select id={id} value={value} onChange={(event) => onChange(event.target.value)} className="!h-8 min-w-0 flex-1 text-[13px]">
-        <option value="">{empty}</option>
-        {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-      </Select>
+      <span aria-hidden="true" className="w-16 shrink-0 text-xs text-zk-muted">{label}</span>
+      <Select
+        aria-label={label}
+        value={value}
+        onChange={onChange}
+        options={[{ value: "", label: empty }, ...options.map(([key, text]) => ({ value: key, label: text }))]}
+        className="min-w-0 flex-1" triggerClassName="h-8 text-[13px]"
+      />
     </div>
   );
 }

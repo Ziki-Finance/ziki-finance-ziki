@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Select } from "@/components/ui/select";
 import { type SkillItem } from "./skills-data";
 import { buildSmartSkillPrompt, type AgentInfo } from "./skills-prompt-builder";
 
@@ -228,7 +229,8 @@ export function SkillsDirectory({
                 tabIndex={0}
                 onClick={(e) => {
                   const target = e.target as HTMLElement | null;
-                  if (target?.closest("button, a, select, input, label, [data-prevent-card-click]")) {
+                  // An agent picker's list opens outside the card, but clicks in it still bubble here in React.
+                  if (target?.closest("button, a, input, label, [role=listbox], [data-prevent-card-click]")) {
                     return;
                   }
                   router.push(`/skills/${skill.slug}`);
@@ -298,40 +300,24 @@ export function SkillsDirectory({
                 {/* Bottom Actions: Agent Dropdown & Copy Prompt */}
                 <div className="space-y-2.5 border-t border-zk-divider pt-4" data-prevent-card-click="true">
                   {/* Agent Target Dropdown */}
-                  <div className="relative">
-                    <select
-                      onClick={(e) => e.stopPropagation()}
-                      value={selectedAgent}
-                      onChange={(e) =>
-                        setCardSelectedAgents((prev) => ({
-                          ...prev,
-                          [skill.id]: e.target.value,
-                        }))
-                      }
-                      aria-label={`Target agent for ${skill.title}`}
-                      className="w-full appearance-none rounded-xl border border-zk-border bg-zk-chip/60 hover:bg-zk-chip py-2 pl-3.5 pr-8 text-xs font-semibold text-zk-text focus:border-blue-600 focus:outline-hidden transition cursor-pointer"
-                    >
-                      {agents.length > 0 ? (
-                        <>
-                          <option value="all">For: All My Agents</option>
-                          {agents.map((agent) => (
-                            <option key={agent.id} value={agent.name}>
-                              For: {agent.name}{agent.username ? ` (@${agent.username})` : ""}
-                            </option>
-                          ))}
-                        </>
-                      ) : (
-                        <option value="all">
-                          {isGuest ? "For: Any Agent" : "For: Default Agent"}
-                        </option>
-                      )}
-                    </select>
-                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-zk-muted">
-                      <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </div>
-                  </div>
+                  <Select
+                    value={selectedAgent}
+                    onChange={(value) =>
+                      setCardSelectedAgents((prev) => ({
+                        ...prev,
+                        [skill.id]: value,
+                      }))
+                    }
+                    aria-label={`Target agent for ${skill.title}`}
+                    options={
+                      agents.length > 0
+                        ? [
+                            { value: "all", label: "For: All My Agents" },
+                            ...agents.map((agent) => ({ value: agent.name, label: `For: ${agent.name}${agent.username ? ` (@${agent.username})` : ""}` })),
+                          ]
+                        : [{ value: "all", label: isGuest ? "For: Any Agent" : "For: Default Agent" }]
+                    }
+                  />
 
                   {/* Copy Button */}
                   <button

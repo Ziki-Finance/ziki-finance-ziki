@@ -244,20 +244,21 @@ export default async function SecurityPage(props: {
         {selectedSeverity !== "all" ? <input type="hidden" name="severity" value={selectedSeverity} /> : null}
         {selectedStage !== "all" ? <input type="hidden" name="stage" value={selectedStage} /> : null}
         <label htmlFor="security-q" className="space-y-1 text-sm text-zk-text2">Finding title or ID<Input id="security-q" name="q" defaultValue={search.q} maxLength={200} /></label>
-        <label htmlFor="security-project" className="space-y-1 text-sm text-zk-text2">Project
-          <Select id="security-project" name="project" defaultValue={search.project}>
-            <option value="">All projects</option>
-            {dashboard.projects.map((project) => <option key={project.ref} value={project.ref.split("/").at(-1)}>{project.name}</option>)}
-          </Select>
-        </label>
+        <Select
+          label="Project"
+          labelClassName="text-sm text-zk-text2"
+          name="project"
+          defaultValue={search.project ?? ""}
+          options={[{ value: "", label: "All projects" }, ...dashboard.projects.map((project) => ({ value: project.ref.split("/").at(-1) ?? "", label: project.name }))]}
+        />
         <label htmlFor="security-assignee" className="space-y-1 text-sm text-zk-text2">Assignee<Input id="security-assignee" name="assignee" defaultValue={search.assignee} placeholder="Name or unassigned" maxLength={200} /></label>
-        <label htmlFor="security-reporter" className="space-y-1 text-sm text-zk-text2">Reporter
-          <Select id="security-reporter" name="reporter" defaultValue={search.reporter}>
-            <option value="">Everyone</option>
-            <option value="person">Person</option>
-            <option value="agent">Agent</option>
-          </Select>
-        </label>
+        <Select
+          label="Reporter"
+          labelClassName="text-sm text-zk-text2"
+          name="reporter"
+          defaultValue={search.reporter ?? ""}
+          options={[{ value: "", label: "Everyone" }, { value: "person", label: "Person" }, { value: "agent", label: "Agent" }]}
+        />
         <div className="flex items-center gap-3 sm:col-span-2">
           <Button type="submit">Apply filters</Button>
           {searchQuery.size ? <Link href={securityFilterHref(selectedSeverity, selectedStage)} className="text-sm font-semibold text-zk-accent hover:underline">Clear search filters</Link> : null}

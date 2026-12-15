@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useState, useTransition } from "react";
+import { DropdownMenu, MenuItem, MenuSeparator } from "@/components/ui/menu";
 import { useRouter } from "next/navigation";
 import {
   leaveOrganisationAction,
@@ -226,112 +227,31 @@ export function MemberActionsMenu<Action extends { key: string; label: string; d
   onManageAgents?: () => void;
   onManageTypes?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const menuId = useId();
-  const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-  // Opening puts focus on the first action; a click outside or Escape closes it.
-  useEffect(() => {
-    if (!open) return;
-    menu.current?.querySelector<HTMLElement>("[role=menuitem]:not([disabled])")?.focus();
-    const onPointer = (event: PointerEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  function moveFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") return;
-    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not([disabled])") ?? []);
-    if (!items.length) return;
-    event.preventDefault();
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const next =
-      event.key === "Home" ? 0
-      : event.key === "End" ? items.length - 1
-      : event.key === "ArrowDown" ? (at + 1) % items.length
-      : (at - 1 + items.length) % items.length;
-    items[next]?.focus();
-  }
-
   const safe = actions.filter((action) => !action.danger);
   const danger = actions.filter((action) => action.danger);
-  const row =
-    "flex w-full cursor-pointer items-center px-3.5 py-2 text-left text-[13px] font-medium hover:bg-zk-chip focus-visible:bg-zk-chip focus-visible:outline-none disabled:cursor-default disabled:opacity-60";
-
   return (
-    <div ref={box} className="relative">
-      <button
-        ref={button}
-        type="button"
-        aria-label={`Actions for ${userName}`}
-        title="Actions"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        disabled={pending}
-        onClick={() => setOpen((now) => !now)}
-        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-zk-muted hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue disabled:opacity-50"
-      >
+    <DropdownMenu
+      label={`Actions for ${userName}`}
+      title="Actions"
+      isDisabled={pending}
+      triggerClassName="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-control text-zk-muted hover:bg-zk-chip hover:text-zk-text data-[disabled]:opacity-50"
+      trigger={
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <circle cx="12" cy="5" r="2" />
           <circle cx="12" cy="12" r="2" />
           <circle cx="12" cy="19" r="2" />
         </svg>
-      </button>
-      {open ? (
-        <div
-          ref={menu}
-          id={menuId}
-          role="menu"
-          tabIndex={-1}
-          aria-label={`Actions for ${userName}`}
-          onKeyDown={moveFocus}
-          className="absolute right-0 top-full z-30 mt-1 min-w-[200px] overflow-hidden rounded-panel border border-zk-border bg-zk-surface py-1 shadow-lg"
-        >
-          {onManageAgents ? (
-            <button type="button" role="menuitem" aria-haspopup="dialog" className={`${row} text-zk-text`} onClick={() => {
-              setOpen(false);
-              button.current?.focus();
-              onManageAgents();
-            }}>
-              Manage agent roles
-            </button>
-          ) : null}
-          {onManageTypes ? (
-            <button type="button" role="menuitem" aria-haspopup="dialog" className={`${row} text-zk-text`} onClick={() => {
-              setOpen(false);
-              button.current?.focus();
-              onManageTypes();
-            }}>
-              Work they can see
-            </button>
-          ) : null}
-          {safe.map((action) => (
-            <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-text`} onClick={() => { setOpen(false); button.current?.focus(); onSelect(action); }}>
-              {action.label}
-            </button>
-          ))}
-          {(onManageAgents || onManageTypes || safe.length > 0) && danger.length > 0 ? <div role="separator" className="my-1 border-t border-zk-border" /> : null}
-          {danger.map((action) => (
-            <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-bad-fg`} onClick={() => { setOpen(false); button.current?.focus(); onSelect(action); }}>
-              {action.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+      }
+    >
+      {onManageAgents ? <MenuItem onAction={onManageAgents}>Manage agent roles</MenuItem> : null}
+      {onManageTypes ? <MenuItem onAction={onManageTypes}>Work they can see</MenuItem> : null}
+      {safe.map((action) => (
+        <MenuItem key={action.key} onAction={() => onSelect(action)}>{action.label}</MenuItem>
+      ))}
+      {(onManageAgents || onManageTypes || safe.length > 0) && danger.length > 0 ? <MenuSeparator /> : null}
+      {danger.map((action) => (
+        <MenuItem key={action.key} tone="danger" onAction={() => onSelect(action)}>{action.label}</MenuItem>
+      ))}
+    </DropdownMenu>
   );
 }

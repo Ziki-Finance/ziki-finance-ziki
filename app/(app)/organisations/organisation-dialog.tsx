@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { Modal } from "@/components/ui/modal";
 import { ORGANISATION_NAME_MAX } from "@/lib/organisation-name-limits";
 import { CreateOrganisationForm } from "./create-organisation-form";
 import { InviteLinkForm } from "./invite-link-form";
@@ -33,28 +34,17 @@ export function OrganisationDialog({
   next?: string;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const header = useRef<HTMLDivElement>(null);
 
+  // The dialog takes focus as it opens; start in the field to fill instead.
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (!dialog.open) dialog.showModal();
-    // showModal focuses the first control, the close button; start in the field to fill instead.
-    dialog.querySelector<HTMLInputElement>("input:not([type=hidden])")?.focus();
+    header.current?.parentElement?.querySelector<HTMLInputElement>("input:not([type=hidden])")?.focus();
   }, []);
 
+  // Mounted only while open. The header below shows the title, so the dialog's own heading is for screen readers.
   return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby="organisation-action-title"
-      aria-describedby="organisation-action-subtitle"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      className="m-auto w-[min(30rem,calc(100vw-2rem))] overflow-hidden rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/50 backdrop:backdrop-blur-[2px]"
-    >
-      <div className="flex items-start gap-3.5 px-6 pb-1 pt-6">
+    <Modal isOpen onOpenChange={(open) => open || onClose()} title={COPY[mode].title} hideTitle isDismissable={false} className="overflow-hidden p-0!">
+      <div ref={header} className="flex items-start gap-3.5 px-6 pb-1 pt-6">
         <span
           aria-hidden="true"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-zk-text text-zk-surface"
@@ -71,10 +61,10 @@ export function OrganisationDialog({
           )}
         </span>
         <div className="min-w-0 flex-1">
-          <h2 id="organisation-action-title" className="m-0 text-[17px] font-semibold text-zk-text">
+          <p aria-hidden="true" className="m-0 text-[17px] font-semibold text-zk-text">
             {COPY[mode].title}
-          </h2>
-          <p id="organisation-action-subtitle" className="m-0 mt-0.5 text-[13px] text-zk-muted">
+          </p>
+          <p className="m-0 mt-0.5 text-[13px] text-zk-muted">
             {COPY[mode].subtitle}
           </p>
         </div>
@@ -94,6 +84,6 @@ export function OrganisationDialog({
       ) : (
         <CreateOrganisationForm nameMax={ORGANISATION_NAME_MAX} next={next} onCancel={onClose} />
       )}
-    </dialog>
+    </Modal>
   );
 }

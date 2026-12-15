@@ -6,6 +6,8 @@ import { join } from "node:path";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen } from "@testing-library/react";
+import { pickOption } from "@/tests/lib/pick-option";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -174,7 +176,7 @@ describe("FIN-UI-CR-001: /finance Linear/spreadsheet list and split-screen side 
     expect(text).toContain("4/5 agree");
   });
 
-  it("opens Company Detail in the right side panel on row click and switches to Criteria on button click", () => {
+  it("opens Company Detail in the right side panel on row click and switches to Criteria on button click", async () => {
     const el = renderBoard();
 
     // Initially no side panel
@@ -206,18 +208,9 @@ describe("FIN-UI-CR-001: /finance Linear/spreadsheet list and split-screen side 
     expect(asideAfterMsft?.textContent).toContain("4. Decide");
 
     // Criteria dropdown: "All criteria" + selecting a criterion reveals Edit button
-    const criteriaSelect = el.querySelector(
-      'select[aria-label="Filter by criteria"]',
-    ) as HTMLSelectElement | null;
-    expect(criteriaSelect).not.toBeNull();
-    expect(criteriaSelect?.textContent).toContain("All criteria");
-    expect(criteriaSelect?.textContent).toContain("Quality at a fair price");
-
-    act(() => {
-      if (criteriaSelect) {
-        criteriaSelect.value = "crit-1";
-        criteriaSelect.dispatchEvent(new Event("change", { bubbles: true }));
-      }
+    expect(screen.getByRole("button", { name: /Filter by criteria/ }).textContent).toContain("All criteria");
+    await act(async () => {
+      await pickOption(/Filter by criteria/, /Quality at a fair price/);
     });
     const editBtn = el.querySelector('button[aria-label="Edit criteria"]');
     expect(editBtn).not.toBeNull();

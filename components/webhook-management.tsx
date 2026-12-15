@@ -23,6 +23,7 @@ import {
 } from "@/app/actions/webhooks";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { copyText } from "@/lib/clipboard";
 import { RelativeTime } from "@/components/relative-time";
 import { FieldError, useFieldErrors } from "@/components/ui/field-errors";
@@ -117,20 +118,13 @@ export function WebhookManagement() {
   const [createdSecret, setCreatedSecret] = useState("");
   const [copied, setCopied] = useState(false);
   const createFormRef = useRef<HTMLFormElement | null>(null);
-  const secretDialogRef = useRef<HTMLDialogElement | null>(null);
-  const secretDialogReturnFocusRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    const dialog = secretDialogRef.current;
-    if (createdSecret && dialog && !dialog.open) {
-      const activeElement = document.activeElement;
-      secretDialogReturnFocusRef.current =
-        activeElement instanceof HTMLElement && activeElement !== document.body
-          ? activeElement
-          : null;
-      dialog.showModal();
-    }
-  }, [createdSecret]);
+  // The Add button it opened from is disabled once the form clears, so focus goes back to the address field.
+  function closeSecret() {
+    setCreatedSecret("");
+    setCopied(false);
+    requestAnimationFrame(() => createFormRef.current?.querySelector<HTMLInputElement>("#webhook-url")?.focus());
+  }
 
   const urlState = classifyUrl(url);
   const canAdd = Boolean(agentId) && urlState === "ok";
@@ -377,29 +371,17 @@ export function WebhookManagement() {
           )}
         </section>
 
-        {createdSecret ? (
-          <dialog
-            ref={secretDialogRef}
-            aria-labelledby="webhook-secret-title"
-            onCancel={(event) => {
-              event.preventDefault();
-              secretDialogRef.current?.close();
-            }}
-            onClose={() => {
-              setCreatedSecret("");
-              setCopied(false);
-              const returnFocus = secretDialogReturnFocusRef.current;
-              secretDialogReturnFocusRef.current = null;
-              if (returnFocus?.isConnected && !returnFocus.matches(":disabled")) {
-                returnFocus.focus();
-              } else {
-                createFormRef.current
-                  ?.querySelector<HTMLInputElement>("#webhook-url")
-                  ?.focus();
-              }
-            }}
-            className="m-auto max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100vw-2rem))] max-w-full overflow-y-auto flex-col gap-3 rounded-panel border border-zk-warn-bd bg-zk-warn-bg px-[22px] py-5 text-zk-text shadow-none backdrop:bg-black/50 open:flex"
-          >
+        {/* Shown once, so a click beside it doesn't close it; Escape and Done do. The header shows the title. */}
+        <Modal
+          isOpen={Boolean(createdSecret)}
+          onOpenChange={(open) => (open ? null : closeSecret())}
+          isDismissable={false}
+          title="Copy your signing secret now"
+          hideTitle
+          size="lg"
+          className="border-zk-warn-bd! bg-zk-warn-bg! px-[22px]!"
+        >
+          <div className="flex flex-col gap-3">
             <div className="flex items-start gap-3">
               <svg
                 width="20"
@@ -418,7 +400,6 @@ export function WebhookManagement() {
               </svg>
               <div className="flex flex-col gap-1">
                 <h2
-                  id="webhook-secret-title"
                   className="text-[15px] font-bold text-zk-warn-fg"
                 >
                   Copy your signing secret now
@@ -447,16 +428,14 @@ export function WebhookManagement() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  secretDialogRef.current?.close();
-                }}
+                onClick={closeSecret}
                 className="inline-flex h-[42px] items-center rounded-full border border-zk-border bg-zk-surface px-4 text-sm font-bold text-zk-text"
               >
                 Done
               </button>
             </div>
-          </dialog>
-        ) : null}
+          </div>
+        </Modal>
 
         <section
           aria-label="Add webhook"

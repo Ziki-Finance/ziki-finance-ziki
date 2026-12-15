@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { setAgentInProjectAction } from "@/app/(app)/settings/agents/actions";
@@ -27,7 +28,6 @@ export function AgentProjectsPanel({
   organisations: AgentOrganisationRow[];
   currentOrganisationId: string | null;
 }) {
-  const selectId = useId();
   const [organisationId, setOrganisationId] = useState(
     organisations.find((row) => row.id === currentOrganisationId)?.id ?? organisations[0]?.id ?? "",
   );
@@ -65,21 +65,16 @@ export function AgentProjectsPanel({
   return (
     <section className="space-y-2" aria-labelledby="agent-projects-heading">
       <h2 id="agent-projects-heading" className="px-2.5 text-[11px] font-bold uppercase tracking-wide text-zk-muted">
-        <label htmlFor={selectId}>Activate Agent in:</label>
+        Activate Agent in:
       </h2>
       <div className="px-2.5">
-        <select
-          id={selectId}
+        <Select
+          aria-label="Activate Agent in"
           value={organisationId}
-          onChange={(event) => setOrganisationId(event.target.value)}
-          className="h-9 w-full rounded-control border border-zk-border bg-zk-surface px-2 text-sm font-medium text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
-        >
-          {organisations.map((row) => (
-            <option key={row.id} value={row.id}>
-              {row.name}
-            </option>
-          ))}
-        </select>
+          onChange={setOrganisationId}
+          options={organisations.map((row) => ({ value: row.id, label: row.name }))}
+          className="w-full"
+        />
       </div>
       {projects.length === 0 ? (
         <p className={`px-2.5 ${agentsMutedClass}`}>No projects yet.</p>

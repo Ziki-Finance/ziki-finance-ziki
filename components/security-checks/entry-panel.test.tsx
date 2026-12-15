@@ -133,8 +133,8 @@ describe("SecurityChecksPanel (#security-checks, 14 Nov plan)", () => {
     expect(html).toContain("opacity-30");
     expect(html).not.toContain("No Content Security Policy");
     expect(html).not.toContain("See result");
-    // Rows never open up; the only <details> is the funnel (Marketing's filter).
-    expect(html.match(/<details/g)?.length ?? 0).toBe(1);
+    // Rows never open up: nothing on the list is a <details>.
+    expect(html).not.toContain("<details");
     // No delete on the list: like an issue, that belongs on the scan's own page.
     expect(html).not.toContain('aria-label="Remove');
   });

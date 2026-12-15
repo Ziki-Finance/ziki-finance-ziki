@@ -9,6 +9,7 @@ import { loginAction } from "@/app/actions/auth";
 import { LoginForm } from "@/components/login-form";
 import { SignInMethods } from "@/components/sign-in-methods";
 import { PairForm } from "@/app/(app)/settings/agents/pair/pair-form";
+import { pickOption } from "@/tests/lib/pick-option";
 
 vi.mock("@/app/(app)/settings/security/actions", () => ({ beginGoogleSecurityAction: vi.fn() }));
 
@@ -135,7 +136,7 @@ describe("pairing an agent (#431)", () => {
     renderForm("Focus on desktop bugs.");
     fireEvent.click(screen.getByRole("button", { name: /New agent/ }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Desktop fixer" } });
-    fireEvent.change(screen.getByLabelText("Organisation"), { target: { value: "org-acme" } });
+    await pickOption(/Organisation/, "acme");
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
     await screen.findByText("Open an organisation first.");
     fireEvent.click(screen.getByRole("button", { name: "Create agent" }));
@@ -176,11 +177,11 @@ describe("pairing an agent (#431)", () => {
         { ...agent, id: "three", name: "Removed", active: ["org-acme"], removed: ["acme"] },
       ] }} />);
     const user = userEvent.setup({ delay: null });
-    await user.selectOptions(screen.getByLabelText("Organisation"), "All Organisations");
-    await user.selectOptions(screen.getByLabelText("Project"), "acme");
-    await user.selectOptions(screen.getByLabelText("Agents"), "active");
+    await pickOption(/Organisation/, "All Organisations");
+    await pickOption(/Project/, "acme / acme");
+    await pickOption(/Agents/, "Already connected");
     expect(screen.queryByRole("button", { name: /Editor/ })).toBeNull();
-    await user.selectOptions(screen.getByLabelText("Agents"), "All Agents");
+    await pickOption(/Agents/, "All Agents");
     expect(screen.queryByRole("button", { name: /Removed/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /Editor/ }));
     await user.click(screen.getByRole("button", { name: "Connect Editor" }));

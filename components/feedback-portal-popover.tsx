@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { PopoverDialog } from "@/components/ui/popover";
 import { copyText } from "@/lib/clipboard";
 import { publicOrgFeedbackPath } from "@/lib/public-project-paths";
 
@@ -16,32 +17,12 @@ export function FeedbackPortalPopover({
   /** A square icon button, for the row of icons beside a project's tabs. */
   iconOnly?: boolean;
 }) {
+  // Whether the panel is open, for the trigger's look.
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
 
   const portalPath = publicOrgFeedbackPath(orgSlug);
   const displayUrl = `ziki.dev${portalPath}`;
-
-  useEffect(() => {
-    if (!open) return;
-    function handlePointerDown(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
 
   async function handleCopy() {
     const origin = typeof window !== "undefined" && window.location?.origin ? window.location.origin : "https://ziki.dev";
@@ -54,26 +35,24 @@ export function FeedbackPortalPopover({
   }
 
   return (
-    <div ref={containerRef} className="relative inline-block">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label={iconOnly ? "Feedback portal" : undefined}
-        title={iconOnly ? "Feedback portal" : undefined}
-        className={
-          iconOnly
-            ? `relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border bg-zk-surface transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue ${
-                open ? "border-electric-blue-strong text-electric-blue-strong" : "border-zk-border text-zk-text2 hover:bg-zk-chip hover:text-zk-text"
-              }`
-            : // #1075: a quiet ghost button, so it sits beside the project's other links without drawing the eye.
-              `inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-zk-accent ${
-                open ? "bg-zk-chip text-zk-text" : "text-zk-muted hover:bg-zk-chip hover:text-zk-text"
-              }`
-        }
-      >
-        {iconOnly ? (
+    <PopoverDialog
+      label="Feedback portal"
+      title={iconOnly ? "Feedback portal" : undefined}
+      isOpen={open}
+      onOpenChange={setOpen}
+      panelClassName="w-80 p-5 sm:w-96"
+      triggerClassName={
+        iconOnly
+          ? `relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border bg-zk-surface transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue ${
+              open ? "border-electric-blue-strong text-electric-blue-strong" : "border-zk-border text-zk-text2 hover:bg-zk-chip hover:text-zk-text"
+            }`
+          : // #1075: a quiet ghost button, so it sits beside the project's other links without drawing the eye.
+            `inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-zk-accent ${
+              open ? "bg-zk-chip text-zk-text" : "text-zk-muted hover:bg-zk-chip hover:text-zk-text"
+            }`
+      }
+      trigger={
+        iconOnly ? (
           /* A speech bubble with a plus: feedback coming in. */
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
@@ -87,15 +66,11 @@ export function FeedbackPortalPopover({
             </svg>
             Feedback
           </>
-        )}
-      </button>
-
-      {open ? (
-        <div
-          role="dialog"
-          aria-label="Project feedback portal"
-          className="absolute right-0 z-30 mt-2 w-80 rounded-2xl border border-zk-border bg-zk-surface p-5 shadow-none sm:w-96"
-        >
+        )
+      }
+    >
+      {(close) => (
+        <>
           <h3 className="text-base font-bold text-zk-text">Project feedback portal</h3>
           <p className="mt-1 text-xs text-zk-text2">
             Share this portal for {projectName} and other projects with customers and testers.
@@ -145,15 +120,14 @@ export function FeedbackPortalPopover({
 
             <Link
               href={portalPath}
-              onClick={() => setOpen(false)}
+              onClick={close}
               className="inline-flex min-h-9 items-center justify-center gap-1 rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-xs font-semibold text-zk-text transition hover:bg-zk-chip"
             >
               Open portal <span aria-hidden="true">↗</span>
             </Link>
           </div>
-
-        </div>
-      ) : null}
-    </div>
+        </>
+      )}
+    </PopoverDialog>
   );
 }

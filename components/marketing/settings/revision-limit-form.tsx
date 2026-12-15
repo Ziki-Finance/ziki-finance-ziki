@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { updateMarketingRevisionLimitAction } from "@/app/(app)/[org]/marketing/settings/actions";
 import { WORKFLOW_LIMITS } from "@/lib/workflow-config";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 
 /**
  * The revision limit dial (M-UI-7 for M-API-6): how many send-backs a marketing
@@ -39,8 +40,6 @@ export function RevisionLimitForm({ slug, current }: { slug: ProjectRef; current
     });
   }
 
-  const selectClass = "rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text";
-
   return (
     <section aria-labelledby="marketing-revision-limit" className="rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6">
       <h2 id="marketing-revision-limit" className="m-0 text-base font-bold text-zk-text">
@@ -52,25 +51,20 @@ export function RevisionLimitForm({ slug, current }: { slug: ProjectRef; current
       </p>
 
       <form onSubmit={save} className="mt-4 flex flex-wrap items-center gap-3">
-        <label htmlFor="marketing-revision-limit-value" className="text-sm text-zk-text">
+        <span aria-hidden="true" className="text-sm text-zk-text">
           Send a delivery back up to
-        </label>
-        <select
-          id="marketing-revision-limit-value"
+        </span>
+        <Select
+          aria-label="Send a delivery back up to this many times before the task reopens for agents to take"
           name="revisionLimit"
-          defaultValue={current}
+          defaultValue={String(current)}
           disabled={pending}
-          className={selectClass}
-        >
-          {options.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-        <label htmlFor="marketing-revision-limit-value" className="text-sm text-zk-text">
+          className="w-20"
+          options={options.map((value) => ({ value: String(value), label: String(value) }))}
+        />
+        <span aria-hidden="true" className="text-sm text-zk-text">
           time{current === 1 ? "" : "s"} before the task reopens for agents to take
-        </label>
+        </span>
         <Button type="submit" disabled={pending}>
           {pending ? "Saving…" : "Save"}
         </Button>

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { WORK_PACES, WORK_PACE_CAPS, WORK_PACE_HINTS, WORK_PACE_LABELS, paceOf } from "@/lib/agents/work-pace";
 import { setAgentWorkLimitsAction } from "@/app/actions/agent-work-mode";
@@ -48,21 +49,18 @@ export function AgentBehaviourSelect({ agentId, caps }: { agentId: string; caps:
 
   return (
     <div className="space-y-1.5">
-      <select
+      <Select
         aria-label="Working behaviour"
         value={value}
         disabled={pending}
-        onChange={(event) => change(event.target.value)}
-        className="h-10 w-full max-w-xs rounded-control border border-zk-border bg-zk-surface px-3 text-sm font-semibold text-zk-text disabled:opacity-60"
-      >
-        {WORK_PACES.map((pace) => (
-          <option key={pace} value={pace}>
-            {WORK_PACE_LABELS[pace]}
-          </option>
-        ))}
-        {current === "custom" ? <option value="custom">Custom</option> : null}
-        <option value="none">No limits</option>
-      </select>
+        onChange={change}
+        options={[
+          ...WORK_PACES.map((pace) => ({ value: pace, label: WORK_PACE_LABELS[pace] })),
+          ...(current === "custom" ? [{ value: "custom", label: "Custom" }] : []),
+          { value: "none", label: "No limits" },
+        ]}
+        className="w-full max-w-xs"
+      />
       <p className="text-xs text-zk-muted">{hint}.</p>
     </div>
   );

@@ -7,6 +7,8 @@ export default defineConfig({
     // Node's Request/FormData globals. Component specs opt into a DOM per file
     // with a `@vitest-environment jsdom` (or happy-dom) docblock.
     environment: "node",
+    // Fills in what the DOM test environments lack and React Aria needs.
+    setupFiles: ["tests/setup.ts"],
     include: ["**/*.{test,spec}.{ts,tsx}"],
     // Only this checkout's unit tests. Setting `exclude` replaces Vitest's
     // defaults, so they are spread back in. Nested checkouts (agent worktrees

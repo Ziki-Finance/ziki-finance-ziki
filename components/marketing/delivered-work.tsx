@@ -4,6 +4,7 @@ import { PRIMARY_ACTION } from "@/lib/ui-style";
 
 import { useEffect, useRef, useState } from "react";
 import { RichText } from "@/components/rich-text";
+import { Modal } from "@/components/ui/modal";
 
 function wordCount(text: string): string {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
@@ -24,18 +25,12 @@ function FileIcon({ className }: { className: string }) {
  * as a file on the page: a tile with its length, which opens a reader.
  */
 export function DeliveredWork({ text, title, from }: { text: string; title: string; from: string }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const copiedTimer = useRef<number | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const length = wordCount(text);
 
   useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
-
-  function show() {
-    setOpen(true);
-    dialogRef.current?.showModal();
-  }
 
   async function copyWork() {
     try {
@@ -52,7 +47,7 @@ export function DeliveredWork({ text, title, from }: { text: string; title: stri
     <>
       <button
         type="button"
-        onClick={show}
+        onClick={() => setOpen(true)}
         className="group flex w-full items-center gap-3 rounded-lg border border-zk-divider bg-zk-surface p-2.5 text-left transition hover:border-zk-accent"
       >
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zk-tint text-zk-accent">
@@ -65,13 +60,9 @@ export function DeliveredWork({ text, title, from }: { text: string; title: stri
         <span aria-hidden="true" className="text-zk-muted group-hover:text-zk-accent">›</span>
       </button>
 
-      <dialog
-        ref={dialogRef}
-        aria-label={`Delivered work: ${title}`}
-        onClose={() => setOpen(false)}
-        className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-2xl border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40 open:flex"
-      >
-        {open ? (
+      {/* The heading below shows the title; the dialog's own stays for screen readers. */}
+      <Modal isOpen={open} onOpenChange={setOpen} title={`Delivered work: ${title}`} hideTitle size="lg" className="p-0!">
+        {(close) => (
           <>
             <header className="flex items-center gap-3 border-b border-zk-divider px-5 py-4">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zk-tint text-zk-accent">
@@ -82,16 +73,16 @@ export function DeliveredWork({ text, title, from }: { text: string; title: stri
                 <p className="m-0 truncate text-xs text-zk-muted">{from} · {length}</p>
               </div>
             </header>
-            {/* Focusable so a keyboard can scroll long work. */}
+            {/* Focusable so a keyboard can scroll long work; the header and footer stay in view. */}
             {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" tabIndex={0} role="group" aria-label="The delivered work">
+            <div className="max-h-[calc(100dvh-11rem)] overflow-y-auto px-5 py-4" tabIndex={0} role="group" aria-label="The delivered work">
               <RichText content={text} className="mt-0! max-w-[75ch] text-[15px] leading-relaxed text-zk-text" />
             </div>
             <footer className="flex items-center justify-end gap-2 border-t border-zk-divider px-5 py-3">
               <span role="status" className="mr-auto text-xs text-zk-muted">
                 {copy === "copied" ? "Copied" : copy === "failed" ? "Couldn't copy. Select the text instead." : ""}
               </span>
-              <button type="button" onClick={() => dialogRef.current?.close()} className="rounded-lg border border-zk-border px-3 py-1.5 text-sm font-semibold text-zk-text hover:bg-zk-chip">
+              <button type="button" onClick={close} className="rounded-lg border border-zk-border px-3 py-1.5 text-sm font-semibold text-zk-text hover:bg-zk-chip">
                 Close
               </button>
               <button type="button" onClick={copyWork} className={PRIMARY_ACTION}>
@@ -99,8 +90,8 @@ export function DeliveredWork({ text, title, from }: { text: string; title: stri
               </button>
             </footer>
           </>
-        ) : null}
-      </dialog>
+        )}
+      </Modal>
     </>
   );
 }

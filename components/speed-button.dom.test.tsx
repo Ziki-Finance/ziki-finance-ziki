@@ -43,8 +43,7 @@ describe("SpeedButton", () => {
 
     await user.click(screen.getByRole("button", { name: /Speed Up/i }));
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText(/Speed Up #1042/i)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /Speed Up #1042/i })).toBeInTheDocument();
     expect(screen.getByText(/Human Urgency Quota/i)).toBeInTheDocument();
     expect(screen.getByText(/Triage & Readiness Vote/i)).toBeInTheDocument();
   });

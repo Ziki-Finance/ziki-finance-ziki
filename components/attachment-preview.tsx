@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { Modal } from "@/components/ui/modal";
 import { BrokenShot, SafeImg } from "@/components/safe-img";
 import { attachmentKind, formatBytes } from "@/lib/attachments";
 
@@ -26,15 +27,7 @@ export function AttachmentPreview({
   onIndex: (index: number) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const open = index !== null && attachments[index] !== undefined;
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
 
   const file = open ? attachments[index] : null;
   const many = attachments.length > 1;
@@ -56,14 +49,15 @@ export function AttachmentPreview({
   }, [open, index, attachments.length, onIndex]);
 
   return (
-    <dialog
-      ref={ref}
-      aria-label={file ? file.filename : "Attachment"}
-      onClose={onClose}
-      className="m-auto max-h-none max-w-none overflow-visible bg-transparent p-0 backdrop:bg-black/70 backdrop:backdrop-blur-[2px]"
+    // Esc or a click outside closes it.
+    <Modal
+      isOpen={open}
+      onOpenChange={(next) => (next ? null : onClose())}
+      title={file ? file.filename : "Attachment"}
+      hideTitle
+      size="xl"
+      className="w-[min(1100px,94vw)]! overflow-visible! rounded-2xl! border-0! bg-transparent! p-0! shadow-none!"
     >
-      {/* A click outside the window closes it: this button fills the screen behind it. */}
-      {file ? <button type="button" tabIndex={-1} aria-label="Close preview" onClick={onClose} className="fixed inset-0 cursor-default bg-transparent" /> : null}
       {file ? (
         <figure className="relative m-0 flex max-h-[92vh] w-[min(1100px,94vw)] flex-col overflow-hidden rounded-2xl bg-zk-surface shadow-none">
           <div className="flex items-center justify-between gap-3 border-b border-zk-border px-4 py-2.5">
@@ -96,7 +90,7 @@ export function AttachmentPreview({
           </div>
         </figure>
       ) : null}
-    </dialog>
+    </Modal>
   );
 }
 

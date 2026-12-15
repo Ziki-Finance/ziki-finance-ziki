@@ -1,9 +1,10 @@
 "use client";
 
 import type { AgentLevel } from "@prisma/client";
-import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { setAgentLevelAction } from "@/app/(app)/settings/agents/actions";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { AGENT_LEVEL_LABELS, isAgentLevel, settableLevels } from "@/lib/agents/levels";
@@ -19,21 +20,11 @@ export function ManageAgentRolesDialog({ agents, memberName, organisationId, org
   organisationName: string;
   onClose: () => void;
 }) {
-  const titleId = useId();
-  const descriptionId = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const toast = useToast();
   const [saved, setSaved] = useState<Partial<Record<string, AgentLevel>>>({});
   const [draft, setDraft] = useState<Partial<Record<string, AgentLevel>>>({});
   const [errors, setErrors] = useState<Partial<Record<string, string>>>({});
   const [saving, startSaving] = useTransition();
-
-  useEffect(() => {
-    if (dialog.current?.open) return;
-    dialog.current?.showModal();
-    heading.current?.focus();
-  }, []);
 
   const rows = agents.map((agent) => {
     const current = saved[agent.id] ?? agent.level;
@@ -62,29 +53,24 @@ export function ManageAgentRolesDialog({ agents, memberName, organisationId, org
       setErrors(failed);
       const appliedCount = Object.keys(applied).length;
       if (appliedCount > 0) toast(appliedCount === 1 ? "Agent role saved." : `${appliedCount} agent roles saved.`, "success");
-      if (appliedCount === changes.length) dialog.current?.close();
+      if (appliedCount === changes.length) onClose();
     });
   }
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
-      onClose={onClose}
-      onCancel={(event) => { if (saving) event.preventDefault(); }}
-      className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
+    // Mounted only while open. It stays open while saving, and a click outside keeps unsaved choices.
+    <Modal
+      isOpen
+      onOpenChange={(open) => {
+        if (!open && !saving) onClose();
+      }}
+      title="Manage agent roles"
+      description={`Choose roles for ${memberName}’s agents. Saved changes apply across ${organisationName}.`}
+      size="md"
+      isDismissable={false}
     >
       <form onSubmit={save} aria-busy={saving}>
-        <header className="flex flex-col gap-2 px-4 pt-4 sm:px-6 sm:pt-6">
-          <h2 ref={heading} tabIndex={-1} id={titleId} className="m-0 text-lg font-bold leading-6 outline-none">
-            Manage agent roles
-          </h2>
-          <p id={descriptionId} className="m-0 break-words text-sm leading-relaxed text-zk-muted">
-            Choose roles for {memberName}’s agents. Saved changes apply across {organisationName}.
-          </p>
-        </header>
-        <div className="px-4 py-5 sm:px-6 sm:py-6">
+        <div className="py-5">
           <ul className="m-0 list-none divide-y divide-zk-divider rounded-panel border border-zk-border p-0">
             {rows.map(({ id, name, current, selected }) => (
               <li key={id} className="grid gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-start sm:gap-x-4">
@@ -96,28 +82,26 @@ export function ManageAgentRolesDialog({ agents, memberName, organisationId, org
                 </div>
                 <Select
                   aria-label={`Agent role for ${name}`}
-                  aria-invalid={errors[id] ? true : undefined}
+                  invalid={Boolean(errors[id])}
                   value={selected}
                   disabled={saving}
-                  onChange={(event) => {
-                    const value = event.target.value;
+                  onChange={(value) => {
                     if (!isAgentLevel(value)) return;
                     setDraft((previous) => ({ ...previous, [id]: value }));
                     setErrors((previous) => ({ ...previous, [id]: undefined }));
                   }}
-                >
-                  {roles.map((role) => <option key={role} value={role}>{AGENT_LEVEL_LABELS[role]}</option>)}
-                </Select>
+                  options={roles.map((role) => ({ value: role, label: AGENT_LEVEL_LABELS[role] }))}
+                />
                 {errors[id] ? <p role="alert" className="m-0 text-xs text-zk-bad-fg sm:col-span-2">{name}: {errors[id]}</p> : null}
               </li>
             ))}
           </ul>
         </div>
-        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-zk-divider px-4 py-4 sm:px-6">
+        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-zk-divider pt-4">
           <p role="status" className="m-0 mr-auto text-xs text-zk-muted">
             {changes.length > 0 ? `${changes.length} unsaved ${changes.length === 1 ? "change" : "changes"}` : "No unsaved changes"}
           </p>
-          <Button type="button" variant="secondary" disabled={saving} onClick={() => dialog.current?.close()}>
+          <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={saving || changes.length === 0}>
@@ -125,6 +109,6 @@ export function ManageAgentRolesDialog({ agents, memberName, organisationId, org
           </Button>
         </footer>
       </form>
-    </dialog>
+    </Modal>
   );
 }

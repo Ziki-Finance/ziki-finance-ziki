@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ReviewRights } from "@/components/design-decision";
 import { LocalTime } from "@/components/local-time";
@@ -8,6 +8,7 @@ import { ChatBox } from "@/components/chat-box";
 import { useChatAttachments } from "@/components/chat-attachments";
 import { approvePlanAction, chatWithTicketAction, discardPlanAction, editPlanAction, restorePlanAction } from "@/app/actions/ticket-plan";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
 import { PlanSuggestions, PlanInvite } from "@/components/plan-share";
 import { PlanContent, PlanDesigns } from "@/components/plan-designs";
 import type { TicketPlanView } from "@/lib/ticket-plan";
@@ -140,13 +141,6 @@ function PlanHistory({ versions, suggestions, target, setTarget }: Pick<TicketPl
   target: number | "all" | null;
   setTarget: (version: number | "all" | null) => void;
 }) {
-  const open = target !== null;
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setTarget(null); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, setTarget]);
   if (versions.length < 2) return null;
   return (
     <>
@@ -154,32 +148,29 @@ function PlanHistory({ versions, suggestions, target, setTarget }: Pick<TicketPl
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>
         {versions.length}
       </button>
-      {open ? (
-        <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setTarget(null); }}>
-          <div role="dialog" aria-modal="true" aria-labelledby="plan-history-title" className="flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col rounded-panel bg-zk-surface p-5 shadow-xl">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 id="plan-history-title" className="m-0 text-[16px] font-bold text-zk-text">Plan history</h2>
-              <button type="button" onClick={() => setTarget(null)} aria-label="Close" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zk-muted hover:bg-zk-chip hover:text-zk-text">×</button>
-            </div>
-            <ol className="m-0 flex list-none flex-col gap-2 overflow-y-auto p-0">
-              {versions.map((version, index) => target === "all" || target === version.number ? (
-                <li key={version.number} className="rounded-xl border border-zk-border px-4 py-3">
-                  <details open={target === version.number}>
-                    <summary className="cursor-pointer text-[13px] text-zk-text2">
-                      <span className="font-semibold text-zk-text">Version {version.number}</span>
-                      {index === 0 ? " (current)" : ""} · by <span className="font-semibold text-zk-text">{version.agentName ?? version.authorName}</span>
-                      {version.agentName ? ` for ${version.authorName}` : ""} · <LocalTime date={version.createdAt} />
-                    </summary>
-                    <div className="mt-2">
-                      <PlanContent body={version.body} designs={version.designs} suggestions={suggestions} version={version.number} />
-                    </div>
-                  </details>
-                </li>
-              ) : null)}
-            </ol>
-          </div>
+      {/* Esc, × or a click outside closes it. */}
+      <Modal isOpen={target !== null} onOpenChange={(open) => (open ? null : setTarget(null))} title="Plan history" hideTitle className="w-[min(42rem,calc(100vw-2rem))]!">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p aria-hidden="true" className="m-0 text-[16px] font-bold text-zk-text">Plan history</p>
+          <button type="button" onClick={() => setTarget(null)} aria-label="Close" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zk-muted hover:bg-zk-chip hover:text-zk-text">×</button>
         </div>
-      ) : null}
+        <ol className="m-0 flex list-none flex-col gap-2 p-0">
+          {versions.map((version, index) => target === "all" || target === version.number ? (
+            <li key={version.number} className="rounded-xl border border-zk-border px-4 py-3">
+              <details open={target === version.number}>
+                <summary className="cursor-pointer text-[13px] text-zk-text2">
+                  <span className="font-semibold text-zk-text">Version {version.number}</span>
+                  {index === 0 ? " (current)" : ""} · by <span className="font-semibold text-zk-text">{version.agentName ?? version.authorName}</span>
+                  {version.agentName ? ` for ${version.authorName}` : ""} · <LocalTime date={version.createdAt} />
+                </summary>
+                <div className="mt-2">
+                  <PlanContent body={version.body} designs={version.designs} suggestions={suggestions} version={version.number} />
+                </div>
+              </details>
+            </li>
+          ) : null)}
+        </ol>
+      </Modal>
     </>
   );
 }

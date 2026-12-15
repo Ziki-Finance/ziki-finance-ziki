@@ -9,6 +9,7 @@ import { issueHref, issuePath } from "@/lib/issue-ref";
 import { findProjectIssue, parseIssueNumber } from "@/lib/project-issue";
 import { buildVersions } from "@/lib/issue-revisions";
 import { LocalTime } from "@/components/local-time";
+import { Select } from "@/components/ui/select";
 import { RichText } from "@/components/rich-text";
 import { TextDiffView } from "@/components/text-diff-view";
 import { wordDiff } from "@/lib/text-diff";
@@ -85,6 +86,7 @@ export default async function IssueHistoryPage({ params, searchParams }: Props) 
     ? { from: versions[Math.min(fromNumber, toNumber) - 1], to: versions[Math.max(fromNumber, toNumber) - 1] }
     : null;
   const label = (n: number) => (n === 1 ? "Original report" : `Version ${n}`) + (n === versions.length ? " (current)" : "");
+  const versionOptions = versions.map((version) => ({ value: String(version.number), label: label(version.number) }));
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -107,18 +109,8 @@ export default async function IssueHistoryPage({ params, searchParams }: Props) 
 
       {versions.length > 2 ? (
         <form method="get" className="flex flex-wrap items-end gap-3 rounded-panel border border-zk-border bg-zk-surface p-4" aria-label="Compare two versions">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-zk-muted">
-            Compare
-            <select name="from" defaultValue={String(fromNumber ?? Math.max(1, versions.length - 1))} className="rounded-xl border border-zk-border bg-zk-surface px-2.5 py-1.5 text-sm text-zk-text">
-              {versions.map((version) => <option key={version.number} value={version.number}>{label(version.number)}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-zk-muted">
-            with
-            <select name="to" defaultValue={String(toNumber ?? versions.length)} className="rounded-xl border border-zk-border bg-zk-surface px-2.5 py-1.5 text-sm text-zk-text">
-              {versions.map((version) => <option key={version.number} value={version.number}>{label(version.number)}</option>)}
-            </select>
-          </label>
+          <Select label="Compare" labelClassName="text-xs font-semibold text-zk-muted" className="font-semibold" name="from" defaultValue={String(fromNumber ?? Math.max(1, versions.length - 1))} options={versionOptions} />
+          <Select label="with" labelClassName="text-xs font-semibold text-zk-muted" className="font-semibold" name="to" defaultValue={String(toNumber ?? versions.length)} options={versionOptions} />
           <button type="submit" className="inline-flex h-9 items-center rounded-control bg-electric-blue-strong px-4 text-sm font-semibold text-white hover:opacity-90">
             Compare
           </button>

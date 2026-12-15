@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { connectCodeScan } from "@/app/actions/security-code-scan";
+import { Select } from "@/components/ui/select";
 import type { CodeProject } from "@/lib/security-checks/code-scan";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
@@ -82,16 +83,12 @@ export function ConnectCodeForm({ checkId, projects }: { checkId: string; projec
       </button>
       {mode === "github" ? (
         projects.length ? (
-          <select
+          <Select
             aria-label="The project this code belongs to"
             value={projectId}
-            onChange={(event) => setProjectId(event.target.value)}
-            className="h-10 rounded-control border border-zk-border bg-zk-surface px-3 text-sm text-zk-text focus:border-electric-blue-strong/60 focus:outline-none"
-          >
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>{project.name} · {project.repo}</option>
-            ))}
-          </select>
+            onChange={setProjectId}
+            options={projects.map((project) => ({ value: project.id, label: `${project.name} · ${project.repo}` }))}
+          />
         ) : (
           <p className="m-0 rounded-control bg-zk-chip px-3 py-2 text-xs leading-relaxed text-zk-text2">
             None of your projects has GitHub connected yet. Connect GitHub in a project&apos;s settings, then come back here.

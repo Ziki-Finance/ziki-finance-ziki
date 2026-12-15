@@ -10,6 +10,7 @@ import { issuesPath } from "@/lib/project-paths";
 import { issuePath } from "@/lib/issue-ref";
 import { workflowFor } from "@/lib/workflow";
 import { LocalTime } from "@/components/local-time";
+import { Select } from "@/components/ui/select";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { bulkCloseAction } from "@/app/actions/bulk-close";
 
@@ -98,12 +99,14 @@ export default async function BulkClosePage({ params, searchParams }: {
                     </p>
                   ) : null}
                   <div className="mt-3 grid gap-2 pl-7 sm:grid-cols-[180px_1fr]">
-                    <label className="text-xs font-semibold text-zk-text2" htmlFor={`reason-${bug.id}`}>Reason</label>
-                    <select id={`reason-${bug.id}`} name={`reason:${bug.id}`} defaultValue="already_implemented" disabled={!canClose} className="rounded-lg border border-zk-border bg-zk-surface px-2 py-1.5 text-sm text-zk-text">
-                      {VOTED_CLOSE_REASONS.filter((reason) => reason !== "duplicate").map((reason) => (
-                        <option key={reason} value={reason}>{closeReasonLabel(reason)}</option>
-                      ))}
-                    </select>
+                    <span aria-hidden="true" className="text-xs font-semibold text-zk-text2">Reason</span>
+                    <Select
+                      aria-label="Reason"
+                      name={`reason:${bug.id}`}
+                      defaultValue="already_implemented"
+                      disabled={!canClose}
+                      options={VOTED_CLOSE_REASONS.filter((reason) => reason !== "duplicate").map((reason) => ({ value: reason, label: closeReasonLabel(reason) }))}
+                    />
                     <label className="text-xs font-semibold text-zk-text2" htmlFor={`summary-${bug.id}`}>Summary</label>
                     <input id={`summary-${bug.id}`} name={`summary:${bug.id}`} defaultValue="Already done: the work was merged elsewhere." maxLength={300} disabled={!canClose} className="rounded-lg border border-zk-border bg-zk-surface px-2 py-1.5 text-sm text-zk-text" />
                     <label className="text-xs font-semibold text-zk-text2" htmlFor={`evidence-${bug.id}`}>Evidence</label>

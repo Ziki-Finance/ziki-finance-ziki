@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { type SkillCategory } from "@/app/(app)/skills/skills-data";
 
 export interface EarnSkillsPortalProps {
@@ -55,19 +57,6 @@ export function EarnSkillsPortal({ user, initialSubmissions = [], loadError }: E
   const [docUrl, setDocUrl] = useState("");
   const [revisingSubmissionId, setRevisingSubmissionId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Close modal on Escape
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setSelectedSubmission(null);
-      }
-    }
-    if (selectedSubmission) {
-      window.addEventListener("keydown", handleKeyDown);
-      return () => window.removeEventListener("keydown", handleKeyDown);
-    }
-  }, [selectedSubmission]);
 
   // Submissions State (seeded with realistic past activities + user additions)
   const [submissions, setSubmissions] = useState<ContributorSubmission[]>(initialSubmissions);
@@ -294,23 +283,13 @@ export function EarnSkillsPortal({ user, initialSubmissions = [], loadError }: E
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <label htmlFor="skill-category" className="block text-sm font-semibold text-zk-text2">
-                    Category <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    id="skill-category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as SkillCategory)}
-                    className="w-full min-h-[44px] rounded-xl border border-zk-border bg-zk-surface px-3.5 py-2.5 text-sm font-semibold text-zk-text focus-visible:outline-2 focus-visible:outline-zk-accent focus-visible:outline-offset-2 transition-all"
-                  >
-                    {CATEGORY_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Select
+                  label={<>Category <span className="text-red-500">*</span></>}
+                  labelClassName="mb-1 text-sm font-semibold text-zk-text2"
+                  value={category}
+                  onChange={(value) => setCategory(value as SkillCategory)}
+                  options={CATEGORY_OPTIONS.map((opt) => ({ value: opt.id, label: opt.label }))}
+                />
               </div>
 
               {/* Short Summary */}
@@ -567,20 +546,18 @@ Confirm passing test suite`}
       )}
 
       {/* Submission Detail Modal */}
-      {selectedSubmission && (
-        <div
-          role="presentation"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedSubmission(null);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="submission-modal-title"
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-6 sm:p-8 shadow-none space-y-6 focus:outline-none"
-          >
+      <Modal
+        isOpen={selectedSubmission !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedSubmission(null);
+        }}
+        title={selectedSubmission?.title ?? "Submission"}
+        hideTitle
+        size="lg"
+        className="w-[min(42rem,calc(100vw-2rem))]! p-6! shadow-none! sm:p-8!"
+      >
+        {selectedSubmission && (
+          <div className="space-y-6">
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-zk-divider pb-4">
               <div className="space-y-1.5">
@@ -591,7 +568,7 @@ Confirm passing test suite`}
                   <span className="text-xs text-zk-muted">•</span>
                   <span className="text-xs text-zk-muted">Submitted {selectedSubmission.submittedAt}</span>
                 </div>
-                <h3 id="submission-modal-title" className="text-xl sm:text-2xl font-extrabold text-zk-text leading-tight">
+                <h3 className="text-xl sm:text-2xl font-extrabold text-zk-text leading-tight">
                   {selectedSubmission.title}
                 </h3>
               </div>
@@ -786,8 +763,8 @@ Confirm passing test suite`}
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

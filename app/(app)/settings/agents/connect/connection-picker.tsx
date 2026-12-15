@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ConnectionOptions } from "@/lib/agents/connection-options";
 import { AgentAvatar } from "@/components/agent-avatar";
+import { Select } from "@/components/ui/select";
 import { agentsInputClass, agentsPrimaryBtn, agentsSecondaryBtn } from "../agents-ui";
 import { AGENT_NAME_MAX, MAX_ACTIVE_AGENTS_PER_OWNER } from "@/lib/agents/registry-limits";
 import { AGENT_TAGLINE_MAX } from "@/lib/validations/agent-profile";
@@ -63,35 +64,21 @@ export function ConnectionPicker({ options, request, submit, pending, error, can
     : ask ? <p className="text-lg font-bold">Allow {agent?.name} to work in {org?.name}, starting in {project?.name}?</p>
     : <>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className={label}>Organisation
-          <select className={agentsInputClass} value={orgId ?? ""} onChange={e => {
-            const projects = organisations.find(o => o.id === e.target.value)?.projects;
-            setOrg(e.target.value); setProject(projects?.length === 1 ? projects[0].id : "");
-            setFilter("all");
-          }}>
-            <option value="">All Organisations</option>
-            {organisations.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-        </label>
-        <label className={label}>Project
-          <select required className={agentsInputClass} value={projectId} onChange={e => setProject(e.target.value)}>
-            <option value="">{scoped.some(o => o.projects.length) ? "Choose project" : "No available projects"}</option>
-            {scoped.map(o => orgId
-              ? o.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)
-              : o.projects.length > 0 && <optgroup key={o.id} label={o.name}>
-                  {o.projects.map(p => <option key={p.id} value={p.id}>{o.name} / {p.name}</option>)}
-                </optgroup>)}
-          </select>
-        </label>
+        <Select label="Organisation" labelClassName="text-sm font-semibold" className="font-semibold" value={orgId ?? ""} onChange={value => {
+          const projects = organisations.find(o => o.id === value)?.projects;
+          setOrg(value); setProject(projects?.length === 1 ? projects[0].id : "");
+          setFilter("all");
+        }} options={[{ value: "", label: "All Organisations" }, ...organisations.map(o => ({ value: o.id, label: o.name }))]} />
+        {/* Across every organisation each project is named with its organisation. */}
+        <Select label="Project" labelClassName="text-sm font-semibold" className="font-semibold" required value={projectId} onChange={setProject}
+          placeholder={scoped.some(o => o.projects.length) ? "Choose project" : "No available projects"}
+          options={scoped.flatMap(o => o.projects.map(p => ({ value: p.id, label: orgId ? p.name : `${o.name} / ${p.name}` })))} />
       </div>
       {agents.length > 0 && <div className="flex items-center justify-between gap-3">
-        <label htmlFor="connection-agents" className={label}>Agents</label>
-        <select id="connection-agents" className={agentsInputClass + " max-w-48"} value={filter}
-          onChange={e => { setFilter(e.target.value); if (!create) select(""); }}>
-          <option value="all">All Agents</option>
-          <option value="active">Already connected</option>
-          <option value="available">Available to add</option>
-        </select>
+        <span aria-hidden="true" className={label}>Agents</span>
+        <Select aria-label="Agents" className="max-w-48" value={filter}
+          onChange={value => { setFilter(value); if (!create) select(""); }}
+          options={[{ value: "all", label: "All Agents" }, { value: "active", label: "Already connected" }, { value: "available", label: "Available to add" }]} />
       </div>}
       {agents.length > 0 && !eligible.length && <p role="status" className="text-sm text-zk-muted">No agents match these filters.</p>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

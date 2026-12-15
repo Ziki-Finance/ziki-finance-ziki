@@ -1,14 +1,8 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useCallback, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 
 export type ConfirmOptions = {
   /** Short question, shown as the dialog's heading. */
@@ -46,22 +40,14 @@ type Request = { options: ConfirmOptions; resolve: (ok: boolean) => void };
 
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const [request, setRequest] = useState<Request | null>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const confirm = useCallback<Confirm>(
     (options) => new Promise<boolean>((resolve) => setRequest({ options, resolve })),
     [],
   );
 
-  // showModal() is what gives us the focus trap, the inert background and
-  // Escape handling; the `open` attribute alone gives none of them.
-  useEffect(() => {
-    if (request) dialogRef.current?.showModal();
-  }, [request]);
-
   const settle = useCallback(
     (ok: boolean) => {
-      dialogRef.current?.close();
       request?.resolve(ok);
       setRequest(null);
     },
@@ -74,52 +60,32 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
-      {request ? (
-        <dialog
-          ref={dialogRef}
-          aria-labelledby="confirm-title"
-          aria-describedby={options?.body ? "confirm-body" : undefined}
-          // Escape and the backdrop both reach us as `cancel`, so one handler
-          // covers every way of dismissing without choosing.
-          onCancel={(event) => {
-            event.preventDefault();
-            settle(false);
-          }}
-          className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-5 text-zk-text backdrop:bg-black/50"
-        >
-          <h2 id="confirm-title" className="text-base font-semibold">
-            {options?.title}
-          </h2>
-          {options?.body ? (
-            <p id="confirm-body" className="mt-2 text-sm text-zk-muted">
-              {options.body}
-            </p>
-          ) : null}
-          <div className="mt-5 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              // On a destructive action the safe choice takes focus, so
-              // Enter on a dialog you did not expect cancels it.
-              // eslint-disable-next-line jsx-a11y/no-autofocus
-              autoFocus={danger}
-              onClick={() => settle(false)}
-            >
-              {options?.cancelLabel ?? "Cancel"}
-            </Button>
-            <Button
-              type="button"
-              variant={danger ? "danger" : "primary"}
-              // Dialog focus management, mirroring the cancel button above.
-              // eslint-disable-next-line jsx-a11y/no-autofocus
-              autoFocus={!danger}
-              onClick={() => settle(true)}
-            >
-              {options?.confirmLabel ?? "Confirm"}
-            </Button>
-          </div>
-        </dialog>
-      ) : null}
+      {/* Escape and a click on the backdrop both close it without choosing. */}
+      <Modal isOpen={request !== null} onOpenChange={(open) => (open ? null : settle(false))} title={options?.title ?? ""} description={options?.body}>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            // On a destructive action the safe choice takes focus, so
+            // Enter on a dialog you did not expect cancels it.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus={danger}
+            onClick={() => settle(false)}
+          >
+            {options?.cancelLabel ?? "Cancel"}
+          </Button>
+          <Button
+            type="button"
+            variant={danger ? "danger" : "primary"}
+            // Dialog focus management, mirroring the cancel button above.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus={!danger}
+            onClick={() => settle(true)}
+          >
+            {options?.confirmLabel ?? "Confirm"}
+          </Button>
+        </div>
+      </Modal>
     </ConfirmContext.Provider>
   );
 }

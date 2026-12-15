@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
+import { Modal } from "@/components/ui/modal";
 import { BrokenShot, SafeImg } from "@/components/safe-img";
 
 export type PreviewShot = { url: string; label: string };
@@ -21,15 +22,7 @@ export function ScreenshotPreview({
   onIndex: (index: number) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const open = index !== null && shots[index] !== undefined;
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
 
   const shot = open ? shots[index] : null;
   const many = shots.length > 1;
@@ -51,14 +44,15 @@ export function ScreenshotPreview({
   }, [open, index, shots.length, onIndex]);
 
   return (
-    <dialog
-      ref={ref}
-      aria-label={shot ? shot.label : "Screenshot"}
-      onClose={onClose}
-      className="m-auto max-h-none max-w-none overflow-visible bg-transparent p-0 backdrop:bg-black/70 backdrop:backdrop-blur-[2px]"
+    // Esc or a click outside closes it.
+    <Modal
+      isOpen={open}
+      onOpenChange={(next) => (next ? null : onClose())}
+      title={shot ? shot.label : "Screenshot"}
+      hideTitle
+      size="xl"
+      className="w-[min(1100px,94vw)]! overflow-visible! rounded-2xl! border-0! bg-transparent! p-0! shadow-none!"
     >
-      {/* A click outside the picture closes it: this button fills the screen behind it. */}
-      {shot ? <button type="button" tabIndex={-1} aria-label="Close preview" onClick={onClose} className="fixed inset-0 cursor-default bg-transparent" /> : null}
       {shot ? (
         <figure className="relative m-0 flex max-h-[92vh] w-[min(1100px,94vw)] flex-col overflow-hidden rounded-2xl bg-zk-surface shadow-none">
           <div className="flex items-center justify-between gap-3 border-b border-zk-border px-4 py-2.5">
@@ -90,6 +84,6 @@ export function ScreenshotPreview({
           </div>
         </figure>
       ) : null}
-    </dialog>
+    </Modal>
   );
 }

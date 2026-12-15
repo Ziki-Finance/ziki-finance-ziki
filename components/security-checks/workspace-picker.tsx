@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Modal } from "@/components/ui/modal";
 
 export type PickerWorkspace = { name: string; current: boolean; href: string };
 
@@ -14,29 +15,26 @@ export type PickerWorkspace = { name: string; current: boolean; href: string };
  */
 export function WorkspacePickerModal({ site, workspaces, createHref }: { site: string; workspaces: PickerWorkspace[]; createHref: string }) {
   const router = useRouter();
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
-  }, []);
+  const [open, setOpen] = useState(true);
 
   const close = () => {
-    dialog.current?.close();
+    setOpen(false);
     router.replace("/security");
   };
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="workspace-picker-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
+    <Modal
+      isOpen={open}
+      onOpenChange={(next) => {
+        if (!next) close();
       }}
-      className="m-auto w-[min(30rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-6 text-zk-text shadow-none backdrop:bg-black/50"
+      title={`Which workspace should ${site} go in?`}
+      hideTitle
+      isDismissable={false}
+      className="w-[min(30rem,calc(100vw-2rem))]! p-6! shadow-none!"
     >
       <div className="flex items-start justify-between gap-3">
-        <h2 id="workspace-picker-title" className="m-0 text-lg font-extrabold">
+        <h2 className="m-0 text-lg font-extrabold">
           Which workspace should {site} go in?
         </h2>
         <button
@@ -70,6 +68,6 @@ export function WorkspacePickerModal({ site, workspaces, createHref }: { site: s
         </svg>
         Create a new workspace
       </Link>
-    </dialog>
+    </Modal>
   );
 }

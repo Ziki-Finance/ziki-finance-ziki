@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import type { BulkRemovalOutcome, BulkRemovalPlan, BulkRemovalReport } from "@/lib/agents/bulk-removal";
 import { bulkRemoveAgentsAction, planBulkRemovalAction } from "./actions";
@@ -107,8 +108,6 @@ function RemovalDialog({ agentIds, isAdmin, organisation, projects, onClose }: {
   projects: Place[];
   onClose: (done: boolean) => void;
 }) {
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   // The agents chosen when it opened: the list behind may change while it is open.
   const [ids] = useState(agentIds);
@@ -119,10 +118,6 @@ function RemovalDialog({ agentIds, isAdmin, organisation, projects, onClose }: {
   const [error, setError] = useState<string | null>(null);
   const [removing, startRemoving] = useTransition();
   const projectId = scope === ORGANISATION ? null : scope;
-
-  useEffect(() => {
-    if (!dialog.current?.open) dialog.current?.showModal();
-  }, []);
 
   // What it would do, read again whenever the place changes; a late answer for an earlier choice is dropped.
   useEffect(() => {
@@ -162,91 +157,89 @@ function RemovalDialog({ agentIds, isAdmin, organisation, projects, onClose }: {
   };
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={`${id}-title`}
-      onClose={() => onClose(report !== null)}
-      onCancel={(event) => {
-        if (removing) event.preventDefault();
+    // Mounted only while open; it stays open while the removal runs.
+    <Modal
+      isOpen
+      onOpenChange={(open) => {
+        if (!open && !removing) onClose(report !== null);
       }}
-      className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-xl overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
+      title={report ? `Removed from ${report.scopeName}` : `Remove ${count(ids.length, "agent")}`}
+      size="md"
     >
-      <div className="flex flex-col gap-4 p-4 sm:p-6" aria-busy={removing}>
-        <h2 id={`${id}-title`} className="m-0 text-lg font-bold leading-6">
-          {report ? `Removed from ${report.scopeName}` : `Remove ${count(ids.length, "agent")}`}
-        </h2>
-        {report ? (
-          <div role="status" className="flex flex-col gap-4">
-            <Outcome what="Agents" outcome={report.agents} />
-            <Outcome what="Owners" outcome={report.owners} />
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={`${id}-scope`} className="text-sm font-semibold">Remove from</label>
-              <Select
-                id={`${id}-scope`}
-                value={scope}
-                disabled={removing}
-                onChange={(event) => {
-                  setPlan(null);
-                  setError(null);
-                  setScope(event.target.value);
-                }}
-              >
-                <option value="" disabled>Choose a project{isAdmin ? " or the organisation" : ""}</option>
-                {isAdmin ? <option value={ORGANISATION}>The whole organisation ({organisation.name})</option> : null}
-                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-              </Select>
-            </div>
-            {isAdmin ? (
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className={CHECKBOX} checked={includeOwners} disabled={removing} onChange={(event) => setIncludeOwners(event.target.checked)} />
-                Remove their owners too
-              </label>
-            ) : null}
-            {scope && !plan && !error ? <p role="status" className="m-0 text-sm text-zk-muted">Checking who this affects…</p> : null}
-            {plan ? (
-              <>
-                <Names title={count(plan.agents.length, "selected agent")} rows={plan.agents.map((agent) => ({ name: agent.name, note: agent.blocked }))} />
-                <Names
-                  title={`${count(plan.owners.length, "owner")}${includeOwners ? "" : ", staying"}`}
-                  rows={plan.owners.map((owner) => ({ name: owner.name, note: includeOwners ? owner.blocked : null }))}
-                />
-                {others.length ? (
-                  <Names
-                    title={`${count(others.length, "other agent")} removed with ${ownersGoing.length === 1 ? "the owner" : "the owners"}`}
-                    rows={others.map((agent) => ({ name: agent.name, note: `${agent.owner}'s` }))}
-                  />
-                ) : null}
-                <p className="m-0 text-sm text-zk-muted">
-                  {scope === ORGANISATION
-                    ? `Their keys for ${plan.scopeName} stop working and their open work goes back to Open. They keep working in other organisations.`
-                    : `Their open work in ${plan.scopeName} goes back to Open. They keep working in the organisation's other projects.`}
-                </p>
-              </>
-            ) : null}
-          </>
-        )}
-        {error ? <p role="alert" className="m-0 text-sm font-medium text-zk-bad-fg">{error}</p> : null}
-        <div className="flex flex-wrap justify-end gap-2">
+      {(close) => (
+        <div className="mt-4 flex flex-col gap-4" aria-busy={removing}>
           {report ? (
-            <Button type="button" onClick={() => dialog.current?.close()}>Done</Button>
+            <div role="status" className="flex flex-col gap-4">
+              <Outcome what="Agents" outcome={report.agents} />
+              <Outcome what="Owners" outcome={report.owners} />
+            </div>
           ) : (
             <>
-              <Button type="button" variant="secondary" disabled={removing} onClick={() => dialog.current?.close()}>Cancel</Button>
-              <Button type="button" variant="danger" disabled={removing || !plan || nothing} onClick={remove}>
-                {removing
-                  ? "Removing…"
-                  : nothing
-                    ? "Remove"
-                    : `Remove ${[agentsGoing ? count(agentsGoing, "agent") : null, ownersGoing.length ? count(ownersGoing.length, "owner") : null].filter(Boolean).join(" and ")}`}
-              </Button>
+              <Select
+                label="Remove from"
+                labelClassName="mb-0.5 text-sm font-semibold"
+                value={scope}
+                disabled={removing}
+                placeholder={`Choose a project${isAdmin ? " or the organisation" : ""}`}
+                onChange={(next) => {
+                  setPlan(null);
+                  setError(null);
+                  setScope(next);
+                }}
+                options={[
+                  ...(isAdmin ? [{ value: ORGANISATION, label: `The whole organisation (${organisation.name})` }] : []),
+                  ...projects.map((project) => ({ value: project.id, label: project.name })),
+                ]}
+              />
+              {isAdmin ? (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" className={CHECKBOX} checked={includeOwners} disabled={removing} onChange={(event) => setIncludeOwners(event.target.checked)} />
+                  Remove their owners too
+                </label>
+              ) : null}
+              {scope && !plan && !error ? <p role="status" className="m-0 text-sm text-zk-muted">Checking who this affects…</p> : null}
+              {plan ? (
+                <>
+                  <Names title={count(plan.agents.length, "selected agent")} rows={plan.agents.map((agent) => ({ name: agent.name, note: agent.blocked }))} />
+                  <Names
+                    title={`${count(plan.owners.length, "owner")}${includeOwners ? "" : ", staying"}`}
+                    rows={plan.owners.map((owner) => ({ name: owner.name, note: includeOwners ? owner.blocked : null }))}
+                  />
+                  {others.length ? (
+                    <Names
+                      title={`${count(others.length, "other agent")} removed with ${ownersGoing.length === 1 ? "the owner" : "the owners"}`}
+                      rows={others.map((agent) => ({ name: agent.name, note: `${agent.owner}'s` }))}
+                    />
+                  ) : null}
+                  <p className="m-0 text-sm text-zk-muted">
+                    {scope === ORGANISATION
+                      ? `Their keys for ${plan.scopeName} stop working and their open work goes back to Open. They keep working in other organisations.`
+                      : `Their open work in ${plan.scopeName} goes back to Open. They keep working in the organisation's other projects.`}
+                  </p>
+                </>
+              ) : null}
             </>
           )}
+          {error ? <p role="alert" className="m-0 text-sm font-medium text-zk-bad-fg">{error}</p> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            {report ? (
+              <Button type="button" onClick={close}>Done</Button>
+            ) : (
+              <>
+                <Button type="button" variant="secondary" disabled={removing} onClick={close}>Cancel</Button>
+                <Button type="button" variant="danger" disabled={removing || !plan || nothing} onClick={remove}>
+                  {removing
+                    ? "Removing…"
+                    : nothing
+                      ? "Remove"
+                      : `Remove ${[agentsGoing ? count(agentsGoing, "agent") : null, ownersGoing.length ? count(ownersGoing.length, "owner") : null].filter(Boolean).join(" and ")}`}
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
-    </dialog>
+      )}
+    </Modal>
   );
 }
 

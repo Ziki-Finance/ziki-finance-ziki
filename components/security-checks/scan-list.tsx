@@ -7,6 +7,7 @@ import type { ScanStage, WorkspaceCheckRow } from "@/lib/security-checks/entry";
 import { LocalTime } from "@/components/local-time";
 import { PaginationControls } from "@/components/pagination-controls";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { DropdownMenu, MenuItem, MenuSection, MenuSeparator } from "@/components/ui/menu";
 import { useToast } from "@/components/ui/toast";
 import { removeScan } from "@/app/actions/security-assistant";
 import { useRescan } from "./use-rescan";
@@ -329,40 +330,44 @@ const NEW_LABEL: Partial<Record<Filter, string>> = { website: "New Website", ser
  * attention, each with its count; the button turns blue and names the pick while one is picked.
  */
 function StatusFilter({ filter, count }: { filter: Filter; count: (id: Filter) => number }) {
+  const router = useRouter();
   const options = [...STAGE_FILTERS.filter(({ id }) => id !== "all"), ...ATTENTION_FILTERS];
   const picked = options.find(({ id }) => id === filter) ?? null;
   return (
-    // Keyed by the pick, so the menu is closed again once a pick loads.
-    <details key={picked?.id ?? "none"} className="group relative">
-      <summary aria-label={picked ? `Filter: ${picked.label}` : "Filter"} title="Filter" className={`${TOOL_BUTTON} ${picked ? TOOL_BUTTON_ON : ""} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue`}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z" /></svg>
-        {picked ? picked.label : null}
-      </summary>
-      <div role="menu" aria-label="Filter by status" className="absolute right-0 z-20 mt-1.5 w-56 rounded-xl border border-zk-border bg-zk-surface p-1.5 shadow-none">
-        {[{ label: "Status", items: STAGE_FILTERS.filter(({ id }) => id !== "all") }, { label: "Needs attention", items: ATTENTION_FILTERS }].map((group) => (
-          <div key={group.label}>
-            <p className="m-0 px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-zk-muted">{group.label}</p>
-            {group.items.map(({ id, label }) => {
-              const current = filter === id;
-              return (
-                <Link
-                  key={id}
-                  role="menuitemradio"
-                  aria-checked={current}
-                  href={current ? "/security?show=website" : `/security?show=${id}`}
-                  scroll={false}
-                  className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition hover:bg-zk-bg ${current ? "font-semibold text-zk-text" : "text-zk-text2"}`}
-                >
-                  <span className="min-w-0 flex-1 truncate">{label}</span>
-                  <span className="text-[12px] tabular-nums text-zk-muted">{count(id)}</span>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-zk-accent ${current ? "" : "invisible"}`}><path d="M20 6 9 17l-5-5" /></svg>
-                </Link>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </details>
+    <DropdownMenu
+      label={picked ? `Filter: ${picked.label}` : "Filter"}
+      title="Filter"
+      triggerClassName={`${TOOL_BUTTON} ${picked ? TOOL_BUTTON_ON : ""}`}
+      menuClassName="w-56"
+      trigger={
+        <>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5z" /></svg>
+          {picked ? picked.label : null}
+        </>
+      }
+    >
+      {[{ label: "Status", items: STAGE_FILTERS.filter(({ id }) => id !== "all") }, { label: "Needs attention", items: ATTENTION_FILTERS }].map((group) => (
+        <MenuSection key={group.label} title={group.label}>
+          {group.items.map(({ id, label }) => {
+            const current = filter === id;
+            return (
+              <MenuItem
+                key={id}
+                id={id}
+                textValue={label}
+                // Picking the current one again goes back to Websites; the page stays where it is.
+                onAction={() => router.push(current ? "/security?show=website" : `/security?show=${id}`, { scroll: false })}
+                className={current ? "font-semibold" : ""}
+              >
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+                <span className="text-[12px] tabular-nums text-zk-muted">{count(id)}</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-zk-accent ${current ? "" : "invisible"}`}><path d="M20 6 9 17l-5-5" /></svg>
+              </MenuItem>
+            );
+          })}
+        </MenuSection>
+      ))}
+    </DropdownMenu>
   );
 }
 
@@ -430,7 +435,7 @@ function TargetTableRow({
   const { found, nothing, fromAgents } = problemsOf(check);
   const source = fromAgents ? "agents' report" : "quick scan";
   return (
-    <tr className={`transition hover:bg-zk-bg has-[[aria-expanded=true]]:relative has-[[aria-expanded=true]]:z-30 ${highlighted ? "bg-zk-tint/40" : ""}`}>
+    <tr className={`transition hover:bg-zk-bg ${highlighted ? "bg-zk-tint/40" : ""}`}>
       <td className={CELL}>
         <span className="flex min-w-0 items-center gap-2.5">
           <TargetIcon check={check} />
@@ -533,59 +538,26 @@ function NoProblems() {
 
 /** A row's "…": Open, Scan again, Copy link, and Remove scan last in red, like a Detectify or Invicti row menu. */
 function RowMenu({ site, href, onScanAgain, onRemove, busy }: { site: string; href: string; onScanAgain: () => void; onRemove: () => void; busy: boolean }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
   const toast = useToast();
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open]);
-  const base = "block w-full px-3.5 py-1.5 text-left text-[13px] hover:bg-zk-chip disabled:opacity-60";
-  const item = `${base} text-zk-text`;
   return (
-    <div ref={box} className="relative">
-      <button
-        type="button"
-        aria-label={`More for ${site}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((now) => !now)}
-        className="grid h-7 w-7 place-items-center rounded-md text-zk-muted hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
+    <DropdownMenu
+      label={`More for ${site}`}
+      triggerClassName="grid h-7 w-7 cursor-pointer place-items-center rounded-md text-zk-muted hover:bg-zk-chip hover:text-zk-text"
+      menuClassName="min-w-44"
+      trigger={<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>}
+    >
+      <MenuItem href={href}>Open</MenuItem>
+      <MenuItem isDisabled={busy} onAction={onScanAgain}>Scan again</MenuItem>
+      <MenuItem
+        onAction={() => {
+          navigator.clipboard.writeText(new URL(href, window.location.origin).toString()).then(() => toast("Link copied."), () => toast("Couldn't copy the link.", "error"));
+        }}
       >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
-      </button>
-      {open ? (
-        <div role="menu" className="absolute right-0 top-8 z-30 min-w-44 rounded-xl border border-zk-border bg-zk-surface py-1.5 shadow-none">
-          <Link role="menuitem" href={href} className={item}>Open</Link>
-          <button role="menuitem" type="button" disabled={busy} className={item} onClick={() => { setOpen(false); onScanAgain(); }}>Scan again</button>
-          <button
-            role="menuitem"
-            type="button"
-            className={item}
-            onClick={() => {
-              setOpen(false);
-              navigator.clipboard.writeText(new URL(href, window.location.origin).toString()).then(() => toast("Link copied."), () => toast("Couldn't copy the link.", "error"));
-            }}
-          >
-            Copy link
-          </button>
-          <div className="mt-1 border-t border-zk-divider pt-1">
-            <button role="menuitem" type="button" disabled={busy} className={`${base} text-zk-bad-fg`} onClick={() => { setOpen(false); onRemove(); }}>Remove scan</button>
-          </div>
-        </div>
-      ) : null}
-    </div>
+        Copy link
+      </MenuItem>
+      <MenuSeparator />
+      <MenuItem tone="danger" isDisabled={busy} onAction={onRemove}>Remove scan</MenuItem>
+    </DropdownMenu>
   );
 }
 

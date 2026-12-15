@@ -53,22 +53,17 @@ export function TeamAgentLevelControl({
   }
 
   const control = (
-    <label className={compact ? "block" : "inline-flex max-w-full items-center gap-2 text-sm text-zk-text2"}>
+    <span className={compact ? "block" : "inline-flex max-w-full items-center gap-2 text-sm text-zk-text2"}>
       <span className={compact ? "sr-only" : undefined}>{compact ? "Role" : "Class"}</span>
       <Select
         aria-label={`Agent ${compact ? "role" : "class"} for ${agentName}`}
         value={current}
         disabled={pending}
-        onChange={(event) => changeLevel(event.target.value as AgentLevel)}
-        className={compact ? "w-full" : "w-auto py-1"}
-      >
-        {options.map((option) => (
-          <option key={option} value={option} disabled={!levels.includes(option)}>
-            {AGENT_LEVEL_LABELS[option]}
-          </option>
-        ))}
-      </Select>
-    </label>
+        onChange={(value) => changeLevel(value as AgentLevel)}
+        options={options.map((option) => ({ value: option, label: AGENT_LEVEL_LABELS[option], disabled: !levels.includes(option) }))}
+        className={compact ? "w-full" : "w-auto"}
+      />
+    </span>
   );
 
   if (!compact) return control;

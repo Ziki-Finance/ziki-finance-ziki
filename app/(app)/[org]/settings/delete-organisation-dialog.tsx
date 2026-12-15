@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { deleteOrganisationAction } from "@/app/(app)/organisations/actions";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { FIELD_CONTROL, SECTION_TITLE } from "@/lib/ui-style";
 
 export function DeleteOrganisationDialog({ organisationId, name }: { organisationId: string; name: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const [typedName, setTypedName] = useState("");
   const matchesName = typedName.trim() === name;
 
@@ -15,26 +16,20 @@ export function DeleteOrganisationDialog({ organisationId, name }: { organisatio
       <Button
         type="button"
         variant="danger-secondary"
-        aria-haspopup="dialog"
         onClick={() => {
           setTypedName("");
-          dialog.current?.showModal();
-          dialog.current?.querySelector<HTMLButtonElement>("[data-cancel]")?.focus();
+          setOpen(true);
         }}
       >
         Delete organisation
       </Button>
-      <dialog
-        ref={dialog}
-        aria-labelledby="delete-organisation-title"
-        aria-describedby="delete-organisation-description"
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[min(28rem,calc(100vw-2rem))] overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text backdrop:bg-black/50"
-      >
+      {/* The red band below shows the title, so the dialog's own heading is for screen readers. */}
+      <Modal isOpen={open} onOpenChange={setOpen} title={`Permanently delete ${name}?`} hideTitle role="alertdialog" className="p-0!">
         <div className="border-b border-zk-bad-bd bg-zk-bad-bg px-5 py-4">
-          <h2 id="delete-organisation-title" className={SECTION_TITLE + " wrap-anywhere"}>
+          <p aria-hidden="true" className={SECTION_TITLE + " m-0 wrap-anywhere"}>
             Permanently delete {name}?
-          </h2>
-          <p id="delete-organisation-description" className="mt-1 text-sm text-zk-bad-fg">
+          </p>
+          <p className="mt-1 text-sm text-zk-bad-fg">
             This action can’t be undone.
           </p>
         </div>
@@ -45,7 +40,7 @@ export function DeleteOrganisationDialog({ organisationId, name }: { organisatio
               event.preventDefault();
               return;
             }
-            dialog.current?.close();
+            setOpen(false);
           }}
         >
           <div className="space-y-2 px-5 py-4">
@@ -68,8 +63,10 @@ export function DeleteOrganisationDialog({ organisationId, name }: { organisatio
             <Button
               type="button"
               variant="secondary"
-              data-cancel
-              onClick={() => dialog.current?.close()}
+              // The safe choice takes focus, as in Confirm.
+              // eslint-disable-next-line jsx-a11y/no-autofocus
+              autoFocus
+              onClick={() => setOpen(false)}
             >
               Cancel
             </Button>
@@ -78,7 +75,7 @@ export function DeleteOrganisationDialog({ organisationId, name }: { organisatio
             </Button>
           </div>
         </form>
-      </dialog>
+      </Modal>
     </>
   );
 }

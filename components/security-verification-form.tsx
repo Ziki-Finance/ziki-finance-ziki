@@ -18,15 +18,18 @@ export function SecurityVerificationForm({ findingId }: { findingId: string }) {
       }}
       className="mt-4 space-y-3"
     >
-      <div>
-        <label htmlFor="verification-outcome" className="text-sm font-medium text-zk-text">Outcome</label>
-        <Select id="verification-outcome" name="outcome" required defaultValue="">
-          <option value="" disabled>Choose an outcome</option>
-          <option value="pass">Fix verified</option>
-          <option value="fail">Verification failed</option>
-          <option value="reopen">Verification failed and reopen the issue</option>
-        </Select>
-      </div>
+      <Select
+        label="Outcome"
+        labelClassName="-mb-1 text-sm font-medium text-zk-text"
+        name="outcome"
+        required
+        placeholder="Choose an outcome"
+        options={[
+          { value: "pass", label: "Fix verified" },
+          { value: "fail", label: "Verification failed" },
+          { value: "reopen", label: "Verification failed and reopen the issue" },
+        ]}
+      />
       <div>
         <label htmlFor="verification-notes" className="text-sm font-medium text-zk-text">What did you verify?</label>
         <Textarea id="verification-notes" name="notes" required maxLength={4000} rows={4} />

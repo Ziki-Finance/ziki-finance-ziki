@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AreaCropper } from "@/components/area-cropper";
 import { CaptureError, MAX_RECORDING_SECONDS, captureScreenFrame, startScreenRecording, type ScreenRecording } from "@/components/idea-capture";
+import { DropdownMenu, MenuItem } from "@/components/ui/menu";
+import { Modal } from "@/components/ui/modal";
 import { filesProblem } from "@/lib/attachments";
 
 /** `preview`: a local picture of an image, shown in the box and in the message it is sent with. */
@@ -21,26 +23,8 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
   const [recording, setRecording] = useState<{ seconds: number } | null>(null);
   const recorderRef = useRef<ScreenRecording | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  // The + menu, and the box it sits in for closing it on a click outside.
+  // Whether the + menu is open, for the + button's look.
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  // Escape or a click outside closes the + menu.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [menuOpen]);
 
   function attach(files: FileList | File[] | null) {
     const picked = Array.from(files ?? []);
@@ -105,47 +89,33 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
 
   // The + menu: Attach files, Record screen and Capture area, under one button so the box stays clean. A recording
   // under way shows beside +, so it can be stopped.
-  const item = "flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13.5px] text-zk-text hover:bg-zk-chip disabled:cursor-default disabled:opacity-40";
   const controls: ReactNode = (
-    <div ref={menuRef} className="relative flex min-w-0 flex-wrap items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => setMenuOpen((value) => !value)}
-        disabled={disabled}
-        aria-label="Add files or capture the screen"
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <DropdownMenu
+        label="Add files or capture the screen"
         title="Add"
-        className={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-zk-text2 transition hover:bg-zk-chip hover:text-zk-text disabled:opacity-40 ${menuOpen ? "bg-zk-chip text-zk-text" : ""}`}
+        isDisabled={disabled}
+        isOpen={menuOpen}
+        onOpenChange={setMenuOpen}
+        placement="bottom start"
+        menuClassName="w-56"
+        triggerClassName={`inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-zk-text2 transition hover:bg-zk-chip hover:text-zk-text disabled:opacity-40 ${menuOpen ? "bg-zk-chip text-zk-text" : ""}`}
+        trigger={<svg viewBox="0 0 24 24" className={`h-5 w-5 transition ${menuOpen ? "rotate-45" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>}
       >
-        <svg viewBox="0 0 24 24" className={`h-5 w-5 transition ${menuOpen ? "rotate-45" : ""}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      </button>
+        <MenuItem textValue="Attach files" onAction={() => fileRef.current?.click()}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zk-text2"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg>
+          Attach files
+        </MenuItem>
+        <MenuItem textValue="Record screen" isDisabled={Boolean(recording)} onAction={() => void toggleRecording()}>
+          <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /></span>
+          Record screen
+        </MenuItem>
+        <MenuItem textValue="Capture area" isDisabled={Boolean(recording)} onAction={() => void captureArea()}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zk-text2"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" /></svg>
+          Capture area
+        </MenuItem>
+      </DropdownMenu>
       <input ref={fileRef} type="file" multiple hidden onChange={(event) => { attach(event.target.files); event.target.value = ""; }} />
-      {menuOpen ? (
-        <div role="menu" aria-label="Add" className="absolute left-0 top-full z-50 mt-2 w-56 rounded-xl border border-zk-border bg-zk-surface p-1.5 shadow-none">
-          <button type="button" role="menuitem" className={item} onClick={() => {
-              setMenuOpen(false);
-              fileRef.current?.click();
-            }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zk-text2"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg>
-            Attach files
-          </button>
-          <button type="button" role="menuitem" className={item} disabled={Boolean(recording)} onClick={() => {
-              setMenuOpen(false);
-              void toggleRecording();
-            }}>
-            <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /></span>
-            Record screen
-          </button>
-          <button type="button" role="menuitem" className={item} disabled={Boolean(recording)} onClick={() => {
-              setMenuOpen(false);
-              void captureArea();
-            }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-zk-text2"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" /></svg>
-            Capture area
-          </button>
-        </div>
-      ) : null}
       {recording ? (
         <button
           type="button"
@@ -178,9 +148,10 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
     </ul>
   ) : null;
 
-  const dialog: ReactNode = crop ? (
-    <div role="dialog" aria-modal="true" aria-label="Crop the capture" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="max-h-[calc(100dvh-2rem)] w-[min(60rem,100%)] overflow-y-auto rounded-2xl border border-zk-border bg-zk-surface p-4 shadow-none">
+  // Escape closes the crop step as Cancel does; a click outside does not, so a stray click keeps the capture.
+  const dialog: ReactNode = (
+    <Modal isOpen={crop !== null} onOpenChange={(open) => (open ? null : closeCrop())} title="Crop the capture" hideTitle isDismissable={false} className="w-[min(60rem,100%)]! rounded-2xl! p-4! shadow-none!">
+      {crop ? (
         <AreaCropper
           imageSrc={crop.url}
           onCropComplete={(blob, url) => {
@@ -194,9 +165,9 @@ export function useChatAttachments({ disabled = false }: { disabled?: boolean } 
           }}
           onCancel={closeCrop}
         />
-      </div>
-    </div>
-  ) : null;
+      ) : null}
+    </Modal>
+  );
 
   return {
     /** The files to send with the message. */

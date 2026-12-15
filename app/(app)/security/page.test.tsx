@@ -12,6 +12,15 @@ vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
+// The picker is a React Aria modal, which only draws in the browser; here it shows what the page hands it.
+vi.mock("@/components/security-checks/workspace-picker", () => ({
+  WorkspacePickerModal: ({ site, workspaces, createHref }: { site: string; workspaces: { name: string; href: string }[]; createHref: string }) => (
+    <div data-workspace-picker={site}>
+      {workspaces.map((workspace) => <a key={workspace.href} href={workspace.href}>{workspace.name}</a>)}
+      <a href={createHref}>new</a>
+    </div>
+  ),
+}));
 vi.mock("@/lib/auth-helpers", () => ({
   requireUser: vi.fn().mockResolvedValue({ id: "user_test_admin", role: "admin" }),
 }));
@@ -176,11 +185,11 @@ describe("SecurityPage (/security)", () => {
       { organisation: { id: "org_b", name: "Shop B" } },
     ] as never);
     const markup = renderToStaticMarkup(await SecurityPage({ searchParams: Promise.resolve({ target: "yourshop.com" }) }));
-    expect(markup).toContain("Which workspace should yourshop.com go in?");
+    expect(markup).toContain('data-workspace-picker="yourshop.com"');
     expect(markup).toContain("Shop A");
     expect(markup).toContain("Shop B");
     expect(markup).toContain(encodeURIComponent("/security?target=yourshop.com&picked=1"));
-    expect(markup).toContain("Create a new workspace");
+    expect(markup).toContain('href="/organisations?next=');
   });
 
   it("sends a plain member with no scanned site to Your work, as before", async () => {

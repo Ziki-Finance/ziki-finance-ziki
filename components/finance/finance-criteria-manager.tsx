@@ -9,6 +9,7 @@ import {
 } from "@/app/actions/finance-criteria";
 import { Button } from "@/components/ui/button";
 import { FieldError, useFieldErrors } from "@/components/ui/field-errors";
+import { Modal } from "@/components/ui/modal";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import type { FinanceCriteriaView } from "@/lib/finance/criteria";
@@ -55,14 +56,26 @@ export function CriteriaModal({
   onClose: () => void;
   onSaved?: (criteriaId: string) => void;
 }) {
-  if (!open) return null;
   return (
-    <CriteriaModalInner
-      key={editing?.id ?? "new"}
-      editing={editing}
-      onClose={onClose}
-      onSaved={onSaved}
-    />
+    <Modal
+      isOpen={open}
+      onOpenChange={(isOpen) => (isOpen ? null : onClose())}
+      title={editing ? "Edit research criteria" : "New research criteria"}
+      description={
+        editing
+          ? "Saving writes a new version and starts a fresh screening run."
+          : "Describe the companies you want Ziki's agents to find in plain English."
+      }
+      size="md"
+      className="relative"
+    >
+      <CriteriaModalInner
+        key={editing?.id ?? "new"}
+        editing={editing}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    </Modal>
   );
 }
 
@@ -120,147 +133,125 @@ function CriteriaModalInner({
   }, [deleteState, toast, onClose, router]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="finance-criteria-modal-title"
-    >
-      <div className="w-full max-w-lg rounded-2xl border border-zk-border bg-zk-surface p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2
-              id="finance-criteria-modal-title"
-              className="text-lg font-bold text-zk-text"
-            >
-              {editing ? "Edit research criteria" : "New research criteria"}
-            </h2>
-            <p className="mt-1 text-xs text-zk-muted">
-              {editing
-                ? "Saving writes a new version and starts a fresh screening run."
-                : "Describe the companies you want Ziki's agents to find in plain English."}
-            </p>
+    <>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close criteria modal"
+        className="absolute right-5 top-5 rounded-lg border border-zk-border px-2.5 py-1 text-xs text-zk-muted hover:text-zk-text"
+      >
+        ✕
+      </button>
+
+      <form
+        ref={formRef}
+        action={saveAction}
+        className="mt-5 space-y-4"
+        noValidate
+      >
+        {editing ? <input type="hidden" name="id" value={editing.id} /> : null}
+        <input type="hidden" name="preset" value={preset} />
+        <input
+          type="hidden"
+          name="companySize"
+          value={editing?.companySize ?? "any"}
+        />
+        <input
+          type="hidden"
+          name="howManyStocks"
+          value={String(editing?.howManyStocks ?? 10)}
+        />
+        <input
+          type="hidden"
+          name="industries"
+          value={editing?.industries.join(", ") ?? ""}
+        />
+        <input
+          type="hidden"
+          name="leaveOut"
+          value={editing?.leaveOut.join(", ") ?? ""}
+        />
+
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-zk-muted">
+            Quick start (click to prefill)
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {QUICK_PRESETS.map((key) => {
+              const selected = preset === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setPreset(key);
+                    setWords(FINANCE_PRESETS[key].words);
+                  }}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                    selected
+                      ? "border-zk-accent bg-zk-tint text-zk-accent"
+                      : "border-zk-border bg-zk-bg text-zk-text2 hover:border-zk-accent/60"
+                  }`}
+                >
+                  {FINANCE_PRESETS[key].label}
+                </button>
+              );
+            })}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close criteria modal"
-            className="rounded-lg border border-zk-border px-2.5 py-1 text-xs text-zk-muted hover:text-zk-text"
-          >
-            ✕
-          </button>
         </div>
 
-        <form
-          ref={formRef}
-          action={saveAction}
-          className="mt-5 space-y-4"
-          noValidate
-        >
-          {editing ? <input type="hidden" name="id" value={editing.id} /> : null}
-          <input type="hidden" name="preset" value={preset} />
-          <input
-            type="hidden"
-            name="companySize"
-            value={editing?.companySize ?? "any"}
+        <div>
+          <label
+            htmlFor="words"
+            className="block text-xs font-medium text-zk-text"
+          >
+            What are you looking for?
+          </label>
+          <Textarea
+            id="words"
+            name="words"
+            rows={4}
+            value={words}
+            onChange={(event) => setWords(event.target.value)}
+            placeholder="e.g. Durable, profitable companies with low debt, a growing dividend, and a price I can hold for ten years."
+            className="mt-1.5"
+            {...attrs("words")}
           />
-          <input
-            type="hidden"
-            name="howManyStocks"
-            value={String(editing?.howManyStocks ?? 10)}
-          />
-          <input
-            type="hidden"
-            name="industries"
-            value={editing?.industries.join(", ") ?? ""}
-          />
-          <input
-            type="hidden"
-            name="leaveOut"
-            value={editing?.leaveOut.join(", ") ?? ""}
-          />
+          <FieldError formId={FORM_ID} field="words" errors={fieldErrors} />
+        </div>
 
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-zk-muted">
-              Quick start (click to prefill)
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {QUICK_PRESETS.map((key) => {
-                const selected = preset === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => {
-                      setPreset(key);
-                      setWords(FINANCE_PRESETS[key].words);
-                    }}
-                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
-                      selected
-                        ? "border-zk-accent bg-zk-tint text-zk-accent"
-                        : "border-zk-border bg-zk-bg text-zk-text2 hover:border-zk-accent/60"
-                    }`}
-                  >
-                    {FINANCE_PRESETS[key].label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
+        <div className="flex items-center justify-between gap-2 border-t border-zk-border pt-4">
           <div>
-            <label
-              htmlFor="words"
-              className="block text-xs font-medium text-zk-text"
-            >
-              What are you looking for?
-            </label>
-            <Textarea
-              id="words"
-              name="words"
-              rows={4}
-              value={words}
-              onChange={(event) => setWords(event.target.value)}
-              placeholder="e.g. Durable, profitable companies with low debt, a growing dividend, and a price I can hold for ten years."
-              className="mt-1.5"
-              {...attrs("words")}
-            />
-            <FieldError formId={FORM_ID} field="words" errors={fieldErrors} />
+            {editing ? (
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => {
+                  const fd = new FormData();
+                  fd.set("id", editing.id);
+                  deleteAction(fd);
+                }}
+                className="rounded-lg border border-zk-border px-3 py-1.5 text-xs font-medium text-zk-bad-fg transition hover:border-zk-bad-fg/50 disabled:opacity-50"
+              >
+                {deleting ? "Deleting…" : "Delete criteria"}
+              </button>
+            ) : null}
           </div>
-
-          <div className="flex items-center justify-between gap-2 border-t border-zk-border pt-4">
-            <div>
-              {editing ? (
-                <button
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => {
-                    const fd = new FormData();
-                    fd.set("id", editing.id);
-                    deleteAction(fd);
-                  }}
-                  className="rounded-lg border border-zk-border px-3 py-1.5 text-xs font-medium text-zk-bad-fg transition hover:border-zk-bad-fg/50 disabled:opacity-50"
-                >
-                  {deleting ? "Deleting…" : "Delete criteria"}
-                </button>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving
-                  ? "Saving…"
-                  : editing
-                    ? "Save new version"
-                    : "Save & start research"}
-              </Button>
-            </div>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving
+                ? "Saving…"
+                : editing
+                  ? "Save new version"
+                  : "Save & start research"}
+            </Button>
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </>
   );
 }
 

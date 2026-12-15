@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Modal } from "@/components/ui/modal";
 import { copyText } from "@/lib/clipboard";
 import { checkAgentConnectedAction, reconnectAgentAction } from "./actions";
 import { DancingAgent, PromptPreview, WaitingLine } from "./connect-agent-flow";
@@ -48,14 +49,12 @@ export function ConnectAgentModalButton({
 function ReconnectDialog({ agentId, name, close, connected }: {
   agentId: string; name: string; close: () => void; connected: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState<Step>("copy");
   const [session, setSession] = useState<{ setupText: string; keyId: string; since: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    dialogRef.current?.showModal();
     let cancelled = false;
     const start = setTimeout(async () => {
       const result = await reconnectAgentAction(agentId).catch(() => ({
@@ -96,11 +95,11 @@ function ReconnectDialog({ agentId, name, close, connected }: {
   }
 
   return (
-    <dialog ref={dialogRef} aria-labelledby="connect-modal-title" onCancel={close}
-      className="m-auto max-h-[90dvh] w-[min(38rem,calc(100vw-2rem))] overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-6 text-zk-text shadow-none backdrop:bg-black/50">
+    <Modal isOpen onOpenChange={(open) => { if (!open) close(); }} title={step === "copy" ? `Reconnect ${name}` : `${name} connected`}
+      hideTitle isDismissable={false} size="md" className="w-[min(38rem,calc(100vw-2rem))]! p-6! shadow-none!">
       {step === "copy" ? (
         <div className="space-y-4">
-          <h2 id="connect-modal-title" className="text-lg font-extrabold">Reconnect {name}</h2>
+          <h2 className="text-lg font-extrabold">Reconnect {name}</h2>
           <p className={agentsMutedClass}>Paste this into your agent and send it. Your existing connections stay active. Keep this prompt private.</p>
           {session ? <PromptPreview name={name} text={session.setupText} copied={copied} onCopy={copy} />
             : !error && <p role="status">Loading prompt…</p>}
@@ -113,9 +112,9 @@ function ReconnectDialog({ agentId, name, close, connected }: {
       ) : (
         <div className="zk-dance-pop space-y-3 py-2 text-center" role="status">
           <DancingAgent />
-          <h2 id="connect-modal-title" className="text-xl font-extrabold">{name} connected</h2>
+          <h2 className="text-xl font-extrabold">{name} connected</h2>
         </div>
       )}
-    </dialog>
+    </Modal>
   );
 }

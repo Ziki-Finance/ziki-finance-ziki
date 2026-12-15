@@ -5,6 +5,7 @@ import { PRIMARY_ACTION } from "@/lib/ui-style";
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Select } from "@/components/ui/select";
 import { createFixProject, fixSecurityCheck, loadSecurityCheckFixOptions } from "@/app/actions/security-check-fix";
 import type { FixOptions, FixOutcome } from "@/lib/security-checks/fix";
 
@@ -135,23 +136,20 @@ export function FixPanel({ checkId, resultIds, onDone }: { checkId: string; resu
                 <span className="block text-sm font-bold text-zk-text">One of your projects</span>
                 <span className="mt-0.5 block text-xs text-zk-text2">For a site that&apos;s yours, like your own website going into its project.</span>
               </span>
-              <select
-                aria-label="Your project"
-                className="max-w-[45%] shrink-0 rounded-control border border-zk-border bg-zk-surface px-2.5 py-2 text-sm text-zk-text focus-visible:outline-2 focus-visible:outline-zk-accent"
-                value={mode === "existing" ? projectId : ""}
-                disabled={pending}
-                // Choosing a project also chooses this option (impeccable review, 18 Nov).
-                onFocus={() => setMode("existing")}
-                onChange={(event) => {
-                  setMode("existing");
-                  setProjectId(event.currentTarget.value);
-                }}
-              >
-                <option value="">Choose…</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>{project.name}</option>
-                ))}
-              </select>
+              {/* Choosing a project also chooses this option (impeccable review, 18 Nov). */}
+              <span className="max-w-[45%] shrink-0" onFocus={() => setMode("existing")}>
+                <Select
+                  aria-label="Your project"
+                  placeholder="Choose…"
+                  value={mode === "existing" ? projectId : ""}
+                  disabled={pending}
+                  onChange={(value) => {
+                    setMode("existing");
+                    setProjectId(value);
+                  }}
+                  options={projects.map((project) => ({ value: project.id, label: project.name }))}
+                />
+              </span>
             </label>
           ) : null}
         </fieldset>

@@ -2,10 +2,12 @@
 
 import { PRIMARY_ACTION } from "@/lib/ui-style";
 
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { sendMessageAction } from "@/app/(app)/messages/actions";
 import { ConnectAgentFlow } from "@/app/(app)/settings/agents/connect/connect-agent-flow";
+import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 
 export type QueueAgent = { id: string; name: string; status: "waiting" | "stuck" | "working" | "idle" | "offline" };
 
@@ -24,7 +26,7 @@ export function QueueForAgentButton({ label, request, agents, compact = false }:
   request: string;
   agents: QueueAgent[];
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [isOpen, setOpen] = useState(false);
   const firstOnline = agents.find((agent) => agent.status !== "offline") ?? agents[0];
   const [agentId, setAgentId] = useState(firstOnline?.id ?? "");
   const [text, setText] = useState(request);
@@ -37,9 +39,8 @@ export function QueueForAgentButton({ label, request, agents, compact = false }:
     setText(request);
     setError(null);
     setSent(null);
-    dialogRef.current?.showModal();
+    setOpen(true);
   }
-  const close = () => dialogRef.current?.close();
 
   return (
     <>
@@ -56,14 +57,15 @@ export function QueueForAgentButton({ label, request, agents, compact = false }:
         <span className="truncate">Queue for agent</span>
       </button>
 
-      <dialog
-        ref={dialogRef}
-        aria-label={agents.length ? `Queue for your agent: ${label}` : "Connect an agent"}
-        className="m-auto w-[min(32rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
+      <Modal
+        isOpen={isOpen}
+        onOpenChange={setOpen}
+        isDismissable={false}
+        size="md"
+        title={agents.length === 0 ? "Connect an agent first" : `Queue for your agent: ${label}`}
       >
-        {agents.length === 0 ? (
-          <div className="space-y-3.5 p-5 sm:p-6">
-            <h2 className="text-[15px] font-bold text-zk-text">Connect an agent first</h2>
+        {(close) => agents.length === 0 ? (
+          <div className="mt-3.5 space-y-3.5">
             <p className="text-[13px] leading-relaxed text-zk-text2">
               You don&apos;t have an agent connected in this organisation yet. An agent is what does the work here: it
               watches the workstream and delivers for you.
@@ -82,7 +84,7 @@ export function QueueForAgentButton({ label, request, agents, compact = false }:
           </div>
         ) : (
           <form
-            className="space-y-3.5 p-5 sm:p-6"
+            className="mt-3.5 space-y-3.5"
             action={() => {
               if (pending) return;
               setError(null);
@@ -96,22 +98,15 @@ export function QueueForAgentButton({ label, request, agents, compact = false }:
               });
             }}
           >
-            <h2 className="text-[15px] font-bold text-zk-text">Queue for your agent: {label}</h2>
             {agents.length > 1 ? (
-              <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-zk-text2">
-                Agent
-                <select
-                  value={agentId}
-                  onChange={(event) => setAgentId(event.target.value)}
-                  className="h-9 rounded-lg border border-zk-border bg-zk-surface px-2.5 text-[14px] font-normal text-zk-text focus:border-electric-blue-strong focus:outline-none"
-                >
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.name}{agent.status === "offline" ? " (offline)" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Select
+                label="Agent"
+                labelClassName="mb-0.5 text-[13px] font-semibold text-zk-text2"
+                value={agentId}
+                onChange={setAgentId}
+                options={agents.map((agent) => ({ value: agent.id, label: `${agent.name}${agent.status === "offline" ? " (offline)" : ""}` }))}
+                className="font-normal"
+              />
             ) : (
               <p className="text-[13px] text-zk-text2">Sending to <b className="text-zk-text">{chosen?.name}</b>.</p>
             )}
@@ -152,7 +147,7 @@ export function QueueForAgentButton({ label, request, agents, compact = false }:
             </div>
           </form>
         )}
-      </dialog>
+      </Modal>
     </>
   );
 }

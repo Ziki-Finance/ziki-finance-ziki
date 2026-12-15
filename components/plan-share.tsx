@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { LocalTime } from "@/components/local-time";
+import { Modal } from "@/components/ui/modal";
 import { BASE_PATH } from "@/lib/base-path";
 import { addPlanSuggestionAction, approveSharedPlanAction, foldPlanSuggestionAction, setPlanPublicAction, sharedPlanSuggestionAction } from "@/app/actions/ticket-plan";
 import { designDiscussions, replacementFor } from "@/lib/plan-design";
@@ -229,13 +230,6 @@ export function PlanInvite({ bugId, planId, shareToken, isPublic, canTakePart }:
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
   // Only read once the dialog is open, in the browser.
   const link = `${typeof window === "undefined" ? "" : window.location.origin}${BASE_PATH}/plan/${shareToken}`;
   const copy = async () => {
@@ -261,35 +255,32 @@ export function PlanInvite({ bugId, planId, shareToken, isPublic, canTakePart }:
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M19 8v6M22 11h-6" /></svg>
         Invite to Review
       </button>
-      {open ? (
-        <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-          <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="plan-invite-title" className="w-full max-w-lg rounded-panel bg-zk-surface p-5 shadow-xl">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 id="plan-invite-title" className="m-0 text-[16px] font-bold text-zk-text">Invite to review this plan</h2>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zk-muted hover:bg-zk-chip hover:text-zk-text">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-              </button>
-            </div>
-            <label className="mb-1 block text-[12px] font-semibold text-zk-text2" htmlFor={`plan-link-${planId}`}>The plan&apos;s link</label>
-            <div className="flex gap-2">
-              <input id={`plan-link-${planId}`} readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-zk-border bg-zk-bg px-3 font-mono text-[12.5px] text-zk-text" />
-              <button type="button" onClick={copy} className="h-9 rounded-full bg-zk-text px-4 text-[13px] font-semibold text-zk-surface">{copied ? "Copied" : "Copy"}</button>
-            </div>
-            <fieldset className="mt-4 flex flex-col gap-2" disabled={!canTakePart || pending}>
-              <legend className="mb-1 text-[12px] font-semibold text-zk-text2">Who can open it</legend>
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-zk-border px-3 py-2.5 has-[:checked]:border-zk-text">
-                <input type="radio" name={`plan-access-${planId}`} checked={!isPublic} onChange={() => setPublic(false)} className="mt-1" />
-                <span><span className="block text-[13.5px] font-semibold text-zk-text">Private</span><span className="block text-[12.5px] text-zk-muted">Only people on this ticket.</span></span>
-              </label>
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-zk-border px-3 py-2.5 has-[:checked]:border-zk-text">
-                <input type="radio" name={`plan-access-${planId}`} checked={isPublic} onChange={() => setPublic(true)} className="mt-1" />
-                <span><span className="block text-[13.5px] font-semibold text-zk-text">Anyone with the link</span><span className="block text-[12.5px] text-zk-muted">They can read the plan and its designs and suggest edits, without joining. Their suggestions wait under the plan until someone folds them in.</span></span>
-              </label>
-            </fieldset>
-            {error ? <p role="alert" className="m-0 mt-2 text-[13px] text-zk-bad-fg">{error}</p> : null}
-          </div>
+      {/* Esc, × or a click outside closes it. */}
+      <Modal isOpen={open} onOpenChange={setOpen} title="Invite to review this plan" hideTitle className="w-[min(32rem,calc(100vw-2rem))]!">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <p aria-hidden="true" className="m-0 text-[16px] font-bold text-zk-text">Invite to review this plan</p>
+          <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="inline-flex h-7 w-7 items-center justify-center rounded-full text-zk-muted hover:bg-zk-chip hover:text-zk-text">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+          </button>
         </div>
-      ) : null}
+        <label className="mb-1 block text-[12px] font-semibold text-zk-text2" htmlFor={`plan-link-${planId}`}>The plan&apos;s link</label>
+        <div className="flex gap-2">
+          <input id={`plan-link-${planId}`} readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-lg border border-zk-border bg-zk-bg px-3 font-mono text-[12.5px] text-zk-text" />
+          <button type="button" onClick={copy} className="h-9 rounded-full bg-zk-text px-4 text-[13px] font-semibold text-zk-surface">{copied ? "Copied" : "Copy"}</button>
+        </div>
+        <fieldset className="mt-4 flex flex-col gap-2" disabled={!canTakePart || pending}>
+          <legend className="mb-1 text-[12px] font-semibold text-zk-text2">Who can open it</legend>
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-zk-border px-3 py-2.5 has-[:checked]:border-zk-text">
+            <input type="radio" name={`plan-access-${planId}`} checked={!isPublic} onChange={() => setPublic(false)} className="mt-1" />
+            <span><span className="block text-[13.5px] font-semibold text-zk-text">Private</span><span className="block text-[12.5px] text-zk-muted">Only people on this ticket.</span></span>
+          </label>
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-zk-border px-3 py-2.5 has-[:checked]:border-zk-text">
+            <input type="radio" name={`plan-access-${planId}`} checked={isPublic} onChange={() => setPublic(true)} className="mt-1" />
+            <span><span className="block text-[13.5px] font-semibold text-zk-text">Anyone with the link</span><span className="block text-[12.5px] text-zk-muted">They can read the plan and its designs and suggest edits, without joining. Their suggestions wait under the plan until someone folds them in.</span></span>
+          </label>
+        </fieldset>
+        {error ? <p role="alert" className="m-0 mt-2 text-[13px] text-zk-bad-fg">{error}</p> : null}
+      </Modal>
     </>
   );
 }

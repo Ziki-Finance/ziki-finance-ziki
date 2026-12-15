@@ -571,7 +571,7 @@ describe("AttachmentList (#attachment-preview)", () => {
     expect(await screen.findByRole("dialog", { name: "shot.png" })).toHaveTextContent("1 of 2");
 
     // The close button closes it.
-    await userEvent.click(screen.getAllByRole("button", { name: "Close preview" })[1]);
+    await userEvent.click(screen.getByRole("button", { name: "Close preview" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });

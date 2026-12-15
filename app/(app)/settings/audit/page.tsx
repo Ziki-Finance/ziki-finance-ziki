@@ -7,6 +7,7 @@ import { isOrganisationAdminRole } from "@/lib/agents/membership";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { auditAccess, auditWhere } from "@/lib/agent-audit/visibility";
 import { AuditLog, type AuditLogRow } from "@/components/audit-log";
+import { Select } from "@/components/ui/select";
 import { undoAuditEventAction } from "@/app/actions/audit";
 import { parseIssueRef } from "@/lib/duplicates";
 import { issueHref } from "@/lib/issue-ref";
@@ -142,21 +143,13 @@ export default async function AuditLogPage({ searchParams }: Props) {
       </div>
 
       <form method="get" className="flex flex-wrap items-end gap-3 rounded-panel border border-zk-border bg-zk-surface p-5">
-        <label className="text-sm">
-          <span className="block font-bold text-zk-text">Agent</span>
-          <select
-            name="agent"
-            defaultValue={agentId ?? ""}
-            className="mt-1 min-h-11 rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text"
-          >
-            <option value="">All agents</option>
-            {agents.map((agent) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          label="Agent"
+          labelClassName="text-sm font-bold text-zk-text"
+          name="agent"
+          defaultValue={agentId ?? ""}
+          options={[{ value: "", label: "All agents" }, ...agents.map((agent) => ({ value: agent.id, label: agent.name }))]}
+        />
         <label className="flex min-h-11 items-center gap-2 pb-1 text-sm text-zk-text2">
           <input
             type="checkbox"

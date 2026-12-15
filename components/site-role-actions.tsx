@@ -44,21 +44,16 @@ export function SiteRoleActions({
   }
 
   return (
-    <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+    <span className="inline-flex items-center gap-2 text-sm text-slate-700">
       Site role
       <Select
         aria-label={`Site role for ${userName}`}
         value={current}
         disabled={pending || disabled}
-        onChange={(event) => changeRole(event.target.value as Role)}
-        className="w-auto py-1"
-      >
-        {OPTIONS.map((option) => (
-          <option key={option} value={option}>
-            {option === "user" ? "Member" : roleViewLabels[option]}
-          </option>
-        ))}
-      </Select>
-    </label>
+        onChange={(value) => changeRole(value as Role)}
+        options={OPTIONS.map((option) => ({ value: option, label: option === "user" ? "Member" : roleViewLabels[option] }))}
+        className="w-auto"
+      />
+    </span>
   );
 }

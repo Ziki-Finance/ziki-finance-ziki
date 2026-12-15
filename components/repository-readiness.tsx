@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { checkDelivery, recheckRepositories } from "@/app/(app)/projects/readiness/actions";
 import { readinessState, type DeliveryReadinessResult, type ReadinessCheck, type ReadinessResult } from "@/lib/github/repository-readiness-types";
 
@@ -114,11 +115,7 @@ export function RepositoryReadiness({ initial }: { initial: ReadinessResult }) {
       <h2 className="text-xl font-bold">Check a delivery before submitting it</h2>
       <p className="text-sm text-zk-text2">Compare the target repository with the project’s allowed repositories, then verify the PR’s actual base repository, delivery branch and installation access.</p>
       <form onSubmit={(event) => { void submitDelivery(event); }} className="flex flex-col gap-4">
-        <label htmlFor="readiness-project" className="space-y-1 text-sm font-semibold">Project
-          <select id="readiness-project" name="projectId" required disabled={checkingDelivery || refreshing} className="block w-full rounded-lg border border-zk-border bg-zk-bg p-3 text-zk-text">
-            {report.projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-          </select>
-        </label>
+        <Select label="Project" labelClassName="text-sm font-semibold" className="font-semibold" name="projectId" required disabled={checkingDelivery || refreshing} defaultValue={report.projects[0].id} options={report.projects.map((project) => ({ value: project.id, label: project.name }))} />
         <label htmlFor="readiness-pr" className="space-y-1 text-sm font-semibold">Pull request URL
           <Input id="readiness-pr" name="pullRequestUrl" type="url" required maxLength={1000} disabled={checkingDelivery || refreshing} placeholder="Paste the GitHub pull request link" className="border-zk-border bg-zk-bg text-zk-text" />
         </label>

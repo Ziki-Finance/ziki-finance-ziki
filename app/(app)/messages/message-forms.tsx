@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Modal } from "@/components/ui/modal";
 import { openSessionAction, sendThreadMessageAction, type SendMessageActionResult } from "./actions";
 
 const field =
@@ -71,7 +72,7 @@ export function MessageComposer({
 /** "New session" (#messages): a fresh thread with the agent, titled by you. */
 export function NewSessionButton({ agentId, agentName }: { agentId: string; agentName: string }) {
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -84,7 +85,7 @@ export function NewSessionButton({ agentId, agentName }: { agentId: string; agen
         setError(result.error);
         return;
       }
-      dialogRef.current?.close();
+      setOpen(false);
       setTitle("");
       router.push(`/messages?thread=${encodeURIComponent(result.threadId)}`);
     });
@@ -92,27 +93,22 @@ export function NewSessionButton({ agentId, agentName }: { agentId: string; agen
 
   return (
     <>
-      <button type="button" className={secondary} onClick={() => dialogRef.current?.showModal()}>
+      <button type="button" className={secondary} onClick={() => setOpen(true)}>
         New session
       </button>
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="new-session-title"
-        className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
+      <Modal
+        isOpen={open}
+        onOpenChange={setOpen}
+        title={`New session with ${agentName}`}
+        description="A separate thread, for one piece of work. Everything else stays in its one long thread with you."
       >
         <form
-          className="flex flex-col gap-3 p-5"
+          className="mt-3 flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             create();
           }}
         >
-          <h2 id="new-session-title" className="m-0 text-[15px] font-bold text-zk-text">
-            New session with {agentName}
-          </h2>
-          <p className="m-0 text-[13px] text-zk-text2">
-            A separate thread, for one piece of work. Everything else stays in its one long thread with you.
-          </p>
           <label className="flex flex-col gap-1 text-[13px] font-semibold text-zk-text2">
             Title
             <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} placeholder="What it is about" className={field} />
@@ -123,7 +119,7 @@ export function NewSessionButton({ agentId, agentName }: { agentId: string; agen
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <button type="button" className={secondary} onClick={() => dialogRef.current?.close()}>
+            <button type="button" className={secondary} onClick={() => setOpen(false)}>
               Cancel
             </button>
             <button type="submit" disabled={pending} className={primary}>
@@ -131,7 +127,7 @@ export function NewSessionButton({ agentId, agentName }: { agentId: string; agen
             </button>
           </div>
         </form>
-      </dialog>
+      </Modal>
     </>
   );
 }

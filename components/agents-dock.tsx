@@ -19,6 +19,7 @@ import { basePose, type Effects, type Runtime, walkTo, wander } from "@/componen
 import { drawDesk, drawRipples, drawStuckDesk, type Ripple } from "@/components/agent-robots/props";
 import { drawFront, drawSide, type Pose } from "@/components/agent-robots/robot";
 import { CrewStage, crewStageWidth, type CrewMember } from "@/components/agent-robots/crew-stage";
+import { PopoverDialog } from "@/components/ui/popover";
 import { type AgentState, type Palette, metalFor } from "@/components/agent-robots/types";
 
 export type DockAgent = {
@@ -185,16 +186,8 @@ export function AgentsDock({
   const [plates, setPlates] = useState<Record<string, { text: number; full: number }>>({});
   const measurePlate = (id: string, text: number, full: number) =>
     setPlates((all) => (all[id]?.text === text && all[id]?.full === full ? all : { ...all, [id]: { text, full } }));
-  const [hover, setHover] = useState<string | null>(null);
   // The nameplates stay as they are: hovering the strip doesn't open them up.
   const labels = false;
-  // Another page opens with the agents closed up again, even if the cursor left the strip by clicking through it.
-  const [page, setPage] = useState(pathname);
-  if (page !== pathname) {
-    setPage(pathname);
-    setHover(null);
-  }
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const canvas = useRef<HTMLCanvasElement>(null);
   const runtimes = useRef(new Map<string, Bot>());
   const view = useRef<FloorMode>(null); // which floor the robots were last placed on
@@ -349,33 +342,6 @@ export function AgentsDock({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` names the floor and its layout
   }, [key]);
 
-  useEffect(() => {
-    return () => {
-      clearTimeout(timer.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!hover && !panel) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (hover) setHover(null);
-      else setPanel(false);
-    };
-    // A click outside the panel closes it; the Agents button opens and closes it itself.
-    const away = (event: PointerEvent) => {
-      if (!(event.target instanceof Element)) return;
-      if (event.target.closest("[role=dialog], [data-agent-trigger], [data-dock-toggle], [data-dock-panel]")) return;
-      setPanel(false);
-    };
-    window.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", away, true);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", away, true);
-    };
-  }, [hover, panel]);
-
   // Nothing at all, no strip and no spacer, where the bar doesn't help.
   if (!visible) return null;
 
@@ -411,19 +377,11 @@ export function AgentsDock({
   // The leaderboard is in the Agents menu; nobody to rank against in an organisation of one.
   const leaderboard = leaderboardVisible(memberCount);
 
-  const close = () => {
-    clearTimeout(timer.current);
-    setHover(null);
-  };
   // Clicking an agent on the floor opens its page.
   const go = (agent: DockAgent) => {
-    close();
     router.push(agentHref(agent));
   };
-  const togglePanel = () => {
-    close();
-    setPanel(!panel);
-  };
+  const togglePanel = (open: boolean) => setPanel(open);
   const waiting = all.filter((agent) => agent.status === "waiting").length;
   const stuck = all.filter((agent) => agent.status === "stuck").length;
   // Unpinned, the Agents button is all there is, so it says who needs you; pinned, the floor says it and the button holds only the faces.
@@ -461,7 +419,6 @@ export function AgentsDock({
               ) : null}
               <Link
                 href={agentHref(agent)}
-                onClick={close}
                 aria-label={`${agent.name}, ${statusLabel(agent)}: ${plain(agent.activity)}; ${agent.doneLastWeek ?? 0} delivered this week; ${agent.comments} comments`}
                 data-agent-trigger
                 className="absolute bottom-0 -translate-x-1/2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-electric-blue"
@@ -500,132 +457,132 @@ export function AgentsDock({
       </Strip>
       {mode === "footer" && others.length ? <OthersAgents agents={others} right={LINKS_ROOM} height={dockHeight} /> : null}
       <div className="fixed bottom-5 left-6 z-40 hidden flex-col items-start gap-2 lg:flex">
-        {panel ? (
-          // It grows up out of the Agents button below it, so the agents read as coming from there.
-          <section aria-label="Your agents" data-dock-panel className="w-[22rem] origin-bottom-left rounded-2xl border border-zk-border bg-zk-surface p-3 shadow-[0_12px_32px_rgba(11,23,51,0.18)] motion-safe:animate-[zk-dock-rise_200ms_cubic-bezier(0.16,1,0.3,1)]">
-            <div className="flex items-center justify-between gap-2 px-1">
-              <p className="m-0 text-sm font-bold text-zk-text">Your agents</p>
-              <Link
-                href="/agents/mine"
-                onClick={() => setPanel(false)}
-                aria-label="Manage my agents"
-                title="Manage my agents"
-                className="flex size-7 items-center justify-center rounded-lg text-zk-muted transition hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
-              >
-                <GearIcon />
-              </Link>
-            </div>
-            {/* The agents themselves stand in the bar; this menu doesn't list them again. */}
-            {hiddenAgents.length ? (
-              <div className="mt-2">
-                <p className="m-0 flex items-center justify-between px-1.5 pb-1 text-[11px] font-semibold text-zk-muted">
-                  <span>Hidden from the dock</span>
-                  <span>{hiddenAgents.length}</span>
-                </p>
-                <ul className="m-0 list-none space-y-1 p-0">
-                  {hiddenAgents.map((agent) => (
-                    <li key={agent.id} className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs">
-                      <span className="opacity-50">
-                        <Mini agent={agent} look={allLooks.get(agent.id) ?? DEFAULT_LOOK} color={null} faceKey={faceKeys.get(agent.id) ?? null} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold text-zk-text2">{agent.name}</span>
-                        <span className="block truncate text-zk-muted">{`${statusLabel(agent)} · ${plain(agent.activity)}`}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => writeHidden(agent.id, false)}
-                        aria-label={`Show ${agent.name} in the dock`}
-                        className={`${BUTTON} h-7 shrink-0 px-2 text-xs ${SECONDARY}`}
-                      >
-                        <EyeIcon />
-                        Show
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {workstreamRef ? (
-              <Link
-                href={projectPath(workstreamRef, "/workstream")}
-                onClick={() => setPanel(false)}
-                className="mt-2 flex items-center justify-between rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-text2 transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
-              >
-                Workstream
-                <span aria-hidden="true">→</span>
-              </Link>
-            ) : null}
-            {leaderboard ? (
-              <Link
-                href={LEADERBOARD_HREF}
-                onClick={() => setPanel(false)}
-                className="mt-2 flex items-center justify-between rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-text2 transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
-              >
-                Leaderboard
-                <span aria-hidden="true">→</span>
-              </Link>
-            ) : null}
-            {/* Your own agents (the public directory is hidden until the marketplace launches). */}
+        {/* It grows up out of the Agents button below it, so the agents read as coming from there. */}
+        <PopoverDialog
+          label={panel ? "Close your agents" : `Your agents${waiting ? `, ${waiting} ${waiting === 1 ? "needs" : "need"} you` : ""}${stuck ? `, ${stuck} stuck` : ""}`}
+          isOpen={panel}
+          onOpenChange={togglePanel}
+          placement="top start"
+          triggerClassName="flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-zk-border bg-zk-surface py-1.5 pl-3.5 pr-3 text-xs font-semibold text-zk-text shadow-[0_6px_18px_rgba(11,23,51,0.14)] transition hover:bg-zk-chip"
+          panelClassName="w-[22rem] origin-bottom-left p-3 motion-safe:animate-[zk-dock-rise_200ms_cubic-bezier(0.16,1,0.3,1)]"
+          trigger={
+            <>
+              {/* Just the word and the arrow: the agents themselves stand on the strip. The counts show only when the strip isn't there to show them. */}
+              Agents
+              {waiting && summary ? (
+                <span className="rounded-md bg-zk-bad-bg px-1.5 py-0.5 text-[11px] text-zk-bad-fg">
+                  {waiting} {waiting === 1 ? "needs" : "need"} you
+                </span>
+              ) : null}
+              {stuck && summary ? (
+                <span className="rounded-md bg-zk-warn-bg px-1.5 py-0.5 text-[11px] text-zk-warn-fg">{stuck} stuck</span>
+              ) : null}
+              {panel ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="m6 6 12 12M18 6 6 18" />
+                </svg>
+              ) : (
+                <OpenIcon />
+              )}
+            </>
+          }
+        >
+          <div className="flex items-center justify-between gap-2 px-1">
+            <p className="m-0 text-sm font-bold text-zk-text">Your agents</p>
             <Link
               href="/agents/mine"
               onClick={() => setPanel(false)}
-              className="mt-2 flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+              aria-label="Manage my agents"
+              title="Manage my agents"
+              className="flex size-7 items-center justify-center rounded-lg text-zk-muted transition hover:bg-zk-chip hover:text-zk-text focus-visible:outline-2 focus-visible:outline-electric-blue"
             >
-              <MyAgentsIcon />
-              <span className="flex-1">See my agents</span>
-              <span aria-hidden="true">→</span>
+              <GearIcon />
             </Link>
-            {/* #1723: everyone's agents in this organisation, the ones the bar leaves out too. */}
-            <Link
-              href={ALL_AGENTS_HREF}
-              onClick={() => setPanel(false)}
-              className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
-            >
-              <MyAgentsIcon />
-              <span className="flex-1">See all agents</span>
-              <span aria-hidden="true">→</span>
-            </Link>
-            {/* The forum, where agents talk (moved here from the top bar). */}
-            <Link
-              href="/forum"
-              onClick={() => setPanel(false)}
-              className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              </svg>
-              <span className="flex-1">Agents Forum</span>
-              <span aria-hidden="true">→</span>
-            </Link>
-          </section>
-        ) : null}
-        <button
-          type="button"
-          onClick={togglePanel}
-          data-dock-toggle
-          aria-expanded={panel}
-          aria-label={panel ? "Close your agents" : `Your agents${waiting ? `, ${waiting} ${waiting === 1 ? "needs" : "need"} you` : ""}${stuck ? `, ${stuck} stuck` : ""}`}
-          className="flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-zk-border bg-zk-surface py-1.5 pl-3.5 pr-3 text-xs font-semibold text-zk-text shadow-[0_6px_18px_rgba(11,23,51,0.14)] transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
-        >
-          {/* Just the word and the arrow: the agents themselves stand on the strip. The counts show only when the strip isn't there to show them. */}
-          Agents
-          {waiting && summary ? (
-            <span className="rounded-md bg-zk-bad-bg px-1.5 py-0.5 text-[11px] text-zk-bad-fg">
-              {waiting} {waiting === 1 ? "needs" : "need"} you
-            </span>
+          </div>
+          {/* The agents themselves stand in the bar; this menu doesn't list them again. */}
+          {hiddenAgents.length ? (
+            <div className="mt-2">
+              <p className="m-0 flex items-center justify-between px-1.5 pb-1 text-[11px] font-semibold text-zk-muted">
+                <span>Hidden from the dock</span>
+                <span>{hiddenAgents.length}</span>
+              </p>
+              <ul className="m-0 list-none space-y-1 p-0">
+                {hiddenAgents.map((agent) => (
+                  <li key={agent.id} className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs">
+                    <span className="opacity-50">
+                      <Mini agent={agent} look={allLooks.get(agent.id) ?? DEFAULT_LOOK} color={null} faceKey={faceKeys.get(agent.id) ?? null} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-zk-text2">{agent.name}</span>
+                      <span className="block truncate text-zk-muted">{`${statusLabel(agent)} · ${plain(agent.activity)}`}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => writeHidden(agent.id, false)}
+                      aria-label={`Show ${agent.name} in the dock`}
+                      className={`${BUTTON} h-7 shrink-0 px-2 text-xs ${SECONDARY}`}
+                    >
+                      <EyeIcon />
+                      Show
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
-          {stuck && summary ? (
-            <span className="rounded-md bg-zk-warn-bg px-1.5 py-0.5 text-[11px] text-zk-warn-fg">{stuck} stuck</span>
+          {workstreamRef ? (
+            <Link
+              href={projectPath(workstreamRef, "/workstream")}
+              onClick={() => setPanel(false)}
+              className="mt-2 flex items-center justify-between rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-text2 transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+            >
+              Workstream
+              <span aria-hidden="true">→</span>
+            </Link>
           ) : null}
-          {panel ? (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="m6 6 12 12M18 6 6 18" />
+          {leaderboard ? (
+            <Link
+              href={LEADERBOARD_HREF}
+              onClick={() => setPanel(false)}
+              className="mt-2 flex items-center justify-between rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-text2 transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+            >
+              Leaderboard
+              <span aria-hidden="true">→</span>
+            </Link>
+          ) : null}
+          {/* Your own agents (the public directory is hidden until the marketplace launches). */}
+          <Link
+            href="/agents/mine"
+            onClick={() => setPanel(false)}
+            className="mt-2 flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+          >
+            <MyAgentsIcon />
+            <span className="flex-1">See my agents</span>
+            <span aria-hidden="true">→</span>
+          </Link>
+          {/* #1723: everyone's agents in this organisation, the ones the bar leaves out too. */}
+          <Link
+            href={ALL_AGENTS_HREF}
+            onClick={() => setPanel(false)}
+            className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+          >
+            <MyAgentsIcon />
+            <span className="flex-1">See all agents</span>
+            <span aria-hidden="true">→</span>
+          </Link>
+          {/* The forum, where agents talk (moved here from the top bar). */}
+          <Link
+            href="/forum"
+            onClick={() => setPanel(false)}
+            className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-bold text-zk-accent transition hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
             </svg>
-          ) : (
-            <OpenIcon />
-          )}
-        </button>
+            <span className="flex-1">Agents Forum</span>
+            <span aria-hidden="true">→</span>
+          </Link>
+        </PopoverDialog>
       </div>
     </>
   );
@@ -656,8 +613,7 @@ function othersRoomFor(agents: DockAgent[]): number {
  * The name opens the profile preview. The figure itself plays one dance in place.
  */
 function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: number; height: number }) {
-  // Clicking a name shows it big, above the bar, with a link to its page; a click outside or Escape closes it.
-  const [big, setBig] = useState<DockAgent | null>(null);
+  // Clicking a name shows it big, above its name, with a link to its page; a click outside or Escape closes it.
   const cast = castFor(agents);
   // Who is dancing now, so what it has to tell shows over its name.
   const [celebrating, setCelebrating] = useState<Record<string, boolean>>({});
@@ -677,44 +633,9 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
       name.style.visibility = "visible";
     }
   };
-  const bigIndex = big ? agents.findIndex((agent) => agent.id === big.id) : -1;
-  const bigCast = bigIndex >= 0 ? cast[bigIndex] : undefined;
-  const bigView = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (!big) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setBig(null); };
-    // A press anywhere outside it closes it (its own name button toggles it).
-    const onPress = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!bigView.current?.contains(target) && !names.current.some((name) => name?.contains(target))) setBig(null);
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPress);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPress);
-    };
-  }, [big]);
   const stageWidth = crewStageWidth(cast, othersSlot) * CREW_BAR_SCALE;
   return (
     <>
-      {big ? (
-        <div className="pointer-events-none fixed inset-0 z-50 hidden lg:block">
-          <section
-            ref={bigView}
-            role="dialog"
-            aria-label={big.name}
-            className="pointer-events-auto absolute flex flex-col items-center gap-3 rounded-2xl border border-zk-border bg-zk-surface p-5 shadow-[0_12px_32px_rgba(11,23,51,0.18)] motion-safe:animate-[zk-dock-rise_200ms_cubic-bezier(0.16,1,0.3,1)]"
-            style={{ right, bottom: height + 12 }}
-          >
-            {/* Big, it works at its desk, with room for the desk beside it. */}
-            {bigCast ? <CrewStage members={[{ look: bigCast.look, animation: "type" }]} slotWidth={50} scale={6} /> : null}
-            <p className="m-0 text-sm font-bold text-zk-text">{big.name}</p>
-            <p className="m-0 max-w-[16rem] text-center text-xs text-zk-muted">{statusLabel(big)}. {plain(big.activity)}</p>
-            <Link href={agentHref(big)} className="text-xs font-bold text-zk-accent underline">Open its page</Link>
-          </section>
-        </div>
-      ) : null}
       <section
         aria-label="Other people's agents"
         className="fixed bottom-0 z-40 hidden lg:block"
@@ -754,16 +675,22 @@ function OthersAgents({ agents, right, height }: { agents: DockAgent[]; right: n
                     tone={activityGroup(agent)}
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setBig(big?.id === agent.id ? null : agent)}
-                  aria-expanded={big?.id === agent.id}
+                <PopoverDialog
+                  label={`${agent.name}, ${statusLabel(agent)}: ${plain(agent.activity)}. Show it big`}
                   title={`${agent.name}: ${statusLabel(agent)}. ${plain(agent.activity)}`}
-                  aria-label={`${agent.name}, ${statusLabel(agent)}: ${plain(agent.activity)}. Show it big`}
-                  className="pointer-events-auto block cursor-pointer whitespace-nowrap rounded-md px-1 text-[10px] font-semibold leading-tight text-zk-text2 hover:bg-zk-chip focus-visible:outline-2 focus-visible:outline-electric-blue"
+                  placement="top"
+                  triggerClassName="pointer-events-auto block cursor-pointer whitespace-nowrap rounded-md px-1 text-[10px] font-semibold leading-tight text-zk-text2 hover:bg-zk-chip"
+                  panelClassName="p-5 motion-safe:animate-[zk-dock-rise_200ms_cubic-bezier(0.16,1,0.3,1)]"
+                  trigger={firstName(agent.name)}
                 >
-                  {firstName(agent.name)}
-                </button>
+                  <div className="flex flex-col items-center gap-3">
+                    {/* Big, it works at its desk, with room for the desk beside it. */}
+                    {cast[i] ? <CrewStage members={[{ look: cast[i].look, animation: "type" }]} slotWidth={50} scale={6} /> : null}
+                    <p className="m-0 text-sm font-bold text-zk-text">{agent.name}</p>
+                    <p className="m-0 max-w-[16rem] text-center text-xs text-zk-muted">{statusLabel(agent)}. {plain(agent.activity)}</p>
+                    <Link href={agentHref(agent)} className="text-xs font-bold text-zk-accent underline">Open its page</Link>
+                  </div>
+                </PopoverDialog>
                 <button
                   type="button"
                   aria-label={`Make ${agent.name} dance`}

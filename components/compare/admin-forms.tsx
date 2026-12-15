@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { COMPARE_CATEGORIES, COMPARE_DIMENSIONS, FEATURE_STATUSES } from "@/lib/compare/catalog";
 import type { FormValues } from "@/lib/compare/admin-values";
+import { Select } from "@/components/ui/select";
 import { savePlatformAction, saveComparisonAction, type CompareFormState } from "@/app/(app)/superadmin/compare/actions";
 
 const input = "w-full rounded-md border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text";
@@ -52,10 +53,7 @@ export function PlatformForm({ initial, isZiki }: { initial: FormValues; isZiki:
         <Field name="name" title="Name" values={values} required />
         <Field name="slug" title="Slug" values={values} help={isZiki ? "Fixed for Ziki." : "Part of the comparison URL, e.g. ziki-vs-this-slug. Renaming it renames the pages."} required />
         <div>
-          <label className={label} htmlFor="f-category">Category</label>
-          <select id="f-category" name="category" defaultValue={values.category} className={input}>
-            {COMPARE_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
+          <Select label="Category" labelClassName={`${label} -mb-1`} name="category" defaultValue={values.category} options={COMPARE_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))} />
           <p className={hint}>Decides which capabilities the platform is compared on.</p>
         </div>
         <Field name="websiteUrl" title="Official website" values={values} type="url" required />
@@ -79,12 +77,7 @@ export function PlatformForm({ initial, isZiki }: { initial: FormValues; isZiki:
         <p className={hint}>Anything left as “Not verified” shows exactly that. A verified answer needs a source; “Not available” also needs a note on what you checked.</p>
         {COMPARE_DIMENSIONS.map((d) => (
           <div key={d.key} className="grid gap-3 border-t border-zk-border pt-4 first-of-type:border-t-0 first-of-type:pt-0 sm:grid-cols-[200px_1fr_1fr]">
-            <div>
-              <label className={label} htmlFor={`f-feature.${d.key}.status`}>{d.label}</label>
-              <select id={`f-feature.${d.key}.status`} name={`feature.${d.key}.status`} defaultValue={values[`feature.${d.key}.status`]} className={`${input} mt-1`}>
-                {FEATURE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-              </select>
-            </div>
+            <Select label={d.label} labelClassName={label} name={`feature.${d.key}.status`} defaultValue={values[`feature.${d.key}.status`]} options={FEATURE_STATUSES.map((s) => ({ value: s.value, label: s.label }))} />
             <Field name={`feature.${d.key}.note`} title="Note" values={values} />
             <Field name={`feature.${d.key}.sourceUrl`} title="Source" values={values} type="url" />
           </div>
@@ -112,13 +105,7 @@ export function ComparisonForm({ initial, platforms }: { initial: FormValues; pl
       <Errors state={state} />
       <div className="grid gap-4 sm:grid-cols-2">
         {(["platformAId", "platformBId"] as const).map((name, i) => (
-          <div key={name}>
-            <label className={label} htmlFor={`f-${name}`}>{i === 0 ? "First platform (a)" : "Second platform (b)"}</label>
-            <select id={`f-${name}`} name={name} defaultValue={values[name]} className={input} required>
-              <option value="">Choose…</option>
-              {platforms.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </div>
+          <Select key={name} label={i === 0 ? "First platform (a)" : "Second platform (b)"} labelClassName={`${label} -mb-1`} name={name} defaultValue={values[name] || undefined} placeholder="Choose…" required options={platforms.map((p) => ({ value: p.id, label: p.name }))} />
         ))}
       </div>
       <p className={hint}>The page shows Ziki first when it is in the pair, otherwise A to Z. Write “a” and “b” below as you chose them here; they are reordered when saved.</p>

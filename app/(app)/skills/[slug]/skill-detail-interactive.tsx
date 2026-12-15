@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useSyncExternalStore } from "react";
+import { Select } from "@/components/ui/select";
 import type { SkillItem } from "../skills-data";
 import { buildSmartSkillPrompt, type AgentInfo } from "../skills-prompt-builder";
 
@@ -221,19 +222,16 @@ export function SkillDetailInteractive({
 
   return (
     <div className="flex flex-col sm:flex-row gap-2">
-      <select
+      <Select
         value={value}
-        onChange={(e) => setState({ selectedAgent: e.target.value })}
+        onChange={(selectedAgent) => setState({ selectedAgent })}
         aria-label="Target agent"
-        className="shrink-0 appearance-none rounded-xl border border-zk-border bg-zk-chip/60 hover:bg-zk-chip py-2 pl-3.5 pr-8 text-xs font-semibold text-zk-text focus:border-blue-600 focus:outline-hidden transition cursor-pointer"
-      >
-        <option value="all">{allLabel}</option>
-        {agents.map((agent) => (
-          <option key={agent.id} value={agent.name}>
-            For: {agent.name}{agent.username ? ` (@${agent.username})` : ""}
-          </option>
-        ))}
-      </select>
+        className="shrink-0"
+        options={[
+          { value: "all", label: allLabel },
+          ...agents.map((agent) => ({ value: agent.name, label: `For: ${agent.name}${agent.username ? ` (@${agent.username})` : ""}` })),
+        ]}
+      />
       <button
         onClick={() => copySkillPrompt(skill, value, agents)}
         type="button"

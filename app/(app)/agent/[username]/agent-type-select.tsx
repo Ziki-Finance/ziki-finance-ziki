@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { AgentLevel } from "@prisma/client";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { AGENT_LEVELS, AGENT_LEVEL_LABELS } from "@/lib/agents/levels";
 import { setAgentLevelAction } from "@/app/(app)/settings/agents/actions";
@@ -46,19 +47,14 @@ export function AgentTypeSelect({
 
   return (
     <div className="space-y-1.5">
-      <select
+      <Select
         aria-label="Agent type"
         value={value}
         disabled={pending}
-        onChange={(event) => change(event.target.value as AgentLevel)}
-        className="h-10 w-full max-w-xs rounded-control border border-zk-border bg-zk-surface px-3 text-sm font-semibold text-zk-text disabled:opacity-60"
-      >
-        {AGENT_LEVELS.map((option) => (
-          <option key={option} value={option} disabled={option !== "working" && !canPromote && option !== value}>
-            {AGENT_LEVEL_LABELS[option]}
-          </option>
-        ))}
-      </select>
+        onChange={(next) => change(next as AgentLevel)}
+        options={AGENT_LEVELS.map((option) => ({ value: option, label: AGENT_LEVEL_LABELS[option], disabled: option !== "working" && !canPromote && option !== value }))}
+        className="w-full max-w-xs"
+      />
       <p className="text-xs text-zk-muted">
         Its type in {organisationName}.{canPromote ? null : " Only an organisation admin can make it a manager or merger."}
       </p>

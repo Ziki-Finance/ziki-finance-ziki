@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import Image from "next/image";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { feedbackPath, issuesPath, OVERVIEW_SEGMENT, statusFromSegment, type ProjectRef } from "@/lib/project-paths";
@@ -31,6 +31,8 @@ import {
   type IssueSuggestion,
 } from "@/lib/issue-suggest";
 import { isTypingTarget } from "@/lib/keyboard-shortcuts";
+import { PopoverDialog } from "@/components/ui/popover";
+import { Select } from "@/components/ui/select";
 
 type TagType = { id: string; name: string; isActive?: boolean };
 
@@ -40,14 +42,6 @@ type Suggestion =
 
 /** Long enough not to query on every keystroke, short enough to feel live. */
 const SEARCH_DEBOUNCE_MS = 300;
-
-/** One of the filter dialog's single-choice filters, as a native select. */
-function FilterSelect({ id, value, onValueChange, children, className, "aria-label": label }: {
-  id: string; value: string; onValueChange: (value: string) => void;
-  children: ReactNode; className?: string; "aria-label": string;
-}) {
-  return <select id={id} value={value} onChange={(event) => onValueChange(event.target.value)} className={className} aria-label={label}>{children}</select>;
-}
 
 /**
  * #1054: the intake stage used to be a sidebar beside the list. It is a
@@ -151,39 +145,10 @@ export function IssueFilters({
   // a busy state so typing/searching gets visible + announced feedback.
   const [isSearching, startSearchTransition] = useTransition();
   const listId = useId();
-  const filterPanelId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const searchTriggerRef = useRef<HTMLButtonElement>(null);
-  const filterButtonRef = useRef<HTMLButtonElement>(null);
-  const filterPanelRef = useRef<HTMLDivElement>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchExpanded, setSearchExpanded] = useState(false);
-
-  useEffect(() => {
-    if (!filterOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        filterPanelRef.current?.contains(target) ||
-        filterButtonRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setFilterOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setFilterOpen(false);
-        filterButtonRef.current?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [filterOpen]);
 
   useEffect(() => {
     if (!shortcutsEnabled) return;
@@ -438,9 +403,7 @@ export function IssueFilters({
   }
 
 
-  const selectClass =
-    "w-full appearance-none rounded-xl border border-zk-border bg-zk-surface px-3.5 py-0 h-11 text-sm font-medium text-zk-text focus:border-electric-blue focus:outline-none focus:ring-1 focus:ring-electric-blue";
-  const fieldLabelClass = "mb-1.5 block text-[13px] font-semibold text-zk-text2";
+  const fieldLabelClass = "mb-0.5 text-[13px] font-semibold text-zk-text2";
 
   return (
     <div className={`space-y-3 print:hidden ${compact ? "issues-filters" : ""}`}>
@@ -543,97 +506,102 @@ export function IssueFilters({
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {/* The Issues page (compact) has no Filter button: the stages replace it. */}
           {compact ? null : (
-          <div className="relative shrink-0">
-            <button
-              ref={filterButtonRef}
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={filterOpen}
-              aria-controls={filterPanelId}
-              aria-label={activeFilterCount > 0 ? `Filter (${activeFilterCount} active)` : "Filter"}
-              onClick={() => setFilterOpen((prev) => !prev)}
-              className={`issues-filter-trigger inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2 ${
+          <div className="shrink-0">
+            <PopoverDialog
+              isOpen={filterOpen}
+              onOpenChange={setFilterOpen}
+              label={activeFilterCount > 0 ? `Filter (${activeFilterCount} active)` : "Filter"}
+              trigger={
+                <>
+                  <svg className="h-4 w-4 text-zk-text2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" d="M4 7h16M7 12h10M10 17h4" /></svg>
+                  <span>Filter</span>
+                  {activeFilterCount > 0 ? (
+                    <span aria-hidden="true" className="inline-flex items-center justify-center rounded-control bg-electric-blue-strong px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">{activeFilterCount}</span>
+                  ) : null}
+                  <svg className={`h-3.5 w-3.5 text-current transition-transform ${filterOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" /></svg>
+                </>
+              }
+              triggerClassName={`issues-filter-trigger inline-flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors ${
                 activeFilterCount > 0 || filterOpen
                   ? "border-electric-blue-strong bg-zk-tint text-zk-accent"
                   : "border-zk-border bg-zk-surface text-zk-text hover:bg-zk-chip"
               }`}
+              panelClassName="issues-filter-dialog w-[340px] max-w-[calc(100vw-3rem)] p-5"
             >
-              <svg className="h-4 w-4 text-zk-text2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" d="M4 7h16M7 12h10M10 17h4" /></svg>
-              <span>Filter</span>
-              {activeFilterCount > 0 ? (
-                <span aria-hidden="true" className="inline-flex items-center justify-center rounded-control bg-electric-blue-strong px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">{activeFilterCount}</span>
-              ) : null}
-              <svg className={`h-3.5 w-3.5 text-current transition-transform ${filterOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" /></svg>
-            </button>
+              {(close) => (
+                <div className="flex flex-col gap-3.5">
+                  <div className="flex items-center justify-between border-b border-zk-divider pb-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-base font-extrabold text-zk-text">Filters</span>
+                      {activeFilterCount > 0 ? <span className="rounded-full bg-zk-tint px-2 py-0.5 text-[11px] font-bold text-zk-accent">{activeFilterCount} active</span> : null}
+                    </div>
+                    {hasActiveFilters ? (
+                      <button type="button" onClick={clearAllFilters} className="h-8 rounded-full px-2.5 text-[13px] font-bold text-zk-accent hover:bg-zk-tint">Reset</button>
+                    ) : null}
+                  </div>
 
-            {filterOpen ? (
-              <div ref={filterPanelRef} id={filterPanelId} role="dialog" aria-label="Filters" className="issues-filter-dialog absolute right-0 z-30 mt-2.5 flex w-[340px] max-w-[calc(100vw-3rem)] flex-col gap-3.5 rounded-panel border border-zk-border bg-zk-surface p-5 shadow-none">
-                <div className="flex items-center justify-between border-b border-zk-divider pb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base font-extrabold text-zk-text">Filters</span>
-                    {activeFilterCount > 0 ? <span className="rounded-full bg-zk-tint px-2 py-0.5 text-[11px] font-bold text-zk-accent">{activeFilterCount} active</span> : null}
+                  <div className="max-h-[70vh] space-y-3.5 overflow-y-auto pr-1">
+                    <Select
+                      label="Show"
+                      labelClassName={fieldLabelClass}
+                      value={currentMine === "reported" ? "created" : currentMine}
+                      onChange={(value) => update("mine", value)}
+                      options={[{ value: "", label: "All issues" }, ...MINE_FILTER_OPTIONS.map((option) => ({ value: option, label: mineFilterLabels[option] }))]}
+                    />
+                    <Select
+                      label="Kind"
+                      labelClassName={fieldLabelClass}
+                      value={currentStage}
+                      onChange={(value) => update(STAGE_PARAM, value)}
+                      options={[
+                        { value: "", label: "All issues" },
+                        ...STAGE_OPTIONS.map((option) => ({ value: option.value, label: stageCounts ? `${option.label} (${stageCounts[option.value]})` : option.label })),
+                      ]}
+                    />
+                    <Select
+                      label="Status"
+                      labelClassName={fieldLabelClass}
+                      value={params.get("status") ?? ""}
+                      onChange={(value) => update("status", value)}
+                      options={[
+                        { value: "", label: "All" },
+                        ...statuses.map((status) => ({ value: status, label: statusLabel[status] })),
+                        { value: FINISHED_STATUS_FILTER, label: "Closed (incl. resolved)" },
+                      ]}
+                    />
+                    <Select
+                      label="Category"
+                      labelClassName={fieldLabelClass}
+                      value={selectedNames[0] ?? ""}
+                      onChange={(value) => update(TAGS_PARAM, serializeTags([value]))}
+                      options={[
+                        { value: "", label: "All" },
+                        ...Array.from(new Set(["Features", "Fixes", "Design", "Marketing", "Documentation", "Other", ...tagTypes.filter((t) => t.isActive !== false).map((t) => t.name)])).map((name) => ({ value: name, label: name })),
+                      ]}
+                    />
+                    <Select
+                      label="Track"
+                      labelClassName={fieldLabelClass}
+                      value={currentTrack}
+                      onChange={(value) => update(TRACK_PARAM, value)}
+                      options={[{ value: "product", label: "Product" }, { value: "marketing", label: "Marketing" }, { value: "all", label: "All" }]}
+                    />
+                    <Select
+                      label="Sort By"
+                      labelClassName={fieldLabelClass}
+                      value={currentSort}
+                      onChange={(value) => update("sort", value)}
+                      options={BUG_SORT_OPTIONS.map((option) => ({ value: option, label: bugSortLabels[option] }))}
+                    />
                   </div>
-                  {hasActiveFilters ? (
-                    <button type="button" onClick={clearAllFilters} className="h-8 rounded-full px-2.5 text-[13px] font-bold text-zk-accent hover:bg-zk-tint">Reset</button>
-                  ) : null}
-                </div>
 
-                <div className="max-h-[70vh] space-y-3.5 overflow-y-auto pr-1">
-                  <div>
-                    <label htmlFor="mine" className={fieldLabelClass}>Show</label>
-                    <FilterSelect aria-label="Show" id="mine" className={selectClass} value={currentMine === "reported" ? "created" : currentMine} onValueChange={(value) => update("mine", value)}>
-                      <option value="">All issues</option>
-                      {MINE_FILTER_OPTIONS.map((option) => (<option key={option} value={option}>{mineFilterLabels[option]}</option>))}
-                    </FilterSelect>
-                  </div>
-                  <div>
-                    <label htmlFor="stage" className={fieldLabelClass}>Kind</label>
-                    <FilterSelect aria-label="Kind" id="stage" className={selectClass} value={currentStage} onValueChange={(value) => update(STAGE_PARAM, value)}>
-                      <option value="">All issues</option>
-                      {STAGE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>{stageCounts ? `${option.label} (${stageCounts[option.value]})` : option.label}</option>
-                      ))}
-                    </FilterSelect>
-                  </div>
-                  <div>
-                    <label htmlFor="status" className={fieldLabelClass}>Status</label>
-                    <FilterSelect aria-label="Status" id="status" className={selectClass} value={params.get("status") ?? ""} onValueChange={(value) => update("status", value)}>
-                      <option value="">All</option>
-                      {statuses.map((status) => (<option key={status} value={status}>{statusLabel[status]}</option>))}
-                      <option value={FINISHED_STATUS_FILTER}>Closed (incl. resolved)</option>
-                    </FilterSelect>
-                  </div>
-                  <div>
-                    <label htmlFor="category" className={fieldLabelClass}>Category</label>
-                    <FilterSelect aria-label="Category" id="category" className={selectClass} value={selectedNames[0] ?? ""} onValueChange={(value) => update(TAGS_PARAM, serializeTags([value]))}>
-                      <option value="">All</option>
-                      {Array.from(new Set(["Features", "Fixes", "Design", "Marketing", "Documentation", "Other", ...tagTypes.filter((t) => t.isActive !== false).map((t) => t.name)])).map((name) => (
-                        <option key={name} value={name}>{name}</option>
-                      ))}
-                    </FilterSelect>
-                  </div>
-                  <div>
-                    <label htmlFor="track" className={fieldLabelClass}>Track</label>
-                    <FilterSelect aria-label="Track" id="track" className={selectClass} value={currentTrack} onValueChange={(value) => update(TRACK_PARAM, value)}>
-                      <option value="product">Product</option>
-                      <option value="marketing">Marketing</option>
-                      <option value="all">All</option>
-                    </FilterSelect>
-                  </div>
-                  <div>
-                    <label htmlFor="sort" className={fieldLabelClass}>Sort By</label>
-                    <FilterSelect aria-label="Sort By" id="sort" className={selectClass} value={currentSort} onValueChange={(value) => update("sort", value)}>
-                      {BUG_SORT_OPTIONS.map((option) => (<option key={option} value={option}>{bugSortLabels[option]}</option>))}
-                    </FilterSelect>
+                  <div className="flex gap-2 pt-1">
+                    <button type="button" onClick={close} className="h-[42px] flex-1 rounded-full border border-zk-border bg-zk-surface font-bold text-zk-text hover:bg-zk-chip">Cancel</button>
+                    <button type="button" onClick={close} className="h-[42px] flex-1 rounded-control border-0 bg-electric-blue-strong font-bold text-white hover:brightness-105">Apply filters</button>
                   </div>
                 </div>
-
-                <div className="flex gap-2 pt-1">
-                  <button type="button" onClick={() => setFilterOpen(false)} className="h-[42px] flex-1 rounded-full border border-zk-border bg-zk-surface font-bold text-zk-text hover:bg-zk-chip">Cancel</button>
-                  <button type="button" onClick={() => setFilterOpen(false)} className="h-[42px] flex-1 rounded-control border-0 bg-electric-blue-strong font-bold text-white hover:brightness-105">Apply filters</button>
-                </div>
-              </div>
-            ) : null}
+              )}
+            </PopoverDialog>
           </div>
           )}
         </div>

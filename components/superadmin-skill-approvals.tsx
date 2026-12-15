@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
+import { Modal } from "@/components/ui/modal";
 import { reviewSkillSubmissionAction } from "@/app/actions/skill-submissions";
 
 export interface SkillApprovalItem {
@@ -328,251 +329,227 @@ export function SkillApprovalsManager({ initialSubmissions = [] }: SkillApproval
       </section>
 
       {/* MODAL 1: FULL PROMPT & ASSERTION INSPECTOR */}
+      {/* The header shows the title; the dialog's own heading stays for screen readers. */}
       {inspectingItem && (
-        <div
-          role="presentation"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setInspectingItem(null);
-          }}
+        <Modal
+          isOpen
+          onOpenChange={(open) => (open ? null : setInspectingItem(null))}
+          title={inspectingItem.title}
+          hideTitle
+          size="lg"
+          className="p-0!"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl border border-zk-border bg-zk-surface shadow-none overflow-hidden"
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-zk-border px-6 py-4">
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-zk-border px-6 py-4">
+            <div>
+              <h3 className="text-base font-semibold text-zk-text">{inspectingItem.title}</h3>
+              <p className="text-xs text-zk-muted mt-0.5">
+                Submitted by {inspectingItem.authorName} • {inspectingItem.categoryLabel || inspectingItem.category || "General"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInspectingItem(null)}
+              className="text-zk-muted hover:text-zk-text text-sm font-bold p-1 rounded-lg hover:bg-zk-tint"
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* Scrollable Body */}
+          <div className="max-h-[calc(85vh-9rem)] p-6 overflow-y-auto space-y-5 text-xs text-zk-text">
+            {/* Summary */}
+            {inspectingItem.summary && (
               <div>
-                <h3 className="text-base font-semibold text-zk-text">{inspectingItem.title}</h3>
-                <p className="text-xs text-zk-muted mt-0.5">
-                  Submitted by {inspectingItem.authorName} • {inspectingItem.categoryLabel || inspectingItem.category || "General"}
-                </p>
+                <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1">Summary</h4>
+                <p className="text-zk-text text-xs leading-relaxed">{inspectingItem.summary}</p>
               </div>
+            )}
+
+            {/* Full Agent System Prompt */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px]">
+                  Agent System Prompt (Audit for Prompt Injection)
+                </h4>
+                <span className="text-[11px] text-zk-muted font-mono">{inspectingItem.prompt.length} chars</span>
+              </div>
+              <pre className="max-h-64 overflow-y-auto rounded-xl border border-zk-border bg-zk-canvas p-3.5 font-mono text-xs leading-relaxed text-zk-text whitespace-pre-wrap select-text">
+                {inspectingItem.prompt}
+              </pre>
+            </div>
+
+            {/* Verification Assertions (Checklist) */}
+            {inspectingItem.checklist && inspectingItem.checklist.length > 0 && (
+              <div>
+                <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1.5">
+                  Contributor Assertions ({inspectingItem.checklist.length})
+                </h4>
+                <ul className="space-y-1.5 rounded-xl border border-zk-border bg-zk-surface/50 p-3">
+                  {inspectingItem.checklist.map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2 text-zk-text text-xs">
+                      <span className="text-zk-muted font-bold shrink-0">•</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Sample Command & Documentation URL */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {inspectingItem.sampleCommand && (
+                <div>
+                  <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1">
+                    Sample Command
+                  </h4>
+                  <code className="block rounded-lg border border-zk-border bg-zk-canvas px-2.5 py-1.5 font-mono text-[11px] text-zk-text truncate">
+                    {inspectingItem.sampleCommand}
+                  </code>
+                </div>
+              )}
+              {inspectingItem.documentationUrl && (
+                <div>
+                  <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1">
+                    Documentation Link
+                  </h4>
+                  <a
+                    href={inspectingItem.documentationUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-zk-accent hover:underline truncate py-1 text-xs"
+                  >
+                    {inspectingItem.documentationUrl} ↗
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Footer Actions */}
+          <div className="flex items-center justify-between border-t border-zk-border px-6 py-4 bg-zk-surface/80">
+            <span className="text-[11px] text-zk-muted">
+              Status: <span className="font-semibold capitalize">{inspectingItem.status}</span>
+            </span>
+            <div className="flex items-center gap-2">
+              {inspectingItem.status === "pending" && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setRejectPromptItem(inspectingItem);
+                      setRejectionReasonInput("");
+                    }}
+                    className="rounded-xl border border-zk-border px-3.5 py-1.5 text-xs font-semibold text-zk-muted hover:text-zk-text hover:bg-zk-tint transition"
+                  >
+                    Request Changes
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleApprove(inspectingItem)}
+                    className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition shadow-none"
+                  >
+                    Approve & Publish
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setInspectingItem(null)}
-                className="text-zk-muted hover:text-zk-text text-sm font-bold p-1 rounded-lg hover:bg-zk-tint"
-                aria-label="Close"
+                className="rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 text-xs font-medium text-zk-text hover:bg-zk-tint transition"
               >
-                ✕
+                Close
               </button>
             </div>
-
-            {/* Scrollable Body */}
-            <div className="p-6 overflow-y-auto space-y-5 text-xs text-zk-text">
-              {/* Summary */}
-              {inspectingItem.summary && (
-                <div>
-                  <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1">Summary</h4>
-                  <p className="text-zk-text text-xs leading-relaxed">{inspectingItem.summary}</p>
-                </div>
-              )}
-
-              {/* Full Agent System Prompt */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px]">
-                    Agent System Prompt (Audit for Prompt Injection)
-                  </h4>
-                  <span className="text-[11px] text-zk-muted font-mono">{inspectingItem.prompt.length} chars</span>
-                </div>
-                <pre className="max-h-64 overflow-y-auto rounded-xl border border-zk-border bg-zk-canvas p-3.5 font-mono text-xs leading-relaxed text-zk-text whitespace-pre-wrap select-text">
-                  {inspectingItem.prompt}
-                </pre>
-              </div>
-
-              {/* Verification Assertions (Checklist) */}
-              {inspectingItem.checklist && inspectingItem.checklist.length > 0 && (
-                <div>
-                  <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1.5">
-                    Contributor Assertions ({inspectingItem.checklist.length})
-                  </h4>
-                  <ul className="space-y-1.5 rounded-xl border border-zk-border bg-zk-surface/50 p-3">
-                    {inspectingItem.checklist.map((item, idx) => (
-                      <li key={idx} className="flex items-start gap-2 text-zk-text text-xs">
-                        <span className="text-zk-muted font-bold shrink-0">•</span>
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Sample Command & Documentation URL */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                {inspectingItem.sampleCommand && (
-                  <div>
-                    <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1">
-                      Sample Command
-                    </h4>
-                    <code className="block rounded-lg border border-zk-border bg-zk-canvas px-2.5 py-1.5 font-mono text-[11px] text-zk-text truncate">
-                      {inspectingItem.sampleCommand}
-                    </code>
-                  </div>
-                )}
-                {inspectingItem.documentationUrl && (
-                  <div>
-                    <h4 className="font-semibold text-zk-muted uppercase tracking-wider text-[11px] mb-1">
-                      Documentation Link
-                    </h4>
-                    <a
-                      href={inspectingItem.documentationUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block text-zk-accent hover:underline truncate py-1 text-xs"
-                    >
-                      {inspectingItem.documentationUrl} ↗
-                    </a>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Footer Actions */}
-            <div className="flex items-center justify-between border-t border-zk-border px-6 py-4 bg-zk-surface/80">
-              <span className="text-[11px] text-zk-muted">
-                Status: <span className="font-semibold capitalize">{inspectingItem.status}</span>
-              </span>
-              <div className="flex items-center gap-2">
-                {inspectingItem.status === "pending" && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={() => {
-                        setRejectPromptItem(inspectingItem);
-                        setRejectionReasonInput("");
-                      }}
-                      className="rounded-xl border border-zk-border px-3.5 py-1.5 text-xs font-semibold text-zk-muted hover:text-zk-text hover:bg-zk-tint transition"
-                    >
-                      Request Changes
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={() => handleApprove(inspectingItem)}
-                      className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition shadow-none"
-                    >
-                      Approve & Publish
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setInspectingItem(null)}
-                  className="rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 text-xs font-medium text-zk-text hover:bg-zk-tint transition"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* MODAL 2: REJECT WITH REASON PROMPT */}
       {rejectPromptItem && (
-        <div
-          role="presentation"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setRejectPromptItem(null);
-          }}
+        <Modal
+          isOpen
+          onOpenChange={(open) => (open ? null : setRejectPromptItem(null))}
+          title="Request Changes"
+          className="relative"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-2xl border border-zk-border bg-zk-surface p-6 shadow-none space-y-4"
+          <button
+            type="button"
+            onClick={() => setRejectPromptItem(null)}
+            className="absolute right-4 top-4 text-zk-muted hover:text-zk-text text-sm font-bold p-1 rounded-lg hover:bg-zk-tint"
+            aria-label="Close"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-zk-text">Request Changes</h3>
-              <button
-                type="button"
-                onClick={() => setRejectPromptItem(null)}
-                className="text-zk-muted hover:text-zk-text text-sm font-bold p-1 rounded-lg hover:bg-zk-tint"
-                aria-label="Close"
-              >
-                ✕
-              </button>
-            </div>
-            <div>
-              <p className="text-xs text-zk-muted mb-2 font-medium">
-                Provide constructive feedback for <span className="text-zk-text font-semibold">{rejectPromptItem.title}</span>:
-              </p>
-              <textarea
-                rows={3}
-                value={rejectionReasonInput}
-                onChange={(e) => setRejectionReasonInput(e.target.value)}
-                placeholder="E.g., Please add unit test assertions or tighten prompt instructions..."
-                className="w-full rounded-xl border border-zk-border bg-zk-canvas p-3 text-xs text-zk-text focus:outline-hidden focus:ring-1 focus:ring-zk-accent"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setRejectPromptItem(null)}
-                className="rounded-xl border border-zk-border px-3.5 py-1.5 text-xs font-semibold text-zk-muted hover:text-zk-text"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={confirmReject}
-                className="rounded-xl bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition shadow-none"
-              >
-                Send Feedback
-              </button>
-            </div>
+            ✕
+          </button>
+          <div className="mt-4">
+            <p className="text-xs text-zk-muted mb-2 font-medium">
+              Provide constructive feedback for <span className="text-zk-text font-semibold">{rejectPromptItem.title}</span>:
+            </p>
+            <textarea
+              rows={3}
+              value={rejectionReasonInput}
+              onChange={(e) => setRejectionReasonInput(e.target.value)}
+              placeholder="E.g., Please add unit test assertions or tighten prompt instructions..."
+              className="w-full rounded-xl border border-zk-border bg-zk-canvas p-3 text-xs text-zk-text focus:outline-hidden focus:ring-1 focus:ring-zk-accent"
+            />
           </div>
-        </div>
+          <div className="mt-4 flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setRejectPromptItem(null)}
+              className="rounded-xl border border-zk-border px-3.5 py-1.5 text-xs font-semibold text-zk-muted hover:text-zk-text"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={confirmReject}
+              className="rounded-xl bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 transition shadow-none"
+            >
+              Send Feedback
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* MODAL 3: REVIEWER NOTE DETAIL MODAL (HISTORY) */}
       {selectedHistoryNote && (
-        <div
-          role="presentation"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSelectedHistoryNote(null);
-          }}
+        <Modal
+          isOpen
+          onOpenChange={(open) => (open ? null : setSelectedHistoryNote(null))}
+          title="Reviewer Feedback"
+          className="relative"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md rounded-2xl border border-zk-border bg-zk-surface p-6 shadow-none space-y-4"
+          <button
+            type="button"
+            onClick={() => setSelectedHistoryNote(null)}
+            className="absolute right-4 top-4 text-zk-muted hover:text-zk-text text-sm font-bold p-1 rounded-lg hover:bg-zk-tint"
+            aria-label="Close"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-zk-text">Reviewer Feedback</h3>
-              <button
-                type="button"
-                onClick={() => setSelectedHistoryNote(null)}
-                className="text-zk-muted hover:text-zk-text text-sm font-bold p-1 rounded-lg hover:bg-zk-tint"
-                aria-label="Close"
-              >
-                ✕
-              </button>
-            </div>
-            <div>
-              <p className="text-xs text-zk-muted mb-1.5 font-medium">
-                Skill: <span className="text-zk-text font-semibold">{selectedHistoryNote.title}</span>
-              </p>
-              <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300 font-medium leading-relaxed">
-                {selectedHistoryNote.rejectionReason || "Changes requested."}
-              </div>
-            </div>
-            <div className="flex justify-end pt-2">
-              <button
-                type="button"
-                onClick={() => setSelectedHistoryNote(null)}
-                className="rounded-control bg-zk-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
-              >
-                Done
-              </button>
+            ✕
+          </button>
+          <div className="mt-4">
+            <p className="text-xs text-zk-muted mb-1.5 font-medium">
+              Skill: <span className="text-zk-text font-semibold">{selectedHistoryNote.title}</span>
+            </p>
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300 font-medium leading-relaxed">
+              {selectedHistoryNote.rejectionReason || "Changes requested."}
             </div>
           </div>
-        </div>
+          <div className="mt-4 flex justify-end pt-2">
+            <button
+              type="button"
+              onClick={() => setSelectedHistoryNote(null)}
+              className="rounded-control bg-zk-accent px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
+            >
+              Done
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

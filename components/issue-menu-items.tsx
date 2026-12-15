@@ -10,6 +10,7 @@ import { claimTicketAction, releaseMyAgentAction } from "@/app/actions/human-ste
 import { moveIssueToProjectAction, ownerMoveIssueAction, ownerReopenWorkAction } from "@/app/actions/owner-moves";
 import type { MoveTarget } from "@/lib/move-permission";
 import { OWNER_NOTE_MAX } from "@/lib/owner-moves";
+import { Select } from "@/components/ui/select";
 
 /**
  * The rarer issue actions that live in the ⋯ menu (#owner-control). Each is a
@@ -243,7 +244,6 @@ export function MoveToProjectItem({ bugId, organisationId, projects }: { bugId: 
   const [pending, startTransition] = useTransition();
   const toast = useToast();
   const router = useRouter();
-  const projectFieldId = useId();
   const reasonId = useId();
   const organisations = new Map(projects.map((project) => [project.organisationId, project.organisation]));
   const chosen = projects.find((project) => project.id === projectId);
@@ -282,26 +282,16 @@ export function MoveToProjectItem({ bugId, organisationId, projects }: { bugId: 
               ? `It gets a new number in ${chosen.organisation}; the old address still leads there. Its history, comments, files and pull request move with it. Links to other tickets are cut, and agents that don't work there let go of it.`
               : "Its number, history, comments, claim and pull request move with it."}
           </p>
-          <label htmlFor={projectFieldId} className="flex flex-col gap-1 text-xs text-zk-muted">
-            Move to
-            <select
-              id={projectFieldId}
-              value={projectId}
-              onChange={(event) => setProjectId(event.target.value)}
-              className="w-full rounded-lg border border-zk-border bg-zk-bg px-2.5 py-2 text-sm text-zk-text focus:border-zk-accent focus:outline-none"
-            >
-              <option value="">Pick a project…</option>
-              {[...organisations].map(([id, name]) => (
-                <optgroup key={id} label={name}>
-                  {projects.filter((project) => project.organisationId === id).map((project) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Move to"
+            labelClassName="text-xs text-zk-muted"
+            value={projectId}
+            onChange={setProjectId}
+            placeholder="Pick a project…"
+            options={[...organisations].flatMap(([id, name]) =>
+              projects.filter((project) => project.organisationId === id).map((project) => ({ value: project.id, label: project.name, group: name })),
+            )}
+          />
           <label htmlFor={reasonId} className="flex flex-col gap-1 text-xs text-zk-muted">
             Why? (optional, shown in the history)
             <textarea

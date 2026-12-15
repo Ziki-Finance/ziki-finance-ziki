@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { Select } from "@/components/ui/select";
 
 /**
  * The lists' project filter (#project-filter): All projects (the default, at `/<org>/…`: every ticket,
@@ -25,28 +26,22 @@ export function ProjectFilter({
   }
 
   return (
-    <label className="relative inline-flex h-8 items-center">
-      <span className="sr-only">Project</span>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="pointer-events-none absolute left-2.5 text-zk-muted">
+    <div className="relative inline-flex h-8 items-center">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="pointer-events-none absolute left-2.5 z-10 text-zk-muted">
         <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
       </svg>
-      <select
+      <Select
+        aria-label="Project"
         value={current ?? ""}
-        onChange={(event) => choose(event.target.value)}
-        className={`h-8 cursor-pointer appearance-none rounded-lg border bg-zk-surface pl-8 pr-8 text-[13px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue ${
-          current ? "border-electric-blue-strong/50 text-zk-text" : "border-zk-border text-zk-text2"
+        onChange={choose}
+        options={[
+          ...(allHref ? [{ value: "", label: "All projects" }] : []),
+          ...projects.map((project) => ({ value: project.slug, label: project.name })),
+        ]}
+        triggerClassName={`h-8 rounded-lg pl-8 text-[13px] font-medium ${
+          current ? "border-electric-blue-strong/50 text-zk-text" : "text-zk-text2"
         }`}
-      >
-        {allHref ? <option value="">All projects</option> : null}
-        {projects.map((project) => (
-          <option key={project.slug} value={project.slug}>
-            {project.name}
-          </option>
-        ))}
-      </select>
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="pointer-events-none absolute right-2.5 text-zk-muted">
-        <path d="m6 9 6 6 6-6" />
-      </svg>
-    </label>
+      />
+    </div>
   );
 }

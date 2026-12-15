@@ -168,22 +168,17 @@ export function CreateIssueForm({
   // one and above the security box otherwise. Security types are marked with a padlock.
   const typeField = types.length > 0 ? (
     <div className="space-y-1.5">
-      <label htmlFor="typeId" className="text-sm font-medium text-slate-700">
-        Type
-      </label>
       <Select
+        label="Type"
+        labelClassName="mb-0.5 text-sm font-medium text-slate-700"
         id="typeId"
         name="typeId"
         value={values.typeId}
-        onChange={(event) => void changeType(event.target.value)}
-        {...errs.attrs("typeId")}
-      >
-        {types.map((type) => (
-          <option key={type.id} value={type.id}>
-            {type.security ? "🔒 " : ""}{type.name}
-          </option>
-        ))}
-      </Select>
+        onChange={(next) => void changeType(next)}
+        options={types.map((type) => ({ value: type.id, label: `${type.security ? "🔒 " : ""}${type.name}` }))}
+        invalid={errs.attrs("typeId")["aria-invalid"]}
+        aria-describedby={errs.attrs("typeId")["aria-describedby"]}
+      />
       <FieldError formId={errs.formId} field="typeId" errors={errs.fieldErrors} />
     </div>
   ) : null;

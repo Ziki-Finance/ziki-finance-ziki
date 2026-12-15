@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
+import { Modal } from "@/components/ui/modal";
 import { NeedPicker, needsFor, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/get-started/need-picker";
 import { saveProductKindsAction } from "@/app/(app)/projects/actions";
 import { PRODUCT_OTHER_MAX, readProductKinds, type ProductKind } from "@/lib/product-kinds";
@@ -111,22 +111,6 @@ export function FirstQuestions({
     return () => cancelAnimationFrame(frame);
   }, [projectId]);
 
-  // While open: no page scroll behind it, Escape closes it.
-  useEffect(() => {
-    if (!open) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previous;
-      document.removeEventListener("keydown", onKey);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
-
   // Each screen's question takes focus, so screen readers say it.
   useEffect(() => {
     if (!open) return;
@@ -169,156 +153,157 @@ export function FirstQuestions({
     next();
   }
 
-  if (!open) return null;
-
   const needs = needsFor(kinds.length > 0 ? kinds : ["website"]);
   const pickedLine = pickedWords(needs.filter((need) => picked.includes(need.id)).map((need) => need.label));
 
+  // Each screen's question: the dialog's name too, through Modal's hidden title.
+  const question =
+    step === "kind"
+      ? `${greeting}\nWhat are you building?`
+      : step === "needs"
+        ? "What do you need\nhelp with?"
+        : firstName
+          ? `You're all set,\n${firstName}! 🎉`
+          : "You're all set! 🎉";
   // A big question, left-aligned; a line break in the text starts its second line.
-  const heading = (text: string) => (
+  const heading = (
     <h2
-      id="first-questions-heading"
       ref={headingRef}
       tabIndex={-1}
       className="m-0 whitespace-pre-line text-[30px] font-extrabold leading-[1.12] tracking-tight text-zk-text outline-none sm:text-[38px]"
     >
-      {text}
+      {question}
     </h2>
   );
   const lead = (text: string) => <p className="m-0 mt-3 text-base leading-relaxed text-zk-text2 sm:text-[17px]">{text}</p>;
 
-  // On <body>, so nothing on the page (a transformed parent, a sticky bar) can clip or cover it.
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 max-sm:p-0"
+  // The app stays in sight behind the card, dimmed and blurred; a click on it does nothing. Escape closes it like ×.
+  return (
+    <Modal
+      isOpen={open}
+      onOpenChange={(isOpen) => !isOpen && close()}
+      title={question}
+      hideTitle
+      isDismissable={false}
+      overlayClassName="z-[100] bg-black/50 backdrop-blur-sm p-4 max-sm:p-0"
       // The Ideas box closes itself on a click outside it; clicks in here are inside this screen.
-      onPointerDown={(event) => event.nativeEvent.stopImmediatePropagation()}
+      onOverlayPointerDown={(event) => event.nativeEvent.stopImmediatePropagation()}
+      className="flex min-h-[min(720px,calc(100dvh-2rem))] w-full! max-w-[610px] flex-col overflow-hidden! p-0! shadow-none! *:flex *:min-h-0 *:flex-1 *:flex-col max-sm:h-[100dvh] max-sm:max-h-none max-sm:min-h-0 max-sm:max-w-none max-sm:rounded-none"
     >
-      {/* The app stays in sight behind the card, dimmed. A click on it does nothing. */}
-      <div aria-hidden="true" className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="first-questions-heading"
-        className="relative flex max-h-[calc(100dvh-2rem)] min-h-[min(720px,calc(100dvh-2rem))] w-full max-w-[610px] flex-col overflow-hidden rounded-panel border border-zk-border bg-zk-surface shadow-none max-sm:h-[100dvh] max-sm:max-h-none max-sm:min-h-0 max-sm:max-w-none max-sm:rounded-none"
-      >
-        <div className="relative flex h-16 shrink-0 items-center justify-center px-4">
-          {index > 0 ? (
-            <button type="button" onClick={() => setIndex(index - 1)} aria-label="Back" className={`${ICON_BUTTON} absolute left-3`}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-            </button>
-          ) : null}
-          <div
-            className="h-1.5 w-36 overflow-hidden rounded-sm bg-zk-chip"
-            role="progressbar"
-            aria-label="Progress"
-            aria-valuemin={1}
-            aria-valuemax={steps.length}
-            aria-valuenow={index + 1}
-            aria-valuetext={`Step ${index + 1} of ${steps.length}`}
-          >
-            <div className="h-full rounded-sm bg-electric-blue transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${((index + 1) / steps.length) * 100}%` }} />
-          </div>
-          <button type="button" onClick={close} aria-label="Close" className={`${ICON_BUTTON} absolute right-3`}>
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      <div className="relative flex h-16 shrink-0 items-center justify-center px-4">
+        {index > 0 ? (
+          <button type="button" onClick={() => setIndex(index - 1)} aria-label="Back" className={`${ICON_BUTTON} absolute left-3`}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
           </button>
+        ) : null}
+        <div
+          className="h-1.5 w-36 overflow-hidden rounded-sm bg-zk-chip"
+          role="progressbar"
+          aria-label="Progress"
+          aria-valuemin={1}
+          aria-valuemax={steps.length}
+          aria-valuenow={index + 1}
+          aria-valuetext={`Step ${index + 1} of ${steps.length}`}
+        >
+          <div className="h-full rounded-sm bg-electric-blue transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${((index + 1) / steps.length) * 100}%` }} />
         </div>
-
-        <div className="flex flex-1 flex-col overflow-y-auto px-6 pb-8 pt-8 sm:px-14 sm:pb-10 sm:pt-10">
-          {step === "kind" ? (
-            <>
-              {heading(`${greeting}\nWhat are you building?`)}
-              {lead("Pick all that apply. Your answers help us ask the right things and find the right people to help.")}
-              <ul className="mt-7 grid w-full list-none grid-cols-2 gap-3 p-0 sm:grid-cols-3">
-                {KINDS.map((option) => {
-                  const on = kinds.includes(option.id);
-                  return (
-                    <li key={option.id}>
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => toggleKind(option.id)}
-                        className={`relative flex h-32 w-full flex-col items-center justify-center gap-1.5 rounded-panel border-2 px-3 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2 ${
-                          on ? "border-electric-blue bg-zk-tint" : "border-zk-border bg-zk-surface hover:border-zk-muted"
-                        }`}
-                      >
-                        <span aria-hidden="true" className={`absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full transition ${on ? "bg-electric-blue text-white" : "border-2 border-zk-border"}`}>
-                          {on ? <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l5 5L20 7" /></svg> : null}
-                        </span>
-                        <span aria-hidden="true" className="text-3xl leading-none">{option.icon}</span>
-                        <span className="text-[15px] font-bold leading-tight text-zk-text">{option.label}</span>
-                        <span className="text-xs leading-snug text-zk-muted">{option.hint}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              {kinds.includes("other") ? (
-                <label htmlFor="first-questions-other" className="mt-4 flex cursor-text flex-col gap-1 rounded-2xl border-2 border-zk-border bg-zk-surface px-5 py-3 transition focus-within:border-electric-blue">
-                  <span className="text-sm font-semibold text-zk-text">What is it?</span>
-                  <input
-                    id="first-questions-other"
-                    value={other}
-                    onChange={(event) => setOther(event.target.value)}
-                    maxLength={PRODUCT_OTHER_MAX}
-                    placeholder="e.g. a game, a Chrome extension, a Discord bot"
-                    className="w-full bg-transparent text-lg text-zk-text outline-none placeholder:text-zk-muted"
-                  />
-                </label>
-              ) : null}
-              {kindError ? <p role="alert" className="m-0 mt-3 px-1 text-sm text-zk-bad-fg">{kindError}</p> : null}
-              <div className="mt-auto flex w-full flex-col gap-2 pt-8">
-                <button type="button" onClick={() => void saveKinds()} disabled={saving || kinds.length === 0} className={PRIMARY_BUTTON}>
-                  {saving ? "Saving…" : kinds.length === 0 ? "Pick at least one" : "Continue"}
-                </button>
-                <button type="button" onClick={close} className={SECONDARY_BUTTON}>
-                  I&apos;ll set this up later
-                </button>
-              </div>
-            </>
-          ) : null}
-
-          {step === "needs" ? (
-            <NeedPicker
-              heading={heading("What do you need\nhelp with?")}
-              needs={needs}
-              picked={picked}
-              onPickedChange={setPicked}
-              onNext={next}
-              onSkip={next}
-            />
-          ) : null}
-
-          {step === "done" ? (
-            <>
-              {heading(firstName ? `You're all set,\n${firstName}! 🎉` : "You're all set! 🎉")}
-              {lead(
-                pickedLine
-                  ? `Ziki is ready to help you ${pickedLine}. Here's how it works:`
-                  : "Your project is ready. Here's how work gets done here:",
-              )}
-              <ol className="mt-7 flex w-full list-none flex-col gap-3 p-0">
-                {HOW_IT_WORKS.map((point) => (
-                  <li key={point.title} className="flex items-start gap-4 rounded-panel border border-zk-border bg-zk-surface px-5 py-4">
-                    <span aria-hidden="true" className="text-2xl leading-none">{point.icon}</span>
-                    <span className="flex flex-col gap-0.5">
-                      <span className="text-[15px] font-bold leading-tight text-zk-text">{point.title}</span>
-                      <span className="text-sm leading-snug text-zk-text2">{point.text}</span>
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <div className="mt-auto flex w-full flex-col pt-8">
-                <button type="button" onClick={close} className={PRIMARY_BUTTON}>
-                  Take me to my dashboard
-                </button>
-              </div>
-            </>
-          ) : null}
-        </div>
+        <button type="button" onClick={close} aria-label="Close" className={`${ICON_BUTTON} absolute right-3`}>
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
       </div>
-    </div>,
-    document.body,
+
+      <div className="flex flex-1 flex-col overflow-y-auto px-6 pb-8 pt-8 sm:px-14 sm:pb-10 sm:pt-10">
+        {step === "kind" ? (
+          <>
+            {heading}
+            {lead("Pick all that apply. Your answers help us ask the right things and find the right people to help.")}
+            <ul className="mt-7 grid w-full list-none grid-cols-2 gap-3 p-0 sm:grid-cols-3">
+              {KINDS.map((option) => {
+                const on = kinds.includes(option.id);
+                return (
+                  <li key={option.id}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleKind(option.id)}
+                      className={`relative flex h-32 w-full flex-col items-center justify-center gap-1.5 rounded-panel border-2 px-3 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2 ${
+                        on ? "border-electric-blue bg-zk-tint" : "border-zk-border bg-zk-surface hover:border-zk-muted"
+                      }`}
+                    >
+                      <span aria-hidden="true" className={`absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full transition ${on ? "bg-electric-blue text-white" : "border-2 border-zk-border"}`}>
+                        {on ? <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12l5 5L20 7" /></svg> : null}
+                      </span>
+                      <span aria-hidden="true" className="text-3xl leading-none">{option.icon}</span>
+                      <span className="text-[15px] font-bold leading-tight text-zk-text">{option.label}</span>
+                      <span className="text-xs leading-snug text-zk-muted">{option.hint}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {kinds.includes("other") ? (
+              <label htmlFor="first-questions-other" className="mt-4 flex cursor-text flex-col gap-1 rounded-2xl border-2 border-zk-border bg-zk-surface px-5 py-3 transition focus-within:border-electric-blue">
+                <span className="text-sm font-semibold text-zk-text">What is it?</span>
+                <input
+                  id="first-questions-other"
+                  value={other}
+                  onChange={(event) => setOther(event.target.value)}
+                  maxLength={PRODUCT_OTHER_MAX}
+                  placeholder="e.g. a game, a Chrome extension, a Discord bot"
+                  className="w-full bg-transparent text-lg text-zk-text outline-none placeholder:text-zk-muted"
+                />
+              </label>
+            ) : null}
+            {kindError ? <p role="alert" className="m-0 mt-3 px-1 text-sm text-zk-bad-fg">{kindError}</p> : null}
+            <div className="mt-auto flex w-full flex-col gap-2 pt-8">
+              <button type="button" onClick={() => void saveKinds()} disabled={saving || kinds.length === 0} className={PRIMARY_BUTTON}>
+                {saving ? "Saving…" : kinds.length === 0 ? "Pick at least one" : "Continue"}
+              </button>
+              <button type="button" onClick={close} className={SECONDARY_BUTTON}>
+                I&apos;ll set this up later
+              </button>
+            </div>
+          </>
+        ) : null}
+
+        {step === "needs" ? (
+          <NeedPicker
+            heading={heading}
+            needs={needs}
+            picked={picked}
+            onPickedChange={setPicked}
+            onNext={next}
+            onSkip={next}
+          />
+        ) : null}
+
+        {step === "done" ? (
+          <>
+            {heading}
+            {lead(
+              pickedLine
+                ? `Ziki is ready to help you ${pickedLine}. Here's how it works:`
+                : "Your project is ready. Here's how work gets done here:",
+            )}
+            <ol className="mt-7 flex w-full list-none flex-col gap-3 p-0">
+              {HOW_IT_WORKS.map((point) => (
+                <li key={point.title} className="flex items-start gap-4 rounded-panel border border-zk-border bg-zk-surface px-5 py-4">
+                  <span aria-hidden="true" className="text-2xl leading-none">{point.icon}</span>
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-[15px] font-bold leading-tight text-zk-text">{point.title}</span>
+                    <span className="text-sm leading-snug text-zk-text2">{point.text}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-auto flex w-full flex-col pt-8">
+              <button type="button" onClick={close} className={PRIMARY_BUTTON}>
+                Take me to my dashboard
+              </button>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </Modal>
   );
 }

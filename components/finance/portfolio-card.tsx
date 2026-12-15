@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import {
   submitFinanceFreshCheck,
   submitFinanceOwnerAction,
   submitFinanceTrade,
 } from "@/app/actions/finance-portfolio";
+import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import type { portfolioForOwner } from "@/lib/finance/portfolio";
 
 type Portfolio = Awaited<ReturnType<typeof portfolioForOwner>>;
@@ -92,38 +94,27 @@ function TradeDialog({
   decisionId?: string;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string>();
   const [requestId] = useState(() => crypto.randomUUID());
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      onCancel={(event) => {
-        if (pending) event.preventDefault();
-        else onClose();
-      }}
-      onClose={onClose}
-      aria-labelledby="finance-trade-heading"
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-zk-border bg-zk-surface p-5 text-zk-text shadow-xl backdrop:bg-black/40"
+    // While a trade is saving, Escape and the backdrop leave it open.
+    <Modal
+      isOpen
+      onOpenChange={(isOpen) => (isOpen || pending ? null : onClose())}
+      isDismissable={!pending}
+      title={`Log a trade${symbol ? ` · ${symbol}` : ""}`}
+      className="relative"
     >
-      <div className="mb-4 flex items-center justify-between">
-        <h2 id="finance-trade-heading" className="text-base font-bold">
-          Log a trade{symbol ? ` · ${symbol}` : ""}
-        </h2>
-        <button
-          type="button"
-          className={secondary}
-          disabled={pending}
-          onClick={onClose}
-          aria-label="Close trade form"
-        >
-          ×
-        </button>
-      </div>
+      <button
+        type="button"
+        className={`${secondary} absolute right-5 top-4`}
+        disabled={pending}
+        onClick={onClose}
+        aria-label="Close trade form"
+      >
+        ×
+      </button>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -143,7 +134,7 @@ function TradeDialog({
             else setError(result.error);
           });
         }}
-        className="space-y-3"
+        className="mt-4 space-y-3"
       >
         <label className="block text-xs font-medium">
           US stock ticker
@@ -156,16 +147,15 @@ function TradeDialog({
             className="mt-1 block w-full rounded-lg border border-zk-border bg-zk-bg p-2 text-sm uppercase"
           />
         </label>
-        <label className="block text-xs font-medium">
-          Trade
-          <select
-            name="side"
-            className="mt-1 block w-full rounded-lg border border-zk-border bg-zk-bg p-2 text-sm"
-          >
-            <option value="bought">Bought</option>
-            <option value="sold">Sold</option>
-          </select>
-        </label>
+        <Select
+          label="Trade"
+          name="side"
+          defaultValue="bought"
+          options={[
+            { value: "bought", label: "Bought" },
+            { value: "sold", label: "Sold" },
+          ]}
+        />
         <div className="grid grid-cols-2 gap-3">
           <label className="text-xs font-medium">
             Shares
@@ -214,7 +204,7 @@ function TradeDialog({
           {pending ? "Saving…" : "Save trade"}
         </button>
       </form>
-    </dialog>
+    </Modal>
   );
 }
 

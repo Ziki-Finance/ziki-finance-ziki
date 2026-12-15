@@ -49,7 +49,7 @@ export async function startCheckout(input: { organisationId: string; organisatio
         currency: "usd",
         unit_amount: STARTUP_CENTS,
         recurring: { interval: "month" },
-        product_data: { name: "Ziki Startup", description: `Up to 5 members in ${input.organisationName}` },
+        product_data: { name: "Ziki Startup Plan", description: `Up to 5 members in ${input.organisationName}` },
       },
     },
   ];

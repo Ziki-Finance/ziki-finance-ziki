@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ownerCloseFeedbackAction, ownerRejectTicketAction } from "@/app/actions/owner-moves";
 import { IssueActionsMenu } from "@/components/issue-actions-menu";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 
 const ARCHIVE_CHOICES = [
@@ -35,7 +36,6 @@ export function OwnerIdeaControls({
   const toast = useToast();
   const router = useRouter();
   const reasonId = useId();
-  const archiveId = useId();
 
   const reset = () => {
     setMode(null);
@@ -63,22 +63,13 @@ export function OwnerIdeaControls({
           {mode === "reject" ? `Turn down #${ideaNumber}?` : `Close #${ideaNumber} as not needed?`}
         </p>
         {mode === "archive" ? (
-          <label htmlFor={archiveId} className="flex flex-col gap-1 text-xs text-zk-text2">
-            Why?
-            <select
-              id={archiveId}
-              value={archiveReason}
-              onChange={(event) => setArchiveReason(event.target.value)}
-              className="rounded-lg border border-zk-border bg-zk-bg px-2 py-1.5 text-sm text-zk-text"
-            >
-              <option value="">Choose a reason</option>
-              {ARCHIVE_CHOICES.map((choice) => (
-                <option key={choice.value} value={choice.value}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Why?"
+            labelClassName="text-xs text-zk-text2"
+            value={archiveReason}
+            onChange={setArchiveReason}
+            options={[{ value: "", label: "Choose a reason" }, ...ARCHIVE_CHOICES]}
+          />
         ) : null}
         {mode ? (
           <label htmlFor={reasonId} className="flex flex-col gap-1 text-xs text-zk-text2">

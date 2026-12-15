@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import { ConsentBanner } from "@/components/consent-banner";
 import { getSiteUrl } from "@/lib/site-url";
 import { SHARE_IMAGE } from "@/lib/share-image";
+import { AriaRouter } from "@/components/ui/aria-router";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { ToastProvider } from "@/components/ui/toast";
 import { cookies, headers } from "next/headers";
@@ -110,7 +111,7 @@ export default async function RootLayout({
           <ExternalPageTheme />
           <ToastProvider>
             <ConfirmProvider>
-              {children}
+              <AriaRouter>{children}</AriaRouter>
             </ConfirmProvider>
           </ToastProvider>
         </ThemePreference>

@@ -68,7 +68,6 @@
 
 /* Quick report modal: centred dialog, full-screen sheet on phones. */
 .report-modal { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 64px); margin: 64px auto auto; padding: 0; border: 0; border-radius: var(--radius-panel); background: var(--zk-surface); color: var(--zk-text); box-shadow: none; overflow: auto; }
-.report-modal::backdrop { background: rgb(21 18 31 / 0.45); }
 .report-modal-header { display: flex; align-items: flex-start; gap: 12px; padding: 24px 24px 0; }
 .report-modal-header h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 800; }
 .report-modal-header p { margin: 4px 0 0; color: var(--zk-text2); font-size: 14px; line-height: 22px; }
@@ -77,10 +76,6 @@
 .report-modal-close:focus-visible { outline: 2px solid var(--zk-accent); outline-offset: 2px; }
 .report-modal-body { padding: 20px 24px 24px; }
 .report-modal .create-description textarea, .report-modal .create-description .rich-text { min-height: 140px; }
-.report-modal-confirm { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 24px; background: color-mix(in srgb, var(--zk-surface) 92%, transparent); }
-.report-modal-confirm > div { max-width: 380px; padding: 24px; border: 1px solid var(--zk-border); border-radius: var(--radius-panel); background: var(--zk-surface); box-shadow: none; }
-.report-modal-confirm h3 { margin: 0 0 8px; font-size: 18px; font-weight: 800; }
-.report-modal-confirm p { margin: 0 0 16px; color: var(--zk-text2); font-size: 14px; line-height: 22px; }
 @media (max-width: 639px) {
   .report-modal { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
   .report-modal-header { padding: 16px 16px 0; }

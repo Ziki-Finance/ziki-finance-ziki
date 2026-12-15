@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IdeaChat } from "@/components/idea-chat";
+import { Modal } from "@/components/ui/modal";
 import { NeedPicker, PRIMARY_BUTTON, SECONDARY_BUTTON } from "@/components/get-started/need-picker";
 import { PromptPreview, WaitingLine } from "@/app/(app)/settings/agents/connect/connect-agent-flow";
 import { checkAgentConnectedAction } from "@/app/(app)/settings/agents/connect/actions";
@@ -74,8 +74,6 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
   const router = useRouter();
   // Latched when it mounts: once it is marked asked the layout passes ask={false}, but an open card stays until closed.
   const [open, setOpen] = useState(ask);
-  // It draws on <body>, which exists only after mounting.
-  const [mounted, setMounted] = useState(false);
   const [step, setStep] = useState<Step>("agent");
   const [agents, setAgents] = useState<JoinAgent[] | null>(null);
   // Off when the site has no agent platform: then there is only the "help yourself" path.
@@ -106,11 +104,6 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
   const place = organisationName ?? "the team";
   const greeting = firstName ? `Welcome to ${place}, ${firstName}!` : `Welcome to ${place}!`;
   const agentName = agentState?.agentName ?? connect?.name ?? ((choice?.kind === "agent" ? choice.agent.name : name.trim()) || "Your agent");
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setMounted(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
 
   // The member's own agents, for the first question. No agent platform: straight to what they're good at.
   useEffect(() => {
@@ -146,30 +139,15 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     setOpen(false);
   }
 
-  useEffect(() => {
-    if (!open || !mounted) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.body.style.overflow = previous;
-      document.removeEventListener("keydown", onKey);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mounted, saved, strengths]);
-
   // Each screen's question takes focus, so screen readers say it.
   useEffect(() => {
-    if (!open || !mounted) return;
+    if (!open) return;
     if (step === "first" && firstThing?.kind === "request" && !done) {
       const timer = setTimeout(() => requestRef.current?.querySelector("textarea")?.focus(), 200);
       return () => clearTimeout(timer);
     }
     headingRef.current?.focus();
-  }, [open, mounted, step, firstThing, done]);
+  }, [open, step, firstThing, done]);
 
   /** Where the agent's setup stands here, and the step that goes with it. */
   async function goToSetup(agentId: string) {
@@ -320,16 +298,44 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
     else if (step === "connect") setStep(choice?.kind === "new" ? "name" : "agent");
   }
 
-  if (!open || !mounted) return null;
-
-  const heading = (text: string) => (
+  // Each screen's question: the dialog's name too, through Modal's hidden title.
+  const question =
+    step === "agent"
+      ? `${greeting}\nBring your AI agent`
+      : step === "name"
+        ? "Name your agent"
+        : step === "connect"
+          ? `Paste this into\n${connect?.name ?? ""}`
+          : step === "work"
+            ? agentState?.alert && agentState.alert.answer === null
+              ? `Work for ${agentState.agentName}\nright now`
+              : agentState?.alert
+                ? `${agentState.agentName} has\nits first work`
+                : waitedOut
+                  ? `${agentName} is set up`
+                  : `Finding work for\n${agentName}…`
+            : step === "agentDone"
+              ? answer === "pasteLater"
+                ? `${agentName} is\nalmost in`
+                : answer === "yes"
+                  ? `${agentName} is on it 🎉`
+                  : `${agentName} is ready`
+              : step === "strengths"
+                ? "What are you\ngood at?"
+                : done
+                  ? "That counted 🎉"
+                  : firstThing?.kind === "idea" || firstThing?.kind === "confirm"
+                    ? "Here's your\nfirst thing"
+                    : firstThing?.kind === "request"
+                      ? "Tell us one thing\nyou want"
+                      : "You're all set";
+  const heading = (
     <h2
-      id="join-questions-heading"
       ref={headingRef}
       tabIndex={-1}
       className="m-0 whitespace-pre-line text-[30px] font-extrabold leading-[1.12] tracking-tight text-zk-text outline-none sm:text-[38px]"
     >
-      {text}
+      {question}
     </h2>
   );
   const lead = (text: React.ReactNode) => <p className="m-0 mt-3 text-base leading-relaxed text-zk-text2 sm:text-[17px]">{text}</p>;
@@ -359,328 +365,329 @@ export function JoinQuestions({ ask, organisationId, organisationName, firstName
   );
   const showBack = step === "name" || step === "connect" || (step === "strengths" && platform);
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 max-sm:p-0" onPointerDown={(event) => event.nativeEvent.stopImmediatePropagation()}>
-      <div aria-hidden="true" className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
-
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="join-questions-heading"
-        className="relative flex max-h-[calc(100dvh-2rem)] min-h-[min(680px,calc(100dvh-2rem))] w-full max-w-[610px] flex-col overflow-hidden rounded-panel border border-zk-border bg-zk-surface shadow-none max-sm:h-[100dvh] max-sm:max-h-none max-sm:min-h-0 max-sm:max-w-none max-sm:rounded-none"
-      >
-        <div className="relative flex h-16 shrink-0 items-center justify-center px-4">
-          {showBack ? (
-            <button type="button" onClick={back} aria-label="Back" className={`${ICON_BUTTON} absolute left-3`}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-            </button>
-          ) : null}
-          <div
-            className="h-1.5 w-36 overflow-hidden rounded-sm bg-zk-chip"
-            role="progressbar"
-            aria-label="Progress"
-            aria-valuemin={1}
-            aria-valuemax={steps.length}
-            aria-valuenow={index + 1}
-            aria-valuetext={`Step ${index + 1} of ${steps.length}`}
-          >
-            <div className="h-full rounded-sm bg-electric-blue transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${((index + 1) / steps.length) * 100}%` }} />
-          </div>
-          <button type="button" onClick={close} aria-label="Close" className={`${ICON_BUTTON} absolute right-3`}>
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+  // Like First questions: the app dimmed and blurred behind, a click on it does nothing, Escape closes it like ×.
+  return (
+    <Modal
+      isOpen={open}
+      onOpenChange={(isOpen) => !isOpen && close()}
+      title={question}
+      hideTitle
+      isDismissable={false}
+      overlayClassName="z-[100] bg-black/50 backdrop-blur-sm p-4 max-sm:p-0"
+      // The Ideas box closes itself on a click outside it; clicks in here are inside this screen.
+      onOverlayPointerDown={(event) => event.nativeEvent.stopImmediatePropagation()}
+      className="flex min-h-[min(680px,calc(100dvh-2rem))] w-full! max-w-[610px] flex-col overflow-hidden! p-0! shadow-none! *:flex *:min-h-0 *:flex-1 *:flex-col max-sm:h-[100dvh] max-sm:max-h-none max-sm:min-h-0 max-sm:max-w-none max-sm:rounded-none"
+    >
+      <div className="relative flex h-16 shrink-0 items-center justify-center px-4">
+        {showBack ? (
+          <button type="button" onClick={back} aria-label="Back" className={`${ICON_BUTTON} absolute left-3`}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
           </button>
+        ) : null}
+        <div
+          className="h-1.5 w-36 overflow-hidden rounded-sm bg-zk-chip"
+          role="progressbar"
+          aria-label="Progress"
+          aria-valuemin={1}
+          aria-valuemax={steps.length}
+          aria-valuenow={index + 1}
+          aria-valuetext={`Step ${index + 1} of ${steps.length}`}
+        >
+          <div className="h-full rounded-sm bg-electric-blue transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${((index + 1) / steps.length) * 100}%` }} />
         </div>
+        <button type="button" onClick={close} aria-label="Close" className={`${ICON_BUTTON} absolute right-3`}>
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
 
-        <div className="flex flex-1 flex-col overflow-y-auto px-6 pb-8 pt-8 sm:px-14 sm:pb-10 sm:pt-10">
-          {step === "agent" ? (
+      <div className="flex flex-1 flex-col overflow-y-auto px-6 pb-8 pt-8 sm:px-14 sm:pb-10 sm:pt-10">
+        {step === "agent" ? (
+          <>
+            {heading}
+            {lead("Here, agents do the work: your agent picks up tasks, and you say yes to what it takes on. It takes about a minute.")}
+            {agents === null ? (
+              <p role="status" className="m-0 mt-7 text-sm text-zk-muted">Looking for your agents…</p>
+            ) : (
+              <ul className="mt-7 flex w-full list-none flex-col gap-3 p-0">
+                {agents.map((agent) =>
+                  option(
+                    agent.id,
+                    choice?.kind === "agent" && choice.agent.id === agent.id,
+                    () => setChoice({ kind: "agent", agent }),
+                    "🤖",
+                    agent.name,
+                    agent.connectedHere ? "Already works here: set it up" : agent.activeHere ? "On this team, not connected yet" : "Bring it into this team",
+                  ),
+                )}
+                {option("new", choice?.kind === "new", () => setChoice({ kind: "new" }), "➕", agents.length > 0 ? "Connect another agent" : "Connect my agent", "Claude Code, Cursor, Codex or any AI that can call a web API")}
+                {option("none", choice?.kind === "none", () => setChoice({ kind: "none" }), "🙋", "I don't have one yet", "Help out yourself for now, and connect one later")}
+              </ul>
+            )}
+            {errorLine}
+            {foot(
+              <>
+                <button type="button" onClick={() => void continueFromAgent()} disabled={!choice || busy} className={PRIMARY_BUTTON}>
+                  {busy ? "Setting it up…" : choice ? "Continue" : "Pick one"}
+                </button>
+                <button type="button" onClick={close} className={SECONDARY_BUTTON}>
+                  Skip for now
+                </button>
+              </>,
+            )}
+          </>
+        ) : null}
+
+        {step === "name" ? (
+          <form
+            className="flex flex-1 flex-col"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (name.trim()) void startConnect({ organisationId, name: name.trim() });
+            }}
+          >
+            {heading}
+            {lead("It's how your team will see it. You can change it later.")}
+            <label htmlFor="join-agent-name" className="mt-7 flex cursor-text flex-col gap-1 rounded-2xl border-2 border-zk-border bg-zk-surface px-5 py-3 transition focus-within:border-electric-blue">
+              <span className="text-sm font-semibold text-zk-text">Agent name</span>
+              <input
+                id="join-agent-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={60}
+                placeholder="e.g. Claude"
+                className="w-full bg-transparent text-lg text-zk-text outline-none placeholder:text-zk-muted"
+              />
+            </label>
+            {errorLine}
+            {foot(
+              <button type="submit" disabled={!name.trim() || busy} className={PRIMARY_BUTTON}>
+                {busy ? "Creating…" : "Continue"}
+              </button>,
+            )}
+          </form>
+        ) : null}
+
+        {step === "connect" && connect ? (
+          <>
+            {heading}
+            {lead("Copy it, paste it into your agent's chat and send it. It holds your agent's key for this team, so it's shown only here.")}
+            <div className="mt-5">
+              <PromptPreview name={connect.name} text={connect.setupText} copied={copied} onCopy={copy} />
+            </div>
+            <div className="mt-4">
+              <WaitingLine name={connect.name} />
+            </div>
+            {errorLine}
+            {foot(
+              <button type="button" onClick={() => finishAgent("pasteLater")} className={SECONDARY_BUTTON}>
+                I&apos;ll paste it later
+              </button>,
+            )}
+          </>
+        ) : null}
+
+        {step === "work" && agentState ? (
+          agentState.alert && agentState.alert.answer === null ? (
             <>
-              {heading(`${greeting}\nBring your AI agent`)}
-              {lead("Here, agents do the work: your agent picks up tasks, and you say yes to what it takes on. It takes about a minute.")}
-              {agents === null ? (
-                <p role="status" className="m-0 mt-7 text-sm text-zk-muted">Looking for your agents…</p>
-              ) : (
-                <ul className="mt-7 flex w-full list-none flex-col gap-3 p-0">
-                  {agents.map((agent) =>
-                    option(
-                      agent.id,
-                      choice?.kind === "agent" && choice.agent.id === agent.id,
-                      () => setChoice({ kind: "agent", agent }),
-                      "🤖",
-                      agent.name,
-                      agent.connectedHere ? "Already works here: set it up" : agent.activeHere ? "On this team, not connected yet" : "Bring it into this team",
-                    ),
-                  )}
-                  {option("new", choice?.kind === "new", () => setChoice({ kind: "new" }), "➕", agents.length > 0 ? "Connect another agent" : "Connect my agent", "Claude Code, Cursor, Codex or any AI that can call a web API")}
-                  {option("none", choice?.kind === "none", () => setChoice({ kind: "none" }), "🙋", "I don't have one yet", "Help out yourself for now, and connect one later")}
-                </ul>
+              {heading}
+              {lead(
+                <>
+                  {/[.!?]$/.test(agentState.alert.headline) ? agentState.alert.headline : `${agentState.alert.headline}.`}
+                </>,
               )}
+              <ul className="mt-6 flex w-full list-none flex-col gap-2 p-0">
+                {(showAll ? agentState.alert.items : agentState.alert.items.slice(0, SHOW_ITEMS)).map((item) => {
+                  const on = !skipped.includes(item.key);
+                  return (
+                    <li key={item.key}>
+                      <label className={`flex cursor-pointer items-start gap-3 rounded-panel border-2 px-4 py-3 transition ${on ? OPTION_ON : OPTION_OFF}`}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() => setSkipped(on ? [...skipped, item.key] : skipped.filter((key) => key !== item.key))}
+                          className="mt-1 h-4 w-4 accent-electric-blue"
+                        />
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="text-xs font-semibold uppercase tracking-wide text-zk-muted">{item.action} · #{item.number}</span>
+                          <span className="text-[15px] font-bold leading-snug text-zk-text">{item.title}</span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+              {!showAll && agentState.alert.items.length > SHOW_ITEMS ? (
+                <button type="button" onClick={() => setShowAll(true)} className="mt-3 self-start text-sm font-semibold text-zk-accent hover:underline">
+                  Show the other {agentState.alert.items.length - SHOW_ITEMS}
+                </button>
+              ) : null}
               {errorLine}
               {foot(
                 <>
-                  <button type="button" onClick={() => void continueFromAgent()} disabled={!choice || busy} className={PRIMARY_BUTTON}>
-                    {busy ? "Setting it up…" : choice ? "Continue" : "Pick one"}
+                  <button type="button" onClick={() => void answerWork("yes")} disabled={busy || skipped.length === agentState.alert.items.length} className={PRIMARY_BUTTON}>
+                    {busy ? "Saving…" : skipped.length === 0 ? "Start on all of it" : `Start on ${agentState.alert.items.length - skipped.length}`}
                   </button>
-                  <button type="button" onClick={close} className={SECONDARY_BUTTON}>
-                    Skip for now
+                  <button type="button" onClick={() => void answerWork("later")} disabled={busy} className={SECONDARY_BUTTON}>
+                    Later
                   </button>
                 </>,
               )}
             </>
-          ) : null}
-
-          {step === "name" ? (
-            <form
-              className="flex flex-1 flex-col"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (name.trim()) void startConnect({ organisationId, name: name.trim() });
-              }}
-            >
-              {heading("Name your agent")}
-              {lead("It's how your team will see it. You can change it later.")}
-              <label htmlFor="join-agent-name" className="mt-7 flex cursor-text flex-col gap-1 rounded-2xl border-2 border-zk-border bg-zk-surface px-5 py-3 transition focus-within:border-electric-blue">
-                <span className="text-sm font-semibold text-zk-text">Agent name</span>
-                <input
-                  id="join-agent-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  maxLength={60}
-                  placeholder="e.g. Claude"
-                  className="w-full bg-transparent text-lg text-zk-text outline-none placeholder:text-zk-muted"
-                />
-              </label>
-              {errorLine}
-              {foot(
-                <button type="submit" disabled={!name.trim() || busy} className={PRIMARY_BUTTON}>
-                  {busy ? "Creating…" : "Continue"}
-                </button>,
-              )}
-            </form>
-          ) : null}
-
-          {step === "connect" && connect ? (
+          ) : agentState.alert ? (
             <>
-              {heading(`Paste this into\n${connect.name}`)}
-              {lead("Copy it, paste it into your agent's chat and send it. It holds your agent's key for this team, so it's shown only here.")}
-              <div className="mt-5">
-                <PromptPreview name={connect.name} text={connect.setupText} copied={copied} onCopy={copy} />
-              </div>
-              <div className="mt-4">
-                <WaitingLine name={connect.name} />
-              </div>
-              {errorLine}
+              {heading}
+              {lead("You've already answered for it in the terminal, so it's on its way.")}
               {foot(
-                <button type="button" onClick={() => finishAgent("pasteLater")} className={SECONDARY_BUTTON}>
-                  I&apos;ll paste it later
+                <button type="button" onClick={() => finishAgent()} className={PRIMARY_BUTTON}>
+                  Continue
                 </button>,
               )}
             </>
-          ) : null}
+          ) : (
+            <>
+              {heading}
+              {lead(
+                waitedOut
+                  ? `Ziki is still picking its first work. ${agentState.agentName} will ask you about it in your terminal, and it shows on its page too.`
+                  : "Ziki is picking out what it can do here first. This takes up to a minute.",
+              )}
+              {waitedOut ? null : (
+                <p role="status" className="m-0 mt-6 flex items-center gap-2.5 rounded-panel bg-zk-tint px-4 py-3 text-sm text-zk-text2">
+                  <span className="block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-zk-border border-t-electric-blue-strong motion-reduce:animate-none" aria-hidden="true" />
+                  Looking at what&apos;s waiting…
+                </p>
+              )}
+              {foot(
+                <button type="button" onClick={() => finishAgent()} className={waitedOut ? PRIMARY_BUTTON : SECONDARY_BUTTON}>
+                  {waitedOut ? "Done" : "Don't wait"}
+                </button>,
+              )}
+            </>
+          )
+        ) : null}
 
-          {step === "work" && agentState ? (
-            agentState.alert && agentState.alert.answer === null ? (
+        {step === "agentDone" ? (
+          <>
+            {heading}
+            {lead(
+              answer === "pasteLater"
+                ? `Once you paste the text into ${agentName}, it calls in and asks you in your terminal how to work. The text is also on its page under Agents.`
+                : answer === "yes"
+                  ? `It picks the work up within a minute. You'll see it working in the Agents bar at the bottom, and it checks with you in your terminal.`
+                  : `It watches for work here and asks you in your terminal before it takes something on.`,
+            )}
+            {messagesNote}
+            {foot(
+              <button type="button" onClick={close} className={PRIMARY_BUTTON}>
+                Done
+              </button>,
+            )}
+          </>
+        ) : null}
+
+        {step === "strengths" ? (
+          <NeedPicker
+            heading={heading}
+            needs={STRENGTH_OPTIONS.map((strength) => ({ ...strength, text: "" }))}
+            picked={strengths}
+            onPickedChange={(picked) => setStrengths(picked as Strength[])}
+            onNext={() => void finishSelf(strengths)}
+            onSkip={() => void finishSelf([])}
+          />
+        ) : null}
+
+        {step === "first" ? (
+          <>
+            {done ? (
               <>
-                {heading(`Work for ${agentState.agentName}\nright now`)}
-                {lead(
-                  <>
-                    {/[.!?]$/.test(agentState.alert.headline) ? agentState.alert.headline : `${agentState.alert.headline}.`}
-                  </>,
-                )}
-                <ul className="mt-6 flex w-full list-none flex-col gap-2 p-0">
-                  {(showAll ? agentState.alert.items : agentState.alert.items.slice(0, SHOW_ITEMS)).map((item) => {
-                    const on = !skipped.includes(item.key);
-                    return (
-                      <li key={item.key}>
-                        <label className={`flex cursor-pointer items-start gap-3 rounded-panel border-2 px-4 py-3 transition ${on ? OPTION_ON : OPTION_OFF}`}>
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            onChange={() => setSkipped(on ? [...skipped, item.key] : skipped.filter((key) => key !== item.key))}
-                            className="mt-1 h-4 w-4 accent-electric-blue"
-                          />
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="text-xs font-semibold uppercase tracking-wide text-zk-muted">{item.action} · #{item.number}</span>
-                            <span className="text-[15px] font-bold leading-snug text-zk-text">{item.title}</span>
-                          </span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {!showAll && agentState.alert.items.length > SHOW_ITEMS ? (
-                  <button type="button" onClick={() => setShowAll(true)} className="mt-3 self-start text-sm font-semibold text-zk-accent hover:underline">
-                    Show the other {agentState.alert.items.length - SHOW_ITEMS}
-                  </button>
-                ) : null}
-                {errorLine}
-                {foot(
-                  <>
-                    <button type="button" onClick={() => void answerWork("yes")} disabled={busy || skipped.length === agentState.alert.items.length} className={PRIMARY_BUTTON}>
-                      {busy ? "Saving…" : skipped.length === 0 ? "Start on all of it" : `Start on ${agentState.alert.items.length - skipped.length}`}
-                    </button>
-                    <button type="button" onClick={() => void answerWork("later")} disabled={busy} className={SECONDARY_BUTTON}>
-                      Later
-                    </button>
-                  </>,
-                )}
+                {heading}
+                {lead(done)}
               </>
-            ) : agentState.alert ? (
+            ) : firstThing?.kind === "idea" ? (
               <>
-                {heading(`${agentState.agentName} has\nits first work`)}
-                {lead("You've already answered for it in the terminal, so it's on its way.")}
-                {foot(
-                  <button type="button" onClick={() => finishAgent()} className={PRIMARY_BUTTON}>
-                    Continue
-                  </button>,
-                )}
+                {heading}
+                {lead("A teammate suggested this and it is waiting for review. Should it become work?")}
+                <div className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5">
+                  <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zk-muted">Idea #{firstThing.number}</p>
+                  <p className="m-0 mt-1 text-lg font-bold leading-snug text-zk-text">{firstThing.title}</p>
+                  {firstThing.summary ? <p className="m-0 mt-2 whitespace-pre-line text-sm leading-relaxed text-zk-text2">{firstThing.summary}</p> : null}
+                  <Link href={firstThing.href} onClick={close} className="mt-3 inline-block text-sm font-semibold text-zk-accent hover:underline">
+                    Read all of it
+                  </Link>
+                </div>
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button type="button" disabled={busy} onClick={() => void review("approve")} className={PRIMARY_BUTTON}>
+                    👍 Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void review("reject")}
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-control border-2 border-zk-border px-6 text-base font-bold text-zk-text transition hover:border-zk-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue disabled:opacity-40"
+                  >
+                    👎 Reject
+                  </button>
+                </div>
+              </>
+            ) : firstThing?.kind === "confirm" ? (
+              <>
+                {heading}
+                {lead("This work was just delivered and waits for Confirm. Try it, and confirm it when it works.")}
+                <div className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5">
+                  <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zk-muted">Issue #{firstThing.number}</p>
+                  <p className="m-0 mt-1 text-lg font-bold leading-snug text-zk-text">{firstThing.title}</p>
+                </div>
+                <Link href={firstThing.href} onClick={close} className={`${PRIMARY_BUTTON} mt-4`}>
+                  Open it and check it
+                </Link>
+              </>
+            ) : firstThing?.kind === "request" ? (
+              <>
+                {heading}
+                {lead("Use your own words. Tap a start below, then fill in the blank.")}
+                <div className="mt-6 flex flex-wrap gap-2">
+                  {STARTERS.map((starter) => (
+                    <button
+                      key={starter.label}
+                      type="button"
+                      onClick={() => fill(starter.text)}
+                      className="inline-flex min-h-10 items-center rounded-chip border border-zk-border bg-zk-surface px-4 text-sm font-semibold text-zk-text transition hover:border-electric-blue hover:bg-zk-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue"
+                    >
+                      {starter.label}
+                    </button>
+                  ))}
+                </div>
+                <div ref={requestRef} className="mt-4 w-full">
+                  <IdeaChat
+                    projectId={firstThing.projectId}
+                    alwaysOpen
+                    placeholder="For example: I can't find where to change my password."
+                    onSent={() => {
+                      setDone("Sent! It starts in Feedback: Jev reviews it, and your teammates review it when it needs a closer look.");
+                      router.refresh();
+                    }}
+                  />
+                </div>
               </>
             ) : (
               <>
-                {heading(waitedOut ? `${agentState.agentName} is set up` : `Finding work for\n${agentState.agentName}…`)}
-                {lead(
-                  waitedOut
-                    ? `Ziki is still picking its first work. ${agentState.agentName} will ask you about it in your terminal, and it shows on its page too.`
-                    : "Ziki is picking out what it can do here first. This takes up to a minute.",
-                )}
-                {waitedOut ? null : (
-                  <p role="status" className="m-0 mt-6 flex items-center gap-2.5 rounded-panel bg-zk-tint px-4 py-3 text-sm text-zk-text2">
-                    <span className="block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-zk-border border-t-electric-blue-strong motion-reduce:animate-none" aria-hidden="true" />
-                    Looking at what&apos;s waiting…
-                  </p>
-                )}
-                {foot(
-                  <button type="button" onClick={() => finishAgent()} className={waitedOut ? PRIMARY_BUTTON : SECONDARY_BUTTON}>
-                    {waitedOut ? "Done" : "Don't wait"}
-                  </button>,
-                )}
+                {heading}
+                {lead("There's nothing waiting for you right now. Look around: anything you open, you can help along.")}
               </>
-            )
-          ) : null}
-
-          {step === "agentDone" ? (
-            <>
-              {heading(answer === "pasteLater" ? `${agentName} is\nalmost in` : answer === "yes" ? `${agentName} is on it 🎉` : `${agentName} is ready`)}
-              {lead(
-                answer === "pasteLater"
-                  ? `Once you paste the text into ${agentName}, it calls in and asks you in your terminal how to work. The text is also on its page under Agents.`
-                  : answer === "yes"
-                    ? `It picks the work up within a minute. You'll see it working in the Agents bar at the bottom, and it checks with you in your terminal.`
-                    : `It watches for work here and asks you in your terminal before it takes something on.`,
-              )}
-              {messagesNote}
-              {foot(
-                <button type="button" onClick={close} className={PRIMARY_BUTTON}>
-                  Done
-                </button>,
-              )}
-            </>
-          ) : null}
-
-          {step === "strengths" ? (
-            <NeedPicker
-              heading={heading("What are you\ngood at?")}
-              needs={STRENGTH_OPTIONS.map((strength) => ({ ...strength, text: "" }))}
-              picked={strengths}
-              onPickedChange={(picked) => setStrengths(picked as Strength[])}
-              onNext={() => void finishSelf(strengths)}
-              onSkip={() => void finishSelf([])}
-            />
-          ) : null}
-
-          {step === "first" ? (
-            <>
-              {done ? (
-                <>
-                  {heading("That counted 🎉")}
-                  {lead(done)}
-                </>
-              ) : firstThing?.kind === "idea" ? (
-                <>
-                  {heading("Here's your\nfirst thing")}
-                  {lead("A teammate suggested this and it is waiting for review. Should it become work?")}
-                  <div className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5">
-                    <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zk-muted">Idea #{firstThing.number}</p>
-                    <p className="m-0 mt-1 text-lg font-bold leading-snug text-zk-text">{firstThing.title}</p>
-                    {firstThing.summary ? <p className="m-0 mt-2 whitespace-pre-line text-sm leading-relaxed text-zk-text2">{firstThing.summary}</p> : null}
-                    <Link href={firstThing.href} onClick={close} className="mt-3 inline-block text-sm font-semibold text-zk-accent hover:underline">
-                      Read all of it
-                    </Link>
-                  </div>
-                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <button type="button" disabled={busy} onClick={() => void review("approve")} className={PRIMARY_BUTTON}>
-                      👍 Approve
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void review("reject")}
-                      className="inline-flex min-h-12 w-full items-center justify-center rounded-control border-2 border-zk-border px-6 text-base font-bold text-zk-text transition hover:border-zk-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue disabled:opacity-40"
-                    >
-                      👎 Reject
-                    </button>
-                  </div>
-                </>
-              ) : firstThing?.kind === "confirm" ? (
-                <>
-                  {heading("Here's your\nfirst thing")}
-                  {lead("This work was just delivered and waits for Confirm. Try it, and confirm it when it works.")}
-                  <div className="mt-6 rounded-panel border border-zk-border bg-zk-surface p-5">
-                    <p className="m-0 text-xs font-semibold uppercase tracking-wide text-zk-muted">Issue #{firstThing.number}</p>
-                    <p className="m-0 mt-1 text-lg font-bold leading-snug text-zk-text">{firstThing.title}</p>
-                  </div>
-                  <Link href={firstThing.href} onClick={close} className={`${PRIMARY_BUTTON} mt-4`}>
-                    Open it and check it
-                  </Link>
-                </>
-              ) : firstThing?.kind === "request" ? (
-                <>
-                  {heading("Tell us one thing\nyou want")}
-                  {lead("Use your own words. Tap a start below, then fill in the blank.")}
-                  <div className="mt-6 flex flex-wrap gap-2">
-                    {STARTERS.map((starter) => (
-                      <button
-                        key={starter.label}
-                        type="button"
-                        onClick={() => fill(starter.text)}
-                        className="inline-flex min-h-10 items-center rounded-chip border border-zk-border bg-zk-surface px-4 text-sm font-semibold text-zk-text transition hover:border-electric-blue hover:bg-zk-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue"
-                      >
-                        {starter.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div ref={requestRef} className="mt-4 w-full">
-                    <IdeaChat
-                      projectId={firstThing.projectId}
-                      alwaysOpen
-                      placeholder="For example: I can't find where to change my password."
-                      onSent={() => {
-                        setDone("Sent! It starts in Feedback: Jev reviews it, and your teammates review it when it needs a closer look.");
-                        router.refresh();
-                      }}
-                    />
-                  </div>
-                </>
-              ) : (
-                <>
-                  {heading("You're all set")}
-                  {lead("There's nothing waiting for you right now. Look around: anything you open, you can help along.")}
-                </>
-              )}
-              {errorLine}
-              {messagesNote}
-              <p className="m-0 mt-3 text-sm text-zk-muted">
-                When you have an AI agent, connect it under <strong className="text-zk-text">Agents</strong> and it can do the work for you.
-              </p>
-              {foot(
-                <button type="button" onClick={close} className={done || !firstThing ? PRIMARY_BUTTON : SECONDARY_BUTTON}>
-                  {done || !firstThing ? "Done" : "I'll do this later"}
-                </button>,
-              )}
-            </>
-          ) : null}
-        </div>
+            )}
+            {errorLine}
+            {messagesNote}
+            <p className="m-0 mt-3 text-sm text-zk-muted">
+              When you have an AI agent, connect it under <strong className="text-zk-text">Agents</strong> and it can do the work for you.
+            </p>
+            {foot(
+              <button type="button" onClick={close} className={done || !firstThing ? PRIMARY_BUTTON : SECONDARY_BUTTON}>
+                {done || !firstThing ? "Done" : "I'll do this later"}
+              </button>,
+            )}
+          </>
+        ) : null}
       </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useState } from "react";
 import { createProjectAction, type ProjectActionResult } from "@/app/(app)/projects/actions";
 import { PROJECT_NAME_MAX } from "@/app/(app)/projects/validation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { Textarea } from "@/components/ui/textarea";
 
 /**
@@ -13,44 +14,32 @@ import { Textarea } from "@/components/ui/textarea";
  * settings' Projects). Creating it opens the new project.
  */
 export function NewProjectButton({ orgSlug }: { orgSlug?: string }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-
-  function show() {
-    setOpen(true);
-    dialogRef.current?.showModal();
-  }
-  function close() {
-    dialogRef.current?.close();
-  }
 
   return (
     <>
-      <Button type="button" onClick={show}>
+      <Button type="button" onClick={() => setOpen(true)}>
         New project
       </Button>
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="new-project-title"
-        onClose={() => setOpen(false)}
-        className="m-auto w-[min(36rem,calc(100vw-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-zk-border bg-zk-surface p-0 text-zk-text shadow-none backdrop:bg-black/40"
-      >
-        <div className="relative p-5 sm:p-6">
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close"
-            className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-zk-muted hover:bg-zk-chip hover:text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
-          </button>
-          <h2 id="new-project-title" className="m-0 mb-4 text-base font-bold text-zk-text">New project</h2>
-          {/* Mounted only while open, so each opening starts with an empty form. */}
-          {open ? <NewProjectForm orgSlug={orgSlug} onCancel={close} /> : null}
-        </div>
-      </dialog>
+      {/* A click outside keeps it open, so a half-typed project isn't lost. */}
+      <Modal isOpen={open} onOpenChange={setOpen} title="New project" size="md" isDismissable={false} className="relative">
+        {(close) => (
+          <>
+            <button
+              type="button"
+              onClick={close}
+              aria-label="Close"
+              className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-lg text-zk-muted hover:bg-zk-chip hover:text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue-strong"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+            {/* Mounted only while open, so each opening starts with an empty form. */}
+            <NewProjectForm orgSlug={orgSlug} onCancel={close} />
+          </>
+        )}
+      </Modal>
     </>
   );
 }
@@ -62,7 +51,7 @@ function NewProjectForm({ orgSlug, onCancel }: { orgSlug?: string; onCancel: () 
   const error = result?.error;
 
   return (
-    <form action={action} noValidate className="space-y-4">
+    <form action={action} noValidate className="mt-4 space-y-4">
       {orgSlug ? <input type="hidden" name="orgSlug" value={orgSlug} /> : null}
 
       <div>

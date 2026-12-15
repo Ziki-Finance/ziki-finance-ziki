@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Modal } from "@/components/ui/modal";
 import { copyText } from "@/lib/clipboard";
 import { agentPageHref } from "@/lib/header-nav";
 import { useProjectRef } from "@/lib/use-project-ref";
@@ -44,7 +45,6 @@ export function ConnectAgentFlow({
   initial?: ConnectionOptions;
 }) {
   const router = useRouter();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(openOnLoad);
   const [step, setStep] = useState<Step>("name");
   const [error, setError] = useState<string | null>(null);
@@ -54,11 +54,6 @@ export function ConnectAgentFlow({
   const [copied, setCopied] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-
-  // showModal() gives the focus trap, inert background and Escape handling.
-  useEffect(() => {
-    if (open) dialogRef.current?.showModal();
-  }, [open]);
 
   // From the moment the text is ready, keep asking whether the agent has called in.
   const agentId = agent?.id;
@@ -140,59 +135,59 @@ export function ConnectAgentFlow({
         </button>
       )}
 
-      {open ? (
-        <dialog
-          ref={dialogRef}
-          aria-labelledby="connect-agent-title"
-          onCancel={(event) => {
-            event.preventDefault();
-            close();
-          }}
-          className="m-auto max-h-[90dvh] overflow-y-auto w-[min(38rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-6 text-zk-text shadow-none backdrop:bg-black/50"
-        >
-          {step === "name" ? (
-            <div className="space-y-4">
-              <h2 id="connect-agent-title" className="text-xl font-extrabold">Connect an agent</h2>
-              {options ? <ConnectionPicker options={options} submit={handleCreate} pending={isPending} error={error} cancel={close} />
-                : <><p role="status">{error ?? "Loading agents…"}</p><button className={agentsSecondaryBtn} onClick={close}>Cancel</button></>}
-            </div>
-          ) : null}
+      <Modal
+        isOpen={open}
+        onOpenChange={(next) => {
+          if (!next) close();
+        }}
+        title={step === "copy" && agent ? `Copy this into ${agent.name}` : step === "connected" ? "Agent Successfully Connected" : "Connect an agent"}
+        hideTitle
+        isDismissable={false}
+        size="md"
+        className="w-[min(38rem,calc(100vw-2rem))]! p-6! shadow-none!"
+      >
+        {step === "name" ? (
+          <div className="space-y-4">
+            <h2 className="text-xl font-extrabold">Connect an agent</h2>
+            {options ? <ConnectionPicker options={options} submit={handleCreate} pending={isPending} error={error} cancel={close} />
+              : <><p role="status">{error ?? "Loading agents…"}</p><button className={agentsSecondaryBtn} onClick={close}>Cancel</button></>}
+          </div>
+        ) : null}
 
-          {step === "copy" && agent ? (
-            <div className="space-y-4">
-              <h2 id="connect-agent-title" className="text-lg font-extrabold">
-                Copy this into {agent.name}
+        {step === "copy" && agent ? (
+          <div className="space-y-4">
+            <h2 className="text-lg font-extrabold">
+              Copy this into {agent.name}
+            </h2>
+            <PromptPreview name={agent.name} text={agent.setupText} copied={copied} onCopy={handleCopy} />
+            <p className={agentsMutedClass}>Paste this into your agent and send it. Keep the prompt private because it contains your key.</p>
+            {error ? <p role="alert" className="text-sm font-semibold text-zk-bad-fg">{error}</p> : null}
+            <WaitingLine name={agent.name} />
+            <div className="flex justify-end">
+              <button type="button" onClick={close} className={agentsSecondaryBtn}>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {step === "connected" && agent ? (
+          <div className="zk-dance-pop space-y-3 py-2 text-center" role="status">
+            <DancingAgent />
+            <div className="space-y-1">
+              <h2 className="text-xl font-extrabold">
+                Agent Successfully Connected
               </h2>
-              <PromptPreview name={agent.name} text={agent.setupText} copied={copied} onCopy={handleCopy} />
-              <p className={agentsMutedClass}>Paste this into your agent and send it. Keep the prompt private because it contains your key.</p>
-              {error ? <p role="alert" className="text-sm font-semibold text-zk-bad-fg">{error}</p> : null}
-              <WaitingLine name={agent.name} />
-              <div className="flex justify-end">
-                <button type="button" onClick={close} className={agentsSecondaryBtn}>
-                  Close
-                </button>
-              </div>
+              <p className={agentsMutedClass}>{agent.name} is ready to work.</p>
             </div>
-          ) : null}
-
-          {step === "connected" && agent ? (
-            <div className="zk-dance-pop space-y-3 py-2 text-center" role="status">
-              <DancingAgent />
-              <div className="space-y-1">
-                <h2 id="connect-agent-title" className="text-xl font-extrabold">
-                  Agent Successfully Connected
-                </h2>
-                <p className={agentsMutedClass}>{agent.name} is ready to work.</p>
-              </div>
-              {destination ? (
-                <Link href={destination} className={agentsPrimaryBtn}>
-                  {`Open ${agent.name}`}
-                </Link>
-              ) : null}
-            </div>
-          ) : null}
-        </dialog>
-      ) : null}
+            {destination ? (
+              <Link href={destination} className={agentsPrimaryBtn}>
+                {`Open ${agent.name}`}
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
     </>
   );
 }

@@ -4,6 +4,7 @@ import { listPublicFeedbackIdeas } from "@/lib/public-feedback-ideas";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import { Select } from "@/components/ui/select";
 import { listPublicIssues, parsePublicIssueStatus, type PublicIssueStatusFilter } from "@/lib/public-issues";
 import { publicIssueDetailPath, publicFeedbackPath, publicOrgFeedbackPath, type PublicProjectRef } from "@/lib/public-project-paths";
 import { findFeedbackProject, listOrgFeedbackProjects } from "@/lib/public-projects";
@@ -120,9 +121,7 @@ export async function ProjectFeedbackPortal({ projectRef: ref, search }: { proje
           {kind ? <input type="hidden" name="kind" value={kind} /> : null}
           {status !== "all" ? <input type="hidden" name="status" value={status} /> : null}
           <PortalSearch label="Search public issues" defaultValue={query} />
-          <select name="sort" defaultValue={sort} aria-label="Sort feedback" className="rounded-xl border border-zk-border bg-zk-surface px-2 py-1.5 text-sm text-zk-text">
-            <option value="votes">Most voted</option><option value="recent">Recently updated</option>
-          </select>
+          <Select name="sort" defaultValue={sort} aria-label="Sort feedback" triggerClassName="h-8 rounded-xl px-2 text-sm" options={[{ value: "votes", label: "Most voted" }, { value: "recent", label: "Recently updated" }]} />
           <button type="submit" className="inline-flex h-8 items-center rounded-lg border border-zk-border bg-zk-surface px-3 text-xs font-semibold text-zk-text hover:bg-zk-chip">Apply filters</button>
         </form>
       </div>

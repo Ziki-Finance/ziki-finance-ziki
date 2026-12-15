@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMarketingArea } from "@/components/marketing/marketing-area";
@@ -25,37 +25,11 @@ import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { ZikiMark } from "@/components/ziki-mark";
 import { planHref } from "@/lib/plans";
 import { HeaderSearch } from "@/components/header-search";
+import { PopoverDialog } from "@/components/ui/popover";
 
 const linkFocus =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2";
 
-
-/** Closes a popover on outside click or Escape, returning focus to its trigger. */
-function useDismiss(
-  open: boolean,
-  close: () => void,
-  containerRef: React.RefObject<HTMLElement | null>,
-  triggerRef: React.RefObject<HTMLElement | null>,
-) {
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) close();
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        close();
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, close, containerRef, triggerRef]);
-}
 
 function EnvelopeIcon() {
   return (
@@ -230,10 +204,6 @@ export function AppHeader({
   const pathname = usePathname();
   const projectSlug = useProjectRef() ?? defaultProjectSlug;
   const [accountOpen, setAccountOpen] = useState(false);
-  const accountRef = useRef<HTMLDivElement>(null);
-  const accountButtonRef = useRef<HTMLButtonElement>(null);
-  const closeAccount = () => setAccountOpen(false);
-  useDismiss(accountOpen, closeAccount, accountRef, accountButtonRef);
 
   const [lastPath, setLastPath] = useState(pathname);
   if (pathname !== lastPath) {
@@ -281,64 +251,56 @@ export function AppHeader({
         <div className={`ml-auto flex min-w-0 items-center justify-end gap-2 max-sm:shrink-0 max-sm:flex-nowrap max-sm:gap-1.5 lg:shrink-0 flex-wrap`}>
           {projectSlug ? <HeaderSearch projectRef={projectSlug} /> : null}
 
-          <div ref={accountRef} className="relative">
-            <button
-              ref={accountButtonRef}
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={accountOpen}
-              aria-controls="account-menu"
-              onClick={() => setAccountOpen((open) => !open)}
-              className={`inline-flex h-11 max-w-full items-center gap-2 rounded-full border border-zk-border bg-zk-surface py-[5px] pl-[5px] pr-3 lg:h-9 lg:py-[2px] lg:pl-[2px] text-zk-text hover:bg-zk-chip max-sm:h-auto max-sm:border-0 max-sm:p-0 ${linkFocus}`}
-            >
-              <span className="sr-only">Account menu for </span>
-              <Avatar name={userName} image={userImage} size="md" variant="solid" />
-              {/* Phones show just the avatar; the name is still read out. */}
-              <span className="max-w-40 truncate text-[13px] font-medium max-sm:sr-only">{userName}</span>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="shrink-0 text-zk-muted max-sm:hidden">
-                <path d={accountOpen ? "m18 15-6-6-6 6" : "m6 9 6 6 6-6"} />
-              </svg>
-            </button>
-
-            {accountOpen ? (
-              // Plain rows in groups split by lines: your account first, then agents and money, then Sign out.
-              <div
-                id="account-menu"
-                role="menu"
-                aria-label="Account"
-                className="absolute right-0 top-[54px] z-50 flex max-h-[calc(100vh-5rem)] w-[280px] max-w-[calc(100vw-2rem)] origin-top-right flex-col overflow-y-auto rounded-2xl border border-zk-border bg-zk-surface p-1.5 shadow-lg motion-safe:animate-[header-pop_120ms_ease-out]"
-              >
-                <AccountSummary
-                  userName={userName}
-                  realRole={realRole}
-                  roleAccess={roleAccess}
-                  organisationName={activeOrganisationName}
-                  requestAccessHref={requestAccessHref}
-                />
+          {/* A panel, not a menu: the role badge explains itself on hover, and Sign out asks first. */}
+          <PopoverDialog
+            label={`Account menu for ${userName ?? ""}`}
+            namedByTrigger
+            isOpen={accountOpen}
+            onOpenChange={setAccountOpen}
+            triggerClassName="inline-flex h-11 max-w-full items-center gap-2 rounded-full border border-zk-border bg-zk-surface py-[5px] pl-[5px] pr-3 lg:h-9 lg:py-[2px] lg:pl-[2px] text-zk-text hover:bg-zk-chip max-sm:h-auto max-sm:border-0 max-sm:p-0"
+            panelClassName="w-[280px] max-w-[calc(100vw-2rem)] overflow-y-auto p-1.5"
+            trigger={
+              <>
+                <span className="sr-only">Account menu for </span>
+                <span aria-hidden="true" className="contents"><Avatar name={userName} image={userImage} size="md" variant="solid" /></span>
+                {/* Phones show just the avatar; the name is still read out. */}
+                <span className="max-w-40 truncate text-[13px] font-medium max-sm:sr-only">{userName}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="shrink-0 text-zk-muted max-sm:hidden">
+                  <path d={accountOpen ? "m18 15-6-6-6 6" : "m6 9 6 6 6-6"} />
+                </svg>
+              </>
+            }
+          >
+            {/* Plain rows in groups split by lines: your account first, then agents and money, then Sign out. */}
+            <AccountSummary
+              userName={userName}
+              realRole={realRole}
+              roleAccess={roleAccess}
+              organisationName={activeOrganisationName}
+              requestAccessHref={requestAccessHref}
+            />
+            <MenuDivider />
+            <MenuLink href="/settings" active={isNavItemActive(pathname, "/settings")}>
+              Settings
+            </MenuLink>
+            <MenuLink href={MANAGE_AGENTS_HREF} active={Boolean(pathname?.startsWith(MANAGE_AGENTS_HREF))}>
+              Manage agents
+            </MenuLink>
+            {activeOrganisationSlug ? (
+              <>
                 <MenuDivider />
-                <MenuLink href="/settings" active={isNavItemActive(pathname, "/settings")}>
-                  Settings
+                {/* The plan of the organisation you are in (#plans). */}
+                <MenuLink href={planHref(activeOrganisationSlug)} active={false}>
+                  Subscription
                 </MenuLink>
-                <MenuLink href={MANAGE_AGENTS_HREF} active={Boolean(pathname?.startsWith(MANAGE_AGENTS_HREF))}>
-                  Manage agents
-                </MenuLink>
-                {activeOrganisationSlug ? (
-                  <>
-                    <MenuDivider />
-                    {/* The plan of the organisation you are in (#plans). */}
-                    <MenuLink href={planHref(activeOrganisationSlug)} active={false}>
-                      Subscription
-                    </MenuLink>
-                  </>
-                ) : null}
-                <MenuDivider />
-                <SignOutButton
-                  userId={userId}
-                  className={`${linkFocus} !justify-start !min-h-10 !rounded-lg !px-3 !text-[15px] !font-normal !text-zk-text hover:!bg-zk-chip`}
-                />
-              </div>
+              </>
             ) : null}
-          </div>
+            <MenuDivider />
+            <SignOutButton
+              userId={userId}
+              className={`${linkFocus} !justify-start !min-h-10 !rounded-lg !px-3 !text-[15px] !font-normal !text-zk-text hover:!bg-zk-chip`}
+            />
+          </PopoverDialog>
 
           {/* Messages, as an envelope, last. */}
           <MessagesEnvelope key={`${userId}:${activeOrganisationId}:${pathname}`} unreadCount={unreadCount} active={isNavItemActive(pathname, "/messages")} />

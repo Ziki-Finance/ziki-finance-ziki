@@ -4,9 +4,10 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { AgentLevel } from "@prisma/client";
 import { AGENT_LEVEL_LABELS } from "@/lib/agents/levels";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { setAgentLevelAction } from "@/app/(app)/settings/agents/actions";
-import { agentsInputClass, agentsLabelClass } from "@/app/(app)/settings/agents/agents-ui";
+import { agentsLabelClass } from "@/app/(app)/settings/agents/agents-ui";
 
 /** The agent's level on its edit page. It saves as soon as you pick one; a level the viewer may not set is shown but disabled. */
 export function AgentLevelForm({
@@ -45,23 +46,14 @@ export function AgentLevelForm({
   }
 
   return (
-    <div className="max-w-xs space-y-1.5">
-      <label htmlFor={`agent-level-${agentId}`} className={agentsLabelClass}>
-        Level
-      </label>
-      <select
-        id={`agent-level-${agentId}`}
-        value={current}
-        disabled={pending}
-        onChange={(event) => changeLevel(event.target.value as AgentLevel)}
-        className={agentsInputClass}
-      >
-        {[...new Set([current, ...levels])].map((option) => (
-          <option key={option} value={option} disabled={!levels.includes(option)}>
-            {AGENT_LEVEL_LABELS[option]}
-          </option>
-        ))}
-      </select>
-    </div>
+    <Select
+      label="Level"
+      labelClassName={`${agentsLabelClass} mb-0.5`}
+      className="max-w-xs"
+      value={current}
+      disabled={pending}
+      onChange={(next) => changeLevel(next as AgentLevel)}
+      options={[...new Set([current, ...levels])].map((option) => ({ value: option, label: AGENT_LEVEL_LABELS[option], disabled: !levels.includes(option) }))}
+    />
   );
 }

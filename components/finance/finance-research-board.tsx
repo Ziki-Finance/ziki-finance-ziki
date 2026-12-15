@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import type { FinanceCriteriaView } from "@/lib/finance/criteria";
 import { financeCriteriaTitle } from "@/lib/validations/finance";
 import { DEMO_STOCK_ITEMS, findDemoStock } from "@/lib/finance/demo-stocks";
@@ -563,34 +564,22 @@ export function FinanceResearchBoard({
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5">
-            <label
-              htmlFor="finance-criteria-filter"
-              className="text-xs font-medium text-zk-muted"
-            >
+            <span aria-hidden="true" className="text-xs font-medium text-zk-muted">
               Criteria
-            </label>
-            <div className="relative inline-flex items-center">
-              <select
-                id="finance-criteria-filter"
-                aria-label="Filter by criteria"
-                value={activeCriteria?.id ?? ""}
-                onChange={(event) => setSelectedCriteriaId(event.target.value)}
-                className="cursor-pointer appearance-none rounded-lg border border-zk-border bg-zk-surface py-1.5 pl-3 pr-8 text-xs font-medium text-zk-text transition hover:border-zk-accent focus:outline-none focus:ring-2 focus:ring-zk-accent"
-              >
-                <option value="">All criteria</option>
-                {initialCriteria.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {financeCriteriaTitle(c)} (v{c.latestVersion})
-                  </option>
-                ))}
-              </select>
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 text-[11px] text-zk-muted"
-              >
-                ▾
-              </span>
-            </div>
+            </span>
+            {/* "all" stands for no criteria chosen: an option needs a non-empty value. */}
+            <Select
+              aria-label="Filter by criteria"
+              value={activeCriteria?.id ?? "all"}
+              onChange={(value) => setSelectedCriteriaId(value === "all" ? "" : value)}
+              options={[
+                { value: "all", label: "All criteria" },
+                ...initialCriteria.map((c) => ({
+                  value: c.id,
+                  label: `${financeCriteriaTitle(c)} (v${c.latestVersion})`,
+                })),
+              ]}
+            />
             {activeCriteria ? (
               <button
                 type="button"

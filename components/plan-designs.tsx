@@ -6,6 +6,8 @@ import { reactToDesignAction, addPlanSuggestionAction, foldPlanSuggestionAction,
 import { ApprovalButton } from "@/components/approval-card";
 import { useDesignDecision, type Decision } from "@/components/design-decision";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { LocalTime } from "@/components/local-time";
 import { RichText } from "@/components/rich-text";
 import { designEmoji, replacementFor, screenGroups, MAX_DESIGN_ARROWS, type DesignArrow } from "@/lib/plan-design";
@@ -170,12 +172,6 @@ export function DesignResponses({ note, enabled }: { note: PlanSuggestion; enabl
   </>;
 }
 
-function outside(event: PointerEvent<HTMLDialogElement>) {
-  const box = event.currentTarget.getBoundingClientRect();
-  return event.target === event.currentTarget &&
-    (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom);
-}
-
 export function PlanDesigns({ designs: latest, suggestions, version: latestVersion, review: activeReview, decision: activeDecision, current, onRemove, preview, versions }: Props) {
   const [past, setPast] = useState<number | null>(preview && preview.version !== latestVersion ? preview.version : null);
   const old = versions?.find(v => v.number === past);
@@ -184,8 +180,6 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
   const review = old ? undefined : activeReview;
   const decision = old ? undefined : activeDecision;
   const router = useRouter();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const backdrop = useRef<number | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [selected, setSelected] = useState(preview?.attachmentId ?? "");
   const [focused, setFocused] = useState<string | null>(preview?.note?.id ?? null);
@@ -202,11 +196,9 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
   const pending = posting || busy;
   const [expanded, setExpanded] = useState(Boolean(preview));
   const highlighted = useRef<HTMLLIElement>(null);
+  // A preview opens on the comment it was opened for.
   useEffect(() => {
-    if (preview && !dialog.current?.open) {
-      dialog.current?.showModal();
-      highlighted.current?.scrollIntoView?.({ block: "nearest" });
-    }
+    if (preview) highlighted.current?.scrollIntoView?.({ block: "nearest" });
   }, [preview]);
   if (!designs.length) return null;
   const screens = screenGroups(designs);
@@ -230,7 +222,7 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
   const canApprove = canDecide && !decision.rights.voted && !decision.review.waived;
   const notesFor = (items: PlanDesign[]) => suggestions.filter(s =>
     s.design?.version === version && items.some(d => d.id === s.design?.attachmentId));
-  const close = () => dialog.current?.close();
+  const close = () => { setExpanded(false); setPast(null); setFocused(null); preview?.close(); };
   async function approve(option: PlanDesign) {
     if (!decision || pending || !canApprove) return;
     if (missing) {
@@ -270,7 +262,6 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
     choose(i);
     setRequesting(false);
     setExpanded(true);
-    dialog.current?.showModal();
   };
   const run = (action: () => Promise<{ ok: true } | { error: string }>, posted = false) => {
     setError("");
@@ -360,7 +351,7 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
           const count = suggestions.filter(s => s.design?.version === latestVersion && items.some(item => item.id === s.design?.attachmentId)).length;
           return (
           <div key={d.id} className="min-w-0 w-[calc(50%_-_0.375rem)] max-w-48">
-            <button type="button" aria-label={"Open " + label + (count ? ", " + count + (count === 1 ? " comment" : " comments") : "")} aria-haspopup="dialog"
+            <button type="button" aria-label={"Open " + label + (count ? ", " + count + (count === 1 ? " comment" : " comments") : "")}
               onClick={() => open(i)} disabled={pending}
               className="group relative block w-full cursor-zoom-in rounded-control text-left focus-visible:ring-2 focus-visible:ring-zk-blue">
               {/* eslint-disable-next-line @next/next/no-img-element -- authorised attachment */}
@@ -390,18 +381,14 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
       </div>
       </>}
       {!expanded && decisionError ? <p role="alert" className="mt-2 text-sm text-zk-bad-fg">{decisionError}</p> : null}
-      <dialog ref={dialog} aria-label="Review proposed design"
-        className="fixed inset-0 m-auto max-h-[92dvh] w-[92vw] max-w-screen-2xl overflow-auto rounded-panel border border-zk-border bg-zk-surface p-0 text-zk-text shadow-xl backdrop:bg-black/65"
-        onPointerDown={e => { backdrop.current = e.button === 0 && outside(e) ? e.pointerId : null; }}
-        onPointerUp={e => {
-          if (backdrop.current === e.pointerId && outside(e)) close();
-          backdrop.current = null;
-        }}
-        onPointerCancel={() => { backdrop.current = null; }}
-        onClose={() => { setExpanded(false); setPast(null); setFocused(null); preview?.close(); }}
-        onKeyDown={e => {
-          e.stopPropagation();
-          if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || pending) return;
+      {/* Esc, × or a click outside closes it. */}
+      <Modal isOpen={expanded} onOpenChange={next => (next ? setExpanded(true) : close())} title="Review proposed design" hideTitle
+        className="w-[92vw]! max-w-screen-2xl max-h-[92dvh]! overflow-auto p-0!">
+        {/* The arrow keys step through the screens, except in a text field or the version list. Esc still reaches the
+            dialog; other keys stay inside it. */}
+        <div role="presentation" onKeyDown={e => {
+          if (e.key !== "Escape") e.stopPropagation();
+          if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement || (e.target instanceof Element && e.target.closest("[role=listbox]")) || pending) return;
           if (e.key === "ArrowRight") choose(index + 1);
           if (e.key === "ArrowLeft") choose(index - 1);
         }}>
@@ -409,14 +396,15 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
           <>
             <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-zk-border bg-zk-surface px-3 py-2 sm:px-5">
               <strong className="min-w-0 flex-1 truncate text-sm">{screen.label} · v{version}</strong>
-              {earlier.length > 0 && <select aria-label="Previous versions" disabled={pending}
-                className="max-w-[35%] rounded-control border border-zk-border bg-zk-surface p-1 text-xs"
-                value={version} onChange={e => switchVersion(Number(e.target.value))}>
-                <option value={latestVersion}>{old ? "Current design" : "Previous versions"}</option>
-                {earlier.map(v => <option key={v.number} value={v.number}>v{v.number} · {v.designs.length} images</option>)}
-              </select>}
+              {earlier.length > 0 && <Select aria-label="Previous versions" disabled={pending}
+                className="max-w-[35%]" triggerClassName="h-7 px-1.5 text-xs"
+                value={String(version)} onChange={value => switchVersion(Number(value))}
+                options={[
+                  { value: String(latestVersion), label: old ? "Current design" : "Previous versions" },
+                  ...earlier.map(v => ({ value: String(v.number), label: "v" + v.number + " · " + v.designs.length + " images" })),
+                ]} />}
               {nav}
-              <button type="button" aria-label="Close design" className={GHOST_ACTION + " !px-3 !text-xl"} onClick={() => dialog.current?.close()}>×</button>
+              <button type="button" aria-label="Close design" className={GHOST_ACTION + " !px-3 !text-xl"} onClick={close}>×</button>
             </header>
             <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_21rem]">
               <div className="flex min-w-0 flex-col bg-zk-bg p-3 sm:p-5">
@@ -497,13 +485,14 @@ export function PlanDesigns({ designs: latest, suggestions, version: latestVersi
                 {thread}
                 {onRemove ? (
                   <button type="button" className={GHOST_ACTION + " mt-4 text-zk-bad-fg"}
-                    onClick={() => { dialog.current?.close(); onRemove(design.id); }}>Remove design from plan</button>
+                    onClick={() => { close(); onRemove(design.id); }}>Remove design from plan</button>
                 ) : null}
               </aside>
             </div>
           </>
         ) : null}
-      </dialog>
+        </div>
+      </Modal>
     </section>
   );
 }

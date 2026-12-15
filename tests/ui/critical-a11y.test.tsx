@@ -443,87 +443,49 @@ describe("component accessibility (axe)", () => {
   });
 
   it("keeps the signing-secret dialog modal and restores focus when it closes", async () => {
-    const originalShowModal = Object.getOwnPropertyDescriptor(
-      HTMLDialogElement.prototype,
-      "showModal",
-    );
-    const originalClose = Object.getOwnPropertyDescriptor(
-      HTMLDialogElement.prototype,
-      "close",
-    );
-    let previousFocus: HTMLElement | null = null;
-    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        previousFocus = document.activeElement as HTMLElement | null;
-        this.setAttribute("open", "");
-        this.querySelector<HTMLElement>("button")?.focus();
-      },
+    vi.mocked(listWebhooksAction).mockResolvedValue({
+      ok: true,
+      subscriptions: [],
+      agents: [{ id: "agent-1", name: "Test agent", avatar: null }],
     });
-    Object.defineProperty(HTMLDialogElement.prototype, "close", {
-      configurable: true,
-      value(this: HTMLDialogElement) {
-        this.removeAttribute("open");
-        this.dispatchEvent(new Event("close"));
-        previousFocus?.focus();
+    vi.mocked(createWebhookAction).mockResolvedValue({
+      ok: true,
+      secret: "secret-for-test",
+      subscription: {
+        id: "webhook-1",
+        url: "https://example.test/hooks/ziki",
+        enabled: true,
+        failureCount: 0,
+        disabledAt: null,
+        createdAt: new Date(),
+        lastError: null,
+        lastErrorAt: null,
+        lastDeliveredAt: null,
+        agent: { id: "agent-1", name: "Test agent", avatar: null },
       },
     });
 
-    try {
-      vi.mocked(listWebhooksAction).mockResolvedValue({
-        ok: true,
-        subscriptions: [],
-        agents: [{ id: "agent-1", name: "Test agent", avatar: null }],
-      });
-      vi.mocked(createWebhookAction).mockResolvedValue({
-        ok: true,
-        secret: "secret-for-test",
-        subscription: {
-          id: "webhook-1",
-          url: "https://example.test/hooks/ziki",
-          enabled: true,
-          failureCount: 0,
-          disabledAt: null,
-          createdAt: new Date(),
-          lastError: null,
-          lastErrorAt: null,
-          lastDeliveredAt: null,
-          agent: { id: "agent-1", name: "Test agent", avatar: null },
-        },
-      });
+    const user = userEvent.setup();
+    render(<WebhookManagement />);
+    await user.click(await screen.findByRole("radio", { name: "Test agent" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "HTTPS endpoint URL" }),
+      "https://example.test/hooks/ziki",
+    );
+    await user.click(screen.getByRole("button", { name: "Add webhook" }));
 
-      const user = userEvent.setup();
-      render(<WebhookManagement />);
-      await user.click(await screen.findByRole("radio", { name: "Test agent" }));
-      await user.type(
-        screen.getByRole("textbox", { name: "HTTPS endpoint URL" }),
-        "https://example.test/hooks/ziki",
-      );
-      await user.click(screen.getByRole("button", { name: "Add webhook" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Copy your signing secret now",
+    });
+    // Modal: focus is inside it, and the page behind is hidden from assistive tech.
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    expect(screen.queryByRole("textbox", { name: "HTTPS endpoint URL" })).toBeNull();
 
-      const dialog = await screen.findByRole("dialog", {
-        name: "Copy your signing secret now",
-      });
-      expect(dialog).toHaveAttribute("open");
-      expect(dialog.contains(document.activeElement)).toBe(true);
-
-      fireEvent(dialog, new Event("cancel", { bubbles: true, cancelable: true }));
-      await waitFor(() => expect(dialog).not.toBeInTheDocument());
-      expect(document.activeElement).toBe(
-        screen.getByRole("textbox", { name: "HTTPS endpoint URL" }),
-      );
-    } finally {
-      if (originalShowModal) {
-        Object.defineProperty(HTMLDialogElement.prototype, "showModal", originalShowModal);
-      } else {
-        delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal;
-      }
-      if (originalClose) {
-        Object.defineProperty(HTMLDialogElement.prototype, "close", originalClose);
-      } else {
-        delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).close;
-      }
-    }
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "HTTPS endpoint URL" })),
+    );
   }, 15000);
 
   describe("Dark Mode Semantic Tokens & Contrast", () => {
@@ -562,6 +524,7 @@ describe("component accessibility (axe)", () => {
       expect(banner?.className).not.toContain("from-[#fffbf1] to-white");
       expect(banner?.className).toContain("from-zk-warn-bg/70 to-zk-surface");
     });
+
 
     it("renders IdeaFeed items using semantic surface tokens instead of hardcoded bg-white", () => {
       const mockIdea: IdeaListRow = {

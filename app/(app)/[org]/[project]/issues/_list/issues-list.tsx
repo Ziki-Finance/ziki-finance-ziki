@@ -430,7 +430,7 @@ export async function IssuesList({
    * The Marketing page (#marketing-tasks): the Overview on the marketing track, at `/<org>/marketing`, with the website
    * being marketed in the top card, the marketing agent's chat box, and the assets menu beside the tabs.
    */
-  marketing?: { siteUrl: string | null; assets: MarketingAssets; quota: MarketingQuota };
+  marketing?: { siteUrl: string | null; assets: MarketingAssets; quota: MarketingQuota; /** At `/<org>/marketing/assets`: every asset in place of the tasks. */ assetsView: boolean };
   /**
    * The Security page (#security-track): the Overview on the security track, at `/<org>/security`, with the scan chat
    * box and your scans in a menu beside the tabs.
@@ -725,8 +725,8 @@ export async function IssuesList({
         ideaKind ? db.bug.count({ where: ideasShownWhere }) : Promise.resolve(-1),
       ]).then(([rows, all, shown]) => [rows, all, shown < 0 ? all : shown] as [JustAddedIdea[], number, number]), [[], 0, 0] as [JustAddedIdea[], number, number])
     : [[] as JustAddedIdea[], 0, 0];
-  // Marketing's assets (`?assets=1`, #marketing-assets): the inbox shows every asset in place of the tasks, so none load.
-  const assetsView = Boolean(marketing) && toSingleQueryParam(params.assets) === "1";
+  // Marketing's assets (`/<org>/marketing/assets`, #marketing-assets): every asset in place of the tasks, so none load.
+  const assetsView = Boolean(marketing?.assetsView);
   // What may be approved together (#1737), by section: the whole section within the page's filters, not only its cards.
   // Anyone in the organisation confirms delivered work; a plan's approval is for those who may work on the project.
   const approvalsIn = async (db: typeof prisma, section: FeedSection, sectionFilter: Prisma.BugWhereInput): Promise<WorkFeedApprovals> => {
@@ -1022,7 +1022,7 @@ export async function IssuesList({
         <AssetsButton
           on={assetsView}
           count={marketing.assets.assets.length}
-          href={assetsView ? overviewHref("all", null, false) : `${overviewHref("all", null, false)}${overviewHref("all", null, false).includes("?") ? "&" : "?"}assets=1`}
+          href={marketingPath(ref, assetsView ? "" : "assets")}
         />
       ) : null}
       {/* Security's scans (#security-track): a shield icon in the same place. */}

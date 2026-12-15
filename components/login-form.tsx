@@ -8,6 +8,7 @@ import { GoogleSignInButtonInline } from "@/components/google-sign-in-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { Select } from "@/components/ui/select";
 
 const fieldClass =
   "h-9 rounded-control border-zk-border bg-zk-surface text-zk-text shadow-none placeholder:text-zk-muted focus:border-electric-blue focus:ring-electric-blue focus:ring-offset-2";
@@ -105,27 +106,19 @@ export function LoginForm({
         </>
       ) : null}
       {quickLogins.length > 0 ? (
-        <div className="space-y-1.5">
-          <label htmlFor="quick-login" className="text-sm font-medium text-zk-text2">
-            Local account
-          </label>
-          <select
-            id="quick-login"
-            className="h-9 w-full rounded-control border border-zk-border bg-zk-surface px-3 text-sm text-zk-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2"
-            value=""
-            onChange={(event) => {
-              const pick = quickLogins.find((login) => login.email === event.target.value);
-              if (!pick) return;
-              setEmail(pick.email);
-              setPassword(pick.password);
-            }}
-          >
-            <option value="">Pick an account to fill in…</option>
-            {quickLogins.map((login) => (
-              <option key={login.email} value={login.email}>{login.email}</option>
-            ))}
-          </select>
-        </div>
+        <Select
+          label="Local account"
+          labelClassName="mb-0.5 text-sm font-medium text-zk-text2"
+          value=""
+          placeholder="Pick an account to fill in…"
+          options={quickLogins.map((login) => ({ value: login.email, label: login.email }))}
+          onChange={(value) => {
+            const pick = quickLogins.find((login) => login.email === value);
+            if (!pick) return;
+            setEmail(pick.email);
+            setPassword(pick.password);
+          }}
+        />
       ) : null}
       <div className="space-y-1.5">
         <label htmlFor="email" className="text-sm font-medium text-zk-text2">
