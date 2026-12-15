@@ -4,7 +4,7 @@ import { endSubscriptionAction, keepSubscriptionAction, subscribeAction } from "
 import { formatUsd } from "@/lib/coins/math";
 import { ZIK_PLANS, findPlan, planBreakEvenCents } from "@/lib/coins/plans";
 
-const card = "rounded-panel border border-zk-border bg-zk-surface p-5 sm:p-6";
+const card = "rounded-panel bg-zk-surface p-5 sm:p-6";
 const label = "text-[11px] font-bold uppercase tracking-[0.08em] text-zk-muted";
 const BUTTON = SECONDARY_ACTION + " w-full";
 

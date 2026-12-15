@@ -12,7 +12,6 @@ import { requireUser } from "@/lib/auth-helpers";
 import { firstProjectRefFor } from "@/lib/project-route";
 import { issuesPath } from "@/lib/project-paths";
 import { prisma } from "@/lib/prisma";
-import { WalletAddressForm } from "@/components/wallet-address-form";
 import { KeyboardShortcutSettings } from "@/components/keyboard-shortcut-settings";
 import { AccountDataSettings } from "@/components/account-data-settings";
 import { ActiveSessions } from "@/components/active-sessions";
@@ -197,6 +196,7 @@ export default async function SettingsPage(props: {
               {/* Ziks, your plan and payouts (#finance), one tab at a time. */}
               <FinancePanel
                 userId={user.id}
+                walletAddress={settings?.walletAddress ?? ""}
                 query={{
                   tab: one(params.tab),
                   bought: one(params.bought),
@@ -206,9 +206,6 @@ export default async function SettingsPage(props: {
                   returnTo: one(params.returnTo),
                 }}
               />
-              <section className={card}>
-                <WalletAddressForm initialAddress={settings?.walletAddress ?? ""} />
-              </section>
             </div>
           ) : null}
 
