@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import type { AgentLevel } from "@prisma/client";
 import { Avatar } from "@/components/avatar";
@@ -16,6 +17,7 @@ import { PILL_TONES, type PillTone } from "@/lib/pill-tones";
 import { issuesPath, projectRef } from "@/lib/project-paths";
 import { revokeInviteAction } from "@/app/(app)/organisations/actions";
 import { removeProjectMemberAction } from "@/app/actions/project-join-requests";
+import { removeMemberAction, setMemberRoleAction } from "@/app/actions/membership";
 import { ManageAgentRolesDialog } from "./manage-agent-roles-dialog";
 import { MemberTypesDialog } from "./member-types-dialog";
 
@@ -96,7 +98,10 @@ function PersonCard({
   label,
   tone,
   actions,
+  select,
 }: {
+  /** A checkbox to pick them for a bulk action, first on the card. */
+  select?: ReactNode;
   name: string;
   image: string | null;
   you?: boolean;
@@ -109,6 +114,7 @@ function PersonCard({
 }) {
   return (
     <li className="flex min-w-0 items-center gap-3 rounded-panel border border-zk-border bg-zk-surface px-3 py-2.5 transition hover:bg-zk-chip">
+      {select}
       <Avatar name={name} image={image} size="lg" />
       <div className="min-w-0 flex-1">
         <p className="m-0 flex min-w-0 items-center gap-1.5 text-[15px] font-semibold text-zk-text">
@@ -182,6 +188,97 @@ function ProjectMemberActions({ userName, userId, projects, onManageAgents }: {
   );
 }
 
+type BulkChoice = "admin" | "member" | "remove";
+
+/**
+ * Above the members, for owners and admins: pick every member shown, then Make admin, Make member (owners only)
+ * or Remove for all of them at once. Each is asked first, run one person at a time, and anyone it can't apply to
+ * (the last owner, say) is named in the result.
+ */
+function BulkBar({
+  organisationId,
+  organisationName,
+  chosen,
+  canChangeRoles,
+  allShown,
+  allChosen,
+  onToggleAll,
+  onDone,
+}: {
+  organisationId: string;
+  organisationName: string;
+  chosen: TeamMember[];
+  canChangeRoles: boolean;
+  allShown: number;
+  allChosen: boolean;
+  onToggleAll: () => void;
+  onDone: () => void;
+}) {
+  const confirm = useConfirm();
+  const toast = useToast();
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const count = chosen.length;
+  const people = `${count} ${count === 1 ? "person" : "people"}`;
+
+  async function run(choice: BulkChoice) {
+    const ask = {
+      admin: { title: `Make ${people} admins of ${organisationName}?`, body: "Admins manage the team, projects and settings of this organisation.", confirmLabel: "Make admin" },
+      member: { title: `Make ${people} members of ${organisationName}?`, body: "They stay in the organisation without admin rights. Owners are left as they are.", confirmLabel: "Make member", tone: "danger" as const },
+      remove: { title: `Remove ${people} from ${organisationName}?`, body: "They keep their accounts. They lose access to this organisation until someone invites them again.", confirmLabel: "Remove", tone: "danger" as const },
+    }[choice];
+    if (!(await confirm(ask))) return;
+    startTransition(async () => {
+      const refused: string[] = [];
+      let done = 0;
+      for (const member of chosen) {
+        const name = member.name ?? member.email ?? "Member";
+        // Owners keep their role in a bulk change; change an owner on their own card.
+        if (choice !== "remove" && member.role === "owner") {
+          refused.push(`${name} (owner)`);
+          continue;
+        }
+        if (choice !== "remove" && member.role === choice) {
+          done += 1;
+          continue;
+        }
+        try {
+          const result = choice === "remove" ? await removeMemberAction(organisationId, member.id) : await setMemberRoleAction(organisationId, member.id, choice);
+          if (result?.error) refused.push(`${name}: ${result.error}`);
+          else done += 1;
+        } catch {
+          refused.push(`${name}: couldn't be changed`);
+        }
+      }
+      const verb = choice === "remove" ? "Removed" : choice === "admin" ? "Made admin:" : "Made member:";
+      if (done > 0) toast(`${verb} ${done} ${done === 1 ? "person" : "people"}.`, "success");
+      if (refused.length > 0) toast(`Not changed: ${refused.join("; ")}`, "error");
+      onDone();
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-panel bg-zk-bg px-3 py-2">
+      <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-zk-text">
+        <input type="checkbox" className="h-4 w-4 accent-electric-blue" checked={allChosen} disabled={allShown === 0} onChange={onToggleAll} />
+        {count > 0 ? `${count} selected` : "Select all"}
+      </label>
+      {count > 0 ? (
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {canChangeRoles ? (
+            <>
+              <Button type="button" variant="secondary" disabled={pending} onClick={() => void run("admin")}>Make admin</Button>
+              <Button type="button" variant="secondary" disabled={pending} onClick={() => void run("member")}>Make member</Button>
+            </>
+          ) : null}
+          <Button type="button" variant="danger" disabled={pending} onClick={() => void run("remove")}>{pending ? "Working…" : "Remove"}</Button>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** The team directory groups members and pending invites before pagination. */
 export function TeamTable({
   organisationId,
@@ -224,6 +321,7 @@ export function TeamTable({
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<Group>("members");
   const [page, setPage] = useState(1);
+  const [chosenIds, setChosenIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
@@ -276,6 +374,19 @@ export function TeamTable({
   const start = (currentPage - 1) * PEOPLE_PER_PAGE;
   const pageMembers = shownMembers.slice(start, start + PEOPLE_PER_PAGE);
   const pageInvites = shownInvites.slice(start, start + PEOPLE_PER_PAGE);
+
+  // #team-bulk: every organisation member shown but you can be picked for a bulk change.
+  const pickable = canManage ? shownMembers.flatMap((entry) => (entry.kind === "organisation" && entry.member.id !== viewerId ? [entry.member] : [])) : [];
+  const chosen = pickable.filter((member) => chosenIds.has(member.id));
+  const allChosen = pickable.length > 0 && chosen.length === pickable.length;
+  function toggle(id: string) {
+    setChosenIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const groups: { value: Group; label: string; count: number }[] = [
     { value: "members", label: "Members", count: directoryMembers.length },
@@ -351,6 +462,19 @@ export function TeamTable({
           </p>
         ) : null}
 
+        {group === "members" && pickable.length > 0 ? (
+          <BulkBar
+            organisationId={organisationId}
+            organisationName={organisationName}
+            chosen={chosen}
+            canChangeRoles={canChangeRoles}
+            allShown={pickable.length}
+            allChosen={allChosen}
+            onToggleAll={() => setChosenIds(allChosen ? new Set() : new Set(pickable.map((member) => member.id)))}
+            onDone={() => setChosenIds(new Set())}
+          />
+        ) : null}
+
         {pageMembers.length > 0 ? (
           <TeamSection id="team-members" title="Members" count={shownMembers.length}>
             {pageMembers.map((entry) => {
@@ -390,6 +514,16 @@ export function TeamTable({
               return (
                 <PersonCard
                   key={`m-${member.id}`}
+                  select={canManage ? (
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${name}`}
+                      className="h-4 w-4 shrink-0 accent-electric-blue disabled:opacity-30"
+                      checked={chosenIds.has(member.id)}
+                      disabled={isSelf}
+                      onChange={() => toggle(member.id)}
+                    />
+                  ) : undefined}
                   name={name}
                   image={member.image}
                   you={isSelf}

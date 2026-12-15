@@ -420,22 +420,19 @@ export async function deleteProjectAction(formData: FormData): Promise<void> {
   const project = await projectInOrganisation(owner.organisationId, String(formData.get("projectId") ?? ""));
   if (!project) redirect(await projectsMessage("error", "That project isn't in this organisation."));
 
-  if (project._count.bugs > 0) {
-    redirect(
-      await projectsMessage("error", "This project still has issues. Archive it instead."),
-    );
-  }
-
   const typed = String(formData.get("confirmName") ?? "").trim();
   if (typed !== project.name) {
     redirect(await projectsMessage("error", "Type the project's name exactly to confirm."));
   }
 
+  // For good: its issues first (everything under an issue goes with it), then the project and the rest of its data.
   try {
-    await prisma.project.delete({ where: { id: project.id } });
+    await prisma.$transaction(
+      [prisma.bug.deleteMany({ where: { projectId: project.id } }), prisma.project.delete({ where: { id: project.id } })],
+    );
   } catch (error) {
     console.error("[projects] deleteProjectAction failed", error);
-    redirect(await projectsMessage("error", "Couldn't delete this project. Archive it instead."));
+    redirect(await projectsMessage("error", "Couldn't delete this project. Try again."));
   }
 
   revalidatePath("/", "layout");

@@ -82,7 +82,7 @@ export function MemberRoleActions({
       busyLabel: "Promoting…",
       ask: {
         title: `Make ${userName} an admin of ${organisationName}?`,
-        body: `They will be able to triage and delete issues in ${organisationName}. This does not make them an admin of any other organisation.`,
+        body: `They will be able to change any ticket's status, confirm work, mark duplicates and delete tickets in ${organisationName}, and invite and remove people. This does not make them an admin of any other organisation.`,
         confirmLabel: "Promote to admin",
       },
       task: () => setMemberRoleAction(organisationId, userId, "admin"),
@@ -97,7 +97,7 @@ export function MemberRoleActions({
       busyLabel: "Removing…",
       ask: {
         title: `Remove admin from ${userName}?`,
-        body: `They stay in ${organisationName} as a member. They will no longer be able to triage its issues.`,
+        body: `They stay in ${organisationName} as a member. They will no longer be able to change other people's tickets, confirm work, delete tickets or manage the team. They can still triage, report and work on tickets.`,
         confirmLabel: "Remove admin",
         tone: "danger",
       },

@@ -1,6 +1,7 @@
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { Button } from "@/components/ui/button";
-import { deleteProjectAction, setProjectArchivedAction } from "@/app/(app)/projects/actions";
+import { setProjectArchivedAction } from "@/app/(app)/projects/actions";
+import { DeleteProjectForm } from "@/app/(app)/projects/delete-project-form";
 import { SETTINGS_CARD } from "./settings-project";
 
 /** Settings › Details › Archive or delete (#project-settings): shown to the organisation's owners only. */
@@ -37,31 +38,10 @@ export function ArchiveOrDelete({ project }: { project: { id: string; name: stri
           )}
         </form>
       </div>
-      <form action={deleteProjectAction} className="flex flex-col gap-2 rounded-xl border border-zk-bad-bd bg-zk-bad-soft/40 p-4">
-        <input type="hidden" name="projectId" value={project.id} />
+      <div className="flex flex-col gap-2 rounded-xl border border-zk-bad-bd bg-zk-bad-soft/40 p-4">
         <h3 className="m-0 text-sm font-bold text-zk-bad-fg">Delete the project</h3>
-        <p className="m-0 text-[13px] text-zk-text2">
-          {project._count.bugs > 0
-            ? `It has ${project._count.bugs === 1 ? "1 issue" : `${project._count.bugs} issues`}, so it can’t be deleted. Archive it instead.`
-            : "It has no issues, so it can be deleted for good. This can’t be undone."}
-        </p>
-        {project._count.bugs === 0 ? (
-          <>
-            <label htmlFor="confirm-delete" className="text-xs font-medium text-zk-text2">Type {project.name} to confirm</label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                id="confirm-delete"
-                name="confirmName"
-                placeholder={project.name}
-                autoComplete="off"
-                required
-                className="min-w-0 flex-1 rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text"
-              />
-              <Button type="submit" variant="danger-secondary">Delete project</Button>
-            </div>
-          </>
-        ) : null}
-      </form>
+        <DeleteProjectForm project={{ id: project.id, name: project.name, issues: project._count.bugs }} />
+      </div>
     </section>
   );
 }

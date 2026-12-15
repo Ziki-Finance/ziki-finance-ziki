@@ -45,10 +45,10 @@ export function StatusProgress({
     const count = entryCounts[stage];
     const [one, many] = decisionStageInfo[stage].entry;
     const counted = count !== undefined && (state !== "todo" || count > 0) ? `${count} ${count === 1 ? one : many}` : null;
-    // Delivered says what it waits for: Confirm, the one step to Live (#one-gate).
+    // Delivered, once reached, says what it waits for: Confirm, the one step to Live (#one-gate). Not delivered yet, it says nothing.
     const caption = stage === "live" && live
       ? live.caption
-      : stage === "delivered" ? (counted ? `Waiting for Confirm · ${counted}` : "Waiting for Confirm") : counted;
+      : stage === "delivered" && state !== "todo" ? (counted ? `Waiting for Confirm · ${counted}` : "Waiting for Confirm") : counted;
     return { key: stage as string, state, label: decisionStageInfo[stage].label, caption, details: details[stage] ?? null };
   });
   if (folded.length > 0) {

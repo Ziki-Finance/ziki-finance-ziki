@@ -332,7 +332,9 @@ export function WorkFeed({ items, groups, section, approvals = {}, approvalScope
                         </span>
                       </span>
                     </Link>
-                    {/* #1706: delivered work shows its pull request is attached, and opens it. */}
+                    {/* #1706: delivered work shows its pull request is attached, and opens it; level with Confirm, the
+                        bottom of the right-hand column, when that is what it ends with. */}
+                    <div className={`flex shrink-0 gap-4 ${!item.stalledSince && item.progress === null && (item.kind === "delivered" || item.canConfirm || item.confirmed) ? "items-end" : "items-center"}`}>
                     {item.pullRequestUrl && (item.kind === "delivered" || item.kind === "live") ? <PullRequestChip url={item.pullRequestUrl} /> : null}
                     {/* On the right, one thing: the progress bar on work being worked on (accepted and merging work
                         included, though it was delivered), else Confirm on delivered or live work, else
@@ -348,6 +350,7 @@ export function WorkFeed({ items, groups, section, approvals = {}, approvalScope
                     ) : (
                       <StatusBadge substatus={item.substatus} triagePending={item.triagePending} className="max-sm:hidden" />
                     )}
+                    </div>
                   </div>
                   </div>
               </li>
@@ -554,27 +557,11 @@ function ProgressBar({ value, by, substatus, className = "" }: { value: number; 
  * An opened delivered card's preview (#work-feed): the delivery's screenshots, the first large and the rest small, each
  * opening full size; under them, the link to view what was delivered (its preview, else its link or pull request).
  */
-/** "3 days", "5 hours", "12 minutes": how long since a moment, roughly. */
-function since(date: Date): string {
-  const minutes = Math.max(1, Math.round((Date.now() - new Date(date).getTime()) / 60_000));
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"}`;
-  const days = Math.round(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"}`;
-}
-
-/**
- * A stalled card's right (#work-feed-sections): where it is, as the one-word status ("Mergeable", "Working"), and under
- * it how long it has sat there, so it reads as stuck rather than done.
- */
+/** A stalled card's right (#work-feed-sections): where it is, as the one-word status ("Mergeable", "Working"), with why it stalled on hover. */
 function StalledLabel({ item, className = "" }: { item: WorkFeedItem; className?: string }) {
   return (
-    <span title={item.stallReason ?? undefined} className={`flex shrink-0 flex-col items-end gap-1 ${className}`}>
+    <span title={item.stallReason ?? undefined} className={`flex shrink-0 ${className}`}>
       <StatusBadge substatus={item.substatus} />
-      {item.stalledSince ? (
-        <span className="text-[11.5px] tabular-nums text-zk-muted" suppressHydrationWarning>{since(item.stalledSince)}</span>
-      ) : null}
     </span>
   );
 }
@@ -831,7 +818,7 @@ function PullRequestChip({ url }: { url: string }) {
       rel="noreferrer"
       data-testid="feed-pull-request"
       title={`Pull request attached: ${url}`}
-      className={`inline-flex shrink-0 items-center gap-1 rounded-md border border-zk-border px-1.5 py-0.5 text-[12px] font-semibold text-zk-accent hover:bg-zk-chip ${focus}`}
+      className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-zk-border px-1.5 text-[12px] font-semibold text-zk-accent hover:bg-zk-chip ${focus}`}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3 w-3"><path fill="currentColor" d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm0 2.122a2.25 2.25 0 1 0-1.5 0v5.256a2.25 2.25 0 1 0 1.5 0V5.372ZM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm7.5-.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm-.75-2.122V6A2.5 2.5 0 0 0 8.5 3.5H7.56l1.22-1.22a.75.75 0 0 0-1.06-1.06l-2.5 2.5a.75.75 0 0 0 0 1.06l2.5 2.5a.75.75 0 0 0 1.06-1.06L7.56 5H8.5a1 1 0 0 1 1 1v3.378a2.25 2.25 0 1 0 1.5 0Z"/></svg>
       {number ? `PR #${number}` : "Pull request"}

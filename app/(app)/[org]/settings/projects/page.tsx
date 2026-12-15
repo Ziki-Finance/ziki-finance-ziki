@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { issuesPath, projectRef, settingsPath } from "@/lib/project-paths";
 import { NewProjectButton } from "@/app/(app)/[org]/new-project-form";
 import { setProjectArchivedAction } from "@/app/(app)/projects/actions";
+import { DeleteProjectRow } from "@/app/(app)/projects/delete-project-form";
 import { loadOrg } from "../org-context";
 import { OrgMessages, OrgPageHeader, oneParam } from "../org-ui";
 
@@ -15,7 +16,7 @@ export const metadata = { title: "Projects" };
  * The organisation's projects (#project-urls): one row each, opening the
  * project or (for owners and admins) its settings, where everything about it
  * lives: details, GitHub, workflow, goals, archiving and deleting. Owners
- * restore archived projects here.
+ * restore archived projects here, and delete any project for good from its row.
  */
 export default async function OrgProjectsPage({
   searchParams,
@@ -63,7 +64,7 @@ export default async function OrgProjectsPage({
           <ul className="m-0 list-none divide-y divide-zk-divider p-0">
             {active.map((project) => {
               return (
-                <li key={project.id} className="flex items-center gap-4 px-5 py-3.5">
+                <li key={project.id} className="flex flex-wrap items-center gap-4 px-5 py-3.5">
                   <span
                     aria-hidden="true"
                     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zk-tint text-sm font-extrabold uppercase text-zk-accent"
@@ -98,6 +99,7 @@ export default async function OrgProjectsPage({
                       Settings
                     </Link>
                   ) : null}
+                  {org.owner ? <DeleteProjectRow project={{ id: project.id, name: project.name, issues: project._count.bugs }} /> : null}
                 </li>
               );
             })}
@@ -127,6 +129,7 @@ export default async function OrgProjectsPage({
                     Restore
                   </Button>
                 </form>
+                <DeleteProjectRow project={{ id: project.id, name: project.name, issues: project._count.bugs }} />
               </li>
             ))}
           </ul>
@@ -135,3 +138,4 @@ export default async function OrgProjectsPage({
     </div>
   );
 }
+
