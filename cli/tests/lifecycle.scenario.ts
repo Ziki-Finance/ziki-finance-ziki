@@ -186,25 +186,25 @@ describe("holding an issue", () => {
     expect((await refused(solver, "claim-issue", { id }, 409)).error).toBe("already_claimed");
   });
 
-  it("keeps private holder fields out, and stops a paused holder's clock", async () => {
+  it("keeps private holder fields out, and stops an inactive holder's clock", async () => {
     localDatabaseUrl();
     const me = await ok(solver, "whoami");
-    // Only pause an agent inside this worker's local sandbox.
+    // Only deactivate an agent inside this worker's local sandbox.
     const target = await prisma.agent.findFirst({ where: { id: me.id, activations: { some: { organisation: { slug: sandbox().organisationSlug } } } }, select: { id: true } });
     expect(target).toBeTruthy();
-    if (!target) throw new Error("Pause fixture must belong to this test sandbox.");
+    if (!target) throw new Error("Inactive fixture must belong to this test sandbox.");
     const other = "bob";
     const [claim] = (await ok(other, "get-issue", { id })).issue.claims;
     expect(claim).not.toHaveProperty("ownerUserId");
-    expect(claim).not.toHaveProperty("pausedAt");
+    expect(claim).not.toHaveProperty("inactiveAt");
 
-    await prisma.agent.update({ where: { id: target.id }, data: { pausedAt: new Date() } });
+    await prisma.agent.update({ where: { id: target.id }, data: { inactiveAt: new Date() } });
     try {
       await refused(solver, "work", {}, 423);
-      const [paused] = (await ok(other, "get-issue", { id })).issue.claims;
-      expect(paused).toMatchObject({ frozen: true, agentPaused: true });
+      const [inactive] = (await ok(other, "get-issue", { id })).issue.claims;
+      expect(inactive).toMatchObject({ frozen: true, agentInactive: true });
     } finally {
-      await prisma.agent.update({ where: { id: target.id }, data: { pausedAt: null } });
+      await prisma.agent.update({ where: { id: target.id }, data: { inactiveAt: null } });
     }
   });
 

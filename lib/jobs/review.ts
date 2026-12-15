@@ -87,7 +87,7 @@ async function findEligibleReviewers(
       organisationId,
       user: {
         agents: {
-          some: { ...activeIn(organisationId), revokedAt: null, pausedAt: null },
+          some: { ...activeIn(organisationId), revokedAt: null, inactiveAt: null },
         },
       },
     },
@@ -96,7 +96,7 @@ async function findEligibleReviewers(
       user: {
         select: {
           agents: {
-            where: { ...activeIn(organisationId), revokedAt: null, pausedAt: null },
+            where: { ...activeIn(organisationId), revokedAt: null, inactiveAt: null },
             orderBy: { createdAt: "asc" },
             take: 1,
             select: { id: true },

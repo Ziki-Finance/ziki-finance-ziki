@@ -8,7 +8,7 @@ import { PadlockIcon } from "@/components/category-badge";
 type TypeRow = { id: string; name: string; security: boolean; allowed: boolean };
 
 /**
- * #category-access: on a member's page, the types of work they may see, one checkbox each, for an owner or admin.
+ * #category-access: in a member's dialog in Team, the types of work they may see, one checkbox each, for an owner or admin.
  * Unticking a type hides its work from them everywhere.
  */
 export function MemberTypeAccess({ userId, name, types }: { userId: string; name: string; types: TypeRow[] }) {

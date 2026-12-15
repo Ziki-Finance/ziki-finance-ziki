@@ -125,7 +125,7 @@ describe("requireAgent (#427)", () => {
       ownerRole: "user",
       burst: false,
       burstUntil: null,
-      pausedAt: null,
+      inactiveAt: null,
       keyId: "key1",
     });
     // Looked up by hash only; the raw key never reaches the query.
@@ -251,13 +251,13 @@ describe("activateAgent", () => {
   });
 });
 
-/** The agents page counts live agents, paused ones included, because the cap does (#860, #511). */
-const agent = (paused: boolean, revoked = false) => ({ pausedAt: paused ? "2026-11-07T00:00:00Z" : null, revokedAt: revoked ? "2026-11-07T00:00:00Z" : null });
+/** The agents page counts live agents, inactive ones included, because the cap does (#860, #511). */
+const agent = (inactive: boolean, revoked = false) => ({ inactiveAt: inactive ? "2026-11-07T00:00:00Z" : null, revokedAt: revoked ? "2026-11-07T00:00:00Z" : null });
 
 describe("agentCapSummary", () => {
-  it("counts live agents, paused included, and leaves revoked ones out", () => {
+  it("counts live agents, inactive included, and leaves revoked ones out", () => {
     const summary = agentCapSummary([agent(false), agent(true), agent(true, true)], 5);
-    expect(summary).toMatchObject({ live: 2, paused: 1, running: 1, over: 0, max: 5, note: null });
+    expect(summary).toMatchObject({ live: 2, inactive: 1, running: 1, over: 0, max: 5, note: null });
   });
   it("says pausing doesn't free a slot at the limit", () => {
     const summary = agentCapSummary(Array.from({ length: 5 }, (_, i) => agent(i % 2 === 0)), 5);
@@ -266,7 +266,7 @@ describe("agentCapSummary", () => {
   });
   it("names how far over the limit an owner is", () => {
     const over = agentCapSummary(Array.from({ length: 10 }, (_, i) => agent(i >= 6)), 5);
-    expect(over).toMatchObject({ live: 10, paused: 4, running: 6, over: 5 });
+    expect(over).toMatchObject({ live: 10, inactive: 4, running: 6, over: 5 });
     expect(over.note).toContain("5 over the limit");
   });
 });

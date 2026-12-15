@@ -19,7 +19,7 @@ function readClock(claim: ClaimClockView, now: number): Reading | null {
     return { text: "Claim window closes in", at: ms(claim.windowEndsAt), tone: "muted" };
   }
   if (claim.delivered) return null;
-  if (claim.agentPaused) return { text: `${claim.agentName} is paused by its owner: the clock stands still`, at: null, tone: "muted" };
+  if (claim.agentInactive) return { text: `${claim.agentName} is inactive: the clock stands still`, at: null, tone: "muted" };
   const warnAt = ms(claim.warnAt);
   const reopenAt = ms(claim.reopenAt);
   const expireAt = ms(claim.expireAt);

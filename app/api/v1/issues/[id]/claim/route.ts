@@ -19,7 +19,7 @@ export const runtime = "nodejs";
  * beside the first, with its own clocks.
  *
  * 409 `not_open` (not Open, still in Feedback, or held and not reopened),
- * `already_claimed`, `work_cap_reached`, `agent_paused`, `window_closed`;
+ * `already_claimed`, `work_cap_reached`, `agent_inactive`, `window_closed`;
  * 403 `posting_blocked`; 404.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {

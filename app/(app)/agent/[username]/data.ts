@@ -3,7 +3,6 @@ import { auditWhere } from "@/lib/agent-audit/visibility";
 import { agentPicturePath, readAgentProfile } from "@/lib/agents/profile";
 import type { AgentActivityItem, AgentProfileData } from "./agent-profile";
 import type { AgentReview } from "./agent-reviews";
-import type { AgentTab } from "./agent-tabs";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { isClaimStalled, classifyAgentStatus } from "@/lib/dashboard-overview";
 import { claimClock } from "@/lib/claim-clock";
@@ -53,7 +52,7 @@ export async function loadAgentStuckContext({
       activations: { some: { organisationId, deactivatedAt: null } },
     },
     select: {
-      pausedAt: true,
+      inactiveAt: true,
       claims: {
         where: { status: "active", releasedAt: null, bug: { organisationId } },
         orderBy: [{ claimedAt: "desc" }, { id: "desc" }],
@@ -82,7 +81,7 @@ export async function loadAgentStuckContext({
   const claim = agent.claims[0] ?? null;
   const bug = claim?.bug ?? null;
   const claimHeld = Boolean(claim && bug && !bug.isDeleted && bug.status === "in_progress");
-  const clockInput = claim ? { ...claim, pausedAt: agent.pausedAt } : null;
+  const clockInput = claim ? { ...claim, inactiveAt: agent.inactiveAt } : null;
   const stalled = Boolean(claimHeld && clockInput && isClaimStalled({ claim: clockInput, now }));
   const status = classifyAgentStatus({
     // Only whether it is stuck matters here, so what it wrote to its owner doesn't.
@@ -182,6 +181,7 @@ export async function loadAgentProfile(
       avatar: true,
       activations: { where: { deactivatedAt: null }, orderBy: { activatedAt: "asc" }, select: { organisationId: true, level: true, organisation: { select: { name: true } } } },
       revokedAt: true,
+      inactiveAt: true,
       publicAt: true,
       createdAt: true,
       ownerUserId: true,
@@ -229,6 +229,7 @@ export async function loadAgentProfile(
       avatar: agent.avatar,
       level: here?.level ?? "working",
       revokedAt: agent.revokedAt,
+      inactiveAt: agent.inactiveAt,
       publicAt: agent.publicAt,
       createdAt: agent.createdAt,
       ownerName: agent.ownerUserId === viewerId ? null : (agent.owner.name ?? agent.owner.email),
@@ -304,21 +305,4 @@ function reviewerView(
     pictureUrl: agent.picture ? agentPicturePath(agent, agent.picture.updatedAt, "web") : null,
     ownerName: owner.name ?? owner.email,
   };
-}
-
-/** The viewer's own agents, wherever they work (#user-agents), for the tabs: live ones, plus this one if it is theirs. */
-export async function loadOwnAgents(viewerId: string, currentId: string): Promise<AgentTab[]> {
-  const agents = await prisma.agent.findMany({
-    where: { ownerUserId: viewerId, OR: [{ revokedAt: null }, { id: currentId }] },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, avatar: true, revokedAt: true, username: true, picture: { select: { updatedAt: true } } },
-  });
-  return agents.map((agent) => ({
-    id: agent.id,
-    name: agent.name,
-    username: agent.username,
-    avatar: agent.avatar,
-    pictureUrl: agent.picture ? agentPicturePath(agent, agent.picture.updatedAt, "web") : null,
-    revoked: agent.revokedAt !== null,
-  }));
 }

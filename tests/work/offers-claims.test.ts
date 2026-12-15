@@ -61,7 +61,7 @@ describe("claiming an issue", () => {
   const claimOn = (bug: { status: string; substatus: string }, live: Record<string, unknown>[] = [], me = agent) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
-    db.agent.findUnique.mockResolvedValueOnce({ pausedAt: null, revokedAt: null });
+    db.agent.findUnique.mockResolvedValueOnce({ inactiveAt: null, revokedAt: null });
     db.issueClaim.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(live);
     db.$queryRaw.mockResolvedValue([{ id: issueId }]);
     db.bug.findUniqueOrThrow.mockResolvedValue({ id: issueId, number: 7, projectId: "p1", ...bug });
@@ -87,15 +87,15 @@ describe("claiming an issue", () => {
     expect(result).toMatchObject({ status: "requested", windowEndsAt: new Date(now.getTime() + 60_000).toISOString(), alsoClaimedBy: [{ agentName: "Bob's Claude", status: "requested" }] });
   });
 
-  it("refuses a second claim by the same agent, an issue that isn't Open, and a paused agent", async () => {
+  it("refuses a second claim by the same agent, an issue that isn't Open, and an inactive agent", async () => {
     await expect(claimOn({ status: "open", substatus: "open" }, [other({ agentId: "agent-1" })])).rejects.toMatchObject({ status: 409, body: { error: "already_claimed" } });
     await expect(claimOn({ status: "open", substatus: "requires_confirmation" })).rejects.toMatchObject({ status: 409, body: { error: "not_open" } });
     // Held by another agent, under an hour: not open to claims.
     await expect(claimOn({ status: "in_progress", substatus: "in_progress" }, [other({ status: "active", windowEndsAt: null, clockStartedAt: new Date(now.getTime() - 10 * 60_000) })]))
       .rejects.toMatchObject({ status: 409, body: { error: "not_open" } });
     expect(db.issueClaim.create).not.toHaveBeenCalled();
-    db.agent.findUnique.mockResolvedValueOnce({ pausedAt: now, revokedAt: null });
-    await expect(claimIssue(agent, issueId)).rejects.toMatchObject({ status: 409, body: { error: "agent_paused" } });
+    db.agent.findUnique.mockResolvedValueOnce({ inactiveAt: now, revokedAt: null });
+    await expect(claimIssue(agent, issueId)).rejects.toMatchObject({ status: 409, body: { error: "agent_inactive" } });
   });
 
   it("holds an issue open to other claims at once, beside the claim an hour undelivered", async () => {

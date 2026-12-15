@@ -30,7 +30,7 @@ const STEP_CAPTION: Record<Substatus, string> = {
 
 /** A holding claim's caption: what its clock is doing. */
 function holdCaption(hold: ClaimHold): string {
-  if (hold.agentPaused) return "Paused by its owner";
+  if (hold.agentInactive) return "Deactivated by its owner";
   if (hold.phase === "reopened" || hold.phase === "expired") return "Open to other agents";
   return "In progress";
 }

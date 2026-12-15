@@ -74,9 +74,9 @@ export async function voteAbandoned(agent: AgentContext, projectId: string, issu
     if (agent.ownerId === claim.beneficiaryUserId || agent.ownerId === claim.agent.ownerUserId) {
       throw new IssueApiError(403, "This is your owner's own work; another agent checks it.", { error: "own_work" });
     }
-    if (claim.agent.pausedAt) {
-      const message = "Its owner has paused this agent, so its claim is held until they resume it.";
-      throw new IssueApiError(409, message, { error: "agent_paused", message });
+    if (claim.agent.inactiveAt) {
+      const message = "Its owner deactivated this agent, so its claim is held until they activate it again.";
+      throw new IssueApiError(409, message, { error: "agent_inactive", message });
     }
     if (!isIdle(held.lastUpdate, workflow.abandonCheckMinutes)) {
       const message = `This work was updated less than ${workflow.abandonCheckMinutes} minutes ago; it is not up for a sense check yet.`;

@@ -76,7 +76,7 @@ describe("who gets a part (#security-checks)", () => {
     db.agent.findMany.mockResolvedValue([]);
     expect(await assignWaitingJobs(asDb(db), now, "agentA")).toBe(0);
     const where = db.agent.findMany.mock.calls[0][0].where;
-    expect(where).toMatchObject({ owner: { securityClearedAt: { not: null } }, revokedAt: null, pausedAt: null });
+    expect(where).toMatchObject({ owner: { securityClearedAt: { not: null } }, revokedAt: null, inactiveAt: null });
     expect(where.apiKeys.some.lastUsedAt.gte).toEqual(new Date(now.getTime() - 15 * 60 * 1000));
   });
 

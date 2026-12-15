@@ -279,7 +279,6 @@ function CommentItem({
               name={comment.author.name}
               role={comment.author.role}
               organisationRole={organisationRoles[comment.authorId]}
-              userId={comment.authorId}
               showAuthor={comment.authorId === reporterId}
               agentName={comment.agent?.name}
               className="font-bold text-zk-text"

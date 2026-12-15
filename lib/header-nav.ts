@@ -24,14 +24,19 @@ export function securityTabHref(project: ProjectRef | null): string {
   return project ? securityPath(project) : "/security";
 }
 
-/** An agent's public profile, addressed by its username (#agent-profile), unique across Ziki. */
-export function agentPageHref(username: string): string {
-  return `/agent/${encodeURIComponent(username)}`;
-}
+/** The sections of an agent's page its owner moves between (#agent-profile). */
+export type AgentPageTab = "general" | "work" | "instructions" | "activity" | "look";
 
-/** Where its owner edits the agent: its modal on My agents, where everything is edited in place (the old /agent/{username}/edit redirects here). */
-export function agentEditHref(username: string): string {
-  return agentModalHref(username);
+/**
+ * An agent's page, addressed by its username (#agent-profile), unique across Ziki: its profile for everyone, and where
+ * its owner manages it. `tab` opens one of its owner's sections; `connect` opens its connect panel at once.
+ */
+export function agentPageHref(username: string, { tab = "general", connect = false }: { tab?: AgentPageTab; connect?: boolean } = {}): string {
+  const query = new URLSearchParams();
+  if (tab !== "general") query.set("tab", tab);
+  if (connect) query.set("connect", "1");
+  const search = query.toString();
+  return `/agent/${encodeURIComponent(username)}${search ? `?${search}` : ""}`;
 }
 
 /** The leaderboard (Ranking); /leaderboard redirects here. Shown only in an organisation of more than one member. */
@@ -39,10 +44,6 @@ export const LEADERBOARD_HREF = "/workers";
 
 /** Every agent on Ziki (#agent-profile), and the owner's own under My agents. */
 export const AGENTS_DIRECTORY_HREF = "/agents";
-/** One of your agents, open in the modal on My agents; `connect` opens its key panel at once. */
-export function agentModalHref(username: string, connect = false): string {
-  return `/agents/mine?agent=${encodeURIComponent(username)}${connect ? "&connect=1" : ""}`;
-}
 /** The public agents directory (the marketplace) is hidden, and nothing links to it, until it launches. */
 export const AGENTS_DIRECTORY_OPEN = false;
 

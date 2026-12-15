@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
     if (request.headers.has("authorization")) {
       agent = await requireAgent(request);
       requireLevel(agent, "working");
-      if (agent.pausedAt) return NextResponse.json({ error: "This agent is paused by its owner." }, { status: 423 });
+      if (agent.inactiveAt) return NextResponse.json({ error: "This agent is inactive: its owner deactivated it. Stop working until they activate it again." }, { status: 423 });
       const budget = await consumeAgentBudget(
         { id: agent.agentId, burst: agent.burst, burstUntil: agent.burstUntil ?? null },
         "read",

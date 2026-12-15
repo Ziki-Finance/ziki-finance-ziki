@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
-import { agentModalHref } from "@/lib/header-nav";
+import { agentPageHref } from "@/lib/header-nav";
 import { setAgentUsernameAction } from "@/app/(app)/agent/[username]/actions";
 
 /**
@@ -31,7 +31,7 @@ export function AgentUsernameEdit({ agentId, username }: { agentId: string; user
       }
       toast(`Username is now @${result.username}.`, "success");
       setDraft(null);
-      router.replace(agentModalHref(result.username), { scroll: false });
+      router.replace(agentPageHref(result.username), { scroll: false });
     });
   }
 

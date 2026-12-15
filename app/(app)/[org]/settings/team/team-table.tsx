@@ -17,6 +17,7 @@ import { issuesPath, projectRef } from "@/lib/project-paths";
 import { revokeInviteAction } from "@/app/(app)/organisations/actions";
 import { removeProjectMemberAction } from "@/app/actions/project-join-requests";
 import { ManageAgentRolesDialog } from "./manage-agent-roles-dialog";
+import { MemberTypesDialog } from "./member-types-dialog";
 
 export type TeamMember = {
   id: string;
@@ -31,7 +32,12 @@ export type TeamMember = {
   agents: { id: string; name: string; level: AgentLevel }[];
   /** What they said when they joined (#join-questions): owners and admins only, null when unanswered or hidden. */
   joinedAs: string | null;
+  /** #category-access: the types of work hidden from them; owners and admins only, empty otherwise. */
+  hiddenTypeIds: string[];
 };
+
+/** An issue type of the organisation, for choosing the work a member may see (#category-access). */
+export type TeamIssueType = { id: string; name: string; security: boolean };
 
 /** An email invite nobody has accepted yet. */
 export type TeamInvite = { id: string; email: string; invitedByName: string; expiresAt: string };
@@ -187,6 +193,7 @@ export function TeamTable({
   ownerCount,
   canChangeRoles,
   canManage,
+  issueTypes,
 }: {
   organisationId: string;
   organisationName: string;
@@ -198,9 +205,13 @@ export function TeamTable({
   canChangeRoles: boolean;
   /** Owners and admins: remove people and revoke invites. */
   canManage: boolean;
+  /** The organisation's issue types, for owners and admins to choose what each member may see. */
+  issueTypes: TeamIssueType[];
 }) {
   const searchId = useId();
   const [managedMemberId, setManagedMemberId] = useState<string | null>(null);
+  const [typesMemberId, setTypesMemberId] = useState<string | null>(null);
+  const typesMember = canManage ? members.find((member) => member.id === typesMemberId) : undefined;
   const managedMember = canManage ? members.find((member) => member.id === managedMemberId) : undefined;
   const managedCollaborator = canManage && !managedMember
     ? collaborators.find((person) => person.userId === managedMemberId)
@@ -400,6 +411,8 @@ export function TeamTable({
                       isSelf={isSelf}
                       ownerCount={ownerCount}
                       onManageAgents={canManage && member.agents.length > 0 ? () => setManagedMemberId(member.id) : undefined}
+                      // Owners and admins always see every type, so only a member's can be chosen.
+                      onManageTypes={canManage && member.role === "member" && issueTypes.length > 0 ? () => setTypesMemberId(member.id) : undefined}
                     />
                   }
                 />
@@ -465,6 +478,15 @@ export function TeamTable({
           organisationId={organisationId}
           organisationName={organisationName}
           onClose={() => setManagedMemberId(null)}
+        />
+      ) : null}
+      {typesMember ? (
+        <MemberTypesDialog
+          key={typesMember.id}
+          userId={typesMember.id}
+          memberName={typesMember.name ?? typesMember.email ?? "This member"}
+          types={issueTypes.map((type) => ({ ...type, allowed: !typesMember.hiddenTypeIds.includes(type.id) }))}
+          onClose={() => setTypesMemberId(null)}
         />
       ) : null}
     </div>

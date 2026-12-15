@@ -1,28 +1,15 @@
 "use client";
 
 import { useToast } from "@/components/ui/toast";
-import { ConnectAgentModalButton } from "@/app/(app)/settings/agents/connect/connect-agent-modal";
 import { copyText } from "@/lib/clipboard";
 import { agentBootstrapMessage } from "@/lib/agents/bootstrap-message";
 import { agentsSecondaryBtn } from "@/app/(app)/settings/agents/agents-ui";
 
 /**
- * In the agent modal's toolbar: Copy key (its key for the organisation you are in) and Copy instructions (the key
+ * On its page, for its owner: Copy key (its key for the organisation you are in) and Copy instructions (the key
  * with the steps to paste into your AI coding assistant). Off, with the reason, while it has no key you can copy.
  */
-export function AgentCopyButtons({
-  agentId,
-  agentName,
-  apiKey,
-  organisationName,
-  startOpen,
-}: {
-  agentId: string;
-  agentName: string;
-  apiKey: string | null;
-  organisationName: string | null;
-  startOpen?: boolean;
-}) {
+export function AgentCopyButtons({ apiKey, organisationName }: { apiKey: string | null; organisationName: string | null }) {
   const toast = useToast();
   const why = apiKey ? undefined : "It has no key you can copy here yet: get one in its key panel.";
 
@@ -33,7 +20,6 @@ export function AgentCopyButtons({
 
   return (
     <div className="inline-flex flex-wrap gap-2">
-      <ConnectAgentModalButton agentId={agentId} agentName={agentName} startOpen={startOpen} />
       <button
         type="button"
         disabled={!apiKey}

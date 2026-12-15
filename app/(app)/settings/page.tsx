@@ -156,12 +156,6 @@ export default async function SettingsPage(props: {
                   <h2 className="m-0 text-2xl font-bold tracking-tight text-zk-text">Profile</h2>
                   <p className="org-settings-section-description">How you appear to everyone in the organisation.</p>
                 </div>
-                <Link
-                  href={`/users/${user.id}`}
-                  className="inline-flex items-center px-0 py-1 text-xs font-semibold text-zk-accent underline underline-offset-4 transition-colors hover:text-zk-blue focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-electric-blue focus-visible:ring-offset-2"
-                >
-                  See how others see you
-                </Link>
               </header>
               <section className="settings-profile-sheet" aria-label="Profile details">
                 <div className="settings-profile-row settings-profile-photo-row">

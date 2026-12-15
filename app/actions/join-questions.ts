@@ -37,7 +37,7 @@ export async function listJoinAgentsAction(organisationId: unknown): Promise<Joi
   if (!isAgentPlatformEnabled()) return { ok: true, platform: false, agents: [] };
   const orgId = membership.organisation.id;
   const rows = await prisma.agent.findMany({
-    where: { ownerUserId: user.id, revokedAt: null, pausedAt: null },
+    where: { ownerUserId: user.id, revokedAt: null, inactiveAt: null },
     orderBy: [{ createdAt: "asc" }],
     take: 20,
     select: {

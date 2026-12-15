@@ -178,10 +178,10 @@ describe("abandon votes (#abandon)", () => {
     expect(abandonVoteSchema.safeParse({}).success).toBe(false);
     expect(abandonVoteSchema.safeParse({ summary: "Gone.", votes: 5 }).success).toBe(false);
   });
-  it("refuses a vote on a paused agent's claim, so a pause can't lose the work", async () => {
+  it("refuses a vote on an inactive agent's claim, so being inactive can't lose the work", async () => {
     mocks.inProgressWork.mockResolvedValue({
       bug: { id: "b8", projectId: "p1", updatedAt: lastUpdate },
-      claim: { id: "claim-1", agentId: "agent-owner-cara", beneficiaryUserId: "owner-cara", agent: { ownerUserId: "owner-cara", pausedAt: new Date() } },
+      claim: { id: "claim-1", agentId: "agent-owner-cara", beneficiaryUserId: "owner-cara", agent: { ownerUserId: "owner-cara", inactiveAt: new Date() } },
       lastUpdate,
     });
     await expect(voteAbandoned(manager(), "p1", "b8", { summary: "No progress since the last check." })).rejects.toMatchObject({ status: 409 });

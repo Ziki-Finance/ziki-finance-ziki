@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 
 /**
@@ -53,9 +52,7 @@ export function RankingRow({
         </span>
         <span className="flex min-w-0 flex-1 items-center gap-3">
           <Avatar name={member.name} image={member.image} size="md" className="!h-9 !w-9 text-[13px] font-extrabold" />
-          <Link href={`/users/${member.id}`} className="truncate text-[15px] font-semibold text-zk-text hover:underline">
-            {member.name}
-          </Link>
+          <span className="truncate text-[15px] font-semibold text-zk-text">{member.name}</span>
           {isYou ? (
             <span className="rounded-full bg-electric-blue-strong px-2 py-0.5 text-[11px] font-extrabold text-white">You</span>
           ) : null}

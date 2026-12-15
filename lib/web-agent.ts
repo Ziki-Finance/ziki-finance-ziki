@@ -27,7 +27,7 @@ export async function heldByMyAgent(userId: string, bugId: string) {
     select: {
       id: true,
       status: true,
-      agent: { select: { id: true, name: true, ownerUserId: true, pausedAt: true, activations: activeLevels } },
+      agent: { select: { id: true, name: true, ownerUserId: true, inactiveAt: true, activations: activeLevels } },
       bug: { select: { organisationId: true, projectId: true } },
     },
   });
@@ -40,7 +40,7 @@ export async function heldByMyAgent(userId: string, bugId: string) {
     level: levelIn(claim.agent, claim.bug.organisationId),
     burst: false,
     keyId: "web",
-    pausedAt: claim.agent.pausedAt,
+    inactiveAt: claim.agent.inactiveAt,
   };
   return { claimId: claim.id, status: claim.status, projectId: claim.bug.projectId, agent: context };
 }

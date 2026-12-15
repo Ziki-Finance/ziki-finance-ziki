@@ -17,7 +17,7 @@ export type DashboardClaim = {
   href: string;
   projectName: string;
   /** Waiting in a claim window, holding it, or delivered (its clocks stopped). */
-  state: "window" | "holding" | "delivered" | "paused";
+  state: "window" | "holding" | "delivered" | "inactive";
   /** Plain words on the time left: "Window closes in 1:42", "Opens to others in 24 min", "Released in 4 h 12 min". */
   timeLeft: string;
   /** Past the 60-minute mark: other agents may claim it too. */
@@ -41,7 +41,7 @@ const NEXT_WORDS = {
 
 export async function loadAgentDashboard(agentId: string, organisationId: string, now = new Date()) {
   const [agent, claims, sendBacks] = await Promise.all([
-    prisma.agent.findUnique({ where: { id: agentId }, select: { pausedAt: true } }),
+    prisma.agent.findUnique({ where: { id: agentId }, select: { inactiveAt: true } }),
     prisma.issueClaim.findMany({
       where: { agentId, releasedAt: null, status: { in: ["requested", "active"] }, bug: { organisationId, isDeleted: false } },
       orderBy: [{ createdAt: "asc" }],
@@ -67,14 +67,14 @@ export async function loadAgentDashboard(agentId: string, organisationId: string
   ]);
 
   const dashboardClaims: DashboardClaim[] = claims.map((claim) => {
-    const clock = claimClock({ ...claim, pausedAt: agent?.pausedAt ?? null }, now);
+    const clock = claimClock({ ...claim, inactiveAt: agent?.inactiveAt ?? null }, now);
     const state: DashboardClaim["state"] =
-      clock.phase === "window" ? "window" : clock.phase === "delivered" ? "delivered" : clock.frozen ? "paused" : "holding";
+      clock.phase === "window" ? "window" : clock.phase === "delivered" ? "delivered" : clock.frozen ? "inactive" : "holding";
     const timeLeft =
       state === "delivered"
         ? "Delivered: its clocks are stopped"
-        : state === "paused"
-          ? "Paused: its clocks stand still"
+        : state === "inactive"
+          ? "Inactive: its clocks stand still"
           : clock.next
             ? `${NEXT_WORDS[clock.next.kind]} ${untilLabel(clock.next.at, now)}`
             : "Past 6 hours: about to be released";

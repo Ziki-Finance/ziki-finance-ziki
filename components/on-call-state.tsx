@@ -1,10 +1,10 @@
 import type { OnCallState } from "@/lib/security-checks/on-call";
 
-/** The dot beside a state: green online, orange quiet, grey when paused or without agents. The word beside it says the same, so colour is never the only sign. */
+/** The dot beside a state: green online, orange quiet, grey when inactive or without agents. The word beside it says the same, so colour is never the only sign. */
 const DOT: Record<OnCallState, string> = {
   Online: "bg-zk-ok-fg",
   Quiet: "bg-[#ea580c]",
-  Paused: "bg-zk-muted",
+  Inactive: "bg-zk-muted",
   "No agents": "bg-zk-muted",
 };
 

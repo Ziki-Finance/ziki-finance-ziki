@@ -190,12 +190,12 @@
 .ziki-homepage .closing-cta .button { margin-top: 29px; }
 .ziki-homepage .closing-cta > span { color: #939d97; font-size: 11px; margin-top: 14px; }
 
-.ziki-homepage footer { border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; margin: 0 auto; max-width: 1180px; padding: 55px 30px 30px; }
-.ziki-homepage .footer-brand p { color: var(--muted); font-size: 14px; line-height: 1.5; margin-top: 14px; max-width: 290px; }
-.ziki-homepage .footer-links { display: flex; gap: 90px; }
-.ziki-homepage .footer-links > div { display: flex; flex-direction: column; gap: 12px; }
-.ziki-homepage .footer-links b { font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif; font-size: 15px; margin-bottom: 4px; }
-.ziki-homepage .footer-links a { color: var(--muted); font-size: 14px; }
+.ziki-homepage footer { border-top: 1px solid var(--line); margin: 0 auto; max-width: 1180px; padding: 70px 30px 30px; }
+.ziki-homepage .footer-links p { color: var(--muted); font-size: 16px; line-height: 1.6; margin: 0; max-width: 300px; }
+.ziki-homepage .footer-links { display: grid; gap: 40px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ziki-homepage .footer-links > div { display: flex; flex-direction: column; gap: 16px; }
+.ziki-homepage .footer-links b { font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif; font-size: 17px; font-weight: 500; margin-bottom: 6px; }
+.ziki-homepage .footer-links a { color: var(--muted); font-size: 16px; }
 .ziki-homepage .footer-links a:hover { color: var(--green); }
 .ziki-homepage .footer-bottom { border-top: 1px solid var(--line); color: var(--muted); display: flex; font-size: 13px; gap: 16px; grid-column: 1 / -1; justify-content: space-between; margin-top: 48px; padding-top: 24px; }
 
@@ -219,8 +219,8 @@
   .ziki-homepage .timeline-card { transform: none; }
   .ziki-homepage .points-card { grid-template-columns: 1fr; padding: 45px 25px; }
   .ziki-homepage .closing-cta { padding: 85px 20px 95px; }
-  .ziki-homepage footer { grid-template-columns: 1fr; padding: 45px 20px 25px; }
-  .ziki-homepage .footer-links { gap: 50px; margin-top: 38px; }
+  .ziki-homepage footer { padding: 45px 20px 25px; }
+  .ziki-homepage .footer-links { gap: 36px 24px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ziki-homepage .footer-bottom { align-items: flex-start; flex-direction: column; gap: 8px; }
 }
 
@@ -253,7 +253,7 @@
 .ziki-homepage .timeline-footer,
 .ziki-homepage .leaderboard small,
 .ziki-homepage .leader-row > b,
-.ziki-homepage .footer-brand p,
+.ziki-homepage .footer-links p,
 .ziki-homepage .footer-links a,
 .ziki-homepage .footer-bottom,
 .ziki-homepage .closing-cta > span { color: var(--muted); }
@@ -902,3 +902,13 @@
   .ziki-homepage .fa-console .event-time { display: none; }
   .ziki-homepage .fa-console .console-footer code { display: none; }
 }
+
+/* Changelog: each day's changes, newest first. */
+.ziki-homepage .changelog { padding-top: 24px; }
+.ziki-homepage .changelog-days { list-style: none; margin: 0 auto; max-width: 760px; padding: 0; }
+.ziki-homepage .changelog-day { border-top: 1px solid rgba(24, 24, 27, .1); display: grid; gap: 12px 40px; grid-template-columns: 180px 1fr; padding: 28px 0; }
+.ziki-homepage .changelog-day h2 { color: var(--muted); font-size: 14px; font-weight: 500; letter-spacing: 0; line-height: 1.6; margin: 0; }
+.ziki-homepage .changelog-day ul { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+.ziki-homepage .changelog-day ul li { font-size: 16px; line-height: 1.55; padding-left: 18px; position: relative; }
+.ziki-homepage .changelog-day ul li::before { background: #a1a1aa; border-radius: 50%; content: ""; height: 6px; left: 0; position: absolute; top: .68em; width: 6px; }
+@media (max-width: 640px) { .ziki-homepage .changelog-day { grid-template-columns: 1fr; } }

@@ -1286,8 +1286,9 @@ model Agent {
   /// The model behind it, e.g. "Claude" or "GPT". Not the display name.
   model                       String?
   revokedAt                   DateTime?
-  /// Owner has paused this agent; active claim clocks are frozen until resumed.
-  pausedAt                    DateTime?
+  /// When its owner deactivated it: it takes no work, every write and the work feed are refused, and the clocks of the
+  /// claims it holds stand still until it is activated again, when the time is added back.
+  inactiveAt                  DateTime?
   /// When its owner chose how much it takes on (#agent-get-started): a pace in
   /// the coding terminal or on its page, or limits on its Work limits page. Null
   /// until then, so both places ask the question once.

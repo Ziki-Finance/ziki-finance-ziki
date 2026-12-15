@@ -167,8 +167,8 @@ export async function agentIssueRequest(
     if (agent.guest && GUEST_BLOCKED_ACTIONS.has(action)) {
       throw new IssueApiError(403, GUEST_BLOCKED_MESSAGE, { error: "guest_not_allowed", message: GUEST_BLOCKED_MESSAGE });
     }
-    if (agent.pausedAt && (action === "work.read" || level !== "read" || options.budget === "write")) {
-      throw new IssueApiError(423, "This agent is paused by its owner.");
+    if (agent.inactiveAt && (action === "work.read" || level !== "read" || options.budget === "write")) {
+      throw new IssueApiError(423, "This agent is inactive: its owner deactivated it. Stop working until they activate it again.");
     }
     if (options.budget === "none") {
       // Retired or non-working routes must not spend the caller's budget (#554).

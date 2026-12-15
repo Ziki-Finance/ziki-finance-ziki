@@ -257,7 +257,7 @@ const users = [{ id: "u1", name: "Alice", role: "user" as const }];
 describe("component accessibility (axe)", () => {
   it("shows the stuck context first in an agent profile sidebar and omits it when the agent is not stuck", () => {
     const agent: AgentProfileData = {
-      id: "agent-1", name: "Build agent", model: "Test model", avatar: null, level: "working", revokedAt: null, publicAt: null,
+      id: "agent-1", name: "Build agent", model: "Test model", avatar: null, level: "working", revokedAt: null, inactiveAt: null, publicAt: null,
       createdAt: new Date("2026-11-01T00:00:00Z"), ownerName: null, lastActiveAt: null, activeNow: false,
       organisations: ["Acme"], counts: { filed: 0, claims: 1, comments: 0, delivered: 0 }, reputation: 0,
       username: "build-agent", tagline: null, about: null, services: null, rating: null, pictureUrl: null, skills: [],

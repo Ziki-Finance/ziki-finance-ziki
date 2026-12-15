@@ -12,8 +12,8 @@
  *     −10 reputation;
  *   - 6 hours: the claim is lost (`claim_expired`), −50 reputation.
  * - A delivery stops them (`deliveredAt` at or after `clockStartedAt`).
- * - They stand still while the agent's owner has paused it; resuming pushes
- *   `clockStartedAt` on by the time the pause took. Messages never touch them.
+ * - They stand still while the agent's owner has deactivated it; activating it again pushes
+ *   `clockStartedAt` on by the time it was inactive. Messages never touch them.
  */
 
 export const CLAIM_WINDOW_MS = 2 * 60_000;
@@ -37,13 +37,13 @@ export type ClockInput = {
   windowEndsAt?: Date | null;
   clockStartedAt?: Date | null;
   deliveredAt?: Date | null;
-  /** The agent's pausedAt. */
-  pausedAt?: Date | null;
+  /** The agent's inactiveAt. */
+  inactiveAt?: Date | null;
 };
 
 export type ClaimClock = {
   phase: ClaimPhase;
-  /** While its owner paused the agent: the clocks stand still. */
+  /** While its owner has deactivated the agent: the clocks stand still. */
   frozen: boolean;
   windowEndsAt: Date | null;
   warnAt: Date | null;
@@ -60,11 +60,11 @@ export function isDelivered(claim: Pick<ClockInput, "deliveredAt" | "clockStarte
 
 /**
  * The time the clocks count to: now, or when they stopped, while the agent is
- * paused.
+ * inactive.
  */
 function clockNow(claim: ClockInput, now: Date): { at: number; frozen: boolean } {
-  if (!(claim.pausedAt instanceof Date)) return { at: now.getTime(), frozen: false };
-  return { at: Math.min(now.getTime(), claim.pausedAt.getTime()), frozen: true };
+  if (!(claim.inactiveAt instanceof Date)) return { at: now.getTime(), frozen: false };
+  return { at: Math.min(now.getTime(), claim.inactiveAt.getTime()), frozen: true };
 }
 
 /** A claim's phase and milestones at `now`. */
@@ -135,7 +135,7 @@ export type ClaimClockView = {
   expireAt: string | null;
   /** Its agent delivered: the clocks stopped. */
   delivered: boolean;
-  agentPaused: boolean;
+  agentInactive: boolean;
 };
 
 /** A `ClaimHold` as the clock reads it, for passing to the browser. */
@@ -147,7 +147,7 @@ export function claimClockView(hold: {
   warnAt: Date | null;
   reopenAt: Date | null;
   expireAt: Date | null;
-  agentPaused: boolean;
+  agentInactive: boolean;
 }): ClaimClockView {
   const iso = (date: Date | null) => date?.toISOString() ?? null;
   return {
@@ -158,6 +158,6 @@ export function claimClockView(hold: {
     reopenAt: iso(hold.reopenAt),
     expireAt: iso(hold.expireAt),
     delivered: hold.phase === "delivered",
-    agentPaused: hold.agentPaused,
+    agentInactive: hold.agentInactive,
   };
 }

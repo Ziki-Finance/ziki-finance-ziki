@@ -20,10 +20,4 @@ test.describe("not-found pages", () => {
     const response = await page.goto("/agents?page=999");
     expect(response?.status()).toBe(404);
   });
-
-  test("a person who doesn't exist", async ({ page }) => {
-    await page.goto("/users/no-such-person-e2e");
-    await expect(page.getByRole("heading", { name: /person/i }).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: /ranking/i }).first()).toBeVisible();
-  });
 });

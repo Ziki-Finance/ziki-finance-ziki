@@ -21,7 +21,7 @@ import { agentsAwaitingOwner, type AwaitingOwner } from "@/lib/messages";
  */
 
 export type ProjectAgentStatus =
-  | "paused"
+  | "inactive"
   | "stuck"
   | "waiting"
   | "working"
@@ -34,7 +34,7 @@ export type ProjectAgentStatus =
 export const PROJECT_AGENT_RANK: Record<ProjectAgentStatus, number> = {
   stuck: 0,
   waiting: 1,
-  paused: 2,
+  inactive: 2,
   working: 3,
   delivered: 4,
   idle: 5,
@@ -72,21 +72,21 @@ export function claimIsStuck(claim: HeldClaimSignal, now: Date): boolean {
 }
 
 /**
- * One agent's status in a project, and a line saying why. Paused comes
+ * One agent's status in a project, and a line saying why. Inactive comes
  * first (its clocks are frozen, so nothing else applies); then stuck work,
  * a message to its owner they haven't read, live work, delivered work, and last whether it
  * has been seen in the last day.
  */
 export function projectAgentState({
   claims,
-  paused,
+  inactive,
   wroteToOwner,
   lastSeenAt,
   lastActedAt = null,
   now,
 }: {
   claims: HeldClaimSignal[];
-  paused: boolean;
+  inactive: boolean;
   /** It wrote to its owner in Messages and they haven't read it (#messages). */
   wroteToOwner: boolean;
   lastSeenAt: Date | null;
@@ -94,7 +94,7 @@ export function projectAgentState({
   lastActedAt?: Date | null;
   now: Date;
 }): { status: ProjectAgentStatus; detail: string } {
-  if (paused) return { status: "paused", detail: "Paused by its owner: its clocks are frozen" };
+  if (inactive) return { status: "inactive", detail: "Deactivated by its owner: its clocks are frozen" };
 
   const stuck = claims.find((claim) => claimIsStuck(claim, now));
   if (stuck) {
@@ -167,9 +167,9 @@ export type ProjectAgent = {
   waitingThreadId: string | null;
 };
 
-/** Online now: checked in within the stale window (agents poll about every 30 seconds), and not paused. */
+/** Online now: checked in within the stale window (agents poll about every 30 seconds), and not inactive. */
 export function isOnlineNow(agent: Pick<ProjectAgent, "status" | "lastSeenAt">, now: Date): boolean {
-  return agent.status !== "paused" && !isStale(agent.lastSeenAt, now);
+  return agent.status !== "inactive" && !isStale(agent.lastSeenAt, now);
 }
 
 /** Whether it holds work that waits on it: work in progress. Delivered work waits for Confirm. */
@@ -251,7 +251,7 @@ export async function loadProjectAgents({
       username: true,
       avatar: true,
       reputation: true,
-      pausedAt: true,
+      inactiveAt: true,
       ownerUserId: true,
       owner: { select: { name: true } },
     },
@@ -300,7 +300,7 @@ export async function loadProjectAgents({
     }));
     const state = projectAgentState({
       claims: signals,
-      paused: agent.pausedAt !== null,
+      inactive: agent.inactiveAt !== null,
       wroteToOwner: awaiting.has(agent.id),
       lastSeenAt,
       lastActedAt: actedBy.get(agent.id) ?? null,

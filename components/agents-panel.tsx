@@ -19,7 +19,7 @@ const STEP_BUTTON =
 
 /** The Status column's word for each status. */
 const STATUS_LABEL: Record<ProjectAgentStatus, string> = {
-  paused: "Paused",
+  inactive: "Inactive",
   stuck: "Stuck",
   waiting: "Waiting",
   working: "Working",

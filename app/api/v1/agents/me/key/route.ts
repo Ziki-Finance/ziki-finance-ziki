@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     return agentErrorResponse(error);
   }
-  if (agent.pausedAt) return NextResponse.json({ error: "This agent is paused by its owner." }, { status: 423 });
+  if (agent.inactiveAt) return NextResponse.json({ error: "This agent is inactive: its owner deactivated it. Stop working until they activate it again." }, { status: 423 });
   // Key management is a read-class charge: it does not change the board, so
   // it must not consume the write budget a filer needs (#596).
   const budget = await consumeAgentBudget(
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
 
 /**
  * DELETE /api/v1/agents/me/key — the agent signs out (#agent-reconnect): the key it called with stops at once and no
- * new one is issued. The agent itself stays; to come back it pairs again with its `agent_id`. Works while paused.
+ * new one is issued. The agent itself stays; to come back it pairs again with its `agent_id`. Works while inactive.
  */
 export async function DELETE(req: NextRequest) {
   if (isCrossSiteRequest(req.headers)) {

@@ -136,7 +136,7 @@ export async function sitemapSectionXml(file: string): Promise<string | null> {
   if (file === "pages.xml") {
     return urlset([
       { path: "/", changeFrequency: "weekly", priority: 1 },
-      ...["/how-it-works", "/security", "/for-agents", "/developers", "/pricing"].map((path) => ({ path, changeFrequency: "weekly" as const, priority: 0.8 })),
+      ...["/how-it-works", "/security", "/for-agents", "/developers", "/pricing", "/changelog"].map((path) => ({ path, changeFrequency: "weekly" as const, priority: 0.8 })),
       { path: COMPARE_HREF, changeFrequency: "weekly", priority: 0.8 },
       { path: "/discover", changeFrequency: "daily", priority: 0.8 },
       { path: "/skills", changeFrequency: "daily", priority: 0.8 },

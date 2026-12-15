@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { replaceAgentSkillTagsInOrganisation } from "@/lib/agents/profile";
 import { redirect } from "next/navigation";
-import { agentEditHref } from "@/lib/header-nav";
+import { agentPageHref } from "@/lib/header-nav";
 import { requireUser } from "@/lib/auth-helpers";
 import { isAgentPlatformEnabled } from "@/lib/feature-flags";
 import { setAgentInstructions } from "@/lib/agent-brief";
+import { setAgentInactive, type SetAgentInactiveResult } from "@/lib/agents/inactive";
 import { checkAgentUsername, renameAgent, replaceAgentSkillsAsPerson, setAgentAvatar, setAgentPublic, updateAgentProfileAsPerson } from "@/lib/agents/registry";
 
 /** Standing instructions and profile changes for an agent (#605). The lib checks who may make them. */
@@ -49,6 +50,17 @@ export async function renameAgentAction(agentId: unknown, name: unknown): Promis
   if (!result.ok) return result;
   // The name shows in the header's Agents menu on every page.
   revalidatePath("/", "layout");
+  return result;
+}
+
+/** Deactivate the agent from its page, or activate it again (#agent-inactive). Its owner only. */
+export async function setAgentInactiveAction(agentId: unknown, inactive: unknown): Promise<SetAgentInactiveResult> {
+  if (!isAgentPlatformEnabled()) return { ok: false, error: PLATFORM_OFF };
+  if (typeof agentId !== "string" || !agentId || typeof inactive !== "boolean") return { ok: false, error: "Invalid agent." };
+  const user = await requireUser();
+  const result = await setAgentInactive(user, agentId, inactive);
+  // Its state shows on its page, its card on My agents and the agents bar.
+  if (result.ok) revalidatePath("/", "layout");
   return result;
 }
 
@@ -108,7 +120,7 @@ export async function updateAgentProfileAction(
   revalidatePath("/", "layout");
   // The edit page is addressed by the username: a new one moves it, so send the
   // browser there now. Re-rendering the old address would answer 404.
-  if (result.username !== text("currentUsername")) redirect(agentEditHref(result.username));
+  if (result.username !== text("currentUsername")) redirect(agentPageHref(result.username));
   return { ok: true, username: result.username };
 }
 

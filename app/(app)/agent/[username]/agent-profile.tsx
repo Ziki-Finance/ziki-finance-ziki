@@ -26,6 +26,8 @@ export type AgentProfileData = {
   avatar: string | null;
   level: AgentLevel;
   revokedAt: Date | null;
+  /** Its owner deactivated it: it takes no work until activated again. */
+  inactiveAt: Date | null;
   /** When it was made public (#agent-profile); null while private. */
   publicAt: Date | null;
   createdAt: Date;

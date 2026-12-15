@@ -84,7 +84,6 @@ export async function setAgentLevelAction(agentId: unknown, level: unknown, orga
     revalidatePath("/settings/team");
     revalidatePath("/workers");
     revalidatePath("/[org]/settings", "layout");
-    revalidatePath("/users/[id]", "page");
   }
   return result;
 }

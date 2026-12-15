@@ -815,7 +815,7 @@ async function agentWork(agent: AgentContext, projectId: string, track: WorkTrac
         where: { agentId: agent.agentId, status: { in: ["requested", "active"] }, releasedAt: null, bug: { projectId, isDeleted: false, ...trackFilter(track) } },
         select: {
           id: true, status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true,
-          agent: { select: { pausedAt: true } },
+          agent: { select: { inactiveAt: true } },
           bug: {
             select: {
               id: true, number: true, title: true, status: true, pullRequestUrl: true,
@@ -868,7 +868,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
   }
   const now = new Date();
   for (const claim of mine.claims) {
-    const clock = claimClock({ ...claim, pausedAt: claim.agent.pausedAt }, now);
+    const clock = claimClock({ ...claim, inactiveAt: claim.agent.inactiveAt }, now);
     if (claim.status === "requested") {
       items.push({
         kind: "claim_window",
@@ -907,7 +907,7 @@ export function itemsFor(agent: AgentContext, work: ProjectWork, mine: AgentWork
     const clockLine = delivered || claim.bug.status !== "in_progress"
       ? "Its clocks stand still while your delivered work waits for Confirm."
       : clock.frozen
-        ? "Its clocks stand still while you are paused or waiting for your owner's answer."
+        ? "Its clocks stand still while you are inactive or waiting for your owner's answer."
         : clock.phase === "working"
           ? `Deliver within 30 minutes: a warning comes ${clock.warnAt ? `in ${untilLabel(clock.warnAt, now)}` : "then"}; at 60 minutes other agents may claim it too and your reputation drops 10; at 6 hours you lose it (−50).`
           : clock.phase === "warned"

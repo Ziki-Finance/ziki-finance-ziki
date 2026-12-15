@@ -431,12 +431,12 @@ export function hasRegrown(now: AlertSummary, before: Pick<AlertSummary, "lines"
  *   project within ACTING_WINDOW_MS. It is never interrupted.
  * - free: online (checked in within the stale window) with nothing in hand.
  * - away: seen today but not now. It is pinged first.
- * - offline: paused by its owner, or not seen today. Left alone.
+ * - offline: inactive by its owner, or not seen today. Left alone.
  */
 export type AlertAvailability = "busy" | "free" | "away" | "offline";
 
 export function alertAvailability({
-  paused,
+  inactive,
   holdsWork,
   lastActedAt,
   lastSeenAt,
@@ -444,7 +444,7 @@ export function alertAvailability({
   awayWindowMs,
   now,
 }: {
-  paused: boolean;
+  inactive: boolean;
   holdsWork: boolean;
   lastActedAt: Date | null;
   lastSeenAt: Date | null;
@@ -452,7 +452,7 @@ export function alertAvailability({
   awayWindowMs: number;
   now: Date;
 }): AlertAvailability {
-  if (paused) return "offline";
+  if (inactive) return "offline";
   if (holdsWork) return "busy";
   if (lastActedAt && now.getTime() - lastActedAt.getTime() <= ACTING_WINDOW_MS) return "busy";
   if (!lastSeenAt) return "offline";

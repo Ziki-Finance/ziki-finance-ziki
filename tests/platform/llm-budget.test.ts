@@ -318,8 +318,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const agentA = { agentId: "agent-a", name: "Ada's agent", ownerId: "ada", organisationId: "org-a", level: "working", burst: false, keyId: "key-a", pausedAt: null };
-const agentB = { agentId: "agent-b", name: "Bea's agent", ownerId: "bea", organisationId: "org-b", level: "working", burst: false, keyId: "key-b", pausedAt: null };
+const agentA = { agentId: "agent-a", name: "Ada's agent", ownerId: "ada", organisationId: "org-a", level: "working", burst: false, keyId: "key-a", inactiveAt: null };
+const agentB = { agentId: "agent-b", name: "Bea's agent", ownerId: "bea", organisationId: "org-b", level: "working", burst: false, keyId: "key-b", inactiveAt: null };
 
 const ticketBody = (overrides: Record<string, unknown> = {}) => ({
   title: typed.title,
@@ -360,7 +360,7 @@ beforeEach(() => {
   store.changes = [];
   store.locks = new Map();
   store.lockCalls = 0;
-  agents.byToken = { "key-a": agentA, "key-b": agentB, "key-revoked": "revoked", "key-paused": { ...agentA, agentId: "agent-p", pausedAt: new Date() } };
+  agents.byToken = { "key-a": agentA, "key-b": agentB, "key-revoked": "revoked", "key-inactive": { ...agentA, agentId: "agent-p", inactiveAt: new Date() } };
   vi.stubEnv("ZIKI_CLAUDE_API_KEY", "sk-ant-test");
   claude.parse.mockReset().mockResolvedValue(answer());
   rateBudget.consume.mockReset().mockResolvedValue({ allowed: true, kind: "write", limit: 60, remaining: 59 });
@@ -721,10 +721,10 @@ describe("POST /api/v1/issues/llm-structured", () => {
     expect(report.totalToday.costMicroUsd).toBe(USAGE_COST);
   });
 
-  it("refuses a revoked or unknown key (401) and a paused agent (423) before any call", async () => {
+  it("refuses a revoked or unknown key (401) and an inactive agent (423) before any call", async () => {
     expect((await postLlm(ticketBody(), { token: "key-revoked" })).status).toBe(401);
     expect((await postLlm(ticketBody(), { token: "nope" })).status).toBe(401);
-    expect((await postLlm(ticketBody(), { token: "key-paused" })).status).toBe(423);
+    expect((await postLlm(ticketBody(), { token: "key-inactive" })).status).toBe(423);
     expect(claude.parse).not.toHaveBeenCalled();
     expect(usages()).toEqual([]);
   });

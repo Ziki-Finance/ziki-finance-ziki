@@ -40,15 +40,20 @@ export function AgentDeleteButton({
   agentId,
   agentName,
   afterDelete,
+  variant = "danger",
+  className = "",
 }: {
   agentId: string;
   agentName: string;
   /** Where to go once it is deleted; stays on the page when left out. */
   afterDelete?: string;
+  /** Full red, or the quieter outlined one beside other controls. */
+  variant?: "danger" | "danger-secondary";
+  className?: string;
 }) {
   const { remove, pending } = useDeleteAgent(agentId, agentName, afterDelete);
   return (
-    <Button type="button" variant="danger" onClick={remove} disabled={pending}>
+    <Button type="button" variant={variant} onClick={remove} disabled={pending} className={className}>
       {pending ? "Deleting…" : "Delete agent"}
     </Button>
   );

@@ -42,7 +42,7 @@ export type AgentContext = {
   burst: boolean;
   /** When the higher budget lapses; null means no expiry (#596). */
   burstUntil?: Date | null;
-  pausedAt?: Date | null;
+  inactiveAt?: Date | null;
   /** The key used for this call, so rotation can revoke exactly it. */
   keyId: string;
   /** This call runs in a workspace where the agent is an on-call guest (D2). */
@@ -96,7 +96,7 @@ export async function requireAgent(request: HeaderSource, { checkIn = false } = 
           name: true,
           ownerUserId: true,
           revokedAt: true,
-          pausedAt: true,
+          inactiveAt: true,
           owner: { select: { role: true, memberships: { select: { organisationId: true } } } },
           // Its live on-call guest stays, read with the key so other agents pay nothing extra.
           activations: { where: LIVE_GUEST, select: { organisationId: true, burst: true, burstUntil: true } },
@@ -174,7 +174,7 @@ export async function requireAgent(request: HeaderSource, { checkIn = false } = 
     ownerRole: guestStay ? null : (agent.owner.role ?? null),
     burst: guestStay ? guestStay.burst : activation.burst,
     burstUntil: (guestStay ? guestStay.burstUntil : activation.burstUntil) ?? null,
-    pausedAt: agent.pausedAt ?? null,
+    inactiveAt: agent.inactiveAt ?? null,
     keyId: key.id,
     ...(guestStay ? { guest: true } : {}),
   };

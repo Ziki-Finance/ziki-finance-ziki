@@ -26,7 +26,7 @@ export type OnCallPerson = { userId: string; agentIds: string[] };
 /**
  * Up to `n` free on-call people, at random, each with every agent of theirs
  * that isn't revoked. Free means on call, with at least one agent that isn't
- * paused and was seen in the last ON_CALL_QUIET_AFTER_MS (not quiet), and a
+ * inactive and was seen in the last ON_CALL_QUIET_AFTER_MS (not quiet), and a
  * guest in fewer than GUEST_WORKSPACES_PER_PERSON workspaces. `excludeUserIds`
  * keeps, for example, the workspace's own creator out.
  */
@@ -41,7 +41,7 @@ export async function pickFreeOnCallPeople(
     where: {
       onCallAt: { not: null },
       id: { notIn: excludeUserIds },
-      agents: { some: { revokedAt: null, pausedAt: null, apiKeys: { some: { revokedAt: null, lastUsedAt: { gte: since } } } } },
+      agents: { some: { revokedAt: null, inactiveAt: null, apiKeys: { some: { revokedAt: null, lastUsedAt: { gte: since } } } } },
     },
     select: {
       id: true,

@@ -35,6 +35,6 @@ export async function setMemberTypeAccessAction(
   if (allowed) hidden.delete(typeId);
   else hidden.add(typeId);
   await prisma.membership.update({ where: { id: membership.id }, data: { hiddenTypeIds: [...hidden] } });
-  revalidatePath(`/users/${userId}`);
+  revalidatePath("/[org]/settings/team", "page");
   return { ok: true };
 }

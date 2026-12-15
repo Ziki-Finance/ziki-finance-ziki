@@ -22,7 +22,7 @@ export type GetStartedState = {
 /**
  * The work Ziki has picked out for the agent
  * (its open work alert in the organisation the owner is in). Null while the
- * agent is paused.
+ * agent is inactive.
  */
 export async function loadGetStarted(
   agent: { id: string; name: string },
@@ -31,7 +31,7 @@ export async function loadGetStarted(
   const [row, alertRow] = await Promise.all([
     prisma.agent.findUnique({
       where: { id: agent.id },
-      select: { pausedAt: true },
+      select: { inactiveAt: true },
     }),
     prisma.workAlert.findFirst({
       where: { agentId: agent.id, organisationId, status: "sent", endedAt: null },
@@ -39,7 +39,7 @@ export async function loadGetStarted(
       include: { project: { select: { id: true, name: true } } },
     }),
   ]);
-  if (!row || row.pausedAt) return null;
+  if (!row || row.inactiveAt) return null;
 
   let alert: GetStartedAlert | null = null;
   if (alertRow) {

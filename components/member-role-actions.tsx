@@ -49,6 +49,7 @@ export function MemberRoleActions({
   ownerCount,
   layout = "buttons",
   onManageAgents,
+  onManageTypes,
 }: {
   organisationId: string;
   organisationName: string;
@@ -62,6 +63,8 @@ export function MemberRoleActions({
   ownerCount: number;
   layout?: "buttons" | "menu";
   onManageAgents?: () => void;
+  /** #category-access: opens the types of work they may see. */
+  onManageTypes?: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -174,7 +177,7 @@ export function MemberRoleActions({
     });
   }
 
-  if (actions.length === 0 && !(layout === "menu" && onManageAgents)) {
+  if (actions.length === 0 && !(layout === "menu" && (onManageAgents || onManageTypes))) {
     return layout === "menu" ? null : <span className="text-xs text-zk-muted">—</span>;
   }
 
@@ -187,7 +190,7 @@ export function MemberRoleActions({
   if (layout === "menu") {
     return (
       <div className="flex flex-col items-end gap-1">
-        <MemberActionsMenu userName={userName} actions={actions} pending={pending} onSelect={perform} onManageAgents={onManageAgents} />
+        <MemberActionsMenu userName={userName} actions={actions} pending={pending} onSelect={perform} onManageAgents={onManageAgents} onManageTypes={onManageTypes} />
         {errorLine}
       </div>
     );
@@ -214,12 +217,14 @@ export function MemberActionsMenu<Action extends { key: string; label: string; d
   pending,
   onSelect,
   onManageAgents,
+  onManageTypes,
 }: {
   userName: string;
   actions: Action[];
   pending: boolean;
   onSelect: (action: Action) => void;
   onManageAgents?: () => void;
+  onManageTypes?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -305,12 +310,21 @@ export function MemberActionsMenu<Action extends { key: string; label: string; d
               Manage agent roles
             </button>
           ) : null}
+          {onManageTypes ? (
+            <button type="button" role="menuitem" aria-haspopup="dialog" className={`${row} text-zk-text`} onClick={() => {
+              setOpen(false);
+              button.current?.focus();
+              onManageTypes();
+            }}>
+              Work they can see
+            </button>
+          ) : null}
           {safe.map((action) => (
             <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-text`} onClick={() => { setOpen(false); button.current?.focus(); onSelect(action); }}>
               {action.label}
             </button>
           ))}
-          {(onManageAgents || safe.length > 0) && danger.length > 0 ? <div role="separator" className="my-1 border-t border-zk-border" /> : null}
+          {(onManageAgents || onManageTypes || safe.length > 0) && danger.length > 0 ? <div role="separator" className="my-1 border-t border-zk-border" /> : null}
           {danger.map((action) => (
             <button key={action.key} type="button" role="menuitem" className={`${row} text-zk-bad-fg`} onClick={() => { setOpen(false); button.current?.focus(); onSelect(action); }}>
               {action.label}

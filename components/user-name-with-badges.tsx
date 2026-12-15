@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { LocalTime } from "@/components/local-time";
 import { AdminBadge } from "@/components/admin-badge";
 import { Avatar } from "@/components/avatar";
@@ -12,7 +11,6 @@ export function UserNameWithBadges({
   name,
   role,
   organisationRole,
-  userId,
   showAuthor = false,
   agentName,
   avatar,
@@ -28,12 +26,6 @@ export function UserNameWithBadges({
    * organisation who is only a member here is not labelled Admin here.
    */
   organisationRole?: OrganisationRole | null;
-  /**
-   * Links the name to that person's profile. Leave it out anywhere the name
-   * already sits inside a link — a list row, say — because a link inside a
-   * link is invalid and the inner one is unreachable by keyboard.
-   */
-  userId?: string | null;
   showAuthor?: boolean;
   /** Shows agent attribution: a small agent icon and its name (#578). */
   agentName?: string | null;
@@ -45,16 +37,7 @@ export function UserNameWithBadges({
   return (
     <span className={`inline-flex max-w-full flex-wrap items-center gap-1.5 ${className}`}>
       {avatar ? <Avatar name={name} image={image} size={avatar} /> : null}
-      {userId ? (
-        <Link
-          href={`/users/${userId}`}
-          className="truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600"
-        >
-          {name}
-        </Link>
-      ) : (
-        <span className="truncate">{name}</span>
-      )}
+      <span className="truncate">{name}</span>
       {agentName ? <AgentChip name={agentName} /> : null}
       {showAuthor ? <Badge className={authorBadgeClass}>Creator</Badge> : null}
       {isOrganisationAdmin(organisationRole, role) ? <AdminBadge /> : null}
@@ -82,13 +65,12 @@ export function AgentChip({ name, className = "" }: { name: string; className?: 
 
 /**
  * A person and the agent acting for them on one line, "Dara Nwosu (Darabot)", truncated at the end when it doesn't
- * fit (#people). The name links to their profile.
+ * fit (#people).
  */
 export function PersonWithAgent({
   name,
   agentName,
   image,
-  userId,
   at,
 }: {
   name: string;
@@ -96,20 +78,13 @@ export function PersonWithAgent({
   at?: Date | string | null;
   agentName?: string | null;
   image?: string | null;
-  userId?: string | null;
 }) {
   const full = agentName ? `${name} (${agentName})` : name;
   return (
     <span className="flex w-full min-w-0 items-center gap-1.5 text-xs" title={full}>
       <Avatar name={name} image={image} size="sm" />
       <span className="min-w-0 truncate">
-        {userId ? (
-          <Link href={`/users/${userId}`} className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
-            {name}
-          </Link>
-        ) : (
-          name
-        )}
+        {name}
         {agentName ? <span className="text-zk-muted"> ({agentName})</span> : null}
       </span>
       {at ? <LocalTime date={at} absolute yearIfOld className="ml-auto shrink-0 whitespace-nowrap pl-2 text-[11px] text-zk-muted" /> : null}

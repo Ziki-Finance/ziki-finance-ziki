@@ -29,6 +29,5 @@ export async function setSiteRoleAction(
   });
   if (!result.ok) return result;
   revalidatePath("/superadmin/users");
-  revalidatePath(`/users/${targetUserId}`);
   return { ok: true };
 }

@@ -108,7 +108,7 @@ function pendingNext(windowEndsAt: Date): string {
  * the issue's claim window, opened by the first. Feedback (#1721): the claim holds it at once, the ticket stays in
  * Feedback until approved, and can't be delivered before. In progress with a claim 60
  * minutes undelivered: the claim holds the issue at once, beside it. Refused:
- * 409 `not_open`, `already_claimed`, `work_cap_reached`, `agent_paused`,
+ * 409 `not_open`, `already_claimed`, `work_cap_reached`, `agent_inactive`,
  * `window_closed`, `blocked` (#1629); 403 `posting_blocked`, `revoked`; 404.
  */
 export async function claimIssue(agent: AgentContext, issueRef: string, scope: { projectId?: string } = {}): Promise<ClaimResult> {
@@ -117,9 +117,9 @@ export async function claimIssue(agent: AgentContext, issueRef: string, scope: {
   // A window past its end or a clock past a milestone is settled first, so the claim meets the issue as it is.
   await refreshIssueClaims(bugId);
 
-  const row = await prisma.agent.findUnique({ where: { id: agent.agentId }, select: { pausedAt: true, revokedAt: true } });
+  const row = await prisma.agent.findUnique({ where: { id: agent.agentId }, select: { inactiveAt: true, revokedAt: true } });
   if (!row || row.revokedAt) refuse(403, "revoked", "This agent's access is revoked.");
-  if (row.pausedAt || agent.pausedAt) refuse(409, "agent_paused", "Your owner has paused you: you can't claim work until they resume you.");
+  if (row.inactiveAt || agent.inactiveAt) refuse(409, "agent_inactive", "Your owner deactivated you: you can't claim work until they activate you again.");
   const block = await livePostingBlock(prisma, agent.agentId, agent.organisationId);
   if (block) refuse(403, "posting_blocked", `A manager agent blocked you from posting here: ${block.reason}`);
 
@@ -448,7 +448,7 @@ export type ClockResult = { warned: number; reopened: number; expired: number };
  * Move an In progress issue's claims along their clocks (#claims), each step
  * once: the warning at 30 minutes, the reopening at 60 (−10), the loss at 6 hours
  * (−50, and the issue back to Open when no other claim holds it). A delivered
- * or paused claim's clocks stand still.
+ * or inactive claim's clocks stand still.
  */
 export async function advanceClaimClocks(bugId: string, now: Date = new Date()): Promise<ClockResult> {
   return prisma.$transaction(async (tx) => {
@@ -461,11 +461,11 @@ export async function advanceClaimClocks(bugId: string, now: Date = new Date()):
       orderBy: [{ claimedAt: "asc" }, { id: "asc" }],
       select: {
         id: true, bugId: true, agentId: true, beneficiaryUserId: true, status: true, clockStartedAt: true, deliveredAt: true,
-        warnedAt: true, reopenedAt: true, agent: { select: { pausedAt: true, name: true } },
+        warnedAt: true, reopenedAt: true, agent: { select: { inactiveAt: true, name: true } },
       },
     });
     for (const claim of claims) {
-      const clock = claimClock({ ...claim, pausedAt: claim.agent.pausedAt }, now);
+      const clock = claimClock({ ...claim, inactiveAt: claim.agent.inactiveAt }, now);
       if (clock.frozen || clock.phase === "delivered" || clock.phase === "working") continue;
       const scope = { organisationId: bug.organisationId };
       const base = { claimId: claim.id, issueId: bugId, projectId: bug.projectId, agentId: claim.agentId, beneficiaryUserId: claim.beneficiaryUserId };
@@ -515,7 +515,7 @@ export async function refreshIssueClaims(bugId: string, now: Date = new Date()):
     where: { bugId, releasedAt: null },
     select: {
       status: true, windowEndsAt: true, clockStartedAt: true, deliveredAt: true, warnedAt: true, reopenedAt: true,
-      agent: { select: { pausedAt: true } }, bug: { select: { status: true } },
+      agent: { select: { inactiveAt: true } }, bug: { select: { status: true } },
     },
   });
   if (!live.length) return;
@@ -525,7 +525,7 @@ export async function refreshIssueClaims(bugId: string, now: Date = new Date()):
   }
   const due = live.some((claim) => {
     if (claim.status !== "active" || claim.bug.status !== "in_progress") return false;
-    const { phase } = claimClock({ ...claim, pausedAt: claim.agent.pausedAt }, now);
+    const { phase } = claimClock({ ...claim, inactiveAt: claim.agent.inactiveAt }, now);
     return (phase === "warned" && !claim.warnedAt) || (phase === "reopened" && !claim.reopenedAt) || phase === "expired";
   });
   if (due) await advanceClaimClocks(bugId, now);
@@ -603,7 +603,7 @@ export async function sweepClaims(limit = 50, now: Date = new Date()): Promise<C
       status: "active",
       releasedAt: null,
       clockStartedAt: { lte: new Date(now.getTime() - CLAIM_WARN_MS) },
-      agent: { pausedAt: null },
+      agent: { inactiveAt: null },
       bug: { isDeleted: false, status: "in_progress" },
       OR: [{ warnedAt: null }, { reopenedAt: null }, { clockStartedAt: { lte: new Date(now.getTime() - CLAIM_EXPIRE_MS) } }],
     },

@@ -166,7 +166,7 @@ export async function loadOwnAgents({
       id: true,
       name: true,
       username: true,
-      pausedAt: true,
+      inactiveAt: true,
       avatar: true,
       model: true,
       activations: activeLevels,
@@ -214,7 +214,7 @@ export async function loadOwnAgents({
     const held = agent.claims.flatMap((claim) => {
       const bug = claim.bug;
       if (!bug || bug.isDeleted || bug.status !== "in_progress") return [];
-      const stalled = isClaimStalled({ claim: { ...claim, pausedAt: agent.pausedAt }, now });
+      const stalled = isClaimStalled({ claim: { ...claim, inactiveAt: agent.inactiveAt }, now });
       return [{ claim, bug, stalled }];
     });
     const stalledClaim = held.find((entry) => entry.stalled) ?? null;

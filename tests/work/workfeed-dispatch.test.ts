@@ -142,7 +142,7 @@ describe("itemsFor", () => {
     expect(first?.actions.map(a => a.name)).toContain("claim_issue");
     for (const designChanges of [null, "Show the last device"]) {
       const mine: AgentWork = { ...nothingMine, claims: [{
-        id: "c1", status: "active", clockStartedAt: new Date(), windowEndsAt: null, deliveredAt: null, agent: { pausedAt: null },
+        id: "c1", status: "active", clockStartedAt: new Date(), windowEndsAt: null, deliveredAt: null, agent: { inactiveAt: null },
         bug: { ...ticket, status: "feedback", pullRequestUrl: null, jevResult: { category: "design_change" },
           plans: [{ approvals: [], versions: [{ id: "v1", number: 1, designChanges, resubmitted: false, designApprovedAt: null,
             selectedAttachmentId: null, variantChoices: [], designWaived: false, designs: [{ attachmentId: "a" }] }] }] },
@@ -411,7 +411,7 @@ describe("work alerts", () => {
     buildAlertSummary({ projectName: "Zedu", level, counts, past });
   const stuckDeliveries = summaryFor("working", withLine("deliveries_need_confirm", 6, 2))!;
   const availability = (extra: Partial<Parameters<typeof alertAvailability>[0]> = {}) =>
-    alertAvailability({ paused: false, holdsWork: false, lastActedAt: null, lastSeenAt: ago(MIN), onlineWindowMs: 15 * MIN, awayWindowMs: 24 * 60 * MIN, now: at, ...extra });
+    alertAvailability({ inactive: false, holdsWork: false, lastActedAt: null, lastSeenAt: ago(MIN), onlineWindowMs: 15 * MIN, awayWindowMs: 24 * 60 * MIN, now: at, ...extra });
   const step = (extra: Partial<Parameters<typeof decideAlertStep>[0]> = {}) =>
     decideAlertStep({ availability: "free", summary: stuckDeliveries, open: null, lastEnded: null, lastSeenAt: ago(MIN), now: at, ...extra });
   const sent = (extra: Partial<OpenAlert> = {}): OpenAlert => ({ status: "sent", pingedAt: null, asks: 1, lastAskedAt: ago(16 * MIN), answer: null, answeredAt: null, ...extra });
@@ -423,10 +423,10 @@ describe("work alerts", () => {
     expect(step({ availability: "busy" })).toBe("none");
   });
 
-  it("sends to a free agent, pings an away one first and leaves a paused or long-gone one alone", () => {
+  it("sends to a free agent, pings an away one first and leaves an inactive or long-gone one alone", () => {
     expect(availability()).toBe("free");
     expect(availability({ lastSeenAt: ago(2 * 60 * MIN) })).toBe("away");
-    expect(availability({ paused: true })).toBe("offline");
+    expect(availability({ inactive: true })).toBe("offline");
     expect(availability({ lastSeenAt: ago(25 * 60 * MIN) })).toBe("offline");
     expect(step()).toBe("send");
     expect(step({ availability: "away" })).toBe("ping");

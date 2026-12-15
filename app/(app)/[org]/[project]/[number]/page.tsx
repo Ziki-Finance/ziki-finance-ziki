@@ -1488,7 +1488,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                     image={bug.reporter.image}
                     avatar="sm"
                     className="min-w-0 !flex-nowrap text-xs"
-                    userId={bug.reporterId}
                   />
                   {bug.createdByAgent ? <AgentChip name={bug.createdByAgent.name} className="ml-auto" /> : null}
                 </div>
@@ -1504,7 +1503,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                       image={assignee.image}
                       avatar="sm"
                       className="min-w-0 !flex-nowrap text-xs"
-                      userId={assignee.id}
                     />
                   ) : (
                     <span className="text-xs text-zk-muted">Unassigned</span>
@@ -1985,7 +1983,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                 name={bug.reporter.name}
                 agentName={bug.createdByAgent?.name ?? null}
                 image={bug.reporter.image}
-                userId={bug.reporterId}
                 at={bug.createdAt}
               />
             </div>
@@ -2006,7 +2003,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                         name={claim.personName}
                         agentName={claim.agentName}
                         image={claim.personImage}
-                        userId={claim.personId}
                         at={claim.status === "active" ? claim.claimedAt : null}
                       />
                       {claim.status === "requested" ? <span className="shrink-0 text-[11px] text-zk-muted">waiting</span> : null}
@@ -2016,7 +2012,6 @@ export default async function BugDetailPage({ params, searchParams }: BugPagePro
                   <PersonWithAgent
                     name={assignee.name}
                     image={assignee.image}
-                    userId={assignee.id}
                   />
                 ) : (
                   <span className="flex items-center gap-1.5 text-xs text-zk-muted">

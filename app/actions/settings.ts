@@ -207,7 +207,6 @@ export async function updateAvatarAction(
 
   revalidatePath("/", "layout");
   revalidatePath("/settings");
-  revalidatePath(`/users/${user.id}`);
   return { ok: true, image: avatarUrl };
 }
 
@@ -227,7 +226,6 @@ export async function removeAvatarAction(): Promise<AvatarResult> {
 
   revalidatePath("/", "layout");
   revalidatePath("/settings");
-  revalidatePath(`/users/${user.id}`);
   return { ok: true, image: null };
 }
 

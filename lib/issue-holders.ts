@@ -34,9 +34,9 @@ export type ClaimHold = {
   reopenAt: Date | null;
   expireAt: Date | null;
   deliveredAt: Date | null;
-  /** The clocks stand still: its owner paused the agent. */
+  /** The clocks stand still: its owner has deactivated the agent. */
   frozen: boolean;
-  agentPaused: boolean;
+  agentInactive: boolean;
 };
 
 /**
@@ -93,13 +93,13 @@ export async function currentHolds(bugId: string, db: Db = prisma, now = new Dat
       windowEndsAt: true,
       clockStartedAt: true,
       deliveredAt: true,
-      agent: { select: { id: true, name: true, username: true, pausedAt: true } },
+      agent: { select: { id: true, name: true, username: true, inactiveAt: true } },
       beneficiary: { select: { id: true, name: true, image: true } },
       dispatcher: { select: { name: true } },
     },
   });
   return claims.map((claim) => {
-    const clock = claimClock({ ...claim, pausedAt: claim.agent.pausedAt }, now);
+    const clock = claimClock({ ...claim, inactiveAt: claim.agent.inactiveAt }, now);
     return {
       id: claim.id,
       agentId: claim.agent.id,
@@ -121,7 +121,7 @@ export async function currentHolds(bugId: string, db: Db = prisma, now = new Dat
       expireAt: clock.expireAt,
       deliveredAt: claim.deliveredAt,
       frozen: clock.frozen,
-      agentPaused: Boolean(claim.agent.pausedAt),
+      agentInactive: Boolean(claim.agent.inactiveAt),
     } satisfies ClaimHold;
   });
 }

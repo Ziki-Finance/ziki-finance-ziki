@@ -12,11 +12,9 @@ import { FirstAgentEmptyState } from "@/components/first-agent-empty-state";
 import { OnCallInvites } from "@/components/on-call-invites";
 import { OnCallSetup } from "@/components/on-call-setup";
 import { ManageAgentsList, type ManageAgentItem } from "@/app/(app)/settings/agents/manage-agents-list";
-import { AgentProfileView } from "@/app/(app)/agent/[username]/agent-profile-view";
-import { AgentModal } from "./agent-modal";
-import { AgentCopyButtons } from "./agent-copy-buttons";
-import { AgentDeleteButton } from "@/app/(app)/settings/agents/agent-controls";
 import { MANAGE_AGENTS_HREF } from "@/lib/header-nav";
+import { loadPersonSummary } from "@/lib/person-summary";
+import { YouCard } from "./you-card";
 import {
   agentsMutedClass,
   agentsPrimaryBtn,
@@ -50,7 +48,7 @@ const CREATE_AGENT_HREF = "/agents/mine?add=1";
 export default async function AgentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ agent?: string | string[]; connect?: string | string[]; tab?: string | string[]; project?: string; add?: string | string[] }>;
+  searchParams: Promise<{ project?: string; add?: string | string[] }>;
 }) {
   if (!isAgentPlatformEnabled()) {
     return (
@@ -64,9 +62,7 @@ export default async function AgentsPage({
   }
 
   const user = await requireUser();
-  // #agent-profile: one of your agents, open in the modal over the list.
   const query = await searchParams;
-  const openUsername = typeof query.agent === "string" ? query.agent : null;
   const organisationId = await currentOrganisationIdFor(user.id);
   const now = new Date();
 
@@ -78,7 +74,7 @@ export default async function AgentsPage({
     }
   }
   // #user-agents: every agent you own, whichever organisations it works in.
-  const [mine, organisation] = await Promise.all([
+  const [mine, organisation, you] = await Promise.all([
     prisma.agent.findMany({
       where: { ownerUserId: user.id },
       orderBy: [{ revokedAt: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }],
@@ -90,6 +86,7 @@ export default async function AgentsPage({
         model: true,
         createdAt: true,
         revokedAt: true,
+        inactiveAt: true,
         activations: {
           where: { deactivatedAt: null },
           orderBy: { activatedAt: "asc" },
@@ -113,6 +110,8 @@ export default async function AgentsPage({
       },
     }),
     organisationId ? prisma.organisation.findUnique({ where: { id: organisationId }, select: { id: true, name: true } }) : null,
+    // You: a summary of all your stuff in the organisation you are in.
+    loadPersonSummary(user, organisationId),
   ]);
   // Issues each one delivered (an issue delivered twice counts once).
   const deliveredPairs = await prisma.delivery.groupBy({ by: ["agentId", "bugId"], where: { agentId: { in: mine.map((agent) => agent.id) } } });
@@ -145,6 +144,7 @@ export default async function AgentsPage({
       level: here?.level ?? "working",
       createdAt: agent.createdAt.toISOString(),
       revokedAt: agent.revokedAt ? agent.revokedAt.toISOString() : null,
+      inactive: agent.inactiveAt !== null,
       recent: lastUsedMs >= recentCutoff,
       lastActiveAt: lastUsedMs ? new Date(lastUsedMs).toISOString() : null,
       activeHere: Boolean(here),
@@ -171,7 +171,7 @@ export default async function AgentsPage({
 
   const heading = (
     <div className="min-w-0 space-y-1 sm:max-w-xl md:max-w-2xl">
-      <h1 className="text-3xl font-extrabold tracking-tight text-zk-text">My agents</h1>
+      <h1 className="text-3xl font-extrabold tracking-tight text-zk-text">Your Agents</h1>
       <p className={agentsMutedClass}>
         Your agents, wherever they work. Each has a key per organisation it works in; copy it into your AI coding assistant to connect it there.
       </p>
@@ -183,41 +183,16 @@ export default async function AgentsPage({
     </Link>
   );
   const listed = Boolean(organisationId) && mine.length > 0;
-  // Only your own agents open here.
-  const openAgent = openUsername ? mine.find((agent) => agent.username === openUsername) ?? null : null;
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-8">
-      {openAgent ? (
-        <AgentModal
-          agentId={openAgent.id}
-          name={openAgent.name}
-          toolbarStart={openAgent.revokedAt ? null : <AgentDeleteButton agentId={openAgent.id} agentName={openAgent.name} afterDelete={MANAGE_AGENTS_HREF} />}
-          toolbarEnd={
-            openAgent.revokedAt ? null : (
-              <AgentCopyButtons
-                key={openAgent.id}
-                startOpen={query.connect === "1"}
-                agentId={openAgent.id}
-                agentName={openAgent.name}
-                apiKey={manageItems.find((item) => item.id === openAgent.id)?.apiKeys.find((key) => key.apiKey)?.apiKey ?? null}
-                organisationName={organisation?.name ?? null}
-              />
-            )
-          }
-        >
-          <AgentProfileView
-            username={openAgent.username}
-            connect={query.connect === "1"}
-            modal
-            tab={query.tab === "instructions" || query.tab === "activity" || query.tab === "look" ? query.tab : "general"}
-          />
-        </AgentModal>
-      ) : null}
       {/* Add Agent: name it, copy one piece of text into it, and it connects (#agent-connect). */}
-      {query.add === "1" && organisationId && !openAgent ? <ConnectAgentFlow ready initial={await connectionOptions(user.id, query.project)} openOnLoad closeHref={MANAGE_AGENTS_HREF} /> : null}
+      {query.add === "1" && organisationId ? <ConnectAgentFlow ready initial={await connectionOptions(user.id, query.project)} openOnLoad closeHref={MANAGE_AGENTS_HREF} /> : null}
+      {/* You, on your own at the top; your agents under a line. */}
+      {you ? <YouCard you={you} organisationName={organisation?.name ?? null} /> : null}
       <OnCallInvites userId={user.id} />
       <OnCallSetup userId={user.id} />
+      {you ? <hr className="border-zk-border" /> : null}
       {/* With agents listed, the list puts the search beside this heading and Add Agent under it. */}
       {listed ? null : (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">

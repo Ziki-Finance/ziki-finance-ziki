@@ -179,12 +179,12 @@ export async function setSecurityClearance(db: Db, userId: string, cleared: bool
 // ---------------------------------------------------------------------------
 // The on-call list
 
-export type OnCallState = "Online" | "Quiet" | "Paused" | "No agents";
+export type OnCallState = "Online" | "Quiet" | "Inactive" | "No agents";
 
 /** People on a page of the staff list. */
 export const ON_CALL_PEOPLE_PER_PAGE = 10;
 
-type SeenAgent = { pausedAt: Date | null; apiKeys: { lastUsedAt: Date | null }[] };
+type SeenAgent = { inactiveAt: Date | null; apiKeys: { lastUsedAt: Date | null }[] };
 
 /** The latest time any of these agents' keys was used; null when none was. */
 function latestSeen(agents: readonly SeenAgent[]): Date | null {
@@ -193,17 +193,17 @@ function latestSeen(agents: readonly SeenAgent[]): Date | null {
     .reduce<Date | null>((latest, seen) => (seen && (!latest || seen > latest) ? seen : latest), null);
 }
 
-/** One agent's state: paused, quiet (not seen for ON_CALL_QUIET_AFTER_MS) or online. */
+/** One agent's state: inactive, quiet (not seen for ON_CALL_QUIET_AFTER_MS) or online. */
 export function agentState(agent: SeenAgent, now = new Date()): Exclude<OnCallState, "No agents"> {
-  if (agent.pausedAt !== null) return "Paused";
+  if (agent.inactiveAt !== null) return "Inactive";
   return isQuiet(latestSeen([agent]), now) ? "Quiet" : "Online";
 }
 
-/** A person's state is that of their best agent: online if any is, else quiet, else paused; "No agents" with none. */
+/** A person's state is that of their best agent: online if any is, else quiet, else inactive; "No agents" with none. */
 export function personState(agents: readonly SeenAgent[], now = new Date()): OnCallState {
   if (agents.length === 0) return "No agents";
-  const working = agents.filter((agent) => agent.pausedAt === null);
-  if (working.length === 0) return "Paused";
+  const working = agents.filter((agent) => agent.inactiveAt === null);
+  if (working.length === 0) return "Inactive";
   return isQuiet(latestSeen(working), now) ? "Quiet" : "Online";
 }
 
@@ -234,7 +234,7 @@ export async function listOnCallPeople(
         name: true,
         email: true,
         securityClearedAt: true,
-        agents: { where: { revokedAt: null }, select: { pausedAt: true, apiKeys: { where: { revokedAt: null }, select: { lastUsedAt: true } } } },
+        agents: { where: { revokedAt: null }, select: { inactiveAt: true, apiKeys: { where: { revokedAt: null }, select: { lastUsedAt: true } } } },
       },
     }),
   ]);
@@ -275,7 +275,7 @@ export async function getOnCallPerson(userId: string, now = new Date(), db: Db =
           id: true,
           name: true,
           username: true,
-          pausedAt: true,
+          inactiveAt: true,
           apiKeys: { where: { revokedAt: null }, select: { lastUsedAt: true } },
           activations: { where: { guest: true, guestEndedAt: null, deactivatedAt: null }, select: { organisation: { select: { id: true, name: true } } } },
           _count: { select: { securityCheckItems: { where: { status: "checking" } } } },

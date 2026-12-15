@@ -192,7 +192,7 @@ const OVERVIEW_STEP_PARAM = "step";
 /** How many suggestions the Human Review tab shows on a page (pages under it). */
 const NEW_TICKETS_SHOWN = 30;
 /** A feed card's holding claim, with what its clocks need (#claims). */
-type FeedClaim = ClockInput & { claimedAt: Date | null; agent: { name: string; pausedAt: Date | null } | null; beneficiary: { name: string } | null };
+type FeedClaim = ClockInput & { claimedAt: Date | null; agent: { name: string; inactiveAt: Date | null } | null; beneficiary: { name: string } | null };
 
 /** The time now, read when the feed is loaded on the server, not while rendering. */
 function currentTime(): number {
@@ -211,7 +211,7 @@ const DELIVERED_TAB_WHERE: Prisma.BugWhereInput = {
 
 /** A feed claim's clocks, with its agent's pause. */
 function feedClock(claim: FeedClaim | undefined, now: number) {
-  return claim ? claimClock({ ...claim, pausedAt: claim.agent?.pausedAt ?? null }, new Date(now)) : null;
+  return claim ? claimClock({ ...claim, inactiveAt: claim.agent?.inactiveAt ?? null }, new Date(now)) : null;
 }
 
 /**
@@ -271,7 +271,7 @@ const STEP_PROGRESS: Partial<Record<string, number>> = { in_progress: 0.5, accep
 /** How much of a claim's hour before it opens to other agents has gone (#work-feed, #claims), 5% to 95%; null without a running clock. */
 function timeUsed(claim: FeedClaim | undefined, now: number): number | null {
   if (!claim) return null;
-  const elapsed = clockElapsed({ ...claim, pausedAt: claim.agent?.pausedAt ?? null }, new Date(now));
+  const elapsed = clockElapsed({ ...claim, inactiveAt: claim.agent?.inactiveAt ?? null }, new Date(now));
   if (elapsed === null) return null;
   return Math.min(0.95, Math.max(0.05, elapsed / CLAIM_REOPEN_MS));
 }
@@ -746,7 +746,7 @@ export async function IssuesList({
           claims: {
             where: { status: "active", releasedAt: null },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            select: { status: true, claimedAt: true, clockStartedAt: true, deliveredAt: true, windowEndsAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true, pausedAt: true } } },
+            select: { status: true, claimedAt: true, clockStartedAt: true, deliveredAt: true, windowEndsAt: true, beneficiary: { select: { name: true } }, agent: { select: { name: true, inactiveAt: true } } },
             take: 1,
           },
           substatus: true, liveConfirmedAt: true, pullRequestUrl: true,

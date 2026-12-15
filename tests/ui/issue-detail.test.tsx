@@ -385,7 +385,7 @@ describe("Marketing task detail (M-UI-4)", () => {
           expireAt: null,
           deliveredAt: null,
           frozen: false,
-          agentPaused: false,
+          agentInactive: false,
         }]}
         deliveries={[]}
         reviewsCount={0}

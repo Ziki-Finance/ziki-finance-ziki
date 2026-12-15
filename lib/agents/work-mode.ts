@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { audit } from "@/lib/agents/audit";
 import { absoluteUrl } from "@/lib/site-url";
-import { agentEditHref, agentPageHref } from "@/lib/header-nav";
+import { agentPageHref } from "@/lib/header-nav";
 import { WORK_CAP_MAX, WORK_PACE_CAPS, WORK_PACE_LABELS, paceOf, type WorkPace } from "@/lib/agents/work-pace";
 import { setupWorkModeSchema } from "@/lib/validations/agent-work-mode";
 
@@ -120,7 +120,7 @@ export function capReached(row: AgentWorkRow, usage: { active: number; today: nu
 
 /** The page where the owner changes the agent's work limits. */
 export function workModeSettingsPath(username: string): string {
-  return `${agentEditHref(username)}&tab=instructions#work-limits`;
+  return `${agentPageHref(username, { tab: "instructions" })}#work-limits`;
 }
 
 function workModeSettingsUrl(username: string): string {

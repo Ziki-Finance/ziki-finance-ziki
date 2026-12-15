@@ -154,7 +154,7 @@ async function releaseHolds(db: Db, alertId: string, now: Date) {
 }
 
 type Plan = {
-  agent: { id: string; ownerUserId: string; pausedAt: Date | null; level: ReturnType<typeof levelIn> };
+  agent: { id: string; ownerUserId: string; inactiveAt: Date | null; level: ReturnType<typeof levelIn> };
   availability: AlertAvailability;
   kind: AlertKind;
   row: { id: string } | null;
@@ -189,7 +189,7 @@ async function sweepProject(
         select: {
           id: true,
           ownerUserId: true,
-          pausedAt: true,
+          inactiveAt: true,
           activations: activeLevels,
         },
       });
@@ -242,13 +242,13 @@ async function sweepProject(
         const agent = {
           id: raw.id,
           ownerUserId: raw.ownerUserId,
-          pausedAt: raw.pausedAt,
+          inactiveAt: raw.inactiveAt,
           level: levelIn(raw, organisationId),
         };
         const lastSeenAt = seen.get(agent.id) ?? null;
         const lastActedAt = acted.get(agent.id) ?? null;
         const availability = alertAvailability({
-          paused: agent.pausedAt !== null,
+          inactive: agent.inactiveAt !== null,
           holdsWork: busy.has(agent.id),
           lastActedAt,
           lastSeenAt,

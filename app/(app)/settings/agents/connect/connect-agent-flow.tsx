@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { copyText } from "@/lib/clipboard";
-import { agentModalHref } from "@/lib/header-nav";
+import { agentPageHref } from "@/lib/header-nav";
 import { useProjectRef } from "@/lib/use-project-ref";
 import type { ConnectionOptions } from "@/lib/agents/connection-options";
 import { ConnectionPicker } from "./connection-picker";
@@ -80,7 +80,7 @@ export function ConnectAgentFlow({
   }, [step, open, agentId, agent?.prefix]);
 
   // Connected: let the robot dance, then go on to the agent's page.
-  const destination = username ? agentModalHref(username) : null;
+  const destination = username ? agentPageHref(username) : null;
   useEffect(() => {
     if (step !== "connected") return;
     const timer = setTimeout(() => {

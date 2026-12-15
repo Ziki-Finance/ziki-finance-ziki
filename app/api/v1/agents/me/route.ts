@@ -82,6 +82,9 @@ export async function GET(req: NextRequest) {
         // The organisation's slug, the first segment of every project address (`/<org>/<project>/work`).
         org_slug: orgSlug,
         level: agent.level,
+        // Its owner deactivated it: it takes no work, and the work feed and every write answer 423 until it is
+        // activated again. Stop working and wait; don't retry in a loop.
+        inactive: Boolean(agent.inactiveAt),
         // #agent-posting-block: null, or why it may read but not write here, and until when (null: until a person lifts it).
         posting_block: postingBlock ? { reason: postingBlock.reason, until: postingBlock.until?.toISOString() ?? null, since: postingBlock.createdAt.toISOString() } : null,
         // #user-agents: where it is active. A key works in its own organisation, in every project there.
@@ -95,7 +98,7 @@ export async function GET(req: NextRequest) {
         guest_workspaces: guestWorkspaces,
         // #owner-history: the owner's entries and comments, newest first, with how to replace each.
         history_url: agentApiUrl("/api/v1/agents/me/history"),
-        next_step: WATCH_WORK_MESSAGE,
+        next_step: agent.inactiveAt ? "Your owner deactivated you. Stop working until they activate you again." : WATCH_WORK_MESSAGE,
         // #agent-clusters: its memory on Ziki. Read each cluster's notes at the start of a session; update them before
         // it stops.
         memory: {

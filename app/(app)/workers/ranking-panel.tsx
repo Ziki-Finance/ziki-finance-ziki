@@ -270,15 +270,12 @@ export default async function RankingPanel({
                       <Avatar name={entry.name} image={entry.image} size="lg" className="!h-12 !w-12 text-base font-extrabold" />
                     </span>
                     <div className="flex min-w-0 flex-col gap-0.5">
-                      <Link
-                        href={`/users/${entry.userId}`}
-                        className="truncate text-base font-bold text-zk-text hover:underline"
-                      >
+                      <span className="truncate text-base font-bold text-zk-text">
                         {entry.name}
                         {entry.userId === user.id ? (
                           <span className="ml-1 text-sm font-normal text-zk-muted">(you)</span>
                         ) : null}
-                      </Link>
+                      </span>
                     </div>
                   </div>
                   <div className="flex flex-col gap-1">

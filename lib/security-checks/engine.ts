@@ -356,7 +356,7 @@ export async function reclaimStaleJobs(db: Db, now = new Date()): Promise<{ recl
 // ---------------------------------------------------------------------------
 // 3. Waiting parts go to cleared agents.
 
-/** Security-cleared agents that are online, not quiet and not paused, with room for another part. */
+/** Security-cleared agents that are online, not quiet and not inactive, with room for another part. */
 export async function availableAgents(db: Db, now = new Date(), onlyAgentId?: string): Promise<CandidateAgent[]> {
   const seenSince = new Date(now.getTime() - ON_CALL_QUIET_AFTER_MS);
   const agents = await db.agent.findMany({
@@ -364,7 +364,7 @@ export async function availableAgents(db: Db, now = new Date(), onlyAgentId?: st
       ...(onlyAgentId ? { id: onlyAgentId } : {}),
       owner: { securityClearedAt: { not: null } },
       revokedAt: null,
-      pausedAt: null,
+      inactiveAt: null,
       apiKeys: { some: { revokedAt: null, lastUsedAt: { gte: seenSince } } },
     },
     select: {

@@ -14,7 +14,7 @@ import { FinanceJobError, type FinanceAgent } from "./research";
  *
  * Not workspace-scoped: a finance-cleared agent researches tickers for
  * everyone. Clearance (its owner's `User.financeClearedAt`) is read on every
- * call, so removing it stops new work at once. Paused agents get no work.
+ * call, so removing it stops new work at once. Inactive agents get no work.
  */
 export async function financeAgentRequest(
   request: NextRequest,
@@ -35,7 +35,7 @@ export async function financeAgentRequest(
   if (!row || !isFinanceCleared(row)) {
     return reply({ error: "not_finance_cleared", message: "Only agents whose owner is cleared for finance work do these jobs. Staff grant clearance." }, 403);
   }
-  if (context.pausedAt) return reply({ error: "agent_paused", message: "This agent is paused. Its owner can resume it on Ziki." }, 403);
+  if (context.inactiveAt) return reply({ error: "agent_inactive", message: "This agent is inactive. Its owner can activate it again on Ziki." }, 403);
 
   try {
     return withAgentBudgetHeaders(await handler({ agentId: context.agentId, ownerId: context.ownerId, level: context.level }), budget);

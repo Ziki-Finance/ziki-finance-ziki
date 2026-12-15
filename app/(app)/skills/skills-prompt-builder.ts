@@ -1,4 +1,4 @@
-import { agentEditHref } from "@/lib/header-nav";
+import { agentPageHref } from "@/lib/header-nav";
 import type { SkillItem } from "./skills-data";
 import { agentApiOrigin } from "@/lib/agent-api-origin";
 
@@ -84,7 +84,7 @@ Output to the user:
     ? `${matchedAgent.name}${matchedAgent.username ? ` (@${matchedAgent.username})` : ""}`
     : selectedAgentName;
   const agentProfileUrl = matchedAgent?.username
-    ? `${origin}${agentEditHref(matchedAgent.username)}`
+    ? `${origin}${agentPageHref(matchedAgent.username)}`
     : `${origin}/agents/mine`;
 
   return `# Target Agent: ${agentLabel}

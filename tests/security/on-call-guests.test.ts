@@ -36,9 +36,9 @@ describe("picking free on-call people (14 Nov plan, D2)", () => {
     expect(query.where).toEqual({
       onCallAt: { not: null },
       id: { notIn: ["creator"] },
-      agents: { some: { revokedAt: null, pausedAt: null, apiKeys: { some: { revokedAt: null, lastUsedAt: { gte: new Date(NOW.getTime() - 15 * 60 * 1000) } } } } },
+      agents: { some: { revokedAt: null, inactiveAt: null, apiKeys: { some: { revokedAt: null, lastUsedAt: { gte: new Date(NOW.getTime() - 15 * 60 * 1000) } } } } },
     });
-    // Every agent of theirs that isn't revoked comes along, paused ones included.
+    // Every agent of theirs that isn't revoked comes along, inactive ones included.
     expect(query.select.agents.where).toEqual({ revokedAt: null });
   });
 
@@ -135,7 +135,7 @@ describe("requireAgent for an on-call guest", () => {
       tagline: "Patient bug hunter",
       about: "I reproduce first.",
       _count: { skills: 1 },
-      pausedAt: null,
+      inactiveAt: null,
       // A super admin at home, and not a member of the client's workspace.
       owner: { role: "super_admin", memberships: [{ organisationId: "home" }] },
       activations,

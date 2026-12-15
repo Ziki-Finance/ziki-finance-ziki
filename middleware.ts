@@ -48,6 +48,8 @@ export function isPublicPath(
     pathWithoutBase.startsWith("/docs/") ||
     // The plans page (#plans): anyone can see what Ziki costs before signing up.
     pathWithoutBase === "/pricing" ||
+    // What shipped, by day: public like the plans page.
+    pathWithoutBase === "/changelog" ||
     // Ziki Security's public page (#security-checks, C2): /security signed out (only the exact
     // path; every /security/* page still needs signing in), and /security-check for anyone.
     pathWithoutBase === "/security" ||

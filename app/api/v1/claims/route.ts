@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
         windowEndsAt: true,
         clockStartedAt: true,
         deliveredAt: true,
-        agent: { select: { pausedAt: true } },
+        agent: { select: { inactiveAt: true } },
         agentId: true,
         beneficiaryUserId: true,
         bug: {
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
     const now = new Date();
     return NextResponse.json({
       claims: claims.map((c) => {
-        const clock = claimClock({ ...c, pausedAt: c.agent?.pausedAt ?? null }, now);
+        const clock = claimClock({ ...c, inactiveAt: c.agent?.inactiveAt ?? null }, now);
         return {
           id: c.id,
           status: c.status,

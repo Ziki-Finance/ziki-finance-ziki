@@ -173,26 +173,26 @@ describe("the invite box: search as you type, and names (#on-call)", () => {
 describe("the staff list of people on call (#on-call)", () => {
   const seen = (minutesAgo: number) => ({ lastUsedAt: new Date(now.getTime() - minutesAgo * 60_000) });
 
-  it("a person is as online as their best agent: online, else quiet, else paused, and none without agents", () => {
-    const recent = { pausedAt: null, apiKeys: [seen(2)] };
-    const stale = { pausedAt: null, apiKeys: [seen(90)] };
-    const paused = { pausedAt: now, apiKeys: [seen(1)] };
+  it("a person is as online as their best agent: online, else quiet, else inactive, and none without agents", () => {
+    const recent = { inactiveAt: null, apiKeys: [seen(2)] };
+    const stale = { inactiveAt: null, apiKeys: [seen(90)] };
+    const inactive = { inactiveAt: now, apiKeys: [seen(1)] };
     expect(agentState(recent, now)).toBe("Online");
     expect(agentState(stale, now)).toBe("Quiet");
-    expect(agentState(paused, now)).toBe("Paused");
+    expect(agentState(inactive, now)).toBe("Inactive");
     expect(personState([stale, recent], now)).toBe("Online");
-    expect(personState([stale, paused], now)).toBe("Quiet");
-    expect(personState([paused], now)).toBe("Paused");
+    expect(personState([stale, inactive], now)).toBe("Quiet");
+    expect(personState([inactive], now)).toBe("Inactive");
     expect(personState([], now)).toBe("No agents");
-    // Never seen counts as quiet, and a paused agent's recent use doesn't make a person online.
-    expect(personState([{ pausedAt: null, apiKeys: [] }, paused], now)).toBe("Quiet");
+    // Never seen counts as quiet, and an inactive agent's recent use doesn't make a person online.
+    expect(personState([{ inactiveAt: null, apiKeys: [] }, inactive], now)).toBe("Quiet");
   });
 
   it("searches names and emails case-insensitively, pages the list, and shows only name, email, state and clearance", async () => {
     const db = fakeDb();
     db.user.count.mockResolvedValue(13);
     db.user.findMany.mockResolvedValue([
-      { id: "u1", name: "Tolu Adeyemi", email: "tolu@example.com", securityClearedAt: now, agents: [{ pausedAt: null, apiKeys: [seen(1)] }] },
+      { id: "u1", name: "Tolu Adeyemi", email: "tolu@example.com", securityClearedAt: now, agents: [{ inactiveAt: null, apiKeys: [seen(1)] }] },
       { id: "u2", name: "Kemi Bakare", email: "kemi@example.com", securityClearedAt: null, agents: [] },
     ]);
     const { total, people } = await listOnCallPeople({ q: "  TOL ", skip: 10, take: 10 }, now, asDb(db));

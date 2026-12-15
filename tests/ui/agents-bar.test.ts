@@ -203,7 +203,6 @@ describe("dockVisibleOn: where the agents bar shows", () => {
   it.each([
     "/clusters",
     "/clusters/abc",
-    "/users/abc",
     "/team",
     "/jobs",
     "/marketing",

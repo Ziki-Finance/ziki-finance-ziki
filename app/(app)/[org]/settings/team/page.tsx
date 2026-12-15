@@ -34,7 +34,7 @@ function loadMembers(organisationId: string, withJoinAnswers: boolean): Promise<
       where: { organisationId },
       orderBy: [{ role: "asc" }, { createdAt: "asc" }],
       take: MEMBER_LIMIT,
-      select: { role: true, createdAt: true, userId: true, strengths: true },
+      select: { role: true, createdAt: true, userId: true, strengths: true, hiddenTypeIds: true },
     });
     if (rows.length === 0) return [];
     const userIds = rows.map((row) => row.userId);
@@ -43,6 +43,7 @@ function loadMembers(organisationId: string, withJoinAnswers: boolean): Promise<
       withJoinAnswers ? loadAgentsByOwner(organisationId, userIds) : new Map<string, TeamMember["agents"]>(),
     ]);
     const joinedAs = new Map(rows.map((row) => [row.userId, withJoinAnswers ? joinAnswersSummary(row) : null]));
+    const hiddenTypeIds = new Map(rows.map((row) => [row.userId, withJoinAnswers ? row.hiddenTypeIds : []]));
     return organisationMembersFrom(rows, people).map((member) => ({
       id: member.user.id,
       name: member.user.name,
@@ -54,6 +55,7 @@ function loadMembers(organisationId: string, withJoinAnswers: boolean): Promise<
       joinedAt: member.createdAt.toISOString(),
       agents: agentsByOwner.get(member.user.id) ?? [],
       joinedAs: joinedAs.get(member.user.id) ?? null,
+      hiddenTypeIds: hiddenTypeIds.get(member.user.id) ?? [],
     }));
   }, []);
 }
@@ -122,12 +124,20 @@ export default async function OrgTeamPage() {
   const { user, org } = await loadOrg();
   if (!org) return null;
 
-  const [members, collaborators, joinRequests, invites, link] = await Promise.all([
+  const [members, collaborators, joinRequests, invites, link, issueTypes] = await Promise.all([
     loadMembers(org.id, org.admin),
     loadCollaborators(org.id, org.admin),
     org.admin ? loadJoinRequests(org.id) : Promise.resolve([]),
     org.admin ? quietly("invites", () => pendingInvites(prisma, org.id), []) : Promise.resolve([]),
     org.admin ? quietly("invite link", () => currentShareLink(prisma, org.id), null) : Promise.resolve(null),
+    // #category-access: the types owners and admins choose from for what each member may see.
+    org.admin
+      ? quietly("issue types", () => prisma.issueType.findMany({
+          where: { organisationId: org.id },
+          orderBy: [{ track: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, security: true },
+        }), [])
+      : Promise.resolve([]),
   ]);
   const ownerCount = members.filter((member) => member.role === "owner").length;
   const teamInvites = invites.map((invite) => ({ id: invite.id, email: invite.email, invitedByName: invite.invitedByName, expiresAt: new Date(invite.expiresAt).toISOString() }));
@@ -155,6 +165,7 @@ export default async function OrgTeamPage() {
         ownerCount={ownerCount}
         canChangeRoles={org.owner}
         canManage={org.admin}
+        issueTypes={issueTypes}
       />
     </div>
   );

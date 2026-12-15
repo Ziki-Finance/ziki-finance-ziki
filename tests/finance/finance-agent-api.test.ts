@@ -18,7 +18,7 @@ import { financeAgentRequest, verdictBodySchema, viewBodySchema } from "@/lib/fi
 import { FinanceJobError } from "@/lib/finance/research";
 
 const request = {} as NextRequest;
-const context = { agentId: "a1", ownerId: "o1", level: "working", burst: false, pausedAt: null };
+const context = { agentId: "a1", ownerId: "o1", level: "working", burst: false, inactiveAt: null };
 
 describe("the finance agent routes (idea 9)", () => {
   beforeEach(() => {
@@ -42,10 +42,10 @@ describe("the finance agent routes (idea 9)", () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it("gives a paused agent no work", async () => {
-    requireAgent.mockResolvedValue({ ...context, pausedAt: new Date() });
+  it("gives an inactive agent no work", async () => {
+    requireAgent.mockResolvedValue({ ...context, inactiveAt: new Date() });
     const res = await financeAgentRequest(request, "read", vi.fn());
-    expect((await res.json()).error).toBe("agent_paused");
+    expect((await res.json()).error).toBe("agent_inactive");
   });
 
   it("turns job errors and bad bodies into plain answers", async () => {

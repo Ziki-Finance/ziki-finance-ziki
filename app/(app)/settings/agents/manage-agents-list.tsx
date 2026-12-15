@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { AgentLevel } from "@prisma/client";
 import { AGENT_LEVEL_LABELS } from "@/lib/agents/levels";
-import { agentModalHref } from "@/lib/header-nav";
+import { agentPageHref } from "@/lib/header-nav";
 import { AgentFullFigure } from "@/components/agent-avatar";
 import { RelativeTime } from "@/components/relative-time";
 import { AgentsListMenu } from "./agents-list-menu";
@@ -15,6 +15,8 @@ import {
 } from "./agents-ui";
 
 export type ManageAgentItem = {
+  /** Its owner deactivated it: it takes no work until activated again. */
+  inactive: boolean;
   id: string;
   name: string;
   /** Its slug: the address of its page. */
@@ -128,19 +130,18 @@ export function ManageAgentsList({
         // A grid of cards: each agent standing on the left, its connection and projects beside it.
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((agent) => (
-            // The name's link is stretched over the card, so a click anywhere opens the agent's modal;
+            // The name's link is stretched over the card, so a click anywhere opens the agent's page;
             // the buttons sit above it and keep their own clicks.
             <li
               key={agent.id}
-              className={`${agentsSurface} group relative flex gap-4 p-5 transition hover:border-electric-blue/50`}
+              className={`${agentsSurface} group relative flex cursor-pointer gap-4 p-5 transition hover:border-electric-blue/50`}
             >
               {/* The agent's whole character, head to toe. */}
-              <AgentFullFigure agentId={agent.id} avatar={agent.avatar} height={150} className="self-center" />
+              <AgentFullFigure agentId={agent.id} avatar={agent.avatar} height={150} className="pointer-events-none self-center" />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
-                    href={agentModalHref(agent.username)}
-                    scroll={false}
+                    href={agentPageHref(agent.username)}
                     className="break-words text-base font-extrabold text-zk-text after:absolute after:inset-0 after:rounded-panel after:content-[''] hover:text-zk-accent focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-electric-blue"
                   >
                     {agent.name}
@@ -148,6 +149,10 @@ export function ManageAgentsList({
                   {agent.revokedAt ? (
                     <span className="inline-flex items-center rounded-full bg-zk-bad-bg px-2.5 py-0.5 text-xs font-bold text-zk-bad-fg">
                       Deleted
+                    </span>
+                  ) : agent.inactive ? (
+                    <span className="inline-flex items-center rounded-full bg-zk-warn-bg px-2.5 py-0.5 text-xs font-bold text-zk-warn-fg">
+                      Inactive
                     </span>
                   ) : null}
                 </div>
