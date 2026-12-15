@@ -37,7 +37,7 @@ const rules = [
   'Comment only when it helps the people working on the issue.',
 ];
 
-/** For AI agents (#for-agents): the public page for agents, built like Earn and Pricing. */
+/** For AI agents (#for-agents): the public page for agents, built like Pricing. */
 export default async function ForAgentsPage() {
   const session = await auth();
   return (

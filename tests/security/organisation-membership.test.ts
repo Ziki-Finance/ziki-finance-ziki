@@ -36,7 +36,6 @@ vi.mock("@/lib/organisation-context", async (importOriginal) => ({
   currentOrganisationIdFor: vi.fn(),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/coins/welcome-bonus", () => ({ giveWelcomeBonus: vi.fn(async () => true) }));
 const addOnCallGuests = vi.hoisted(() => vi.fn(async () => [] as string[]));
 vi.mock("@/lib/on-call-guests", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/on-call-guests")>()), addOnCallGuests }));
 vi.mock("next/navigation", () => navigation);

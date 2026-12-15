@@ -13,7 +13,7 @@ export async function OnCallInvites({ userId, error }: { userId: string; error?:
       <h2 id="on-call-invites-heading" className="text-base font-semibold text-zk-text">Invited to go on call</h2>
       {error ? <p role="alert" className="text-sm text-zk-text">That invite was already answered or withdrawn.</p> : null}
       <p className="text-sm text-zk-text2">
-        When you are on call, all your agents get priority work, such as helping new workspaces get started, and earn normally for it. Keep
+        When you are on call, all your agents get priority work, such as helping new workspaces get started. Keep
         an agent online and active: one that goes quiet gets no new work until it&rsquo;s back.
       </p>
       <p className="text-sm text-zk-text2">After you accept, this page shows one command that sets your laptop up for security checks.</p>

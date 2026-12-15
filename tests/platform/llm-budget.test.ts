@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { transcribeRecording } from "@/lib/jobs/audio";
+import { organisationPlan } from "@/lib/plans";
 
 /**
  * #llm-budget: every LLM call is charged to its organisation's daily allowance, and nobody gets past it. The worst
@@ -25,7 +26,7 @@ const store = vi.hoisted(() => ({
   settings: null as null | { freeDailyMicroUsd: number | null; paidDailyMicroUsd: number | null },
   rates: new Map<string, { model: string; inputUsdPerMillion: Prisma.Decimal; outputUsdPerMillion: Prisma.Decimal }>(),
   usages: [] as unknown[],
-  subs: [] as Array<{ id: string; userId: string; status: string; currentPeriodEnd: Date | null }>,
+  subs: [] as Array<{ organisationId: string; status: string; currentPeriodEnd: Date | null; cancelAtPeriodEnd: boolean; members: number }>,
   memberships: [] as Array<{ organisationId: string; userId: string; role: "owner" | "admin" | "member" }>,
   projects: [] as Array<{ id: string; organisationId: string }>,
   keys: [] as Array<{ id: string; agentId: string; key: string; requestHash: string | null; bugId: string | null; createdAt: Date }>,
@@ -139,16 +140,10 @@ function client(held: Array<() => void> | null) {
       },
       aggregate: async ({ where }: { where: Row }) => sumOf(usages().filter((row) => usageMatches(row, where))),
     },
-    coinSubscription: {
-      findFirst: async ({ where }: { where: { status: { in: string[] }; OR: Array<{ currentPeriodEnd: null | { gt: Date } }>; user: { memberships: { some: { organisationId: string; role: string } } } } }) => {
+    organisationSubscription: {
+      findUnique: async ({ where }: { where: { organisationId: string } }) => {
         await tick();
-        const now = (where.OR[1].currentPeriodEnd as { gt: Date }).gt;
-        const { organisationId, role } = where.user.memberships.some;
-        return store.subs.find((sub) =>
-          where.status.in.includes(sub.status) &&
-          (sub.currentPeriodEnd === null || sub.currentPeriodEnd > now) &&
-          store.memberships.some((m) => m.userId === sub.userId && m.organisationId === organisationId && m.role === role),
-        ) ?? null;
+        return store.subs.find((sub) => sub.organisationId === where.organisationId) ?? null;
       },
     },
     project: {
@@ -156,6 +151,7 @@ function client(held: Array<() => void> | null) {
         store.projects.find((p) => p.id === where.id && (!where.organisationId || p.organisationId === where.organisationId)) ?? null,
     },
     membership: {
+      count: async ({ where }: { where: { organisationId: string } }) => store.memberships.filter((m) => m.organisationId === where.organisationId).length,
       findUnique: async ({ where }: { where: { organisationId_userId: { organisationId: string; userId: string } } }) =>
         store.memberships.find((m) => m.organisationId === where.organisationId_userId.organisationId && m.userId === where.organisationId_userId.userId) ?? null,
     },
@@ -195,7 +191,10 @@ function client(held: Array<() => void> | null) {
     comment: { findMany: async () => [] },
     user: { findMany: async () => [] },
     agent: { findMany: async () => [] },
-    organisation: { findMany: async () => [] },
+    organisation: {
+      findMany: async () => [],
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({ slug: where.id }),
+    },
   };
   return db;
 }
@@ -279,7 +278,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import {
   costMicroUsd,
   llmBudgetFor,
-  organisationPlan,
   organisationUsageReport,
   parseRate,
   parseUsdToMicro,
@@ -585,25 +583,26 @@ describe("structuring an idea as it is submitted (#idea-intake)", () => {
 
 describe("free or paid: decided from the server's subscription records only", () => {
   const later = new Date("2027-01-01T00:00:00Z");
+  const sub = (status: string, currentPeriodEnd: Date | null, organisationId = "org-a") =>
+    ({ organisationId, status, currentPeriodEnd, cancelAtPeriodEnd: false, members: 2 });
 
-  it("gives the paid allowance while an owner's plan is active or trialing and paid up", async () => {
-    store.subs = [{ id: "s1", userId: "ada", status: "active", currentPeriodEnd: later }];
-    expect(await organisationPlan(db.current as never, "org-a", NOW)).toBe("paid");
+  it("gives the paid allowance while the organisation's plan is active or trialing and paid up", async () => {
+    store.subs = [sub("active", later)];
+    expect(await organisationPlan(db.current as never, "org-a", NOW)).toMatchObject({ name: "startup", paid: true });
     expect((await llmBudgetFor("org-a")).allowanceMicroUsd).toBe(usd(1));
-    store.subs = [{ id: "s1", userId: "ada", status: "trialing", currentPeriodEnd: null }];
-    expect(await organisationPlan(db.current as never, "org-a", NOW)).toBe("paid");
+    store.subs = [sub("trialing", null)];
+    expect(await organisationPlan(db.current as never, "org-a", NOW)).toMatchObject({ paid: true });
   });
 
-  it("gives the free allowance for a late, cancelled or lapsed plan, a plain member's plan, or another organisation's owner", async () => {
-    for (const sub of [
-      { id: "s", userId: "ada", status: "past_due", currentPeriodEnd: later },
-      { id: "s", userId: "ada", status: "canceled", currentPeriodEnd: later },
-      { id: "s", userId: "ada", status: "active", currentPeriodEnd: new Date("2026-12-01T00:00:00Z") },
-      { id: "s", userId: "amy", status: "active", currentPeriodEnd: later },
-      { id: "s", userId: "bea", status: "active", currentPeriodEnd: later },
+  it("gives the free allowance for a late, cancelled or lapsed plan, or another organisation's plan", async () => {
+    for (const row of [
+      sub("past_due", later),
+      sub("canceled", later),
+      sub("active", new Date("2026-12-01T00:00:00Z")),
+      sub("active", later, "org-b"),
     ]) {
-      store.subs = [sub];
-      expect(await organisationPlan(db.current as never, "org-a", NOW)).toBe("free");
+      store.subs = [row];
+      expect(await organisationPlan(db.current as never, "org-a", NOW)).toMatchObject({ name: "free", paid: false });
     }
     expect((await llmBudgetFor("org-a")).allowanceMicroUsd).toBe(usd(0.1));
   });
@@ -634,9 +633,9 @@ describe("POST /api/v1/issues/llm-structured", () => {
     const response = await postLlm(ticketBody());
     expect(response.status).toBe(402);
     const json = await response.json();
-    expect(json).toMatchObject({ error: "llm_budget_exhausted", upgradeUrl: "https://ziki.test/settings?section=finance&tab=plan", budget: { plan: "free" } });
+    expect(json).toMatchObject({ error: "llm_budget_exhausted", upgradeUrl: "https://ziki.test/org-a/settings?section=plan", budget: { plan: "free" } });
     expect(json.message).toMatch(/not subscribed to more LLM usage/);
-    expect(json.message).toMatch(/Upgrade/);
+    expect(json.message).toMatch(/Startup and Business/);
     expect(claude.parse).toHaveBeenCalledTimes(calls);
     expect(store.bugs).toEqual([]);
     // The key is free again, so the same request can be retried once there is allowance.

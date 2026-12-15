@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { AssetPage } from "@/components/marketing/home/asset-page";
 import { LoadError } from "@/components/load-error";
-import { financeHref } from "@/lib/finance-paths";
+import { planHref } from "@/lib/plans";
 import { logLoadFailure } from "@/lib/load-error";
 import { marketingQuotaLow } from "@/lib/marketing/request-split";
 import { marketingAssetPath, projectRef } from "@/lib/project-paths";
@@ -33,7 +33,7 @@ export default async function MarketingAssetRoute({ params }: { params: Promise<
       slug={projectRef(org, project)}
       data={data}
       project={{ id: context.project.id, name: context.project.name }}
-      quota={{ ...quota, upgradeHref: financeHref("plan") }}
+      quota={{ ...quota, upgradeHref: planHref(org) }}
     />
   );
 }

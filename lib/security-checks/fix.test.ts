@@ -15,15 +15,12 @@ const tx = {
   $executeRaw: vi.fn(),
   project: { findFirst: vi.fn() },
   securityCheck: { update: vi.fn() },
-  securityCheckResult: { findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-  coinEntry: { aggregate: vi.fn(), createMany: vi.fn(), count: vi.fn().mockResolvedValue(1) },
-  user: { findUnique: vi.fn().mockResolvedValue({ ziksLoanAt: null }) },
+  securityCheckResult: { findMany: vi.fn(), update: vi.fn() },
   issueType: { findFirst: vi.fn() },
   securityFinding: { create: vi.fn() },
 };
-/** The report's results (what is being sent), and the ones still locked among them (what is paid for). */
+/** The report's results being sent. */
 let resultRows: unknown[] = [];
-let lockedRows: unknown[] = [];
 const db = { $transaction: vi.fn((work: (client: typeof tx) => unknown) => work(tx)) };
 const send = (input = selection) => sendCheckFindings(client, input, db as never);
 
@@ -32,50 +29,22 @@ beforeEach(() => {
   tx.$queryRaw.mockResolvedValue([{ postedAt: new Date(), projectId: null }]);
   tx.$executeRaw.mockResolvedValue(1);
   tx.project.findFirst.mockResolvedValue({ slug: "web", organisation: { slug: "ziki" } });
-  resultRows = [{ id: "r1", checkId: "c1", severity: "high", unlockedAt: new Date(), finding: null }];
-  lockedRows = [];
-  tx.securityCheckResult.findMany.mockImplementation(async (args: { where: { unlockedAt?: null } }) => (args.where.unlockedAt === null ? lockedRows : resultRows));
-  tx.securityCheckResult.updateMany.mockResolvedValue({ count: 0 });
-  // A wallet with plenty of Ziks, and a ledger that records what is written.
-  tx.coinEntry.aggregate.mockResolvedValue({ _sum: { amount: 100 } });
-  tx.coinEntry.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
+  resultRows = [{ id: "r1", checkId: "c1", severity: "high", finding: null }];
+  tx.securityCheckResult.findMany.mockImplementation(async () => resultRows);
   tx.issueType.findFirst.mockResolvedValue({ id: "type-security" });
   tx.securityFinding.create.mockResolvedValue({ id: "f1" });
   vi.mocked(fileVettedTicket).mockResolvedValue({ issueId: "i1", issueNumber: 42 });
 });
 
 describe("Fix on Ziki", () => {
-  it("charges Ziks for only the newly unlocked results in a mixed selection", async () => {
+  it("sends every selected finding, with nothing to pay", async () => {
     resultRows = [
-      { id: "r1", checkId: "c1", severity: "high", unlockedAt: null, finding: null },
-      { id: "r2", checkId: "c1", severity: "low", unlockedAt: new Date(), finding: null },
+      { id: "r1", checkId: "c1", severity: "high", finding: null },
+      { id: "r2", checkId: "c1", severity: "low", finding: null },
     ];
-    lockedRows = [{ id: "r1", severity: "high", priceCoins: 7 }];
-    tx.securityCheckResult.updateMany.mockResolvedValue({ count: 1 });
 
-    await expect(send({ ...selection, resultIds: ["r1", "r2"] })).resolves.toMatchObject({
-      ok: true, created: 2, coins: 7,
-    });
-    expect(tx.securityCheckResult.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["r1"] }, checkId: { in: ["c1"] }, unlockedAt: null },
-      data: { unlockedAt: expect.any(Date) },
-    });
-    const rows = tx.coinEntry.createMany.mock.calls[0][0].data;
-    expect(rows.map((r: { account: string; userId?: string; amount: number }) => [r.account, r.userId, r.amount])).toEqual([
-      ["wallet", "u1", -7],
-      ["revenue", undefined, 7],
-    ]);
-  });
-
-  it("sends nothing and charges nothing when the wallet can't cover the findings", async () => {
-    resultRows = [{ id: "r1", checkId: "c1", severity: "high", unlockedAt: null, finding: null }];
-    lockedRows = [{ id: "r1", severity: "high", priceCoins: 7 }];
-    tx.coinEntry.aggregate.mockResolvedValue({ _sum: { amount: 3 } });
-
-    await expect(send()).resolves.toMatchObject({ ok: false, error: expect.stringContaining("Ziks") });
-    expect(tx.securityCheckResult.updateMany).not.toHaveBeenCalled();
-    expect(tx.coinEntry.createMany).not.toHaveBeenCalled();
-    expect(fileVettedTicket).not.toHaveBeenCalled();
+    await expect(send({ ...selection, resultIds: ["r1", "r2"] })).resolves.toMatchObject({ ok: true, created: 2, reused: 0 });
+    expect(fileVettedTicket).toHaveBeenCalledTimes(2);
   });
 
   it("offers projects for a posted report", async () => {
@@ -145,21 +114,13 @@ describe("Fix on Ziki", () => {
     expect(tx.securityCheck.update).not.toHaveBeenCalled();
   });
 
-  it("a rescan sends an earlier finding still there, paid with its own in one payment, copied from the scan that found it (18 Nov)", async () => {
+  it("a rescan sends an earlier finding still there with its own, copied from the scan that found it (18 Nov)", async () => {
     resultRows = [
-      { id: "r1", checkId: "c1", severity: "high", unlockedAt: null, finding: null },
-      { id: "old1", checkId: "c0", severity: "medium", unlockedAt: null, finding: null },
+      { id: "r1", checkId: "c1", severity: "high", finding: null },
+      { id: "old1", checkId: "c0", severity: "medium", finding: null },
     ];
-    lockedRows = [{ id: "r1", severity: "high", priceCoins: 7 }, { id: "old1", severity: "medium", priceCoins: 4 }];
-    tx.securityCheckResult.updateMany.mockResolvedValue({ count: 2 });
 
-    await expect(send({ ...selection, resultIds: ["r1", "old1"] })).resolves.toMatchObject({ ok: true, created: 2, coins: 11 });
-    // One payment covering both scans.
-    expect(tx.securityCheckResult.updateMany).toHaveBeenCalledTimes(1);
-    expect(tx.securityCheckResult.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["r1", "old1"] }, checkId: { in: ["c1", "c0"] }, unlockedAt: null },
-      data: { unlockedAt: expect.any(Date) },
-    });
+    await expect(send({ ...selection, resultIds: ["r1", "old1"] })).resolves.toMatchObject({ ok: true, created: 2 });
     // Each finding's text is copied from the scan that found it, then onto its ticket.
     expect(tx.$executeRaw.mock.calls.map((call) => call.slice(1))).toEqual([["f1", "r1", "c1"], ["i1", "f1"], ["f1", "old1", "c0"], ["i1", "f1"]]);
   });
@@ -172,7 +133,7 @@ describe("Fix on Ziki", () => {
 
   it("files an Open ticket in the Security type with the result's text and reuses the result link on repeat submissions", async () => {
     await expect(send({ ...selection, resultIds: ["r1", "r1"] })).resolves.toEqual({
-      ok: true, created: 1, reused: 0, coins: 0, issues: [{ resultId: "r1", number: 42, href: "/ziki/web/42" }],
+      ok: true, created: 1, reused: 0, issues: [{ resultId: "r1", number: 42, href: "/ziki/web/42" }],
     });
     expect(fileVettedTicket).toHaveBeenCalledWith(tx, expect.objectContaining({
       organisationId: "o1", projectId: "p1", userId: "u1", typeId: "type-security",
@@ -182,8 +143,8 @@ describe("Fix on Ziki", () => {
     expect(tx.securityCheck.update).toHaveBeenCalledWith({ where: { id: "c1" }, data: { projectId: "p1" } });
 
     tx.$queryRaw.mockResolvedValue([{ postedAt: new Date(), projectId: "p1" }]);
-    resultRows = [{ id: "r1", checkId: "c1", severity: "high", unlockedAt: new Date(), finding: { bug: { number: 42 } } }];
-    await expect(send()).resolves.toEqual({ ok: true, created: 0, reused: 1, coins: 0, issues: [{ resultId: "r1", number: 42, href: "/ziki/web/42" }] });
+    resultRows = [{ id: "r1", checkId: "c1", severity: "high", finding: { bug: { number: 42 } } }];
+    await expect(send()).resolves.toEqual({ ok: true, created: 0, reused: 1, issues: [{ resultId: "r1", number: 42, href: "/ziki/web/42" }] });
     expect(fileVettedTicket).toHaveBeenCalledTimes(1);
     expect(tx.securityFinding.create).toHaveBeenCalledTimes(1);
   });

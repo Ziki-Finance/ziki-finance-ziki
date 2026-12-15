@@ -3,18 +3,16 @@
 import { useActionState, useRef, useState } from "react";
 import { createProjectAction, type ProjectActionResult } from "@/app/(app)/projects/actions";
 import { PROJECT_NAME_MAX } from "@/app/(app)/projects/validation";
-import { ProjectRewardRulesSection } from "@/components/project-reward-rules-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { ProjectRewardConfig } from "@/lib/rewards/config";
 
 /**
  * New project: a button that opens the form in a modal, with the name and the
  * public or private choice. On the organisation's Projects pages (`/<org>` and its
  * settings' Projects). Creating it opens the new project.
  */
-export function NewProjectButton({ orgSlug, defaults = null }: { orgSlug?: string; defaults?: ProjectRewardConfig | null }) {
+export function NewProjectButton({ orgSlug }: { orgSlug?: string }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -50,14 +48,14 @@ export function NewProjectButton({ orgSlug, defaults = null }: { orgSlug?: strin
           </button>
           <h2 id="new-project-title" className="m-0 mb-4 text-base font-bold text-zk-text">New project</h2>
           {/* Mounted only while open, so each opening starts with an empty form. */}
-          {open ? <NewProjectForm orgSlug={orgSlug} defaults={defaults} onCancel={close} /> : null}
+          {open ? <NewProjectForm orgSlug={orgSlug} onCancel={close} /> : null}
         </div>
       </dialog>
     </>
   );
 }
 
-function NewProjectForm({ orgSlug, defaults, onCancel }: { orgSlug?: string; defaults: ProjectRewardConfig | null; onCancel: () => void }) {
+function NewProjectForm({ orgSlug, onCancel }: { orgSlug?: string; onCancel: () => void }) {
   const [visibility, setVisibility] = useState<"private" | "public">("private");
   const [isOpenForContributors, setIsOpenForContributors] = useState(false);
   const [result, action, pending] = useActionState<ProjectActionResult | undefined, FormData>(createProjectAction, undefined);
@@ -173,8 +171,6 @@ function NewProjectForm({ orgSlug, defaults, onCancel }: { orgSlug?: string; def
           </div>
         ) : null}
       </fieldset>
-
-      <ProjectRewardRulesSection disabled={pending} defaults={defaults} />
 
       {error ? (
         <p id="new-project-error" role="alert" className="text-sm text-zk-bad-fg">

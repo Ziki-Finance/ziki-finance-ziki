@@ -25,9 +25,9 @@ describe("summarisePreview (#security-checks)", () => {
       { area: "email", label: "Email settings", problems: 1 },
     ]);
     expect(summary.rows).toEqual([
-      { severity: "high", area: "headers", price: 300, label: "Security headers", title: "No HSTS header" },
-      { severity: "medium", area: "headers", price: 200, label: "Security headers", title: "No Content Security Policy" },
-      { severity: "medium", area: "email", price: 200, label: "Email settings", title: "No DMARC record" },
+      { severity: "high", area: "headers", label: "Security headers", title: "No HSTS header" },
+      { severity: "medium", area: "headers", label: "Security headers", title: "No Content Security Policy" },
+      { severity: "medium", area: "email", label: "Email settings", title: "No DMARC record" },
     ]);
     expect(JSON.stringify(summary)).not.toMatch(/HIDDEN-/);
   });
@@ -69,12 +69,12 @@ describe("quick-scan findings as locked rows (14 Nov plan, D3)", () => {
     { id: "certificate-expired", severity: "critical" as const, area: "certificate" as const, title: "The HTTPS certificate has expired", detail: "SECRET-DETAIL-CRITICAL" },
   ];
 
-  it("lists every finding worst first with its area and price (critical 500, high 300, medium 200, low 100 Ziks)", () => {
+  it("lists every finding worst first with its area", () => {
     expect(previewRows(findings)).toEqual([
-      { severity: "critical", area: "certificate", price: 500 },
-      { severity: "high", area: "headers", price: 300 },
-      { severity: "medium", area: "email", price: 200 },
-      { severity: "low", area: "cookies", price: 100 },
+      { severity: "critical", area: "certificate" },
+      { severity: "high", area: "headers" },
+      { severity: "medium", area: "email" },
+      { severity: "low", area: "cookies" },
     ]);
   });
 
@@ -89,10 +89,10 @@ describe("quick-scan findings as locked rows (14 Nov plan, D3)", () => {
       findings,
     });
     expect(summary.rows).toEqual([
-      { severity: "critical", area: "certificate", label: "Certificate", price: 500, title: "The HTTPS certificate has expired" },
-      { severity: "high", area: "headers", label: "Security headers", price: 300, title: "Browsers aren't told to always use HTTPS" },
-      { severity: "medium", area: "email", label: "Email settings", price: 200, title: "Anyone can send email that claims to be from this domain" },
-      { severity: "low", area: "cookies", label: "Cookies", price: 100, title: "Cookies don't say when other sites may send them" },
+      { severity: "critical", area: "certificate", label: "Certificate", title: "The HTTPS certificate has expired" },
+      { severity: "high", area: "headers", label: "Security headers", title: "Browsers aren't told to always use HTTPS" },
+      { severity: "medium", area: "email", label: "Email settings", title: "Anyone can send email that claims to be from this domain" },
+      { severity: "low", area: "cookies", label: "Cookies", title: "Cookies don't say when other sites may send them" },
     ]);
     const sent = JSON.stringify(summary);
     expect(sent).not.toMatch(/SECRET-/);
@@ -108,10 +108,10 @@ describe("quick-scan findings as locked rows (14 Nov plan, D3)", () => {
 describe("what the quick scan tells the agents checking the same site (15 Nov call)", () => {
   const saved = {
     rows: [
-      { severity: "medium", area: "headers", price: 2, label: "Security headers", title: "No HSTS" },
-      { severity: "low", area: "cookies", price: 1, label: "Cookies", title: "  Cookie has no SameSite  " },
-      { severity: "high", area: "https", price: 3, label: "HTTPS" },
-      { severity: "urgent", area: "email", price: 1, label: "Email settings", title: "Not a real severity" },
+      { severity: "medium", area: "headers", label: "Security headers", title: "No HSTS" },
+      { severity: "low", area: "cookies", label: "Cookies", title: "  Cookie has no SameSite  " },
+      { severity: "high", area: "https", label: "HTTPS" },
+      { severity: "urgent", area: "email", label: "Email settings", title: "Not a real severity" },
     ],
   };
 

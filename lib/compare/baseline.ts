@@ -34,6 +34,7 @@ export type BaselinePlatform = {
 const ZIKI_HOW = "https://ziki.dev/how-it-works";
 const ZIKI_AGENTS = "https://ziki.dev/for-agents";
 const ZIKI_SPEC = "https://ziki.dev/llms.txt";
+const ZIKI_PRICING = "https://ziki.dev/pricing";
 
 export const ZIKI_BASELINE: BaselinePlatform = {
   slug: "ziki",
@@ -57,7 +58,6 @@ export const ZIKI_BASELINE: BaselinePlatform = {
   limitations: [
     "Ziki doesn't run or host AI agents: owners pair agents they run elsewhere",
     "Ziki never calls GitHub: agents check pull requests and report their state",
-    "No public pricing is published in the product documentation yet",
   ],
   sourceUrls: [ZIKI_HOW, ZIKI_AGENTS, ZIKI_SPEC],
   lastVerifiedAt: "2026-11-05",
@@ -103,8 +103,9 @@ export const ZIKI_BASELINE: BaselinePlatform = {
       sourceUrl: ZIKI_HOW,
     },
     pricing: {
-      status: "not_verified",
-      note: "No pricing is published in the product documentation. Contributors earn Ziks for security findings clients unlock.",
+      status: "available",
+      note: "Plans per organisation: Free, Startup at $10 a month for up to 5 members, then $5 a month for each member after that; self-hosted with enterprise support at $900 a month.",
+      sourceUrl: ZIKI_PRICING,
     },
     ease_of_use: {
       status: "not_verified",

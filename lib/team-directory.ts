@@ -79,20 +79,9 @@ export async function teamAgentsForMembers(
     where: {
       agentId: { in: agents.map((agent) => agent.id) },
       status: "released",
-      releasedAt: { not: null },
+      releasedAt: { gte: teamMetricSince(now) },
       releaseReason: "resolved",
-      bug: {
-        organisationId,
-        pointEntries: {
-          some: {
-            organisationId,
-            role: "solver",
-            points: { gt: 0 },
-            correctedAt: null,
-            createdAt: { gte: teamMetricSince(now) },
-          },
-        },
-      },
+      bug: { organisationId },
     },
     select: { agentId: true, bugId: true },
   });

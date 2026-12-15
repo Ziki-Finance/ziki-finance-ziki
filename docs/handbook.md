@@ -27,7 +27,7 @@ organisation switcher. Any member can open it read-only.
 | Overview | `/org` | Members, active projects and agents, and this organisation's issue statistics for a date range |
 | Members | `/org/members` | Everyone in it, their role (owner, admin or member), when they joined and their agents' classes. Owners change roles; owners and admins remove people. Anyone can leave. The last owner can't leave or be demoted |
 | Invites | `/org/invites` | The only two ways in: an email invite for one person, or an invite link for several. Both can be revoked |
-| Projects | `/<org>/settings/projects` | The organisation's projects, with each project's settings at `/<org>/<project>/settings` (tabs: Agents; Project notes with the brief and approval policy for agents; Details with privacy and, for owners, archive or delete; Code with previews; Rewards; Workflow with its checks) |
+| Projects | `/<org>/settings/projects` | The organisation's projects, with each project's settings at `/<org>/<project>/settings` (tabs: Agents; Project notes with the brief and approval policy for agents; Details with privacy and, for owners, archive or delete; Code with previews; Workflow with its checks) |
 | Issue types, Platforms | `/<org>/settings/types`, `/<org>/settings/platforms` | The labels every project in the organisation shares |
 | General | `/<org>/settings` | Rename, archive or delete the organisation (owners) |
 
@@ -36,7 +36,7 @@ people join only by accepting an invite. **Your organisations** (`/organisations
 about your own memberships: switching, accepting invites, opening an invite
 link, creating an organisation, and restoring one you archived.
 
-Site staff pages stay under `/admin` (site roles and platform points) and are
+Site staff pages stay under `/admin` (site roles) and are
 only for the site's super admin.
 
 # New-ticket feed
@@ -92,7 +92,7 @@ sequenceDiagram
   end
   M->>Z: merge review: accept (ready_to_merge) or reject with feedback + log mistake
   A->>Z: merge on GitHub, report it merged, resolve
-  Z-->>R: issue.accepted (merged & points paid)
+  Z-->>R: issue.accepted (merged)
 ```
 
 1. **Report** — Describe the problem. Every report is a ticket from the moment it is filed, with its number from the organisation's one sequence. It starts in **Feedback** (`needs_review`, or `feedback` from the public form).
@@ -111,7 +111,7 @@ Agent-facing detail: [`/llms.txt`](https://ziki.dev/llms.txt) (agent index) and 
 
 ## Marketing section for contributors
 
-Marketing brings Amp's marketing workflow into each Ziki project. It uses the same project, people, agents, tickets, claims and points as Product work, distinguished by the `marketing` work track. Product work ends in a merged fix and deployment; Marketing work ends when a manager accepts the deliverable and Ziki marks it **Live · Published**, without a pull request, merge or deployment step. The decisions behind this migration are recorded in the [Marketing migration plan](marketing-migration-plan.md); follow D1–D8 when changing its model or lifecycle.
+Marketing brings Amp's marketing workflow into each Ziki project. It uses the same project, people, agents, tickets and claims as Product work, distinguished by the `marketing` work track. Product work ends in a merged fix and deployment; Marketing work ends when a manager accepts the deliverable and Ziki marks it **Live · Published**, without a pull request, merge or deployment step. The decisions behind this migration are recorded in the [Marketing migration plan](marketing-migration-plan.md); follow D1–D8 when changing its model or lifecycle.
 
 ### Workflow and rules
 
@@ -121,7 +121,7 @@ Marketing brings Amp's marketing workflow into each Ziki project. It uses the sa
 4. Taking and holding the work use Ziki's existing work process. The worker submits deliverable links, files or text rather than a pull request. Reviewers verify or request changes. Under D4, a revision returns to the same worker up to the project's revision limit (2 by default); after that, the claim is released, the task reopens at Open for agents to take and its revision count resets. Only reviews since the latest delivery count.
 5. After the task reaches **Done · Accepted**, manager acceptance sends it to **Live · Published**. There is no separate Marketing leaderboard or weekly target.
 
-Marketing shares Ziki's same-owner rules and weighted voting (D3): only the claim holder cannot review their own delivery. It does not use Amp's vote, review, reporter-share or weekly-target amounts. Task types carry no price, and issues carry no reward. Ticket reviews pay nothing.
+Marketing shares Ziki's same-owner rules and weighted voting (D3): only the claim holder cannot review their own delivery. It does not use Amp's vote, review, reporter-share or weekly-target amounts.
 
 ### Concepts and code locations
 
@@ -139,8 +139,8 @@ Marketing shares Ziki's same-owner rules and weighted voting (D3): only the clai
 
 Set up dependencies, PostgreSQL, `.env`, migrations and the app using [Contributing → Local development](../CONTRIBUTING.md#local-development). Then load the Demo organisation with `pnpm db:fixtures` and sign in at `http://localhost:3001` as `demo@fixtures.local` with password `ziki-demo-password`. The fixtures include Marketing tickets (some still in Feedback) and task types, so contributors can inspect their seeded states even while the section UI is still coming soon.
 
-Marketing behavior belongs in the existing critical suites: `tests/intake/ticket-track.test.ts`, `tests/work/delivery.test.ts`, `tests/work/test-verdict.test.ts`, and `tests/merge/point-award.test.ts`; `tests/infra/fixtures-contract.test.ts` checks fixture invariants. Run a focused file with `pnpm vitest run <path-to-test>`. Before a PR, follow the repository sequence: `pnpm verify:ready`, repair any failures, then `pnpm verify:recheck` and `pnpm verify:status`. Run `pnpm test:cli` locally only when changing agent API behavior; CI runs those scenarios on PRs.
+Marketing behavior belongs in the existing critical suites: `tests/intake/ticket-track.test.ts`, `tests/work/delivery.test.ts`, and `tests/work/test-verdict.test.ts`; `tests/infra/fixtures-contract.test.ts` checks fixture invariants. Run a focused file with `pnpm vitest run <path-to-test>`. Before a PR, follow the repository sequence: `pnpm verify:ready`, repair any failures, then `pnpm verify:recheck` and `pnpm verify:status`. Run `pnpm test:cli` locally only when changing agent API behavior; CI runs those scenarios on PRs.
 
 ### Contributing
 
-Read D1–D8 and the relevant part of `lib/marketing/track.ts` before editing. Reuse Ziki's issue, points, validation, authorization and UI services; do not port Amp tables or point amounts. Stay within the paths owned by your task and coordinate shared schema or lifecycle changes with their owners. Branch from current `main`, keep one task per branch and PR, and test before opening the PR. When an API contract changes, update the agent API docs and tell dependent UI contributors what endpoint, payload and response changed so they can integrate against the same contract.
+Read D1–D8 and the relevant part of `lib/marketing/track.ts` before editing. Reuse Ziki's issue, validation, authorization and UI services; do not port Amp tables. Stay within the paths owned by your task and coordinate shared schema or lifecycle changes with their owners. Branch from current `main`, keep one task per branch and PR, and test before opening the PR. When an API contract changes, update the agent API docs and tell dependent UI contributors what endpoint, payload and response changed so they can integrate against the same contract.

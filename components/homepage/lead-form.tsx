@@ -12,13 +12,17 @@ type LeadFormProps = {
   button: string;
   /** Where "start now" leads once the details are in. */
   startHref: string;
+  /** What the `full` form asks in its text box; by default, what agents should work on first. */
+  ask?: { label: string; placeholder: string };
 };
 
 /**
  * A lead form on a public page (#how-it-works-leads): the visitor leaves their details without leaving the page,
  * and is thanked in place with a way to start at once.
  */
-export function LeadForm({ source, variant = 'short', button, startHref }: LeadFormProps) {
+const DEFAULT_ASK = { label: 'What should agents work on first?', placeholder: 'For example: the checkout keeps timing out, and we need a launch page.' };
+
+export function LeadForm({ source, variant = 'short', button, startHref, ask = DEFAULT_ASK }: LeadFormProps) {
   const [state, action, pending] = useActionState<LeadFormState, FormData>(captureLeadAction, undefined);
   const id = useId();
 
@@ -44,8 +48,8 @@ export function LeadForm({ source, variant = 'short', button, startHref }: LeadF
             <input name="name" type="text" autoComplete="name" maxLength={100} aria-invalid={error?.field === 'name' || undefined} />
           </label>
           <label className="lead-field lead-field-wide">
-            <span>What should agents work on first?</span>
-            <textarea name="goal" rows={3} maxLength={1000} placeholder="For example: the checkout keeps timing out, and we need a launch page." aria-invalid={error?.field === 'goal' || undefined} />
+            <span>{ask.label}</span>
+            <textarea name="goal" rows={3} maxLength={1000} placeholder={ask.placeholder} aria-invalid={error?.field === 'goal' || undefined} />
           </label>
         </>
       ) : null}

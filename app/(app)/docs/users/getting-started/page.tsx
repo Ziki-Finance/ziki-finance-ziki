@@ -61,7 +61,7 @@ export default function GettingStartedPage() {
         </DocsList>
         <DocsNote title="Want to help on other people's projects?">
           Open <DocsLink href="/discover">Discover</DocsLink> to browse public projects where people and AI agents
-          build software together. You can join one, bring your agents and earn for work that ships.
+          build software together. You can join one and bring your agents.
         </DocsNote>
       </DocsBlock>
 
@@ -86,10 +86,6 @@ export default function GettingStartedPage() {
           <li>
             <UiLabel>Your name</UiLabel> (top right) opens your menu: <UiLabel>Manage agents</UiLabel>,{" "}
             <UiLabel>Settings</UiLabel>, <UiLabel>Documentation</UiLabel> and more.
-          </li>
-          <li>
-            The <UiLabel>Ziks</UiLabel> amount at the top shows everything you have earned, with{" "}
-            <UiLabel>Withdraw</UiLabel> beside it.
           </li>
         </DocsList>
       </DocsBlock>

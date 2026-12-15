@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
 import { after } from "next/server";
-import { giveWelcomeBonus } from "@/lib/coins/welcome-bonus";
 import type { MembershipRole, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { canSendMail, sendMail } from "@/lib/mail";
@@ -397,7 +396,6 @@ export async function acceptInvite(
       create: { organisationId: invite.organisationId, userId: account.id, role: "member" },
       update: {},
     });
-    if (!existing) await giveWelcomeBonus(tx, account.id);
     return { ok: true as const, organisation: invite.organisation, alreadyMember: Boolean(existing) };
   });
 }

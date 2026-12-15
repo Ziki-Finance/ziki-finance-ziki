@@ -49,7 +49,6 @@ type SearchParams = Promise<{
   assignee?: string | string[];
   reporter?: string | string[];
   check?: string | string[];
-  unlocked?: string | string[];
   added?: string | string[];
   view?: string | string[];
   show?: string | string[];
@@ -185,14 +184,13 @@ export default async function SecurityPage(props: {
   }
   if (!showFindings) {
     const checks = await listWorkspaceChecks(organisationId, user.id);
-    const highlight = typeof params.check === "string" ? { checkId: params.check, unlocked: Number(params.unlocked) > 0 ? Number(params.unlocked) : 0 } : undefined;
     // One page (14 Nov plan): the box, the scan under it, then the person's scans.
     return (
       <div className="flex w-full flex-col pb-10">
         {/* The chat box on top and the list under it are the panel's own (ScansArea), as Marketing's; no tabs. Your work stays at /security/work. */}
         {picker}
         {/* While the pop-up asks where it goes, nothing is scanned yet. */}
-        <SecurityChecksPanel checks={checks} highlight={highlight} startWith={picker ? undefined : (brought ?? undefined)} show={typeof params.show === "string" ? params.show : undefined} page={Number(params.page) > 0 ? Math.floor(Number(params.page)) : 1} me={{ name: user.name ?? null, image: user.image ?? null }} />
+        <SecurityChecksPanel checks={checks} highlightId={typeof params.check === "string" ? params.check : undefined} startWith={picker ? undefined : (brought ?? undefined)} show={typeof params.show === "string" ? params.show : undefined} page={Number(params.page) > 0 ? Math.floor(Number(params.page)) : 1} me={{ name: user.name ?? null, image: user.image ?? null }} />
       </div>
     );
   }

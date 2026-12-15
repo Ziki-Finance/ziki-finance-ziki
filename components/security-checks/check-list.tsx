@@ -7,7 +7,6 @@ import Link from "next/link";
 import type { SecuritySeverity } from "@prisma/client";
 import "@/components/security-finding.css";
 import { FixPanel } from "@/components/security-checks/fix-panel";
-import { ZikAmount } from "@/components/zik-symbol";
 import { MakeFixable } from "@/components/security-checks/make-fixable";
 import { type ListFinding, type ListTab } from "@/lib/security-checks/check-list";
 import { SEVERITY_LABEL } from "@/lib/security-severity";
@@ -30,19 +29,13 @@ export function CheckList({
   show,
   initialFix = [],
   code = false,
-  price,
 }: {
   checkId: string;
   tab: ListTab;
   show: "quick" | "deeper";
   initialFix?: string[];
-  /**
-   * A code scan's lists, on its website's Code scan page (18 Nov call): Ziki's first look at the code, then what the
-   * full check covers, not checked yet until it's paid for (23 Nov, Sheyi: show there's more to find).
-   */
+  /** A code scan's lists, on its website's Code scan page (18 Nov call): Ziki's first look at the code, then the full check. */
   code?: boolean;
-  /** The full code check's price, on its button. */
-  price?: number;
 }) {
   const [picked, setPicked] = useState<string[]>(initialFix);
   const [fixOpen, setFixOpen] = useState(initialFix.length > 0);
@@ -81,45 +74,22 @@ export function CheckList({
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
           <h2 id={quick ? "quick-scan-heading" : "deeper-scan-heading"} className="m-0 text-base font-semibold text-zk-text">
             {/* On the Code scan page, Ziki's first look has no count: there's more to find, and the full check gives its
-                count once it's done (23 Nov, Sheyi). Before it's paid for, the full check's list is what's not checked yet. */}
+                count once it's done (23 Nov, Sheyi). */}
             {quick
               ? code
                 ? "First look · what Ziki found so far"
                 : `Quick scan · ${tab.count} ${tab.count === 1 ? "finding" : "findings"}`
               : code
-                ? tab.startable
-                  ? `Not checked yet · ${tab.notChecked?.length ?? 0}`
-                  : tab.state.tone === "done"
-                    ? `Full code check · ${tab.count} ${tab.count === 1 ? "finding" : "findings"}`
-                    : "Full code check"
+                ? tab.state.tone === "done"
+                  ? `Full code check · ${tab.count} ${tab.count === 1 ? "finding" : "findings"}`
+                  : "Full code check"
                 : "Deeper scan"}
           </h2>
-          {quick ? null : tab.startable ? (
-            // Not started: the one Start on this page (18 Nov call, Mark: one call to action). It opens the checkout.
-            <span className="inline-flex items-center gap-2 text-sm font-semibold text-zk-text2">
-              <LockIcon />
-              <button
-                type="button"
-                aria-haspopup="dialog"
-                onClick={() => window.dispatchEvent(new CustomEvent("zk:start-deeper-scan"))}
-                className={PRIMARY_ACTION}
-              >
-                {code ? (
-                  <>
-                    Get the full check{price !== undefined ? <>&nbsp;·&nbsp;<ZikAmount amount={price} /></> : null}
-                  </>
-                ) : (
-                  "Run deeper scan"
-                )}
-              </button>
-            </span>
-          ) : (
-            <span className="rounded-full bg-zk-chip px-2.5 py-1 text-xs font-semibold text-zk-text2">{tab.state.label}</span>
-          )}
+          {quick ? null : <span className="rounded-full bg-zk-chip px-2.5 py-1 text-xs font-semibold text-zk-text2">{tab.state.label}</span>}
         </div>
         {/* An older scan (before 18 Nov) has only titles here: make them real, fixable findings once. */}
         {quick && tab.scanRows?.length && !tab.findings?.length ? <MakeFixable checkId={checkId} /> : null}
-        <TabRows tab={tab} selected={selected} onToggle={toggle} onSelectAll={tab.findings?.length ? selectAll : undefined} code={code} />
+        <TabRows tab={tab} selected={selected} onToggle={toggle} onSelectAll={tab.findings?.length ? selectAll : undefined} />
         {/* Ticking shows the blue bar; "Fix N selected" swaps it for the panel, which keeps the count (17 Nov, Hamzat). */}
         {selected.length && !panelOpen ? (
           <div className="flex items-center justify-between gap-3 border-t border-zk-border bg-zk-tint px-4 py-3 sm:px-6">
@@ -133,11 +103,11 @@ export function CheckList({
             </button>
           </div>
         ) : null}
-        {/* Choosing the project and paying happen right here, under the list (17 Nov, Hamzat). */}
+        {/* Choosing the project happens right here, under the list (17 Nov, Hamzat). */}
         {panelOpen ? (
           <FixPanel
             checkId={checkId}
-            findings={fixable.map(({ id, price }) => ({ id, price }))}
+            resultIds={selected}
             onDone={() => { setPicked([]); setFixOpen(false); }}
           />
         ) : null}
@@ -146,14 +116,13 @@ export function CheckList({
   );
 }
 
-function TabRows({ tab, selected, onToggle, onSelectAll, code = false }: { tab: ListTab; selected: string[]; onToggle: (id: string) => void; onSelectAll?: (ids: string[]) => void; code?: boolean }) {
+function TabRows({ tab, selected, onToggle, onSelectAll }: { tab: ListTab; selected: string[]; onToggle: (id: string) => void; onSelectAll?: (ids: string[]) => void }) {
   const scanRows = tab.scanRows ?? [];
   const findings = tab.findings ?? [];
   const fixed = tab.fixed ?? [];
   const pending = tab.pending ?? [];
   const clear = tab.clear ?? [];
-  const notChecked = tab.notChecked ?? [];
-  const empty = !scanRows.length && !findings.length && !fixed.length && !pending.length && !clear.length && !notChecked.length;
+  const empty = !scanRows.length && !findings.length && !fixed.length && !pending.length && !clear.length;
   return (
     <ul className="m-0 mt-2 list-none divide-y divide-zk-border border-t border-zk-border p-0">
       {scanRows.map((row, i) => (
@@ -167,7 +136,7 @@ function TabRows({ tab, selected, onToggle, onSelectAll, code = false }: { tab: 
           <FindingRow finding={finding} checked={selected.includes(finding.id)} onToggle={() => onToggle(finding.id)} />
         </li>
       ))}
-      {/* A rescan's earlier findings its agents found gone (#security-rescan): kept in view, never counted or priced. */}
+      {/* A rescan's earlier findings its agents found gone (#security-rescan): kept in view, never counted. */}
       {fixed.length ? <li className="bg-zk-bg px-4 py-2 text-sm font-semibold text-zk-text sm:px-6">Fixed since the last scan · {fixed.length}</li> : null}
       {fixed.map((finding) => (
         <li key={finding.id}>
@@ -185,20 +154,6 @@ function TabRows({ tab, selected, onToggle, onSelectAll, code = false }: { tab: 
         <li key={part.id}>
           {/* Who is checking it, while it's being checked (18 Nov call, Mark: show the work happening). */}
           <Row severity={null} title={part.title} sub={part.state === "checking" && part.agent ? `${part.agent} is checking this` : null} right={<PartState state={part.state} />} lead={null} />
-        </li>
-      ))}
-      {/* Before the deeper scan is paid for (#deeper-scan-gate): what the deeper scan's price buys, each not checked yet. */}
-      {/* On the Code scan page the section's own heading already says "Not checked yet". */}
-      {notChecked.length && !code ? <li className="bg-zk-bg px-4 py-2 text-sm font-semibold text-zk-text sm:px-6">What agents check that the quick scan can&apos;t · {notChecked.length}</li> : null}
-      {notChecked.map((item) => (
-        <li key={item.title}>
-          <Row
-            severity={null}
-            title={item.title}
-            sub={item.why}
-            lead={null}
-            right={<span className="whitespace-nowrap rounded-full bg-zk-chip px-2.5 py-0.5 text-xs font-bold text-zk-text2">Not checked</span>}
-          />
         </li>
       ))}
       {clear.length ? (
@@ -352,15 +307,5 @@ function ThreatChip({ severity }: { severity: SecuritySeverity }) {
     <span className={`security-severity security-severity--${severity} inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold`}>
       {SEVERITY_LABEL[severity]}
     </span>
-  );
-}
-
-/** The same small lock as the steps box's locked Deeper scan. */
-function LockIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="5" y="11" width="14" height="9" rx="2" />
-      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-    </svg>
   );
 }

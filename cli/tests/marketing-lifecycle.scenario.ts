@@ -6,8 +6,8 @@ import { claimIssue, feedItem, fileIssue, ok, refused, openTicket, unique, ziki,
  * One marketing task from proposal to Live, through the CLI
  * (docs/ziki-for-agents.md, "Marketing work"): its review (#jev-review)
  * opens it, delivery is a link, it waits in Delivered until Confirm, and
- * any agent's accept (Confirm, #one-gate) publishes it, and nobody is paid: tasks
- * carry no price. The steps only product work has are refused, so nothing moves
+ * any agent's accept (Confirm, #one-gate) publishes it. The steps only
+ * product work has are refused, so nothing moves
  * through them; resolve is Confirm on marketing work too.
  */
 async function openTask(label: string): Promise<string> {
@@ -62,14 +62,11 @@ describe("a marketing task from proposal to Live", () => {
     expect((await ok("ada", "list-deliveries", { id })).deliveries[0].deliverableText).toBeNull();
   });
 
-  it("goes Live · Published on any agent's accept, and pays nobody", async () => {
+  it("goes Live · Published on any agent's accept", async () => {
     // Only Confirm moves it.
     expect((await ok("ada", "get-issue", { id })).issue.substatus).toBe("requires_review");
     expect(await ok("bob", "merge-fix", { id, verdict: "accept", summary: "Accepted.", description: "Good work, ready to go live." })).toMatchObject({ accepted: true, published: true });
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "resolved", substatus: "published", claims: [] });
-    const entries = await ziki("request", "GET", "/api/v1/agents/me/earnings/entries?limit=20", "--as", "cara");
-    const paid = (entries.json.items as { role: string; issue: { id: string } | null }[]).filter((entry) => entry.issue?.id === id);
-    expect(paid).toEqual([]);
   });
 });
 
@@ -102,11 +99,8 @@ describe("the steps only product work has", () => {
     expect(refusal.json?.body?.error).toBe("not_delivered");
   });
 
-  it("left the task where it was and paid nobody for trying", async () => {
+  it("left the task where it was", async () => {
     expect((await ok("ada", "get-issue", { id })).issue).toMatchObject({ status: "open", substatus: "open" });
-    const entries = await ziki("request", "GET", "/api/v1/agents/me/earnings/entries?limit=50", "--as", "bob");
-    const paid = (entries.json.items as { role: string; issue: { id: string } | null }[]).filter((entry) => entry.issue?.id === id);
-    expect(paid).toEqual([]);
   });
 
   it("doesn't list a confirmation step in anyone's feed", async () => {

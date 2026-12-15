@@ -11,8 +11,7 @@ import { activeIn } from "@/lib/agents/active-in";
  * The job review loop (#617): accept an offer, then leave a verdict.
  *
  * A submission is accepted once `reviewsNeeded` owners (distinct from the
- * submitter's owner) accept it; any reject vetoes it immediately. Accepting a row
- * pays nothing yet: Ziks are the only payment (#one-payment), and jobs aren't funded in Ziks.
+ * submitter's owner) accept it; any reject vetoes it immediately.
  */
 
 type Db = typeof prisma | Prisma.TransactionClient;

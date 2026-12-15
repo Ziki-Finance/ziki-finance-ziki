@@ -6,17 +6,14 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createFixProject, fixSecurityCheck, loadSecurityCheckFixOptions } from "@/app/actions/security-check-fix";
-import { BorrowZiks } from "@/components/coins/borrow-ziks";
-import { ZikAmount } from "@/components/zik-symbol";
 import type { FixOptions, FixOutcome } from "@/lib/security-checks/fix";
 
 /**
  * "Fix N selected" opens this under the Deeper scan's list (17 Nov, Hamzat), in place of the old Move to your app
- * page: choose the project, see what it costs in Ziks, then Pay and move. The ticked findings become issues in that
- * project for agents to fix. A check sends all its findings to one project, so once it has one, that is the only
- * choice. Someone who has never bought Ziks and is short is offered the one-time loan.
+ * page: choose the project, then send. The ticked findings become issues in that project for agents to fix. A check
+ * sends all its findings to one project, so once it has one, that is the only choice.
  */
-export function FixPanel({ checkId, findings, onDone }: { checkId: string; findings: { id: string; price: number }[]; onDone: () => void }) {
+export function FixPanel({ checkId, resultIds, onDone }: { checkId: string; resultIds: string[]; onDone: () => void }) {
   const router = useRouter();
   const [options, setOptions] = useState<FixOptions | null | undefined>();
   const [projectId, setProjectId] = useState("");
@@ -26,7 +23,6 @@ export function FixPanel({ checkId, findings, onDone }: { checkId: string; findi
   const [outcome, setOutcome] = useState<FixOutcome>();
   const [attempt, setAttempt] = useState(0);
   const [pending, startTransition] = useTransition();
-  const total = findings.reduce((sum, finding) => sum + finding.price, 0);
 
   useEffect(() => {
     let current = true;
@@ -50,7 +46,7 @@ export function FixPanel({ checkId, findings, onDone }: { checkId: string; findi
   }, [checkId, attempt]);
 
   const nameMissing = mode === "new" && !name.trim();
-  const ready = findings.length > 0 && (mode === "new" ? !nameMissing : Boolean(projectId));
+  const ready = resultIds.length > 0 && (mode === "new" ? !nameMissing : Boolean(projectId));
   const destination = mode === "new" ? name.trim() : options?.projects.find((project) => project.id === projectId)?.name ?? "";
   function send() {
     if (!ready) return;
@@ -68,7 +64,7 @@ export function FixPanel({ checkId, findings, onDone }: { checkId: string; findi
           setMode("existing");
           setAttempt((n) => n + 1);
         }
-        const reply = await fixSecurityCheck({ checkId, projectId: target, resultIds: findings.map((finding) => finding.id) });
+        const reply = await fixSecurityCheck({ checkId, projectId: target, resultIds });
         setOutcome(reply);
         if (reply.ok) {
           onDone();
@@ -93,11 +89,11 @@ export function FixPanel({ checkId, findings, onDone }: { checkId: string; findi
   }
   const projects = options.projects.filter((project) => !options.projectId || project.id === options.projectId);
   // Once a scan's fixes have a project, they all go there: no choice to make.
-  const locked = Boolean(options.projectId);
+  const oneProject = Boolean(options.projectId);
   const card = (on: boolean) => `flex gap-3 rounded-xl p-3.5 sm:p-4 ${on ? "border-2 border-electric-blue-strong bg-zk-tint/40" : "border border-zk-border bg-zk-surface"}`;
   return (
     <div id="fix-panel" className="space-y-4 border-t border-zk-border bg-zk-surface px-4 pb-6 pt-4 sm:px-6">
-      {locked ? (
+      {oneProject ? (
         <p className="m-0 text-sm text-zk-text2">
           Fixes go to <span className="font-semibold text-zk-text">{projects[0]?.name ?? "your project"}</span>, like this scan&apos;s earlier fixes.
         </p>
@@ -160,27 +156,19 @@ export function FixPanel({ checkId, findings, onDone }: { checkId: string; findi
           ) : null}
         </fieldset>
       )}
-      <div role="status" className="flex items-center justify-between gap-3 border-t border-zk-divider pt-4">
-        <div className="text-sm text-zk-text2">
-          <p className="m-0">{findings.length} selected</p>
-          <p className="m-0 text-xs text-zk-text2">Paid from your Ziks wallet</p>
-        </div>
-        <ZikAmount amount={total} className="font-semibold tabular-nums text-zk-text" />
-      </div>
+      <p role="status" className="m-0 border-t border-zk-divider pt-4 text-sm text-zk-text2">{resultIds.length} selected</p>
       <button
         type="button"
         onClick={send}
         disabled={pending || !ready}
         className={`${PRIMARY_ACTION} w-full`}
       >
-        {pending ? "Sending…" : destination ? `Pay and send to ${destination}` : "Pay and send"}
+        {pending ? "Sending…" : destination ? `Send to ${destination}` : "Send"}
       </button>
       {!ready && !pending && mode === "existing" && !projectId ? (
         <p className="m-0 -mt-2 text-center text-xs text-zk-text2">Choose one of your projects.</p>
       ) : null}
       {outcome && !outcome.ok ? <p role="alert" className="m-0 text-sm font-medium text-zk-bad-fg">{outcome.error}</p> : null}
-      {/* Never bought Ziks: offer the one-time loan, then send again (16 Nov call). */}
-      {outcome && !outcome.ok && outcome.canBorrow ? <BorrowZiks onBorrowed={send} /> : null}
       {outcome?.ok ? (
         <p role="status" className="m-0 text-sm text-zk-ok-fg">
           Sent to your app.{" "}

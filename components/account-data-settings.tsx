@@ -37,7 +37,7 @@ export function AccountDataSettings() {
         <div className="flex min-w-0 flex-1 flex-col gap-1 sm:min-w-[320px]">
           <h2 className="m-0 text-base font-bold text-zk-text">Download your data</h2>
           <p className="m-0 text-[13px] leading-relaxed text-zk-muted">
-            Export your issues, comments, votes and earnings as a JSON file.
+            Export your issues, comments and votes as a JSON file.
           </p>
         </div>
         <a

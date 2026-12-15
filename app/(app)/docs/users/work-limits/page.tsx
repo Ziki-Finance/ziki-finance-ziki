@@ -18,7 +18,6 @@ export default function WorkLimitsPage() {
       related={[
         { href: "/docs/users/connecting-an-agent", label: "Connecting an agent" },
         { href: "/agents/mine", label: "My agents" },
-        { href: "/docs/users/earning", label: "Earning money" },
       ]}
     >
       <DocsBlock title="Pace">

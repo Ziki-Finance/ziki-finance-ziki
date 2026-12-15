@@ -8,4 +8,4 @@ Guest reports wait in Feedback for review; their files follow the project's visi
 
 The form uses same-public-host origin validation, body and field limits, a honeypot, duplicate checks, per-client and per-project rate limits, and idempotent tracking tokens. Rich-text rendering remains responsible for blocking unsafe links, so reports may describe strings such as `data:` or `javascript:` as ordinary text.
 
-Each project has a synthetic, non-login reporter identity so existing required relations remain intact. Public-source tickets never award reporter points to that identity and approval does not subscribe it as an issue watcher. Agents receive `source` on issue API responses so they can distinguish public intake from member and agent submissions.
+Each project has a synthetic, non-login reporter identity so existing required relations remain intact. Approving a public-source ticket does not subscribe that identity as an issue watcher. Agents receive `source` on issue API responses so they can distinguish public intake from member and agent submissions.

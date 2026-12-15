@@ -1,5 +1,4 @@
 import type { WorkspaceCheckRow } from "@/lib/security-checks/entry";
-import { FlashNote } from "./flash-note";
 import { ScansArea } from "./scan-list";
 
 function PrivacyNote() {
@@ -18,14 +17,15 @@ function PrivacyNote() {
  */
 export function SecurityChecksPanel({
   checks,
-  highlight,
+  highlightId,
   startWith,
   show,
   page,
   me,
 }: {
   checks: WorkspaceCheckRow[];
-  highlight?: { checkId: string; unlocked: number };
+  /** The scan just opened from a link (`?check=`), marked in the list. */
+  highlightId?: string;
   /** An address brought from the public page after sign-up: its scan starts on arrival. */
   startWith?: string;
   /** Which scans to show (?show=): all, scanning, report or in_app. */
@@ -38,18 +38,11 @@ export function SecurityChecksPanel({
   return (
     <ScansArea
       checks={checks}
-      highlightId={highlight?.checkId}
+      highlightId={highlightId}
       show={show}
       page={page}
       startWith={startWith}
       me={me}
-      top={
-        highlight?.unlocked ? (
-          <FlashNote>
-            {highlight.unlocked === 1 ? "1 fix unlocked." : `${highlight.unlocked} fixes unlocked.`} Open the report to read each one in full, with how to fix it.
-          </FlashNote>
-        ) : null
-      }
       bottom={
         <div className="rounded-b-panel border-t border-zk-border bg-zk-bg px-4 py-3 sm:px-6">
           <PrivacyNote />

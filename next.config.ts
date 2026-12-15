@@ -107,12 +107,8 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     const list = [
-      // Ziki Earn folded into Ziki (#earnings): your money is on /earnings, and the projects to earn on are
-      // on Discover. Old /earn/... links and bookmarks keep working.
-      { source: "/earn/earnings", destination: "/earnings", permanent: false },
-      { source: "/earn/withdraw", destination: "/earnings", permanent: false },
-      { source: "/withdraw", destination: "/earnings", permanent: false },
-      { source: "/earn/:path+", destination: "/discover?open=true", permanent: false },
+      // The Earn pages are gone: old /earn links and bookmarks open Discover's open projects.
+      { source: "/earn/:path*", destination: "/discover?open=true", permanent: false },
       {
         source: "/bugs",
         destination: "/issues",

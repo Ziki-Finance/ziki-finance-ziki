@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The forms on the public pages that collect leads (#how-it-works-leads). */
-export const LEAD_SOURCES = ["how-it-works:hero", "how-it-works:middle", "how-it-works:end"] as const;
+export const LEAD_SOURCES = ["how-it-works:hero", "how-it-works:middle", "how-it-works:end", "pricing:self-hosted"] as const;
 
 /** What a lead form sends: an email always, a name and what they want done when the form asks. */
 export const leadSchema = z.object({

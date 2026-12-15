@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
+import { organisationLimits } from "@/lib/plans";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import {
   MAX_ATTACHMENTS_PER_ITEM,
@@ -117,13 +118,13 @@ export function withFileDigests(text: string, files: readonly CallFile[]): strin
   return files.reduce((result, file) => result.replaceAll(file.id, file.digest), text);
 }
 
-/** Bytes an organisation's files take up, and how many it may store. */
-export async function storageUse(db: Pick<Prisma.TransactionClient, "attachment" | "organisation">, organisationId: string): Promise<{ usedBytes: number; quotaBytes: number }> {
-  const [used, organisation] = await Promise.all([
+/** Bytes an organisation's files take up, and how many its plan lets it store (lib/plans.ts). */
+export async function storageUse(db: PrismaClient | Prisma.TransactionClient, organisationId: string): Promise<{ usedBytes: number; quotaBytes: number }> {
+  const [used, { limits }] = await Promise.all([
     db.attachment.aggregate({ where: { organisationId }, _sum: { size: true } }),
-    db.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { storageQuotaMb: true } }),
+    organisationLimits(db, organisationId),
   ]);
-  return { usedBytes: used._sum.size ?? 0, quotaBytes: organisation.storageQuotaMb * 1024 * 1024 };
+  return { usedBytes: used._sum.size ?? 0, quotaBytes: limits.storageMb * 1024 * 1024 };
 }
 
 /** Refuses `incoming` more bytes when they don't fit. The row lock makes calls at the same moment count each other. */
@@ -134,7 +135,7 @@ export async function holdStorage(tx: Prisma.TransactionClient, organisationId: 
     throw new CallFileError(
       413,
       "storage_quota_exceeded",
-      `This organisation has used ${formatBytes(usedBytes)} of its ${formatBytes(quotaBytes)} for files, so ${formatBytes(incoming)} more doesn't fit. Delete files that aren't needed, or send this without files.`,
+      `This organisation has used ${formatBytes(usedBytes)} of its ${formatBytes(quotaBytes)} for files, so ${formatBytes(incoming)} more doesn't fit. Delete files that aren't needed, move to a plan with more space, or send this without files.`,
     );
   }
 }

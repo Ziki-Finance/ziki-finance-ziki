@@ -1,3 +1,4 @@
+import { DEFAULT_PLAN_SETTINGS } from "@/lib/plans";
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { AgentContext } from "@/lib/agents/require-agent";
@@ -67,7 +68,9 @@ describe("files in a call", () => {
     const tx = (used: number) => ({
       $queryRaw: vi.fn(),
       attachment: { create, aggregate: async () => ({ _sum: { size: used } }) },
-      organisation: { findUniqueOrThrow: async () => ({ storageQuotaMb: 1 }) },
+      organisationSubscription: { findUnique: async () => null },
+      membership: { count: async () => 1 },
+      planSettings: { findUnique: async () => ({ ...DEFAULT_PLAN_SETTINGS, freeStorageMb: 1 }) },
     }) as never;
     const sent: CallFile = { id: "f1", filename: "a.png", contentType: "image/png", kind: "image", bytes: new Uint8Array(100), digest: "d" };
     const target = { uploaderId: "ada", organisationId: "org", bugId: "bug" };

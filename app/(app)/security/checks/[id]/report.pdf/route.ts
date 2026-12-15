@@ -6,9 +6,8 @@ import { loadCheckReport } from "@/lib/security-checks/report";
 
 /**
  * The security report as a PDF (12 Nov plan, S2). Same access rule as the
- * check page (only the person who asked for it), and free once the report is
- * posted: it follows the page's rules exactly, so a locked finding is as
- * vague here as on the page. Before posting it goes back to the check's page.
+ * check page (only the person who asked for it), once the report is posted:
+ * it shows what the page shows. Before posting it goes back to the check's page.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const [{ id }, user] = await Promise.all([params, requireUser()]);

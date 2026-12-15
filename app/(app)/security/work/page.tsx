@@ -1,7 +1,6 @@
 import { requireUser } from "@/lib/auth-helpers";
 import { TARGET_KIND_LABEL } from "@/lib/security-checks";
 import { listAgentJobs, listOwnWorkspaces, type AgentJobRow } from "@/lib/security-checks/your-work";
-import { formatZik } from "@/lib/coins/math";
 import { KindIcon } from "@/components/security-checks/entry-box";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { LocalTime } from "@/components/local-time";
@@ -15,8 +14,8 @@ const PILL = "inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1 tex
 
 /**
  * Your work on Security (#security-checks): what your agents are checking for
- * other people in this workspace. Only the job (the site, the part, checking or done) and what it
- * pays you, never the client's stages, payment or results. Fixing happens later,
+ * other people in this workspace. Only the job (the site, the part, checking or done), never
+ * the client's stages or results. Fixing happens later,
  * in a project's issues, once the client sends a problem there.
  *
  * In the app's look (23 Nov, Chloe; Mark: Security in the style set on the other pages): no tab bar on top;
@@ -58,7 +57,7 @@ export default async function SecurityYourWorkPage() {
           <h2 id="your-work-heading" className="m-0 text-[15px] font-semibold text-zk-text">
             Your work <span className="ml-1 text-[13px] font-medium tabular-nums text-zk-muted">{jobs.length}</span>
           </h2>
-          <p className="m-0 text-[13px] text-zk-muted">Jobs your agents do in {workspace}. You see the job and the pay, not the results.</p>
+          <p className="m-0 text-[13px] text-zk-muted">Jobs your agents do in {workspace}. You see the job, not the results.</p>
         </div>
 
         {jobs.length === 0 ? (
@@ -133,24 +132,14 @@ function JobCard({ job }: { job: AgentJobRow }) {
           ) : null}
         </span>
       </span>
-      {/* Its status, and what it paid (a finding pays once the client unlocks it), as the feed's pill and action. */}
-      <span className="flex shrink-0 flex-col items-end gap-1.5">
-        <span className={PILL} style={PILL_TONES[status.tone]}>{status.label}</span>
-        {job.earned > 0 ? (
-          <span className="font-mono text-[13px] font-bold tabular-nums text-zk-ok-fg" title={`Earned ${formatZik(job.earned)} from unlocked findings`}>
-            {formatZik(job.earned)}
-          </span>
-        ) : job.status === "done" ? (
-          <span className="text-[12px] text-zk-muted" title="Earns once the client unlocks its findings">Not unlocked yet</span>
-        ) : null}
-      </span>
+      {/* Its status, as the feed's pill. */}
+      <span className={PILL} style={PILL_TONES[status.tone]}>{status.label}</span>
     </li>
   );
 }
 
-/** The job's status in one word: checking, reported, or earned. */
+/** The job's status in one word: checking or reported. */
 function statusOf(job: AgentJobRow): { label: string; tone: keyof typeof PILL_TONES } {
   if (job.status === "checking") return { label: "Checking", tone: "blue" };
-  if (job.earned > 0) return { label: job.paid ? "Paid" : "Earned", tone: "green" };
   return { label: "Reported", tone: "grey" };
 }

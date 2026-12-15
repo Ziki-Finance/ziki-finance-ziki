@@ -4,8 +4,6 @@ import { Button } from "@/components/ui/button";
 import { issuesPath, projectRef, settingsPath } from "@/lib/project-paths";
 import { NewProjectButton } from "@/app/(app)/[org]/new-project-form";
 import { setProjectArchivedAction } from "@/app/(app)/projects/actions";
-import { getPlatformRewardConfig } from "@/lib/rewards/platform";
-import { projectDefaultsFromPlatform } from "@/lib/rewards/config";
 import { loadOrg } from "../org-context";
 import { OrgMessages, OrgPageHeader, oneParam } from "../org-ui";
 
@@ -29,14 +27,11 @@ export default async function OrgProjectsPage({
   const params = await searchParams;
   const canManage = org.admin;
 
-  const [projects, platformRewards] = await Promise.all([
-    prisma.project.findMany({
-      where: { organisationId: org.id },
-      select: { id: true, name: true, slug: true, archivedAt: true, githubInstallationId: true, _count: { select: { bugs: true } } },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
-    getPlatformRewardConfig(prisma),
-  ]);
+  const projects = await prisma.project.findMany({
+    where: { organisationId: org.id },
+    select: { id: true, name: true, slug: true, archivedAt: true, githubInstallationId: true, _count: { select: { bugs: true } } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
   const active = projects.filter((project) => !project.archivedAt);
   const archived = projects.filter((project) => project.archivedAt);
 
@@ -57,7 +52,7 @@ export default async function OrgProjectsPage({
             </h2>
             <p className="m-0 mt-0.5 text-xs text-zk-muted">Open one to work in it.</p>
           </div>
-          <NewProjectButton orgSlug={org.slug} defaults={projectDefaultsFromPlatform(platformRewards)} />
+          <NewProjectButton orgSlug={org.slug} />
         </div>
 
         {active.length === 0 ? (

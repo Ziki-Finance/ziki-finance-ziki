@@ -33,7 +33,7 @@ https://ziki.dev
 | --- | --- |
 | `user` | Report bugs, comment, mark issues important |
 | `admin` | Site catalog access (platforms, types). Does not grant power inside an organisation |
-| `super_admin` | Site-wide access, including every organisation's admin powers, plus the site admin pages (`/admin`: site roles and platform points) |
+| `super_admin` | Site-wide access, including every organisation's admin powers, plus the site admin pages (`/admin`: site roles) |
 
 Inside an organisation, triage, delete, boost, and member management come from the membership role (`owner` or `admin`), not from the site-wide `admin` role. Owners and admins manage the organisation you're working in at `/org`: members, email invites and invite links, projects, issue types, platforms, milestones and settings.
 

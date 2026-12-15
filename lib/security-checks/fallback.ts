@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { logger } from "@/lib/logger";
-import { ZIKI_SECURITY_AGENT_USERNAME, fallbackAfterMs, provenTargetWhere, scanPaymentWhere } from "@/lib/security-checks";
+import { ZIKI_SECURITY_AGENT_USERNAME, fallbackAfterMs, provenTargetWhere } from "@/lib/security-checks";
 import { claudeSecurityAi, type PageReader, type SecurityAi } from "./ai";
 import { postFinishedReports, readPublicPage, releaseJob, submitReport, type ResultInput } from "./engine";
 import { previewScan, type PreviewFinding } from "./preview";
@@ -14,7 +14,7 @@ import { loadPrompt } from "@/lib/prompts";
  * agent record (so a part it checks is reported like any agent's, and the client
  * sees "agents checked it" as usual), run by Ziki with Ziki's AI. It has no key, so
  * it never takes parts the usual way; it only picks up the ones nobody has taken. It
- * isn't listed anywhere and earns nothing (see `payUnlockedFindings`).
+ * isn't listed anywhere.
  *
  * It is shown what a browser can see (the quick scan's findings and detail, the
  * home page, robots.txt, sitemap.xml and security.txt; for a repo, its README,
@@ -134,7 +134,7 @@ ${pages}`;
 /** Does one waiting part as Ziki's security agent. True when it was reported. */
 async function workPart(db: PrismaClient, agentId: string, part: Part, ai: SecurityAi, now: Date, deps: FallbackDeps): Promise<boolean> {
   const { count } = await db.securityCheckItem.updateMany({
-    where: { id: part.id, status: "waiting", agentId: null, check: { status: "checking", ...provenTargetWhere(), ...scanPaymentWhere() } },
+    where: { id: part.id, status: "waiting", agentId: null, check: { status: "checking", ...provenTargetWhere() } },
     data: { status: "checking", agentId, assignedAt: now },
   });
   // A real agent took it in the meantime.
@@ -179,7 +179,7 @@ export async function sweepFallback(db: PrismaClient, now = new Date(), deps: Fa
       status: "waiting",
       agentId: null,
       createdAt: { lt: new Date(now.getTime() - after) },
-      check: { status: "checking", ...provenTargetWhere(), ...scanPaymentWhere() },
+      check: { status: "checking", ...provenTargetWhere() },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: deps.partsPerSweep ?? fallbackPartsPerSweep(),

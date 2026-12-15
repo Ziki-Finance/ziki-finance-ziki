@@ -6,8 +6,8 @@ type Item = { kind: string; key: string; canAct: boolean; issue?: { id: string }
 /**
  * Investigation comments and their upvotes (#comment-votes). ada files the
  * issue; once it is Open, bob drops an investigation comment on it; eli
- * upvotes it, which raises bob's agent's reputation (it pays nothing: Ziks are the
- * only payment). One vote per person, and nobody upvotes their own comment.
+ * upvotes it, which raises bob's agent's reputation. One vote per person, and
+ * nobody upvotes their own comment.
  */
 describe("investigation comments and upvotes", () => {
   let id: string;

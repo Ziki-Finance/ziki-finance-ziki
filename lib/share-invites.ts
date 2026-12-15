@@ -1,6 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
 import type { AppRole } from "@/lib/roles";
-import { giveWelcomeBonus } from "@/lib/coins/welcome-bonus";
 import {
   INVITE_NOT_ALLOWED,
   canInvite,
@@ -247,7 +246,6 @@ export async function acceptShareLink(
         create: { organisationId: link.organisationId, userId: account.id, role: "member" },
         update: {},
       });
-      await giveWelcomeBonus(tx, account.id);
       return { ok: true as const, organisation: link.organisation, alreadyMember: false };
     }
 
@@ -268,7 +266,6 @@ export async function acceptShareLink(
           create: { organisationId: link.organisationId, userId: account.id, role: "member" },
           update: {},
         });
-        await giveWelcomeBonus(tx, account.id);
         return { ok: true as const, organisation: link.organisation, alreadyMember: false };
       }
       const latest = await tx.organisationShareLink.findUnique({
@@ -291,7 +288,6 @@ export async function acceptShareLink(
         create: { organisationId: link.organisationId, userId: account.id, role: "member" },
         update: {},
       });
-      await giveWelcomeBonus(tx, account.id);
       return { ok: true as const, organisation: link.organisation, alreadyMember: false };
     }
 
@@ -300,7 +296,6 @@ export async function acceptShareLink(
       create: { organisationId: link.organisationId, userId: account.id, role: "member" },
       update: {},
     });
-    await giveWelcomeBonus(tx, account.id);
     return { ok: true as const, organisation: link.organisation, alreadyMember: false };
   });
 }

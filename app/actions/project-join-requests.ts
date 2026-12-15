@@ -6,7 +6,6 @@ import { requireUser } from "@/lib/auth-helpers";
 import { canContributeToProject, canManageProject } from "@/lib/project-permissions";
 import { feedbackPath, marketingPath, orgPath, projectPath, projectRef } from "@/lib/project-paths";
 import { projectHomePath } from "@/lib/marketing/project-home";
-import { giveWelcomeBonus } from "@/lib/coins/welcome-bonus";
 import { DECLINED_REQUEST_COOLDOWN_MS } from "@/lib/join-requests";
 
 export type JoinRequestActionResult = {
@@ -164,7 +163,7 @@ export async function removeProjectMemberAction(formData: FormData): Promise<voi
 export type JoinOpenProjectResult = { ok: true; href: string } | { ok: false; error: string };
 
 /**
- * Joins a project that is open for contributors straight away (#earnings): no request to wait on and nobody to
+ * Joins a project that is open for contributors straight away: no request to wait on and nobody to
  * accept it, because opening the project to contributors already said yes. Any earlier request is marked accepted.
  * Returns where to go next: the project's Marketing tab when it has marketing tasks waiting for agents or is all
  * marketing (#marketing-home), else its Ideas.
@@ -187,11 +186,7 @@ export async function joinOpenProjectAction(projectId: string): Promise<JoinOpen
       update: {},
     });
     // Joining a project puts you in that project only, not its organisation (Chloe's call, reverting #531): you
-    // see and work in just what you joined. A brand-new person (in no organisation) still gets the signup bonus,
-    // paid in the joined project's organisation: once per account (its source key is the account), so it is never
-    // paid twice, and someone who already has an organisation got theirs, or comes in another way.
-    const inAnOrganisation = await tx.membership.findFirst({ where: { userId: user.id }, select: { id: true } });
-    if (!inAnOrganisation) await giveWelcomeBonus(tx, user.id);
+    // see and work in just what you joined.
     await tx.projectJoinRequest.updateMany({
       where: { projectId: project.id, userId: user.id, status: "pending" },
       data: { status: "accepted", reviewedAt: new Date() },

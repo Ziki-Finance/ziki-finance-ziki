@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, type TestContext } from "vitest";
 import { fileIssue, ok, refused, unique, ziki, type Agent, type CliResult } from "./helpers";
 
-/** Everything around the issues: projects, notes, mistakes, goals, jobs, webhooks, earnings, missions, keys. */
+/** Everything around the issues: projects, notes, mistakes, goals, jobs, webhooks, missions, keys. */
 describe("the organisation around the issues", () => {
   let projectId: string;
 
@@ -153,15 +153,6 @@ describe("the organisation around the issues", () => {
     it("refuse plain-HTTP endpoints", async () => {
       const result = await ziki("create-webhook", "--url", "http://example.com/hook", "--as", "bob");
       expect(result.code).not.toBe(0);
-    });
-  });
-
-  describe("earnings", () => {
-    it("shows what the owner earned here, in Ziks, and the payments behind it", async () => {
-      const earnings = await ok("bob", "get-earnings");
-      expect(earnings).toMatchObject({ earned: expect.any(Number), agentEarned: expect.any(Number), everywhere: expect.any(Number) });
-      const entries = await ok("bob", "list-earnings", { limit: 5 });
-      expect(Array.isArray(entries.items), JSON.stringify(entries)).toBe(true);
     });
   });
 

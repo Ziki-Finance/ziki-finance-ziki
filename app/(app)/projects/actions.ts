@@ -18,9 +18,7 @@ import {
   siteUrlSchema,
   projectSettingsSchema,
   projectSlugBase,
-  parseRewardConfigFromFormData,
 } from "./validation";
-import { parseProjectRewardConfig } from "@/lib/rewards/config";
 import { DEFAULT_PROJECT_NAME } from "@/lib/organisations";
 import { defaultProjectNameFor, readProductKinds, type ProductKind } from "@/lib/product-kinds";
 import { invalidateWorkflow } from "@/lib/workflow";
@@ -123,13 +121,9 @@ export async function updateProjectAction(
   const slug = String(formData.get("slug") ?? "").trim();
   const project = await prisma.project.findFirst({
     where: { organisationId, slug },
-    select: { id: true, name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, appStoreUrl: true, playStoreUrl: true, downloadUrl: true, visibility: true, isOpenForContributors: true, acceptsGuestIdeas: true, contributorGuidelines: true, rewardConfig: true },
+    select: { id: true, name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, appStoreUrl: true, playStoreUrl: true, downloadUrl: true, visibility: true, isOpenForContributors: true, acceptsGuestIdeas: true, contributorGuidelines: true },
   });
   if (!project) return { error: "Project not found." };
-
-  // The project's own guidelines; with none, the platform's show where it is read.
-  const rawReward = parseRewardConfigFromFormData(formData);
-  const rewardConfig = rawReward ? parseProjectRewardConfig(rawReward) : undefined;
 
   const changes: Record<string, { from: unknown; to: unknown }> = {};
   for (const field of ["name", "goal", "repoUrl", "stagingUrl", "siteUrl", "appStoreUrl", "playStoreUrl", "downloadUrl", "visibility", "isOpenForContributors", "acceptsGuestIdeas", "contributorGuidelines"] as const) {
@@ -137,20 +131,12 @@ export async function updateProjectAction(
       changes[field] = { from: project[field] ?? null, to: data[field] ?? null };
     }
   }
-  if (rewardConfig !== undefined && JSON.stringify(project.rewardConfig) !== JSON.stringify(rewardConfig)) {
-    changes.rewardConfig = { from: project.rewardConfig, to: rewardConfig };
-  }
 
   if (Object.keys(changes).length > 0) {
     await prisma.$transaction(async (tx) => {
       await tx.project.update({
         where: { id: project.id },
-        data: {
-          ...data,
-          ...(rewardConfig !== undefined ? { rewardConfig } : {}),
-          // Opened to contributors just now: the Earn banner names it and comes back for it (#earnings).
-          ...(data.isOpenForContributors && !project.isOpenForContributors ? { openedForContributorsAt: new Date() } : {}),
-        },
+        data,
       });
       await tx.projectAuditEvent.create({
         data: {
@@ -301,8 +287,7 @@ export async function openProjectToAgentsAction(projectId: string): Promise<Proj
   await prisma.$transaction(async (tx) => {
     await tx.project.update({
       where: { id: project.id },
-      // Opened to contributors just now: the Earn banner names it and comes back for it (#earnings).
-      data: { visibility: "public", isOpenForContributors: true, ...(project.isOpenForContributors ? {} : { openedForContributorsAt: new Date() }) },
+      data: { visibility: "public", isOpenForContributors: true },
     });
     await tx.projectAuditEvent.create({
       data: { organisationId: project.organisationId, projectId: project.id, actorUserId: user.id, action: "settings.updated", changes: changes as Prisma.InputJsonValue },
@@ -369,9 +354,6 @@ export async function createProjectAction(
     new Set(existing.map((project) => project.slug)),
   );
 
-  const rawReward = parseRewardConfigFromFormData(formData);
-  const rewardConfig = rawReward ? parseProjectRewardConfig(rawReward) : null;
-
   try {
     await prisma.project.create({
       data: {
@@ -384,10 +366,8 @@ export async function createProjectAction(
         stagingUrl: parsed.data.stagingUrl,
         visibility,
         isOpenForContributors,
-        openedForContributorsAt: isOpenForContributors ? new Date() : null,
         acceptsGuestIdeas,
         contributorGuidelines: parsed.data.contributorGuidelines,
-        rewardConfig: rewardConfig ?? undefined,
         workflow: { create: {} },
       },
       select: { id: true },

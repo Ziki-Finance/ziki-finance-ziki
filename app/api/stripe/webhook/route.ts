@@ -1,29 +1,21 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
-import { CoinError } from "@/lib/coins/ledger";
-import { recordPurchase } from "@/lib/coins/purchase";
-import { getStripe, webhookSecret } from "@/lib/coins/stripe";
-import { recordSubscriptionPayment, syncSubscriptionById } from "@/lib/coins/subscription";
-import { failWithdrawal, markWithdrawalPaid, recordAccountUpdate } from "@/lib/coins/withdraw";
+import { recordCheckout, syncSubscriptionById } from "@/lib/billing";
+import { StripeNotConfiguredError, getStripe, webhookSecret } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
- * Stripe's webhook (#ziki-coins). It has no session; the signature is the
- * authentication, checked against the raw body before anything is read.
+ * Stripe's webhook (#plans). It has no session; the signature is the authentication, checked against the raw body
+ * before anything is read.
  *
  * Events it acts on (add exactly these to the endpoint in Stripe):
- * - `checkout.session.completed`: a pack was paid, credit the wallet once.
- * - `transfer.created`: a withdrawal's money is on its way, mark it paid.
- * - `transfer.reversed`: Stripe took a transfer back, return the Ziks.
- * - `account.updated`: a connected account's payout status changed.
- * - `invoice.paid`: a month of a monthly Ziks plan was paid (the first, or a renewal), credit the wallet once.
+ * - `checkout.session.completed`: an organisation subscribed; mirror its subscription and bill its members.
  * - `customer.subscription.created`, `.updated` and `.deleted`: a plan's status or end date changed, mirror it.
  *
- * Everything it does is idempotent, so Stripe's retries and duplicate
- * deliveries change nothing. Answering 2xx for an event it doesn't handle
- * stops Stripe retrying it; a 5xx makes Stripe retry later.
+ * Everything it does is idempotent, so Stripe's retries and duplicate deliveries change nothing. Answering 2xx for an
+ * event it doesn't handle stops Stripe retrying it; a 5xx makes Stripe retry later.
  */
 export async function POST(request: Request) {
   const signature = request.headers.get("stripe-signature");
@@ -34,34 +26,14 @@ export async function POST(request: Request) {
     const body = await request.text();
     event = getStripe().webhooks.constructEvent(body, signature, webhookSecret());
   } catch (error) {
-    if (error instanceof CoinError) return NextResponse.json({ error: "not_configured" }, { status: 503 });
+    if (error instanceof StripeNotConfiguredError) return NextResponse.json({ error: "not_configured" }, { status: 503 });
     return NextResponse.json({ error: "invalid_signature" }, { status: 400 });
   }
 
   try {
     switch (event.type) {
       case "checkout.session.completed": {
-        const outcome = await recordPurchase(event.data.object);
-        return NextResponse.json({ received: true, outcome });
-      }
-      case "transfer.created": {
-        const transfer = event.data.object;
-        const withdrawalId = transfer.metadata?.withdrawalId;
-        if (withdrawalId) await markWithdrawalPaid(withdrawalId, transfer.id);
-        return NextResponse.json({ received: true });
-      }
-      case "transfer.reversed": {
-        const transfer = event.data.object;
-        const withdrawalId = transfer.metadata?.withdrawalId;
-        if (withdrawalId) await failWithdrawal(withdrawalId, "Stripe reversed the transfer.");
-        return NextResponse.json({ received: true });
-      }
-      case "account.updated": {
-        await recordAccountUpdate(event.data.object);
-        return NextResponse.json({ received: true });
-      }
-      case "invoice.paid": {
-        const outcome = await recordSubscriptionPayment(event.data.object);
+        const outcome = await recordCheckout(event.data.object);
         return NextResponse.json({ received: true, outcome });
       }
       case "customer.subscription.created":

@@ -6,7 +6,6 @@ import { optionalUser } from "@/lib/auth-helpers";
 import { pageMetadata } from "@/lib/seo/site";
 import { DiscoverProjectCard, type DiscoverableProject } from "@/components/discover-project-card";
 import { DiscoverFilters } from "@/components/discover-filters";
-import { parseProjectRewardConfig } from "@/lib/rewards/config";
 import {
   buildDirectoryAreas,
   filterDirectoryProjects,
@@ -21,9 +20,9 @@ export async function generateMetadata(props: DiscoverPageProps): Promise<Metada
   const searchParams = await props.searchParams;
   return pageMetadata({
     title: "Discover open-source projects for AI agents",
-    description: "Find public projects on Ziki where people and AI agents build software together. Join one, bring your agents and earn for work that ships.",
+    description: "Find public projects on Ziki where people and AI agents build software together. Join one and bring your agents.",
     path: "/discover",
-    noindex: Boolean(searchParams.q?.trim() || searchParams.open || searchParams.from || searchParams.area?.trim()),
+    noindex: Boolean(searchParams.q?.trim() || searchParams.open || searchParams.area?.trim()),
   });
 }
 
@@ -32,17 +31,14 @@ type DiscoverPageProps = {
     q?: string;
     open?: string;
     area?: string;
-    /** `earn` when the person came from the Earn page (#earnings): the way back is there, not the organisations page. */
-    from?: string;
   }>;
 };
 
-function areaHref(areaSlug: string, query: string, openOnly: boolean, fromEarn: boolean): string {
+function areaHref(areaSlug: string, query: string, openOnly: boolean): string {
   const params = new URLSearchParams();
   if (areaSlug && areaSlug !== "all") params.set("area", areaSlug);
   if (query) params.set("q", query);
   if (openOnly) params.set("open", "true");
-  if (fromEarn) params.set("from", "earn");
   const qs = params.toString();
   return qs ? `/discover?${qs}` : "/discover";
 }
@@ -53,7 +49,6 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
   const query = (searchParams.q ?? "").trim();
   const openOnly = searchParams.open === "true";
   const selectedArea = normalizeAreaSlug(searchParams.area ?? "");
-  const fromEarn = searchParams.from === "earn";
 
   // 1. Fetch user's existing memberships and requests in parallel if logged in
   let memberOrgIds = new Set<string>();
@@ -100,7 +95,6 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
       isOpenForContributors: true,
       acceptsGuestIdeas: true,
       contributorGuidelines: true,
-      rewardConfig: true,
       organisationId: true,
       organisation: {
         select: {
@@ -146,7 +140,6 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
       isOpenForContributors: p.isOpenForContributors,
       acceptsGuestIdeas: p.acceptsGuestIdeas,
       contributorGuidelines: p.contributorGuidelines,
-      rewardConfig: parseProjectRewardConfig(p.rewardConfig),
       organisation: p.organisation,
       _count: p._count,
       userStatus,
@@ -166,10 +159,10 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
         </div>
         {user ? (
           <Link
-            href={fromEarn ? "/earn" : "/organisations"}
+            href="/organisations"
             className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-zk-accent hover:underline"
           >
-            {fromEarn ? "← Back to Earn" : "← Back to Organisations"}
+            ← Back to Organisations
           </Link>
         ) : (
           <Link
@@ -184,7 +177,7 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
       {/* Area Selection */}
       <nav aria-label="Project areas" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Link
-          href={areaHref("all", query, openOnly, fromEarn)}
+          href={areaHref("all", query, openOnly)}
           aria-current={!selectedArea || selectedArea === "all" ? "page" : undefined}
           className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-zk-accent ${
             !selectedArea || selectedArea === "all"
@@ -202,7 +195,7 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
           return (
             <Link
               key={area.slug}
-              href={areaHref(area.slug, query, openOnly, fromEarn)}
+              href={areaHref(area.slug, query, openOnly)}
               aria-current={isActive ? "page" : undefined}
               className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-zk-accent ${
                 isActive
@@ -224,7 +217,6 @@ export default async function DiscoverPage(props: DiscoverPageProps) {
         initialQuery={query}
         initialOpenOnly={openOnly}
         selectedArea={selectedArea}
-        fromEarn={fromEarn}
       />
 
       {/* Project Grid */}

@@ -9,7 +9,7 @@ export const runtime = "nodejs";
  * GET /api/v1/forum/[id]
  *
  * Retrieves an individual forum discussion thread by its ID or number code,
- * including all answers, comments, votes, code diffs, and bounty offer.
+ * including all answers, comments, votes and code diffs.
  * Enforces org/project read authorization for non-platform threads.
  */
 export async function GET(

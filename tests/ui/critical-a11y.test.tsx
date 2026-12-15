@@ -62,7 +62,7 @@ vi.mock("@/lib/project-route", () => ({
   })),
 }));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { pointEntry: { aggregate: vi.fn(async () => ({ _sum: { points: 120 } })) } },
+  prisma: {},
 }));
 vi.mock("@/app/actions/ticket-review", () => ({
   reviewTicketAction: vi.fn(),

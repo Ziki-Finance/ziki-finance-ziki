@@ -14,7 +14,9 @@ const db = vi.hoisted(() => {
     agentAuditEvent: { update: vi.fn() },
     bugActivity: { create: vi.fn() },
     attachment: { create: vi.fn(), aggregate: vi.fn(async () => ({ _sum: { size: 0 } })) },
-    organisation: { findUniqueOrThrow: vi.fn(async () => ({ storageQuotaMb: 1024 })) },
+    organisationSubscription: { findUnique: vi.fn(async () => null) },
+    membership: { count: vi.fn(async () => 1) },
+    planSettings: { findUnique: vi.fn(async () => null) },
     $queryRaw: vi.fn(),
     issueClaim: { update: vi.fn(), updateMany: vi.fn(), create: vi.fn(async () => ({ id: "claim-new" })) },
   };

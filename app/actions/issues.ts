@@ -1486,7 +1486,7 @@ async function saveComment(
 /**
  * Saves a guided retest request as a comment on the original Live issue.
  * The existing comment path owns file checks, activity
- * and agent events; this action never changes workflow or payout state.
+ * and agent events; this action never changes workflow state.
  */
 export async function requestRetestAction(
   bugId: string,

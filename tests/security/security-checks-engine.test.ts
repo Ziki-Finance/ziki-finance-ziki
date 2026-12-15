@@ -10,8 +10,6 @@ import {
   SecurityJobError,
   assignWaitingJobs,
   listAgentJobs,
-  findingSourceKey,
-  payUnlockedFindings,
   postReportIfComplete,
   reclaimStaleJobs,
   startCheck,
@@ -19,7 +17,6 @@ import {
   submitReport,
   sweepSecurityChecks,
 } from "@/lib/security-checks/engine";
-import { SEVERITY_PRICE } from "@/lib/security-checks";
 
 /** A fake Prisma client: every model method is a mock, and $transaction runs the callback on the same fake. */
 function fakeDb() {
@@ -29,7 +26,6 @@ function fakeDb() {
     // A part holds no earlier findings to recheck unless a test says so.
     securityCheckResult: { createMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn(), update: vi.fn() },
     agent: { findMany: vi.fn() },
-    coinEntry: { createMany: vi.fn(async ({ data }: { data: unknown[] }) => ({ count: data.length })) },
     $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) => fn(db));
@@ -55,7 +51,7 @@ function fakeAi(answer: unknown) {
 }
 
 function heldItem(overrides: Record<string, unknown> = {}) {
-  return { id: "item1", kind: "check", status: "checking", agentId: "agentA", checkId: "check1", check: { status: "checking", free: true, paidAt: null, target: verified }, ...overrides };
+  return { id: "item1", kind: "check", status: "checking", agentId: "agentA", checkId: "check1", check: { status: "checking", target: verified }, ...overrides };
 }
 
 
@@ -294,12 +290,12 @@ describe("starting a check: Ziki's AI splits it", () => {
 describe("reporting a part", () => {
   const found = [{ severity: "high" as const, title: "Admin page open", description: "The /admin page loads with no login.", howToFix: "Require a signed-in admin for /admin." }];
 
-  it("stores the results priced by severity", async () => {
+  it("stores the results", async () => {
     const db = fakeDb();
     db.securityCheckItem.findUnique.mockResolvedValue(heldItem());
     db.securityCheckItem.updateMany.mockResolvedValue({ count: 1 });
     expect(await submitReport(asDb(db), "agentA", "item1", found, now)).toEqual({ checkId: "check1", results: 1, rechecked: 0, addedParts: 0 });
-    expect(db.securityCheckResult.createMany.mock.calls[0][0].data[0]).toMatchObject({ checkId: "check1", itemId: "item1", severity: "high", priceCoins: 300 });
+    expect(db.securityCheckResult.createMany.mock.calls[0][0].data[0]).toMatchObject({ checkId: "check1", itemId: "item1", severity: "high", howToFix: "Require a signed-in admin for /admin." });
   });
 
   it("saves the extra parts an agent asks for with its report: new titles only, a few per report, none past the check's ceiling", async () => {
@@ -362,7 +358,7 @@ describe("reporting a part", () => {
 
     // Any other part of a rescan can't file an earlier open finding again (18 Nov), whatever its casing or spacing;
     // something new is saved as usual.
-    const rescanPart = heldItem({ checkId: "rescan1", check: { status: "checking", free: true, paidAt: null, target: verified, previousCheckId: "check0", organisationId: "org1", requestedById: "owner", targetId: "t1" } });
+    const rescanPart = heldItem({ checkId: "rescan1", check: { status: "checking", target: verified, previousCheckId: "check0", organisationId: "org1", requestedById: "owner", targetId: "t1" } });
     const repeated = fakeDb();
     repeated.securityCheckItem.findUnique.mockResolvedValue(rescanPart);
     // Asked in turn: the part's own rechecks, this scan's code findings, then the earlier open findings.
@@ -413,7 +409,7 @@ describe("reporting a part", () => {
           target: {
             kind: "website",
             value: "settle.ng",
-            previewSummary: { rows: [{ severity: "medium", label: "Security headers", title: "No HSTS", price: 2, area: "headers" }] },
+            previewSummary: { rows: [{ severity: "medium", label: "Security headers", title: "No HSTS", area: "headers" }] },
           },
         },
       },
@@ -435,14 +431,14 @@ describe("reporting a part", () => {
   it("refuses work on a check whose target lost its ownership proof, when proof is required", async () => {
     vi.stubEnv("SECURITY_OWNERSHIP_PROOF_REQUIRED", "true");
     const db = fakeDb();
-    db.securityCheckItem.findUnique.mockResolvedValue(heldItem({ check: { status: "checking", free: true, paidAt: null, target: { verifiedAt: null } } }));
+    db.securityCheckItem.findUnique.mockResolvedValue(heldItem({ check: { status: "checking", target: { verifiedAt: null } } }));
     await expect(submitReport(asDb(db), "agentA", "item1", [], now)).rejects.toBeInstanceOf(SecurityJobError);
     vi.unstubAllEnvs();
   });
 
   it("takes the work of a target with no proof while proof is off", async () => {
     const db = fakeDb();
-    db.securityCheckItem.findUnique.mockResolvedValue(heldItem({ check: { status: "checking", free: true, paidAt: null, target: { verifiedAt: null } } }));
+    db.securityCheckItem.findUnique.mockResolvedValue(heldItem({ check: { status: "checking", target: { verifiedAt: null } } }));
     db.securityCheckItem.updateMany.mockResolvedValue({ count: 1 });
     expect(await submitReport(asDb(db), "agentA", "item1", found, now)).toEqual({ checkId: "check1", results: 1, rechecked: 0, addedParts: 0 });
   });
@@ -485,7 +481,7 @@ describe("posting the report: Ziki's AI summary (#security-checks)", () => {
     expect(db.securityCheck.updateMany.mock.calls[1][0].data.summary).toContain("1 high");
   });
 
-  it("never gives the summary writer a finding's details or fix, which stay locked", async () => {
+  it("never gives the summary writer a finding's details or fix", async () => {
     const { ai, calls } = fakeAi({ summary: "Two problems found; start with the admin page." });
     const results = [{ severity: "high", title: "Admin page open", description: "SECRET-DETAIL", howToFix: "SECRET-FIX" }] as never[];
     await writeSummary({ kind: "website", value: "settle.ng" }, results, { ai });
@@ -498,32 +494,5 @@ describe("posting the report: Ziki's AI summary (#security-checks)", () => {
   it("falls back to a plain count summary when the AI is unavailable", async () => {
     expect((await writeSummary({ kind: "website", value: "settle.ng" }, [], { ai: null })).summary).toContain("didn't find any problems");
     expect(defaultSummary({ value: "x.ng" }, [{ severity: "critical", title: "a" }, { severity: "low", title: "b" }])).toContain("1 critical, 1 low");
-  });
-});
-
-describe("paying the finder of an unlocked finding (#security-checks)", () => {
-  it("pays the agent's owner the Ziks the client paid for the finding, less Ziki's fee, out of Ziki's revenue, exactly once (#one-payment)", async () => {
-    const db = fakeDb();
-    db.securityCheckResult.findMany.mockResolvedValue([
-      { id: "r1", severity: "critical", priceCoins: 500, check: { organisationId: "client" }, item: { agentId: "agentB", agent: { ownerUserId: "ownerB" } } },
-      { id: "r2", severity: "medium", priceCoins: null, check: { organisationId: "client" }, item: { agentId: "agentB", agent: { ownerUserId: "ownerB" } } },
-      { id: "r3", severity: "low", priceCoins: 100, check: { organisationId: "client" }, item: { agentId: "agentB", agent: { ownerUserId: "ownerB" } } },
-    ]);
-    // r3 was paid by a concurrent run: its conditional update matches nothing.
-    db.securityCheckResult.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
-    expect(await payUnlockedFindings(asDb(db), now)).toBe(2);
-    expect(db.securityCheckResult.findMany.mock.calls[0][0].where).toMatchObject({ unlockedAt: { not: null }, payoutReleasedAt: null });
-    // Ziki's own security agent (the fallback) is never paid.
-    expect(db.securityCheckResult.findMany.mock.calls[0][0].where.item).toEqual({ agentId: { not: null }, agent: { username: { not: "ziki-security" } } });
-    const rows = db.coinEntry.createMany.mock.calls.flatMap(([args]) => (args as { data: Array<Record<string, unknown>> }).data);
-    // 500 Ziks, less the 10% fee: 450 from Ziki's revenue to the finder's owner, recording the agent.
-    expect(rows.slice(0, 2)).toEqual([
-      { account: "revenue", kind: "release", payoutRole: "security_finder", agentId: "agentB", amount: -450, sourceKey: `${findingSourceKey("r1")}:revenue` },
-      { account: "wallet", userId: "ownerB", kind: "release", payoutRole: "security_finder", agentId: "agentB", amount: 450, sourceKey: `${findingSourceKey("r1")}:wallet` },
-    ]);
-    // A finding with no price of its own pays its severity's price, less the fee.
-    expect(rows[3]).toMatchObject({ userId: "ownerB", amount: SEVERITY_PRICE.medium - Math.round(SEVERITY_PRICE.medium / 10) });
-    // r3 was already paid: nothing more is written for it.
-    expect(rows).toHaveLength(4);
   });
 });

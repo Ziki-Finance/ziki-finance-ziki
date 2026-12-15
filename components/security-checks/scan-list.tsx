@@ -21,7 +21,6 @@ import { SecurityChat, forgetChatAfterRemove } from "./security-chat";
 const PAGE = 10;
 
 const STAGE: Record<ScanStage, { label: string; text: string; dot: string }> = {
-  quick_only: { label: "Scanned", text: "text-zk-text2", dot: "bg-zk-muted" },
   scanning: { label: "Scanning", text: "text-zk-accent", dot: "bg-electric-blue-strong" },
   report: { label: "Report ready", text: "text-zk-ok-fg", dot: "bg-zk-ok-fg" },
   in_app: { label: "In your app", text: "text-zk-text2", dot: "bg-zk-muted" },
@@ -32,10 +31,9 @@ const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 type Severity = (typeof SEVERITIES)[number];
 
 /** Filter menu choices (?show=), in Ziki's own Filter menu, as on Issues. */
-type Filter = "all" | "quick_only" | "scanning" | "report" | "in_app" | "severe" | "clear" | "website" | "server" | "repo";
+type Filter = "all" | "scanning" | "report" | "in_app" | "severe" | "clear" | "website" | "server" | "repo";
 const STAGE_FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "quick_only", label: "Scanned" },
   { id: "scanning", label: "Scanning" },
   { id: "report", label: "Report ready" },
   { id: "in_app", label: "In your app" },
@@ -52,9 +50,8 @@ const KIND_FILTERS: { id: Filter; label: string }[] = [
 const ALL_FILTERS = [...STAGE_FILTERS, ...ATTENTION_FILTERS, ...KIND_FILTERS];
 
 /** Where a scan is: the same rule as scanStage in lib/security-checks/entry.ts, kept here so this client file needs no server code. */
-function stageOf(check: Pick<WorkspaceCheckRow, "status" | "posted" | "moved" | "paymentRequired">): ScanStage {
+function stageOf(check: Pick<WorkspaceCheckRow, "status" | "posted" | "moved">): ScanStage {
   if (check.status === "cancelled") return "cancelled";
-  if (check.paymentRequired) return "quick_only";
   if (check.moved > 0) return "in_app";
   return check.posted ? "report" : "scanning";
 }
@@ -77,7 +74,7 @@ function problemsOf(check: WorkspaceCheckRow) {
 
 function matchesFilter(check: WorkspaceCheckRow, filter: Filter): boolean {
   if (filter === "all") return true;
-  if (filter === "quick_only" || filter === "scanning" || filter === "report" || filter === "in_app") return stageOf(check) === filter;
+  if (filter === "scanning" || filter === "report" || filter === "in_app") return stageOf(check) === filter;
   if (filter === "website" || filter === "server" || filter === "repo") return check.kind === filter;
   const { found, nothing } = problemsOf(check);
   if (filter === "clear") return nothing;
@@ -151,7 +148,7 @@ export function ScanList({
   };
   const heading = KIND_PILLS.find(({ id }) => id === filter)?.label ?? "targets";
 
-  // Scan again with agents (#security-rescan): paid, after one confirm, for scans whose report is in.
+  // Scan again with agents (#security-rescan): after one confirm, for scans whose report is in.
   function scanAgain(row: WorkspaceCheckRow) {
     if (!row.posted) {
       toast("Scan this again once its report is in.", "error");
@@ -372,7 +369,6 @@ function StatusFilter({ filter, count }: { filter: Filter; count: (id: Filter) =
 
 /** Each stage's pill, in Ziki's pill colours: solid in the table, as Marketing's Status. */
 const STAGE_TONE: Record<ScanStage, keyof typeof PILL_TONES> = {
-  quick_only: "grey",
   scanning: "blue",
   report: "green",
   in_app: "purple",
@@ -604,7 +600,6 @@ export function ScansArea({
   page,
   startWith,
   me,
-  top,
   bottom,
 }: {
   checks: WorkspaceCheckRow[];
@@ -614,8 +609,6 @@ export function ScansArea({
   startWith?: string;
   /** Who is typing, for their picture in the chat. */
   me?: { name: string | null; image: string | null };
-  /** Shown at the top of the panel (a note after unlocking fixes). */
-  top?: ReactNode;
   /** Shown at the foot of the panel (the privacy note). */
   bottom?: ReactNode;
 }) {
@@ -650,7 +643,6 @@ export function ScansArea({
         onSeeProgress={(checkId) => router.push(`/security/checks/${checkId}`)}
       />
       <section aria-labelledby="security-scans-heading" className="rounded-panel border border-zk-border bg-zk-surface">
-        {top}
         <ScanList checks={checks} highlightId={highlightId} show={show} page={page} hideId={inChat} />
         {bottom}
       </section>

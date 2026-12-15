@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("@/app/actions/security-checks", () => ({ unlockSecurityFindings: vi.fn() }));
 vi.mock("@/app/actions/security-assistant", () => ({ talkToSecurityAssistant: vi.fn() }));
-// Scan again (#security-rescan) can offer the one-time loan; its server action isn't used here.
-vi.mock("@/app/actions/ziks-loan", () => ({ borrowZiks: vi.fn() }));
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -18,7 +15,7 @@ import type { PreviewSummary } from "@/lib/security-checks/preview-summary";
 
 const row = (over: Partial<WorkspaceCheckRow>): WorkspaceCheckRow => ({
   id: "c1", targetId: "t1", kind: "website", value: "settle.ng", status: "queued",
-  verified: false, posted: false, findings: 0, unlocked: 0, moved: 0, preview: null, agentReport: null, createdAt: new Date("2026-11-11T10:00:00Z"), ...over,
+  verified: false, posted: false, findings: 0, moved: 0, preview: null, agentReport: null, createdAt: new Date("2026-11-11T10:00:00Z"), ...over,
 });
 
 const quick: PreviewSummary = {
@@ -81,8 +78,8 @@ describe("SecurityChecksPanel (#security-checks, 14 Nov plan)", () => {
         checks={[
           row({}),
           row({ id: "c2", targetId: "t2", kind: "repo", value: "settle/app", status: "checking" }),
-          row({ id: "c3", targetId: "t3", value: "shop.ng", status: "done", posted: true, findings: 4, unlocked: 1 }),
-          row({ id: "c4", targetId: "t4", value: "blog.ng", status: "done", posted: true, findings: 2, unlocked: 2, moved: 2 }),
+          row({ id: "c3", targetId: "t3", value: "shop.ng", status: "done", posted: true, findings: 4 }),
+          row({ id: "c4", targetId: "t4", value: "blog.ng", status: "done", posted: true, findings: 2, moved: 2 }),
         ]}
       />,
     );
@@ -107,15 +104,9 @@ describe("SecurityChecksPanel (#security-checks, 14 Nov plan)", () => {
     // No proof step anywhere.
     expect(html).not.toContain("/verify");
     expect(html).not.toContain("Continue");
-    // Still being checked: no report yet, so nothing to unlock.
+    // Each row opens its scan's page, whether still being checked, posted, or moved to the app.
     expect(html).toContain('href="/security/checks/c1"');
-    expect(html).not.toContain('href="/security/checks/c1/pay"');
-    // Posted with locked findings: no Unlock fixes on the list; that's on the scan's page.
     expect(html).toContain('href="/security/checks/c3"');
-    expect(html).not.toContain('href="/security/checks/c3/pay"');
-    expect(html).not.toContain("Unlock fixes");
-    // All unlocked and moved: the row still opens the report.
-    expect(html).not.toContain('href="/security/checks/c4/pay"');
     expect(html).toContain('href="/security/checks/c4"');
     // A targets table with headings that sort; the row opens the page, so no See progress or Open report button.
     expect(html).toContain('<table aria-label="Your targets"');
@@ -129,7 +120,6 @@ describe("SecurityChecksPanel (#security-checks, 14 Nov plan)", () => {
     const html = renderToStaticMarkup(<SecurityChecksPanel show="website" checks={[row({ status: "done", posted: true })]} />);
     expect(html).toContain("No problems");
     expect(html).toContain('href="/security/checks/c1"');
-    expect(html).not.toContain("/pay");
   });
 
   it("shows each scan's quick result as four coloured counts only: its full result is on the scan's page, not repeated on the list", () => {
@@ -145,7 +135,6 @@ describe("SecurityChecksPanel (#security-checks, 14 Nov plan)", () => {
     expect(html).not.toContain("See result");
     // Rows never open up; the only <details> is the funnel (Marketing's filter).
     expect(html.match(/<details/g)?.length ?? 0).toBe(1);
-    expect(html).not.toContain("coin");
     // No delete on the list: like an issue, that belongs on the scan's own page.
     expect(html).not.toContain('aria-label="Remove');
   });
@@ -155,12 +144,12 @@ describe("SecurityChecksPanel (#security-checks, 14 Nov plan)", () => {
       <SecurityChecksPanel show="website"
         checks={[
           row({
-            status: "done", posted: true, findings: 2, unlocked: 1, preview: quick,
+            status: "done", posted: true, findings: 2, preview: quick,
             agentReport: {
               summary: "Two things to fix.",
               findings: [
-                { id: "r1", severity: "high", title: "Session cookie has no Secure flag", unlocked: true, moved: false },
-                { id: "r2", severity: "low", title: "Server version shown", unlocked: false, moved: false },
+                { id: "r1", severity: "high", title: "Session cookie has no Secure flag", moved: false },
+                { id: "r2", severity: "low", title: "Server version shown", moved: false },
               ],
             },
           }),
@@ -174,13 +163,5 @@ describe("SecurityChecksPanel (#security-checks, 14 Nov plan)", () => {
     // The browser scan only stays while no agent has reported.
     expect(html).not.toContain("No Content Security Policy");
     expect(html).not.toContain("from the quick scan");
-  });
-
-  it("confirms the fixes just unlocked", () => {
-    const html = renderToStaticMarkup(
-      <SecurityChecksPanel show="website" checks={[row({ status: "done", posted: true, findings: 3, unlocked: 3 })]} highlight={{ checkId: "c1", unlocked: 3 }} />,
-    );
-    expect(html).toContain('role="status"');
-    expect(html).toContain("3 fixes unlocked.");
   });
 });

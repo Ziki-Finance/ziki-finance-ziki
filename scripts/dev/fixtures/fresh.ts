@@ -12,7 +12,6 @@
  * (id `fx-organisation-fresh`, slug `fresh`) and a rerun recreates it as new.
  */
 import type { PrismaClient } from "@prisma/client";
-import { giveWelcomeBonus } from "../../../lib/coins/welcome-bonus";
 
 export const FRESH_LOGIN_EMAIL = "fresh@fixtures.local";
 const USER_ID = "fx-user-fresh";
@@ -38,7 +37,6 @@ export async function loadFreshOrganisation(db: PrismaClient, passwordHash: stri
   });
   // A rerun gives the account a clean start: in no organisation but this one.
   await db.membership.deleteMany({ where: { userId: user.id } });
-  await db.pointEntry.deleteMany({ where: { userId: user.id, sourceKey: `signup:${user.id}` } });
 
   await db.organisation.create({
     data: {
@@ -50,6 +48,4 @@ export async function loadFreshOrganisation(db: PrismaClient, passwordHash: stri
       projects: { create: { id: PROJECT_ID, slug: "web", name: "Web", workflow: { create: {} } } },
     },
   });
-  // The welcome bonus, in Ziks: given once per account, so a rerun keeps the one it has (the ledger is append-only).
-  await giveWelcomeBonus(db, user.id);
 }

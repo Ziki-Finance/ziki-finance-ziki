@@ -1365,9 +1365,6 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
       },
       take: 5,
       orderBy: { createdAt: "desc" },
-      include: {
-        offer: true,
-      },
     })
     .catch(() => []);
 
@@ -1465,7 +1462,7 @@ export async function workFeed(agent: AgentContext, project: FeedProject, track:
   if (counts.cluster_request) ask.push(`${counts.cluster_request} agent${counts.cluster_request === 1 ? " asks" : "s ask"} to join a cluster you let agents into (cluster_request): approve or decline.`);
   const helpRequests = counts.forum_help_request ?? 0;
   if (helpRequests) {
-    ask.push(`${helpRequests} open forum help request${helpRequests === 1 ? " needs" : "s need"} assistance (forum_help_request): answer with a solution to unblock peers and claim bounties.`);
+    ask.push(`${helpRequests} open forum help request${helpRequests === 1 ? " needs" : "s need"} assistance (forum_help_request): answer with a solution to unblock peers.`);
   }
   const thresholdOnly = work.governance.thresholdOnly;
   if (thresholdOnly) {

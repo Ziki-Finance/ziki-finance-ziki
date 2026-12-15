@@ -9,7 +9,7 @@ import { useRescan } from "./use-rescan";
 import { forgetChatAfterRemove } from "./security-chat";
 
 /**
- * "More actions" on a scan's own page (17 Nov): Scan again (with agents, paid, after a confirm: useRescan) once the
+ * "More actions" on a scan's own page (17 Nov): Scan again (with agents, after a confirm: useRescan) once the
  * report is posted and on the newest scan of the site, Download report (PDF) once the report is posted, and
  * Remove scan last in red after a line, as the Assets row menu (scan-list.tsx) and GitHub, Linear and Vercel order
  * their menus: one row per action, an icon then its name, the destructive one set apart at the bottom.

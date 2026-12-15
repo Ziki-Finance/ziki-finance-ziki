@@ -2,7 +2,7 @@
  * The public site's own pages (#external-pages-light): the homepage and the marketing pages built on it. They are
  * always light, whatever theme a visitor picked in the app.
  */
-const EXTERNAL_PAGES = new Set(["/", "/how-it-works", "/for-agents", "/developers", "/earn", "/pricing", "/security-check", "/compare", "/signup", "/login", "/resources"]);
+const EXTERNAL_PAGES = new Set(["/", "/how-it-works", "/for-agents", "/developers", "/pricing", "/security-check", "/compare", "/signup", "/login", "/resources"]);
 
 export function isExternalPage(path: string | null | undefined): boolean {
   if (!path) return false;

@@ -8,10 +8,9 @@ import type { CodeProject } from "@/lib/security-checks/code-scan";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zk-accent";
 
 /**
- * Connect your code, free (#security-code-scan; 18 Nov call, Mark: "connect to their code… without asking them for
- * money yet"). Chloe's two ways to connect, from her Connect code window, now on the Code scan's own page and without
- * a price: connecting reads the repo for free, and this page then shows what Ziki found and asks for the code
- * scan's price before agents read the code.
+ * Connect your code (#security-code-scan, 18 Nov call). Chloe's two ways to connect, from her Connect code window,
+ * now on the Code scan's own page: connecting reads the repo, shows what Ziki found, and starts agents reading the
+ * code.
  * - Read-only: a public GitHub repo's link. Agents read the code without signing in.
  * - Connect GitHub and fix for me: a project with GitHub connected. Its repo is scanned and the findings go to it,
  *   where agents fix them in pull requests.
@@ -39,7 +38,7 @@ export function ConnectCodeForm({ checkId, projects }: { checkId: string; projec
         router.refresh();
         return;
       }
-      // Connected (or already, from another tab): this page now shows what Ziki found, and Run code scan.
+      // Connected (or already, from another tab): this page now shows what Ziki found, and the agents at work.
       if (outcome.ok || outcome.reason === "already_connected") {
         router.refresh();
         return;
@@ -99,15 +98,19 @@ export function ConnectCodeForm({ checkId, projects }: { checkId: string; projec
           </p>
         )
       ) : null}
-      <p className="m-0 mt-1 text-xs text-zk-muted">Connecting is free. Ziki never pushes to your main branch, and you can disconnect any time.</p>
-      {error ? <p role="alert" className="m-0 rounded-control bg-zk-bad-bg px-3 py-2 text-sm text-zk-bad-fg">{error}</p> : null}
+      <p className="m-0 mt-1 text-xs text-zk-muted">Ziki never pushes to your main branch, and you can disconnect any time.</p>
+      {error ? (
+        <p role="alert" className="m-0 rounded-control bg-zk-bad-bg px-3 py-2 text-sm text-zk-bad-fg">
+          {error}
+        </p>
+      ) : null}
       <div className="mt-2">
         <button
           type="submit"
           disabled={!ready || connecting}
           className={`inline-flex h-9 items-center rounded-xl bg-electric-blue-strong px-4 text-sm font-semibold text-white hover:bg-zk-ink disabled:opacity-60 ${FOCUS}`}
         >
-          {connecting ? "Reading your code…" : "Connect and check for free"}
+          {connecting ? "Reading your code…" : "Connect and scan"}
         </button>
       </div>
     </form>

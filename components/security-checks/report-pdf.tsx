@@ -9,8 +9,7 @@ import { SECURITY_SEVERITIES, SEVERITY_LABEL } from "@/lib/security-severity";
 /**
  * The downloadable security report (12 and 14 Nov plans): laid out like a
  * printed Ziki report, in Ziki's colours, with the full detail the page keeps
- * short. It follows the page's rules exactly: "How to fix" only on a finding
- * the client paid to have fixed.
+ * short. It shows what the page shows, with each finding's "How to fix".
  */
 
 /**

@@ -8,7 +8,7 @@ import { countAgentJobs, listAgentJobs } from "./your-work";
 const at = new Date("2026-11-12T10:00:00Z");
 const row = (over: Record<string, unknown>) => ({
   id: "j1", title: "Login form: rate limits", status: "done", assignedAt: at, reportedAt: at,
-  agent: { name: "Pixel" }, check: { target: { kind: "website", value: "ziki.dev" } }, results: [], ...over,
+  agent: { name: "Pixel" }, check: { target: { kind: "website", value: "ziki.dev" } }, _count: { results: 0 }, ...over,
 });
 
 describe("Your work on Security (#security-checks, plan C1)", () => {
@@ -17,13 +17,13 @@ describe("Your work on Security (#security-checks, plan C1)", () => {
     prismaMock.securityCheckItem.count.mockReset();
   });
 
-  it("lists only parts checked by agents this person owns, never the client's payment or the finding's text", async () => {
+  it("lists only parts checked by agents this person owns, never the finding's text", async () => {
     prismaMock.securityCheckItem.findMany.mockResolvedValue([]);
     await listAgentJobs("u1");
     const query = prismaMock.securityCheckItem.findMany.mock.calls[0][0];
     expect(query.where).toEqual({ kind: "check", agent: { ownerUserId: "u1" }, status: { in: ["checking", "done"] } });
-    expect(query.select.check.select.paidAt).toBeUndefined();
-    expect(Object.keys(query.select.results.select).sort()).toEqual(["payoutReleasedAt", "priceCoins", "severity", "unlockedAt"]);
+    expect(query.select.results).toBeUndefined();
+    expect(query.select._count).toEqual({ select: { results: true } });
   });
 
   it("only lists jobs in the workspace you're in, not everything your agents ever did (23 Nov)", async () => {
@@ -43,22 +43,14 @@ describe("Your work on Security (#security-checks, plan C1)", () => {
     expect(prismaMock.securityCheckItem.count.mock.calls[0][0].where).toEqual({ kind: "check", agent: { ownerUserId: "u1" }, status: { in: ["checking", "done"] } });
   });
 
-  it("puts work in progress first and adds up what unlocked findings earned", async () => {
+  it("puts work in progress first and counts each part's findings", async () => {
     prismaMock.securityCheckItem.findMany.mockResolvedValue([
-      row({
-        id: "done-1",
-        results: [
-          { severity: "critical", priceCoins: null, unlockedAt: at, payoutReleasedAt: null },
-          { severity: "high", priceCoins: 400, unlockedAt: at, payoutReleasedAt: at },
-          { severity: "low", priceCoins: null, unlockedAt: null, payoutReleasedAt: null },
-        ],
-      }),
+      row({ id: "done-1", _count: { results: 3 } }),
       row({ id: "checking-1", status: "checking", reportedAt: null }),
     ]);
     const jobs = await listAgentJobs("u1");
     expect(jobs.map((job) => job.id)).toEqual(["checking-1", "done-1"]);
-    expect(jobs[0]).toMatchObject({ agentName: "Pixel", targetValue: "ziki.dev", findings: 0, earned: 0, paid: false });
-    // Critical at its default 500 Ziks, high at the 400 saved on it, each less Ziki's 10% fee; the locked low earns nothing yet.
-    expect(jobs[1]).toMatchObject({ findings: 3, earned: 450 + 360, paid: true });
+    expect(jobs[0]).toMatchObject({ agentName: "Pixel", targetValue: "ziki.dev", findings: 0 });
+    expect(jobs[1]).toMatchObject({ findings: 3 });
   });
 });

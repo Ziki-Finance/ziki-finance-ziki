@@ -1,27 +1,22 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { CoinError, appendRows, lockUser, walletBalance } from "@/lib/coins/ledger";
-import { ZIKS_PER_DOLLAR } from "@/lib/coins/math";
-import { assertCanSpendOnSecurity, loanState } from "@/lib/coins/loan";
 import { ownershipProofRequired } from "@/lib/security-checks";
 import { earlierFindingsToRecheck } from "./engine";
 
 /**
- * Scan again with agents (#security-rescan, 17 Nov): a paid follow-up of a finished scan. It is not a fresh job: the
- * agents recheck every earlier finding that isn't fixed (still there or fixed) and look for new problems. The earlier
- * findings stay their own rows, so their unlocks, prices and moved issues carry over and nothing is paid twice.
+ * Scan again with agents (#security-rescan, 17 Nov): a follow-up of a finished scan. It is not a fresh job: the agents recheck every earlier finding that
+ * isn't fixed (still there or fixed) and look for new problems. The earlier findings stay their own rows, so any issue
+ * they were moved to carries over.
  */
-export const RESCAN_PRICE_ZIKS = ZIKS_PER_DOLLAR;
 
-/** What the confirm shows before anything is charged. */
+/** What the confirm shows before anything starts. */
 export type RescanQuote =
-  | { ok: true; site: string; earlier: number; price: number; balance: number; canBorrow: boolean }
+  | { ok: true; site: string; earlier: number }
   | { ok: false; error: string };
 
 export type RescanOutcome =
   | { ok: true; checkId: string }
-  | { ok: false; reason: "not_found" | "not_finished" | "already_rescanned"; error: string; checkId?: string }
-  | { ok: false; reason: "insufficient_ziks"; error: string; needed: number; balance: number; canBorrow: boolean };
+  | { ok: false; reason: "not_found" | "not_finished" | "already_rescanned"; error: string; checkId?: string };
 
 const NOT_FOUND = "That scan isn't in your scans.";
 const NOT_FINISHED = "Agents are still checking this scan. Scan it again once its report is in.";
@@ -39,67 +34,35 @@ async function rescannable(organisationId: string, userId: string, checkId: stri
   return { ok: true as const, check };
 }
 
-/** The confirm's numbers: how many earlier findings are rechecked (by agents or Ziki's own checks), the price and the wallet. Charges nothing. */
+/** The confirm's numbers: how many earlier findings are rechecked (by agents or Ziki's own checks). Starts nothing. */
 export async function rescanQuote(organisationId: string, userId: string, checkId: string): Promise<RescanQuote> {
   const found = await rescannable(organisationId, userId, checkId);
   if (!found.ok) return { ok: false, error: found.error };
-  const [earlier, balance, loan] = await Promise.all([
-    earlierFindingsToRecheck(prisma, { organisationId, requestedById: userId, targetId: found.check.targetId }, ""),
-    walletBalance(prisma, userId),
-    loanState(prisma, userId),
-  ]);
-  return { ok: true, site: found.check.target.value, earlier, price: RESCAN_PRICE_ZIKS, balance, canBorrow: loan.canBorrow };
+  const earlier = await earlierFindingsToRecheck(prisma, { organisationId, requestedById: userId, targetId: found.check.targetId }, "");
+  return { ok: true, site: found.check.target.value, earlier };
 }
 
 /**
- * Pays RESCAN_PRICE_ZIKS and starts the follow-up scan, in one transaction: nobody pays without a rescan, and a
- * double click makes one rescan (a scan can be followed once: `previousCheckId` is unique). The caller starts it
- * (`kickCheck`) after answering.
+ * Starts the follow-up scan: a double click makes one rescan (a scan can be
+ * followed once: `previousCheckId` is unique). The caller starts it (`kickCheck`) after answering.
  */
-export async function startRescan(organisationId: string, userId: string, checkId: string, now = new Date()): Promise<RescanOutcome> {
+export async function startRescan(organisationId: string, userId: string, checkId: string): Promise<RescanOutcome> {
   const found = await rescannable(organisationId, userId, checkId);
   if (!found.ok) return found;
   const { check } = found;
   try {
-    return await prisma.$transaction(async (tx): Promise<RescanOutcome> => {
-      await lockUser(tx, userId);
-      try {
-        // Security may use a borrowed overdraft (lib/coins/loan.ts).
-        await assertCanSpendOnSecurity(tx, userId, RESCAN_PRICE_ZIKS);
-      } catch (error) {
-        if (error instanceof CoinError && error.code === "insufficient_ziks") {
-          const [balance, loan] = await Promise.all([walletBalance(tx, userId), loanState(tx, userId)]);
-          return {
-            ok: false,
-            reason: "insufficient_ziks",
-            error: `Scanning again costs ${RESCAN_PRICE_ZIKS.toLocaleString("en-US")} Ziks and you have ${balance.toLocaleString("en-US")}. Buy Ziks on your Ziks page.`,
-            needed: RESCAN_PRICE_ZIKS,
-            balance,
-            canBorrow: loan.canBorrow,
-          };
-        }
-        throw error;
-      }
-      const next = await tx.securityCheck.create({
-        data: {
-          organisationId: check.organisationId,
-          targetId: check.targetId,
-          requestedById: check.requestedById,
-          previousCheckId: check.id,
-          free: false,
-          priceCoins: RESCAN_PRICE_ZIKS,
-          paidAt: now,
-          // A target proven once never asks again; no proof step while it's switched off (14 Nov plan).
-          status: check.target.verifiedAt !== null || !ownershipProofRequired() ? "queued" : "awaiting_ownership",
-        },
-        select: { id: true },
-      });
-      await appendRows(tx, [
-        { account: "wallet", userId, kind: "check_payment", amount: -RESCAN_PRICE_ZIKS, sourceKey: `rescan:${next.id}:wallet` },
-        { account: "revenue", kind: "check_payment", amount: RESCAN_PRICE_ZIKS, sourceKey: `rescan:${next.id}:revenue` },
-      ]);
-      return { ok: true, checkId: next.id };
+    const next = await prisma.securityCheck.create({
+      data: {
+        organisationId: check.organisationId,
+        targetId: check.targetId,
+        requestedById: check.requestedById,
+        previousCheckId: check.id,
+        // A target proven once never asks again; no proof step while it's switched off (14 Nov plan).
+        status: check.target.verifiedAt !== null || !ownershipProofRequired() ? "queued" : "awaiting_ownership",
+      },
+      select: { id: true },
     });
+    return { ok: true, checkId: next.id };
   } catch (error) {
     // Someone (or a second click) followed this scan first.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return { ok: false, reason: "already_rescanned", error: ALREADY };

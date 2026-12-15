@@ -546,7 +546,7 @@ export function SecurityChat({
   );
 }
 
-/** The quick scan in the chat: its locked rows, and that it's now in the person's scans with agents checking it. */
+/** The quick scan in the chat: its short rows, and that it's now in the person's scans with agents checking it. */
 function ScanCard({ scan }: { scan: NonNullable<ChatItem["scan"]> }) {
   // Already in their scans: show the saved result and ask, like "this file already exists, replace it?".
   if (scan.already && scan.checkId) return <AlreadyScanned scan={scan} checkId={scan.checkId} />;

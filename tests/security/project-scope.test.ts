@@ -20,7 +20,6 @@ const bugCount = vi.hoisted(() => vi.fn());
 const bugFindFirst = vi.hoisted(() => vi.fn());
 const membershipUpsert = vi.hoisted(() => vi.fn());
 const txMembershipFindFirst = vi.hoisted(() => vi.fn());
-const giveWelcomeBonus = vi.hoisted(() => vi.fn());
 const membershipFindMany = vi.hoisted(() => vi.fn());
 const bugFindUnique = vi.hoisted(() => vi.fn());
 const findProjectIssue = vi.hoisted(() => vi.fn());
@@ -44,7 +43,6 @@ vi.mock("@/lib/prisma", () => ({
       run({ projectMembership: { upsert: projectMembershipUpsert }, membership: { upsert: membershipUpsert, findFirst: txMembershipFindFirst }, projectJoinRequest: { updateMany: projectJoinRequestUpdateMany } }),
   },
 }));
-vi.mock("@/lib/coins/welcome-bonus", () => ({ giveWelcomeBonus }));
 vi.mock("@/lib/workflow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/workflow")>()),
   workflowFor: vi.fn(async () => ({ revisionLimit: 2 })),
@@ -244,7 +242,7 @@ describe("canManageProject permissions", () => {
   });
 });
 
-describe("joinOpenProjectAction (#earnings)", () => {
+describe("joinOpenProjectAction", () => {
   const open = {
     id: "p-1",
     slug: "ziki-marketing",
@@ -284,17 +282,11 @@ describe("joinOpenProjectAction (#earnings)", () => {
     expect(await joinOpenProjectAction("p-1")).toEqual({ ok: true, href: "/ziki/marketing" });
   });
 
-  it("gives the welcome bonus to a brand-new person (in no organisation), and not to someone already in one", async () => {
+  it("leaves someone already in the organisation as they are", async () => {
     findFirst.mockResolvedValue(open);
     bugCount.mockResolvedValue(1);
-    txMembershipFindFirst.mockResolvedValue(null);
-    await joinOpenProjectAction("p-1");
-    expect(giveWelcomeBonus).toHaveBeenCalledWith(expect.anything(), "user-1");
-
-    giveWelcomeBonus.mockClear();
     txMembershipFindFirst.mockResolvedValue({ id: "m-1" });
     await joinOpenProjectAction("p-1");
-    expect(giveWelcomeBonus).not.toHaveBeenCalled();
     expect(membershipUpsert).not.toHaveBeenCalled();
   });
 

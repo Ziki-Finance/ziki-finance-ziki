@@ -5,7 +5,6 @@ import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { THREAT_LABEL } from "@/lib/security-checks/check-list";
 import { loadCheckFinding } from "@/lib/security-checks/finding-page";
-import { ZikAmount } from "@/components/zik-symbol";
 import { isQuickScanFinding } from "@/lib/security-checks/check-list";
 
 export const metadata = { title: "Security finding" };
@@ -83,7 +82,7 @@ export default async function SecurityFindingPage({ params }: { params: Promise<
           ) : (
             <>
               <Link href={fixHref} className={PRIMARY}>
-                {finding.price ? <span>Fix it for me · <ZikAmount amount={finding.price} /></span> : "Fix it for me"}
+                Fix it for me
               </Link>
               {!connected && firstProject ? (
                 <p className="m-0 text-xs text-zk-text2">

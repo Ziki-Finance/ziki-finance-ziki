@@ -20,7 +20,6 @@ const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn(async () => ({ name: "Ada" })) },
   issueClaim: { findMany: vi.fn(async () => []), updateMany: vi.fn() },
   // Closing refunds the issue's escrow; these issues were never funded.
-  coinEntry: { aggregate: vi.fn(async () => ({ _sum: { amount: 0 } })) },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
 }));

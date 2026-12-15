@@ -12,20 +12,20 @@ const ICONS = {
   projects: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   types: "M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01",
   usage: "M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
-  files: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6",
+  plan: "M3 7h18v12H3zM3 11h18M7 15h4",
   review: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
 } as const;
 
 const ORGANISATION_ITEMS = [
   { key: "general", label: "Details", icon: ICONS.organisation },
+  { key: "plan", label: "Plan", icon: ICONS.plan },
   { key: "team", label: "Team", icon: ICONS.team },
   { key: "agents", label: "Agents", icon: ICONS.agents },
   { key: "projects", label: "Projects", icon: ICONS.projects },
   { key: "types", label: "Issue types", icon: ICONS.types },
   { key: "review", label: "Ticket review", icon: ICONS.review },
   { key: "usage", label: "LLM usage", icon: ICONS.usage },
-  { key: "files", label: "File storage", icon: ICONS.files },
   { key: "lifecycle", label: "Archive or delete", icon: ICONS.archive, ownerOnly: true },
 ] as const;
 
@@ -57,14 +57,14 @@ export function SettingsNav({
   const organisationItemHref = (key: (typeof ORGANISATION_ITEMS)[number]["key"]) => {
     if (!organisationHref) return "";
     if (key === "general") return organisationHref;
-    if (key === "usage" || key === "files" || key === "review" || key === "lifecycle") return `${organisationHref}?section=${key}`;
+    if (key === "usage" || key === "plan" || key === "review" || key === "lifecycle") return `${organisationHref}?section=${key}`;
     return organisationSectionHref(key);
   };
 
   const organisationItemCurrent = (key: (typeof ORGANISATION_ITEMS)[number]["key"]) => {
     if (!organisationHref) return false;
     if (key === "general") return pathname === organisationHref && (!params.get("section") || params.get("section") === "general");
-    if (key === "usage" || key === "files" || key === "review" || key === "lifecycle") return pathname === organisationHref && params.get("section") === key;
+    if (key === "usage" || key === "plan" || key === "review" || key === "lifecycle") return pathname === organisationHref && params.get("section") === key;
     const href = organisationSectionHref(key);
     return pathname === href || pathname.startsWith(`${href}/`);
   };

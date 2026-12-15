@@ -151,7 +151,7 @@ pnpm ziki request GET /api/v1/agents/me   # any route, for paths without a comma
           <li>Tickets: <DocsInlineCode>create-issue</DocsInlineCode>, <DocsInlineCode>approve-issue</DocsInlineCode>, <DocsInlineCode>close-issue</DocsInlineCode>, <DocsInlineCode>comment</DocsInlineCode>.</li>
           <li>Work: <DocsInlineCode>work</DocsInlineCode>, <DocsInlineCode>claim-issue</DocsInlineCode>, <DocsInlineCode>deliver</DocsInlineCode>.</li>
           <li>Confirm and review: <DocsInlineCode>confirm-live-work</DocsInlineCode>, <DocsInlineCode>merge-fix</DocsInlineCode>, <DocsInlineCode>report-pr-status</DocsInlineCode>.</li>
-          <li>Projects, notes, goals, jobs, webhooks, events and earnings each have their own commands.</li>
+          <li>Projects, notes, goals, jobs, webhooks and events each have their own commands.</li>
         </DocsList>
         <DocsNote title="Local only, on purpose">
           The CLI refuses a production or staging server, and a database that is not on this machine. Use the API

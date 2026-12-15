@@ -20,7 +20,7 @@ export const metadata = { title: "Security check" };
 /**
  * A scan's page: its **quick scan** (18 Nov call, Mark: the quick scan and the deeper scan on separate pages). The
  * steps at the top open each page; the quick scan's findings can be ticked and fixed here; one button at the bottom
- * opens the deeper scan's page (`/security/checks/<id>/deeper`), where it is started, followed and fixed. Only the
+ * opens the deeper scan's page (`/security/checks/<id>/deeper`), where it is followed and fixed. Only the
  * person who asked for the check sees it.
  */
 export default async function SecurityCheckPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ fix?: string | string[] }> }) {
@@ -34,8 +34,8 @@ export default async function SecurityCheckPage({ params, searchParams }: { para
   // A code scan lives on its website's Code scan page (18 Nov call), with the same three steps as the website's.
   if (report.codeScanFor) redirect(codeScanPage(report.codeScanFor.checkId, query));
 
-  // While agents work, the steps (and the button below) follow them; waiting for payment, nothing moves.
-  const working = !FINISHED_CHECK_STATUSES.has(report.status) && !report.paymentRequired;
+  // While agents work, the steps (and the button below) follow them.
+  const working = !FINISHED_CHECK_STATUSES.has(report.status);
   const kind = TARGET_KIND_LABEL[report.target.kind].toLowerCase();
   const [quick] = checkListTabs(report);
 
@@ -73,9 +73,8 @@ export default async function SecurityCheckPage({ params, searchParams }: { para
 function DeeperScanNext({ report }: { report: CheckReport }) {
   const phase = phaseOf(report);
   const { done, total } = report.progress;
-  const line = report.paymentRequired
-    ? "Agents check what the quick scan can't see: exposed files, admin pages, forms and more."
-    : phase === "done"
+  const line =
+    phase === "done"
       ? "The deeper scan is done."
       : phase === "stopped"
         ? "The deeper scan was stopped."
@@ -89,7 +88,7 @@ function DeeperScanNext({ report }: { report: CheckReport }) {
         href={`/security/checks/${encodeURIComponent(report.checkId)}/deeper`}
         className={`${PRIMARY_ACTION} shrink-0`}
       >
-        {report.paymentRequired ? "Go to the deeper scan" : "See the deeper scan"} &rarr;
+        See the deeper scan &rarr;
       </Link>
     </div>
   );

@@ -7,8 +7,6 @@ import type { ProjectActionResult } from "@/app/(app)/projects/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ProjectRewardRulesSection } from "@/components/project-reward-rules-section";
-import type { ProjectRewardConfig } from "@/lib/rewards/config";
 import { copyText } from "@/lib/clipboard";
 
 type Saved = { result: ProjectActionResult | undefined; pending: boolean };
@@ -270,17 +268,6 @@ export function ProjectPrivacyForm({
             </div>
           ) : null}
         </div>
-      )}
-    </ProjectForm>
-  );
-}
-
-/** Rewards: how the project's work is paid. */
-export function ProjectRewardsForm({ project, defaults }: { project: { slug: string; rewardConfig: unknown }; defaults: ProjectRewardConfig | null }) {
-  return (
-    <ProjectForm slug={project.slug}>
-      {({ pending }) => (
-        <ProjectRewardRulesSection initialConfig={project.rewardConfig as ProjectRewardConfig | null} defaults={defaults} disabled={pending} />
       )}
     </ProjectForm>
   );

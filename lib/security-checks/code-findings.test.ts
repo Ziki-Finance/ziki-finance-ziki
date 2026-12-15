@@ -27,14 +27,14 @@ beforeEach(() => {
 });
 
 describe("Ziki's code checks join the scan's main list (18 Nov)", () => {
-  it("saves each finding as a real, priced finding with how to fix it, under a done automatic part per area", async () => {
+  it("saves each finding as a real finding with how to fix it, under a done automatic part per area", async () => {
     await expect(saveCodeFindings(db as never, "c1", result([csp, tls]), now)).resolves.toEqual({ added: 2, stillThere: 0, fixed: 0 });
     expect(tx.securityCheckItem.create.mock.calls.map(([call]) => [call.data.kind, call.data.title, call.data.status])).toEqual([
       ["automatic", "Automatic check: Security headers", "done"],
       ["automatic", "Automatic check: Certificate", "done"],
     ]);
     expect(tx.securityCheckResult.create.mock.calls[0]![0].data).toEqual({
-      checkId: "c1", itemId: "auto1", severity: "medium", title: csp.title, description: csp.detail, howToFix: howToFixFor(csp), priceCoins: expect.any(Number),
+      checkId: "c1", itemId: "auto1", severity: "medium", title: csp.title, description: csp.detail, howToFix: howToFixFor(csp),
     });
     expect(howToFixFor(csp)).toContain("Content-Security-Policy");
   });

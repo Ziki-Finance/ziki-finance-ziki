@@ -9,7 +9,6 @@ import { AGENTS_DOCK_HEIGHT, OTHER_DOCK_AGENTS_MAX, OWN_DOCK_AGENTS_MAX, activeI
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { orgRefOf, projectPath, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
-import { formatZik } from "@/lib/coins/math";
 import { updateMood } from "@/components/agent-robots/moods";
 import { AgentAvatar } from "@/components/agent-avatar";
 import { AgentFace } from "@/components/agent-face";
@@ -33,11 +32,8 @@ export type DockAgent = {
   activity: string;
   /** The issue it is working on. */
   issue: { number: number; href: string } | null;
-  /** What its work has earned, in Ziks (#710). */
-  earnedZiks: number;
-  /** Comments it has written, and Ziks earned today. */
+  /** Comments it has written. */
   comments: number;
-  ziksToday: number;
   /** What it wrote to you that you haven't read yet (#messages). */
   unreadMessages: number;
   /** Things it delivered today, pull requests or other work (other people's agents only, #dock-others). */
@@ -118,7 +114,7 @@ const LOW_FLOOR_H = 74;
 /** A face, avatar or plain light: its size and how far its foot is from the floor, so it sits in the strip's middle. */
 const FIGURE = 30;
 const FIGURE_LIFT = (LOW_FLOOR_H - FIGURE) / 2;
-/** Until a nameplate has measured itself: its name and status, and with what it has earned. */
+/** Until a nameplate has measured itself: its name and status, and with what it delivered this week. */
 const GUESS = { text: 110, full: 180 };
 
 /** The order agents stand in, left to right: whatever needs you first, then stuck, then the rest. */
@@ -185,7 +181,7 @@ export function AgentsDock({
   // Drawn only where it helps (lib/agents-dock.ts): an allowlist of the work pages. With no agents it asks you to connect one.
   const visible = dockVisibleOn(pathname);
   const [panel, setPanel] = useState(false);
-  // How wide each nameplate is closed (its name and status) and opened (with what it has earned), so its character stands just beside it.
+  // How wide each nameplate is closed (its name and status) and opened (with what it delivered this week), so its character stands just beside it.
   const [plates, setPlates] = useState<Record<string, { text: number; full: number }>>({});
   const measurePlate = (id: string, text: number, full: number) =>
     setPlates((all) => (all[id]?.text === text && all[id]?.full === full ? all : { ...all, [id]: { text, full } }));
@@ -466,7 +462,7 @@ export function AgentsDock({
               <Link
                 href={agentHref(agent)}
                 onClick={close}
-                aria-label={`${agent.name}, ${statusLabel(agent)}: ${plain(agent.activity)}; earned ${formatZik(agent.earnedZiks)}, ${formatZik(agent.ziksToday)} today; ${agent.comments} comments`}
+                aria-label={`${agent.name}, ${statusLabel(agent)}: ${plain(agent.activity)}; ${agent.doneLastWeek ?? 0} delivered this week; ${agent.comments} comments`}
                 data-agent-trigger
                 className="absolute bottom-0 -translate-x-1/2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-electric-blue"
                 style={pixelOnFloor ? { width: HIT_W, height: HIT_H } : { width: FIGURE + 8, height: FIGURE + 8, bottom: FIGURE_LIFT - 4 }}
@@ -1243,20 +1239,20 @@ function drawOffline(p: Painter, ctx: CanvasRenderingContext2D, rt: Runtime) {
   ctx.restore();
 }
 
-/** Its name and status, then what it has earned: the strip's figures, beside the agent. Only the figures fade while the cursor is away from the floor. */
+/** Its name and status, then what it delivered this week: the strip's figures, beside the agent. Only the figures fade while the cursor is away from the floor. */
 function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave, onMeasure }: { agent: DockAgent; left: number; centred: boolean; shown: boolean; open: boolean; onPick: () => void; onEnter: () => void; onLeave: () => void; onMeasure: (text: number, full: number) => void }) {
   const name = useRef<HTMLSpanElement>(null);
   const status = useRef<HTMLSpanElement>(null);
-  const earned = useRef<HTMLSpanElement>(null);
-  // How wide the nameplate is closed (name and status) and opened (with what it has earned beside the status),
+  const delivered = useRef<HTMLSpanElement>(null);
+  // How wide the nameplate is closed (name and status) and opened (with what it delivered beside the status),
   // from each part's own width, so it reads the same whichever way it is showing.
   useLayoutEffect(() => {
     // A long name is cut short at 10rem, so it never reaches further than that.
     const nameW = Math.min(name.current?.scrollWidth ?? 0, 160);
     const statusW = status.current?.scrollWidth ?? 0;
-    const earnedW = earned.current?.scrollWidth ?? 0;
+    const deliveredW = delivered.current?.scrollWidth ?? 0;
     if (!nameW) return;
-    onMeasure(Math.round(Math.max(nameW, statusW) + PLATE_PAD * 2), Math.round(Math.max(nameW, statusW + 8 + earnedW) + PLATE_PAD * 2));
+    onMeasure(Math.round(Math.max(nameW, statusW) + PLATE_PAD * 2), Math.round(Math.max(nameW, statusW + 8 + deliveredW) + PLATE_PAD * 2));
   });
   return (
     <button
@@ -1272,21 +1268,17 @@ function Nameplate({ agent, left, centred, shown, open, onPick, onEnter, onLeave
     >
       {/* The name and status never fade: they are what you glance at. */}
       <span ref={name} className="max-w-[10rem] truncate text-[12px] font-semibold text-zk-text">{agent.name}</span>
-      {/* Two lines: the name, then the status with what it has earned beside it. The earnings open out while the cursor is on the strip. */}
+      {/* Two lines: the name, then the status with what it delivered this week beside it. That opens out while the cursor is on the strip. */}
       <span className="mt-1 flex items-center whitespace-nowrap">
         <span ref={status} className="flex shrink-0">
           <StatusChip status={shownStatus(agent)} label={statusLabel(agent)} />
         </span>
         <span
-          ref={earned}
+          ref={delivered}
           className={`flex items-baseline gap-1 overflow-hidden tabular-nums motion-safe:transition-[max-width,opacity,margin] motion-safe:duration-300 motion-safe:ease-out ${shown ? "ml-2 max-w-40 opacity-100" : "ml-0 max-w-0 opacity-0"}`}
         >
-          <span className="font-mono text-[12px] font-bold text-zk-ok-fg" title={`Earned ${formatZik(agent.earnedZiks)} in all`}>
-            {formatZik(agent.earnedZiks)}
-          </span>
-          {/* Today's share, in brackets beside the total, as on the site. */}
-          <span className={`font-mono text-[11px] ${agent.ziksToday > 0 ? "font-semibold text-zk-ok-fg" : "text-zk-muted"}`} title={`Earned ${formatZik(agent.ziksToday)} today`}>
-            (+{formatZik(agent.ziksToday)})
+          <span className={`text-[11px] ${agent.doneLastWeek ? "font-semibold text-zk-ok-fg" : "text-zk-muted"}`} title="Tickets delivered in the last 7 days">
+            {agent.doneLastWeek ?? 0} delivered
           </span>
         </span>
       </span>

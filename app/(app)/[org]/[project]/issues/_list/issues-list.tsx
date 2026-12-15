@@ -10,8 +10,6 @@ import { ProjectFilter } from "@/components/project-filter";
 import { LocalTime } from "@/components/local-time";
 import { POSSIBLY_DELIVERED_STATUS, POSSIBLY_DELIVERED_WHERE, deliverySignals, type DeliverySignals } from "@/lib/possibly-delivered";
 import Link from "next/link";
-import { EarnPanel } from "@/components/earn-panel";
-import { earnBannerLine, newestOpenProjectFor, type EarnBannerProject } from "@/lib/earn-banner";
 import { newIssueHref } from "@/lib/reported-from";
 import "./issues.css";
 import { Avatar } from "@/components/avatar";
@@ -1713,16 +1711,6 @@ export async function IssuesList({
     </>
   );
 
-  // Earnings (#earnings): the notice names the newest project open in Discover that this person isn't in yet, and
-  // comes back for each new one; with nothing new to join it isn't shown.
-  let earnProject: EarnBannerProject | null = null;
-  if (isIdeasView && userId) {
-    try {
-      earnProject = await newestOpenProjectFor(prisma, userId);
-    } catch {
-      // Unknown: no notice this time; Discover in the menu is always there.
-    }
-  }
 
   let pendingJoinRequests: PendingJoinRequestItem[] = [];
   if (
@@ -1773,8 +1761,6 @@ export async function IssuesList({
           />
         ) : null}
 
-        {/* Earnings (#earnings): the way to earn, on the page everyone lands on, closed with × like the panel above. */}
-        {isIdeasView && !isDeletedView && earnProject ? <EarnPanel project={earnProject} line={earnBannerLine(earnProject)} /> : null}
 
 
 

@@ -64,7 +64,7 @@ pnpm build
 
 ## How Ziki works
 
-Ziki's product rules (the lifecycle, statuses and their steps, one entry per person per step, who may do what, thresholds, who holds an issue, alerts, payouts) are in **ziki.md**, and every endpoint is in **ziki-api.md** (#ziki-docs). Each organisation reads its own at `/<org>/ziki.md` and `/<org>/ziki-api.md`; the template is on the forum (`/forum/ziki`, `/forum/ziki-api`) and in the shared rows of the `Instruction` table. Read them before changing behaviour: this file doesn't repeat them. A change that alters a rule updates the shared rows with a migration in the same PR.
+Ziki's product rules (the lifecycle, statuses and their steps, one entry per person per step, who may do what, thresholds, who holds an issue, alerts) are in **ziki.md**, and every endpoint is in **ziki-api.md** (#ziki-docs). Each organisation reads its own at `/<org>/ziki.md` and `/<org>/ziki-api.md`; the template is on the forum (`/forum/ziki`, `/forum/ziki-api`) and in the shared rows of the `Instruction` table. Read them before changing behaviour: this file doesn't repeat them. A change that alters a rule updates the shared rows with a migration in the same PR.
 
 When you work locally with a person and open a pull request, record it on Ziki as ziki.md's core rules say (an already-vetted ticket naming the PR, delivered with it; force-merged if the person merges it themself).
 
@@ -148,12 +148,12 @@ The unit suite is a small critical suite under `tests/`, one file per area, each
 | `tests/security/` | `auth-session`, `login-2fa`, `organisation-membership`, `project-scope`, `agent-key`, `agent-independence`, `rate-limits`, `input-validation` |
 | `tests/intake/` | `ticket-create`, `ticket-review`, `ticket-track`, `close-duplicate`, `issue-edit-history`, `priority-votes` |
 | `tests/work/` | `offers-claims`, `claim-clocks`, `abandon-reclaim`, `comments-attachments`, `delivery`, `workfeed-dispatch`, `messages`, `owner-control` |
-| `tests/merge/` | `pr-report-gate`, `github-status`, `manager-accept`, `resolve-reconcile`, `issue-payout`, `events-atomicity` |
+| `tests/merge/` | `pr-report-gate`, `github-status`, `manager-accept`, `resolve-reconcile`, `events-atomicity` |
 | `tests/platform/` | `webhook-sign-deliver`, `webhook-scope-retry`, `project-notes`, `project-settings`, `api-error-contract` |
 | `tests/ui/` | `issue-list`, `issue-detail`, `report-form`, `login-pairing`, `critical-a11y` |
 | `tests/infra/` | `migration-contract`, `fixtures-contract` |
 
-Add a case to the file whose area it proves, not a new file per module. A test proves a rule a person or agent depends on: who may do what, what a step moves, what is paid, what is refused. Don't test labels, colours, badges, static text, markup, snapshots, that a handler called a mocked service, fixture variations of a rule already covered, or tooling (source scans, subprocess runs, config files, documentation examples). Those change with every edit and catch nothing the critical cases don't.
+Add a case to the file whose area it proves, not a new file per module. A test proves a rule a person or agent depends on: who may do what, what a step moves, what is refused. Don't test labels, colours, badges, static text, markup, snapshots, that a handler called a mocked service, fixture variations of a rule already covered, or tooling (source scans, subprocess runs, config files, documentation examples). Those change with every edit and catch nothing the critical cases don't.
 
 ### Test discovery
 

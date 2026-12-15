@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { requireUser } from "@/lib/auth-helpers";
 import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { OWNERS_ONLY_MESSAGE } from "@/lib/security-checks";
-import { connectCode, connectRefusal, nameRepo, type CodeScanOutcome, type CodeScanSource } from "@/lib/security-checks/code-scan";
+import { connectCode, nameRepo, type CodeScanOutcome, type CodeScanSource } from "@/lib/security-checks/code-scan";
 import { prisma } from "@/lib/prisma";
 import { saveCodeFindings } from "@/lib/security-checks/code-findings";
+import { kickCheck } from "@/lib/security-checks/engine";
 import { saveQuickScan } from "@/lib/security-checks/entry";
 import { previewScan } from "@/lib/security-checks/preview";
 import { summarisePreview } from "@/lib/security-checks/preview-summary";
@@ -15,11 +17,9 @@ import { withSiteAddress } from "@/lib/security-checks/site-address";
 import { targetAddress } from "@/lib/security-checks/target";
 
 /**
- * Connect code (#security-code-scan; 18 Nov call, Mark: connect first, pay later): the website scan's Code scan page.
- * Only workspace owners and admins, only on their own scans, as for the deeper scan
- * (app/actions/security-deeper-scan.ts). Connecting charges nothing: Ziki reads the repo for free at once and saves
- * what it found, and the code scan's own page then asks for its price before agents start. The browser sends only
- * the scan and how the code is named.
+ * Connect code (#security-code-scan): the website scan's Code scan page. Only workspace owners and admins, only on
+ * their own scans. Ziki reads the repo at once and saves what it found, and the code scan's agents start. The browser
+ * sends only the scan and how the code is named.
  */
 async function access() {
   const user = await requireUser();
@@ -30,7 +30,7 @@ async function access() {
 
 const ID = /^[a-zA-Z0-9_-]{1,100}$/;
 
-/** Connect the code and run Ziki's free check of it. Never pays. */
+/** Connect the code, run Ziki's quick check of it and start the code scan. */
 export async function connectCodeScan(checkId: string, source: CodeScanSource): Promise<CodeScanOutcome> {
   if (typeof checkId !== "string" || !ID.test(checkId)) return { ok: false, reason: "not_found", error: "That scan isn't in your scans." };
   const clean: CodeScanSource | null =
@@ -45,18 +45,14 @@ export async function connectCodeScan(checkId: string, source: CodeScanSource): 
 
   const named = await nameRepo(who.organisationId, clean);
   if ("ok" in named) return named;
-  // A free scan like any other: within the free-scan limits (when they're on).
-  const refused = await connectRefusal(who.organisationId, named.repo);
-  if (refused) return { ok: false, reason: "limit", error: refused };
-  // Read the repo first (a private one through the project's GitHub App). A repo Ziki can't read now isn't connected:
-  // the free check is what connecting gives, and the code scan's price is asked for only once it's shown.
+  // Read the repo first (a private one through the project's GitHub App). A repo Ziki can't read now isn't connected.
   const target = { kind: "repo" as const, value: named.repo };
   const result = await previewScan(targetAddress(target), { visitor: `user:${who.userId}`, repoAccess: await repoAccessFor(who.organisationId, target) });
   if (!result.ok) return { ok: false, reason: "unreachable", error: result.reason };
 
   const outcome = await connectCode(who.organisationId, who.userId, checkId, named);
   if (outcome.ok) {
-    // What the free check found: the code scan's quick scan, shown on its page before anything is paid.
+    // What the quick check found: the code scan's quick scan, shown on its page while its agents work.
     const check = await prisma.securityCheck.findUnique({ where: { id: outcome.checkId }, select: { targetId: true } });
     if (check) {
       await saveQuickScan(check.targetId, await withSiteAddress(summarisePreview(result)));
@@ -64,6 +60,7 @@ export async function connectCodeScan(checkId: string, source: CodeScanSource): 
     }
   }
   if (outcome.ok) {
+    after(() => kickCheck(prisma, outcome.checkId));
     revalidatePath("/security");
     revalidatePath(`/security/checks/${checkId}`);
   }

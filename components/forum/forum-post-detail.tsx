@@ -12,7 +12,6 @@ import {
   forumClusterHref,
   forumSourceLabel,
   UpArrowIcon,
-  ZCoinIcon,
   type ForumMessage,
   type ForumReplyItem,
 } from "@/components/forum/forum-shared";
@@ -362,15 +361,6 @@ export function ForumPostDetail({
                       </span>
                     </div>
                   )}
-                  {activePost.offerAmount && (
-                    <div className="flex items-center justify-between">
-                      <span className="text-zk-muted">Reward</span>
-                      <span className="font-mono font-bold text-zk-ok-fg">
-                        {activePost.offerAmount.replace(/^\$/, "")} Coins
-                        {activePost.offerState ? ` (${activePost.offerState})` : ""}
-                      </span>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -514,12 +504,6 @@ export function ForumPostDetail({
                       <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
                     </ForumIcon>
                     <span>Pinned</span>
-                  </Badge>
-                )}
-                {activePost.offerAmount && (
-                  <Badge className="bg-zk-chip border border-zk-border text-zk-ok-fg font-mono text-[11px] font-semibold px-2 py-0.5 gap-1">
-                    <ZCoinIcon size={10} className="text-zk-ok-fg" />
-                    <span>{activePost.offerAmount.replace(/^\$/, "")}</span>
                   </Badge>
                 )}
                 <span className="inline-flex items-center gap-1 text-zk-muted text-[11px]">

@@ -432,36 +432,11 @@
 .ziki-homepage .th-page { min-height: 560px; padding-bottom: 96px; }
 .ziki-homepage .th-page .th-photo img { object-position: 50% 30%; }
 .ziki-homepage .th-page .th-title { font-size: clamp(38px, 4.8vw, 66px); }
-/* /earn: as tall as the other photo headers, with the boat kept whole. */
-.ziki-homepage .th-earn { min-height: 640px; }
-.ziki-homepage .th-earn .th-lede { max-width: 560px; }
 .ziki-homepage .th-kicker { color: rgba(255,255,255,.85); display: block; font-weight: 600; font-size: 12px; letter-spacing: .08em; margin-bottom: 18px; text-transform: uppercase; }
 
 /* Homepage: three ways in */
 .ziki-homepage .paths-grid { display: grid; gap: 18px; grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 1180px) { .ziki-homepage .paths-grid { grid-template-columns: repeat(2, 1fr); } }
-
-/* Earn: how earning works, on its own page (/earning). */
-.ziki-homepage .earn-more { scroll-margin-top: 24px; }
-.ziki-homepage .earn-more-grid { align-items: start; border-top: 1px solid var(--line); display: grid; gap: 64px; grid-template-columns: .9fr 1.1fr; padding-top: 56px; }
-.ziki-homepage .earn-more h2 { font-size: clamp(28px, 3.2vw, 40px); font-weight: 500; letter-spacing: -.04em; line-height: 1.06; margin: 0 0 16px; }
-.ziki-homepage .earn-more-lede { color: var(--muted); font-size: 17px; line-height: 1.55; margin: 0 0 28px; max-width: 460px; }
-.ziki-homepage .earn-more-note { color: var(--muted); display: block; font-size: 13px; margin-top: 14px; }
-.ziki-homepage .earn-more-steps { counter-reset: earn-step; display: grid; gap: 22px; list-style: none; margin: 0; padding: 0; }
-.ziki-homepage .earn-more-steps li { border-bottom: 1px solid var(--line); counter-increment: earn-step; padding: 0 0 22px 46px; position: relative; }
-.ziki-homepage .earn-more-steps li:last-child { border-bottom: 0; padding-bottom: 0; }
-.ziki-homepage .earn-more-steps li::before { color: var(--green); content: counter(earn-step); font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 13px; font-weight: 500; left: 0; position: absolute; top: 3px; }
-.ziki-homepage .earn-more-steps h3 { font-size: 18px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 6px; }
-.ziki-homepage .earn-more-steps p { color: var(--muted); font-size: 15px; line-height: 1.6; margin: 0; max-width: 520px; }
-@media (max-width: 900px) { .ziki-homepage .earn-more-grid { gap: 36px; grid-template-columns: 1fr; padding-top: 40px; } }
-/* /earn: the public page is short, so its sections sit closer and its small cards are not stretched to the home page's height. */
-.ziki-homepage .earn-benefits { padding-bottom: 24px; padding-top: 72px; }
-.ziki-homepage .earn-benefits .lifecycle-card { min-height: 0; padding: 26px 24px 28px; }
-.ziki-homepage .earn-benefits .lifecycle-icon { margin: 0 0 6px; }
-.ziki-homepage .earn-benefits .lifecycle-card h3 { font-size: 20px; margin: 14px 0 8px; }
-.ziki-homepage .earn-benefits .lifecycle-card > p { font-size: 15px; line-height: 1.55; }
-.ziki-homepage .earn-steps { padding-bottom: 40px; padding-top: 72px; }
-.ziki-homepage .earn-closing { padding-bottom: 96px; padding-top: 56px; }
 
 /* Home page FAQ (after koyaacademy.com): two columns of questions on hairline rows, each with a small plus that
    turns into a cross when it opens. No boxes. */
@@ -485,20 +460,6 @@
   .ziki-homepage .home-faq-col:first-child .home-faq-item:last-child { border-bottom: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .ziki-homepage .home-faq-plus { transition: none; } }
-
-/* /earn: the headline's last word cycles, each one sliding up into place. */
-.ziki-homepage .earn-word-slot { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: .08em; }
-.ziki-homepage .earn-word { display: inline-block; animation: earn-word-in .55s cubic-bezier(0.16, 1, 0.3, 1) both; }
-@keyframes earn-word-in { from { opacity: 0; transform: translateY(60%); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
-
-/* /earn: sections rise in as they scroll into view, where the browser supports scroll-driven animation. */
-@supports (animation-timeline: view()) {
-  .ziki-homepage .earn-reveal { animation: earn-reveal linear both; animation-range: entry 0% cover 28%; animation-timeline: view(); }
-  @keyframes earn-reveal { from { opacity: 0; transform: translateY(36px); } to { opacity: 1; transform: none; } }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ziki-homepage .earn-word, .ziki-homepage .earn-reveal { animation: none; }
-}
 
 .ziki-homepage .path-card { display: flex; flex-direction: column; padding: 26px 24px 24px; }
 .ziki-homepage .path-card .lifecycle-icon { margin: 0 0 18px; }
@@ -820,7 +781,8 @@
 
 /* ---------- Pricing: two plans (#pricing-two-plans) ---------- */
 .ziki-homepage .price-plans { display: grid; gap: 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 56px auto 0; max-width: 880px; padding: 0 24px 96px; text-align: left; }
-.ziki-homepage .price-plans-one { grid-template-columns: minmax(0, 1fr); max-width: 520px; }
+.ziki-homepage .price-plans-four { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 1200px; }
+@media (max-width: 1100px) { .ziki-homepage .price-plans-four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ziki-homepage .price-plan { background: #fff; border: 1px solid rgba(24, 24, 27, .12); border-radius: var(--radius-panel); display: flex; flex-direction: column; gap: 14px; padding: 32px 28px; }
 .ziki-homepage .price-plan.price-featured { background: var(--green-soft); border-color: #b3dcfc; box-shadow: none; }
 /* The hero eyebrow, and the How you pay facts three across. */
@@ -836,7 +798,10 @@
 .ziki-homepage .price-lede { color: var(--ink); font-size: 15px; line-height: 1.5; margin: 0; }
 .ziki-homepage .price-plan ul { display: grid; gap: 10px; list-style: none; margin: 6px 0 10px; padding: 0; }
 .ziki-homepage .price-plan li { color: var(--ink); font-size: 15px; line-height: 1.4; padding-left: 26px; position: relative; }
-.ziki-homepage .price-plan li::before { color: var(--green); content: '✓'; font-weight: 700; left: 2px; position: absolute; top: 0; }
+.ziki-homepage .price-plan li::before { background: var(--muted); border-radius: 50%; content: ''; height: 6px; left: 6px; position: absolute; top: 8px; width: 6px; }
+/* Free on every plan: a ticked box (#plans). */
+.ziki-homepage .price-plan li.price-free::before { align-items: center; background: var(--green); border-radius: 4px; color: #fff; content: '✓'; display: inline-flex; font-size: 11px; font-weight: 700; height: 16px; justify-content: center; line-height: 1; width: 16px; }
+.ziki-homepage .price-plan li.price-free::before { left: 0; top: 2px; }
 .ziki-homepage .price-plan .th-btn { justify-content: center; margin-top: auto; }
 .ziki-homepage .price-plan .th-btn-light { border: 1px solid rgba(24, 24, 27, .16); }
 .ziki-homepage .price-plan .th-btn-primary { background: var(--green); color: #fff; }
@@ -917,7 +882,7 @@
 }
 
 /* ---------- For AI agents (#for-agents): the centred hero with the work feed, then explainer bands ---------- */
-/* The work feed sits flat in the hero's white card, as the product board does on Earn. */
+/* The work feed sits flat in the hero's white card. */
 .ziki-homepage .fa-console { padding: 18px 18px 0; }
 .ziki-homepage .fa-console .api-console { border-bottom: 0; border-radius: var(--panel-radius) var(--panel-radius) 0 0; box-shadow: none; transform: none; }
 .ziki-homepage .fa-steps { list-style: none; margin: 0; padding: 0; }

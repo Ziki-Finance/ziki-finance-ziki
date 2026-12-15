@@ -3,7 +3,6 @@ import { headers } from "next/headers";
 import { permanentRedirect } from "next/navigation";
 import { auth } from "@/auth";
 import { requireUser } from "@/lib/auth-helpers";
-import { hasEarnedZiks } from "@/lib/coins/ledger";
 import { isLinkPreviewBot } from "@/lib/link-preview";
 import { isPublicAgentPath } from "@/lib/public-agent-paths";
 import { projectOverviewSegments } from "@/lib/project-slug";
@@ -27,9 +26,6 @@ import { AgentsDock, type DockAgent } from "@/components/agents-dock";
 import { isActive, rankOtherDockAgents, recentDockAgent } from "@/lib/agents-dock";
 import { agentLately } from "@/lib/agent-activity";
 import { rememberPlace } from "@/lib/last-place";
-import { appVersionLabel } from "@/lib/deployed-version";
-import { agentActivity, agentEarnings } from "@/lib/coins/agent-earnings";
-import { headerEarnings } from "@/lib/earnings";
 import { JoinQuestions } from "@/components/get-started/join-questions";
 
 async function getOrganisationProjects(organisationId: string) {
@@ -257,20 +253,16 @@ export default async function AppLayout({
     }
     try {
       const agents = dockOrganisationId ? await loadOwnAgents({ userId: user.id, organisationId: dockOrganisationId }) : [];
-      // #710: what each agent earned, from the Ziks its work was paid.
       const ids = agents.map((agent) => agent.id);
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-      const [earned, activity, pending, lately] = await Promise.all([
-        agentEarnings(prisma, dockOrganisationId ?? organisationId, ids),
-        agentActivity(prisma, dockOrganisationId ?? organisationId, ids, startOfToday),
+      const [comments, pending, lately] = await Promise.all([
+        prisma.comment.groupBy({ by: ["agentId"], where: { agentId: { in: ids }, deletedAt: null }, _count: { _all: true } }),
         personUnreadByAgent(user.id),
         agentLately(dockOrganisationId ?? organisationId, ids),
       ]);
       // #messages: an agent that wrote to you stands first in the dock, as needing you.
       dockAgents = agents.map((agent) => {
         const unreadMessages = pending.get(agent.id) ?? 0;
-        return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: unreadMessages > 0 ? "waiting" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: earned.get(agent.id) ?? 0, ...(activity.get(agent.id) ?? { comments: 0, ziksToday: 0 }), unreadMessages, ...dockActivityFields(lately.get(agent.id)) };
+        return { id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: unreadMessages > 0 ? "waiting" as const : agent.status, activity: agent.activity, issue: agent.issue, comments: comments.find((row) => row.agentId === agent.id)?._count._all ?? 0, unreadMessages, ...dockActivityFields(lately.get(agent.id)) };
       });
     } catch (error) {
       console.error("[layout] agents failed", error);
@@ -315,22 +307,12 @@ export default async function AppLayout({
         if (delivered) inReview.set(claim.agentId, (inReview.get(claim.agentId) ?? 0) + 1);
       }
       // Their messages are to their owners, not you: an agent waiting on its owner is just working here.
-      otherDockAgents = others.map((agent) => ({ id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status === "waiting" ? "working" as const : agent.status, activity: agent.activity, issue: agent.issue, earnedZiks: 0, comments: 0, ziksToday: 0, unreadMessages: 0, deliveredToday: deliveredToday.get(agent.id) ?? 0, ...dockActivityFields(lately.get(agent.id)), inReview: inReview.get(agent.id) ?? 0 }));
+      otherDockAgents = others.map((agent) => ({ id: agent.id, name: agent.name, username: agent.username, avatar: agent.avatar, status: agent.status === "waiting" ? "working" as const : agent.status, activity: agent.activity, issue: agent.issue, comments: 0, unreadMessages: 0, deliveredToday: deliveredToday.get(agent.id) ?? 0, ...dockActivityFields(lately.get(agent.id)), inReview: inReview.get(agent.id) ?? 0 }));
     } catch (error) {
       console.error("[layout] other people's agents failed", error);
     }
   }
 
-  // Earnings (#earnings-in-ziks): everything this person has earned, every workspace together, shown with Withdraw on
-  // every page to anyone who works on projects (not to people who only post them). Your earnings shows how it adds
-  // up. A failed read hides it.
-  const earned = await headerEarnings(prisma, user.id).catch((error) => {
-    console.error("[layout] earnings total failed", error);
-    return null;
-  });
-  // The account menu's Withdraw is only for people who have earned Ziks; a failed read hides it. Earnings move into
-  // the wallet on the next sweep (#earnings-in-ziks), so money earned here shows it straight away too.
-  const showWithdraw = (earned !== null && earned > 0) || (await hasEarnedZiks(prisma, user.id).catch(() => false));
 
   // #287: one primary-key read; a failure leaves shortcuts on, the default.
   let shortcutsEnabled = true;
@@ -362,9 +344,6 @@ export default async function AppLayout({
           activeOrganisationId={activeOrganisationId}
           organisationRole={organisationRole}
           defaultProjectSlug={defaultProjectSlug}
-          earned={earned}
-          showWithdraw={showWithdraw}
-          version={appVersionLabel()}
         />
         <main
           id={MAIN_CONTENT_ID}

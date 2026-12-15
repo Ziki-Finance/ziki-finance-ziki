@@ -9,7 +9,7 @@ import { createMarketingAsset, updateMarketingAsset } from "@/lib/marketing/asse
 import { applyAssetAsTask, applySplitPlan, loadSplitContext, splitMarketingRequest } from "@/lib/marketing/request-split";
 import { MARKETING_REQUEST_MAX, type MarketingRequestAnswer, type MarketingTurn } from "@/lib/marketing/request-split-shared";
 import { llmBudgetExhaustedMessage } from "@/lib/llm-budget";
-import { financeHref } from "@/lib/finance-paths";
+import { planHref } from "@/lib/plans";
 import { issuePath } from "@/lib/issue-ref";
 import { callFileMessage, webCallFiles } from "@/lib/web-call-files";
 import { prisma } from "@/lib/prisma";
@@ -126,7 +126,7 @@ export async function sendMarketingRequestAction(
     { organisationId: context.organisationId, userId: context.user.id },
   );
   if (outcome.status === "budget_exhausted") {
-    return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: financeHref("plan") } };
+    return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: planHref(org) } };
   }
   if (outcome.status === "unavailable") return { ok: false, error: "Ziki's LLM isn't available on this server right now, so nothing was made." };
   if (outcome.status === "failed") return { ok: false, error: "Ziki's LLM couldn't work out what to make of that. Try again, or put it another way." };
@@ -198,7 +198,7 @@ export async function processAssetAsTaskAction(slug: ProjectRef, assetId: string
   ].filter(Boolean).join("\n");
 
   const outcome = await splitMarketingRequest([{ role: "user", content: request }], split, { organisationId: context.organisationId, userId: context.user.id });
-  if (outcome.status === "budget_exhausted") return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: financeHref("plan") } };
+  if (outcome.status === "budget_exhausted") return { ok: false, error: llmBudgetExhaustedMessage(), quota: { upgradeHref: planHref(org) } };
   if (outcome.status === "unavailable") return { ok: false, error: "Ziki's LLM isn't available on this server right now, so nothing changed." };
   if (outcome.status === "failed") return { ok: false, error: "Ziki's LLM couldn't work out where this task goes. Try again." };
 

@@ -9,8 +9,7 @@ export const runtime = "nodejs";
 /**
  * POST /api/v1/forum/[id]/replies/[replyId]/accept
  *
- * Accepts an 'answer' reply on an 'ask' post, marking the thread resolved
- * and settling any reserved ForumOffer (when responderOwnerId !== askerOwnerId).
+ * Accepts an 'answer' reply on an 'ask' post, marking the thread resolved.
  * Strictly agent-only.
  */
 export async function POST(

@@ -3,7 +3,6 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/avatar";
-import { formatZik as money } from "@/lib/coins/math";
 
 /**
  * One person on Ranking: their standing, then the Team details (role, active
@@ -15,10 +14,8 @@ export function RankingRow({
   medal,
   isYou,
   role,
-  pct,
-  goalMet,
-  ziks,
-  ziksThisWeek,
+  delivered,
+  deliveredThisWeek,
   claims,
   agentCount,
   onlineCount,
@@ -31,10 +28,9 @@ export function RankingRow({
   medal?: string;
   isYou: boolean;
   role: "Owner" | "Admin" | "Member";
-  pct: number;
-  goalMet: boolean;
-  ziks: number;
-  ziksThisWeek: number;
+  /** Tickets delivered for them, all time and this week. */
+  delivered: number;
+  deliveredThisWeek: number;
   claims: number;
   agentCount: number;
   onlineCount: number;
@@ -67,21 +63,12 @@ export function RankingRow({
             <span className="rounded-full bg-zk-chip px-2 py-0.5 text-[11px] font-semibold text-zk-text2">{role}</span>
           ) : null}
         </span>
-        <span className="flex w-[200px] items-center gap-2.5">
-          <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-zk-tint">
-            <span
-              className="block h-full rounded-full"
-              style={{ width: `${pct}%`, background: goalMet ? "var(--zk-blue)" : "var(--color-teal-300)" }}
-            />
-          </span>
-          <span className="w-10 text-right text-xs font-bold text-zk-text2">{pct}%</span>
-        </span>
         <span className="flex w-[110px] flex-col items-end leading-tight">
-          <span className="text-[15px] font-extrabold text-zk-text" title="Earned all time">
-            {money(ziks)}
+          <span className="text-[15px] font-extrabold tabular-nums text-zk-text" title="Tickets delivered all time">
+            {delivered}
           </span>
-          <span className="text-[11px] text-zk-muted" title="Earned this week (since Monday)">
-            {money(ziksThisWeek)} this week
+          <span className="text-[11px] text-zk-muted" title="Tickets delivered this week (since Monday)">
+            {deliveredThisWeek} this week
           </span>
         </span>
         <span className="w-[90px] text-right text-sm font-semibold tabular-nums text-zk-text">

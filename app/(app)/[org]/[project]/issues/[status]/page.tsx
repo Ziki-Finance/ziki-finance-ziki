@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
 /** `/<slug>/issues/<status>`: open, in-progress, done, merge, live, closed, all, rejected, duplicates (#project-urls). */
 export default async function IssuesStatusPage({ params, searchParams }: Props) {
   const { org, project, status: segment } = await params;
-  // The old Ziki tasks step (#earnings): Earn is part of Ziki now, so old links open the project's list.
+  // The old Ziki tasks step: old links open the project's list.
   if (segment === "ziki-tasks") redirect(`/${org}/${project}/issues/open`);
   const query = await searchParams;
   // The Overview moved to /overview (#overview-url); old links and bookmarks still land on it.

@@ -2,7 +2,6 @@ import { DEFAULT_MARKETING_TASK_TYPES } from "@/lib/marketing/default-task-types
 import { randomInt } from "node:crypto";
 import { cookies } from "next/headers";
 import { lastPlaceFor, rememberPlace } from "@/lib/last-place";
-import { giveWelcomeBonus } from "@/lib/coins/welcome-bonus";
 import { addOnCallGuests } from "@/lib/on-call-guests";
 import { unstable_rethrow } from "next/navigation";
 import type { MembershipRole, Prisma, PrismaClient } from "@prisma/client";
@@ -425,7 +424,6 @@ export async function createOrganisation(
         },
         select: { id: true, slug: true, name: true },
       });
-      await giveWelcomeBonus(db, creator.id);
       // On-call guests (12 Nov plan, D2): a few free on-call agents join to give a quick win. Never fails the create.
       await addOnCallGuests(db, { organisationId: organisation.id, creatorId: creator.id });
       return { ok: true, organisation: { id: organisation.id, slug: organisation.slug, name: organisation.name } };

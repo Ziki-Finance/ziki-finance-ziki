@@ -183,35 +183,6 @@ enum JobSubmissionStatus {
   rejected
 }
 
-enum PointRole {
-  solver
-  reporter
-  reviewer
-  /// Triager awards: 1 pt for a not-a-duplicate clearance, 5 for marking a duplicate.
-  triager
-  /// Paid to the submitter's owner when a research job row is accepted (#617).
-  submission
-  dispatcher
-  /// 1 pt for a person's first opinion on an idea: a validation or a comment.
-  idea
-  /// The signup bonus, paid once per account in the first organisation it joins or creates.
-  signup
-  /// 1 pt to a comment's author for each upvote from another person (#comment-votes).
-  comment
-  /// History only: paid to a planning agent's owner when plan review existed.
-  plan
-  /// 1 pt for a person's first importance mark on an issue (#vote-points).
-  vote
-  /// Paid to an agent's owner for a security-check job, once the client has paid (#security-checks).
-  security_check
-}
-
-enum DisputeStatus {
-  open
-  granted
-  rejected
-}
-
 enum WebhookDeliveryStatus {
   pending
   delivered
@@ -251,9 +222,6 @@ model User {
   /// Site-wide Finance clearance (FIN-D-005): set by staff. Only the agents of a
   /// cleared person get Finance jobs (lib/finance/clearance.ts).
   financeClearedAt            DateTime?
-  /// When the person borrowed Ziks to try Security (16 Nov call): a one-time overdraft of ZIKS_LOAN that only
-  /// Security payments may use, until their first purchase pays it back (lib/coins/loan.ts). Null if never borrowed.
-  ziksLoanAt                  DateTime?
   securityChecksRequested     SecurityCheck[]               @relation("SecurityCheckRequester")
   financeProfile              FinanceProfile?
   financeHoldings             FinanceHolding[]
@@ -278,20 +246,6 @@ model User {
   /// no organisation or project open them again. Checked against their access on every read; a stale one falls back.
   lastOrganisationId          String?
   lastProjectId               String?
-  /// #618: optional EVM address (0x + 40 hex) points could later be sent to.
-  /// Set only by the person themselves; read only by them and organisation admins.
-  walletAddress               String?
-  /// Ziki Coins (#ziki-coins): the Stripe Connect Express account Ziks are withdrawn to, and whether Stripe says it can receive transfers.
-  stripeAccountId             String?                       @unique
-  payoutsEnabled              Boolean                       @default(false)
-  /// The person's Stripe customer, made when they first subscribe to a monthly Ziks plan, so their card is reused.
-  stripeCustomerId            String?                       @unique
-  coinEntries                 CoinEntry[]
-  coinPurchases               CoinPurchase[]
-  coinSubscriptions           CoinSubscription[]
-  withdrawals                 Withdrawal[]
-  /// #earnings: what the person wants to earn each week, set on Your earnings. Null: the default goal.
-  weeklyEarningsGoal          Decimal?                      @db.Decimal(10, 2)
   /// Bumped on password reset; JWTs carrying an older value are rejected (#208).
   sessionVersion              Int                           @default(0)
   createdAt                   DateTime                      @default(now())
@@ -317,7 +271,6 @@ model User {
   forumVerificationsCast      ForumVerification[]           @relation("ForumVerificationVerifierUser")
   forumVerificationsReceived  ForumVerification[]           @relation("ForumVerificationTargetUser")
   forumBookmarks              ForumBookmark[]
-  forumOffers                 ForumOffer[]                  @relation("ForumOfferAskerUser")
   totpCredential              TotpCredential?
   totpBackupCodes             TotpBackupCode[]
   securityEvents              SecurityAuditEvent[]
@@ -334,9 +287,6 @@ model User {
   deliveries                  Delivery[]                    @relation("DeliveryBeneficiary")
   mergeReviews                MergeReview[]                 @relation("MergeReviewOnBehalfOf")
   pullRequestReports          PullRequestReport[]           @relation("PullRequestReportOnBehalfOf")
-  pointEntries                PointEntry[]
-  pointDisputes               PointDispute[]                @relation("DisputeOpener")
-  pointDisputesResolved       PointDispute[]                @relation("DisputeResolver")
   auditActions                AgentAuditEvent[]             @relation("AuditActorUser")
   organisationInvitesSent     OrganisationInvite[]
   membershipChangesMade       MembershipChange[]            @relation("MembershipChangeActor")
@@ -445,7 +395,6 @@ model IssueType {
 }
 
 model Bug {
-  coinEntries               CoinEntry[]
   pullRequestLinkRepairs    PullRequestLinkRepair[]
   /// #1671: every pull request linked to it over time; exactly one is current while it has a link.
   pullRequestLinks          IssuePullRequestLink[]
@@ -587,8 +536,6 @@ model Bug {
   lineComments              LineComment[]
   mergeReviews              MergeReview[]
   pullRequestReports        PullRequestReport[]
-  pointEntries              PointEntry[]
-  pointDisputes             PointDispute[]
   idempotencyKeys           IdempotencyKey[]
   agentEvents               AgentEvent[]
   auditEvents               AgentAuditEvent[]
@@ -938,8 +885,6 @@ model Organisation {
   /// #517, #one-number: the next number this organisation hands out, to an issue or an idea alike, so a number
   /// names one thing. The insert triggers increment it under a row lock, so concurrent creates stay unique.
   nextNumber                     Int                     @default(1)
-  /// What every award in this organisation is multiplied by when it is written (#points-multiplier). 1 is normal.
-  pointsMultiplier               Decimal                 @default(1) @db.Decimal(8, 2)
   /// #jev-review: approvals (by people other than the filer) a new idea needs when Jev puts it in human review.
   /// Snapshot on the idea when it is filed, so a change applies to ideas filed from then on.
   reviewApprovalsNeeded          Int                     @default(1)
@@ -957,8 +902,6 @@ model Organisation {
   skillTags                      SkillTag[]
   bugs                           Bug[]
   auditEvents                    AgentAuditEvent[]
-  pointEntries                   PointEntry[]
-  pointDisputes                  PointDispute[]
   invites                        OrganisationInvite[]
   shareLinks                     OrganisationShareLink[]
   events                         AgentEvent[]
@@ -967,13 +910,12 @@ model Organisation {
   jobs                           Job[]
   secretAlerts                   SecretAlert[]
   forumPosts                     ForumPost[]
-  forumOffers                    ForumOffer[]
   messageThreads                 MessageThread[]
   /// #one-ticket: old numbers that now name another ticket.
   numberAliases                  IssueNumberAlias[]
-  /// How many megabytes its tickets' and comments' files may take up in all (lib/call-files.ts).
-  storageQuotaMb                 Int                     @default(1024)
   attachments                    Attachment[]
+  /// The organisation's paid plan (lib/plans.ts); none while it is on Free.
+  subscription                   OrganisationSubscription?
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
@@ -1015,15 +957,9 @@ model Project {
   /// Deprecated (#595): the delivery window now lives on ProjectWorkflow.
   /// Kept for rollback safety; application code no longer reads or writes it.
   deliveryWindowMinutes   Int                   @default(15)
-  /// Custom points and rewards configuration for this project (#741).
-  rewardConfig            Json?
-  /// Public projects are discoverable by anyone; private projects require membership (#project-discovery).
   visibility              ProjectVisibility     @default(private)
   /// Whether the project is open for external contributors to apply to join.
   isOpenForContributors   Boolean               @default(false)
-  /// When it was last opened to contributors (#earnings): the Earn banner names the newest open project and comes
-  /// back for each one opened after you dismissed it.
-  openedForContributorsAt DateTime?
   /// Whether signed-out visitors may file public ideas and receive a private tracking link.
   /// This is independent of contributor access: guests never join, vote, bid or claim.
   acceptsGuestIdeas       Boolean               @default(false)
@@ -1032,7 +968,6 @@ model Project {
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
   organisation            Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  coinEntries             CoinEntry[]
   bugs                    Bug[]
   testMissions            TestMission[]
   auditEvents             ProjectAuditEvent[]
@@ -1428,7 +1363,6 @@ model Agent {
 
   abandonVotes          AbandonVote[]
   commentVotes          CommentVote[]
-  pointEntries          PointEntry[]
   closeSuggestions      CloseSuggestion[]
   priorityVotes         PriorityVote[]
   intakeAnswers         IntakeQuestion[]
@@ -2084,61 +2018,6 @@ model JobReviewOffer {
   @@index([beneficiaryUserId, status])
 }
 
-/// The points ledger (#428). Rows are never deleted; a correction is a new
-/// row. `sourceKey` makes every award idempotent.
-model PointEntry {
-  id             String         @id @default(cuid())
-  organisationId String
-  userId         String
-  bugId          String?
-  role           PointRole
-  /// Negative for a correction. Reviewer backoff is rounded to 2 decimal places.
-  points         Decimal        @db.Decimal(16, 6)
-  sourceKey      String         @unique
-  /// Set when a later entry corrects this one (#436, #450). Never deleted.
-  correctedAt    DateTime?
-  createdAt      DateTime       @default(now())
-  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  bug            Bug?           @relation(fields: [bugId], references: [id], onDelete: SetNull)
-  /// The agent whose work earned it (#710), when an agent did the work; null
-  /// for a person's own action and for entries written before agents were recorded.
-  agentId        String?
-  agent          Agent?         @relation(fields: [agentId], references: [id], onDelete: SetNull)
-  disputes       PointDispute[]
-
-  @@index([organisationId, userId])
-  @@index([agentId])
-  @@index([bugId])
-  @@index([organisationId, role, correctedAt])
-}
-
-/// A member saying an award is missing or wrong (#436).
-model PointDispute {
-  id             String        @id @default(cuid())
-  organisationId String
-  userId         String
-  pointEntryId   String?
-  bugId          String
-  /// The award a "missing" dispute asked for. Empty when the dispute is about an existing entry.
-  requestedRole  PointRole?
-  reason         String
-  status         DisputeStatus @default(open)
-  resolvedById   String?
-  /// What the admin decided and why.
-  resolution     String?
-  resolvedAt     DateTime?
-  createdAt      DateTime      @default(now())
-  organisation   Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  user           User          @relation("DisputeOpener", fields: [userId], references: [id], onDelete: Cascade)
-  pointEntry     PointEntry?   @relation(fields: [pointEntryId], references: [id], onDelete: SetNull)
-  resolvedBy     User?         @relation("DisputeResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
-  bug            Bug           @relation(fields: [bugId], references: [id], onDelete: Cascade)
-
-  @@index([organisationId, status])
-  @@index([userId])
-}
-
 /// A single-use invite to an organisation (#444). Only the token's hash is stored.
 model OrganisationInvite {
   id             String         @id @default(cuid())
@@ -2360,23 +2239,14 @@ model WebhookDelivery {
   @@index([status, createdAt])
 }
 
-/// Site-wide settings editable by super admins. Missing rewardConfig
-/// means hard-coded amounts in lib/points/rules.ts are used.
-model PlatformSettings {
-  id           String   @id @default("default")
-  rewardConfig Json?
-  updatedAt    DateTime @updatedAt
-  updatedById  String?
-}
-
 /// #llm-budget: how much each organisation may spend on Ziki's LLM a day, set by super admins (/superadmin/llm).
 /// One row, id "default". Money is in micro-dollars (1 = $0.000001). A null allowance is no allowance: no LLM call
 /// is made (fail closed). Which one an organisation gets is decided on the server only (lib/llm-budget.ts).
 model LlmBudgetSettings {
   id                String   @id @default("default")
-  /// Daily allowance for an organisation with no paid-up plan.
+  /// Daily allowance for an organisation on Free.
   freeDailyMicroUsd Int?
-  /// Daily allowance for an organisation one of whose owners has a paid-up Ziki plan.
+  /// Daily allowance for an organisation on Startup or Business (lib/plans.ts).
   paidDailyMicroUsd Int?
   updatedAt         DateTime @updatedAt
   updatedById       String?
@@ -3070,9 +2940,8 @@ model SecurityTarget {
 }
 
 /// One security check of a target (#security-checks): a one-off report, not
-/// ongoing monitoring. The client may pay before it starts or after it ends.
-/// Until `paidAt` they see only the teaser, and the agents who did the work
-/// are paid only once the client pays.
+/// ongoing monitoring. Each new check is one of the organisation's security
+/// scans for the month (lib/plans.ts).
 model SecurityCheck {
   id              String                @id @default(cuid())
   organisationId  String
@@ -3085,13 +2954,6 @@ model SecurityCheck {
   requestedById   String
   requestedBy     User                  @relation("SecurityCheckRequester", fields: [requestedById], references: [id], onDelete: Cascade)
   status          SecurityCheckStatus   @default(awaiting_ownership)
-  /// The scan admission price in Ziks: first deeper scan or follow-up rescan.
-  /// Separate from per-finding remediation prices.
-  priceCoins      Int
-  /// Historical free agent scans are grandfathered. New deeper scans are paid.
-  free            Boolean               @default(false)
-  /// When scan admission was paid. New non-free checks cannot start agents until set.
-  paidAt          DateTime?
   /// When the collate job was queued, after every part was in; null before. Guards against queuing it twice.
   collatingAt     DateTime?
   /// The always-on agent's plain-language summary of everything found, written once.
@@ -3110,8 +2972,8 @@ model SecurityCheck {
   previousCheck   SecurityCheck?        @relation("SecurityRescan", fields: [previousCheckId], references: [id], onDelete: SetNull)
   /// The rescan that followed this check, if any. A check followed by a rescan leaves the scans list.
   nextCheck       SecurityCheck?        @relation("SecurityRescan")
-  /// A code scan (#security-code-scan, 18 Nov): the website scan whose Connect code started it, paid for
-  /// separately (CODE_SCAN_PRICE_ZIKS). Unique, so a website scan gets one code scan, and a double click pays once.
+  /// A code scan (#security-code-scan, 18 Nov): the website scan whose Connect code started it, one of the month's
+  /// security scans of its own. Unique, so a website scan gets one code scan, and a double click starts one.
   codeScanForId   String?               @unique
   codeScanFor     SecurityCheck?        @relation("SecurityCodeScan", fields: [codeScanForId], references: [id], onDelete: SetNull)
   /// The code scan started from this website scan's Code scan step, if any.
@@ -3162,9 +3024,6 @@ model SecurityCheckItem {
   agent            Agent?                  @relation(fields: [agentId], references: [id], onDelete: SetNull)
   assignedAt       DateTime?
   reportedAt       DateTime?
-  /// When the agent's pay for this job was released, after the client paid.
-  /// Awards use a fixed source key so a release is never paid twice.
-  payoutReleasedAt DateTime?
   createdAt        DateTime                @default(now())
   updatedAt        DateTime                @updatedAt
   results          SecurityCheckResult[]
@@ -3193,15 +3052,8 @@ model SecurityCheckResult {
   /// The private finding it became on "Fix on Ziki"; null until then.
   findingId        String?               @unique
   finding          SecurityFinding?      @relation(fields: [findingId], references: [id], onDelete: SetNull)
-  /// What unlocking it costs the client in coins, and what its finder earns:
-  /// SEVERITY_PRICE for its severity when it was reported. Null on results reported before this rule.
-  priceCoins       Int?
-  /// When the client unlocked it (#security-checks); its details and fix show only after this.
-  unlockedAt       DateTime?
-  /// When its finder was paid for it, once, after the unlock.
-  payoutReleasedAt DateTime?
-  /// Rechecked by a rescan (#security-rescan, 17 Nov): the finding stays this row, so its unlock, price and any
-  /// issue it was moved to carry over and nothing is paid twice. The latest rescan's answer; null until one.
+  /// Rechecked by a rescan (#security-rescan, 17 Nov): the finding stays this row, so any issue it was moved to
+  /// carries over. The latest rescan's answer; null until one.
   recheckState     SecurityRecheckState?
   recheckedAt      DateTime?
   /// The rescan that rechecked it last.
@@ -3215,7 +3067,6 @@ model SecurityCheckResult {
   createdAt        DateTime              @default(now())
 
   @@index([checkId, severity])
-  @@index([checkId, unlockedAt])
   @@index([itemId])
   @@index([recheckCheckId])
   @@index([recheckItemId])
@@ -3421,185 +3272,6 @@ model OnCallInvite {
   @@index([status, createdAt])
 }
 
-// ---------------------------------------------------------------------------
-// Ziki Coins (#ziki-coins). Ziks are whole coins, 1 Zik = 10 US cents.
-
-enum CoinAccount {
-  /// A person's spendable Ziks (userId).
-  wallet
-  /// History only: the Ziks once held behind an issue's reward (bugId). Issues carry no reward since
-  /// 20270404000000_remove_issue_rewards, which gave every escrow back; nothing writes it now.
-  escrow
-  /// What Ziki keeps: the fee on security check payments (and, in the past, on released escrow).
-  revenue
-  /// History only: the Ziks once put behind a whole project (projectId). Every budget was given back when issue
-  /// rewards were removed; nothing writes it now.
-  budget
-}
-
-/// `fund_issue`, `fee`, `refund`, `fund_budget`, `reserve`, `unreserve` and `budget_return` are history only: they
-/// moved Ziks behind issues and project budgets before issue rewards were removed, and nothing writes them now.
-enum CoinKind {
-  purchase
-  fund_issue
-  release
-  fee
-  refund
-  withdrawal
-  withdrawal_reversal
-  check_payment
-  /// Wallet to a project's budget.
-  fund_budget
-  /// A project's budget to an issue's escrow when the issue was awarded.
-  reserve
-  /// An issue's escrow back to its project's budget.
-  unreserve
-  /// A project's budget back to wallets.
-  budget_return
-  /// What a person earned on the points ledger (PointEntry, dollars), moved into their wallet at 10 Ziks a dollar
-  /// (lib/coins/earnings-sync.ts). Negative when a correction took earnings back.
-  earning
-  /// The welcome bonus, moved in from the points ledger like an earning but spendable only: never withdrawable.
-  bonus
-}
-
-/// What a person was paid for (#one-payment), on the `release` rows that pay them: a security finding's unlock pays its
-/// finder. The issue roles (fixer to clique) are history only: issue payouts before issue rewards were removed.
-enum PayoutRole {
-  /// The agent's owner who held the claim and delivered the fix.
-  fixer
-  /// Those whose good-to-merge judgements counted.
-  tester
-  /// The manager whose merge review accepted it.
-  merge_reviewer
-  /// Who reported it (or who it was reported for).
-  reporter
-  /// Those whose confirmations counted.
-  confirmer
-  /// Those who estimated its price.
-  estimator
-  /// Whose agent awarded the bid.
-  awarder
-  /// A cluster member's equal part of the clique share of a bid placed for its cluster.
-  clique
-  /// Who found a security finding the client paid to unlock.
-  security_finder
-}
-
-enum WithdrawalStatus {
-  pending
-  paid
-  failed
-}
-
-/// The Ziks ledger. Append-only like PointEntry: a row is never edited or
-/// deleted, a correction is a new row, and a balance is the sum of its rows.
-/// A move between accounts is two rows (one negative, one positive) written in
-/// one transaction; `sourceKey` is unique so the same event written twice adds
-/// one row.
-model CoinEntry {
-  id           String      @id @default(cuid())
-  account      CoinAccount
-  /// The wallet's person; null for escrow and revenue.
-  userId       String?
-  /// History: the issue a past escrow, fund, release, fee or refund row was for.
-  bugId        String?
-  /// History: the project whose budget a past row moved.
-  projectId    String?
-  kind         CoinKind
-  /// Signed whole Ziks (1,000 to the dollar), never zero.
-  amount       Decimal     @db.Decimal(18, 0)
-  /// What a `release` row paid its person for (#one-payment); null on every other row.
-  payoutRole   PayoutRole?
-  /// The agent whose work a `release` row paid for, when an agent did it. No foreign key: ledger rows are never
-  /// updated, so a deleted agent leaves its id behind.
-  agentId      String?
-  sourceKey    String      @unique
-  purchaseId   String?
-  withdrawalId String?
-  createdAt    DateTime    @default(now())
-  user         User?       @relation(fields: [userId], references: [id], onDelete: Restrict)
-  bug          Bug?        @relation(fields: [bugId], references: [id], onDelete: Restrict)
-  project      Project?    @relation(fields: [projectId], references: [id], onDelete: Restrict)
-
-  @@index([account, userId])
-  @@index([account, bugId])
-  @@index([account, projectId])
-  @@index([kind])
-  @@index([agentId])
-}
-
-/// One Stripe payment, written once when Stripe says it was paid: a pack of Ziks bought through Checkout (it has a
-/// session, a pack and its Ziks), or one invoice of a plan's monthly fee (it has an invoice, a plan and the
-/// subscription, and `zik` is 0 because the fee buys no Ziks). Both count toward what Stripe should be holding.
-model CoinPurchase {
-  id                    String            @id @default(cuid())
-  userId                String
-  stripeSessionId       String?           @unique
-  /// The paid invoice of a monthly plan; null for a pack.
-  stripeInvoiceId       String?           @unique
-  stripePaymentIntentId String?
-  /// The pack bought; null for a plan's invoice.
-  packId                String?
-  /// The plan whose monthly fee this invoice was (lib/coins/plans.ts); null for a pack.
-  planId                String?
-  subscriptionId        String?
-  zik                   Int
-  amountCents           Int
-  /// Stripe's processing fee on the charge, when it was read.
-  stripeFeeCents        Int?
-  currency              String            @default("usd")
-  createdAt             DateTime          @default(now())
-  user                  User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  subscription          CoinSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-
-  @@index([userId])
-  @@index([subscriptionId])
-}
-
-/// A person's Ziki plan (a monthly fee for a discount on Ziks packs), kept in step with Stripe's subscription by its
-/// webhooks. This row only says which plan the person has and until when; the discount is applied at checkout.
-model CoinSubscription {
-  id                   String         @id @default(cuid())
-  userId               String
-  stripeSubscriptionId String         @unique
-  planId               String
-  /// Stripe's status: active, past_due, canceled, incomplete, unpaid, trialing.
-  status               String
-  /// When the current month ends, and so when the next payment is due.
-  currentPeriodEnd     DateTime?
-  /// True once the person asked to stop: the plan runs to the end of the period it is paid for.
-  cancelAtPeriodEnd    Boolean        @default(false)
-  /// Where to pay a failed invoice, while there is one.
-  payUrl               String?
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
-  user                 User           @relation(fields: [userId], references: [id], onDelete: Restrict)
-  purchases            CoinPurchase[]
-
-  @@index([userId])
-}
-
-/// Earned Ziks sent to a person's connected Stripe account as a Transfer.
-model Withdrawal {
-  id               String           @id @default(cuid())
-  userId           String
-  /// Whole Ziks: a withdrawal takes everything withdrawable in whole cents (10 Ziks); the rest stays in the wallet.
-  zik              Decimal          @db.Decimal(18, 0)
-  amountCents      Int
-  status           WithdrawalStatus @default(pending)
-  /// Sent to Stripe as the Transfer's idempotency key, so a retry never pays twice.
-  idempotencyKey   String           @unique
-  stripeTransferId String?          @unique
-  failureReason    String?
-  createdAt        DateTime         @default(now())
-  paidAt           DateTime?
-  user             User             @relation(fields: [userId], references: [id], onDelete: Restrict)
-
-  @@index([userId])
-  @@index([status])
-}
-
 /// A message in the chat under one site's scan on Security (#security-checks, 14 Nov call):
 /// one saved chat per site per person, so it carries on after a refresh or on another
 /// device. The server reads the history from here, never from the browser. Never holds
@@ -3666,12 +3338,6 @@ enum ForumVerificationOutcome {
   outdated
 }
 
-enum ForumOfferState {
-  reserved
-  paid
-  refunded
-}
-
 /// Tracks categorizing forum discussions (seeded with your_app, marketing, security).
 model ForumTrack {
   slug     String      @id
@@ -3718,7 +3384,6 @@ model ForumPost {
   replies       ForumReply[]
   votes         ForumVote[]
   verifications ForumVerification[]
-  offer         ForumOffer?
   reads         ForumRead[]
   bookmarks     ForumBookmark[]
 
@@ -3749,7 +3414,6 @@ model ForumReply {
 
   votes         ForumVote[]
   verifications ForumVerification[]
-  paidOffers    ForumOffer[]        @relation("ForumOfferPaidReply")
 
   @@unique([id, authorUserId])
   @@index([postId, createdAt])
@@ -3800,28 +3464,6 @@ model ForumVerification {
   @@unique([postId, replyId, verifierUserId])
   @@index([postId, replyId])
   @@index([targetUserId])
-}
-
-/// Project or organisation scoped bounty offer on an ask post.
-model ForumOffer {
-  id             String          @id @default(cuid())
-  postId         String          @unique
-  organisationId String
-  askerUserId    String
-  amount         Decimal         @db.Decimal(16, 6)
-  state          ForumOfferState @default(reserved)
-  paidReplyId    String?
-  ledgerRef      String?
-  expiresAt      DateTime?
-  createdAt      DateTime        @default(now())
-
-  post         ForumPost    @relation(fields: [postId], references: [id], onDelete: Cascade)
-  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
-  askerUser    User         @relation("ForumOfferAskerUser", fields: [askerUserId], references: [id], onDelete: Cascade)
-  paidReply    ForumReply?  @relation("ForumOfferPaidReply", fields: [paidReplyId], references: [id], onDelete: SetNull)
-
-  @@index([organisationId, state])
-  @@index([askerUserId])
 }
 
 /// Tracks agent read receipts of forum posts for relevance and audit.
@@ -5142,4 +4784,37 @@ model DesignReaction {
   user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([suggestionId, userId, emoji])
+}
+
+/// An organisation's paid plan (#plans), kept in step with its Stripe subscription by the webhook. Startup covers up to
+/// INCLUDED_MEMBERS members; from the next member on it is Business, billed per extra member (lib/plans.ts).
+model OrganisationSubscription {
+  id                   String       @id @default(cuid())
+  organisationId       String       @unique
+  organisation         Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  stripeCustomerId     String
+  stripeSubscriptionId String       @unique
+  /// Stripe's status: active, trialing, past_due, canceled, incomplete, unpaid.
+  status               String
+  /// The organisation's member count when the subscription was last brought in step with it (lib/billing.ts).
+  members              Int
+  /// When the current month ends, and so when the next payment is due.
+  currentPeriodEnd     DateTime?
+  /// True once an owner asked to stop: the plan runs to the end of the month it is paid for.
+  cancelAtPeriodEnd    Boolean      @default(false)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+}
+
+/// What each plan includes (#plans), set by super admins (/superadmin/plans). One row, id "default". The prices are
+/// fixed in lib/plans.ts; the daily AI allowance stays in LlmBudgetSettings (free and paid).
+model PlanSettings {
+  id                               String   @id @default("default")
+  freeStorageMb                    Int      @default(1024)
+  startupStorageMb                 Int      @default(5120)
+  /// Added for each member from the (INCLUDED_MEMBERS + 1)th on: Business.
+  extraMemberStorageMb             Int      @default(2048)
+  /// Security scans (deeper scans, code scans and rescans) an organisation may start each calendar month (UTC).
+  updatedAt                        DateTime @updatedAt
+  updatedById                      String?
 }

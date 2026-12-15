@@ -247,7 +247,7 @@ async function structureForAgent(agent: AgentContext, organisationId: string, in
     throw new IssueApiError(402, message, {
       error: "llm_budget_exhausted",
       message,
-      upgradeUrl: llmUpgradeUrl(),
+      upgradeUrl: llmUpgradeUrl((await prisma.organisation.findUniqueOrThrow({ where: { id: organisationId }, select: { slug: true } })).slug),
       budget: budgetJson(outcome.budget),
     });
   }

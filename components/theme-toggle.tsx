@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { setThemeAction } from "@/app/actions/settings";
-import { THEMES, themeAttribute, themeLabels, type Theme } from "@/lib/theme";
+import { themeAttribute, type Theme } from "@/lib/theme";
 
 /** The theme the server already wrote onto `<html>`. The first client paint must use this same value. */
 const ServerThemeContext = createContext<Theme>("system");
@@ -177,46 +177,5 @@ export function ThemeToggle({
     >
       {isDark ? <SunIcon /> : <MoonIcon />}
     </button>
-  );
-}
-
-/** Small icons for the theme buttons: a screen for System, a sun for Light, a moon for Dark. */
-const THEME_ICONS: Record<(typeof THEMES)[number], string> = {
-  system: "M3 4h18v12H3zM8 20h8M12 16v4",
-  light: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42",
-  dark: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z",
-};
-
-/**
- * Compact theme selector for the account menu and mobile menu (#659): one row,
- * "Theme" and three small icon buttons, each named for screen readers.
- */
-export function AccountThemeSelector() {
-  const [theme, setTheme, pending] = useTheme();
-
-  return (
-    <div className="flex items-center justify-between gap-3 px-3 py-2" role="group" aria-label="Theme preference">
-      <span className="text-sm font-medium text-zk-text2">Theme</span>
-      <div className="flex gap-0.5 rounded-lg bg-zk-seg p-0.5">
-        {THEMES.map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            disabled={pending}
-            onClick={() => setTheme(opt)}
-            aria-pressed={theme === opt}
-            aria-label={themeLabels[opt]}
-            title={themeLabels[opt]}
-            className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-              theme === opt ? "bg-zk-surface text-zk-text shadow-none" : "text-zk-muted hover:text-zk-text"
-            }`}
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d={THEME_ICONS[opt]} />
-            </svg>
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }

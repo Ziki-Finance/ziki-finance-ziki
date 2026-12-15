@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { financeHref } from "@/lib/finance-paths";
 import { SECONDARY_ACTION, SECTION_TITLE } from "@/lib/ui-style";
 import { formatMicroUsd, type LlmUsageReport, type LlmUsageTotals } from "@/lib/llm-budget";
 
@@ -88,7 +87,7 @@ export function LlmUsageBreakdown({ report }: { report: LlmUsageReport }) {
   );
 }
 
-export function OrganisationLlmAllowance({ report }: { report: LlmUsageReport }) {
+export function OrganisationLlmAllowance({ report, planLink }: { report: LlmUsageReport; planLink?: string }) {
   const budget = report.today;
   const used = formatMicroUsd(budget.usedMicroUsd);
   const allowance = formatMicroUsd(budget.allowanceMicroUsd);
@@ -106,7 +105,7 @@ export function OrganisationLlmAllowance({ report }: { report: LlmUsageReport })
             {budget.plan === "paid" ? "Paid plan" : "Free plan"}{budget.configured ? " · Resets at midnight UTC" : ""}
           </p>
         </div>
-        <Link href={financeHref("plan")} className={SECONDARY_ACTION}>View plans</Link>
+        {planLink ? <Link href={planLink} className={SECONDARY_ACTION}>View plan</Link> : null}
       </div>
       {budget.configured ? (
         <div className="mt-5 space-y-2">

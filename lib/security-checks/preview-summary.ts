@@ -1,15 +1,14 @@
 import type { SecuritySeverity, SecurityTargetKind } from "@prisma/client";
-import { SEVERITY_PRICE } from "@/lib/security-checks";
 import { SECURITY_SEVERITIES } from "@/lib/security-severity";
 import type { PreviewArea, PreviewFinding, PreviewResult } from "./preview";
 
 /**
- * What a quick scan may show while its findings are locked (#security-checks,
- * 14 Nov plan): the areas looked at, how many problems each has, the counts by
- * severity, an overall risk, and each finding as a row with its short title
- * (what any browser can already see, so it's shown: product call on 14 Nov).
- * Never a finding's detail: that stays on the server until it is unlocked, so
- * it can't be read from the page's HTML or network traffic.
+ * What a quick scan's summary shows (#security-checks, 14 Nov plan): the areas
+ * looked at, how many problems each has, the counts by severity, an overall
+ * risk, and each finding as a row with its short title (what any browser can
+ * already see, so it's shown: product call on 14 Nov). Never a finding's
+ * detail: that is shown only on the scan's own page, to the person who asked
+ * for it, so it can't be read from a public page's HTML or network traffic.
  */
 
 export type PreviewRisk = "minimal" | "low" | "medium" | "high" | "critical";
@@ -48,7 +47,7 @@ export type PreviewSummary = {
   /** Each area looked at, in a fixed order, with how many problems it has. */
   areas: { area: PreviewArea; label: string; problems: number }[];
   /**
-   * Each finding as a locked row, worst first: severity, area and price only.
+   * Each finding as a short row, worst first: severity and area, with its label and title.
    * Absent on quick scans saved before 14 Nov, so read it as `rows ?? []`.
    */
   rows?: (PreviewRow & { label: string; title?: string })[];
@@ -57,19 +56,18 @@ export type PreviewSummary = {
 };
 
 /**
- * One finding as the page may list it while it is locked (14 Nov plan, D3):
- * how serious, which general area, and what unlocking it costs. Never its
- * title, detail or id, which would say what the problem is.
+ * One finding as a summary lists it (14 Nov plan, D3): how serious and which
+ * general area. Never its detail or id.
  */
-export type PreviewRow = { severity: SecuritySeverity; area: PreviewArea; price: number };
+export type PreviewRow = { severity: SecuritySeverity; area: PreviewArea };
 
 const WORST_FIRST: Record<SecuritySeverity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
-/** The findings as locked rows, worst first, priced as a report's findings are (SEVERITY_PRICE). */
+/** The findings as summary rows, worst first. */
 export function previewRows(findings: readonly Pick<PreviewFinding, "severity" | "area">[]): PreviewRow[] {
   return [...findings]
     .sort((a, b) => WORST_FIRST[a.severity] - WORST_FIRST[b.severity])
-    .map(({ severity, area }) => ({ severity, area, price: SEVERITY_PRICE[severity] }));
+    .map(({ severity, area }) => ({ severity, area }));
 }
 
 export function previewRisk(counts: Record<SecuritySeverity, number>): PreviewRisk {

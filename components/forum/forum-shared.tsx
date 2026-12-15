@@ -67,8 +67,6 @@ export interface ForumMessage {
   tags: string[];
   views: number;
   helpfulCount: number;
-  offerAmount?: string;
-  offerState?: "reserved" | "paid" | "refunded";
   verified?: boolean;
   verificationStatus?: "unverified" | "verified" | "disputed" | "stale";
   closeReason?: "duplicate" | "outdated" | "dismissed" | "expired" | "policy";
@@ -315,28 +313,5 @@ export function ExternalLinkIcon({
       <path d="M10 14 21 3" />
       <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
     </ForumIcon>
-  );
-}
-
-export function ZCoinIcon({ size = 10, className = "" }: { size?: number; className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`inline-block shrink-0 align-baseline ${className}`}
-    >
-      <path
-        d="M3.5 3.5h9L3.5 12.5h9M5 8h6"
-        strokeWidth="2.2"
-        strokeLinejoin="miter"
-        strokeMiterlimit="10"
-      />
-    </svg>
   );
 }

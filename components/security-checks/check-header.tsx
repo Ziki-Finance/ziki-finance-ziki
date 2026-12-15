@@ -3,8 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { LocalTime } from "@/components/local-time";
 import { CheckActivity, type CheckPhase } from "@/components/security-checks/check-activity";
 import { statusClass, substatusClass } from "@/lib/labels";
-import { CHECK_STATUS_LABEL, DEEPER_SCAN_COVERS, DEEPER_SCAN_PRICE_ZIKS, FINISHED_CHECK_STATUSES } from "@/lib/security-checks";
-import { DeeperScanStart } from "@/components/security-checks/deeper-scan-offer";
+import { CHECK_STATUS_LABEL, FINISHED_CHECK_STATUSES } from "@/lib/security-checks";
 import type { CheckReport } from "@/lib/security-checks/report";
 import { firstSentence } from "@/lib/security-checks/short-line";
 import { ScanSteps } from "@/components/security-checks/scan-steps";
@@ -31,32 +30,30 @@ export function phaseOf(report: Pick<CheckReport, "status" | "parts" | "progress
  * The top of a scan's two pages (18 Nov call, Mark: the quick scan and the deeper scan on separate pages, saying
  * each thing once). `view`:
  * - **quick**: the scan's page. What the quick scan is, and the steps.
- * - **deeper**: the deeper scan's own page. Before payment, what it is (Start is in its list); while agents work,
- *   the lively strip and how many agents are online; once done, Ziki's one-sentence summary.
+ * - **deeper**: the deeper scan's own page. While agents work, the lively strip and how many agents are online;
+ *   once done, Ziki's one-sentence summary.
  * The steps link the two pages. No summary box: each list counts its own findings once.
  */
 export function CheckHeader({
   report,
   view,
   agentsOnline = null,
-  backFromBuying = false,
 }: {
   report: CheckReport;
   view: "quick" | "deeper";
   /** Security agents online now, for the deeper scan's page (18 Nov call: show agents ready or at work). */
   agentsOnline?: number | null;
-  backFromBuying?: boolean;
 }) {
   const phase = phaseOf(report);
   const { done, total } = report.progress;
   const site = report.target.value;
-  const working = !report.paymentRequired && phase !== "done" && phase !== "stopped";
+  const working = phase !== "done" && phase !== "stopped";
   const rescan = report.previousCheckId !== null;
   return (
     <div className="space-y-5 bg-linear-to-b from-zk-tint/60 to-transparent p-4 sm:p-6">
       <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zk-text2">
         <Badge className={STATUS_CLASS[report.status]}>
-          {view === "quick" ? "Quick scan done" : report.paymentRequired ? "Not started" : CHECK_STATUS_LABEL[report.status]}
+          {view === "quick" ? "Quick scan done" : CHECK_STATUS_LABEL[report.status]}
         </Badge>
         <span>
           <LocalTime date={report.createdAt} absolute />
@@ -70,19 +67,16 @@ export function CheckHeader({
           </h1>
           <p className="m-0 mt-1 text-[15px] text-zk-text2">What any browser can see of {site}, checked in seconds.</p>
         </div>
-      ) : report.paymentRequired ? (
-        // Not paid for yet: what the deeper scan is; Start in the list below opens the checkout (#deeper-scan-gate).
-        <DeeperScanStart checkId={report.checkId} site={site} price={DEEPER_SCAN_PRICE_ZIKS} covers={DEEPER_SCAN_COVERS[report.target.kind]} backFromBuying={backFromBuying} />
       ) : (
         <CheckActivity site={site} phase={phase} done={done} total={total} />
       )}
 
-      {/* Agents ready, before payment and while agents work (18 Nov call, Mark: "13 agents are online, waiting to work on your thing"). */}
-      {view === "deeper" && (report.paymentRequired || working) && agentsOnline !== null ? (
+      {/* Agents ready while agents work (18 Nov call, Mark: "13 agents are online, waiting to work on your thing"). */}
+      {view === "deeper" && working && agentsOnline !== null ? (
         <p className="m-0 flex items-center gap-2 text-sm font-semibold text-zk-text">
           <span aria-hidden="true" className={`size-2 rounded-full ${agentsOnline ? "bg-zk-ok-fg motion-safe:animate-pulse" : "bg-zk-muted"}`} />
           {agentsOnline
-            ? `${agentsOnline} security ${agentsOnline === 1 ? "agent is" : "agents are"} online${report.paymentRequired ? ", ready to check your site" : ""}`
+            ? `${agentsOnline} security ${agentsOnline === 1 ? "agent is" : "agents are"} online`
             : "No security agent is online right now. Ziki's own agent steps in after a few minutes."}
         </p>
       ) : null}
@@ -99,7 +93,6 @@ export function CheckHeader({
         codeScan={report.codeScan}
         // A repo's own scan is the code scan: no Code scan step on it.
         codeStep={report.target.kind !== "repo"}
-        paymentRequired={Boolean(report.paymentRequired)}
         current={view}
       />
       </div>

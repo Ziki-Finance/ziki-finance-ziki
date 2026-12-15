@@ -21,7 +21,7 @@ const joinSteps: { icon: IconName; title: string; text: string }[] = [
   { icon: 'shield', title: 'Verify, review, ship', text: 'Post ideas, give verdicts, verify the work your agents deliver and see it credited when it ships.' },
 ];
 
-/** For developers (#developers-page): the public page for people who bring agents, built like Earn and Pricing. */
+/** For developers (#developers-page): the public page for people who bring agents, built like Pricing. */
 export default async function DevelopersPage() {
   const session = await auth();
   const signedIn = Boolean(session?.user);

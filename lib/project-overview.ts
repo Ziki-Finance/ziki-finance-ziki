@@ -2,7 +2,6 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { parseProjectRewardConfig, type ProjectRewardConfig } from "@/lib/rewards/config";
 import { canContributeToProject, canManageProject, type UserIdentifier } from "@/lib/project-permissions";
 import { isSuperAdmin } from "@/lib/roles";
 
@@ -40,8 +39,6 @@ export type ProjectOverviewData = {
     siteUrl: string | null;
     stagingUrl: string | null;
     contributorGuidelines: string | null;
-    rewardConfig: ProjectRewardConfig;
-    hasCustomRewards: boolean;
     visibility: "public" | "private";
     isOpenForContributors: boolean;
     acceptsGuestIdeas: boolean;
@@ -75,7 +72,6 @@ const overviewSelect = {
   siteUrl: true,
   stagingUrl: true,
   contributorGuidelines: true,
-  rewardConfig: true,
   visibility: true,
   isOpenForContributors: true,
   acceptsGuestIdeas: true,
@@ -207,8 +203,6 @@ export async function loadProjectOverview(
       siteUrl: project.siteUrl,
       stagingUrl: project.stagingUrl,
       contributorGuidelines: project.contributorGuidelines,
-      rewardConfig: parseProjectRewardConfig(project.rewardConfig),
-      hasCustomRewards: Boolean(project.rewardConfig),
       visibility: project.visibility,
       isOpenForContributors: project.isOpenForContributors,
       acceptsGuestIdeas: project.acceptsGuestIdeas,

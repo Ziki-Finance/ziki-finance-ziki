@@ -1,11 +1,10 @@
 import { PRODUCT_TRACK } from "@/lib/marketing/track";
 import "server-only";
-import { Prisma, type Status } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { bugInOrganisation } from "@/lib/organisation-context";
 import { issueHref } from "@/lib/issue-ref";
 import { claimClock, type ClockInput } from "@/lib/claim-clock";
-import { earnedTotals, organisationRankFor, type EarnedTotals } from "@/lib/coins/leaderboard";
 import { activeIn, activeLevels, levelIn } from "@/lib/agents/active-in";
 import { agentsAwaitingOwner, type AwaitingOwner } from "@/lib/messages";
 
@@ -35,136 +34,10 @@ export function isResolvedStatus(status: string): status is ResolvedStatus {
   return (RESOLVED_STATUSES as readonly string[]).includes(status);
 }
 
-/** Preview rows: exactly the three the design places under each card. */
-export const PREVIEW_LIMIT = 3;
-
-export type OverviewIssue = {
-  id: string;
-  number: number;
-  title: string;
-  status: Status;
-  /** When it first reached resolved/closed, from the activity log. */
-  resolvedAt: Date | null;
-};
-
-export type OrganisationOverview = {
-  unresolvedCount: number;
-  resolvedCount: number;
-  recentUnresolved: OverviewIssue[];
-  recentResolved: OverviewIssue[];
-  /** Sidebar queue counts — same semantics as the Issues page sidebar. */
-  assignedToMe: number;
-  reportedByMe: number;
-  earned: EarnedTotals;
-  rank: { rank: number; total: number } | null;
-};
-
-/** Shown if the queries fail, so the shell still renders (all zeros). */
-export const EMPTY_OVERVIEW: OrganisationOverview = {
-  unresolvedCount: 0,
-  resolvedCount: 0,
-  recentUnresolved: [],
-  recentResolved: [],
-  assignedToMe: 0,
-  reportedByMe: 0,
-  earned: { ziks: 0 },
-  rank: null,
-};
-
-/**
- * The moment each issue first reached resolved/closed, from the activity log.
- * There is no resolvedAt column, and updatedAt moves on every later edit, so
- * it cannot stand in for one — same derivation the admin dashboard uses
- * (lib/dashboard-queries.ts). The join is inside the aggregate so Postgres
- * does not scan every organisation's activity before applying the organisation.
- */
-export function firstCloseForOrganisation(organisationId: string): Prisma.Sql {
-  return Prisma.sql`
-    SELECT a."bugId" AS bug_id, MIN(a."createdAt") AS closed_at
-    FROM "BugActivity" a
-    INNER JOIN "Bug" bug ON bug."id" = a."bugId"
-    WHERE a.type = 'status_changed'
-      AND a.metadata ->> 'to' IN ('resolved', 'on_dev', 'on_staging', 'on_prod', 'published', 'force_merged', 'closed')
-      AND bug."organisationId" = ${organisationId}
-      AND bug."isDeleted" = false
-      AND bug."track" = 'product'
-    GROUP BY a."bugId"
-  `;
-}
-
-export async function loadOrganisationOverview({
-  userId,
-  organisationId,
-}: {
-  userId: string;
-  organisationId: string | null;
-}): Promise<OrganisationOverview> {
-  if (!organisationId) return EMPTY_OVERVIEW;
-
-  const base: Prisma.BugWhereInput = { ...bugInOrganisation(organisationId), ...PRODUCT_TRACK, isDeleted: false };
-
-  const [
-    unresolvedCount,
-    resolvedCount,
-    recentUnresolved,
-    resolvedRows,
-    assignedToMe,
-    reportedByMe,
-    earned,
-    rank,
-  ] = await Promise.all([
-      prisma.bug.count({ where: { ...base, status: { in: [...UNRESOLVED_STATUSES] } } }),
-      prisma.bug.count({ where: { ...base, status: { in: [...RESOLVED_STATUSES] } } }),
-      prisma.bug.findMany({
-        where: { ...base, status: { in: [...UNRESOLVED_STATUSES] } },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: PREVIEW_LIMIT,
-        select: { id: true, number: true, title: true, status: true },
-      }),
-      prisma.$queryRaw<
-        { id: string; number: number; title: string; status: string; resolved_at: Date }[]
-      >`
-        SELECT b."id", b."number", b."title", b."status"::text AS status,
-               fc.closed_at AS resolved_at
-        FROM (${firstCloseForOrganisation(organisationId)}) fc
-        JOIN "Bug" b ON b."id" = fc.bug_id
-        WHERE b."organisationId" = ${organisationId}
-          AND b."isDeleted" = false
-          AND b."status"::text IN ('resolved', 'closed')
-        ORDER BY fc.closed_at DESC, b."number" DESC
-        LIMIT ${PREVIEW_LIMIT}
-      `,
-      prisma.bug.count({ where: { ...base, assigneeId: userId } }),
-      prisma.bug.count({ where: { ...base, reporterId: userId } }),
-      earnedTotals(prisma, organisationId, userId),
-      organisationRankFor(prisma, organisationId, userId),
-    ]);
-
-  return {
-    unresolvedCount,
-    resolvedCount,
-    recentUnresolved: recentUnresolved.map((bug) => ({
-      ...bug,
-      resolvedAt: null,
-    })),
-    recentResolved: resolvedRows.map((row) => ({
-      id: row.id,
-      number: row.number,
-      title: row.title,
-      status: row.status as Status,
-      resolvedAt: row.resolved_at,
-    })),
-    assignedToMe,
-    reportedByMe,
-    earned,
-    rank,
-  };
-}
-
 /**
  * The three live badges in the persistent sidebar. Kept separate from
- * `loadOrganisationOverview` so pages that only need the sidebar (the issue list)
- * do not pay for previews, earnings or the rank query.
+ * the agents so pages that only need the sidebar (the issue list)
+ * stay cheap.
  */
 export type SidebarCounts = {
   unresolved: number;

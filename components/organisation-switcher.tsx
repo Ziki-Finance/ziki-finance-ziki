@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams, usePathname, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import { selectOrganisationAction } from "@/app/(app)/organisations/actions";
 import { OrganisationDialog } from "@/app/(app)/organisations/organisation-dialog";
 import { avatarTone } from "@/lib/avatar";
@@ -81,9 +81,6 @@ export function OrganisationSwitcher({
 
   const params = useParams();
   const currentOrgSlug = params?.org ? String(params.org) : null;
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const onEarnRoute = pathname === "/earn" || (pathname === "/discover" && searchParams?.get("from") === "earn");
 
   const externalOrg = currentOrgSlug
     ? externalProjects.find((p) => p.organisationSlug === currentOrgSlug)
@@ -137,19 +134,18 @@ export function OrganisationSwitcher({
     };
   }, [open]);
 
-  // No organisation yet. On the earner's way in (#earnings: the Earn page, and Discover opened from it) the
-  // way back is the Earn page; everywhere else, as before, the organisations page.
+  // No organisation yet: the way in is the organisations page.
   if (!selected) {
     return (
       <Link
-        href={onEarnRoute ? "/earn" : "/organisations"}
+        href="/organisations"
         className={`inline-flex h-8 items-center rounded-lg px-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 ${
           chrome
             ? "border border-surface-border bg-zk-chip text-porcelain hover:bg-zk-chip"
             : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
         } ${fullWidth ? "w-full" : ""} ${className}`}
       >
-        {onEarnRoute ? "Earn" : "Organisations"}
+        Organisations
       </Link>
     );
   }

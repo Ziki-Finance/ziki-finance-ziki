@@ -7,10 +7,8 @@ import { useMarketingArea } from "@/components/marketing/marketing-area";
 import { issuesPath, orgPath, orgRefOf, type ProjectRef } from "@/lib/project-paths";
 import { useProjectRef } from "@/lib/use-project-ref";
 import { SignOutButton } from "@/components/sign-out-button";
-import { ZikSymbol } from "@/components/zik-symbol";
 import { OrganisationSwitcher, type OrganisationOption, type ExternalProjectChoice } from "@/components/organisation-switcher";
 import {
-  ALL_AGENTS_HREF,
   MANAGE_AGENTS_HREF,
   isNavItemActive,
   marketingTabHref,
@@ -23,14 +21,9 @@ import { type OrganisationRole } from "@/lib/organisation-role";
 import { roleAccessFor, type RoleAccess } from "@/lib/role-access";
 import { RoleAccessBadge } from "@/components/role-access-tooltip";
 import { Avatar } from "@/components/avatar";
-import { AccountThemeSelector } from "@/components/theme-toggle";
-import { CookieSettingsLink } from "@/components/consent-banner";
-import { VersionCredits } from "@/components/credits-dialog";
 import { PAGE_CONTAINER_CLASS } from "@/components/page-container";
 import { ZikiMark } from "@/components/ziki-mark";
-import { formatZik } from "@/lib/coins/math";
-import { WithdrawWindow } from "@/components/withdraw-window";
-import { financeHref } from "@/lib/finance-paths";
+import { planHref } from "@/lib/plans";
 import { HeaderSearch } from "@/components/header-search";
 
 const linkFocus =
@@ -216,16 +209,7 @@ export function AppHeader({
   organisationRole = null,
   reportFormUrl,
   defaultProjectSlug = null,
-  earned = null,
-  version,
-  showWithdraw = false,
 }: {
-  /** Whether the account menu shows Withdraw: only for people who have earned Ziks (lib/coins/ledger.ts hasEarnedZiks). */
-  showWithdraw?: boolean;
-  /** The running version (package version), shown with Cookie settings at the foot of the account menu. */
-  version?: string;
-  /** Earnings (#earnings-in-ziks): everything the person earned, every workspace together, shown with Withdraw on every page; null hides it. */
-  earned?: number | null;
   /** The first project in the current organisation, for pages whose URL names none yet. */
   defaultProjectSlug?: ProjectRef | null;
   userName?: string | null;
@@ -259,7 +243,9 @@ export function AppHeader({
 
   const realRole = realRoleOf({ isRealSuperAdmin, isRealAdmin });
   // The workspace the header $ is for, named so the amount is never read as the total (#862).
-  const activeOrganisationName = organisationOptions.find((organisation) => organisation.id === activeOrganisationId)?.name ?? null;
+  const activeOrganisation = organisationOptions.find((organisation) => organisation.id === activeOrganisationId) ?? null;
+  const activeOrganisationName = activeOrganisation?.name ?? null;
+  const activeOrganisationSlug = activeOrganisation?.slug ?? (projectSlug ? orgRefOf(projectSlug) : null);
   const roleAccess = roleAccessFor(organisationRole, realRole);
   // There is no request form yet: the members page names the admins who can change a role.
   const requestAccessHref = projectSlug ? orgPath(projectSlug, "team") : "/organisations";
@@ -295,33 +281,6 @@ export function AppHeader({
         <div className={`ml-auto flex min-w-0 items-center justify-end gap-2 max-sm:shrink-0 max-sm:flex-nowrap max-sm:gap-1.5 lg:shrink-0 flex-wrap`}>
           {projectSlug ? <HeaderSearch projectRef={projectSlug} /> : null}
 
-          {earned !== null ? (
-            // Earnings (#earnings), on every page: the amount opens Your earnings; Withdraw opens a window over the page.
-            <div className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full border border-zk-border bg-zk-surface p-1 lg:h-9 lg:p-0.5">
-              <Link
-                href={projectSlug ? `/earnings?in=${projectSlug}` : "/earnings"}
-                aria-current={isNavItemActive(pathname, "/earnings") ? "page" : undefined}
-                title="Everything you earned, in every workspace. Your earnings shows how it adds up."
-                className={`rounded-full px-2.5 py-1 text-sm font-bold tabular-nums text-zk-text hover:bg-zk-chip ${linkFocus}`}
-              >
-                <span aria-hidden="true" className="inline-flex items-baseline gap-[0.12em]">
-                  <ZikSymbol />
-                  {Math.round(earned).toLocaleString("en-US")}
-                </span>
-                <span className="sr-only">{formatZik(earned)} earned in every workspace: Your earnings</span>
-              </Link>
-              <WithdrawWindow className={`inline-flex items-center justify-center rounded-control bg-electric-blue-strong px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 max-sm:h-8 max-sm:w-8 max-sm:p-0 ${linkFocus}`}>
-                {/* Phones: a wallet icon; tablets and up: the word. Either way it is called Withdraw. */}
-                <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] sm:hidden" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v3" />
-                  <path d="M3 5v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3" />
-                  <path d="M21 12h-4a2 2 0 0 0 0 4h4z" />
-                </svg>
-                <span className="max-sm:sr-only">Withdraw</span>
-              </WithdrawWindow>
-            </div>
-          ) : null}
-
           <div ref={accountRef} className="relative">
             <button
               ref={accountButtonRef}
@@ -342,60 +301,41 @@ export function AppHeader({
             </button>
 
             {accountOpen ? (
+              // Plain rows in groups split by lines: your account first, then agents and money, then Sign out.
               <div
                 id="account-menu"
                 role="menu"
                 aria-label="Account"
-                className="absolute right-0 top-[54px] z-50 flex max-h-[calc(100vh-5rem)] w-[300px] max-w-[calc(100vw-2rem)] origin-top-right flex-col gap-1 overflow-y-auto rounded-panel border border-zk-border bg-zk-surface p-2 shadow-none motion-safe:animate-[header-pop_120ms_ease-out]"
+                className="absolute right-0 top-[54px] z-50 flex max-h-[calc(100vh-5rem)] w-[280px] max-w-[calc(100vw-2rem)] origin-top-right flex-col overflow-y-auto rounded-2xl border border-zk-border bg-zk-surface p-1.5 shadow-lg motion-safe:animate-[header-pop_120ms_ease-out]"
               >
                 <AccountSummary
                   userName={userName}
-                  userImage={userImage}
                   realRole={realRole}
                   roleAccess={roleAccess}
                   organisationName={activeOrganisationName}
                   requestAccessHref={requestAccessHref}
                 />
-                <AccountThemeSelector />
-                <div className="mx-2 h-px bg-zk-divider" />
-                <MenuLink href={MANAGE_AGENTS_HREF} active={Boolean(pathname?.startsWith(MANAGE_AGENTS_HREF))}>
-                  Manage agents
-                </MenuLink>
-                {/* #1723: every agent in this organisation. */}
-                <MenuLink href={ALL_AGENTS_HREF} active={Boolean(pathname?.startsWith(ALL_AGENTS_HREF))}>
-                  All agents
-                </MenuLink>
-                {/* Ziki Coins (#ziki-coins): buy Ziks. */}
-                <MenuLink href={financeHref("buy")} active={false}>
-                  <span>
-                    Buy Ziks{" "}
-                    <span aria-hidden="true" className="inline-flex items-baseline gap-0.5 text-zk-muted">
-                      (<ZikSymbol />)
-                    </span>
-                  </span>
-                </MenuLink>
-                {/* What you earned and how to take it out (#ziki-coins), apart from buying Ziks. Only for people who have earned. */}
-                {showWithdraw ? (
-                  <MenuLink href={financeHref("withdraw")} active={false}>
-                    Withdraw
-                  </MenuLink>
-                ) : null}
+                <MenuDivider />
                 <MenuLink href="/settings" active={isNavItemActive(pathname, "/settings")}>
                   Settings
                 </MenuLink>
-                <div className="mx-2 h-px bg-zk-divider" />
+                <MenuLink href={MANAGE_AGENTS_HREF} active={Boolean(pathname?.startsWith(MANAGE_AGENTS_HREF))}>
+                  Manage agents
+                </MenuLink>
+                {activeOrganisationSlug ? (
+                  <>
+                    <MenuDivider />
+                    {/* The plan of the organisation you are in (#plans). */}
+                    <MenuLink href={planHref(activeOrganisationSlug)} active={false}>
+                      Subscription
+                    </MenuLink>
+                  </>
+                ) : null}
+                <MenuDivider />
                 <SignOutButton
                   userId={userId}
-                  className={`${linkFocus} font-bold text-zk-bad-fg hover:bg-zk-bad-soft`}
+                  className={`${linkFocus} !justify-start !min-h-10 !rounded-lg !px-3 !text-[15px] !font-normal !text-zk-text hover:!bg-zk-chip`}
                 />
-                {/* On every page, with or without the agents bar: Cookie settings and the version, small and grey.
-                    Cookie settings opens the consent banner, so the menu steps aside first. */}
-                <div className="flex items-center justify-between gap-3 px-3 pb-1 pt-1 text-[11px] text-zk-muted">
-                  <CookieSettingsLink onOpen={closeAccount} className={`rounded underline hover:text-zk-text ${linkFocus}`} />
-                  {version ? (
-                    <VersionCredits version={version} className={`rounded font-mono hover:text-zk-text hover:underline ${linkFocus}`} />
-                  ) : null}
-                </div>
               </div>
             ) : null}
           </div>
@@ -410,14 +350,12 @@ export function AppHeader({
 
 function AccountSummary({
   userName,
-  userImage,
   realRole,
   roleAccess,
   organisationName,
   requestAccessHref,
 }: {
   userName?: string | null;
-  userImage?: string | null;
   realRole: AppRole;
   /** What the role can do, when there is a summary for it; the badge then explains itself on hover. */
   roleAccess: RoleAccess | null;
@@ -427,20 +365,21 @@ function AccountSummary({
   const roleLabel = realRole === "user" ? "Member" : roleViewLabels[realRole];
   return (
     // Relative: the role tooltip is positioned against this row, so it is as wide as the menu.
-    <div className="relative flex items-center gap-3 rounded-xl bg-zk-tint p-3">
-      <Avatar name={userName} image={userImage} size="lg" variant="solid" />
-      <div className="min-w-0">
-        <p className="truncate text-base font-extrabold text-zk-text">{userName}</p>
-        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-          {roleAccess ? (
-            <RoleAccessBadge label={roleLabel} access={roleAccess} organisationName={organisationName} requestHref={requestAccessHref} />
-          ) : (
-            <span className="rounded-full bg-zk-surface px-2 py-0.5 font-bold text-zk-text2">{roleLabel}</span>
-          )}
-        </p>
-      </div>
+    <div className="relative flex items-center justify-between gap-3 px-3 py-2">
+      <p className="truncate text-[15px] font-semibold text-zk-text">{userName}</p>
+      <span className="shrink-0 text-xs">
+        {roleAccess ? (
+          <RoleAccessBadge label={roleLabel} access={roleAccess} organisationName={organisationName} requestHref={requestAccessHref} />
+        ) : (
+          <span className="rounded-full bg-zk-chip px-2 py-0.5 font-bold text-zk-text2">{roleLabel}</span>
+        )}
+      </span>
     </div>
   );
+}
+
+function MenuDivider() {
+  return <div role="separator" className="-mx-1.5 my-1.5 h-px bg-zk-divider" />;
 }
 
 function MenuLink({
@@ -458,8 +397,8 @@ function MenuLink({
       href={href}
       aria-current={active ? "page" : undefined}
       {...(external ? { target: "_blank", rel: "noreferrer" } : {})}
-      className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-semibold ${linkFocus} ${
-        active ? "bg-zk-tint text-zk-accent" : "text-zk-text hover:bg-zk-chip"
+      className={`flex min-h-10 items-center gap-3 rounded-lg px-3 text-[15px] ${linkFocus} ${
+        active ? "bg-zk-chip font-medium text-zk-text" : "text-zk-text hover:bg-zk-chip"
       }`}
     >
       {children}

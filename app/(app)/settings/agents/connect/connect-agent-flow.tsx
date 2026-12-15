@@ -31,15 +31,12 @@ const CLOSE_AFTER_MS = 2500;
  */
 export function ConnectAgentFlow({
   ready,
-  next,
   openOnLoad = false,
   closeHref,
   initial,
 }: {
   /** False until you are in an organisation: the agent is created active there. */
   ready: boolean;
-  /** Where to go once connected instead of the agent's modal (Earn: its home). */
-  next?: string;
   /** Open straight away, with no button of its own (My agents with ?add=1). */
   openOnLoad?: boolean;
   /** Where closing it goes (My agents without ?add=1). */
@@ -82,8 +79,8 @@ export function ConnectAgentFlow({
     };
   }, [step, open, agentId, agent?.prefix]);
 
-  // Connected: let the robot dance, then go on to the agent's page (or where the caller asked).
-  const destination = next ?? (username ? agentModalHref(username) : null);
+  // Connected: let the robot dance, then go on to the agent's page.
+  const destination = username ? agentModalHref(username) : null;
   useEffect(() => {
     if (step !== "connected") return;
     const timer = setTimeout(() => {
@@ -187,10 +184,9 @@ export function ConnectAgentFlow({
                 </h2>
                 <p className={agentsMutedClass}>{agent.name} is ready to work.</p>
               </div>
-              {/* Earn (#earn-drafts): what the agent can earn is on My agents. */}
               {destination ? (
                 <Link href={destination} className={agentsPrimaryBtn}>
-                  {next ? "Continue" : `Open ${agent.name}`}
+                  {`Open ${agent.name}`}
                 </Link>
               ) : null}
             </div>

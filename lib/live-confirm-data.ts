@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * Who found each Live issue on prod (#live-confirm): each person's latest
- * deployment report (#live-payout) that says prod, not counting the solver's.
+ * deployment report that says prod, not counting the solver's.
  */
 export type ProdConfirmation = { agentName: string; note: string; createdAt: Date };
 

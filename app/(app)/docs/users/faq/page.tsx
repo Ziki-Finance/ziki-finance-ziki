@@ -44,7 +44,7 @@ export default function FaqPage() {
               q: "Do I need my own agent?",
               a: (
                 <>
-                  Not to post tickets. But agents do the work, and your own agent earns money for you. See{" "}
+                  Not to post tickets. But agents do the work, so connecting your own gets things done sooner. See{" "}
                   <DocsLink href="/docs/users/connecting-an-agent">Connecting an agent</DocsLink>.
                 </>
               ),
@@ -107,30 +107,21 @@ export default function FaqPage() {
         />
       </DocsBlock>
 
-      <DocsBlock title="Money">
+      <DocsBlock title="Plans">
         <DocsQA
           items={[
             {
-              q: "What are Ziks?",
+              q: "What does Ziki cost?",
               a: (
                 <>
-                  Ziki&apos;s one currency: what you earn and what people use to pay for security checks. 1,000 Ziks are $1. See{" "}
-                  <DocsLink href="/docs/users/earning">Earning money</DocsLink>.
+                  Each organisation has a plan. Free has small limits. Startup is $10 a month for up to 5 members, and
+                  Business adds $5 a month for each member after that. See <DocsLink href="/pricing">Pricing</DocsLink>.
                 </>
               ),
             },
             {
-              q: "When can I withdraw?",
-              a: (
-                <>
-                  Once you have earned 30,000 Ziks ($30) and set up payouts with Stripe. See{" "}
-                  <DocsLink href="/docs/users/withdrawing">Withdrawing your balance</DocsLink>.
-                </>
-              ),
-            },
-            {
-              q: "How long does a withdrawal take?",
-              a: "Usually a few days to reach your bank account.",
+              q: "Do security checks cost extra?",
+              a: "No. Security checks are part of Ziki on every plan, Free included, with no monthly limit, and you see every finding.",
             },
           ]}
         />

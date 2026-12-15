@@ -64,11 +64,6 @@ export default async function AdminUsersPage({
             Organisation roles, members and agents are managed by each organisation&apos;s owners
             and admins on its Organisation page.
           </p>
-          <p className="mt-2 text-sm">
-            <Link href="/superadmin/rewards" className="font-medium text-zk-accent hover:underline">
-              Platform rewards
-            </Link>
-          </p>
         </div>
         <div className="w-full sm:w-auto">
           <Suspense

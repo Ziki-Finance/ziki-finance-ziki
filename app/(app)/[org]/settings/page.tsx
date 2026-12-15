@@ -7,16 +7,29 @@ import {
   renameOrganisationAction,
   setOrganisationArchivedAction,
   updateOrganisationReviewAction,
-  updateStorageQuotaAction,
 } from "@/app/(app)/organisations/actions";
+import { manageBillingAction, subscribeAction } from "@/app/actions/billing";
 import { prisma } from "@/lib/prisma";
 import { REVIEW_CATEGORIES, REVIEW_CATEGORY_LABEL, REVIEW_CATEGORY_MEANING } from "@/lib/review-category";
 import { REVIEW_APPROVAL_LIMITS } from "@/lib/workflow-config";
 import { storageUse } from "@/lib/call-files";
-import { STORAGE_QUOTA_MAX_MB, formatBytes } from "@/lib/attachments";
-import { isSuperAdmin } from "@/lib/roles";
+import { formatBytes } from "@/lib/attachments";
+import {
+  EXTRA_MEMBER_PRICE_USD,
+  INCLUDED_MEMBERS,
+  PLAN_LABELS,
+  SELF_HOSTED_PRICE_USD,
+  STARTUP_PRICE_USD,
+  monthlyPriceUsd,
+  organisationLimits,
+  paidPlanFor,
+  planSettings,
+  type PlanName,
+  type PlanSettingsValues,
+} from "@/lib/plans";
+import { recordReturnFromCheckout } from "@/lib/billing";
 import { loadOrg } from "./org-context";
-import { organisationUsageReport } from "@/lib/llm-budget";
+import { formatMicroUsd, organisationUsageReport, type LlmUsageReport } from "@/lib/llm-budget";
 import { LlmUsageBreakdown, OrganisationLlmAllowance } from "@/components/llm-usage-report";
 import Link from "next/link";
 import { OrgMessages, oneParam } from "./org-ui";
@@ -31,7 +44,7 @@ export const metadata: Metadata = { title: "Organisation settings" };
 const sections = {
   general: "Organisation details",
   usage: "LLM usage",
-  files: "File storage",
+  plan: "Plan",
   review: "Ticket review",
   lifecycle: "Archive or delete",
 } as const;
@@ -65,19 +78,19 @@ function GeneralSection({ id, children }: {
 export default async function OrgSettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string | string[]; notice?: string | string[]; section?: string | string[] }>;
+  searchParams: Promise<{ error?: string | string[]; notice?: string | string[]; section?: string | string[]; checkout?: string | string[] }>;
 }) {
   const { user, org } = await loadOrg();
   if (!org) return null;
   const params = await searchParams;
   const requested = oneParam(params.section);
-  const section = requested === "usage" || requested === "files" || requested === "review" ||
+  const section = requested === "usage" || requested === "plan" || requested === "review" ||
     (requested === "lifecycle" && org.owner) ? requested : "general";
   const base = orgPath(org.slug);
   const options: { label: string; href: string; current: boolean }[] = [
     { label: sections.general, href: base, current: section === "general" },
+    { label: sections.plan, href: base + "?section=plan", current: section === "plan" },
     { label: sections.usage, href: base + "?section=usage", current: section === "usage" },
-    { label: sections.files, href: base + "?section=files", current: section === "files" },
     { label: sections.review, href: base + "?section=review", current: section === "review" },
   ];
   if (org.owner) {
@@ -103,7 +116,18 @@ export default async function OrgSettingsPage({
   ];
   // #llm-budget: the organisation's daily LLM allowance and what it spent; who spent it, for owners and admins.
   const llmUsage = section === "usage" ? await organisationUsageReport(org.id) : null;
-  const storage = section === "files" ? await storageUse(prisma, org.id) : null;
+  // #plans: back from Stripe Checkout, the new plan shows at once rather than when the webhook gets there.
+  const checkout = section === "plan" ? oneParam(params.checkout) : undefined;
+  if (checkout) await recordReturnFromCheckout(org.id, checkout).catch((error) => console.error("[plan] checkout return", error));
+  const plan = section === "plan"
+    ? await Promise.all([
+      organisationLimits(prisma, org.id),
+      storageUse(prisma, org.id),
+      planSettings(prisma),
+      organisationUsageReport(org.id),
+      prisma.llmBudgetSettings.findUnique({ where: { id: "default" }, select: { freeDailyMicroUsd: true, paidDailyMicroUsd: true } }),
+    ])
+    : null;
 
   return (
     <div className="min-w-0 space-y-5">
@@ -166,7 +190,7 @@ export default async function OrgSettingsPage({
       {llmUsage ? (
         <GeneralSection id="usage">
           <div className="space-y-5">
-            <OrganisationLlmAllowance report={llmUsage} />
+            <OrganisationLlmAllowance report={llmUsage} planLink={base + "?section=plan"} />
             <p className="max-w-prose text-sm leading-6 text-zk-text2">
               Ziki uses this allowance to write up ideas from the web form and the LLM endpoint.
               When the allowance runs out, Ziki saves ideas as entered.
@@ -176,47 +200,16 @@ export default async function OrgSettingsPage({
         </GeneralSection>
       ) : null}
 
-      {storage ? (
-        <GeneralSection id="files">
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <p className="text-sm text-zk-text">
-                <span className="font-semibold">{formatBytes(storage.usedBytes)}</span> of {formatBytes(storage.quotaBytes)} used
-              </p>
-              <progress
-                aria-label="File storage used"
-                value={Math.min(storage.usedBytes, storage.quotaBytes)}
-                max={storage.quotaBytes}
-                className={"h-2 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-zk-chip [&::-moz-progress-bar]:bg-zk-accent [&::-webkit-progress-value]:bg-zk-accent bg-zk-chip"}
-              />
-            </div>
-            <p className="max-w-prose text-sm leading-6 text-zk-text2">
-              Screenshots, recordings and other files on this organisation&apos;s tickets and comments count towards it.
-              When it is full, new files are refused; tickets and comments without files still go through.
-            </p>
-            {isSuperAdmin(user.role) ? (
-              <form action={updateStorageQuotaAction} className="space-y-2 border-t border-zk-divider pt-4">
-                <input type="hidden" name="organisationId" value={org.id} />
-                <label htmlFor="storage-quota" className="text-sm font-medium text-zk-text">Quota in MB</label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    id="storage-quota"
-                    name="storageQuotaMb"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={STORAGE_QUOTA_MAX_MB}
-                    step={1}
-                    required
-                    defaultValue={storage.quotaBytes / (1024 * 1024)}
-                    className={FIELD_CONTROL + " h-9 max-w-32 tabular-nums"}
-                  />
-                  <Button type="submit">Save quota</Button>
-                </div>
-                <p className="text-xs text-zk-muted">Only Ziki&apos;s super admin sees and changes this.</p>
-              </form>
-            ) : null}
-          </div>
+      {plan ? (
+        <GeneralSection id="plan">
+          <PlanSection
+            org={org}
+            current={plan[0]}
+            storage={plan[1]}
+            settings={plan[2]}
+            ai={plan[3]}
+            aiDaily={{ free: plan[4]?.freeDailyMicroUsd ?? null, paid: plan[4]?.paidDailyMicroUsd ?? null }}
+          />
         </GeneralSection>
       ) : null}
 
@@ -341,6 +334,163 @@ export default async function OrgSettingsPage({
           </GeneralSection>
         )
       ) : null}
+    </div>
+  );
+}
+
+/** The plans side by side (#plans), as the Plan section's grid shows them. */
+type PlanCard = { name: PlanName | "self-hosted"; label: string; price: string; per: string; points: string[] };
+
+function planCards(settings: PlanSettingsValues, aiDaily: { free: number | null; paid: number | null }): PlanCard[] {
+  const ai = (micro: number | null) => (micro === null ? "No AI allowance" : `${formatMicroUsd(micro)} of AI a day`);
+  const gb = (mb: number) => formatBytes(mb * 1024 * 1024);
+  return [
+    { name: "free", label: PLAN_LABELS.free, price: "$0", per: "forever", points: [`${gb(settings.freeStorageMb)} for files`, ai(aiDaily.free), "Security scans, with no limit"] },
+    {
+      name: "startup",
+      label: PLAN_LABELS.startup,
+      price: `$${STARTUP_PRICE_USD}`,
+      per: "a month",
+      points: [`1 to ${INCLUDED_MEMBERS} members`, `${gb(settings.startupStorageMb)} for files`, ai(aiDaily.paid), "Security scans, with no limit"],
+    },
+    {
+      name: "business",
+      label: PLAN_LABELS.business,
+      price: `+$${EXTRA_MEMBER_PRICE_USD}`,
+      per: `a month for each member from the ${INCLUDED_MEMBERS + 1}th`,
+      points: ["Everything in Startup", `${gb(settings.extraMemberStorageMb)} more for each extra member`, "Security scans, with no limit"],
+    },
+    {
+      name: "self-hosted",
+      label: "Self-hosted",
+      price: `$${SELF_HOSTED_PRICE_USD}`,
+      per: "a month",
+      points: ["Ziki on your own servers", "Enterprise support", "Security scans, with no limit"],
+    },
+  ];
+}
+
+/** The organisation's plan (#plans): what it is on, what it has used, and every plan side by side to upgrade from. */
+function PlanSection({ org, current, storage, settings, ai, aiDaily }: {
+  org: { id: string; owner: boolean };
+  current: Awaited<ReturnType<typeof organisationLimits>>;
+  storage: { usedBytes: number; quotaBytes: number };
+  settings: PlanSettingsValues;
+  ai: LlmUsageReport;
+  aiDaily: { free: number | null; paid: number | null };
+}) {
+  const paidName = paidPlanFor(current.members);
+  const price = monthlyPriceUsd(current.members);
+  const ending = current.subscription?.cancelAtPeriodEnd ? current.subscription.currentPeriodEnd : null;
+  const late = Boolean(current.subscription && !current.paid && ["past_due", "unpaid", "incomplete"].includes(current.subscription.status));
+  const members = `${current.members} ${current.members === 1 ? "member" : "members"}`;
+
+  /** What a card offers: yours, an upgrade, or why it isn't one now. */
+  function cardAction(card: PlanCard) {
+    if (card.name === current.name) return <p className="text-sm font-semibold text-zk-accent">Your plan</p>;
+    if (card.name === "self-hosted") {
+      return <Link href="/pricing#self-hosted" className="inline-flex h-9 w-full items-center justify-center rounded-control border border-zk-border px-4 text-sm font-semibold text-zk-text hover:bg-zk-chip">Talk to us</Link>;
+    }
+    if (card.name === "free") return <p className="text-sm text-zk-muted">Cancel any time in billing.</p>;
+    // Startup and Business are one subscription: once there is one, the member count decides which it is.
+    if (current.paid) return <p className="text-sm text-zk-muted">From member {INCLUDED_MEMBERS + 1}, each member adds ${EXTRA_MEMBER_PRICE_USD} a month.</p>;
+    // Business only when there is someone past the fifth to pay for.
+    if (card.name === "business" && current.members <= INCLUDED_MEMBERS) {
+      return <p className="text-sm text-zk-muted">Starts by itself at member {INCLUDED_MEMBERS + 1}.</p>;
+    }
+    if (!org.owner) return <p className="text-sm text-zk-muted">Ask an owner to upgrade.</p>;
+    return (
+      <div className="space-y-2">
+        <form action={subscribeAction}>
+          <input type="hidden" name="organisationId" value={org.id} />
+          <input type="hidden" name="plan" value={card.name} />
+          <Button type="submit" className="w-full" aria-label={`Upgrade to ${card.label}`}>Upgrade</Button>
+        </form>
+        {card.name === "startup" && current.members > INCLUDED_MEMBERS ? (
+          <p className="text-xs text-zk-muted">
+            You have {current.members} members. Remove people in Team to keep to {INCLUDED_MEMBERS}; anyone past that is billed ${EXTRA_MEMBER_PRICE_USD} a month.
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <p className="text-sm text-zk-muted">You are on</p>
+          <p className="text-2xl font-bold tracking-tight text-zk-text">{PLAN_LABELS[current.name]}</p>
+          <p className="text-sm text-zk-text2">
+            {current.paid ? `$${price} a month for ${members}.` : `Free for your ${members}.`}
+          </p>
+          {ending ? (
+            <p className="text-sm text-zk-text2">Ends on {ending.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.</p>
+          ) : null}
+          {late ? <p className="text-sm font-semibold text-zk-bad-fg">The last payment didn&apos;t go through. Update the card in billing.</p> : null}
+        </div>
+        {org.owner && current.subscription ? (
+          <form action={manageBillingAction}>
+            <input type="hidden" name="organisationId" value={org.id} />
+            <Button type="submit" variant="secondary">Manage billing</Button>
+          </form>
+        ) : null}
+      </div>
+
+      <section aria-labelledby="plan-usage-heading" className="space-y-3">
+        <h3 id="plan-usage-heading" className={SECTION_TITLE}>Usage</h3>
+        <div className="grid gap-4 md:grid-cols-2">
+          <section aria-label="File storage" className="space-y-2 rounded-panel border border-zk-border bg-zk-tint p-4 sm:p-5">
+            <h4 className={SECTION_TITLE}>File storage</h4>
+            <p className="text-sm text-zk-text2">
+              <span className="text-3xl font-semibold tracking-tight text-zk-text tabular-nums">{formatBytes(storage.usedBytes)}</span>{" "}
+              of {formatBytes(storage.quotaBytes)} used
+            </p>
+            <progress
+              aria-label="File storage used"
+              value={Math.min(storage.usedBytes, storage.quotaBytes)}
+              max={storage.quotaBytes}
+              className={"h-2 w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-zk-chip [&::-moz-progress-bar]:bg-zk-accent [&::-webkit-progress-value]:bg-zk-accent bg-zk-chip"}
+            />
+            <p className="text-sm text-zk-muted">Screenshots, recordings and other files on tickets and comments. When it is full, new files are refused.</p>
+          </section>
+          <OrganisationLlmAllowance report={ai} />
+        </div>
+      </section>
+
+      <section aria-labelledby="plan-options-heading" className="space-y-3">
+        <h3 id="plan-options-heading" className={SECTION_TITLE}>Plans</h3>
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {planCards(settings, aiDaily).map((card) => {
+            const yours = card.name === current.name;
+            return (
+              <li
+                key={card.name}
+                aria-current={yours ? "true" : undefined}
+                className={`flex flex-col gap-3 rounded-panel border p-4 ${yours ? "border-zk-accent bg-zk-tint ring-2 ring-zk-accent/20" : "border-zk-border bg-zk-surface"}`}
+              >
+                <div>
+                  <p className="text-base font-bold text-zk-text">{card.label}</p>
+                  <p className="text-sm text-zk-text2">
+                    <span className="text-xl font-bold text-zk-text">{card.price}</span> {card.per}
+                  </p>
+                </div>
+                <ul className="flex-1 space-y-2 text-sm text-zk-text2">
+                  {card.points.map((point) => (
+                    <li key={point} className="flex items-start gap-2">
+                      <svg aria-hidden="true" viewBox="0 0 16 16" className="mt-0.5 h-4 w-4 shrink-0 rounded bg-zk-accent p-0.5 text-white">
+                        <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div>{cardAction(card)}</div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     </div>
   );
 }

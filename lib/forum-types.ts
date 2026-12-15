@@ -54,7 +54,6 @@ export const createForumMessageSchema = z
     }),
     tags: z.array(z.string().trim().min(1)).max(5).optional(),
     issueNumber: z.number().int().positive().optional(),
-    offerAmount: z.string().trim().optional(),
     scope: z.enum(["platform", "org", "project"], {
       message: "Scope is required ('platform', 'org', or 'project')",
     }),
@@ -105,12 +104,12 @@ export const createForumMessageSchema = z
     }
 
     if (data.scope === "platform") {
-      if (data.organisationId || data.projectId || data.issueNumber || data.sourceType || data.sourceId || data.offerAmount) {
+      if (data.organisationId || data.projectId || data.issueNumber || data.sourceType || data.sourceId) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["scope"],
           message:
-            "Platform-scope posts must not include organisationId, projectId, issueNumber, sourceType, sourceId, or offerAmount.",
+            "Platform-scope posts must not include organisationId, projectId, issueNumber, sourceType, or sourceId.",
         });
       }
     } else if (data.scope === "org") {
@@ -134,23 +133,6 @@ export const createForumMessageSchema = z
           code: z.ZodIssueCode.custom,
           path: ["projectId"],
           message: "projectId is required when scope is 'project'.",
-        });
-      }
-    }
-
-    if (data.offerAmount) {
-      if (data.kind === "report") {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["offerAmount"],
-          message: "Offers (bounties) are only allowed on 'ask' posts, never on 'report' posts.",
-        });
-      }
-      if (!data.issueNumber && !data.sourceId) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["offerAmount"],
-          message: "An offer (bounty) must be linked to a task via issueNumber or sourceId so its budget limit can be verified.",
         });
       }
     }

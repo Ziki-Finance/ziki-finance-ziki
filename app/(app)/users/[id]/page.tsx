@@ -3,13 +3,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { bugInOrganisation, currentOrganisationIdFor } from "@/lib/organisation-context";
-import type { PayoutRole } from "@prisma/client";
-import { earnedTotals } from "@/lib/coins/leaderboard";
-import { earningsWhere, PAYOUT_ROLE_LABELS } from "@/lib/coins/earned";
-import { zikOf } from "@/lib/coins/ledger";
-import { formatZik } from "@/lib/coins/math";
+import { deliveredByPerson } from "@/lib/delivered-ranking";
 import { requireUser } from "@/lib/auth-helpers";
-import { canViewProfile, canViewWallet } from "@/lib/profile-access";
+import { canViewProfile } from "@/lib/profile-access";
 import { roleLabels } from "@/lib/roles";
 import { Badge } from "@/components/ui/badge";
 import { LocalTime } from "@/components/local-time";
@@ -55,7 +51,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
   const { id } = await params;
   // #503: only people who share a organisation with this person can see them.
   if (!(await canViewProfile(prisma, viewer, id))) notFound();
-  // #428, #one-payment: earnings in the viewer's organisation.
+  // #ranking: what was delivered for them in the viewer's organisation.
   const organisationId = await currentOrganisationIdFor(viewer.id);
   // #425, #439: a profile is another way to read issues. No membership, no issues.
   const scope = bugInOrganisation(organisationId);
@@ -65,7 +61,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
   const [person, reported, assigned, counts, assignedTotal] = await Promise.all([
     prisma.user.findUnique({
       where: { id },
-      select: { id: true, name: true, role: true, createdAt: true, walletAddress: true },
+      select: { id: true, name: true, role: true, createdAt: true },
     }),
     db.bug.findMany({
       where: { reporterId: id, isDeleted: false, ...scope },
@@ -91,10 +87,7 @@ export default async function ProfilePage({ params }: ProfileProps) {
 
   if (!person) notFound();
 
-  const [earned, walletVisible] = await Promise.all([
-    organisationId ? earnedTotals(prisma, organisationId, person.id) : Promise.resolve({ ziks: 0 }),
-    canViewWallet(prisma, viewer, person.id, organisationId),
-  ]);
+  const delivered = organisationId ? ((await deliveredByPerson(prisma, organisationId)).get(person.id) ?? 0) : 0;
 
   const reportedTotal = counts.reduce((sum, row) => sum + row._count._all, 0);
   const resolved =
@@ -125,18 +118,6 @@ export default async function ProfilePage({ params }: ProfileProps) {
         select: { id: true, name: true, security: true },
       })).map((type) => ({ ...type, allowed: !organisationMembership.hiddenTypeIds.includes(type.id) }))
     : null;
-  // What their earnings here paid for, by role, for the person and the organisation's admins.
-  const byRole = organisationId && (viewer.id === person.id || viewerIsAdmin)
-    ? (await prisma.coinEntry.groupBy({
-        by: ["payoutRole"],
-        where: { ...earningsWhere(person.id, { organisationId }), payoutRole: { not: null } },
-        _sum: { amount: true },
-      }))
-        .filter((row): row is typeof row & { payoutRole: PayoutRole } => row.payoutRole !== null)
-        .map((row) => ({ role: row.payoutRole, ziks: zikOf(row._sum.amount) }))
-        .sort((a, b) => b.ziks - a.ziks)
-    : null;
-
   return (
     <div className="space-y-6">
       <div className="space-y-1">
@@ -158,39 +139,8 @@ export default async function ProfilePage({ params }: ProfileProps) {
         <Stat label="Issues reported" value={reportedTotal} />
         <Stat label="Of those, resolved" value={resolved} />
         <Stat label="Currently assigned" value={assignedTotal} />
+        <Stat label="Tickets delivered" value={delivered} />
       </dl>
-
-      <section className="rounded-panel border border-zk-border bg-zk-surface p-4 sm:p-5" aria-labelledby="earned-heading">
-        <h2 id="earned-heading" className="text-sm font-semibold uppercase tracking-wide text-zk-muted">
-          Earned here
-        </h2>
-        <p className="mt-1 text-2xl font-semibold tabular-nums text-zk-text">{formatZik(earned.ziks)}</p>
-        <p className="text-sm text-zk-text2">
-          Security findings pay their finder once a client unlocks them.
-          {viewer.id === person.id ? (
-            <>
-              {" "}
-              <Link href="/earnings" className="font-semibold text-zk-accent hover:underline">Your earnings</Link>
-            </>
-          ) : null}
-        </p>
-        {byRole && byRole.length > 0 ? (
-          <ul className="mt-3 divide-y divide-zk-divider text-sm">
-            {byRole.map((row) => (
-              <li key={row.role} className="flex items-center justify-between gap-3 py-1.5">
-                <span className="text-zk-text2">{PAYOUT_ROLE_LABELS[row.role]}</span>
-                <span className="font-mono font-semibold tabular-nums text-zk-text">{formatZik(row.ziks)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {walletVisible && person.walletAddress ? (
-          <p className="mt-2 break-all font-mono text-sm text-zk-text2">
-            <span className="font-sans font-medium text-zk-text2">Wallet </span>
-            {person.walletAddress}
-          </p>
-        ) : null}
-      </section>
 
       <section className="rounded-panel border border-zk-border bg-zk-surface p-4 sm:p-5" aria-labelledby="profile-agents-heading">
         <h2 id="profile-agents-heading" className="text-sm font-semibold uppercase tracking-wide text-zk-muted">

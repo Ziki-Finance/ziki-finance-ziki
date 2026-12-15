@@ -6,8 +6,6 @@ import { fileVettedTicket } from "@/lib/ticket-review";
 import { issuePath } from "@/lib/issue-ref";
 import { prisma } from "@/lib/prisma";
 import { refOf } from "@/lib/project-paths";
-import { CoinError } from "@/lib/coins/ledger";
-import { payForFindings } from "@/lib/security-checks/payment";
 import { createFinding } from "@/lib/security-findings";
 import { securityTypeIdFor } from "@/lib/category-access";
 import { SEVERITY_LABEL } from "@/lib/security-severity";
@@ -27,8 +25,8 @@ export type FixProject = { id: string; name: string };
  */
 export type FixOptions = { projects: FixProject[]; projectId: string | null; site: string; match: string | null };
 export type FixOutcome =
-  | { ok: true; created: number; reused: number; coins: number; issues: { resultId: string; number: number; href: string }[] }
-  | { ok: false; error: string; canBorrow?: boolean };
+  | { ok: true; created: number; reused: number; issues: { resultId: string; number: number; href: string }[] }
+  | { ok: false; error: string };
 
 type Client = { userId: string; organisationId: string; superAdmin: boolean };
 type Check = { postedAt: Date | null; projectId: string | null };
@@ -123,21 +121,6 @@ export async function sendCheckFindings(
       return { ok: false, error: "One or more selected findings are unavailable in this check." };
     }
 
-    // The findings being sent are paid for in Ziks from the client's wallet, in this same transaction, all in one
-    // payment whichever scan found them. Short of Ziks, nothing is charged, unlocked or created.
-    let paid;
-    try {
-      const sources = [...new Set(results.map((result) => result.checkId))];
-      paid = await payForFindings(tx, client.userId, sources, results.filter((result) => !result.finding).map((result) => result.id));
-    } catch (error) {
-      if (error instanceof CoinError && error.code === "closed") return { ok: false, error: "These findings changed while you were sending them. Try again." };
-      throw error;
-    }
-    if (!paid.ok) {
-      return { ok: false, error: `You need ${paid.needed.toLocaleString("en-US")} Ziks to send these findings and have ${paid.balance.toLocaleString("en-US")}. Buy Ziks on your Ziks page.`, canBorrow: paid.canBorrow };
-    }
-    const { coins } = paid;
-
     let created = 0;
     const issues: { resultId: string; number: number; href: string }[] = [];
     for (const result of results) {
@@ -148,7 +131,7 @@ export async function sendCheckFindings(
       if (number !== undefined) issues.push({ resultId: result.id, number, href: issuePath(refOf(project), number) });
     }
     if (!check.projectId) await tx.securityCheck.update({ where: { id: checkId }, data: { projectId } });
-    return { ok: true, created, reused: results.length - created, coins, issues };
+    return { ok: true, created, reused: results.length - created, issues };
   }, { timeout: 30_000, isolationLevel: "ReadCommitted" });
 }
 

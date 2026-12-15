@@ -44,7 +44,7 @@ export async function saveSiteMessage(organisationId: string, userId: string, ta
 export type ScanProgressNote = { status: SecurityCheckStatus; done: number; total: number };
 
 /** What the report side says: ready with its counts, or still being checked (and where it's got to). */
-type ReportNote = { posted: boolean; findings: number; unlocked: number; progress?: ScanProgressNote };
+type ReportNote = { posted: boolean; findings: number; progress?: ScanProgressNote };
 
 function quickCounts(quick: PreviewSummary): string {
   const counts = (["critical", "high", "medium", "low"] as const).filter((s) => quick.counts[s]).map((s) => `${quick.counts[s]} ${s}`).join(", ");
@@ -52,7 +52,7 @@ function quickCounts(quick: PreviewSummary): string {
 }
 
 function reportLine(report: ReportNote): string {
-  if (report.posted) return `Agents' report: ready, ${report.findings} findings, ${report.unlocked} unlocked.`;
+  if (report.posted) return `Agents' report: ready, ${report.findings} findings.`;
   const progress = report.progress;
   if (!progress) return "Agents' report: agents are still checking it.";
   const parts = progress.total ? `, ${progress.done} of ${progress.total} parts done` : "";
@@ -80,7 +80,7 @@ const SCAN_SELECT = {
   status: true,
   postedAt: true,
   target: { select: { id: true, kind: true, value: true, previewSummary: true } },
-  results: { select: { unlockedAt: true } },
+  _count: { select: { results: true } },
   items: { select: { status: true } },
 } satisfies Prisma.SecurityCheckSelect;
 
@@ -88,8 +88,7 @@ function reportOf(check: Prisma.SecurityCheckGetPayload<{ select: typeof SCAN_SE
   const { done, total } = partsProgress(check.items);
   return {
     posted: check.postedAt !== null,
-    findings: check.results.length,
-    unlocked: check.results.filter((r) => r.unlockedAt !== null).length,
+    findings: check._count.results,
     progress: { status: check.status, done, total },
   };
 }

@@ -1,6 +1,6 @@
 {
   "name": "issue-tracker",
-  "version": "0.1.458",
+  "version": "0.1.459",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3001",
@@ -19,7 +19,6 @@
     "db:migrate": "prisma migrate deploy",
     "db:generate": "node scripts/dev/prisma-generate.mjs",
     "db:scenario:agents-dock": "tsx --env-file=.env scripts/dev/scenario-agents-dock.ts",
-    "db:coins:accounts": "tsx --env-file=.env scripts/dev/coins-accounts.ts",
     "db:fixtures": "tsx --env-file=.env scripts/dev/fixtures/run.ts",
     "db:pipeline-cleanup": "tsx --env-file=.env scripts/pipeline-cleanup.ts",
     "db:fill-agent-profiles": "tsx --env-file=.env scripts/dev/fill-agent-profiles.ts",

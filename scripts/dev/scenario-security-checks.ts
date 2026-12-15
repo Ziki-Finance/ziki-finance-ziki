@@ -1,16 +1,15 @@
 /**
  * Local scenario: four security checks in the Demo workspace, so the check
- * page (progress, report, unpaid teaser) can be worked on before the engine
+ * page (progress, report) can be worked on before the engine
  * that fills them in lands (#security-checks, part 4).
  *
  *   pnpm db:scenario:security-checks
  *
  * - a website still waiting for its owner to prove it is theirs
- * - a website mid-check and unpaid: some parts done, problems found so far
- * - a repo finished and paid: the full report, with two problems already moved
- *   to the client's app (one Live and checked again, one In progress)
- * - a server finished and unpaid with no critical problem: the teaser shows
- *   the worst one found instead
+ * - a website mid-check: some parts done, problems found so far
+ * - a repo finished: the full report, with two problems already moved to the
+ *   client's app (one Live and checked again, one In progress)
+ * - a server finished with no critical problem, none moved yet
  *
  * Additive only: it never resets or reseeds. Its rows have fixed ids
  * (`scn-sc-*`), and a rerun deletes and recreates just these targets, their
@@ -20,7 +19,6 @@
  * prints each check's address.
  */
 import { PrismaClient, type SecurityCheckItemStatus, type SecurityCheckStatus, type SecuritySeverity, type SecurityTargetKind } from "@prisma/client";
-import { SEVERITY_PRICE } from "../../lib/security-checks";
 import type { PreviewSummary } from "../../lib/security-checks/preview-summary";
 
 const ORGANISATION_SLUG = "demo";
@@ -48,11 +46,8 @@ type Scenario = {
   value: string;
   verified: boolean;
   status: SecurityCheckStatus;
-  paid: boolean;
   /** Ziki's summary; a done check is posted with it. The page shows one line, the PDF all of it. */
   summary?: string;
-  /** How many of its first parts' problems the client has unlocked (12 Nov plan: per-finding unlocks). */
-  unlockParts?: number;
   /** The quick scan saved when the asset was added (14 Nov plan): shown on the report until it is posted. */
   quickScan?: PreviewSummary;
   parts: Part[];
@@ -74,8 +69,8 @@ function websiteQuickScan(target: string): PreviewSummary {
       { area: "cookies", label: "Cookies", problems: 1 },
     ],
     rows: [
-      { severity: "medium", area: "cookies", price: SEVERITY_PRICE.medium, label: "Cookies", title: "Session cookie can be read by scripts" },
-      { severity: "low", area: "headers", price: SEVERITY_PRICE.low, label: "Security headers", title: "No Strict-Transport-Security header" },
+      { severity: "medium", area: "cookies", label: "Cookies", title: "Session cookie can be read by scripts" },
+      { severity: "low", area: "headers", label: "Security headers", title: "No Strict-Transport-Security header" },
     ],
   };
 }
@@ -108,7 +103,6 @@ const SCENARIOS: Scenario[] = [
     value: "shop.example.test",
     verified: false,
     status: "awaiting_ownership",
-    paid: false,
     quickScan: websiteQuickScan("shop.example.test"),
     parts: [],
   },
@@ -120,7 +114,6 @@ const SCENARIOS: Scenario[] = [
     value: "blog.example.test",
     verified: true,
     status: "checking",
-    paid: false,
     quickScan: websiteQuickScan("blog.example.test"),
     parts: [
       { title: "Login form: rate limits", status: "done", problems: [LOGIN_RATE_LIMIT] },
@@ -145,17 +138,15 @@ const SCENARIOS: Scenario[] = [
     ],
   },
   {
-    key: "paid",
+    key: "moved",
     label: "Finished, 2 moved to the app",
     kind: "repo",
     input: "https://github.com/acme/web-app",
     value: "acme/web-app",
     verified: true,
     status: "done",
-    paid: true,
     summary:
       "We checked 6 parts of acme/web-app and found 4 problems: 1 critical, 1 high, 1 medium and 1 low. Start with the critical one: a live payment key is in the code, so anyone with the repository can use it. The medium and low ones are quick to fix and can follow this week.",
-    unlockParts: 2,
     parts: [
       {
         title: "Secrets committed to the repository",
@@ -191,7 +182,6 @@ const SCENARIOS: Scenario[] = [
     value: "203.0.113.10",
     verified: true,
     status: "done",
-    paid: false,
     summary:
       "We checked 4 parts of 203.0.113.10 and found 3 problems: 1 high, 1 medium and 1 low. Start with the high one.",
     parts: [
@@ -262,9 +252,6 @@ async function main() {
           targetId,
           requestedById: owner.id,
           status: scenario.status,
-          priceCoins: 5000,
-          free: true,
-          paidAt: scenario.paid ? new Date(now - 90 * MIN) : null,
           startedAt: scenario.verified ? started : null,
           finishedAt: scenario.status === "done" ? new Date(now - 30 * MIN) : null,
           // Done means the collated report is posted (#648): only then does the client see results.
@@ -311,8 +298,6 @@ async function main() {
               checkId,
               itemId,
               ...problem,
-              priceCoins: SEVERITY_PRICE[problem.severity],
-              unlockedAt: index < (scenario.unlockParts ?? 0) ? new Date(now - 20 * MIN) : null,
               createdAt: new Date(createdAt.getTime() + 20 * MIN),
             },
           });
@@ -321,20 +306,20 @@ async function main() {
       console.log(`${scenario.label.padEnd(32)} http://localhost:3001/security/checks/${checkId}`);
     }
 
-    await sendPaidProblemsToZiki(db, organisation.id, owner.id, now);
+    await sendMovedProblemsToZiki(db, organisation.id, owner.id, now);
   } finally {
     await db.$disconnect();
   }
 }
 
 /**
- * As if the client had used Fix on Ziki on the paid check (part 5 isn't built
+ * As if the client had used Fix on Ziki on the finished repo check (part 5 isn't built
  * yet): its critical problem becomes a finding whose issue is Live and was
  * checked again, and its high one a finding whose issue is In progress. The
  * findings borrow two of the Demo workspace's existing issues, so the check
  * page can show the fix line, the tabs and "Checked again by".
  */
-async function sendPaidProblemsToZiki(db: PrismaClient, organisationId: string, ownerId: string, now: number) {
+async function sendMovedProblemsToZiki(db: PrismaClient, organisationId: string, ownerId: string, now: number) {
   const issueWith = (status: "resolved" | "in_progress") =>
     db.bug.findFirst({
       where: { organisationId, isDeleted: false, status, securityFinding: null },
@@ -342,8 +327,8 @@ async function sendPaidProblemsToZiki(db: PrismaClient, organisationId: string, 
       select: { id: true, projectId: true },
     });
   const sends = [
-    { resultId: `${P}-item-paid-1-result-1`, issue: await issueWith("resolved"), recheck: true },
-    { resultId: `${P}-item-paid-2-result-1`, issue: await issueWith("in_progress"), recheck: false },
+    { resultId: `${P}-item-moved-1-result-1`, issue: await issueWith("resolved"), recheck: true },
+    { resultId: `${P}-item-moved-2-result-1`, issue: await issueWith("in_progress"), recheck: false },
   ];
   for (const [index, send] of sends.entries()) {
     if (!send.issue) {

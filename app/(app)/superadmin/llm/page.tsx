@@ -49,7 +49,7 @@ export default async function LlmBudgetPage({ searchParams }: { searchParams: Pr
           Every call Ziki&apos;s LLM makes for an organisation (writing up ideas from the web form and from{" "}
           <span className="font-mono">POST /api/v1/issues/llm-structured</span>) is charged to that organisation&apos;s
           allowance for the UTC day, at the prices saved below. With no allowance or no price, no call is made.
-          An organisation is paying while one of its owners has a paid-up Ziki plan.
+          An organisation gets the paid allowance on Startup or Business (Plans).
         </p>
       </div>
 

@@ -7,7 +7,6 @@ export const SETTINGS_TABS = [
   { id: "details", label: "Details", access: "admin" },
   { id: "notes", label: "Project notes", access: "member" },
   { id: "code", label: "Code", access: "admin" },
-  { id: "rewards", label: "Rewards", access: "admin" },
   { id: "workflow", label: "Workflow", access: "admin" },
 ] as const;
 

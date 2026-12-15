@@ -75,7 +75,6 @@ async function typeIn(tx: Prisma.TransactionClient, organisationId: string, type
  * - Its type becomes the one of the same name; its marketing asset stays behind.
  * - Links to tickets that stay (parent, sub-tickets, blockers, duplicates, the linked product issue) are cut.
  * - Its files count towards the other organisation's storage, and are refused when they don't fit.
- * Points and earnings already written stay with the organisation that paid them.
  */
 async function crossOrganisations(
   tx: Prisma.TransactionClient,

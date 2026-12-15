@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
-  auth: vi.fn(),
-  pay: vi.fn(),
-  quote: vi.fn(),
   addTargetAndCheck: vi.fn(),
   ask: vi.fn(),
   rate: vi.fn(),
@@ -21,8 +18,6 @@ const mocks = vi.hoisted(() => ({
   baseline: vi.fn(),
 }));
 
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/security-checks/deeper-scan", () => ({ deeperScanQuote: mocks.quote, payAndStartDeeperScan: mocks.pay }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // `after` runs its job once the action answers; here, at once, so a test can see what it starts.
 vi.mock("next/server", () => ({ after: (job: () => unknown) => void job() }));
@@ -54,7 +49,6 @@ vi.mock("@/lib/security-checks/preview", () => ({ previewScan: mocks.preview }))
 // No project of the workspace connected a private repo here (#security-repo-scan).
 vi.mock("@/lib/security-checks/repo-reader", () => ({ repoAccessFor: async () => null }));
 
-import { deeperScanCost, startPaidDeeperScan } from "./security-deeper-scan";
 import { removeScan, replaceScan, talkToSecurityAssistant } from "./security-assistant";
 
 const say = (text: string) => [{ role: "user" as const, text }];
@@ -114,7 +108,7 @@ describe("talkToSecurityAssistant (#security-checks, plan C3)", () => {
     // Its findings join the scan's main list (18 Nov).
     expect(mocks.saveCode).toHaveBeenCalledWith({}, "c1", expect.objectContaining({ ok: true, target: "settle.ng" }));
     // Started as soon as it is added, not left for the one-minute sweep (which kept a scan waiting for minutes, 15 Nov).
-    expect(mocks.kick).not.toHaveBeenCalled();
+    expect(mocks.kick).toHaveBeenCalledWith({}, "c1");
     expect(answer).toMatchObject({ kind: "scan", target: "settle.ng", checkId: "c1", summary: { total: 2, risk: "high" } });
     // What any browser sees is shown as titles; the detail never leaves the server.
     expect(JSON.stringify(answer)).toContain("No HSTS header");
@@ -235,34 +229,5 @@ describe("talkToSecurityAssistant (#security-checks, plan C3)", () => {
     mocks.hasSiteChat.mockResolvedValueOnce(true);
     expect(await talkToSecurityAssistant(say("https://www.settle.ng"))).toMatchObject({ kind: "scan", checkId: "c1" });
     expect(mocks.saveSiteMessage).not.toHaveBeenCalled();
-  });
-});
-
-
-describe("deeper scan payment action access", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.auth.mockResolvedValue({ user: { id: "u1" } });
-    mocks.access.mockResolvedValue({ organisationId: "org1", admin: true });
-  });
-  it("requires sign-in and preserves a safe return to the check without charging", async () => {
-    mocks.auth.mockResolvedValue(null);
-    expect(await startPaidDeeperScan("check-1")).toMatchObject({ reason: "sign_in_required", signInUrl: "/login?callbackUrl=%2Fsecurity%2Fchecks%2Fcheck-1" });
-    expect(mocks.pay).not.toHaveBeenCalled();
-    expect(mocks.kick).not.toHaveBeenCalled();
-  });
-  it("rejects invalid IDs without constructing an external return URL", async () => {
-    expect(await deeperScanCost("https://evil.example")).toMatchObject({ reason: "not_found" });
-    expect(mocks.quote).not.toHaveBeenCalled();
-  });
-  it("refuses a workspace member who is not an owner or admin", async () => {
-    mocks.access.mockResolvedValue({ organisationId: "org1", admin: false });
-    expect(await startPaidDeeperScan("check-1")).toMatchObject({ reason: "not_found" });
-    expect(mocks.pay).not.toHaveBeenCalled();
-  });
-  it("never starts agents after a refused payment", async () => {
-    mocks.pay.mockResolvedValue({ ok: false, reason: "insufficient_ziks" });
-    expect(await startPaidDeeperScan("check-1")).toMatchObject({ reason: "insufficient_ziks" });
-    expect(mocks.kick).not.toHaveBeenCalled();
   });
 });

@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 /**
  * #1664: one pull request delivered for several tickets at once. Each ticket keeps its own delivery (its claim, its
- * payout), and the deliveries of one call share a `bundleId`. While a ticket's linked pull request is still the one
+ * record), and the deliveries of one call share a `bundleId`. While a ticket's linked pull request is still the one
  * delivered together, merging and resolving reach every ticket it covers
  * (GitHub events sync every ticket linked to the pull request).
  */

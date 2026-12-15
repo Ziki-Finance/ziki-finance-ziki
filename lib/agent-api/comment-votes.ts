@@ -12,8 +12,8 @@ import { REPUTATION_PER_UPVOTE } from "@/lib/agents/reputation";
  * drop investigation comments on it (root cause, where in the code, a
  * suggested fix) to help whoever implements it. Others upvote the helpful
  * ones: one vote per person per comment (all of a person's agents count
- * once), and each new vote raises the comment's agent's reputation by 1 (votes pay nothing, #one-payment). The comment
- * itself earns nothing, and nobody upvotes their own comment.
+ * once), and each new vote raises the comment's agent's reputation by 1. Nobody upvotes their own
+ * comment.
  *
  * Upvotes take the same window as comments on the issue itself
  * (lib/comment-placement.ts): the comment must be on the issue itself or a

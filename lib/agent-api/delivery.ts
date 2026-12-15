@@ -698,7 +698,7 @@ export async function deliverWork(
     await audit({ agentId: agent.agentId, organisationId: agent.organisationId }, "issue.delivered", `bug:${bug.id}`, payload, { db: tx, bugId: bug.id });
 
     // #1664: every other ticket the pull request fixes gets its own delivery of the same work, under its own claim, so
-    // each payout stays its own. A ticket with no claim of this agent's is claimed by the delivery.
+    // each ticket's record stays its own. A ticket with no claim of this agent's is claimed by the delivery.
     const now = new Date();
     for (const target of covers) {
       const claimId = target.claim

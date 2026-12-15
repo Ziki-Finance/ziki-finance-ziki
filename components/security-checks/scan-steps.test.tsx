@@ -21,31 +21,22 @@ describe("ScanSteps (18 Nov call: each scan on its own page)", () => {
   });
 });
 
-describe("ScanSteps: the code scan, connect first, pay later (18 Nov call)", () => {
-  it("opens the Code scan page at any time, even before the deeper scan is paid for", () => {
-    const html = renderToStaticMarkup(<ScanSteps quickFound={9} phase="planning" done={0} total={0} checkId="c1" paymentRequired />);
+describe("ScanSteps: the code scan (18 Nov call)", () => {
+  it("opens the Code scan page at any time, even while the deeper scan is planning", () => {
+    const html = renderToStaticMarkup(<ScanSteps quickFound={9} phase="planning" done={0} total={0} checkId="c1" />);
     expect(html).toContain('href="/security/checks/c1/code"');
   });
 
   it("always opens the website's own Code scan page, and says in plain words where the code scan stands", () => {
-    const step = (codeScan: { checkId: string; paid: boolean; finished: boolean; found: number } | null) =>
+    const step = (codeScan: { checkId: string; finished: boolean; stopped?: boolean; found: number } | null) =>
       renderToStaticMarkup(<ScanSteps quickFound={9} phase="done" done={9} total={9} checkId="c1" codeScan={codeScan} />);
     expect(step(null)).toContain("Not started");
-    const connected = step({ checkId: "code1", paid: false, finished: false, found: 2 });
+    const connected = step({ checkId: "code1", finished: false, found: 2 });
     expect(connected).toContain('href="/security/checks/c1/code"');
     expect(connected).not.toContain('href="/security/checks/code1"');
-    // Connecting gives a first look, not the whole code scan; a paid full check shows while it runs.
-    expect(connected).toContain("First look done");
-    expect(step({ checkId: "code1", paid: true, finished: false, found: 2 })).toContain("Full check running");
-  });
-});
-
-describe("ScanSteps before the deeper scan is paid for", () => {
-  it("says the deeper scan isn't started, with no Start, no price and no Connect code on the steps", () => {
-    const html = renderToStaticMarkup(<ScanSteps quickFound={9} phase="planning" done={0} total={0} checkId="c1" paymentRequired />);
-    expect(html).toContain("Not started");
-    expect(html).not.toContain(">Start<");
-    expect(html).not.toContain("Ziks");
-    expect(html).not.toContain("Connect code");
+    // Agents start reading the code as soon as it's connected.
+    expect(connected).toContain("Full check running");
+    expect(step({ checkId: "code1", finished: true, found: 2 })).toContain("Done");
+    expect(step({ checkId: "code1", finished: false, stopped: true, found: 2 })).toContain("(stopped)");
   });
 });

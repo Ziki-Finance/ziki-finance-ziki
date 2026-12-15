@@ -175,7 +175,7 @@ export async function previewScan(
   if (!parsed.ok) return { ok: false, reason: parsed.error };
   const { kind, value } = parsed.target;
 
-  // `fresh` skips the 10-minute reuse: a fix was paid for since the last look (#security-rescan, 17 Nov), so look again.
+  // `fresh` skips the 10-minute reuse: a finding was sent to be fixed since the last look (#security-rescan, 17 Nov), so look again.
   // A private repo's result is kept apart, so a visitor without access never gets it from the cache.
   const cacheKey = `${kind}:${value}:${repoAccess?.installationId ?? "public"}`;
   const cached = cache.get(cacheKey);

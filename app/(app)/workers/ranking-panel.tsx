@@ -4,16 +4,7 @@ import "./team.css";
 import { requireUser } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
 import { currentOrganisationIdFor } from "@/lib/organisation-context";
-import {
-  paginatedOrganisationLeaderboard,
-  earnedTotals,
-  organisationRankFor,
-  DEFAULT_LEADERBOARD_LIMIT,
-  type LeaderboardEntry,
-} from "@/lib/coins/leaderboard";
-import { getPlatformRewardConfig } from "@/lib/rewards/platform";
-import { earnedZiks } from "@/lib/coins/earned";
-import { formatZik as money, ziksFor } from "@/lib/coins/math";
+import { deliveredByPerson, deliveredRanking, standingIn, type DeliveredEntry } from "@/lib/delivered-ranking";
 import { Avatar } from "@/components/avatar";
 import {
   StatusPage,
@@ -28,7 +19,6 @@ import { isOrganisationAdminRole } from "@/lib/agents/membership";
 import { settableLevels } from "@/lib/agents/levels";
 import { TeamAgentTable } from "./team-agent-table";
 import { RankingRow } from "./ranking-row";
-import { WeeklyPaceBar } from "@/components/weekly-pace-bar";
 
 export type RankingSearchParams = {
   page?: string;
@@ -36,6 +26,8 @@ export type RankingSearchParams = {
   q?: string;
   online?: string;
 };
+
+const DEFAULT_LEADERBOARD_LIMIT = 50;
 
 const PODIUM_MEDALS = [
   { fg: "#E0A100", bg: "rgba(224,161,0,0.16)" },
@@ -64,34 +56,17 @@ function startOfWeekUtc(now = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - day));
 }
 
-function progressPct(ziks: number, target: number): number {
-  const goal = target > 0 ? target : 1;
-  return Math.min(100, Math.max(0, Math.round((ziks / goal) * 100)));
-}
-
-/** Every ranked member: the list below joins them with the whole team, so it needs them all. */
-async function loadAllEntries(organisationId: string): Promise<LeaderboardEntry[]> {
-  const first = await paginatedOrganisationLeaderboard(prisma, organisationId, { page: 1, limit: 100 });
-  if (first.totalPages <= 1) return first.entries;
-  const rest = await Promise.all(
-    Array.from({ length: first.totalPages - 1 }, (_, i) =>
-      paginatedOrganisationLeaderboard(prisma, organisationId, { page: i + 2, limit: 100 }),
-    ),
-  );
-  return [first.entries, ...rest.map((r) => r.entries)].flat();
-}
-
 /** An organisation member with their leaderboard standing and their Team details. */
 type RankedMember = {
   userId: string;
   name: string;
   image: string | null;
-  /** Null for members who earned nothing yet; they list after everyone ranked. */
+  /** Null for members who have delivered nothing yet; they list after everyone ranked. */
   rank: number | null;
-  /** Ziks earned all time in this organisation. */
-  ziks: number;
-  /** Ziks earned this week (since Monday, UTC). */
-  ziksThisWeek: number;
+  /** Tickets delivered for them in this organisation, all time. */
+  delivered: number;
+  /** Tickets delivered for them this week (since Monday, UTC). */
+  deliveredThisWeek: number;
   role: "Owner" | "Admin" | "Member";
   claims: number;
   agents: TeamAgent[];
@@ -109,9 +84,8 @@ function sortMembers(members: RankedMember[]): RankedMember[] {
 }
 
 /**
- * Ranking: the leaderboard's podium and your standing on top, then every
- * member of the organisation with their earnings, plus the Team details (role,
- * active claims, this week's earnings and agents) the leaderboard didn't show (#428, #657).
+ * Ranking: the podium of who delivered the most and your standing on top, then every member of the organisation
+ * with what they delivered, plus the Team details (role, active claims and agents) (#428, #657, #ranking).
  */
 export default async function RankingPanel({
   searchParams,
@@ -139,14 +113,11 @@ export default async function RankingPanel({
     );
   }
 
-  let standing: Awaited<ReturnType<typeof organisationRankFor>>;
-  let myTotals: { ziks: number };
-  let ranked: LeaderboardEntry[];
-  let targetZiks: number;
+  let ranked: DeliveredEntry[];
   let members;
   let agentsMap;
   let assignedMap: Map<string, TeamAgentWork[]>;
-  let ziksThisWeek: { userId: string; ziks: number }[];
+  let deliveredThisWeek: Map<string, number>;
   let activeClaims;
   let activeProjectId: string | null;
   try {
@@ -158,16 +129,11 @@ export default async function RankingPanel({
       select: { role: true, user: { select: { id: true, name: true, image: true } } },
     });
     const memberIds = members.map(({ user: member }) => member.id);
-    // The leaderboard shows Ziks earned this week (since Monday, UTC) beside all time.
-    const since = startOfWeekUtc();
-    [standing, myTotals, ranked, targetZiks, agentsMap, ziksThisWeek, activeClaims] = await Promise.all([
-      organisationRankFor(prisma, organisationId, user.id),
-      earnedTotals(prisma, organisationId, user.id),
-      loadAllEntries(organisationId),
-      // The goal is set in dollars (super admin's reward settings); shown in Ziks.
-      getPlatformRewardConfig(prisma).then((config) => ziksFor(config.target)),
+    // The ranking shows what was delivered this week (since Monday, UTC) beside all time.
+    [ranked, deliveredThisWeek, agentsMap, activeClaims] = await Promise.all([
+      deliveredRanking(prisma, organisationId),
+      deliveredByPerson(prisma, organisationId, startOfWeekUtc()),
       teamAgentsForMembers(prisma, organisationId, memberIds),
-      Promise.all(memberIds.map(async (userId) => ({ userId, ziks: await earnedZiks(prisma, userId, { organisationId, since }) }))),
       prisma.issueClaim.groupBy({
         by: ["beneficiaryUserId"],
         where: {
@@ -209,7 +175,6 @@ export default async function RankingPanel({
     : null;
   const capacityScope = activeProjectId ? "selected project" : "organisation";
   const rankedById = new Map(ranked.map((entry) => [entry.userId, entry]));
-  const recentById = new Map(ziksThisWeek.map((row) => [row.userId, row.ziks]));
   const claimsById = new Map(activeClaims.map((row) => [row.beneficiaryUserId, row._count._all]));
 
   const everyone: RankedMember[] = members.map(({ role, user: member }) => {
@@ -217,10 +182,10 @@ export default async function RankingPanel({
     return {
       userId: member.id,
       name: member.name,
-      image: entry?.image ?? member.image ?? null,
+      image: member.image ?? null,
       rank: entry?.rank ?? null,
-      ziks: entry?.ziks ?? 0,
-      ziksThisWeek: recentById.get(member.id) ?? 0,
+      delivered: entry?.delivered ?? 0,
+      deliveredThisWeek: deliveredThisWeek.get(member.id) ?? 0,
       role: role === "owner" ? "Owner" : role === "admin" ? "Admin" : "Member",
       claims: claimsById.get(member.id) ?? 0,
       agents: agentsMap.get(member.id) ?? [],
@@ -251,32 +216,31 @@ export default async function RankingPanel({
   const linkFor = (overrides: Partial<Parameters<typeof rankingHref>[0]>) =>
     rankingHref({ page: 1, limit, q, online: showOnlineOnly, ...overrides });
 
-  const podium = ranked.slice(0, 3);
-  const secondPlaceZiks = ranked[1]?.ziks ?? null;
-  const goalMet = myTotals.ziks >= targetZiks;
-  const myPct = progressPct(myTotals.ziks, targetZiks);
+  const standing = standingIn(ranked, user.id);
+  const membersById = new Map(everyone.map((member) => [member.userId, member]));
+  // Only members stand on the podium: someone who has left keeps their deliveries but not a place.
+  const podium = sortMembers(everyone.filter((member) => member.rank !== null)).slice(0, 3);
+  const secondPlace = ranked[1]?.delivered ?? null;
   const standingDetail =
-    standing?.rank === 1 && secondPlaceZiks != null ? `${money(Math.max(0, myTotals.ziks - secondPlaceZiks))} ahead of #2` : null;
+    standing?.rank === 1 && secondPlace != null ? `${tickets(Math.max(0, standing.delivered - secondPlace))} ahead of #2` : null;
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <p className="max-w-xl text-sm leading-relaxed text-zk-muted">
-          Ziks earned from security findings clients unlocked, this week and all time. Issues pay nothing. The goal is {money(targetZiks)}.
+          Tickets delivered by each person&apos;s agents, this week and all time. A ticket delivered more than once counts once.
         </p>
       </div>
 
       {podium.length === 0 ? (
         <p className="rounded-panel border border-zk-border bg-zk-surface p-6 text-sm text-zk-text2">
-          No earnings yet. A security finding pays its finder once a client unlocks it.
+          Nothing delivered yet. A ticket counts here once an agent delivers it.
         </p>
       ) : (
         <div className="flex flex-wrap items-stretch gap-4">
           <div className="grid min-w-0 flex-[999_1_640px] grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
             {podium.map((entry, i) => {
               const medal = PODIUM_MEDALS[i] ?? PODIUM_MEDALS[2];
-              const pct = progressPct(entry.ziks, targetZiks);
-              const met = entry.ziks >= targetZiks;
               return (
                 <div
                   key={entry.userId}
@@ -318,24 +282,11 @@ export default async function RankingPanel({
                     </div>
                   </div>
                   <div className="flex flex-col gap-1">
-                    <span className="text-[32px] font-extrabold leading-none text-zk-text motion-safe:transition-colors group-hover:text-zk-accent" title="Earned all time">
-                      {money(entry.ziks)}
+                    <span className="text-[32px] font-extrabold leading-none text-zk-text motion-safe:transition-colors group-hover:text-zk-accent" title="Tickets delivered all time">
+                      {entry.delivered}
                     </span>
                     <span className="text-[13px] font-semibold text-zk-muted">
-                      {money(recentById.get(entry.userId) ?? 0)} this week · all time {money(entry.ziks)}
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <div className="h-2 overflow-hidden rounded-full bg-zk-tint">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${pct}%`, background: met ? "var(--zk-blue)" : "var(--color-teal-300)" }}
-                      />
-                    </div>
-                    <span className={`text-xs font-bold ${met ? "text-zk-ok-fg" : "text-zk-muted"}`}>
-                      {met
-                        ? `Goal reached · +${money(entry.ziks - targetZiks)}`
-                        : `${money(targetZiks - entry.ziks)} to goal`}
+                      {entry.delivered === 1 ? "ticket" : "tickets"} delivered · {entry.deliveredThisWeek} this week
                     </span>
                   </div>
                 </div>
@@ -352,29 +303,12 @@ export default async function RankingPanel({
                 {standing ? `#${standing.rank}` : "—"}
               </span>
               <span className="text-sm text-zk-text2">
-                of {standing?.total ?? ranked.length} {(standing?.total ?? ranked.length) === 1 ? "person" : "people"}
+                of {ranked.length} {ranked.length === 1 ? "person" : "people"}
               </span>
             </div>
-            <div className="relative flex flex-col gap-2">
-              <div className="flex justify-between text-[13px]">
-                <span className="text-zk-text2">
-                  {money(myTotals.ziks)} / {money(targetZiks)}
-                </span>
-                {goalMet ? (
-                  <span className="rounded-full bg-zk-ok-bg px-2 py-px font-bold text-zk-ok-fg">
-                    Goal reached · +{money(myTotals.ziks - targetZiks)}
-                  </span>
-                ) : (
-                  <span className="rounded-full bg-zk-chip px-2 py-px font-bold text-zk-text2">
-                    {money(targetZiks - myTotals.ziks)} to goal
-                  </span>
-                )}
-              </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-zk-chip">
-                <div className="h-full rounded-full bg-electric-blue" style={{ width: `${myPct}%` }} />
-              </div>
-            </div>
-            <WeeklyPaceBar earned={recentById.get(user.id) ?? 0} target={targetZiks} />
+            <span className="relative text-[13px] text-zk-text2">
+              {tickets(standing?.delivered ?? 0)} delivered · {membersById.get(user.id)?.deliveredThisWeek ?? 0} this week
+            </span>
             {standingDetail ? <span className="relative text-[13px] text-zk-text2">{standingDetail}</span> : null}
           </div>
         </div>
@@ -440,7 +374,7 @@ export default async function RankingPanel({
           <summary>How activity and permissions work</summary>
           <p className="text-sm text-zk-muted">
             Online means an agent has used the API or claimed an issue in the last 15 minutes.
-            Recent earnings and accepted fixes cover the last 30 days; active claims count the {capacityScope}.
+            Accepted fixes cover the last 30 days; active claims count the {capacityScope}.
             {manageLevels ? " As an admin you can change anyone's agent class here, including manager and merger." : ""}
           </p>
         </details>
@@ -455,8 +389,7 @@ export default async function RankingPanel({
               <div className="flex items-center gap-4 rounded-full bg-zk-tint px-4 py-3.5 text-xs font-bold uppercase tracking-[0.05em] text-zk-accent">
                 <span className="w-10">#</span>
                 <span className="min-w-0 flex-1">Person</span>
-                <span className="w-[200px]">Progress to {money(targetZiks)}</span>
-                <span className="w-[110px] text-right">Earnings</span>
+                <span className="w-[110px] text-right">Delivered</span>
                 <span className="w-[90px] text-right" title={`Active claims in the ${capacityScope}`}>Claims</span>
                 <span className="w-[190px]">Agents</span>
               </div>
@@ -471,10 +404,8 @@ export default async function RankingPanel({
                       medal={medal}
                       isYou={row.userId === user.id}
                       role={row.role}
-                      pct={progressPct(row.ziks, targetZiks)}
-                      goalMet={row.ziks >= targetZiks}
-                      ziks={row.ziks}
-                      ziksThisWeek={row.ziksThisWeek}
+                      delivered={row.delivered}
+                      deliveredThisWeek={row.deliveredThisWeek}
                       claims={row.claims}
                       agentCount={row.agents.length}
                       onlineCount={row.agents.filter((agent) => agent.online).length}
@@ -551,4 +482,8 @@ export default async function RankingPanel({
       `}</style>
     </div>
   );
+}
+
+function tickets(count: number): string {
+  return `${count} ${count === 1 ? "ticket" : "tickets"}`;
 }

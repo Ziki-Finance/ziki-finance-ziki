@@ -1,34 +1,31 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { CODE_SCAN_PRICE_ZIKS, freeScanAllowed, freeScanMonthStart, ownershipProofRequired } from "@/lib/security-checks";
-import { newOwnershipToken, refusedMessage } from "./entry";
+import { ownershipProofRequired } from "@/lib/security-checks";
+import { newOwnershipToken } from "./entry";
 import { parseSecurityTarget } from "./target";
 
 /**
- * Connect code (#security-code-scan; 18 Nov call, Mark: "connect to their code… without asking them for money yet"):
- * from a website scan's Code scan page, the person names their code, for free. The repo becomes its own target with
- * an unpaid scan linked to the website's (`codeScanForId`), and Ziki's free quick check of the repo is saved on it
- * (the caller runs it), so its page shows what was found before anything is paid. Its second page asks for
- * CODE_SCAN_PRICE_ZIKS before agents read the code (lib/security-checks/deeper-scan.ts). Two ways to name it
- * (Chloe's two options):
+ * Connect code (#security-code-scan, 18 Nov call): from a website scan's Code scan page, the person names their code.
+ * The repo becomes its own target with a scan linked to the website's (`codeScanForId`). Ziki's quick check of the repo is saved on it (the caller runs it), and
+ * agents start reading the code straight away. Two ways to name it (Chloe's two options):
  * - **Read-only:** a public GitHub repo's link. Agents read it without signing in.
  * - **Connect GitHub and fix for me:** one of the workspace's projects with GitHub connected (`repoUrl` and the
  *   GitHub App). Its repo is scanned, and the scan's findings go to that project (`SecurityCheck.projectId`), where
  *   agents fix them in pull requests through the existing Move to your app flow.
- * A website scan gets one code scan (`codeScanForId` is unique), so a double click connects once. It never pays.
+ * A website scan gets one code scan (`codeScanForId` is unique), so a double click connects once.
  */
 
 export type CodeScanSource = { kind: "link"; repo: string } | { kind: "project"; projectId: string };
 
 export type CodeScanOutcome =
   | { ok: true; checkId: string }
-  | { ok: false; reason: "not_found" | "bad_repo" | "no_github" | "already_connected" | "unreachable" | "limit"; error: string; checkId?: string };
+  | { ok: false; reason: "not_found" | "bad_repo" | "no_github" | "already_connected" | "unreachable"; error: string; checkId?: string };
 
 /** A project the person can send the code scan to: GitHub connected. */
 export type CodeProject = { id: string; name: string; repo: string };
 
-/** The repo a source names, before anything is stored, so the caller can run the free check on it first. */
+/** The repo a source names, before anything is stored, so the caller can run the quick check on it first. */
 export type NamedRepo = { repo: string; projectId: string | null };
 
 const NOT_FOUND = "That scan isn't in your scans.";
@@ -74,22 +71,9 @@ export async function nameRepo(organisationId: string, source: CodeScanSource): 
 }
 
 /**
- * Connecting is a free scan, so it counts towards the same free-scan limits as adding a site on the Security page
- * (entry.ts `addTargetAndCheck`; 23 Nov, Sheyi): one free scan per repo, and the workspace's monthly allowance. Null
- * when it may go ahead. Checked before Ziki reads the repo.
- */
-export async function connectRefusal(organisationId: string, repo: string, now = new Date()): Promise<string | null> {
-  const [targetFreeScans, workspaceFreeScansThisMonth] = await Promise.all([
-    prisma.securityCheck.count({ where: { organisationId, previousCheckId: null, target: { kind: "repo", value: repo } } }),
-    prisma.securityCheck.count({ where: { organisationId, previousCheckId: null, createdAt: { gte: freeScanMonthStart(now) } } }),
-  ]);
-  const answer = freeScanAllowed({ targetFreeScans, workspaceFreeScansThisMonth });
-  return answer.allowed ? null : refusedMessage(answer.reason, repo, now);
-}
-
-/**
- * Connects the code, free: stores the repo (once per workspace, like any target) and opens its unpaid scan, linked
- * to the website's. A second click, or another tab, finds the first one (`codeScanForId` is unique).
+ * Connects the code: stores the repo (once per workspace, like any target) and starts its scan, linked to the
+ * website's. A second click, or another tab, finds the first one (`codeScanForId`
+ * is unique).
  */
 export async function connectCode(organisationId: string, userId: string, checkId: string, named: NamedRepo): Promise<CodeScanOutcome> {
   const scan = await siteScan(organisationId, userId, checkId);
@@ -110,9 +94,6 @@ export async function connectCode(organisationId: string, userId: string, checkI
           requestedById: userId,
           projectId: named.projectId,
           codeScanForId: scan.id,
-          free: false,
-          // Not paid: its own page asks for this before agents start, and creating the row never starts them.
-          priceCoins: CODE_SCAN_PRICE_ZIKS,
           // No proof step while it's switched off (14 Nov plan); with it on, the repo is proven first.
           status: target.verifiedAt !== null || !ownershipProofRequired() ? "queued" : "awaiting_ownership",
         },

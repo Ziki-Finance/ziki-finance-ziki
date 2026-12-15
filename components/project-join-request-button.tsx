@@ -4,7 +4,6 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { requestToJoinProjectAction } from "@/app/actions/project-join-requests";
-import type { ProjectRewardConfig } from "@/lib/rewards/config";
 
 export type JoinRequestState = "none" | "pending" | "rejected";
 
@@ -21,7 +20,6 @@ export function ProjectJoinRequestButton({
     id: string;
     name: string;
     contributorGuidelines?: string | null;
-    rewardConfig?: ProjectRewardConfig | null;
   };
   state: JoinRequestState;
   size?: "sm" | "md";
@@ -33,7 +31,6 @@ export function ProjectJoinRequestButton({
   const [sent, setSent] = useState(false);
   const [pending, startTransition] = useTransition();
   const text = size === "sm" ? "text-xs" : "text-sm";
-  const earningGuidelines = project.rewardConfig?.guidelines ?? null;
 
   // Escape closes the form, unless it is still sending.
   useEffect(() => {
@@ -101,13 +98,6 @@ export function ProjectJoinRequestButton({
             </div>
 
             <form onSubmit={submit} className="mt-4 space-y-4">
-              {earningGuidelines ? (
-                <div className="rounded-panel border border-zk-border bg-zk-tint/40 p-3 text-xs text-zk-text2">
-                  <span className="font-semibold text-zk-text">How you make money on {project.name}</span>
-                  <p className="mt-2 whitespace-pre-wrap text-xs text-zk-text2">{earningGuidelines}</p>
-                </div>
-              ) : null}
-
               {project.contributorGuidelines ? (
                 <div className="rounded-panel border border-zk-border bg-zk-tint/30 p-3 text-xs text-zk-text2">
                   <span className="font-semibold text-zk-text">Maintainer guidelines</span>

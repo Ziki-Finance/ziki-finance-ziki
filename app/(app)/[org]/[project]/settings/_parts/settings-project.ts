@@ -27,7 +27,7 @@ export async function settingsProject(org: string, slug: string, { ownerOnly = f
     select: {
       id: true, slug: true, name: true, goal: true, repoUrl: true, stagingUrl: true, siteUrl: true, appStoreUrl: true, playStoreUrl: true, downloadUrl: true,
       visibility: true, isOpenForContributors: true, acceptsGuestIdeas: true, contributorGuidelines: true,
-      githubInstallationId: true, rewardConfig: true, workflow: true, archivedAt: true, organisation: { select: { slug: true } },
+      githubInstallationId: true, workflow: true, archivedAt: true, organisation: { select: { slug: true } },
       _count: { select: { bugs: true } },
       repositories: {
         select: { id: true, url: true, label: true, branch: true, githubInstallationId: true },

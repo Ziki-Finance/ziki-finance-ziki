@@ -3,7 +3,6 @@ import type { CheckReport, RecheckStatus, ReportFinding, ReportPart, ResultFix }
 import { shortLine } from "@/lib/security-checks/short-line";
 import { siteChangeSentence } from "@/lib/security-checks/site-change";
 import { SECURITY_SEVERITIES } from "@/lib/security-severity";
-import { DEEPER_SCAN_COVERS } from "@/lib/security-checks";
 
 /** How a severity reads on the check's list and a finding's page (16 Nov): "Critical threat", not just "Critical". */
 export const THREAT_LABEL: Record<SecuritySeverity, string> = {
@@ -20,7 +19,7 @@ export type ListFinding = {
   /** One short line, shown when the row is opened. */
   line: string;
   area: string;
-  howToFix: string | null;
+  howToFix: string;
   fix: ResultFix | null;
   /** The scan that found it; an earlier scan's finding on a rescan opens, and is moved to the app, from there. */
   checkId: string;
@@ -30,8 +29,6 @@ export type ListFinding = {
   isNew: boolean;
   /** On a rescan, what its Rechecking, Still there or New label says on hover (18 Nov, Tolu); null otherwise. */
   hint: string | null;
-  /** What sending it to the app costs now, in Ziks. */
-  price: number;
 };
 
 /** A part still to do; `agent`: who is checking it right now (18 Nov call: show the work happening). */
@@ -51,10 +48,6 @@ export type ListTab = {
   /** On a rescan, the earlier findings its agents found fixed. */
   fixed?: ListFinding[];
   pending?: ListPending[];
-  /** Before the deeper scan is paid for (#deeper-scan-gate): what it will check, each not checked yet. */
-  notChecked?: { title: string; why: string }[];
-  /** Waiting for its payment: the section heading offers Start, like the steps box at the top (18 Nov, Hamzat). */
-  startable?: boolean;
   clear?: string[];
   /** Shown when the tab has nothing else to show. */
   note: string;
@@ -90,9 +83,8 @@ function rowOf(report: CheckReport, finding: ReportFinding): ListFinding {
     title: finding.title,
     line: finding.recheckNote ? shortLine(finding.recheckNote) : shortLine(finding.description),
     area: isQuickScanFinding(finding) ? codeArea(finding.area) : finding.area,
-    howToFix: finding.howToFix ? shortLine(finding.howToFix) : null,
+    howToFix: shortLine(finding.howToFix),
     fix: finding.fix,
-    price: finding.price,
     checkId: finding.checkId,
     recheck: finding.recheck,
     isNew: report.previousCheckId !== null && finding.recheck === null,
@@ -101,9 +93,9 @@ function rowOf(report: CheckReport, finding: ReportFinding): ListFinding {
 }
 
 function quickScanTab(report: CheckReport): ListTab {
-  // Saved as real findings (18 Nov, Tolu's change): the quick scan's findings keep their own section at the top, before
-  // and after the deeper scan is paid for, with the same tick box, See the fix and Fix selected as the agents' (18 Nov,
-  // Seyi). They can be fixed without buying the deeper scan. The Deeper scan below lists only what the agents check.
+  // Saved as real findings (18 Nov, Tolu's change): the quick scan's findings keep their own section at the top, with
+  // the same tick box, See the fix and Fix selected as the agents' (18 Nov, Seyi). The Deeper scan below lists only
+  // what the agents check.
   if (report.codeInList) {
     const findings = report.findings.filter(isQuickScanFinding).map((finding) => rowOf(report, finding));
     const fixed = report.fixed.filter(isQuickScanFinding).map((finding) => rowOf(report, finding));
@@ -122,11 +114,6 @@ function quickScanTab(report: CheckReport): ListTab {
 function deeperScanTab(report: CheckReport): ListTab {
   const base = { key: "deep" as const, title: "Deeper scan" };
   const parts = report.parts;
-  // Waiting for its payment (#deeper-scan-gate): agents haven't started, and won't until it's paid for. The quick
-  // scan's findings show in the Quick scan section above.
-  if (report.paymentRequired) {
-    return { ...base, count: 0, startable: true, state: { label: "Not started", tone: "waiting" }, notChecked: DEEPER_SCAN_COVERS[report.target.kind], note: "Agents start once you run the deeper scan." };
-  }
   // The agents' own findings: the quick scan's are in the Quick scan section above (18 Nov).
   const agents = (finding: ReportFinding) => !report.codeInList || !isQuickScanFinding(finding);
   const agentFindings = report.findings.filter(agents);

@@ -1,15 +1,13 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { SEVERITY_PRICE } from "@/lib/security-checks";
 import { fixBucketOf } from "./fix-bucket";
 import type { PreviewArea, PreviewFinding, PreviewResult } from "./preview";
 import { PREVIEW_AREA_LABEL } from "./preview-summary";
 
 /**
  * Ziki's own code checks join the scan's main list (18 Nov, Tolu). The quick scan is code: the same site gives the
- * same answer every time, so its findings are real findings, tickable, priced and sent to fix like an agent's. Each
+ * same answer every time, so its findings are real findings, tickable and sent to fix like an agent's. Each
  * area it looked at gets an `automatic` part ("Automatic check: Certificate"), saved already done, never given to
- * an agent and never counted as a part, so it doesn't change when a check starts or finishes. No agent is paid for
- * them (`payUnlockedFindings` pays only parts an agent did).
+ * an agent and never counted as a part, so it doesn't change when a check starts or finishes.
  *
  * On a rescan, code rechecks its own earlier findings: one the new quick scan still sees is still there, one it no
  * longer sees in an area it did look at is fixed, and only problems it hadn't found before are added. An earlier
@@ -208,7 +206,6 @@ export async function saveCodeFindings(
           title: finding.title,
           description: finding.detail,
           howToFix: howToFixFor(finding),
-          priceCoins: SEVERITY_PRICE[finding.severity],
         },
       });
       outcome.added++;

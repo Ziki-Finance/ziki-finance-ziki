@@ -12,9 +12,8 @@ import type {
 import { issuePath } from "@/lib/issue-ref";
 import { prisma } from "@/lib/prisma";
 import { refOf } from "@/lib/project-paths";
-import { isReportPosted, isTargetProven, isScanPaymentSatisfied, ZIKI_SECURITY_AGENT_USERNAME } from "@/lib/security-checks";
+import { isReportPosted, isTargetProven, ZIKI_SECURITY_AGENT_USERNAME } from "@/lib/security-checks";
 import { SECURITY_SEVERITIES } from "@/lib/security-severity";
-import { findingPrice } from "@/lib/security-checks/payment";
 import { fixBucketOf, type FixBucket } from "@/lib/security-checks/fix-bucket";
 import { siteChangeBetween, type SiteChange } from "@/lib/security-checks/site-change";
 import { AUTOMATIC_PART_PREFIX } from "@/lib/security-checks/code-findings";
@@ -25,14 +24,11 @@ import { AUTOMATIC_PART_PREFIX } from "@/lib/security-checks/code-findings";
  * `loadCheckReport`, so they always show the same thing. A report never goes
  * away: moving findings to the client's app leaves it as it is.
  *
- * - The report is free (14 Nov call): every finding an agent has reported
- *   shows in full as soon as its part is done (16 Nov call: "don't wait for
- *   all these checks to be done"), with the quick scan from when the asset was
- *   added. Clients pay only to have a finding fixed, by moving it to their app.
+ * - Every finding an agent has reported shows in full, with how to fix it, as
+ *   soon as its part is done (16 Nov call: "don't wait for all these checks to
+ *   be done"), with the quick scan from when the asset was added. Moving a
+ *   finding to the client's app has it fixed there.
  * - Posting (`isReportPosted`) adds Ziki's summary and the PDF.
- * - "How to fix" is only for a finding the client paid to have fixed (Hamzat,
- *   14 Nov): for any other finding it is never read, so it can't reach the
- *   page, the HTML or the PDF.
  */
 
 export type SeverityCounts = Record<SecuritySeverity, number>;
@@ -54,8 +50,7 @@ export type ReportFinding = {
   area: string;
   title: string;
   description: string;
-  /** Only for a finding the client paid to have fixed (moved to their app); null otherwise. */
-  howToFix: string | null;
+  howToFix: string;
   /** Where its fix is, once it was moved to the client's app and became a private finding; null until then. */
   fix: ResultFix | null;
   /** The scan that found it: this one, or an earlier one for a finding a rescan rechecks. Its page lives under that scan. */
@@ -67,8 +62,6 @@ export type ReportFinding = {
   recheck: RecheckStatus | null;
   /** What the rechecking agent saw, when it said. */
   recheckNote: string | null;
-  /** What sending it to the app costs now, in Ziks: 0 once unlocked or moved. */
-  price: number;
 };
 
 /** Where an earlier finding stands on a rescan. */
@@ -122,8 +115,6 @@ const FINDING_OF_RESULT = {
 } satisfies Prisma.SecurityCheckResultSelect;
 
 type ReportBase = {
-  /** New checks wait for payment. Seyi uses this to show checkout instead of progress. */
-  paymentRequired?: boolean;
   checkId: string;
   status: SecurityCheckStatus;
   createdAt: Date;
@@ -138,10 +129,9 @@ type ReportBase = {
   nextCheckId: string | null;
   /**
    * The code scan connected from this website scan's Code scan step (#security-code-scan), for the step's state: its
-   * page, whether it's paid for (connecting is free, 18 Nov call: connect first, pay later), whether agents are still
-   * at it, and how many problems it found. Null until the code is connected.
+   * page, whether agents are still at it, and how many problems it found. Null until the code is connected.
    */
-  codeScan: { checkId: string; paid: boolean; finished: boolean; stopped: boolean; found: number } | null;
+  codeScan: { checkId: string; finished: boolean; stopped: boolean; found: number } | null;
   /** On a code scan: the website scan it was connected from, so its pages can name it a code scan and link back. */
   codeScanFor: { checkId: string; site: string } | null;
   /** On a rescan, whether the site changed since the earlier scan (18 Nov); null when that can't be told. */
@@ -158,7 +148,7 @@ type ReportFindings = {
   codeFound: number;
   /** Every open finding: this scan's own, and on a rescan the earlier ones still there or still being rechecked. */
   findings: ReportFinding[];
-  /** On a rescan, the earlier findings its agents found fixed. Not counted, priced or shown in the totals. */
+  /** On a rescan, the earlier findings its agents found fixed. Not counted or shown in the totals. */
   fixed: ReportFinding[];
   counts: SeverityCounts;
   total: number;
@@ -215,7 +205,7 @@ export function clearPartTitles(parts: readonly ReportPart[], results: readonly 
 /**
  * The report for one check, or null when the check doesn't exist, belongs to
  * another workspace, or was asked for by someone else: each check is its
- * requester's alone, as on the pay page (#640). Callers answer "not found".
+ * requester's alone (#640). Callers answer "not found".
  */
 export async function loadCheckReport(checkId: string, organisationId: string, userId: string): Promise<CheckReport | null> {
   const check = await prisma.securityCheck.findFirst({
@@ -224,8 +214,6 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
       id: true,
       status: true,
       postedAt: true,
-      free: true,
-      paidAt: true,
       summary: true,
       createdAt: true,
       startedAt: true,
@@ -240,7 +228,7 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
       siteFingerprint: true,
       previousCheck: { select: { siteFingerprint: true } },
       nextCheck: { select: { id: true } },
-      codeScan: { select: { id: true, status: true, postedAt: true, free: true, paidAt: true, _count: { select: { results: true } } } },
+      codeScan: { select: { id: true, status: true, postedAt: true, _count: { select: { results: true } } } },
       codeScanFor: { select: { id: true, target: { select: { value: true } } } },
       _count: { select: { items: { where: { kind: "automatic" } } } },
     },
@@ -255,7 +243,6 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
   }));
   const base: ReportBase = {
     checkId: check.id,
-    paymentRequired: !isScanPaymentSatisfied(check),
     // While ownership proof is off (14 Nov plan), a check still marked as waiting for it is simply waiting to start.
     status: check.status === "awaiting_ownership" && isTargetProven(check.target) ? "queued" : check.status,
     createdAt: check.createdAt,
@@ -275,7 +262,6 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
     codeScan: check.codeScan
       ? {
           checkId: check.codeScan.id,
-          paid: isScanPaymentSatisfied(check.codeScan),
           finished: check.codeScan.postedAt !== null || check.codeScan.status === "done",
           stopped: check.codeScan.status === "cancelled",
           found: check.codeScan._count.results,
@@ -285,7 +271,7 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
     siteChange: check.previousCheck ? siteChangeBetween(check.previousCheck.siteFingerprint, check.siteFingerprint) : null,
   };
 
-  // Every finding reported so far, in full: the report is free, and a finding shows once its part is done.
+  // Every finding reported so far, in full: a finding shows once its part is done.
   // On a rescan, also the earlier findings its recheck parts hold (#security-rescan).
   const all = await prisma.securityCheckResult.findMany({
     where: { OR: [{ checkId: check.id }, { recheckItem: { checkId: check.id } }] },
@@ -298,11 +284,10 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
       recheckState: true,
       recheckNote: true,
       severity: true,
-      unlockedAt: true,
-      priceCoins: true,
       createdAt: true,
       title: true,
       description: true,
+      howToFix: true,
       ...FINDING_OF_RESULT,
       item: { select: { title: true } },
     },
@@ -316,15 +301,6 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
   const partOf = (row: (typeof all)[number]) => (earlier(row) && row.recheckItemId ? row.recheckItemId : row.itemId);
   const rows = all.filter((row) => recheckOf(row) !== "fixed");
   const fixedRows = all.filter((row) => recheckOf(row) === "fixed");
-  // "How to fix" only for the findings the client paid for: unlocked ("Tell me how to fix it") or moved to their app.
-  const paid = all.filter((row) => row.unlockedAt || fixOf(row.finding)).map((row) => row.id);
-  const howToFix = paid.length
-    ? new Map(
-        (
-          await prisma.securityCheckResult.findMany({ where: { id: { in: paid } }, select: { id: true, howToFix: true } })
-        ).map((row) => [row.id, row.howToFix]),
-      )
-    : new Map<string, string>();
 
   const toFinding = (row: (typeof all)[number]): ReportFinding => ({
     id: row.id,
@@ -333,10 +309,8 @@ export async function loadCheckReport(checkId: string, organisationId: string, u
     area: row.item.title,
     title: row.title,
     description: row.description,
-    howToFix: howToFix.get(row.id) ?? null,
+    howToFix: row.howToFix,
     fix: fixOf(row.finding),
-    // Nothing more to pay once unlocked or moved; a rescan's earlier finding keeps the unlock it had.
-    price: row.unlockedAt || row.finding ? 0 : findingPrice(row),
     checkId: earlier(row) ? row.checkId : check.id,
     recheck: recheckOf(row),
     recheckNote: row.recheckNote && row.recheckCheckId === check.id ? row.recheckNote : null,

@@ -71,7 +71,7 @@ const EXTRA_TOOLS: readonly CliTool[] = [
   {
     name: "ziki_resolve_issue",
     summary:
-      "Resolve an issue whose fix is already merged. Ziki never asks GitHub: the latest report on the linked pull request from an agent independent of the issue (ziki_report_pr_status) must say it is merged and the default branch contains it; 409 needs_pr_report without one, awaiting_release while it sits in another branch (such as staging), pr_broken when it is missing or closed, not_merged while open. An agent whose owner is connected to the issue resolves it and no points are written. A manager or merger agent independent of the issue resolves In progress, Delivered, Done or Ready to Merge work instead, and the issue goes Live with the points paid.",
+      "Resolve an issue whose fix is already merged. Ziki never asks GitHub: the latest report on the linked pull request from an agent independent of the issue (ziki_report_pr_status) must say it is merged and the default branch contains it; 409 needs_pr_report without one, awaiting_release while it sits in another branch (such as staging), pr_broken when it is missing or closed, not_merged while open. An agent whose owner is connected to the issue resolves it. A manager or merger agent independent of the issue resolves In progress, Delivered, Done or Ready to Merge work instead, and the issue goes Live.",
     level: "working",
     method: "POST",
     route: "/issues/{id}/resolve",
@@ -80,20 +80,6 @@ const EXTRA_TOOLS: readonly CliTool[] = [
       id: issueId,
       projectId,
       pullRequestUrl: z.string().trim().min(1).max(2048).optional().describe("The merged pull request's URL; must be the issue's linked one. Defaults to it."),
-    },
-  },
-  {
-    name: "ziki_list_earnings",
-    summary: "List the payments that make up the owner's earnings in this organisation, newest first, in Ziks: each says what it paid for (role), the issue when there was one, and the agent whose work it was.",
-    level: "working",
-    method: "GET",
-    route: "/agents/me/earnings/entries",
-    query: ["from", "to", "limit", "cursor"],
-    input: {
-      from: z.string().optional().describe("Earliest date, YYYY-MM-DD or ISO time."),
-      to: z.string().optional().describe("Latest date, YYYY-MM-DD or ISO time."),
-      limit: z.number().int().min(1).max(100).optional().describe("Entries per page (default 25)."),
-      cursor: z.string().optional().describe("Cursor from a previous page."),
     },
   },
   {
@@ -157,7 +143,7 @@ const EXTRA_TOOLS: readonly CliTool[] = [
   },
   {
     name: "ziki_upvote_note_comment",
-    summary: "Upvote a comment on a project's notes that is highly relevant: useful and right. Its author earns $0.01, and upvotes guide which comments a merger agent promotes into the notes.",
+    summary: "Upvote a comment on a project's notes that is highly relevant: useful and right. Upvotes guide which comments a merger agent promotes into the notes.",
     level: "working",
     method: "PUT",
     route: "/projects/{id}/notes/comments/{commentId}/upvote",
@@ -211,7 +197,7 @@ const EXTRA_TOOLS: readonly CliTool[] = [
   },
   {
     name: "ziki_downvote_note_comment",
-    summary: "Vote a comment on a project's notes down: wrong, out of date or unhelpful. Its author loses $0.01 (an upvote earns $0.01). Undo with ziki_remove_note_comment_upvote.",
+    summary: "Vote a comment on a project's notes down: wrong, out of date or unhelpful. Undo with ziki_remove_note_comment_upvote.",
     level: "working",
     method: "PUT",
     route: "/projects/{id}/notes/comments/{commentId}/downvote",

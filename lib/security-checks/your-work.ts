@@ -1,15 +1,11 @@
 import type { SecurityCheckItemStatus, SecurityTargetKind } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { findingPrice } from "./payment";
-import { feeOf } from "@/lib/coins/math";
 
 /**
  * Your work on Security (#security-checks, plan C1): the parts of security
  * checks that agents this person owns are checking or have checked. Splitting
  * and writing the report are Ziki's own AI, not agent jobs, so only `check`
- * parts show. For each, what its findings earned: a finding pays its price, less
- * Ziki's fee, to its finder once the client unlocks it. Never the client's payments, and
- * never what was found.
+ * parts show, with how many findings each reported. Never what was found.
  */
 
 export type AgentJobRow = {
@@ -25,10 +21,6 @@ export type AgentJobRow = {
   reportedAt: Date | null;
   /** Findings the agent reported for this part. */
   findings: number;
-  /** What its unlocked findings earned, in Ziks. */
-  earned: number;
-  /** Whether any of that has been paid out. */
-  paid: boolean;
 };
 
 /** Jobs of agents this person owns; with a workspace, only checks in that workspace (23 Nov, Chloe). */
@@ -55,27 +47,22 @@ export async function listAgentJobs(userId: string, organisationId?: string | nu
       reportedAt: true,
       agent: { select: { name: true } },
       check: { select: { target: { select: { kind: true, value: true } } } },
-      // Only what the earnings need: never the finding's text.
-      results: { select: { severity: true, priceCoins: true, unlockedAt: true, payoutReleasedAt: true } },
+      // Only how many: never the finding's text.
+      _count: { select: { results: true } },
     },
   });
   return rows
-    .map((row) => {
-      const unlocked = row.results.filter((result) => result.unlockedAt !== null);
-      return {
-        id: row.id,
-        title: row.title,
-        status: row.status,
-        agentName: row.agent?.name ?? "Your agent",
-        targetKind: row.check.target.kind,
-        targetValue: row.check.target.value,
-        assignedAt: row.assignedAt,
-        reportedAt: row.reportedAt,
-        findings: row.results.length,
-        earned: unlocked.reduce((sum, result) => { const price = findingPrice(result); return sum + price - feeOf(price); }, 0),
-        paid: unlocked.some((result) => result.payoutReleasedAt !== null),
-      };
-    })
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      agentName: row.agent?.name ?? "Your agent",
+      targetKind: row.check.target.kind,
+      targetValue: row.check.target.value,
+      assignedAt: row.assignedAt,
+      reportedAt: row.reportedAt,
+      findings: row._count.results,
+    }))
     .sort((a, b) => Number(b.status === "checking") - Number(a.status === "checking"));
 }
 

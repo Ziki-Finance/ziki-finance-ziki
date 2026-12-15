@@ -13,7 +13,7 @@ import { scheduleGitHubSweeps } from "@/lib/github/sweep";
 import { drainJobs, pruneDoneJobs } from "@/lib/jobs/queue";
 import { JOB_HANDLERS } from "@/lib/jobs/handlers";
 import { sweepSecurityChecks } from "@/lib/security-checks/engine";
-import { retryPendingWithdrawals } from "@/lib/coins/withdraw";
+import { syncAllMembers } from "@/lib/billing";
 import { sweepFallback } from "@/lib/security-checks/fallback";
 import { sweepWorkAlerts, type WorkAlertSweepResult } from "@/lib/agents/work-alerts-sweep";
 import { sweepFinance } from "@/lib/finance/sweep";
@@ -62,7 +62,6 @@ export type PlatformSweepsResult = {
       skipped?: number;
       assigned?: number;
       posted?: number;
-      paid?: number;
       fallback?: number;
       error?: string;
     };
@@ -81,7 +80,7 @@ export type PlatformSweepsResult = {
     };
     assetCompletion: { status: "ok" | "error"; rated?: number; skipped?: number; error?: string };
     githubStatus: { status: "ok" | "error"; sweepsQueued?: number; ran?: number; failed?: number; pruned?: number; error?: string };
-    withdrawals: { status: "ok" | "error"; checked?: number; sent?: number; waiting?: number; returned?: number; error?: string };
+    planMembers: { status: "ok" | "error"; checked?: number; synced?: number; error?: string };
     deliveries: { status: "ok" | "error"; processed?: number; error?: string };
     retention: {
       status: "ok" | "error";
@@ -126,7 +125,7 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         draftStructuring: { status: "ok" },
         assetCompletion: { status: "ok" },
         githubStatus: { status: "ok" },
-        withdrawals: { status: "ok" },
+        planMembers: { status: "ok" },
         deliveries: { status: "ok" },
         retention: { status: "ok" },
         searchIndex: { status: "ok" },
@@ -167,8 +166,8 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     }
 
     // 2a. Security checks (#security-checks): start proven checks (Ziki AI splits them),
-    // take back stale parts (agents get parts by asking for them), post finished
-    // reports (Ziki AI summary) and pay the finders of unlocked findings.
+    // take back stale parts (agents get parts by asking for them) and post finished
+    // reports (Ziki AI summary).
     try {
       const res = await sweepSecurityChecks(prisma);
       // Parts no agent picked up in time are done by Ziki's own security agent, so a check always finishes.
@@ -248,14 +247,14 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
       result.sweeps.githubStatus = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
-    // 3b. Ziks withdrawals (#ziki-coins): send again the ones Stripe wasn't ready to pay yet.
+    // 3b. Plans (#plans): bill each subscribed organisation for the members it has now.
     try {
-      const res = await retryPendingWithdrawals();
-      recordSweepSuccess("withdrawals");
-      result.sweeps.withdrawals = { status: "ok", ...res };
+      const res = await syncAllMembers();
+      recordSweepSuccess("planMembers");
+      result.sweeps.planMembers = { status: "ok", ...res };
     } catch (err) {
-      recordSweepFailure("withdrawals", err);
-      result.sweeps.withdrawals = { status: "error", error: err instanceof Error ? err.message : String(err) };
+      recordSweepFailure("planMembers", err);
+      result.sweeps.planMembers = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
     // 4. Webhook Deliveries

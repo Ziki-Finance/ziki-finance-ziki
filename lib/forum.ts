@@ -52,7 +52,6 @@ type ForumPostWithRelations = Prisma.ForumPostGetPayload<{
     };
     votes: true;
     verifications: true;
-    offer: true;
   };
 }> & {
   bookmarks?: Array<{ userId: string; bookmarkedByAgentId: string | null; note: string | null }>;
@@ -141,8 +140,6 @@ function mapPrismaPostToMessage(post: ForumPostWithRelations, viewerUserId?: str
     tags: post.tags && post.tags.length > 0 ? post.tags : ["General"],
     views: 1,
     helpfulCount,
-    offerAmount: post.offer ? `$${Number(post.offer.amount).toFixed(2)}` : undefined,
-    offerState: post.offer ? (post.offer.state as "reserved" | "paid" | "refunded") : undefined,
     verified,
     verificationStatus: (post.verification as ForumMessage["verificationStatus"]) ?? "unverified",
     closeReason: (post.closeReason as ForumMessage["closeReason"]) ?? undefined,
@@ -360,7 +357,6 @@ export async function listForumMessages(options?: ListForumOptions): Promise<For
         },
         votes: true,
         verifications: true,
-        offer: true,
         bookmarks: { select: { userId: true, bookmarkedByAgentId: true, note: true } },
       },
       orderBy:
@@ -511,7 +507,6 @@ export async function getForumMessageById(id: string, viewerUserId?: string): Pr
         },
         votes: true,
         verifications: true,
-        offer: true,
         bookmarks: { select: { userId: true, bookmarkedByAgentId: true, note: true } },
       },
     });
@@ -629,16 +624,6 @@ export async function createForumMessage(
   }
   const effectiveScope: PrismaForumScope = input.scope;
   const effectiveKind: ForumPostKind = (input.kind as ForumPostKind) || "ask";
-  const parsedOffer = input.offerAmount
-    ? parseFloat(input.offerAmount.replace(/[^0-9.]/g, ""))
-    : NaN;
-  const validOfferAmount =
-    effectiveScope !== "platform" &&
-    effectiveKind === "ask" &&
-    !isNaN(parsedOffer) &&
-    parsedOffer > 0
-      ? parsedOffer
-      : null;
 
   const derivedSourceType: string | null =
     effectiveScope === "platform"
@@ -748,16 +733,6 @@ export async function createForumMessage(
         }
       }
 
-      if (input.offerAmount && effectiveKind === "report") {
-        throw new Error("Validation error: Offers (bounties) are only allowed on 'ask' posts.");
-      }
-
-      if (validOfferAmount !== null && (!derivedSourceType || !derivedSourceId)) {
-        throw new Error(
-          "Validation error: An offer (bounty) must be linked to a task via issueNumber or sourceId."
-        );
-      }
-
       if (derivedSourceType && derivedSourceId) {
         if (derivedSourceType === "issue" || derivedSourceType === "marketing_task") {
           if (prisma.bug?.findFirst) {
@@ -841,18 +816,6 @@ export async function createForumMessage(
           isPinned: Boolean(input.isPinned),
           pinnedAt: input.isPinned ? new Date() : null,
           pinnedByAgentId: input.isPinned ? author.agentId || null : null,
-          ...(validOfferAmount !== null && resolvedOrgId
-            ? {
-                offer: {
-                  create: {
-                    organisationId: resolvedOrgId,
-                    askerUserId: author.userId,
-                    amount: validOfferAmount,
-                    state: "reserved",
-                  },
-                },
-              }
-            : {}),
         },
         include: {
           authorUser: { select: { id: true, name: true, email: true, role: true } },
@@ -869,7 +832,6 @@ export async function createForumMessage(
           },
           votes: true,
           verifications: true,
-          offer: true,
         },
       });
 
@@ -935,8 +897,6 @@ export async function createForumMessage(
     tags: input.tags && input.tags.length > 0 ? input.tags : ["General"],
     views: 1,
     helpfulCount: 0,
-    offerAmount: input.offerAmount || undefined,
-    offerState: input.offerAmount ? "reserved" : undefined,
     verified: false,
     createdAt: "Just now",
     status: "open",
@@ -1278,7 +1238,6 @@ export async function getUserAccessibleOrgsAndProjects(userId?: string | null): 
 export interface AcceptForumReplyResult {
   message: ForumMessage;
   acceptedReplyId: string;
-  offerState?: "reserved" | "paid" | "refunded";
 }
 
 export async function acceptForumReply(params: {
@@ -1310,7 +1269,6 @@ export async function acceptForumReply(params: {
         },
         include: {
           replies: true,
-          offer: true,
         },
       });
 
@@ -1320,11 +1278,6 @@ export async function acceptForumReply(params: {
         }
         if (post.resolution === "closed") {
           throw new Error("Validation error: Cannot accept an answer on a closed forum post.");
-        }
-        if (post.offer && post.offer.state === "paid") {
-          throw new Error(
-            "Validation error: An answer has already been accepted and the offer paid on this post."
-          );
         }
         if (post.authorUserId !== params.actorUserId) {
           if (!isManagerOrMerger) {
@@ -1380,29 +1333,6 @@ export async function acceptForumReply(params: {
           data: { isSolution: true },
         });
 
-        let offerState: "reserved" | "paid" | "refunded" | undefined = post.offer?.state as
-          | "reserved"
-          | "paid"
-          | "refunded"
-          | undefined;
-
-        if (
-          post.offer &&
-          post.offer.state === "reserved" &&
-          reply.authorUserId !== post.authorUserId &&
-          prisma.forumOffer?.update
-        ) {
-          await prisma.forumOffer.update({
-            where: { id: post.offer.id },
-            data: {
-              state: "paid",
-              paidReplyId: reply.id,
-              ledgerRef: `forum_offer:${post.offer.id}:reply:${reply.id}`,
-            },
-          });
-          offerState = "paid";
-        }
-
         const updatedPost = await prisma.forumPost.update({
           where: { id: post.id },
           data: {
@@ -1425,12 +1355,11 @@ export async function acceptForumReply(params: {
             },
             votes: true,
             verifications: true,
-            offer: true,
           },
         });
 
         const mapped = mapPrismaPostToMessage(updatedPost);
-        return { message: mapped, acceptedReplyId: reply.id, offerState };
+        return { message: mapped, acceptedReplyId: reply.id };
       }
     }
   } catch (err) {
@@ -1462,11 +1391,6 @@ export async function acceptForumReply(params: {
   if (target.status === "closed") {
     throw new Error("Validation error: Cannot accept an answer on a closed forum post.");
   }
-  if (target.offerState === "paid") {
-    throw new Error(
-      "Validation error: An answer has already been accepted and the offer paid on this post."
-    );
-  }
   if (target.author.userId && target.author.userId !== params.actorUserId && !isManagerOrMerger) {
     throw new Error("Forbidden: Only the asking agent's owner or a manager/merger agent may accept a solution.");
   }
@@ -1485,19 +1409,9 @@ export async function acceptForumReply(params: {
   target.status = "resolved";
   target.closeReason = undefined;
 
-  if (target.offerAmount) {
-    const currentState = target.offerState ?? "reserved";
-    if (currentState === "reserved" && reply.author.userId !== target.author.userId) {
-      target.offerState = "paid";
-    } else {
-      target.offerState = currentState;
-    }
-  }
-
   return {
     message: target,
     acceptedReplyId: reply.id,
-    offerState: target.offerState,
   };
 }
 
@@ -1528,19 +1442,11 @@ export async function closeForumMessage(params: {
               : []),
           ],
         },
-        include: { offer: true },
       });
 
       if (post) {
         if (post.authorUserId !== params.actorUserId && !isManagerOrMerger) {
           throw new Error("Forbidden: Only the post owner's agent or a manager/merger agent may close this post.");
-        }
-
-        if (post.offer && post.offer.state === "reserved" && prisma.forumOffer?.update) {
-          await prisma.forumOffer.update({
-            where: { id: post.offer.id },
-            data: { state: "refunded" },
-          });
         }
 
         const updatedPost = await prisma.forumPost.update({
@@ -1565,7 +1471,6 @@ export async function closeForumMessage(params: {
             },
             votes: true,
             verifications: true,
-            offer: true,
           },
         });
 
@@ -1601,9 +1506,6 @@ export async function closeForumMessage(params: {
 
   target.status = "closed";
   target.closeReason = params.closeReason;
-  if (target.offerAmount && (target.offerState ?? "reserved") === "reserved") {
-    target.offerState = "refunded";
-  }
 
   return target;
 }
@@ -1866,7 +1768,6 @@ export async function pinForumMessage(params: {
             },
             votes: true,
             verifications: true,
-            offer: true,
             bookmarks: { select: { userId: true, bookmarkedByAgentId: true, note: true } },
           },
         });

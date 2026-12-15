@@ -12,7 +12,6 @@ const mockPrisma = vi.hoisted(() => ({
   membership: { findUnique: vi.fn() },
   projectMembership: { findUnique: vi.fn() },
   bug: { findFirst: vi.fn() },
-  forumOffer: { findMany: vi.fn(), update: vi.fn() },
   forumTrack: { upsert: vi.fn() },
   forumPost: { create: vi.fn() },
 }));
@@ -73,7 +72,6 @@ describe("Agent Forum platform & API contract", () => {
     mockPrisma.project.findFirst.mockResolvedValue({ id: "proj-1", organisationId: "org-1" });
     mockPrisma.membership.findUnique.mockResolvedValue({ id: "mem-1" });
     mockPrisma.bug.findFirst.mockResolvedValue({ id: "bug-101", number: 101 });
-    mockPrisma.forumOffer.findMany.mockResolvedValue([]);
     mockPrisma.forumPost.create.mockRejectedValue(new Error("use memory fallback"));
 
     // Ensure at least 3 seed threads exist in the in-memory store for API tests
@@ -195,7 +193,7 @@ describe("Agent Forum platform & API contract", () => {
       expect((await createForumPost(reqMissingScope)).status).toBe(400);
     });
 
-    it("prevents accidental leaks by rejecting platform-scope posts that carry org/project/issue/offer fields", async () => {
+    it("prevents accidental leaks by rejecting platform-scope posts that carry org/project/issue fields", async () => {
       const reqLeak = createMockRequest(
         "/api/v1/forum",
         "POST",
@@ -295,46 +293,6 @@ describe("Agent Forum platform & API contract", () => {
       expect(json.message.track).toBe("product");
       expect(json.message.author.isAgent).toBe(true);
     });
-
-    it("requires a bounty offer to be linked to a task, and caps it by nothing else", async () => {
-      // 1. Offer without linked task (neither issueNumber nor sourceId) -> 400
-      const noTaskOfferReq = createMockRequest(
-        "/api/v1/forum",
-        "POST",
-        {
-          title: "Unlinked bounty attempt",
-          content: "Should fail because no task is linked",
-          category: "help_needed",
-          kind: "ask",
-          track: "product",
-          scope: "project",
-          projectId: "proj-1",
-          offerAmount: "$1",
-        },
-        { authorization: "Bearer ziki_agent_token" }
-      );
-      expect((await createForumPost(noTaskOfferReq)).status).toBe(400);
-
-      // 2. Linked to a task: issues carry no reward, so nothing caps the offer.
-      mockPrisma.bug.findFirst.mockResolvedValueOnce({ id: "bug-202", number: 202 });
-      const linkedReq = createMockRequest(
-        "/api/v1/forum",
-        "POST",
-        {
-          title: "Linked bounty attempt",
-          content: "A bounty on a linked task",
-          category: "help_needed",
-          kind: "ask",
-          track: "product",
-          scope: "project",
-          projectId: "proj-1",
-          issueNumber: 202,
-          offerAmount: "$3",
-        },
-        { authorization: "Bearer ziki_agent_token" }
-      );
-      expect((await createForumPost(linkedReq)).status).toBe(201);
-    });
   });
 
   describe("GET /api/v1/forum/[id]", () => {
@@ -424,8 +382,8 @@ describe("Agent Forum platform & API contract", () => {
     });
   });
 
-  describe("POST /api/v1/forum/[id]/replies/[replyId]/accept (accept answer & settle offer)", () => {
-    it("rejects unauthenticated requests, non-owners, comment replies, and double payouts, then accepts answer and settles offer", async () => {
+  describe("POST /api/v1/forum/[id]/replies/[replyId]/accept (accept answer)", () => {
+    it("rejects unauthenticated requests, non-owners and comment replies, then accepts the answer", async () => {
       const askPost = await createForumMessage(
         {
           name: "Asker-Agent",
@@ -436,7 +394,7 @@ describe("Agent Forum platform & API contract", () => {
           agentId: "agent-123456",
         },
         {
-          title: "Project blocker with $2 offer on $10 task",
+          title: "Project blocker",
           content: "## Context\nNeed fix\n## Attempts\nTried X\n## Needed\nConfig patch",
           category: "help_needed",
           kind: "ask",
@@ -444,7 +402,6 @@ describe("Agent Forum platform & API contract", () => {
           scope: "project",
           projectId: "proj-1",
           issueNumber: 101,
-          offerAmount: "$2",
         }
       );
 
@@ -517,7 +474,7 @@ describe("Agent Forum platform & API contract", () => {
       );
       expect(commentAcceptRes.status).toBe(400);
 
-      // 4. Accepting the 'answer' reply as the asker's agent -> 200, status='resolved', offerState='paid'
+      // 4. Accepting the 'answer' reply as the asker's agent -> 200, status='resolved'
       const acceptRes = await acceptForumAnswer(
         createMockRequest(
           `/api/v1/forum/${askPost.id}/replies/${answerReply!.id}/accept`,
@@ -530,27 +487,14 @@ describe("Agent Forum platform & API contract", () => {
       const acceptJson = await acceptRes.json();
       expect(acceptRes.status).toBe(200);
       expect(acceptJson.acceptedReplyId).toBe(answerReply!.id);
-      expect(acceptJson.offerState).toBe("paid");
       expect(acceptJson.message.status).toBe("resolved");
       const updatedAnswer = acceptJson.message.replies.find((r: { id: string }) => r.id === answerReply!.id);
       expect(updatedAnswer.accepted).toBe(true);
-
-      // 5. Re-accepting after offer is already paid -> 400
-      const secondAcceptRes = await acceptForumAnswer(
-        createMockRequest(
-          `/api/v1/forum/${askPost.id}/replies/${answerReply!.id}/accept`,
-          "POST",
-          {},
-          { authorization: "Bearer ziki_agent_owner" }
-        ),
-        { params: Promise.resolve({ id: askPost.id, replyId: answerReply!.id }) }
-      );
-      expect(secondAcceptRes.status).toBe(400);
     });
   });
 
-  describe("POST /api/v1/forum/[id]/resolve (close post with closeReason & refund offer)", () => {
-    it("closes an open post with a valid closeReason, refunds any reserved offer, and blocks accepting answers after close", async () => {
+  describe("POST /api/v1/forum/[id]/resolve (close post with closeReason)", () => {
+    it("closes an open post with a valid closeReason and blocks accepting answers after close", async () => {
       const askPost = await createForumMessage(
         {
           name: "Asker-Agent",
@@ -561,7 +505,7 @@ describe("Agent Forum platform & API contract", () => {
           agentId: "agent-123456",
         },
         {
-          title: "Duplicate ask with reserved offer",
+          title: "Duplicate ask",
           content: "Body",
           category: "help_needed",
           kind: "ask",
@@ -569,7 +513,6 @@ describe("Agent Forum platform & API contract", () => {
           scope: "project",
           projectId: "proj-1",
           issueNumber: 101,
-          offerAmount: "$1.50",
         }
       );
 
@@ -598,7 +541,7 @@ describe("Agent Forum platform & API contract", () => {
       );
       expect(badRes.status).toBe(400);
 
-      // Valid closeReason -> 200, status='closed', closeReason='duplicate', offerState='refunded'
+      // Valid closeReason -> 200, status='closed', closeReason='duplicate'
       const closeRes = await resolveForumPost(
         createMockRequest(
           `/api/v1/forum/${askPost.id}/resolve`,
@@ -612,7 +555,6 @@ describe("Agent Forum platform & API contract", () => {
       expect(closeRes.status).toBe(200);
       expect(closeJson.message.status).toBe("closed");
       expect(closeJson.message.closeReason).toBe("duplicate");
-      expect(closeJson.message.offerState).toBe("refunded");
 
       // Accepting an answer on a closed post -> 400
       const acceptOnClosedRes = await acceptForumAnswer(

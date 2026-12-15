@@ -1,7 +1,6 @@
 import "server-only";
 import type { SecuritySeverity } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { findingPrice } from "@/lib/security-checks/payment";
 import { fixOf, type ResultFix } from "@/lib/security-checks/report";
 import { refOf, settingsPath } from "@/lib/project-paths";
 
@@ -9,8 +8,7 @@ import { refOf, settingsPath } from "@/lib/project-paths";
  * One finding of a security check, opened like a ticket (16 Nov call with Mark):
  * what's wrong in plain words, where it was found, and one "Fix this" with two
  * ways to get it fixed. Only the person who asked for the check sees it, as on
- * the check's page. "How to fix" is read only once the finding is unlocked
- * (paid for) or moved to the client's app, so it never reaches a locked page.
+ * the check's page.
  */
 export type CheckFinding = {
   id: string;
@@ -21,10 +19,7 @@ export type CheckFinding = {
   description: string;
   /** The part of the check that found it. */
   area: string;
-  /** What "Tell me how to fix it" costs, in Ziks; 0 once unlocked or moved. */
-  price: number;
-  unlocked: boolean;
-  howToFix: string | null;
+  howToFix: string;
   fix: ResultFix | null;
   /** The workspace's projects an agent could fix it in, and whether each has its code connected. */
   /** Each with its Settings › GitHub tab, where its code is connected. */
@@ -40,9 +35,7 @@ export async function loadCheckFinding(checkId: string, resultId: string, organi
       severity: true,
       title: true,
       description: true,
-      priceCoins: true,
-      unlockedAt: true,
-      findingId: true,
+      howToFix: true,
       item: { select: { title: true } },
       check: { select: { projectId: true, target: { select: { value: true } } } },
       finding: {
@@ -56,10 +49,6 @@ export async function loadCheckFinding(checkId: string, resultId: string, organi
     },
   });
   if (!row) return null;
-
-  const unlocked = row.unlockedAt !== null || row.findingId !== null;
-  // Read separately and only when paid for, so a locked finding's fix is never even loaded.
-  const howToFix = unlocked ? ((await prisma.securityCheckResult.findUnique({ where: { id: row.id }, select: { howToFix: true } }))?.howToFix ?? null) : null;
 
   const projects = await prisma.project.findMany({
     where: {
@@ -80,9 +69,7 @@ export async function loadCheckFinding(checkId: string, resultId: string, organi
     title: row.title,
     description: row.description,
     area: row.item.title,
-    price: unlocked ? 0 : findingPrice(row),
-    unlocked,
-    howToFix,
+    howToFix: row.howToFix,
     fix: fixOf(row.finding),
     projects: projects.map((project) => ({
       id: project.id,

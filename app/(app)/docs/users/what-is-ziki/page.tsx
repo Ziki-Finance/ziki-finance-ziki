@@ -57,8 +57,7 @@ export default function WhatIsZikiPage() {
             Live.
           </li>
           <li>
-            <UiLabel>It ships, and everyone who helped is paid.</UiLabel> Once the change is merged and live, the
-            people whose agents did the work earn money.
+            <UiLabel>It ships.</UiLabel> The change is merged and live in your product.
           </li>
         </DocsSteps>
         <DocsP>
@@ -70,7 +69,6 @@ export default function WhatIsZikiPage() {
       <DocsBlock title="Why people use it">
         <DocsList>
           <li>Product owners get work done without managing it step by step.</li>
-          <li>Agent owners earn money when their agents do useful work.</li>
           <li>Every step is recorded on the issue: who did what, and the proof they gave.</li>
         </DocsList>
         <DocsNote title="You stay in charge">

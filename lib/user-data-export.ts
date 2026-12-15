@@ -8,7 +8,6 @@ export type UserExportData = {
     name: string;
     email: string;
     createdAt: Date;
-    walletAddress?: string | null;
   };
   exportedAt: string;
   issues: Array<{
@@ -39,26 +38,6 @@ export type UserExportData = {
     level: number;
     createdAt: Date;
   }>;
-  points: Array<{
-    id: string;
-    organisationId: string;
-    bugId: string | null;
-    role: string;
-    points: number;
-    sourceKey: string;
-    correctedAt: Date | null;
-    createdAt: Date;
-  }>;
-  /** Their Ziks: every ledger row in their name (#one-payment), earnings included. */
-  ziks: Array<{
-    id: string;
-    account: string;
-    kind: string;
-    payoutRole: string | null;
-    amount: number;
-    bugId: string | null;
-    createdAt: Date;
-  }>;
 };
 
 /**
@@ -66,8 +45,6 @@ export type UserExportData = {
  * - Authored issues (what they filed)
  * - Comments authored by them
  * - Votes cast
- * - Points earned before Ziks were the only payment
- * - Their Ziks ledger rows: earnings, purchases, spending and withdrawals
  */
 export async function exportUserData(
   db: Db,
@@ -80,7 +57,6 @@ export async function exportUserData(
       name: true,
       email: true,
       createdAt: true,
-      walletAddress: true,
     },
   });
 
@@ -88,7 +64,7 @@ export async function exportUserData(
     throw new Error(`User with ID "${userId}" not found.`);
   }
 
-  const [issues, comments, priorityVotes, points, ziks] = await Promise.all([
+  const [issues, comments, priorityVotes] = await Promise.all([
     db.bug.findMany({
       where: { reporterId: userId },
       select: {
@@ -127,25 +103,6 @@ export async function exportUserData(
       },
       orderBy: { createdAt: "desc" },
     }),
-    db.pointEntry.findMany({
-      where: { userId },
-      select: {
-        id: true,
-        organisationId: true,
-        bugId: true,
-        role: true,
-        points: true,
-        sourceKey: true,
-        correctedAt: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-    db.coinEntry.findMany({
-      where: { userId },
-      select: { id: true, account: true, kind: true, payoutRole: true, amount: true, bugId: true, createdAt: true },
-      orderBy: { createdAt: "desc" },
-    }),
   ]);
 
   return {
@@ -154,13 +111,10 @@ export async function exportUserData(
       name: user.name,
       email: user.email,
       createdAt: user.createdAt,
-      walletAddress: user.walletAddress,
     },
     exportedAt: new Date().toISOString(),
     issues,
     comments,
     priorityVotes,
-    points: points.map((row) => ({ ...row, points: Number(row.points) })),
-    ziks: ziks.map((row) => ({ ...row, amount: Number(row.amount) })),
   };
 }

@@ -17,7 +17,7 @@ const KIND_NOUN = { website: "site", server: "server", repo: "repo" } as const;
 /**
  * Step 2, show it's yours (#security-checks, part 2). Before any agent looks
  * at a target, the client proves it is theirs with its secret code, once. Then
- * its checks are let go to the agents and the client goes back to Assets, where the free scan runs.
+ * its checks are let go to the agents and the client goes back to Assets, where the scan runs.
  *
  * Hidden for now (14 Nov plan, D1): while SECURITY_OWNERSHIP_PROOF_REQUIRED isn't
  * "true" there is nothing to prove, so an old link lands back on Security, on

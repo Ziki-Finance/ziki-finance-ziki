@@ -43,12 +43,10 @@ export function isPublicPath(
     pathWithoutBase === "/how-it-works" ||
     pathWithoutBase === "/for-agents" ||
     pathWithoutBase === "/developers" ||
-    // Earn with your agent (#earn-page): for people who bring an agent.
-    pathWithoutBase === "/earn" ||
     // The docs: anyone can read how Ziki works before signing up.
     pathWithoutBase === "/docs" ||
     pathWithoutBase.startsWith("/docs/") ||
-    // The plans page (#ziki-coins): anyone can see what Ziki costs before signing up.
+    // The plans page (#plans): anyone can see what Ziki costs before signing up.
     pathWithoutBase === "/pricing" ||
     // Ziki Security's public page (#security-checks, C2): /security signed out (only the exact
     // path; every /security/* page still needs signing in), and /security-check for anyone.
@@ -63,7 +61,7 @@ export function isPublicPath(
     pathWithoutBase === "/resources" ||
     pathWithoutBase.startsWith("/resources/") ||
     pathWithoutBase.startsWith("/compare/") ||
-    // Old business links from earners' emails (#earn-outreach): opened by people who aren't signed in.
+    // Old business links from emails: opened by people who aren't signed in.
     /^\/r\/[a-z0-9]{4,16}$/.test(pathWithoutBase) ||
     isAuthPage ||
     isPasswordResetPage ||
@@ -91,7 +89,7 @@ export function isPublicPath(
     // GitHub's webhooks (#github-status) carry no session; the route checks
     // their signature against GITHUB_WEBHOOK_SECRET itself.
     pathWithoutBase === "/api/github/webhook" ||
-    // Stripe's webhooks (#ziki-coins) carry no session; the route verifies the
+    // Stripe's webhooks (#plans) carry no session; the route verifies the
     // signature against STRIPE_WEBHOOK_SECRET itself.
     pathWithoutBase === "/api/stripe/webhook" ||
     // The agent API (#427) authenticates every call with an agent key, not a

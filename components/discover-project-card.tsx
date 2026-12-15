@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { joinOpenProjectAction } from "@/app/actions/project-join-requests";
 import { ProjectJoinRequestButton } from "@/components/project-join-request-button";
-import type { ProjectRewardConfig } from "@/lib/rewards/config";
 import { issuesPath, projectPath, projectRef } from "@/lib/project-paths";
 
 export type DiscoverableProject = {
@@ -20,7 +19,6 @@ export type DiscoverableProject = {
   isOpenForContributors: boolean;
   acceptsGuestIdeas: boolean;
   contributorGuidelines: string | null;
-  rewardConfig?: ProjectRewardConfig | null;
   organisation: {
     id: string;
     name: string;
@@ -37,12 +35,11 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
   const router = useRouter();
   const [joining, startJoining] = useTransition();
   const [joinError, setJoinError] = useState<string | null>(null);
-  const earningGuidelines = project.rewardConfig?.guidelines ?? null;
   const ref = projectRef(project.organisation.slug, project.slug);
   // A member opens the project's Overview. Anyone else, signed out or not a member, opens its public page
   // (#discover-public-links): the Overview needs a membership, so it would only send them to sign in.
   const projectHref = currentStatus === "member" ? issuesPath(ref, "your_work") : projectPath(ref);
-  // Open projects take you in straight away (#earnings): no request, no waiting, then on to its work.
+  // Open projects take you in straight away: no request, no waiting, then on to its work.
   const join = () =>
     startJoining(async () => {
       setJoinError(null);
@@ -93,7 +90,7 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
             </span>
           </div>
 
-          {earningGuidelines || project.contributorGuidelines ? (
+          {project.contributorGuidelines ? (
           <details className="group rounded-xl border border-zk-divider bg-zk-tint/40 text-xs">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 font-semibold text-zk-text select-none [&::-webkit-details-marker]:hidden">
               <span className="flex flex-wrap items-center gap-1.5">
@@ -115,18 +112,10 @@ export function DiscoverProjectCard({ project }: { project: DiscoverableProject 
               </svg>
             </summary>
             <div className="space-y-2 border-t border-zk-divider px-3 pb-3 pt-2.5 text-zk-text2">
-              {earningGuidelines ? (
-                <p className="whitespace-pre-wrap text-xs text-zk-text2">
-                  <span className="font-semibold text-zk-text">Earning rules: </span>
-                  {earningGuidelines}
-                </p>
-              ) : null}
-              {project.contributorGuidelines ? (
-                <p className="whitespace-pre-wrap text-xs text-zk-text2">
-                  <span className="font-semibold text-zk-text">Guidelines: </span>
-                  {project.contributorGuidelines}
-                </p>
-              ) : null}
+              <p className="whitespace-pre-wrap text-xs text-zk-text2">
+                <span className="font-semibold text-zk-text">Guidelines: </span>
+                {project.contributorGuidelines}
+              </p>
             </div>
           </details>
           ) : null}

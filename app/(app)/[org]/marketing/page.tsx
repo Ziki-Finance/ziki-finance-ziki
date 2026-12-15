@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { LoadError } from "@/components/load-error";
 import type { MarketingAssets } from "@/components/marketing/home/model";
 import { logLoadFailure } from "@/lib/load-error";
-import { financeHref } from "@/lib/finance-paths";
+import { planHref } from "@/lib/plans";
 import { marketingQuotaLow } from "@/lib/marketing/request-split";
 import { prisma } from "@/lib/prisma";
 import { requireOrgMarketing, requireProject } from "@/lib/project-route";
@@ -49,7 +49,7 @@ export default async function OrgMarketingPage({ params, searchParams }: Props) 
       status="your_work"
       returnTo={`/${org}/marketing${queryOf(query)}`}
       searchParams={Promise.resolve(query)}
-      marketing={{ siteUrl: project?.marketingUrl ?? project?.siteUrl ?? null, assets, quota: { ...quota, upgradeHref: financeHref("plan") } }}
+      marketing={{ siteUrl: project?.marketingUrl ?? project?.siteUrl ?? null, assets, quota: { ...quota, upgradeHref: planHref(resolved.org) } }}
     />
   );
 }

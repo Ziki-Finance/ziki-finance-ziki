@@ -162,10 +162,3 @@ export function nextProjectSlug(
 
   throw new Error(`Could not find a free slug for "${base}".`);
 }
-
-/** The project's earning guidelines from its form (#one-payment: what an issue pays is no setting). Null when the form has none. */
-export function parseRewardConfigFromFormData(formData: FormData) {
-  if (!formData.has("rewardGuidelines")) return null;
-  const guidelines = String(formData.get("rewardGuidelines") ?? "").trim();
-  return { guidelines: guidelines || null };
-}

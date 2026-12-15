@@ -18,7 +18,7 @@ const summary = {
   counts: { critical: 0, high: 0, medium: 1, low: 0 },
   risk: "medium" as const,
   areas: [{ area: "headers" as const, label: "Headers", problems: 1 }],
-  rows: [{ severity: "medium" as const, area: "headers" as const, price: 2, label: "Headers", title: "No HSTS" }],
+  rows: [{ severity: "medium" as const, area: "headers" as const, label: "Headers", title: "No HSTS" }],
 };
 
 beforeEach(() => {

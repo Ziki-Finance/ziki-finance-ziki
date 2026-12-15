@@ -19,7 +19,6 @@ import { DisplayNameForm } from "@/components/display-name-form";
 import { LoginHistory } from "@/components/login-history";
 import { ProfileAvatarUpload } from "@/components/profile-avatar-upload";
 import { loadAccountSecurityActivity } from "@/lib/user-sessions";
-import { FinancePanel, type FinanceQuery } from "./finance-panel";
 import { SecuritySettingsContent } from "./security/security-settings-content";
 
 /* Distinct browser-tab title; the root layout appends the site name. */
@@ -68,7 +67,7 @@ export default async function SettingsPage(props: {
     google?: string | string[];
     googleSecurity?: string | string[];
     view?: string | string[];
-  } & { [K in keyof FinanceQuery]?: string | string[] }>;
+  }>;
 }) {
   const user = await requireUser();
   const projectSlug = await firstProjectRefFor(user.id);
@@ -79,7 +78,6 @@ export default async function SettingsPage(props: {
     name?: string | null;
     email?: string | null;
     theme?: string | null;
-    walletAddress?: string | null;
     keyboardShortcuts?: boolean;
     sessionVersion?: number;
   } | null = null;
@@ -91,7 +89,6 @@ export default async function SettingsPage(props: {
         name: true,
         email: true,
         theme: true,
-        walletAddress: true,
         keyboardShortcuts: true,
         sessionVersion: true,
       },
@@ -140,7 +137,7 @@ export default async function SettingsPage(props: {
         </Link>
         <div>
           <h1>Settings</h1>
-          <p>Your account, finance, preferences, agents and security, and your organisation&apos;s settings.</p>
+          <p>Your account, preferences, agents and security, and your organisation&apos;s settings.</p>
         </div>
       </header>
       <div className="settings-layout settings-layout-personal">
@@ -188,24 +185,6 @@ export default async function SettingsPage(props: {
                   </div>
                 </div>
               </section>
-            </div>
-          ) : null}
-
-          {section === "finance" ? (
-            <div className="flex flex-col gap-4">
-              {/* Ziks, your plan and payouts (#finance), one tab at a time. */}
-              <FinancePanel
-                userId={user.id}
-                walletAddress={settings?.walletAddress ?? ""}
-                query={{
-                  tab: one(params.tab),
-                  bought: one(params.bought),
-                  subscribed: one(params.subscribed),
-                  payouts: one(params.payouts),
-                  error: one(params.error),
-                  returnTo: one(params.returnTo),
-                }}
-              />
             </div>
           ) : null}
 

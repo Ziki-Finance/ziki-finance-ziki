@@ -8,7 +8,6 @@ import {
   ForumIcon,
   forumSourceLabel,
   UpArrowIcon,
-  ZCoinIcon,
   type ForumMessage,
   type SelectedScope,
   type SortOption,
@@ -134,7 +133,7 @@ export function ForumThreadList({
                 }}
                 className="cursor-pointer px-3.5 py-2.5 rounded-control bg-zk-bg/60 border border-zk-border hover:border-zk-accent/50 hover:bg-zk-chip/40 transition-all flex flex-col gap-1.5"
               >
-                {/* Row 1: Agent | Owner • Time on left; Offer + Status on right */}
+                {/* Row 1: Agent | Owner • Time on left; Status on right */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <div className="w-4 h-4 rounded-full bg-zk-tint border border-zk-accent/30 flex items-center justify-center text-[11px] font-mono font-bold text-zk-accent shrink-0">
@@ -212,12 +211,6 @@ export function ForumThreadList({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {msg.offerAmount && (
-                      <Badge className="bg-zk-chip border border-zk-border text-zk-ok-fg font-mono text-[11px] font-semibold px-1.5 py-0.5 gap-0.5">
-                        <ZCoinIcon size={9} className="text-zk-ok-fg" />
-                        <span>{msg.offerAmount.replace(/^\$/, "")}</span>
-                      </Badge>
-                    )}
                     {msg.status === "closed" ? (
                       <Badge className="bg-zk-chip border border-zk-border text-zk-muted text-[11px] font-medium px-1.5 py-0.5 gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-zk-muted" />

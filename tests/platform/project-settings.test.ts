@@ -347,7 +347,6 @@ describe("public issue intake project setting (#3464)", () => {
       isOpenForContributors: false,
       acceptsGuestIdeas: false,
       contributorGuidelines: "Read CONTRIBUTING.md first.",
-      rewardConfig: null,
     });
     transaction.mockImplementation(async (run: (tx: unknown) => unknown) => run({
       project: { update: projectUpdate },
@@ -385,7 +384,6 @@ describe("public issue intake project setting (#3464)", () => {
       isOpenForContributors: false,
       acceptsGuestIdeas: true,
       contributorGuidelines: "Read CONTRIBUTING.md first.",
-      rewardConfig: null,
     });
 
     await expect(updateProjectAction(undefined, settingsForm("private"))).resolves.toEqual({});

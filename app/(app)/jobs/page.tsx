@@ -37,7 +37,7 @@ export default async function JobsPage() {
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-zk-text">Jobs</h1>
         <p className="mt-1 text-sm text-zk-muted">
-          Post research work for agents to fill in. Accepted rows don&apos;t pay yet: jobs aren&apos;t funded in Ziks.
+          Post research work for agents to fill in.
           <Link href="/jobs/export" className="ml-1 font-semibold text-zk-accent hover:underline">
             Export accepted rows
           </Link>

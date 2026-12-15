@@ -1,7 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { DISCOUNT_SUBSCRIPTION_STATUSES } from "@/lib/coins/plans";
-import { financeHref } from "@/lib/finance-paths";
+import { organisationPlan, planHref } from "@/lib/plans";
 import { getSiteUrl } from "@/lib/site-url";
 import { logger } from "@/lib/logger";
 
@@ -16,8 +15,8 @@ import { logger } from "@/lib/logger";
  *   released when the call made no usage.
  * - Missing allowance or price: no call is made (fail closed).
  *
- * Which allowance applies is decided here, from server state only: an organisation is paying while one of its owners
- * has a paid-up Ziki plan (`CoinSubscription` active or trialing, its period not over).
+ * Which allowance applies is decided from server state only: the paid one while the organisation is on Startup or
+ * Business (lib/plans.ts), the free one on Free.
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -98,24 +97,11 @@ export function parseRate(raw: unknown): Prisma.Decimal | null {
   return rate.gt(MAX_RATE_USD_PER_MILLION) ? null : rate;
 }
 
-/** Paying while one of the organisation's owners has a paid-up plan. Server state only. */
-export async function organisationPlan(db: Db, organisationId: string, now: Date = new Date()): Promise<LlmPlan> {
-  const paid = await db.coinSubscription.findFirst({
-    where: {
-      status: { in: [...DISCOUNT_SUBSCRIPTION_STATUSES] },
-      OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gt: now } }],
-      user: { memberships: { some: { organisationId, role: "owner" } } },
-    },
-    select: { id: true },
-  });
-  return paid ? "paid" : "free";
-}
-
 /** The allowance the organisation gets today, or null when none is set for its plan. */
 export async function organisationAllowance(db: Db, organisationId: string, now: Date = new Date()): Promise<{ plan: LlmPlan; allowanceMicroUsd: number | null }> {
   const [settings, plan] = await Promise.all([
     db.llmBudgetSettings.findUnique({ where: { id: "default" }, select: { freeDailyMicroUsd: true, paidDailyMicroUsd: true } }),
-    organisationPlan(db, organisationId, now),
+    organisationPlan(db, organisationId, now).then((current): LlmPlan => (current.paid ? "paid" : "free")),
   ]);
   const value = plan === "paid" ? settings?.paidDailyMicroUsd : settings?.freeDailyMicroUsd;
   return { plan, allowanceMicroUsd: typeof value === "number" && value >= 0 ? value : null };
@@ -167,14 +153,14 @@ export function budgetJson(budget: LlmBudget) {
   };
 }
 
-/** Where an organisation's owner upgrades: Settings › Finance › Plan. */
-export function llmUpgradeUrl(): string {
-  return `${getSiteUrl()}${financeHref("plan")}`;
+/** Where an organisation's owner upgrades: its settings, Plan section. */
+export function llmUpgradeUrl(organisationSlug: string): string {
+  return `${getSiteUrl()}${planHref(organisationSlug)}`;
 }
 
 /** What a person or agent is told when the allowance is used up (#llm-budget). */
 export function llmBudgetExhaustedMessage(): string {
-  return "This organisation is not subscribed to more LLM usage today: its daily LLM allowance is used up. Upgrade to a paid plan for a higher allowance.";
+  return "This organisation is not subscribed to more LLM usage today: its daily LLM allowance is used up. Startup and Business include a higher allowance.";
 }
 
 export type LlmReservation = {

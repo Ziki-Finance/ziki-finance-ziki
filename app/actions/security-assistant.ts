@@ -6,7 +6,7 @@ import { currentOrganisationAccess } from "@/lib/organisation-access";
 import { checkRateLimit, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit";
 import { OWNERS_ONLY_MESSAGE } from "@/lib/security-checks";
 import { parseSecurityTarget, PRIVATE_TARGET_ERROR, targetAddress } from "@/lib/security-checks/target";
-import { addTargetAndCheck, findOwnScan, findScannedCheck, fixPaidSinceQuickScan, refusedMessage, removeOwnScan, saveQuickScan } from "@/lib/security-checks/entry";
+import { addTargetAndCheck, findOwnScan, findScannedCheck, fixSentSinceQuickScan, removeOwnScan, saveQuickScan } from "@/lib/security-checks/entry";
 import { rescanQuote, startRescan, type RescanOutcome, type RescanQuote } from "@/lib/security-checks/rescan";
 import { previewScan } from "@/lib/security-checks/preview";
 import { ensureCodeBaseline, saveCodeFindings } from "@/lib/security-checks/code-findings";
@@ -60,8 +60,8 @@ export async function replaceScan(checkId: string): Promise<{ ok: true; summary:
   if (!access.admin) return { ok: false, error: OWNERS_ONLY_MESSAGE };
   const scan = typeof checkId === "string" ? await findOwnScan(access.organisationId, user.id, checkId) : null;
   if (!scan) return { ok: false, error: "That scan isn't in your scans." };
-  // A quick scan from the last 10 minutes is reused, unless a fix was paid for since (#security-rescan).
-  const fresh = await fixPaidSinceQuickScan(scan.target);
+  // A quick scan from the last 10 minutes is reused, unless a fix was sent since (#security-rescan).
+  const fresh = await fixSentSinceQuickScan(scan.target);
   const result = await previewScan(targetAddress(scan.target), { visitor: `user:${user.id}`, fresh, repoAccess: await repoAccessFor(access.organisationId, scan.target) });
   if (!result.ok) return { ok: false, error: result.reason };
   const summary = await withSiteAddress(summarisePreview(result));
@@ -72,7 +72,7 @@ export async function replaceScan(checkId: string): Promise<{ ok: true; summary:
   return { ok: true, summary };
 }
 
-/** What "Scan again" costs and covers, for its confirm (#security-rescan). Charges nothing. */
+/** What "Scan again" covers, for its confirm (#security-rescan). */
 export async function rescanCost(checkId: string): Promise<RescanQuote> {
   const user = await requireUser();
   const access = await currentOrganisationAccess(user.id, user.role);
@@ -83,8 +83,8 @@ export async function rescanCost(checkId: string): Promise<RescanQuote> {
 }
 
 /**
- * Scan again with agents (#security-rescan, 17 Nov): pays RESCAN_PRICE_ZIKS ($1), starts a follow-up scan whose agents recheck the
- * earlier findings and look for new ones, and runs the quick scan again. The follow-up starts after this answers.
+ * Scan again with agents (#security-rescan, 17 Nov): starts a follow-up scan whose agents recheck the earlier findings
+ * and look for new ones, and runs the quick scan again. The follow-up starts after this answers.
  */
 export async function rescanSite(checkId: string): Promise<RescanOutcome> {
   const user = await requireUser();
@@ -97,12 +97,12 @@ export async function rescanSite(checkId: string): Promise<RescanOutcome> {
   const next = outcome.checkId;
   const organisationId = access.organisationId;
   after(async () => {
-    // The quick scan is part of scanning again (reused for 10 minutes unless a fix was paid for since);
+    // The quick scan is part of scanning again (reused for 10 minutes unless a fix was sent since);
     // a failure here doesn't stop the agents.
     try {
       const scan = await findOwnScan(organisationId, user.id, next);
       if (scan) {
-        const result = await previewScan(targetAddress(scan.target), { visitor: `user:${user.id}`, fresh: await fixPaidSinceQuickScan(scan.target), repoAccess: await repoAccessFor(organisationId, scan.target) });
+        const result = await previewScan(targetAddress(scan.target), { visitor: `user:${user.id}`, fresh: await fixSentSinceQuickScan(scan.target), repoAccess: await repoAccessFor(organisationId, scan.target) });
         if (result.ok) {
           await saveQuickScan(scan.targetId, await withSiteAddress(summarisePreview(result)));
           // Compared with the earlier scan's quick scan like the agents' findings (18 Nov, Tolu): an earlier scan with
@@ -210,8 +210,8 @@ export async function talkToSecurityAssistant(history: AssistantTurn[]): Promise
 }
 
 /**
- * Try now from the public page: add the site and save the free quick scan, with no chat. The person asked for the
- * deeper scan, but must pay before it starts. The scan page opens straight from here.
+ * Try now from the public page: add the site, save the quick scan and start its agents, with no chat. The scan page
+ * opens straight from here.
  * A site already in their scans goes to its page too.
  */
 export async function startFromOutside(site: string): Promise<{ ok: true; checkId: string } | { ok: false; error: string }> {
@@ -229,7 +229,7 @@ export async function startFromOutside(site: string): Promise<{ ok: true; checkI
 
 /**
  * Every asset (a website, a server or a public repo) gets the quick scan, and
- * is added to the person's scans straight away, while the deeper scan waits for payment. A
+ * is added to the person's scans straight away and its agents start. A
  * site the scan couldn't reach isn't added; a private repo (the scan can't
  * see it) or a scan that only hit the limit still is.
  */
@@ -256,14 +256,13 @@ async function scanAndAdd(organisationId: string, userId: string, target: Parsed
   // Couldn't reach it: say so plainly, with no "here's a quick look" before it.
   if (!addable) return { kind: "scan", reply: "", target: address, summary: null, note: result.ok ? null : result.reason, checkId: null };
   const added = await addTargetAndCheck(organisationId, userId, target);
-  if ("refused" in added) return { kind: "reply", reply: refusedMessage(added.refused, target.value) };
-  // Save the free quick scan only. The deeper-scan payment action starts agents after charging.
   if (summary) await saveQuickScan(added.targetId, summary);
   // The quick scan's findings are real findings in the scan's main list (18 Nov).
   if (result.ok) await saveCodeFindings(prisma, added.checkId, result);
   // The conversation that led to this scan becomes the start of the site's saved chat,
   // so "See result" later carries on from it (14 Nov call).
   await keepConversation(organisationId, userId, added.targetId, conversation, reply, summary);
+  if (!added.reused) after(() => kickCheck(prisma, added.checkId));
   revalidatePath("/security");
   return { kind: "scan", reply, target: address, summary, note: result.ok ? null : result.reason, checkId: added.checkId };
 }

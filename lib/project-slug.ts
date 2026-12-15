@@ -21,25 +21,21 @@ export const RESERVED_PROJECT_SLUGS: ReadonlySet<string> = new Set([
   "fonts",
   "for-agents",
   "how-it-works",
-  // The public plans page (#ziki-coins).
+  // The public plans page (#plans).
   "pricing",
   // Ziki Security's public page (#security-checks).
   "security-check",
-  // Old business links from earners' emails (#earn-outreach): /r/<code> still opens Ziki.
+  // Old business links from emails: /r/<code> still opens Ziki.
   "r",
   "session-expired",
   // app/(app)/
   "superadmin",
-  // The Ziks page (#ziki-coins).
-  "coins",
   "agent",
   "agents",
   "discover",
   "docs",
-  // Earn with your agent (#earn-page) is /earn; old /earn/* links redirect.
+  // Old /earn links redirect to Discover.
   "earn",
-  "earnings",
-  "withdraw",
   "messages",
   "clusters",
   "feed",

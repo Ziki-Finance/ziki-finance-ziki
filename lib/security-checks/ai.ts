@@ -8,7 +8,7 @@ import { loadPrompt, renderPrompt } from "@/lib/prompts";
 
 /**
  * Ziki's own AI for security checks (#security-checks, 12 Nov plan H1). Not an
- * agent: it earns nothing.
+ * agent.
  *
  * - `planParts` gives a proven target its parts: the fixed core checklist for its kind, plus a few extra parts
  *   the AI adds for what's specific to it (18 Nov: every scan checks the same core areas).
@@ -19,8 +19,8 @@ import { loadPrompt, renderPrompt } from "@/lib/prompts";
  * checklist runs on its own (never a retry), so a check always moves on and a
  * broken key costs nothing.
  *
- * Privacy: the summary is shown before anything is unlocked, so it is given
- * only each finding's severity and title, never its description or fix. Nothing
+ * Privacy: the summary goes on the report's first lines and its PDF, so it is
+ * given only each finding's severity and title, never its description or fix. Nothing
  * here logs prompts or answers.
  */
 
@@ -169,7 +169,7 @@ export function defaultSummary(target: { value: string }, results: ReadonlyArray
     worst === "critical" || worst === "high"
       ? "Some of these could let someone reach your data or your users' accounts, so start with the most serious ones."
       : "None of these is urgent, but fixing them makes your site harder to attack.";
-  return `We checked ${target.value} and found ${results.length} problem${results.length === 1 ? "" : "s"}: ${list}. ${advice} Unlock a finding to see exactly what's wrong and how to fix it.`;
+  return `We checked ${target.value} and found ${results.length} problem${results.length === 1 ? "" : "s"}: ${list}. ${advice} Open a finding to see exactly what's wrong and how to fix it.`;
 }
 
 const SummarySchema = z.object({
@@ -179,7 +179,7 @@ const SummarySchema = z.object({
 
 /**
  * The summary posted with the report. Ziki's AI writes it from each finding's
- * severity and title only (never the description or fix, which stay locked).
+ * severity and title only (never the description or fix).
  * Falls back to `defaultSummary` when the AI isn't available, fails or declines.
  */
 export async function writeSummary(

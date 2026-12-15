@@ -19,8 +19,6 @@ export type ConfirmOptions = {
   cancelLabel?: string;
   /** "danger" reddens the confirm button and starts focus on Cancel. */
   tone?: "danger" | "primary";
-  /** A small picture above the heading (decorative); with it the heading and text are centred. */
-  art?: React.ReactNode;
 };
 
 type Confirm = (options: ConfirmOptions) => Promise<boolean>;
@@ -89,16 +87,15 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           }}
           className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-panel border border-zk-border bg-zk-surface p-5 text-zk-text backdrop:bg-black/50"
         >
-          {options?.art ? <div className="mb-3">{options.art}</div> : null}
-          <h2 id="confirm-title" className={`text-base font-semibold ${options?.art ? "text-center" : ""}`}>
+          <h2 id="confirm-title" className="text-base font-semibold">
             {options?.title}
           </h2>
           {options?.body ? (
-            <p id="confirm-body" className={`mt-2 text-sm text-zk-muted ${options?.art ? "text-center" : ""}`}>
+            <p id="confirm-body" className="mt-2 text-sm text-zk-muted">
               {options.body}
             </p>
           ) : null}
-          <div className={`mt-5 flex gap-2 ${options?.art ? "justify-center" : "justify-end"}`}>
+          <div className="mt-5 flex justify-end gap-2">
             <Button
               type="button"
               variant="secondary"

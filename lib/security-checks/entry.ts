@@ -3,7 +3,7 @@ import { Prisma, type SecurityCheckStatus, type SecuritySeverity, type SecurityT
 import { SECURITY_SEVERITIES } from "@/lib/security-severity";
 import { prisma } from "@/lib/prisma";
 import type { PreviewSummary } from "./preview-summary";
-import { DEEPER_SCAN_PRICE_ZIKS, FINISHED_CHECK_STATUSES, FREE_SCANS_PER_WORKSPACE_PER_MONTH, freeScanAllowed, freeScanMonthStart, ownershipProofRequired } from "@/lib/security-checks";
+import { FINISHED_CHECK_STATUSES, ownershipProofRequired } from "@/lib/security-checks";
 import type { ParsedTarget } from "@/lib/security-checks/target";
 
 /**
@@ -15,17 +15,10 @@ import type { ParsedTarget } from "@/lib/security-checks/target";
 export type AddedCheck = {
   targetId: string;
   checkId: string;
-  /** Ownership was already proven; the deeper scan still waits for payment. */
+  /** Ownership was already proven. */
   verified: boolean;
   /** An unfinished check for this target already existed and was reused. */
   reused: boolean;
-};
-
-/** No free scan left (#security-checks, plan C1): why, and the site's last check if it had one. */
-export type RefusedCheck = {
-  refused: "target_used" | "workspace_limit";
-  targetId: string;
-  lastCheckId: string | null;
 };
 
 /** A fresh secret for the DNS TXT record or homepage tag. */
@@ -34,22 +27,17 @@ export function newOwnershipToken(): string {
 }
 
 /**
- * Store the target (or reuse the workspace's existing one) and open an unpaid
- * check (#security-checks, plan C1). The person's own unfinished check on that
- * target is reused rather than opening a second one. Checks are per person:
+ * Store the target (or reuse the workspace's existing one) and start a check on it (#security-checks, plan C1). The
+ * person's own unfinished check on that target is reused rather than opening a second one. Checks are per person:
  * someone else in the workspace gets their own.
  *
- * The quick scan is free, within limits: a site gets one free scan, and a
- * workspace gets FREE_SCANS_PER_WORKSPACE_PER_MONTH a month. Past either, no
- * check is opened and the client is told why. A new deeper scan waits for payment;
- * per-finding remediation payments remain separate.
+ * Agents start on a new check straight away (ownership first, when proof is on).
  */
 export async function addTargetAndCheck(
   organisationId: string,
   userId: string,
   target: ParsedTarget,
-  now = new Date(),
-): Promise<AddedCheck | RefusedCheck> {
+): Promise<AddedCheck> {
   const stored = await findOrCreateTarget(organisationId, userId, target);
   const verified = stored.verifiedAt !== null;
 
@@ -60,42 +48,17 @@ export async function addTargetAndCheck(
   });
   if (open) return { targetId: stored.id, checkId: open.id, verified, reused: true };
 
-  const [targetFreeScans, workspaceFreeScansThisMonth] = await Promise.all([
-    prisma.securityCheck.count({ where: { targetId: stored.id, previousCheckId: null } }),
-    prisma.securityCheck.count({ where: { organisationId, previousCheckId: null, createdAt: { gte: freeScanMonthStart(now) } } }),
-  ]);
-  const answer = freeScanAllowed({ targetFreeScans, workspaceFreeScansThisMonth });
-  if (!answer.allowed) {
-    const last = await prisma.securityCheck.findFirst({
-      where: { targetId: stored.id, organisationId, requestedById: userId },
-      orderBy: { createdAt: "desc" },
-      select: { id: true },
-    });
-    return { refused: answer.reason, targetId: stored.id, lastCheckId: last?.id ?? null };
-  }
-
   const check = await prisma.securityCheck.create({
     data: {
       organisationId,
       targetId: stored.id,
       requestedById: userId,
-      free: false,
-      priceCoins: DEEPER_SCAN_PRICE_ZIKS,
-      // The queue state is also payment-gated: creating the row never starts agents.
-      // Ownership remains a separate prerequisite when proof is enabled.
+      // Ownership is a prerequisite only while proof is switched on.
       status: verified || !ownershipProofRequired() ? "queued" : "awaiting_ownership",
     },
     select: { id: true },
   });
   return { targetId: stored.id, checkId: check.id, verified, reused: false };
-}
-
-/** What to tell the client when there's no free scan left, in plain words. */
-export function refusedMessage(refused: RefusedCheck["refused"], site: string, now = new Date()): string {
-  if (refused === "target_used") return `${site} has already been scanned. Open its report to unlock fixes.`;
-  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  const day = next.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
-  return `You've used this month's ${FREE_SCANS_PER_WORKSPACE_PER_MONTH} scans. More start on ${day}.`;
 }
 
 /**
@@ -133,19 +96,16 @@ export async function findScannedCheck(organisationId: string, userId: string, t
 }
 
 /**
- * Whether a fix was paid for on this site since its last quick scan (#security-rescan, 17 Nov): a finding unlocked,
- * or moved to the app, after the quick scan ran. Then scanning again looks at the site afresh instead of reusing a
- * quick scan from the last 10 minutes. True when it never had a quick scan.
+ * Whether a finding on this site was sent to be fixed since its last quick scan (#security-rescan, 17 Nov): moved to
+ * the app after the quick scan ran. Then scanning again looks at the site afresh instead of reusing a quick scan from
+ * the last 10 minutes. True when it never had a quick scan.
  */
-export async function fixPaidSinceQuickScan(target: { id: string; previewAt: Date | null }): Promise<boolean> {
+export async function fixSentSinceQuickScan(target: { id: string; previewAt: Date | null }): Promise<boolean> {
   if (!target.previewAt) return true;
-  const paid = await prisma.securityCheckResult.count({
-    where: {
-      check: { targetId: target.id },
-      OR: [{ unlockedAt: { gt: target.previewAt } }, { finding: { createdAt: { gt: target.previewAt } } }],
-    },
+  const sent = await prisma.securityCheckResult.count({
+    where: { check: { targetId: target.id }, finding: { createdAt: { gt: target.previewAt } } },
   });
-  return paid > 0;
+  return sent > 0;
 }
 
 /** One of this person's scans in this workspace, with its site, for replacing its quick scan. */
@@ -198,22 +158,19 @@ export function nextStepPath(check: { targetId: string; checkId: string; verifie
 }
 
 export type WorkspaceCheckRow = {
-  /** Seyi: show payment before deeper-scan progress for a new unpaid check. */
-  paymentRequired?: boolean;
   id: string;
   targetId: string;
   kind: SecurityTargetKind;
   value: string;
   status: SecurityCheckStatus;
   verified: boolean;
-  /** The report has been posted (isReportPosted), so findings can be unlocked. */
+  /** The report has been posted (isReportPosted). */
   posted: boolean;
-  /** Findings reported, and how many of them the client has unlocked. */
+  /** Findings reported. */
   findings: number;
-  unlocked: number;
   /** Findings already moved to the client's app as issues. */
   moved: number;
-  /** The quick scan from when it was added, if any: counts and locked rows only. */
+  /** The quick scan from when it was added, if any: counts and short rows only. */
   preview: PreviewSummary | null;
   /**
    * The agents' result once the report is posted (null before): the card shows it
@@ -226,27 +183,25 @@ export type WorkspaceCheckRow = {
 /** What a card shows of a posted report: Ziki's summary and each finding, worst first. */
 export type AgentReport = {
   summary: string | null;
-  findings: { id: string; severity: SecuritySeverity; title: string; unlocked: boolean; moved: boolean }[];
+  findings: { id: string; severity: SecuritySeverity; title: string; moved: boolean }[];
 };
 
 /** A posted check's findings for its card, worst first and then by id so the order never wobbles. */
 export function agentReportOf(
   summary: string | null,
-  results: readonly { id: string; severity: SecuritySeverity; title: string; unlockedAt: Date | null; findingId: string | null }[],
+  results: readonly { id: string; severity: SecuritySeverity; title: string; findingId: string | null }[],
 ): AgentReport {
   const findings = results
-    .map((result) => ({ id: result.id, severity: result.severity, title: result.title, unlocked: result.unlockedAt !== null, moved: result.findingId !== null }))
+    .map((result) => ({ id: result.id, severity: result.severity, title: result.title, moved: result.findingId !== null }))
     .sort((a, b) => SECURITY_SEVERITIES.indexOf(a.severity) - SECURITY_SEVERITIES.indexOf(b.severity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { summary, findings };
 }
 
 /** A scan's place, on its card: being checked, its report ready, or findings moved to the app (14 Nov plan, C1). */
-export type ScanStage = "quick_only" | "scanning" | "report" | "in_app" | "cancelled";
+export type ScanStage = "scanning" | "report" | "in_app" | "cancelled";
 
-export function scanStage(check: Pick<WorkspaceCheckRow, "status" | "posted" | "moved" | "paymentRequired">): ScanStage {
+export function scanStage(check: Pick<WorkspaceCheckRow, "status" | "posted" | "moved">): ScanStage {
   if (check.status === "cancelled") return "cancelled";
-  // The quick scan is in; the deeper scan waits for its payment (#deeper-scan-gate).
-  if (check.paymentRequired) return "quick_only";
   if (check.moved > 0) return "in_app";
   return check.posted ? "report" : "scanning";
 }
@@ -278,17 +233,14 @@ export async function listWorkspaceChecks(organisationId: string, userId: string
       id: true,
       status: true,
       postedAt: true,
-      free: true,
-      paidAt: true,
       summary: true,
       createdAt: true,
       target: { select: { id: true, kind: true, value: true, verifiedAt: true, previewSummary: true } },
-      results: { select: { id: true, severity: true, title: true, unlockedAt: true, findingId: true } },
+      results: { select: { id: true, severity: true, title: true, findingId: true } },
     },
   });
   return rows.map((row) => ({
     id: row.id,
-    paymentRequired: !row.free && row.paidAt === null,
     targetId: row.target.id,
     kind: row.target.kind,
     value: row.target.value,
@@ -296,7 +248,6 @@ export async function listWorkspaceChecks(organisationId: string, userId: string
     verified: row.target.verifiedAt !== null,
     posted: row.postedAt !== null,
     findings: row.results.length,
-    unlocked: row.results.filter((result) => result.unlockedAt !== null).length,
     moved: row.results.filter((result) => result.findingId !== null).length,
     preview: readQuickScan(row.target.previewSummary),
     agentReport: row.postedAt !== null ? agentReportOf(row.summary, row.results) : null,

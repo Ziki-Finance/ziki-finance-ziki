@@ -1,10 +1,7 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireOrg } from "@/lib/project-route";
 import { loadOrg } from "./org-context";
-import { MEMBERSHIP_ROLE_LABELS } from "@/lib/organisations";
-import { Badge } from "@/components/ui/badge";
 import { SettingsNav } from "@/components/settings-nav";
 import { prisma } from "@/lib/prisma";
 import "@/app/(app)/settings/settings-design.css";
@@ -34,25 +31,6 @@ export default async function OrgLayout({ children, params }: { children: React.
 
   return (
     <div className="settings-page settings-design account-settings mx-auto flex w-full max-w-6xl flex-col gap-6 pb-10">
-      <div className="space-y-3">
-        <div className="space-y-1">
-          <p className="text-xs font-bold uppercase tracking-[0.06em] text-zk-muted">Organisation</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="min-w-0 truncate text-2xl font-extrabold tracking-tight text-zk-text">{org.name}</h1>
-            <Badge className="rounded-full bg-zk-chip text-zk-text2">
-              <span className="sr-only">Your role: </span>
-              {MEMBERSHIP_ROLE_LABELS[org.role]}
-            </Badge>
-          </div>
-          <p className="text-sm text-zk-text2">
-            <span className="font-mono">{org.slug}</span>
-            {" · "}
-            <Link href="/organisations" className="font-medium text-zk-accent hover:underline">
-              Switch organisation
-            </Link>
-          </p>
-        </div>
-      </div>
       {/* One Settings area: your settings and the organisation's share this sidebar (components/settings-nav.tsx). */}
       <div className="settings-layout settings-layout-organisation">
         <div className="settings-navigation-column">

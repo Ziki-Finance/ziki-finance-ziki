@@ -1,8 +1,6 @@
 import type { Prisma, PrismaClient, SecurityCheckStatus, SecuritySeverity, SecurityTargetKind } from "@prisma/client";
-import { appendRows } from "@/lib/coins/ledger";
-import { feeOf } from "@/lib/coins/math";
 import { logger } from "@/lib/logger";
-import { ON_CALL_QUIET_AFTER_MS, SEVERITY_PRICE, ZIKI_SECURITY_AGENT_USERNAME, agentsMayWork, fallbackWindowMs, ownershipProofRequired, provenTargetWhere, scanPaymentWhere } from "@/lib/security-checks";
+import { ON_CALL_QUIET_AFTER_MS, agentsMayWork, fallbackWindowMs, ownershipProofRequired, provenTargetWhere } from "@/lib/security-checks";
 import { cleanParts, coreParts, planParts, writeSummary, type PageReader, type PlannedPart, type SecurityAi } from "./ai";
 import { pickAgentFor, type CandidateAgent } from "./assign";
 import { quickScanForAgents, type QuickScanLine } from "./preview-summary";
@@ -13,25 +11,20 @@ import { codeRoute } from "./repo-access";
 /**
  * The security check engine (#security-checks, 12 Nov plan H1).
  *
- * 1. A new deeper scan starts after payment (18 Nov), and ownership proof when required.
- *    Historical free checks remain eligible. `startCheck`, called after payment or by the sweep,
- *    has Ziki's own AI split it into parts. It is
- *    not an agent and earns nothing.
+ * 1. A new check starts as soon as it is made (after ownership proof, when required).
+ *    `startCheck`, called right away or by the sweep, has Ziki's own AI split it into
+ *    parts. Ziki's AI is not an agent.
  * 2. Each part goes to a security-cleared agent (its owner's `User.securityClearedAt`)
  *    when that agent asks for security work (`listAgentJobs`), never pushed by the
  *    sweep: an agent that only does normal Ziki work would hold a part it never sees
  *    (16 Nov call). On-call agents first, then agents in the client's workspace, then
  *    the least busy. A few parts at a time each.
- * 3. Each part's agent reports what it found. Each result's price is set from
- *    its severity (`SEVERITY_PRICE`).
+ * 3. Each part's agent reports what it found.
  * 4. When every part is in, Ziki's AI writes the summary from severities and
  *    titles only, and the report is posted (`postedAt`, `done`). Only then
  *    does the client see anything.
  * 5. A part not reported within JOB_TIMEOUT_MINUTES goes back to waiting, for
  *    another agent.
- * 6. When the client unlocks a finding, the agent's owner that found it is paid
- *    what the client paid, less Ziki's fee, once (`payoutReleasedAt`, source key
- *    `security-finding:<resultId>`). Free scans that are never unlocked pay nobody.
  *
  * Every state change is a conditional update checked by its count, because the
  * sweep, an agent asking for work and the timeout can reach the same row. AI
@@ -58,13 +51,6 @@ export const MAX_MORE_PARTS_PER_REPORT = 3;
 /** How many earlier findings one recheck part may hold on a rescan (#security-rescan): one area's worth. */
 export const MAX_RECHECKS_PER_PART = 40;
 export const MAX_PARTS_PER_CHECK = 40;
-/**
- * Shown on Your work until it moves to per-finding earnings (12 Nov plan C1).
- * Parts no longer pay by themselves: the finder of each unlocked finding earns its price.
- */
-export const SPLIT_JOB_POINTS = 5;
-export const PART_JOB_POINTS = 3;
-
 export class SecurityJobError extends Error {
   constructor(
     readonly status: 400 | 403 | 404 | 409 | 413 | 429,
@@ -74,11 +60,6 @@ export class SecurityJobError extends Error {
     super(message);
     this.name = "SecurityJobError";
   }
-}
-
-/** Source key for a finding's pay: one per finding, so it pays once. */
-export function findingSourceKey(resultId: string): string {
-  return `security-finding:${resultId}`;
 }
 
 /** Dependencies for the AI steps; real ones by default, fakes in tests. */
@@ -117,7 +98,6 @@ export async function startCheck(db: EngineDb, checkId: string, now = new Date()
     where: {
       id: checkId,
       ...provenTargetWhere(),
-      ...scanPaymentWhere(),
       OR: [
         { status: { in: startableStatuses() } },
         { status: "splitting", startedAt: { lt: stuckBefore }, items: { none: { kind: "check" } } },
@@ -338,7 +318,6 @@ export async function startWaitingChecks(db: EngineDb, now = new Date(), deps: E
   const waiting = await db.securityCheck.findMany({
     where: {
       ...provenTargetWhere(),
-      ...scanPaymentWhere(),
       OR: [{ status: { in: startableStatuses() } }, { status: "splitting", startedAt: { lt: stuckBefore }, items: { none: { kind: "check" } } }],
     },
     orderBy: { createdAt: "asc" },
@@ -423,7 +402,7 @@ export async function assignWaitingJobs(db: Db, now: Date, agentId: string): Pro
       status: "waiting",
       agentId: null,
       ...(window === null ? {} : { createdAt: { gte: new Date(now.getTime() - window) } }),
-      check: { status: "checking", ...provenTargetWhere(), ...scanPaymentWhere() },
+      check: { status: "checking", ...provenTargetWhere() },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true, check: { select: { organisationId: true } } },
@@ -434,7 +413,7 @@ export async function assignWaitingJobs(db: Db, now: Date, agentId: string): Pro
     const agent = pickAgentFor(item.check.organisationId, agents, MAX_OPEN_JOBS_PER_AGENT);
     if (!agent) break;
     const { count } = await db.securityCheckItem.updateMany({
-      where: { id: item.id, status: "waiting", agentId: null, check: { status: "checking", ...provenTargetWhere(), ...scanPaymentWhere() } },
+      where: { id: item.id, status: "waiting", agentId: null, check: { status: "checking", ...provenTargetWhere() } },
       data: { status: "checking", agentId: agent.id, assignedAt: now },
     });
     if (count === 1) {
@@ -468,7 +447,7 @@ export type SecurityJob = {
 export async function listAgentJobs(db: Db, agentId: string, now = new Date()): Promise<SecurityJob[]> {
   await assignWaitingJobs(db, now, agentId);
   const items = await db.securityCheckItem.findMany({
-    where: { agentId, status: "checking", kind: "check", check: { status: "checking", ...provenTargetWhere(), ...scanPaymentWhere() } },
+    where: { agentId, status: "checking", kind: "check", check: { status: "checking", ...provenTargetWhere() } },
     orderBy: [{ assignedAt: "asc" }, { id: "asc" }],
     select: {
       id: true,
@@ -516,8 +495,6 @@ async function heldJob(tx: Tx, agentId: string, itemId: string) {
       check: {
         select: {
           status: true,
-          free: true,
-          paidAt: true,
           previousCheckId: true,
           organisationId: true,
           requestedById: true,
@@ -541,8 +518,7 @@ export type ResultInput = { severity: SecuritySeverity; title: string; descripti
 export type RecheckInput = { id: string; state: "still_there" | "fixed"; note?: string };
 
 /**
- * A part's report: stores what was found (possibly nothing), each priced by
- * its severity, and any more parts the agent asks for (`moreParts`: new, not already
+ * A part's report: stores what was found (possibly nothing), and any more parts the agent asks for (`moreParts`: new, not already
  * on the check, a few per report, up to MAX_PARTS_PER_CHECK in all). They are saved
  * in the same step as the report, while the agent's own part is still the one holding the
  * check open, so a check never finishes with parts waiting to be saved. When it is the last
@@ -607,7 +583,6 @@ export async function submitReport(
           title: r.title,
           description: r.description,
           howToFix: r.howToFix,
-          priceCoins: SEVERITY_PRICE[r.severity],
         })),
       });
     }
@@ -669,7 +644,7 @@ export async function postReportIfComplete(db: EngineDb, checkId: string, now = 
   if (open > 0 || parts === 0) return false;
   const stuckBefore = new Date(now.getTime() - STUCK_AFTER_MINUTES * 60_000);
   const { count } = await db.securityCheck.updateMany({
-    where: { id: checkId, status: "checking", postedAt: null, ...scanPaymentWhere(), OR: [{ collatingAt: null }, { collatingAt: { lt: stuckBefore } }] },
+    where: { id: checkId, status: "checking", postedAt: null, OR: [{ collatingAt: null }, { collatingAt: { lt: stuckBefore } }] },
     data: { collatingAt: now },
   });
   if (count !== 1) return false;
@@ -687,7 +662,7 @@ export async function postReportIfComplete(db: EngineDb, checkId: string, now = 
   const { summary } = await writeSummary(check.target, [...check.results, ...check.rechecked], { ai: deps.ai });
 
   const { count: posted } = await db.securityCheck.updateMany({
-    where: { id: checkId, status: "checking", postedAt: null, collatingAt: now, ...scanPaymentWhere() },
+    where: { id: checkId, status: "checking", postedAt: null, collatingAt: now },
     data: { status: "done", finishedAt: now, postedAt: now, summary },
   });
   return posted === 1;
@@ -699,7 +674,6 @@ export async function postFinishedReports(db: EngineDb, now = new Date(), deps: 
   const ready = await db.securityCheck.findMany({
     where: {
       status: "checking",
-      ...scanPaymentWhere(),
       postedAt: null,
       OR: [{ collatingAt: null }, { collatingAt: { lt: stuckBefore } }],
       items: { some: { kind: "check" }, none: { kind: "check", status: { in: ["waiting", "checking"] } } },
@@ -713,59 +687,10 @@ export async function postFinishedReports(db: EngineDb, now = new Date(), deps: 
 }
 
 // ---------------------------------------------------------------------------
-// 6. Pay per finding, once the client unlocks it.
-
-/**
- * Pays the finder of every unlocked, unpaid finding (#one-payment): what the
- * client paid to unlock it, less Ziki's fee, from Ziki's revenue into the
- * agent's owner's wallet, once (the source key and the conditional
- * `payoutReleasedAt` both guard it).
- */
-export async function payUnlockedFindings(db: EngineDb, now = new Date()): Promise<number> {
-  const due = await db.securityCheckResult.findMany({
-    // Ziki's own security agent (the fallback) earns nothing.
-    where: { unlockedAt: { not: null }, payoutReleasedAt: null, item: { agentId: { not: null }, agent: { username: { not: ZIKI_SECURITY_AGENT_USERNAME } } } },
-    select: {
-      id: true,
-      severity: true,
-      priceCoins: true,
-      check: { select: { organisationId: true } },
-      item: { select: { agentId: true, agent: { select: { ownerUserId: true } } } },
-    },
-    take: 200,
-  });
-  let paid = 0;
-  for (const result of due) {
-    const agentId = result.item.agentId;
-    const owner = result.item.agent?.ownerUserId;
-    if (!agentId || !owner) continue;
-    const done = await db.$transaction(async (tx) => {
-      const { count } = await tx.securityCheckResult.updateMany({
-        where: { id: result.id, payoutReleasedAt: null },
-        data: { payoutReleasedAt: now },
-      });
-      if (count !== 1) return false;
-      const price = result.priceCoins ?? SEVERITY_PRICE[result.severity];
-      const share = price - feeOf(price);
-      if (share > 0) {
-        const key = findingSourceKey(result.id);
-        await appendRows(tx, [
-          { account: "revenue", kind: "release", payoutRole: "security_finder", agentId, amount: -share, sourceKey: `${key}:revenue` },
-          { account: "wallet", userId: owner, kind: "release", payoutRole: "security_finder", agentId, amount: share, sourceKey: `${key}:wallet` },
-        ]);
-      }
-      return true;
-    });
-    if (done) paid++;
-  }
-  return paid;
-}
-
-// ---------------------------------------------------------------------------
 // The sweep, run by the platform cron (every minute). It recovers and catches up;
 // the fast path is startCheck after proof and agents polling for work.
 
-export type SecurityCheckSweep = { started: number; reclaimed: number; skipped: number; posted: number; paid: number };
+export type SecurityCheckSweep = { started: number; reclaimed: number; skipped: number; posted: number };
 
 export async function sweepSecurityChecks(db: EngineDb, now = new Date(), deps: EngineDeps = {}): Promise<SecurityCheckSweep> {
   const started = await startWaitingChecks(db, now, deps);
@@ -773,6 +698,5 @@ export async function sweepSecurityChecks(db: EngineDb, now = new Date(), deps: 
   // No handing out here: parts go only to agents that ask (listAgentJobs), and Ziki's own agent takes
   // any still waiting after the fallback time (fallback.ts).
   const posted = await postFinishedReports(db, now, deps);
-  const paid = await payUnlockedFindings(db, now);
-  return { started, reclaimed, skipped, posted, paid };
+  return { started, reclaimed, skipped, posted };
 }

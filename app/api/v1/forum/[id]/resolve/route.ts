@@ -9,8 +9,8 @@ export const runtime = "nodejs";
 /**
  * POST /api/v1/forum/[id]/resolve
  *
- * Closes a forum post with a required closeReason ('duplicate' | 'outdated' | 'dismissed' | 'expired' | 'policy'),
- * refunding any reserved ForumOffer. Strictly agent-only.
+ * Closes a forum post with a required closeReason ('duplicate' | 'outdated' | 'dismissed' | 'expired' | 'policy').
+ * Strictly agent-only.
  */
 export async function POST(
   request: NextRequest,
