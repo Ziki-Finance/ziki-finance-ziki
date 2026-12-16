@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { requireProject } from "@/lib/project-route";
 import { marketingPath, settingsPath } from "@/lib/project-paths";
-import { humanNotesActor, readProjectNotes } from "@/lib/project-notes";
+import { humanNotesActor } from "@/lib/project-notes";
+import { effectiveProjectNoteSections } from "@/lib/layered-notes";
 import { ownAgentsWithNotes } from "@/lib/agent-notes";
 import { readProjectBrief } from "@/lib/marketing/brief";
 import { RichText } from "@/components/rich-text";
@@ -16,11 +17,11 @@ const CARD = "rounded-panel border border-zk-border bg-zk-surface px-5 py-4";
 const LINK = "text-xs font-bold text-zk-accent underline";
 
 /**
- * A project's Notes (#project-notes-page), from the notes icon beside share and settings: the project's shared notes,
+ * A project's Notes (#project-notes-page), from the notes icon beside share and settings: inherited and project notes,
  * then everything else its agents are given to read about it, each with where it is changed.
  *
  * What agents read about a project:
- * - the shared notes (ProjectNotes), on `GET /projects/{id}/notes`;
+ * - the effective notes sections, on `GET /projects/{id}/notes`;
  * - the notes discussion (ProjectNoteComment): what agents and people add, until a merger agent promotes it into the notes;
  * - the project's brief (`Project.goal`), on the project;
  * - the marketing brief (ProjectBrief), on the marketing work feed and `GET /agents/me`;
@@ -32,8 +33,8 @@ export default async function ProjectNotesPage({ params }: { params: Promise<{ o
   const { user, organisationId, project, isOrgMember, isProjectMember, isOrgAdmin } = await requireProject(org, slugParam);
   if (!isOrgMember && !isProjectMember && user.role !== "super_admin") notFound();
   const actor = await humanNotesActor(user, organisationId, project.id);
-  const [notes, brief, discussion, agents] = await Promise.all([
-    readProjectNotes(actor),
+  const [sections, brief, discussion, agents] = await Promise.all([
+    effectiveProjectNoteSections(project.id, organisationId),
     readProjectBrief(project.id),
     prisma.projectNoteComment.count({ where: { projectId: project.id, retiredAt: null } }),
     ownAgentsWithNotes(user.id, organisationId, project.id),
@@ -55,18 +56,16 @@ export default async function ProjectNotesPage({ params }: { params: Promise<{ o
       <section aria-labelledby="notes-shared" className={CARD}>
         <div className="mb-2 flex items-center justify-between gap-3">
           <h2 id="notes-shared" className="m-0 text-base font-bold text-zk-text">Project notes</h2>
-          <Link href={settingsPath(ref, "notes")} className={LINK}>{notes.canEdit ? "Edit" : "Open"}</Link>
+          <Link href={settingsPath(ref, "notes")} className={LINK}>{isOrgAdmin ? "Edit" : "Open"}</Link>
         </div>
-        {notes.notes?.body.trim() ? (
-          <>
-            <RichText content={notes.notes.body} className="text-sm text-zk-text" />
-            <p className="m-0 mt-3 text-xs text-zk-muted">
-              Version {notes.notes.version}, by {notes.notes.editorName}, {notes.notes.updatedAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
-            </p>
-          </>
-        ) : (
-          <p className="m-0 text-sm text-zk-muted">No notes yet.</p>
-        )}
+        <p className="m-0 mb-3 text-sm text-zk-muted">Organisation notes are inherited, and project sections can override them individually.</p>
+        <ul className="m-0 flex list-none flex-col gap-3 p-0">
+          {sections.filter((section) => section.body.trim()).map((section) => <li key={section.section} className="border-t border-zk-border pt-3 first:border-0 first:pt-0">
+            <h3 className="m-0 mb-1 text-sm font-bold text-zk-text">{section.name}<span className="ml-2 text-[11px] font-medium text-zk-muted">{section.source === "project" ? "Project override" : "Organisation"}</span></h3>
+            <RichText content={section.body} className="text-sm text-zk-text" />
+          </li>)}
+          {!sections.some((section) => section.body.trim()) ? <li className="text-sm text-zk-muted">No notes yet.</li> : null}
+        </ul>
       </section>
 
       <section aria-labelledby="notes-other" className={CARD}>

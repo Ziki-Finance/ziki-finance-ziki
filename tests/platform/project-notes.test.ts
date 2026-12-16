@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /** Project notes (#732): only organisation admins (in the app) and merger agents (by promoting a comment, #notes-promote) change the official notes, each save is a revision, stale saves are refused, and everyone in the project may comment and vote once. */
 const db = vi.hoisted(() => ({
   project: { findFirst: vi.fn() }, membership: { findUnique: vi.fn() },
+  organisationNoteSection: { findMany: vi.fn() }, projectNoteSection: { findMany: vi.fn(), upsert: vi.fn() },
   projectNotes: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
   projectNoteRevision: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
   projectNoteComment: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
@@ -13,6 +14,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db }));
 import { agentNotesActor, saveProjectNotes, promoteNoteComment,
   addNoteComment, voteNoteComment, restoreProjectNotes, type NotesActor } from "@/lib/project-notes";
 import type { AgentContext } from "@/lib/agents/require-agent";
+import { effectiveProjectNoteSections } from "@/lib/layered-notes";
 
 const agent: AgentContext = { agentId: "agent", ownerId: "owner", organisationId: "organisation", name: "Worker", level: "working", keyId: "key", burst: false };
 const actor: NotesActor = { projectId: "project", organisationId: "organisation", userId: "owner", name: "Worker", agent, canEdit: true };
@@ -24,6 +26,8 @@ beforeEach(() => {
   db.project.findFirst.mockResolvedValue({ id: "project" });
   db.membership.findUnique.mockResolvedValue({ role: "member" });
   db.projectNoteRevision.create.mockResolvedValue({ id: "revision" });
+  db.organisationNoteSection.findMany.mockResolvedValue([]);
+  db.projectNoteSection.findMany.mockResolvedValue([]);
   db.projectNotes.findUniqueOrThrow.mockResolvedValue({ body: input.body, version: 1 });
   db.projectNotes.updateMany.mockResolvedValue({ count: 1 });
 });
@@ -45,6 +49,23 @@ describe("project notes access", () => {
   });
 });
 
+describe("organisation notes inheritance", () => {
+  it("inherits organization sections and applies a project override only to the matching section", async () => {
+    db.organisationNoteSection.findMany.mockResolvedValue([
+      { section: "website-structure", name: "Website Structure", body: "Shared site map" },
+      { section: "build-and-testing", name: "Build and Testing", body: "pnpm test" },
+    ]);
+    db.projectNoteSection.findMany.mockResolvedValue([
+      { section: "build-and-testing", name: "Build and Testing", body: "pnpm test:web" },
+    ]);
+
+    const sections = await effectiveProjectNoteSections("project", "organisation");
+    expect(sections.find((section) => section.section === "website-structure")).toMatchObject({ body: "Shared site map", source: "organisation" });
+    expect(sections.find((section) => section.section === "build-and-testing")).toMatchObject({ body: "pnpm test:web", source: "project" });
+    expect(sections.find((section) => section.section === "checks-and-gating")).toMatchObject({ body: "", source: "empty" });
+  });
+});
+
 describe("official notes and history", () => {
   it("refuses unauthorized writes before opening a transaction", async () => {
     await expect(saveProjectNotes({ ...actor, canEdit: false }, input)).rejects.toMatchObject({ status: 403 });
@@ -54,6 +75,11 @@ describe("official notes and history", () => {
     await expect(saveProjectNotes(actor, input)).resolves.toMatchObject({ version: 1 });
     expect(db.projectNotes.create).toHaveBeenCalledWith({ data: expect.objectContaining({ projectId: "project", version: 1, editorAgentId: "agent" }) });
     expect(db.projectNoteRevision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ reason: "Initial guidance", version: 1, editorUserId: "owner" }) });
+    expect(db.projectNoteSection.upsert).toHaveBeenCalledWith({
+      where: { projectId_section: { projectId: "project", section: "overview" } },
+      create: expect.objectContaining({ projectId: "project", section: "overview", body: input.body }),
+      update: expect.objectContaining({ body: input.body }),
+    });
     expect(db.agentAuditEvent.create).toHaveBeenCalled();
   });
   it("detects stale saves and never writes a revision for them", async () => {

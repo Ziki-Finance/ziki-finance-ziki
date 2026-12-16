@@ -15,6 +15,7 @@ const ICONS = {
   plan: "M3 7h18v12H3zM3 11h18M7 15h4",
   review: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   integrations: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
+  notes: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8",
   archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
 } as const;
 
@@ -27,6 +28,7 @@ const ORGANISATION_ITEMS = [
   { key: "types", label: "Issue types", icon: ICONS.types },
   { key: "integrations", label: "Integrations", icon: ICONS.integrations },
   { key: "review", label: "Ticket review", icon: ICONS.review },
+  { key: "notes", label: "Notes", icon: ICONS.notes },
   { key: "usage", label: "LLM usage", icon: ICONS.usage },
   { key: "lifecycle", label: "Archive or delete", icon: ICONS.archive, ownerOnly: true },
 ] as const;

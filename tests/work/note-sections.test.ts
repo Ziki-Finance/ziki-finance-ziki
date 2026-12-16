@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   projectNoteEntry: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), groupBy: vi.fn() },
   projectNoteEntryComment: { create: vi.fn() },
+  organisationNoteSection: { findMany: vi.fn() },
+  projectNoteSection: { findMany: vi.fn() },
   $transaction: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
@@ -32,6 +34,8 @@ beforeEach(() => {
   db.projectNoteEntry.create.mockImplementation(async ({ data }: { data: object }) => ({ id: "new", ...data }));
   db.projectNoteEntry.update.mockImplementation(async ({ data }: { data: object }) => ({ ...entryBy("agent-a", "owner-a"), ...data }));
   db.projectNoteEntryComment.create.mockImplementation(async ({ data }: { data: object }) => ({ id: "c1", ...data }));
+  db.organisationNoteSection.findMany.mockResolvedValue([]);
+  db.projectNoteSection.findMany.mockResolvedValue([]);
 });
 
 describe("section keys", () => {
@@ -46,7 +50,9 @@ describe("section keys", () => {
   it("lists Website Structure first, even while empty", async () => {
     db.projectNoteEntry.groupBy.mockResolvedValue([{ section: "competitor-pricing", _count: { _all: 2 } }]);
     const { sections } = await listNoteSections(agentA);
-    expect(sections.map((s) => [s.key, s.entries])).toEqual([["website-structure", 0], ["competitor-pricing", 2]]);
+    expect(sections.map((s) => [s.key, s.entries])).toEqual([
+      ["website-structure", 0], ["overview", 0], ["build-and-testing", 0], ["checks-and-gating", 0], ["competitor-pricing", 2],
+    ]);
   });
 });
 

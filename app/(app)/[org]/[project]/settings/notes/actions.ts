@@ -9,8 +9,47 @@ import { currentOrganisationIdFor } from "@/lib/organisation-context";
 import { addNoteComment, humanNotesActor, saveProjectNotes, restoreProjectNotes, voteNoteComment } from "@/lib/project-notes";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { logger } from "@/lib/logger";
+import { layeredSection } from "@/lib/layered-notes";
 
 export type NotesActionResult = { error?: string; version?: number };
+
+export async function saveProjectNoteSectionAction(input: { projectId: string; section: string; body: string }) {
+  const user = await requireUser();
+  try {
+    const project = await prisma.project.findUnique({ where: { id: input.projectId }, select: { organisationId: true, organisation: { select: { slug: true } }, slug: true } });
+    if (!project) return { error: "Project not found." };
+    const actor = await humanNotesActor(user, project.organisationId, input.projectId);
+    if (!actor.canEdit) return { error: "Only organisation owners and admins can change project notes." };
+    const section = layeredSection(input.section);
+    const body = z.string().trim().max(100_000).parse(input.body);
+    await prisma.projectNoteSection.upsert({
+      where: { projectId_section: { projectId: input.projectId, section: section.key } },
+      create: { projectId: input.projectId, section: section.key, name: section.name, body, editorUserId: user.id, editorName: user.name ?? "Organisation member" },
+      update: { name: section.name, body, editorUserId: user.id, editorName: user.name ?? "Organisation member" },
+    });
+    revalidatePath("/[org]/[project]/notes", "layout");
+    revalidatePath("/[org]/[project]/settings/notes", "page");
+    return {};
+  } catch (error) {
+    if (error instanceof IssueApiError) return { error: error.message };
+    if (error instanceof z.ZodError) return { error: "Keep each section within 100,000 characters." };
+    logger.error("[project-notes] section save failed", error);
+    return { error: "Could not save this section. Try again." };
+  }
+}
+
+export async function clearProjectNoteOverrideAction(projectId: string, section: string) {
+  const user = await requireUser();
+  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { organisationId: true } });
+  if (!project) return { error: "Project not found." };
+  const actor = await humanNotesActor(user, project.organisationId, projectId);
+  if (!actor.canEdit) return { error: "Only organisation owners and admins can change project notes." };
+  const key = layeredSection(section).key;
+  await prisma.projectNoteSection.deleteMany({ where: { projectId, section: key } });
+  revalidatePath("/[org]/[project]/notes", "layout");
+  revalidatePath("/[org]/[project]/settings/notes", "page");
+  return {};
+}
 export async function saveNotesAction(projectId: string, input: unknown): Promise<NotesActionResult> {
   const user = await requireUser();
   try {

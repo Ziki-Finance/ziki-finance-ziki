@@ -98,6 +98,13 @@ async function writeNotesVersion(db: Prisma.TransactionClient, actor: NotesActor
   const revision = await db.projectNoteRevision.create({ data: {
     projectId: actor.projectId, body: data.body, version, reason: data.reason, ...editor,
   } });
+  // Keep legacy versioned writes and comment promotions aligned with the
+  // canonical Overview section consumed by people and agents.
+  await db.projectNoteSection.upsert({
+    where: { projectId_section: { projectId: actor.projectId, section: "overview" } },
+    create: { projectId: actor.projectId, section: "overview", name: "Overview", body: data.body, editorUserId: actor.userId, editorName: actor.name },
+    update: { body: data.body, editorUserId: actor.userId, editorName: actor.name },
+  });
   return { version, revisionId: revision.id };
 }
 

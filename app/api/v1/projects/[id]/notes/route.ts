@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { notesRequest, type NotesRouteContext } from "@/lib/agent-api/notes";
 import { readProjectNotes } from "@/lib/project-notes";
+import { effectiveProjectNoteSections } from "@/lib/layered-notes";
 import { createMethodNotAllowed, createOptions } from "@/lib/agent-api/http-errors";
 
 export const runtime = "nodejs";
@@ -12,7 +13,13 @@ export const runtime = "nodejs";
  * (`POST .../notes/comments/{commentId}/promote`).
  */
 export async function GET(request: NextRequest, context: NotesRouteContext) {
-  return notesRequest(request, context, "notes.read", false, (actor) => readProjectNotes(actor));
+  return notesRequest(request, context, "notes.read", false, async (actor) => {
+    const [legacy, sections] = await Promise.all([
+      readProjectNotes(actor),
+      effectiveProjectNoteSections(actor.projectId, actor.organisationId),
+    ]);
+    return { ...legacy, sections };
+  });
 }
 
 const apiMethodNotAllowed = createMethodNotAllowed(["GET", "HEAD", "OPTIONS"]);
