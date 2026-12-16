@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { fileVettedTicket } from "@/lib/ticket-review";
 import { storeCallFiles, type CallFile } from "@/lib/call-files";
+import { isVideoType, withVideoGuidance } from "@/lib/marketing/video";
 import { isResearchType, withResearchNotesLine } from "@/lib/marketing/research";
 
 /**
@@ -21,12 +22,15 @@ export type MarketingTicketInput = {
   rationale: string;
   /** Files the person sent with the request. */
   files?: readonly CallFile[];
+  videoRequestKey?: string;
 };
 
 export async function fileMarketingTicket(tx: Prisma.TransactionClient, input: MarketingTicketInput) {
   // #note-sections: a Research task says which notes section its findings go in (its asset, by name).
-  const asset = await tx.marketingAsset.findUnique({ where: { id: input.assetId }, select: { name: true, type: { select: { name: true } } } });
-  const description = asset && isResearchType(asset.type.name) ? withResearchNotesLine(input.description, input.projectId, asset.name) : input.description;
+  const asset = await tx.marketingAsset.findUnique({ where: { id: input.assetId }, select: { name: true, isFolder: true, type: { select: { name: true } } } });
+  const video = asset && isVideoType(asset.type.name) && !asset.isFolder;
+  const guidelines = video ? await tx.projectBrief.findUnique({ where: { projectId: input.projectId }, select: { videoGuidelines: true } }) : null;
+  const description = video ? withVideoGuidance(input.description, guidelines?.videoGuidelines) : asset && isResearchType(asset.type.name) ? withResearchNotesLine(input.description, input.projectId, asset.name) : input.description;
   const ticket = await fileVettedTicket(tx, {
     organisationId: input.organisationId,
     projectId: input.projectId,
@@ -40,6 +44,7 @@ export async function fileMarketingTicket(tx: Prisma.TransactionClient, input: M
     typeId: input.typeId,
     assetId: input.assetId,
   });
+  if (input.videoRequestKey) await tx.bug.update({ where: { id: ticket.issueId }, data: { videoRequestKey: input.videoRequestKey } });
   await storeCallFiles(tx, input.files ?? [], { uploaderId: input.user.id, organisationId: input.organisationId, bugId: ticket.issueId });
   return ticket;
 }

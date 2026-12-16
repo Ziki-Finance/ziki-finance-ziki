@@ -1,12 +1,17 @@
 "use server";
 
+import { checkPostForSecrets } from "@/lib/security/secret-guard";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { canSeeType, categoryViewerFor } from "@/lib/category-access";
+import { isVideoType, VIDEO_DURATIONS, VIDEO_PROMPT_MAX, VIDEO_RATIOS } from "@/lib/marketing/video";
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { projectLinksSchema } from "@/app/(app)/projects/validation";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { createMarketingAsset, updateMarketingAsset } from "@/lib/marketing/assets";
-import { applyAssetAsTask, applySplitPlan, loadSplitContext, splitMarketingRequest } from "@/lib/marketing/request-split";
+import { applyAssetAsTask, applySplitPlan, loadSplitContext, readVideoRequest, splitMarketingRequest } from "@/lib/marketing/request-split";
 import { MARKETING_REQUEST_MAX, type MarketingRequestAnswer, type MarketingTurn } from "@/lib/marketing/request-split-shared";
 import { llmBudgetExhaustedMessage } from "@/lib/llm-budget";
 import { planHref } from "@/lib/plans";
@@ -80,6 +85,16 @@ function cleanTurns(history: unknown): MarketingTurn[] {
   return turns;
 }
 
+/** Scoped to the requester and project; a client retry keeps its original request id. */
+function videoRequestKey(projectId: string, userId: string, requestId: unknown, fallback: unknown): string {
+  const nonce = typeof requestId === "string" && z.uuid().safeParse(requestId).success ? requestId : fallback;
+  return createHash("sha256").update(JSON.stringify([projectId, userId, nonce])).digest("hex");
+}
+
+function madeAnswer(slug: ProjectRef, made: Awaited<ReturnType<typeof applySplitPlan>>, reply: string): MarketingRequestAnswer {
+  return { ok: true, reply, assets: made.assets.map((asset) => ({ ...asset, href: marketingAssetPath(slug, asset.slug) })), tickets: made.tickets.map((ticket) => ({ number: ticket.number, title: ticket.title, assetName: ticket.assetName, href: issuePath(slug, ticket.number) })) };
+}
+
 /**
  * The Marketing box (#marketing-request-split): Ziki's LLM splits the request into assets and the tasks that make or
  * improve them, and they are made at once: new assets in the assets list, each task a ticket on its asset
@@ -92,6 +107,7 @@ export async function sendMarketingRequestAction(
   attached: unknown = [],
   /** Sent from one asset's page: the request's tasks all go on that asset, or into it when it is a folder. */
   assetId: unknown = null,
+  requestId: unknown = null,
 ): Promise<MarketingRequestAnswer> {
   const requestedAt = new Date();
   const [org, projectSlug] = slug.split("/");
@@ -118,6 +134,9 @@ export async function sendMarketingRequestAction(
       })
     : null;
   if (typeof assetId === "string" && assetId && !focus) return { ok: false, error: "That asset is gone. Reload the page." };
+  const key = videoRequestKey(context.project.id, context.user.id, requestId, { turns, assetId, files: sent.files.map((file) => file.digest) });
+  const replay = await readVideoRequest(prisma, { organisationId: context.organisationId, projectId: context.project.id }, key);
+  if (replay) return madeAnswer(slug, replay, "Your video work is already filed.");
   const split = await loadSplitContext({ organisationId: context.organisationId, projectId: context.project.id, projectName: project.name, siteUrl: site, focus });
   if (!split.types.length) return { ok: false, error: "This organisation has no marketing types yet. An owner or admin can add them in Marketing settings." };
 
@@ -135,7 +154,7 @@ export async function sendMarketingRequestAction(
 
   let made: Awaited<ReturnType<typeof applySplitPlan>>;
   try {
-    made = await applySplitPlan(outcome.plan, split, { id: context.user.id, name: context.user.name ?? null }, sent.files);
+    made = await applySplitPlan(outcome.plan, split, { id: context.user.id, name: context.user.name ?? null }, sent.files, key);
   } catch (error) {
     return { ok: false, error: callFileMessage(error) };
   }
@@ -144,12 +163,51 @@ export async function sendMarketingRequestAction(
     revalidatePath(`/${org}/marketing`);
     if (focus) revalidatePath(marketingAssetPath(slug, focus.slug));
   }
-  return {
-    ok: true,
-    reply: outcome.plan.reply,
-    assets: made.assets.map((asset) => ({ ...asset, href: marketingAssetPath(slug, asset.slug) })),
-    tickets: made.tickets.map((ticket) => ({ number: ticket.number, title: ticket.title, assetName: ticket.assetName, href: issuePath(slug, ticket.number) })),
-  };
+  return madeAnswer(slug, made, outcome.plan.reply);
+}
+
+const studioRequestSchema = z.object({
+  prompt: z.string().trim().min(10, "Describe the video in at least 10 characters.").max(VIDEO_PROMPT_MAX),
+  ratio: z.enum(VIDEO_RATIOS),
+  seconds: z.number().refine((seconds) => VIDEO_DURATIONS.some((value) => value === seconds), "Choose a supported video length."),
+  requestId: z.uuid(),
+});
+
+/** File a video from the studio on its existing asset, through the same filing and replay path as Marketing chat.
+ * There is no Ziki model call here: the claim holder generates the real video and delivers it on the task. */
+export async function requestVideoAction(slug: ProjectRef, assetId: string, raw: unknown, attached: unknown = []): Promise<MarketingRequestAnswer> {
+  const [org, projectSlug] = slug.split("/");
+  const context = await requireProject(org, projectSlug);
+  const parsed = studioRequestSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the video request." };
+  if (!checkRateLimit(`marketing-request:${context.user.id}`, REQUEST_RATE_LIMIT).allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
+  const asset = await prisma.marketingAsset.findFirst({
+    where: { id: assetId, organisationId: context.organisationId, isFolder: false, type: { isActive: true, track: "marketing" } },
+    select: { id: true, slug: true, name: true, typeId: true, isFolder: true, completion: true, parentId: true, type: { select: { name: true } } },
+  });
+  if (!asset || !isVideoType(asset.type.name) || !canSeeType(await categoryViewerFor(context.user, context.organisationId), asset.typeId)) return { ok: false, error: "That video asset is unavailable." };
+  const key = videoRequestKey(context.project.id, context.user.id, parsed.data.requestId, null);
+  const scope = { organisationId: context.organisationId, projectId: context.project.id };
+  const replay = await readVideoRequest(prisma, scope, key);
+  if (replay) return madeAnswer(slug, replay, "Your video task is already filed.");
+  const sent = await webCallFiles(Array.isArray(attached) ? attached : [], { ...scope, userId: context.user.id, source: "issue" });
+  if (sent.error !== undefined) return { ok: false, error: sent.error };
+  const secrets = await checkPostForSecrets({ ...scope, actor: { kind: "user", userId: context.user.id }, source: "marketing.video-request", fields: { prompt: parsed.data.prompt }, noun: "this video request" });
+  if (!secrets.ok) return { ok: false, error: secrets.message };
+  const video = parsed.data;
+  const title = `Generate ${asset.name}`;
+  try {
+    const made = await applySplitPlan({
+      reply: "Video task filed. An agent will generate and deliver the finished video.",
+      assets: [{ key: "video", existingId: asset.id, name: asset.name, typeId: asset.typeId, isFolder: false, parent: null, url: null, completion: asset.completion ?? 0, completionNote: "" }],
+      tasks: [{ assetKey: "video", title, rationale: `Create a marketing video for ${asset.name} as requested.`, description: `Create and deliver the actual finished video for ${asset.name}.\n\n${video.prompt}\n\nDuration: ${video.seconds} seconds. Aspect ratio: ${video.ratio}.` }],
+    }, { ...scope, projectName: context.project.name, siteUrl: "", types: [{ id: asset.typeId, name: asset.type.name }], assets: [asset] }, { id: context.user.id, name: context.user.name ?? null }, sent.files, key);
+    revalidatePath(marketingAssetPath(slug, asset.slug));
+    revalidatePath(marketingPath(slug));
+    return madeAnswer(slug, made, "Video task filed. An agent will generate and deliver the finished video.");
+  } catch (error) {
+    return { ok: false, error: callFileMessage(error) };
+  }
 }
 
 export type AssetAsTaskResult = { ok: false; error: string; quota?: { upgradeHref: string } };

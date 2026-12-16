@@ -47,6 +47,7 @@ export async function readMarketingSettings({ project, organisationId, user }: P
     revisionLimit: settings.revisionLimit,
     canManage,
     types,
+    videoGuidelines: brief?.videoGuidelines ?? "",
     brief: {
       product: brief?.product ?? "",
       audience: brief?.audience ?? "",

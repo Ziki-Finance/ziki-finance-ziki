@@ -1,11 +1,14 @@
 import "server-only";
 import { averageCompletion, HOME_GROUPS, type HomeTaskItem, type MarketingAssets } from "@/components/marketing/home/model";
+import { isAdminOfOrganisation } from "@/lib/agents/membership";
 import { duplicatesWhere } from "@/lib/duplicates";
 import { formatIssueNumber } from "@/lib/issue-number";
 import { issueHref } from "@/lib/issue-ref";
 import { substatusLabel } from "@/lib/labels";
 import { assetWhere } from "@/lib/marketing/asset-slug";
 import { MARKETING_TRACK } from "@/lib/marketing/track";
+import { isVideoType, type VideoOutput } from "@/lib/marketing/video";
+import { readVideoOutputs } from "@/lib/marketing/video-output";
 import { prisma } from "@/lib/prisma";
 import type { ProjectContext } from "@/lib/project-route";
 
@@ -13,7 +16,7 @@ import type { ProjectContext } from "@/lib/project-route";
  * The Marketing page's assets menu (#marketing-assets): the organisation's active marketing task types and every
  * asset of theirs, by name. The work itself is the Marketing task list, the Overview's list on the marketing track.
  */
-export async function readMarketingAssets({ organisationId }: ProjectContext): Promise<MarketingAssets> {
+export async function readMarketingAssets({ organisationId, project, user }: ProjectContext): Promise<MarketingAssets> {
   const types = await prisma.issueType.findMany({
     where: { organisationId, ...MARKETING_TRACK, isActive: true },
     orderBy: { createdAt: "asc" },
@@ -34,7 +37,13 @@ export async function readMarketingAssets({ organisationId }: ProjectContext): P
       })
     : [];
   const openOf = new Map(open.map((row) => [row.assetId, row._count._all]));
-  return { types, assets: rows.map((row) => ({ ...row, openWork: openOf.get(row.id) ?? 0 })) };
+  const video = types.some((type) => isVideoType(type.name))
+    ? await Promise.all([
+        prisma.projectBrief.findUnique({ where: { projectId: project.id }, select: { videoGuidelines: true } }),
+        isAdminOfOrganisation(user, organisationId),
+      ])
+    : null;
+  return { types, assets: rows.map((row) => ({ ...row, openWork: openOf.get(row.id) ?? 0 })), ...(video ? { videoGuidelines: { value: video[0]?.videoGuidelines ?? "", canManage: video[1] } } : {}) };
 }
 
 /** A folder's sub-asset (#asset-folders) as its page lists it: how complete it is and how much work is open on it. */
@@ -55,13 +64,15 @@ export type MarketingAssetPage = {
     parent: { id: string; slug: string; name: string } | null;
   };
   children: MarketingSubAsset[];
+  videoOutputs: VideoOutput[];
   items: (HomeTaskItem & { groupKey: string; groupHeading: string })[];
 };
 
 /** Work still to do: not live and not closed. */
 const OPEN_WORK = ["open", "in_progress", "done"] as const;
 
-export async function readMarketingAsset({ organisationId }: ProjectContext, ref: string): Promise<MarketingAssetPage | null> {
+export async function readMarketingAsset(context: ProjectContext, ref: string): Promise<MarketingAssetPage | null> {
+  const { organisationId } = context;
   // By its slug (#asset-slugs), or by its id from a link made before slugs.
   const asset = await prisma.marketingAsset.findFirst({
     where: assetWhere(organisationId, ref),
@@ -124,6 +135,7 @@ export async function readMarketingAsset({ organisationId }: ProjectContext, ref
       parent: asset.parent,
     },
     children,
+    videoOutputs: !asset.isFolder && isVideoType(asset.type.name) ? await readVideoOutputs(context, asset) : [],
     items,
   };
 }

@@ -1,7 +1,6 @@
 # Marketing video studio
 
-Captures from the local application with mock content and a dedicated test account.
-The studio simulates rendering, credits, downloads and sharing in browser state.
+Historical captures of the original browser-only prototype with mock content. The real studio now files video tasks and previews actual agent deliveries; these screenshots document the previous design, not current functionality.
 
 | Screen | Capture |
 | --- | --- |

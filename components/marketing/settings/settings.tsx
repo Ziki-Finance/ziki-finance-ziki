@@ -2,6 +2,7 @@
 import { type ProjectRef } from "@/lib/project-paths";
 import { Badge } from "@/components/ui/badge";
 import type { MarketingBriefKey, MarketingSettingsData, MarketingTaskType } from "./model";
+import { VideoGuidelinesForm } from "./video-guidelines-form";
 import { BriefForm } from "./brief-form";
 import { RevisionLimitForm } from "./revision-limit-form";
 import { TypesManager } from "./types-manager";
@@ -61,7 +62,7 @@ export function MarketingSettings({
   slug: ProjectRef;
   data: MarketingSettingsData;
 }) {
-  const { revisionLimit, canManage, types, brief } = data;
+  const { revisionLimit, canManage, types, brief, videoGuidelines } = data;
 
   if (!canManage) {
     return (
@@ -72,7 +73,7 @@ export function MarketingSettings({
             Marketing settings
           </h1>
           <p className="m-0 max-w-2xl text-sm leading-relaxed text-zk-text2">
-            The project brief, the marketing task types and the revision limit.
+            The project brief, video guidelines, marketing task types and revision limit.
           </p>
         </header>
 
@@ -98,6 +99,7 @@ export function MarketingSettings({
           </dl>
         </section>
 
+        <VideoGuidelinesForm slug={slug} initial={videoGuidelines} readOnly />
         <TypesReadOnly types={types} />
 
         <section aria-labelledby="marketing-revision-limit" className={card}>
@@ -122,11 +124,12 @@ export function MarketingSettings({
           Marketing settings
         </h1>
         <p className="m-0 max-w-2xl text-sm leading-relaxed text-zk-text2">
-          The project brief, the marketing task types and the revision limit.
+          The project brief, video guidelines, marketing task types and revision limit.
         </p>
       </header>
 
       <BriefForm slug={slug} initial={brief} />
+      <VideoGuidelinesForm slug={slug} initial={videoGuidelines} />
       <TypesManager slug={slug} types={types} />
       <RevisionLimitForm slug={slug} current={revisionLimit} />
     </div>

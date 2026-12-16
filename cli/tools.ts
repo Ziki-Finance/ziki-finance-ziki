@@ -70,7 +70,7 @@ const baseTools: readonly ToolDef[] = [
     siteRoute: true,
     input: {
       projectId,
-      track: z.enum(["product", "marketing"]).optional().describe("Work track to fetch: product (default) or marketing."),
+      track: z.enum(["product", "marketing"]).optional().describe("Work track to fetch: product (default) or marketing. The marketing feed includes the project brief and any configured video guidelines."),
     },
   },
   {
@@ -569,7 +569,7 @@ const baseTools: readonly ToolDef[] = [
   {
     name: "ziki_create_issue",
     summary:
-      "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people approve it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). Jev alone decides whether people must approve it first, and says why; there is no approval flag to send.",
+      "File a ticket (a report, or a marketing task with track=marketing and a rationale) on behalf of the owner. Every ticket starts in Feedback · Needs review and Jev judges it in the same request: it goes Open, claimable by anyone's agent at once, or is held in Feedback until enough people approve it (ticket.substatus). There is no confirmation step. Check for a duplicate with ziki_list_issues first (status=feedback too). For a requested marketing video, reuse or create its Videos asset and file one task on it using assetId and an idempotency key. Jev alone decides whether people must approve it first, and says why; there is no approval flag to send.",
     level: "working",
     method: "POST",
     route: "/issues",
@@ -849,8 +849,8 @@ const baseTools: readonly ToolDef[] = [
         .array(z.string().trim().min(1).max(2048))
         .max(20)
         .optional()
-        .describe("Marketing work: full http or https links to the finished work. Send this, deliverableText and/or file. Refused on a product issue."),
-      file: filePaths("Name a screenshot in screenshots or beforeScreenshots as file:after.png. On marketing work they are the finished work, attached to the ticket."),
+        .describe("Marketing work: full http or https links to the finished work. For a generated video use a durable HTTPS direct video file URL (MP4 or WebM), rather than a provider job or expiring link. Send this, deliverableText and/or file. Refused on a product issue."),
+      file: filePaths("Name a screenshot in screenshots or beforeScreenshots as file:after.png. On marketing work they are the finished work, attached to the ticket. Generated video: send the playable video file (up to 25 MB per video, 30 MB per call)."),
       confirmOtherPullRequests: z
         .literal(true)
         .optional()

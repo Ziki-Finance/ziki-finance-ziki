@@ -1,300 +1,121 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
+import { requestVideoAction } from "@/app/(app)/[org]/marketing/actions";
+import { useChatAttachments } from "@/components/chat-attachments";
 import { Badge } from "@/components/ui/badge";
-import { useToast } from "@/components/ui/toast";
-import { AspectRatioPicker } from "./aspect-ratio-picker";
-import { CreateFrom } from "./create-from";
-import { LengthSlider } from "./length-slider";
-import { PromptEditor } from "./prompt-editor";
-import { StartOptions } from "./start-options";
-import { VideoLibrary } from "./video-library";
-import { VideoPreview } from "./video-preview";
-import {
-  FILE_LIMITS, IDEAS_LOADING_MS, INITIAL_STUDIO_STATE, MAX_PROMPT_LENGTH,
-  STUDIO_TABS, canAddFile, countFiles, fileKind, placeholderCreditCosts, urlKind,
-  type CreateSource, type QuickChange, type RenderTarget, type StartMode,
-  type StudioAsset, type StudioState, type StudioTab, type VideoIdea, type VideoTemplate,
-} from "./model";
-import { styles } from "./styles";
-import "./video-studio.css";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { marketingPath, type ProjectRef } from "@/lib/project-paths";
+import { VIDEO_DURATIONS, VIDEO_PROMPT_MAX, VIDEO_RATIOS, type VideoOutput } from "@/lib/marketing/video";
 
-/** The complete prototype is local to this component: no uploads or generation requests. */
-/** The video studio (#marketing-assets): it sits in a Videos asset's page, making that video. */
-export function VideoStudio({ projectName }: { projectName: string }) {
-  const [state, setState] = useState<StudioState>(INITIAL_STUDIO_STATE);
-  const id = useId();
-  const prompt = useRef<HTMLTextAreaElement>(null);
-  const resources = useRef({
-    urls: new Set<string>(),
-    ideas: null as ReturnType<typeof setTimeout> | null,
-    playback: null as ReturnType<typeof setInterval> | null,
-    render: null as ReturnType<typeof setInterval> | null,
-  });
-  const showToast = useToast();
-  const files = state.source === "media" ? state.mediaFiles : state.source === "image" && state.imageFile ? [state.imageFile] : [];
+const ratios = VIDEO_RATIOS.map((value) => ({ value, label: value }));
+const durations = VIDEO_DURATIONS.map((value) => ({ value: String(value), label: `${value} seconds` }));
+type Task = { title: string; href: string; status: string; awaiting?: boolean };
 
-  useEffect(() => {
-    const owned = resources.current;
-    return () => {
-      for (const url of owned.urls) URL.revokeObjectURL(url);
-      if (owned.ideas) clearTimeout(owned.ideas);
-      if (owned.playback) clearInterval(owned.playback);
-      if (owned.render) clearInterval(owned.render);
-    };
-  }, []);
+function Player({ output }: { output: VideoOutput }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      {/* Delivered files may already contain burned-in captions; no separate caption track is supplied by the delivery. */}
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+      <video controls playsInline preload="none" src={output.url} onError={() => setFailed(true)} className="max-h-[420px] w-full rounded-control bg-zk-ink" aria-label={`Play ${output.name}`} />
+      {failed && <p role="alert" className="m-0 text-sm text-zk-text2">This file could not be played. Open the video file or visit its task to request a replacement.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <span className="min-w-0 break-words font-medium text-zk-text">{output.name}</span>
+        <Badge className="bg-zk-chip text-zk-text">{output.status}</Badge>
+      </div>
+      <div className="flex flex-wrap gap-3 text-sm">
+        <a className="text-zk-accent hover:underline" href={output.url} target="_blank" rel="noopener noreferrer">Open video file</a>
+        {output.taskHref && <Link className="text-zk-accent hover:underline" href={output.taskHref}>View delivery task</Link>}
+      </div>
+    </div>
+  );
+}
 
-  function release(file: StudioAsset) {
-    if (file.previewUrl) {
-      URL.revokeObjectURL(file.previewUrl);
-      resources.current.urls.delete(file.previewUrl);
-    }
-  }
+/** The studio files real marketing work, and previews videos from actual deliveries. */
+export function VideoStudio({ slug, assetId, assetName, latestTask, outputs }: { slug: ProjectRef; assetId: string; assetName: string; latestTask: Task | null; outputs: VideoOutput[] }) {
+  const router = useRouter();
+  const [prompt, setPrompt] = useState("");
+  const [ratio, setRatio] = useState<string>("9:16");
+  const [seconds, setSeconds] = useState("15");
+  const [result, setResult] = useState<Task | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const request = useRef<{ id: string; signature: string } | null>(null);
+  const files = useChatAttachments({ disabled: pending });
+  const selected = outputs.find((output) => output.key === selectedKey) ?? outputs[0];
+  const task = latestTask?.href === result?.href ? latestTask : result ?? latestTask;
 
-  function stopPlayback() {
-    if (resources.current.playback) clearInterval(resources.current.playback);
-    resources.current.playback = null;
-  }
-
-  function edit(patch: Partial<StudioState>) {
-    if (state.stage === "making") return;
-    stopPlayback();
-    setState((previous) => ({
-      ...previous, ...patch,
-      stage: previous.stage === "final" ? "draft" : previous.stage,
-      dirty: previous.dirty || previous.stage === "draft" || previous.stage === "final",
-      scene: 0, playing: false,
-    }));
-  }
-
-  function selectTab(tab: StudioTab, focus = false) {
-    stopPlayback();
-    setState((previous) => ({ ...previous, tab, playing: false }));
-    if (focus) document.getElementById(`${id}-tab-${tab}`)?.focus();
-  }
-
-  function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    let next: number;
-    if (event.key === "ArrowRight") next = (index + 1) % STUDIO_TABS.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + STUDIO_TABS.length) % STUDIO_TABS.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = STUDIO_TABS.length - 1;
-    else return;
-    event.preventDefault();
-    selectTab(STUDIO_TABS[next].value, true);
-  }
-
-  function chooseMode(mode: Exclude<StartMode, null>) {
-    if (state.stage === "making") return;
-    if (resources.current.ideas) clearTimeout(resources.current.ideas);
-    setState((previous) => ({ ...previous, mode, ideasLoading: mode === "ideas", selectedIdea: mode === "ideas" ? null : previous.selectedIdea }));
-    if (mode === "ideas") {
-      resources.current.ideas = setTimeout(() => {
-        setState((previous) => ({ ...previous, ideasLoading: false }));
-        resources.current.ideas = null;
-      }, IDEAS_LOADING_MS);
-    } else prompt.current?.focus();
-  }
-
-  function chooseIdea(idea: VideoIdea) {
-    edit({ selectedIdea: idea.id, title: idea.title, prompt: idea.scenes.join("\n"), aspectRatio: idea.aspectRatio, seconds: idea.seconds });
-  }
-
-  function chooseTemplate(template: VideoTemplate) {
-    if (state.stage === "making") return;
-    if (resources.current.ideas) clearTimeout(resources.current.ideas);
-    stopPlayback();
-    setState((previous) => ({
-      ...previous, tab: "create", title: template.title,
-      prompt: template.scenes.join("\n").replaceAll("the brand logo", `the ${projectName} logo`),
-      aspectRatio: template.aspectRatio, seconds: template.seconds,
-      mode: null, ideasLoading: false, selectedIdea: null,
-      stage: "ready", renderTarget: null, dirty: false, quickChanges: [], scene: 0, playing: false,
-    }));
-    document.getElementById(`${id}-tab-create`)?.focus();
-  }
-
-  function commitFiles(additions: StudioAsset[]) {
-    if (!additions.length) return;
-    if (state.source === "image") {
-      if (state.imageFile) release(state.imageFile);
-      edit({ imageFile: additions[0] });
-    } else edit({ mediaFiles: [...state.mediaFiles, ...additions] });
-  }
-
-  function addFiles(candidates: File[]) {
-    if (state.stage === "making") return;
-    const additions: StudioAsset[] = [];
-    const counts = countFiles(files);
-    let warning = "";
-    for (const file of candidates) {
-      const kind = fileKind(file);
-      if (!kind || (state.source === "image" && kind !== "photo")) {
-        warning = state.source === "image" ? "Choose an image for the first frame" : "Choose a photo, clip or audio file";
-        continue;
+  function submit() {
+    const brief = prompt.trim();
+    if (pending || brief.length < 10) return;
+    const signature = JSON.stringify([brief, ratio, seconds, files.list.map((file) => [file.name, file.size, file.lastModified])]);
+    if (request.current?.signature !== signature) request.current = { id: crypto.randomUUID(), signature };
+    const requestId = request.current.id;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const answer = await requestVideoAction(slug, assetId, { prompt: brief, ratio, seconds: Number(seconds), requestId }, files.list);
+        if (!answer.ok) { setError(answer.error); return; }
+        const ticket = answer.tickets[0];
+        if (!ticket) { setError("No video task was created. Try again."); return; }
+        setResult({ title: ticket.title, href: ticket.href, status: "Task filed" });
+        setPrompt("");
+        files.clear();
+        request.current = null;
+        router.refresh();
+      } catch {
+        setError("The video request could not be sent. Try again; the same request will not file a duplicate task.");
       }
-      if (state.source === "image" && additions.length) break;
-      if (state.source === "media" && counts[kind] >= FILE_LIMITS[kind]) {
-        warning = "You reached the limit for that file type";
-        continue;
-      }
-      counts[kind]++;
-      const previewUrl = kind === "photo" ? URL.createObjectURL(file) : undefined;
-      if (previewUrl) resources.current.urls.add(previewUrl);
-      additions.push({ id: crypto.randomUUID(), name: file.name, kind, file, previewUrl, origin: "file" });
-    }
-    commitFiles(additions);
-    if (warning) showToast(warning, "error");
-  }
-
-  function appendMedia(file: StudioAsset): boolean {
-    if (state.stage === "making") return false;
-    if (!canAddFile(state.mediaFiles, file.kind)) {
-      showToast("You reached the limit for that file type", "error");
-      return false;
-    }
-    edit({ mediaFiles: [...state.mediaFiles, file] });
-    return true;
-  }
-
-  function addAsset() {
-    if (appendMedia({ id: crypto.randomUUID(), name: `${projectName} logo`, kind: "photo", origin: "asset" })) showToast("Added from your assets", "info");
-  }
-
-  function addUrl() {
-    let url: URL;
-    try {
-      url = new URL(state.url.trim());
-      if (!["https:", "http:"].includes(url.protocol)) throw new Error("Unsupported URL");
-    } catch {
-      showToast("Paste a full link that starts with https", "error");
-      return;
-    }
-    if (appendMedia({ id: crypto.randomUUID(), name: url.href, kind: urlKind(url), origin: "url", sourceUrl: url.href })) {
-      setState((previous) => ({ ...previous, urlOpen: false, url: "" }));
-    }
-  }
-
-  function removeFile(fileId: string) {
-    if (state.stage === "making") return;
-    const index = files.findIndex((file) => file.id === fileId);
-    if (index < 0) return;
-    release(files[index]);
-    // Keep the references in existing scenes attached to the same remaining files.
-    const updatedPrompt = state.prompt.replace(/@(\d+)\b/g, (match, number: string) => {
-      const reference = Number(number);
-      return reference === index + 1 ? "" : reference > index + 1 && reference <= files.length ? `@${reference - 1}` : match;
     });
-    edit({ ...(state.source === "image" ? { imageFile: null } : { mediaFiles: state.mediaFiles.filter((file) => file.id !== fileId) }), prompt: updatedPrompt });
-  }
-
-  function insertReference(reference: string) {
-    const field = prompt.current;
-    const start = field?.selectionStart ?? state.prompt.length;
-    const end = field?.selectionEnd ?? start;
-    const value = `${state.prompt.slice(0, start)}${reference} ${state.prompt.slice(end)}`;
-    if (value.length > MAX_PROMPT_LENGTH) { showToast("The prompt is limited to 10,000 characters", "error"); return; }
-    edit({ prompt: value });
-    requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + reference.length + 1, start + reference.length + 1); });
-  }
-
-  function improvePrompt() {
-    const lines = state.prompt.split("\n").map((line) => line.trim()).filter(Boolean);
-    if (!lines.length) { showToast("Write a short idea first", "info"); return; }
-    if (lines.length > 1) { showToast("Your prompt already has scenes", "info"); return; }
-    const value = `${lines[0]}\nShow the best part up close, in warm light\nEnd on the ${projectName} logo`;
-    if (value.length > MAX_PROMPT_LENGTH) { showToast("The prompt is limited to 10,000 characters", "error"); return; }
-    edit({ prompt: value });
-  }
-
-  function play() {
-    stopPlayback();
-    if (state.playing) { setState((previous) => ({ ...previous, playing: false })); return; }
-    const count = state.prompt.split("\n").filter((line) => line.trim()).length;
-    if (!count) { showToast("Write a scene first", "info"); return; }
-    let scene = 0;
-    setState((previous) => ({ ...previous, scene: 0, playing: true }));
-    resources.current.playback = setInterval(() => {
-      scene++;
-      if (scene >= count) {
-        stopPlayback();
-        setState((previous) => ({ ...previous, playing: false }));
-      } else {
-        const nextScene = scene;
-        setState((previous) => ({ ...previous, scene: nextScene }));
-      }
-    }, 1_600);
-  }
-
-  function make(target: RenderTarget) {
-    if (state.stage === "making" || resources.current.render || !state.prompt.trim()) return;
-    const cost = placeholderCreditCosts(state.seconds)[target];
-    if (state.credits < cost) { showToast("Not enough credits for this video", "error"); return; }
-    stopPlayback();
-    const result = { id: crypto.randomUUID(), title: state.title || state.prompt.trim().split("\n")[0] || "My video", prompt: state.prompt, seconds: state.seconds, aspectRatio: state.aspectRatio };
-    let ticks = 0;
-    setState((previous) => ({ ...previous, stage: "making", renderTarget: target, progress: 0, playing: false }));
-    resources.current.render = setInterval(() => {
-      ticks++;
-      const progress = Math.min(100, Math.round((ticks / 30) * 100));
-      if (progress < 100) { setState((previous) => ({ ...previous, progress })); return; }
-      if (resources.current.render) clearInterval(resources.current.render);
-      resources.current.render = null;
-      setState((previous) => ({
-        ...previous, stage: target, renderTarget: null, progress: 100,
-        credits: previous.credits - cost, dirty: false, quickChanges: [], scene: 0,
-        videos: target === "final" ? [result, ...previous.videos] : previous.videos,
-      }));
-      showToast(target === "final" ? "Your video is ready" : "Your draft is ready", "info");
-      requestAnimationFrame(() => document.getElementById(`${id}-preview`)?.focus());
-    }, 100);
-  }
-
-  function quickChange(change: QuickChange) {
-    edit({ quickChanges: state.quickChanges.includes(change) ? state.quickChanges.filter((value) => value !== change) : [...state.quickChanges, change] });
-  }
-
-  function again() {
-    stopPlayback();
-    setState((previous) => ({ ...previous, mode: null, selectedIdea: null, title: "", prompt: "", stage: "ready", dirty: false, quickChanges: [], scene: 0, playing: false }));
-    requestAnimationFrame(() => prompt.current?.focus());
   }
 
   return (
-    <section className={styles.studio} aria-label="Video studio">
-      <div className={styles.topBar}>
-        <span />
-        <Badge className={styles.tag}><span aria-live="polite" aria-atomic="true">{state.credits} credits</span></Badge>
-      </div>
-      <div className={styles.tabs} role="tablist" aria-label="Video studio">
-        {STUDIO_TABS.map((tab, index) => (
-          <button key={tab.value} type="button" role="tab" id={`${id}-tab-${tab.value}`} aria-controls={`${id}-panel-${tab.value}`} aria-selected={state.tab === tab.value} tabIndex={state.tab === tab.value ? 0 : -1} onClick={() => selectTab(tab.value)} onKeyDown={(event) => navigateTabs(event, index)}>{tab.label}</button>
-        ))}
-      </div>
-      {STUDIO_TABS.map((tab) => (
-        <div key={tab.value} role="tabpanel" id={`${id}-panel-${tab.value}`} aria-labelledby={`${id}-tab-${tab.value}`} hidden={state.tab !== tab.value} tabIndex={0}>
-          {state.tab === tab.value && (tab.value === "create" ? (
-            <>
-              <h1>Make a video for {projectName}</h1>
-              <p className={styles.subtitle}>Work in any order. The preview on the right follows everything you change.</p>
-              <div className={styles.workspace}>
-                <fieldset className={styles.leftColumn} disabled={state.stage === "making"} aria-label="Video settings">
-                  <CreateFrom source={state.source} files={files} urlOpen={state.urlOpen} url={state.url} videoUse={state.videoUse} onSource={(source: CreateSource) => edit({ source })} onFiles={addFiles} onRemove={removeFile} onAsset={addAsset} onToggleUrl={() => setState((previous) => ({ ...previous, urlOpen: !previous.urlOpen }))} onUrl={(url) => setState((previous) => ({ ...previous, url }))} onAddUrl={addUrl} onVideoUse={(videoUse) => edit({ videoUse })} />
-                  <StartOptions mode={state.mode} loading={state.ideasLoading} selectedIdea={state.selectedIdea} onMode={chooseMode} onIdea={chooseIdea} />
-                  <section className={styles.card} aria-label="Prompt and video format">
-                    <PromptEditor value={state.prompt} references={files.slice(0, 6).map((_, index) => `@${index + 1}`)} inputRef={prompt} onChange={(value) => edit({ prompt: value.slice(0, MAX_PROMPT_LENGTH) })} onInsert={insertReference} onImprove={improvePrompt} onInspiration={() => selectTab("inspiration", true)} />
-                    <AspectRatioPicker value={state.aspectRatio} onChange={(aspectRatio) => edit({ aspectRatio })} />
-                    <LengthSlider seconds={state.seconds} onChange={(seconds) => edit({ seconds })} />
-                  </section>
-                </fieldset>
-                <aside className={styles.rightColumn}>
-                  <VideoPreview previewId={`${id}-preview`} state={state} projectName={projectName} onMake={make} onScene={(scene) => { stopPlayback(); setState((previous) => ({ ...previous, scene, playing: false })); }} onPlay={play} onQuickChange={quickChange} onDownload={(format) => showToast(`${format} download is simulated`, "info")} onShare={() => showToast("Sharing is simulated", "info")} onAgain={again} />
-                </aside>
-              </div>
-            </>
-          ) : <VideoLibrary tab={tab.value} projectName={projectName} videos={state.videos} disabled={state.stage === "making"} onTemplate={chooseTemplate} />)}
+    <section aria-labelledby="video-studio-title" className="rounded-panel border border-zk-border bg-zk-surface p-4 sm:p-5">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="video-studio-title" className="m-0 text-lg font-bold text-zk-text">Video studio</h2>
+        <Link href={marketingPath(slug, "settings") + "#video-guidelines-heading"} className="text-sm text-zk-accent hover:underline">Video guidelines</Link>
+      </header>
+      <div className="grid gap-5 md:grid-cols-2">
+        <form className="flex min-w-0 flex-col gap-3" onSubmit={(event) => { event.preventDefault(); submit(); }} onPaste={files.paste}>
+          <label htmlFor={`video-prompt-${assetId}`} className="text-sm font-semibold text-zk-text">Describe the video</label>
+          <Textarea id={`video-prompt-${assetId}`} value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={VIDEO_PROMPT_MAX} rows={6} placeholder={`Describe the scenes, message, product and audience for ${assetName}…`} disabled={pending} required />
+          {files.chips}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs text-zk-muted">{files.controls}<span>Reference files</span></div>
+            <span className="text-xs text-zk-muted">{prompt.length}/{VIDEO_PROMPT_MAX}</span>
+          </div>
+          {files.error && <p role="alert" className="m-0 text-sm text-zk-text2">{files.error}</p>}
+          <div className="grid grid-cols-2 gap-3">
+            <Select label="Aspect ratio" options={ratios} value={ratio} onChange={setRatio} disabled={pending} />
+            <Select label="Length" options={durations} value={seconds} onChange={setSeconds} disabled={pending} />
+          </div>
+          <p className="m-0 text-xs leading-relaxed text-zk-muted">An agent takes the task, chooses a video provider within the approved budget, and delivers the finished video here. The provider cost depends on the model and output.</p>
+          <Button type="submit" disabled={pending || prompt.trim().length < 10}>{pending ? "Filing video task…" : "Request video generation"}</Button>
+          {error && <p role="alert" className="m-0 text-sm text-zk-text2">{error}</p>}
+          {result && <p role="status" className="m-0 text-sm text-zk-text2">Video work filed. <Link href={result.href} className="text-zk-accent hover:underline">Open task</Link></p>}
+        </form>
+        <div className="flex min-w-0 flex-col gap-3" aria-label="Video results">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="m-0 text-sm font-semibold text-zk-text">Generated video</h3>
+            <Button type="button" variant="ghost" onClick={() => router.refresh()}>Refresh status</Button>
+          </div>
+          {selected ? <Player key={selected.key} output={selected} /> : (
+            <div className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-panel border border-zk-border bg-zk-bg p-5 text-center">
+              <p className="m-0 text-sm font-medium text-zk-text">{task && task.awaiting !== false ? "Waiting for a video delivery" : "No generated video yet"}</p>
+              <p className="m-0 text-sm text-zk-muted">{task ? task.awaiting === false ? "No playable video was delivered. Open the task to review the result." : "The finished video will appear here when the agent delivers it." : "Request generation to get started."}</p>
+            </div>
+          )}
+          {outputs.length > 1 && <Select label="Available videos" options={outputs.map((output) => ({ value: output.key, label: output.name }))} value={selected?.key} onChange={setSelectedKey} />}
+          {task && <div className="flex flex-wrap items-center gap-2 rounded-control border border-zk-border p-3 text-sm"><Link href={task.href} className="min-w-0 flex-1 break-words text-zk-accent hover:underline">{task.title}</Link><Badge className="bg-zk-chip text-zk-text">{task.status}</Badge></div>}
         </div>
-      ))}
+      </div>
+      {files.dialog}
     </section>
   );
 }
