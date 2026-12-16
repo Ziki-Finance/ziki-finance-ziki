@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { PRIMARY_ACTION } from "@/lib/ui-style";
+import { FIELD_CONTROL, PRIMARY_ACTION } from "@/lib/ui-style";
 import type { LinearTeamOption } from "@/lib/linear/client";
 
 export type LinearProjectMappingSummary = {
@@ -35,6 +34,8 @@ type Props = {
   initialMapping: LinearProjectMappingSummary | null;
 };
 
+const FORM_ID = "linear-project-mapping-form";
+
 export function LinearProjectMappingCard({
   organisationId,
   orgSlug,
@@ -48,27 +49,24 @@ export function LinearProjectMappingCard({
   const router = useRouter();
   const returnTo = `/${encodeURIComponent(orgSlug)}/${encodeURIComponent(projectSlug)}/settings/integrations`;
   const oauthStartHref = `/api/linear/oauth/start?org=${encodeURIComponent(orgSlug)}&returnTo=${encodeURIComponent(returnTo)}`;
-  const orgIntegrationsHref = `/${encodeURIComponent(orgSlug)}/settings/integrations`;
 
+  const [editing, setEditing] = useState(!initialMapping);
   const [teams, setTeams] = useState<LinearTeamOption[]>([]);
-  const [loadingResources, setLoadingResources] = useState(Boolean(connection));
+  const [resourcesLoaded, setResourcesLoaded] = useState(false);
+  const [loadingResources, setLoadingResources] = useState(Boolean(connection && !initialMapping));
   const [resourceError, setResourceError] = useState<string | null>(null);
 
   const [selectedTeamId, setSelectedTeamId] = useState(initialMapping?.linearTeamId ?? "");
   const [selectedProjectId, setSelectedProjectId] = useState(initialMapping?.linearProjectId ?? "");
-  const [syncEnabled, setSyncEnabled] = useState(initialMapping?.syncEnabled ?? true);
-  const [syncComments, setSyncComments] = useState(initialMapping?.syncComments ?? true);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
-  // Local-only API key state when org isn't connected yet
   const [showApiKeyForm, setShowApiKeyForm] = useState(false);
   const [apiKey, setApiKey] = useState("");
 
   useEffect(() => {
-    if (!connection) return;
+    if (!connection || !editing || resourcesLoaded) return;
     let cancelled = false;
 
     fetch(`/api/linear/resources?organisationId=${encodeURIComponent(organisationId)}`)
@@ -83,8 +81,8 @@ export function LinearProjectMappingCard({
           setLoadingResources(false);
           return;
         }
-        const loadedTeams = data.teams ?? [];
-        setTeams(loadedTeams);
+        setTeams(data.teams ?? []);
+        setResourcesLoaded(true);
         setResourceError(null);
         setLoadingResources(false);
       })
@@ -97,7 +95,7 @@ export function LinearProjectMappingCard({
     return () => {
       cancelled = true;
     };
-  }, [connection, organisationId]);
+  }, [connection, editing, organisationId, resourcesLoaded]);
 
   const selectedTeam = teams.find((t) => t.id === selectedTeamId) ?? null;
   const availableProjects = selectedTeam?.projects ?? [];
@@ -107,7 +105,6 @@ export function LinearProjectMappingCard({
     if (!apiKey.trim()) return;
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await fetch("/api/linear/connect-api-key", {
         method: "POST",
@@ -121,8 +118,9 @@ export function LinearProjectMappingCard({
       }
       setApiKey("");
       setShowApiKeyForm(false);
+      setEditing(true);
+      setResourcesLoaded(false);
       setLoadingResources(true);
-      setNotice("Connected Linear workspace. Choose a team below to map this project.");
       router.refresh();
     } catch {
       setError("Network error while connecting Linear.");
@@ -133,17 +131,13 @@ export function LinearProjectMappingCard({
 
   async function handleSaveMapping(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedTeam) {
-      setError("Select a Linear team first.");
-      return;
-    }
+    if (!selectedTeam) return;
     const chosenLinearProject = selectedProjectId
       ? availableProjects.find((p) => p.id === selectedProjectId) ?? null
       : null;
 
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await fetch("/api/linear/project-mapping", {
         method: "PUT",
@@ -155,130 +149,192 @@ export function LinearProjectMappingCard({
           linearTeamName: selectedTeam.name,
           linearProjectId: chosenLinearProject?.id ?? null,
           linearProjectName: chosenLinearProject?.name ?? null,
-          syncEnabled,
-          syncComments,
+          syncEnabled: true,
+          syncComments: true,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Failed to save Linear mapping.");
+        setError(data.error ?? "Failed to save mapping.");
         return;
       }
-      setNotice("Linear project mapping saved.");
+      setEditing(false);
       router.refresh();
     } catch {
-      setError("Network error while saving Linear mapping.");
+      setError("Network error while saving mapping.");
     } finally {
       setBusy(false);
     }
   }
 
   async function handleRemoveMapping() {
-    if (!window.confirm("Remove Linear mapping from this project? Existing Ziki issues will not be deleted.")) {
-      return;
-    }
+    if (!window.confirm("Remove Linear mapping from this project?")) return;
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
       const res = await fetch(`/api/linear/project-mapping?projectId=${encodeURIComponent(projectId)}`, {
         method: "DELETE",
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setError(data.error ?? "Failed to remove Linear mapping.");
+        setError(data.error ?? "Failed to remove mapping.");
         return;
       }
       setSelectedTeamId("");
       setSelectedProjectId("");
-      setNotice("Linear mapping removed.");
+      setEditing(true);
+      if (!resourcesLoaded) setLoadingResources(true);
       router.refresh();
     } catch {
-      setError("Network error while removing Linear mapping.");
+      setError("Network error while removing mapping.");
     } finally {
       setBusy(false);
     }
   }
 
+  function handleStartChange() {
+    setError(null);
+    setSelectedTeamId(initialMapping?.linearTeamId ?? "");
+    setSelectedProjectId(initialMapping?.linearProjectId ?? "");
+    if (!resourcesLoaded) setLoadingResources(true);
+    setEditing(true);
+  }
+
+  function handleCancelChange() {
+    setError(null);
+    setSelectedTeamId(initialMapping?.linearTeamId ?? "");
+    setSelectedProjectId(initialMapping?.linearProjectId ?? "");
+    setEditing(false);
+  }
+
+  // State A: Organisation is not connected to Linear yet
   if (!connection) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <h2 id="linear-project-heading" className="m-0 text-base font-bold text-zk-text">
+              Linear
+            </h2>
+            <p className="m-0 text-xs text-zk-muted">Sync issues between Ziki and Linear.</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {oauthConfigured ? (
+              <a href={oauthStartHref} className={PRIMARY_ACTION}>
+                Connect Linear
+              </a>
+            ) : (
+              <span className="text-xs text-zk-muted">OAuth not configured</span>
+            )}
+            {allowLocalApiKey ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setShowApiKeyForm((prev) => !prev)}
+              >
+                {showApiKeyForm ? "Cancel" : "API key"}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
         {error ? (
           <p role="alert" className="rounded-xl border border-zk-bad-bd bg-zk-bad-bg px-3 py-2 text-sm text-zk-bad-fg">
             {error}
           </p>
         ) : null}
-        {notice ? (
-          <p role="status" className="rounded-xl border border-zk-border bg-zk-ok-bg px-3 py-2 text-sm text-zk-ok-fg">
-            {notice}
-          </p>
-        ) : null}
-
-        <p className="m-0 text-sm text-zk-text2">
-          Connect your organisation&apos;s Linear workspace first. You&apos;ll be brought right back here to choose
-          which Linear team (and optional Linear project) syncs with this project.
-        </p>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {oauthConfigured ? (
-            <a href={oauthStartHref} className={PRIMARY_ACTION}>
-              Connect Linear
-            </a>
-          ) : (
-            <span className="rounded-xl bg-zk-warn-bg px-3 py-2 text-xs text-zk-warn-fg">
-              Linear OAuth is not configured (set LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET).
-            </span>
-          )}
-
-          {allowLocalApiKey ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setShowApiKeyForm((prev) => !prev)}
-            >
-              {showApiKeyForm ? "Hide local API key" : "Use Personal API Key (local only)"}
-            </Button>
-          ) : null}
-
-          <Link href={orgIntegrationsHref} className="text-sm font-semibold text-zk-accent hover:underline">
-            Organisation integrations →
-          </Link>
-        </div>
 
         {allowLocalApiKey && showApiKeyForm ? (
-          <form onSubmit={handleLocalApiKeyConnect} className="space-y-2 rounded-xl border border-zk-border bg-zk-tint p-3">
-            <label htmlFor="project-linear-local-key" className="block text-xs font-semibold text-zk-text">
-              Linear Personal API Key (local development only)
+          <form onSubmit={handleLocalApiKeyConnect} className="flex flex-wrap items-center gap-2 pt-1">
+            <label htmlFor="project-linear-local-key" className="sr-only">
+              Linear Personal API Key
             </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                id="project-linear-local-key"
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="lin_api_..."
-                required
-                className="min-w-0 flex-1 rounded-xl border border-zk-border bg-zk-surface px-3 py-1.5 font-mono text-sm text-zk-text"
-              />
-              <Button type="submit" disabled={busy || !apiKey.trim()}>
-                {busy ? "Connecting..." : "Connect key"}
-              </Button>
-            </div>
+            <input
+              id="project-linear-local-key"
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="lin_api_..."
+              required
+              className={`${FIELD_CONTROL} min-w-0 flex-1`}
+            />
+            <Button type="submit" disabled={busy || !apiKey.trim()}>
+              {busy ? "Connecting..." : "Connect"}
+            </Button>
           </form>
         ) : null}
       </div>
     );
   }
 
+  // State B: Project is already mapped (locked-in summary row)
+  if (initialMapping && !editing) {
+    return (
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-2">
+              <h2 id="linear-project-heading" className="m-0 text-base font-bold text-zk-text">
+                Linear
+              </h2>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-zk-ok-bg px-2 py-0.5 text-xs font-medium text-zk-ok-fg">
+                <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+                {connection.linearOrgName}
+              </span>
+            </div>
+            <p className="m-0 text-xs text-zk-muted">
+              {initialMapping.linearTeamName} ({initialMapping.linearTeamKey})
+              {initialMapping.linearProjectName ? ` · ${initialMapping.linearProjectName}` : ""}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" disabled={busy} onClick={handleStartChange}>
+              Change
+            </Button>
+            <Button type="button" variant="danger-secondary" disabled={busy} onClick={handleRemoveMapping}>
+              {busy ? "Removing..." : "Remove"}
+            </Button>
+          </div>
+        </div>
+
+        {error ? (
+          <p role="alert" className="rounded-xl border border-zk-bad-bd bg-zk-bad-bg px-3 py-2 text-sm text-zk-bad-fg">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  // State C: Mapping for the first time, or editing an existing mapping
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zk-border bg-zk-tint px-3 py-2 text-sm">
-        <span className="text-zk-text">
-          Connected workspace: <strong>{connection.linearOrgName}</strong>
-        </span>
-        <Link href={orgIntegrationsHref} className="text-xs font-semibold text-zk-accent hover:underline">
-          Manage organisation connection →
-        </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex items-center gap-2">
+            <h2 id="linear-project-heading" className="m-0 text-base font-bold text-zk-text">
+              Linear
+            </h2>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-zk-ok-bg px-2 py-0.5 text-xs font-medium text-zk-ok-fg">
+              <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+              {connection.linearOrgName}
+            </span>
+          </div>
+          <p className="m-0 text-xs text-zk-muted">Sync issues between Ziki and Linear.</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {initialMapping ? (
+            <Button type="button" variant="secondary" disabled={busy} onClick={handleCancelChange}>
+              Cancel
+            </Button>
+          ) : null}
+          <Button type="submit" form={FORM_ID} disabled={busy || loadingResources || !selectedTeamId}>
+            {busy ? "Saving..." : initialMapping ? "Save" : "Connect"}
+          </Button>
+        </div>
       </div>
 
       {error ? (
@@ -291,102 +347,56 @@ export function LinearProjectMappingCard({
           {resourceError}
         </p>
       ) : null}
-      {notice ? (
-        <p role="status" className="rounded-xl border border-zk-border bg-zk-ok-bg px-3 py-2 text-sm text-zk-ok-fg">
-          {notice}
-        </p>
-      ) : null}
 
       {loadingResources ? (
-        <p className="text-sm text-zk-muted">Loading teams and projects from Linear…</p>
+        <p className="m-0 text-xs text-zk-muted">Loading teams…</p>
       ) : (
-        <form onSubmit={handleSaveMapping} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="linear-team-select" className="block text-sm font-semibold text-zk-text">
-                Linear Team <span className="text-zk-bad-fg">*</span>
-              </label>
-              <select
-                id="linear-team-select"
-                value={selectedTeamId}
-                onChange={(e) => {
-                  setSelectedTeamId(e.target.value);
-                  setSelectedProjectId("");
-                }}
-                required
-                className="w-full rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text"
-              >
-                <option value="">Select a Linear team…</option>
-                {teams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name} ({team.key})
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs text-zk-muted">
-                Every issue synced from Ziki to Linear is created in this team.
-              </p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label htmlFor="linear-project-select" className="block text-sm font-semibold text-zk-text">
-                Linear Project <span className="font-normal text-zk-muted">(optional)</span>
-              </label>
-              <select
-                id="linear-project-select"
-                value={selectedProjectId}
-                onChange={(e) => setSelectedProjectId(e.target.value)}
-                disabled={!selectedTeam}
-                className="w-full rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-sm text-zk-text disabled:opacity-60"
-              >
-                <option value="">All issues in this team</option>
-                {availableProjects.map((proj) => (
-                  <option key={proj.id} value={proj.id}>
-                    {proj.name}
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs text-zk-muted">
-                Leave blank to sync all issues in the team, or pick a project to narrow sync scope.
-              </p>
-            </div>
+        <form
+          id={FORM_ID}
+          onSubmit={handleSaveMapping}
+          className="grid gap-4 border-t border-zk-divider pt-4 sm:grid-cols-2 sm:gap-10"
+        >
+          <div className="space-y-1.5">
+            <label htmlFor="linear-team-select" className="block text-sm font-medium text-zk-text">
+              Team
+            </label>
+            <select
+              id="linear-team-select"
+              value={selectedTeamId}
+              onChange={(e) => {
+                setSelectedTeamId(e.target.value);
+                setSelectedProjectId("");
+              }}
+              required
+              className={`${FIELD_CONTROL} w-full py-1`}
+            >
+              <option value="">Select team…</option>
+              {teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name} ({team.key})
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="flex flex-wrap gap-6">
-            <label className="inline-flex items-center gap-2 text-sm text-zk-text">
-              <input
-                type="checkbox"
-                checked={syncEnabled}
-                onChange={(e) => setSyncEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-zk-border"
-              />
-              Enable bidirectional issue sync
+          <div className="space-y-1.5">
+            <label htmlFor="linear-project-select" className="block text-sm font-medium text-zk-text">
+              Project <span className="font-normal text-zk-muted">(optional)</span>
             </label>
-            <label className="inline-flex items-center gap-2 text-sm text-zk-text">
-              <input
-                type="checkbox"
-                checked={syncComments}
-                onChange={(e) => setSyncComments(e.target.checked)}
-                className="h-4 w-4 rounded border-zk-border"
-              />
-              Sync comments
-            </label>
-          </div>
-
-          <p className="rounded-xl border border-zk-border bg-zk-tint px-3 py-2 text-xs text-zk-text2">
-            Connection and team/project mapping are live now. Automatic issue and comment sync will activate
-            automatically once sync rollout completes.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" disabled={busy || !selectedTeamId}>
-              {busy ? "Saving..." : initialMapping ? "Update mapping" : "Save mapping"}
-            </Button>
-            {initialMapping ? (
-              <Button type="button" variant="danger" disabled={busy} onClick={handleRemoveMapping}>
-                Remove mapping
-              </Button>
-            ) : null}
+            <select
+              id="linear-project-select"
+              value={selectedProjectId}
+              onChange={(e) => setSelectedProjectId(e.target.value)}
+              disabled={!selectedTeam}
+              className={`${FIELD_CONTROL} w-full disabled:opacity-60 py-1`}
+            >
+              <option value="">All team issues</option>
+              {availableProjects.map((proj) => (
+                <option key={proj.id} value={proj.id}>
+                  {proj.name}
+                </option>
+              ))}
+            </select>
           </div>
         </form>
       )}

@@ -1,25 +1,18 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { loadOrg } from "../org-context";
-import { OrgPageHeader, ReadOnlyNote, oneParam, orgCard, orgListCard, orgListHeading } from "../org-ui";
+import { OrgPageHeader, ReadOnlyNote, oneParam, orgCard } from "../org-ui";
 import { LinearOrgConnectionCard } from "@/components/linear-org-connection-card";
 import { isLinearOAuthConfigured, isLocalLinearApiKeyEnabled } from "@/lib/linear/oauth";
 
 export const metadata: Metadata = { title: "Integrations" };
 
 const LINEAR_NOTICES: Record<string, { tone: "ok" | "warn" | "neutral"; text: string }> = {
-  connected: { tone: "ok", text: "Linear workspace connected. Map projects below to start syncing issues." },
-  cancelled: { tone: "neutral", text: "Linear connection was cancelled." },
-  unavailable: {
-    tone: "warn",
-    text: "Linear OAuth is not configured on this server (LINEAR_CLIENT_ID / LINEAR_CLIENT_SECRET).",
-  },
-  already_connected: {
-    tone: "warn",
-    text: "That Linear workspace is already connected to another Ziki organisation.",
-  },
-  error: { tone: "warn", text: "Linear setup could not be completed. Try connecting again." },
+  connected: { tone: "ok", text: "Linear connected." },
+  cancelled: { tone: "neutral", text: "Connection cancelled." },
+  unavailable: { tone: "warn", text: "Linear OAuth is not configured." },
+  already_connected: { tone: "warn", text: "This Linear workspace is already connected to another organisation." },
+  error: { tone: "warn", text: "Could not complete Linear setup. Try again." },
 };
 
 export default async function OrgIntegrationsPage({
@@ -34,7 +27,7 @@ export default async function OrgIntegrationsPage({
   const linearStatus = oneParam(params.linear);
   const banner = linearStatus ? LINEAR_NOTICES[linearStatus] : undefined;
 
-  const [connection, projects] = await Promise.all([
+  const [connection, activeProjects] = await Promise.all([
     prisma.linearConnection.findUnique({
       where: { organisationId: org.id },
       select: {
@@ -51,30 +44,21 @@ export default async function OrgIntegrationsPage({
     }),
     prisma.project.findMany({
       where: { organisationId: org.id, archivedAt: null },
-      orderBy: [{ name: "asc" }],
-      select: {
-        id: true,
-        slug: true,
-        name: true,
-        linearMapping: {
-          select: {
-            linearTeamKey: true,
-            linearTeamName: true,
-            linearProjectName: true,
-            syncEnabled: true,
-          },
-        },
-      },
+      select: { slug: true },
+      orderBy: [{ createdAt: "asc" }],
+      take: 2,
     }),
   ]);
 
   const returnTo = `/${encodeURIComponent(org.slug)}/settings/integrations`;
+  const configureHref =
+    activeProjects.length === 1
+      ? `/${encodeURIComponent(org.slug)}/${encodeURIComponent(activeProjects[0].slug)}/settings/integrations`
+      : `/${encodeURIComponent(org.slug)}/settings/projects`;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <OrgPageHeader title="Integrations">
-        Connect external issue trackers like Linear to {org.name}, then map each Ziki project to a team.
-      </OrgPageHeader>
+    <div className="space-y-6">
+      <OrgPageHeader title="Integrations">Connected tools for {org.name}.</OrgPageHeader>
 
       {banner ? (
         <p
@@ -92,23 +76,15 @@ export default async function OrgIntegrationsPage({
       ) : null}
 
       {org.admin ? null : (
-        <ReadOnlyNote>Only organisation owners and admins can connect or manage integrations.</ReadOnlyNote>
+        <ReadOnlyNote>Only organisation owners and admins can manage integrations.</ReadOnlyNote>
       )}
 
       <section aria-labelledby="linear-heading" className={orgCard}>
-        <div className="mb-3 space-y-1">
-          <h3 id="linear-heading" className="text-base font-semibold text-zk-text">
-            Linear
-          </h3>
-          <p className="text-xs text-zk-muted">
-            Bidirectional sync for issues between Linear and Ziki projects.
-          </p>
-        </div>
-
         <LinearOrgConnectionCard
           organisationId={org.id}
           orgSlug={org.slug}
           returnTo={returnTo}
+          configureHref={configureHref}
           canManage={org.admin}
           oauthConfigured={isLinearOAuthConfigured()}
           allowLocalApiKey={isLocalLinearApiKeyEnabled()}
@@ -129,51 +105,6 @@ export default async function OrgIntegrationsPage({
           }
         />
       </section>
-
-      {connection ? (
-        <section aria-labelledby="linear-projects-heading" className={orgListCard}>
-          <h3 id="linear-projects-heading" className={orgListHeading}>
-            Project mappings
-          </h3>
-          <ul className="divide-y divide-zk-border">
-            {projects.length === 0 ? (
-              <li className="px-4 py-6 text-sm text-zk-muted sm:px-6">
-                No active projects in this organisation yet.
-              </li>
-            ) : (
-              projects.map((project) => (
-                <li
-                  key={project.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-zk-text">{project.name}</p>
-                    {project.linearMapping ? (
-                      <p className="text-xs text-zk-muted">
-                        {project.linearMapping.linearTeamName} ({project.linearMapping.linearTeamKey})
-                        {project.linearMapping.linearProjectName
-                          ? ` · ${project.linearMapping.linearProjectName}`
-                          : " · All issues in team"}
-                        {project.linearMapping.syncEnabled ? "" : " (Paused)"}
-                      </p>
-                    ) : (
-                      <p className="text-xs text-zk-muted">Not mapped</p>
-                    )}
-                  </div>
-                  {org.admin ? (
-                    <Link
-                      href={`/${encodeURIComponent(org.slug)}/${encodeURIComponent(project.slug)}/settings/integrations`}
-                      className="text-sm font-semibold text-zk-accent hover:underline"
-                    >
-                      {project.linearMapping ? "Edit mapping" : "Map project"} →
-                    </Link>
-                  ) : null}
-                </li>
-              ))
-            )}
-          </ul>
-        </section>
-      ) : null}
     </div>
   );
 }

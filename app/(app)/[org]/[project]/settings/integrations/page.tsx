@@ -5,11 +5,14 @@ import { isLinearOAuthConfigured, isLocalLinearApiKeyEnabled } from "@/lib/linea
 
 export const metadata = { title: "Integrations" };
 
-/**
- * Settings › Integrations (#linear-integration): connect the organisation's
- * Linear workspace (or jump straight to mapping if already connected) and map
- * this project to a Linear team (and optional Linear project).
- */
+const LINEAR_NOTICES: Record<string, { tone: "ok" | "warn" | "neutral"; text: string }> = {
+  connected: { tone: "ok", text: "Linear connected." },
+  cancelled: { tone: "neutral", text: "Connection cancelled." },
+  unavailable: { tone: "warn", text: "Linear OAuth is not configured." },
+  already_connected: { tone: "warn", text: "This Linear workspace is already connected to another organisation." },
+  error: { tone: "warn", text: "Could not complete Linear setup. Try again." },
+};
+
 export default async function ProjectIntegrationsSettingsPage({
   params,
   searchParams,
@@ -20,6 +23,7 @@ export default async function ProjectIntegrationsSettingsPage({
   const { org, project: slug } = await params;
   const { project, organisationId } = await settingsProject(org, slug);
   const { linear } = await searchParams;
+  const banner = linear ? LINEAR_NOTICES[linear] : undefined;
 
   const [linearConnection, linearMapping] = await Promise.all([
     prisma.linearConnection.findUnique({
@@ -45,41 +49,22 @@ export default async function ProjectIntegrationsSettingsPage({
 
   return (
     <div className="flex flex-col gap-4">
-      {linear === "error" ? (
-        <p role="alert" className="rounded-xl bg-zk-warn-bg p-3 text-sm text-zk-warn-fg">
-          Linear setup could not be completed. Try connecting again.
-        </p>
-      ) : null}
-      {linear === "connected" ? (
-        <p role="status" className="rounded-xl bg-zk-ok-bg p-3 text-sm text-zk-ok-fg">
-          Linear workspace connected. Choose a Linear team below to map this project.
-        </p>
-      ) : null}
-      {linear === "unavailable" ? (
-        <p role="alert" className="rounded-xl bg-zk-warn-bg p-3 text-sm text-zk-warn-fg">
-          Linear OAuth is not configured on this server (LINEAR_CLIENT_ID / LINEAR_CLIENT_SECRET).
-        </p>
-      ) : null}
-      {linear === "already_connected" ? (
-        <p role="alert" className="rounded-xl bg-zk-warn-bg p-3 text-sm text-zk-warn-fg">
-          That Linear workspace is already connected to another Ziki organisation.
-        </p>
-      ) : null}
-      {linear === "cancelled" ? (
-        <p role="status" className="rounded-xl border border-zk-border bg-zk-surface p-3 text-sm text-zk-text2">
-          Linear connection was cancelled.
+      {banner ? (
+        <p
+          role={banner.tone === "warn" ? "alert" : "status"}
+          className={
+            banner.tone === "ok"
+              ? "rounded-xl bg-zk-ok-bg px-3 py-2 text-xs text-zk-ok-fg"
+              : banner.tone === "warn"
+                ? "rounded-xl bg-zk-warn-bg px-3 py-2 text-xs text-zk-warn-fg"
+                : "rounded-xl border border-zk-border bg-zk-surface px-3 py-2 text-xs text-zk-text2"
+          }
+        >
+          {banner.text}
         </p>
       ) : null}
 
       <section className={SETTINGS_CARD} aria-labelledby="linear-project-heading">
-        <div className="flex flex-col gap-1">
-          <h2 id="linear-project-heading" className="m-0 text-lg font-bold text-zk-text">
-            Linear
-          </h2>
-          <span className="text-[13px] text-zk-muted">
-            Sync issues between this project and a Linear team (and optionally a Linear project).
-          </span>
-        </div>
         <LinearProjectMappingCard
           organisationId={organisationId}
           orgSlug={project.organisation.slug}
