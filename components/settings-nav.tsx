@@ -14,6 +14,7 @@ const ICONS = {
   usage: "M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
   plan: "M3 7h18v12H3zM3 11h18M7 15h4",
   review: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
+  integrations: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
   archive: "M3 4h18v4H3zM5 8v12h14V8M10 12h4",
 } as const;
 
@@ -24,6 +25,7 @@ const ORGANISATION_ITEMS = [
   { key: "agents", label: "Agents", icon: ICONS.agents },
   { key: "projects", label: "Projects", icon: ICONS.projects },
   { key: "types", label: "Issue types", icon: ICONS.types },
+  { key: "integrations", label: "Integrations", icon: ICONS.integrations },
   { key: "review", label: "Ticket review", icon: ICONS.review },
   { key: "usage", label: "LLM usage", icon: ICONS.usage },
   { key: "lifecycle", label: "Archive or delete", icon: ICONS.archive, ownerOnly: true },

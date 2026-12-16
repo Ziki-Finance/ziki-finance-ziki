@@ -47,6 +47,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",
+    "@linear/sdk": "^104.2.0",
     "@prisma/client": "^6.19.3",
     "@react-pdf/renderer": "4.9.0",
     "@tanstack/react-table": "^9.3.1",

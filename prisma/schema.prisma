@@ -208,6 +208,7 @@ model User {
   /// LLM calls this person's actions made (#llm-budget).
   llmUsages                   LlmUsage[]
   savedIssueViews             SavedIssueView[]
+  linearConnectionsCreated    LinearConnection[]            @relation("LinearConnectedBy")
   id                          String                        @id @default(cuid())
   securityVerifications       SecurityVerification[]
   securityFindingsReported    SecurityFinding[]             @relation("SecurityFindingReporter")
@@ -919,6 +920,7 @@ model Organisation {
   attachments                    Attachment[]
   /// The organisation's paid plan (lib/plans.ts); none while it is on Free.
   subscription                   OrganisationSubscription?
+  linearConnection               LinearConnection?
 }
 
 /// A project inside an organisation (organisation), e.g. Zedu Web or Zedu Desktop.
@@ -930,6 +932,7 @@ model Project {
   agentNotes              AgentNote[]
   securityFindings        SecurityFinding[]
   securityChecks          SecurityCheck[]
+  linearMapping           LinearProjectMapping?
   id                      String                @id @default(cuid())
   organisationId          String
   slug                    String
@@ -4845,4 +4848,60 @@ model PlanSettings {
   /// Security scans (deeper scans, code scans and rescans) an organisation may start each calendar month (UTC).
   updatedAt                        DateTime @updatedAt
   updatedById                      String?
+}
+
+/// How an organisation connected its Linear workspace (#linear-integration).
+/// `api_key` is only allowed outside production for local testing.
+enum LinearAuthType {
+  oauth
+  api_key
+}
+
+/// Organisation-level connection to a Linear workspace (#linear-integration).
+model LinearConnection {
+  id                    String                 @id @default(cuid())
+  organisationId        String                 @unique
+  organisation          Organisation           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  linearOrgId           String                 @unique
+  linearOrgName         String
+  linearOrgUrlKey       String?
+  authType              LinearAuthType         @default(oauth)
+  accessTokenEncrypted  String
+  refreshTokenEncrypted String?
+  tokenExpiresAt        DateTime?
+  scopes                String[]               @default([])
+  connectedByUserId     String
+  connectedBy           User                   @relation("LinearConnectedBy", fields: [connectedByUserId], references: [id])
+  enabled               Boolean                @default(true)
+  lastError             String?
+  lastErrorAt           DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  projectMappings       LinearProjectMapping[]
+}
+
+/// Project-level mapping to a Linear Team and optional Linear Project (#linear-integration).
+model LinearProjectMapping {
+  id                String           @id @default(cuid())
+  connectionId      String
+  connection        LinearConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  projectId         String           @unique
+  project           Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  linearTeamId      String
+  linearTeamKey     String
+  linearTeamName    String
+  linearProjectId   String?
+  linearProjectName String?
+  /// Normalized scope key (`team:<teamId>` or `team:<teamId>:project:<projectId>`)
+  /// so PostgreSQL enforces uniqueness for both team-wide (NULL project) and project-scoped mappings.
+  scopeKey          String
+  syncEnabled       Boolean          @default(true)
+  syncComments      Boolean          @default(true)
+  lastReconciledAt  DateTime?
+  lastSyncError     String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@unique([connectionId, scopeKey])
+  @@index([connectionId, linearTeamId, linearProjectId])
 }
