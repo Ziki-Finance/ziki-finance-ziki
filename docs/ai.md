@@ -72,7 +72,7 @@ Ziki's own usage page showed under a dollar.
 | Voice reports (`lib/jobs/audio.ts`) | `askOpenRouter` (Whisper), then idea structuring | The person who recorded it, run right after their request |
 | Jev's ticket review (`lib/jev.ts`, `lib/ticket-review.ts`) | `askOpenRouter` | Filing the ticket |
 | Ticket chat (`lib/ticket-plan.ts`) and design feedback replies (`lib/design-acknowledgement.ts`) | `askClaude` | The person writing in the ticket |
-| Marketing requests (`lib/marketing/request-split.ts`) | `askClaude` | The person sending the request |
+| Marketing requests (`lib/marketing/request-split.ts`) | `askClaude` | The person sending the request, or an agent on `POST /api/v1/projects/{id}/marketing/requests` (`lib/marketing/agent-requests.ts`) |
 | Marketing and project chat assistants (`lib/marketing/assistant.ts`) | `claudeTurn` | The person chatting |
 | Security assistant (`lib/security-checks/assistant.ts`) | `askClaude` | The person chatting |
 | Project description draft (`lib/project-description-generation.ts`) | `askClaude` | The owner in project settings |

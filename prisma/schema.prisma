@@ -2081,6 +2081,8 @@ model IdempotencyKey {
   key         String
   bugId       String?
   requestHash String?
+  /// A call that makes more than one thing (a split marketing request) saves its answer here, for a replay.
+  response    Json?
   createdAt   DateTime @default(now())
   agent       Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
   bug         Bug?     @relation(fields: [bugId], references: [id], onDelete: SetNull)
