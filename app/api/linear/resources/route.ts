@@ -42,6 +42,13 @@ export async function GET(request: NextRequest) {
 
   try {
     const teams = await fetchLinearTeamsAndProjects(connection);
+    // Clear any stale error recorded from an earlier failed fetch.
+    await prisma.linearConnection
+      .update({
+        where: { id: connection.id },
+        data: { lastError: null, lastErrorAt: null },
+      })
+      .catch(() => null);
     return NextResponse.json({
       workspace: {
         id: connection.linearOrgId,
@@ -57,13 +64,6 @@ export async function GET(request: NextRequest) {
         { status: 409 },
       );
     }
-    const message = err instanceof Error ? err.message : "Failed to load Linear teams and projects.";
-    await prisma.linearConnection
-      .update({
-        where: { id: connection.id },
-        data: { lastError: message.slice(0, 500), lastErrorAt: new Date() },
-      })
-      .catch(() => null);
 
     return NextResponse.json(
       { error: "Could not reach Linear. Reconnect Linear if the token was revoked." },
