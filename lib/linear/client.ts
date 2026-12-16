@@ -5,7 +5,9 @@ import { decryptLinearToken, encryptLinearToken } from "@/lib/linear/crypto";
 import { refreshLinearOAuthToken } from "@/lib/linear/oauth";
 
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
-const PAGE_SIZE = 100;
+const TEAMS_PAGE_SIZE = 100;
+const PROJECTS_PAGE_SIZE = 50;
+const PROJECT_TEAMS_LIMIT = 20;
 const MAX_PAGES = 25;
 
 export type LinearWorkspaceInfo = {
@@ -49,17 +51,6 @@ const TEAMS_PAGE_QUERY = /* GraphQL */ `
         id
         key
         name
-        projects(first: $first) {
-          nodes {
-            id
-            name
-            state
-          }
-          pageInfo {
-            hasNextPage
-            endCursor
-          }
-        }
       }
       pageInfo {
         hasNextPage
@@ -69,19 +60,22 @@ const TEAMS_PAGE_QUERY = /* GraphQL */ `
   }
 `;
 
-const TEAM_PROJECTS_PAGE_QUERY = /* GraphQL */ `
-  query ZikiLinearTeamProjectsPage($teamId: String!, $first: Int!, $after: String) {
-    team(id: $teamId) {
-      projects(first: $first, after: $after) {
-        nodes {
-          id
-          name
-          state
+const PROJECTS_PAGE_QUERY = /* GraphQL */ `
+  query ZikiLinearProjectsPage($first: Int!, $after: String, $teamsFirst: Int!) {
+    projects(first: $first, after: $after) {
+      nodes {
+        id
+        name
+        state
+        teams(first: $teamsFirst) {
+          nodes {
+            id
+          }
         }
-        pageInfo {
-          hasNextPage
-          endCursor
-        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
       }
     }
   }
@@ -208,91 +202,59 @@ export async function getLinearClientForConnection(
   return createSdkClient({ authType: activeAuthType, token });
 }
 
-type TeamProjectsPageData = {
-  team?: {
-    projects?: {
-      nodes: LinearProjectOption[];
-      pageInfo: PageInfo;
-    };
-  } | null;
-};
-
 type TeamsPageData = {
   teams: {
     nodes: Array<{
       id: string;
       key: string;
       name: string;
-      projects: {
-        nodes: LinearProjectOption[];
-        pageInfo: PageInfo;
+    }>;
+    pageInfo: PageInfo;
+  };
+};
+
+type ProjectsPageData = {
+  projects: {
+    nodes: Array<{
+      id: string;
+      name: string;
+      state: string;
+      teams?: {
+        nodes: Array<{ id: string }>;
       };
     }>;
     pageInfo: PageInfo;
   };
 };
 
-async function fetchRemainingTeamProjects(
-  client: LinearClient,
-  teamId: string,
-  initialCursor: string,
-): Promise<LinearProjectOption[]> {
-  const extra: LinearProjectOption[] = [];
-  let cursor: string | null = initialCursor;
-
-  for (let page = 0; page < MAX_PAGES && cursor; page++) {
-    const res: { data?: TeamProjectsPageData } = await client.client.rawRequest<
-      TeamProjectsPageData,
-      { teamId: string; first: number; after: string }
-    >(TEAM_PROJECTS_PAGE_QUERY, { teamId, first: PAGE_SIZE, after: cursor });
-
-    const projConn = res.data?.team?.projects;
-    if (!projConn) break;
-    extra.push(...(projConn.nodes ?? []));
-    cursor = projConn.pageInfo?.hasNextPage ? (projConn.pageInfo.endCursor ?? null) : null;
-  }
-
-  return extra;
-}
-
 /**
- * Lists all teams and their non-canceled projects in the connected Linear workspace,
- * following GraphQL cursor pagination for both teams and per-team projects.
+ * Lists all teams and their non-canceled projects in the connected Linear workspace.
+ * Uses two flat paginated queries (teams, then projects with team IDs) so GraphQL
+ * query complexity stays well below Linear's 10,000-point limit.
  */
 export async function fetchLinearTeamsAndProjects(
   connection: LinearClientConnectionInput,
 ): Promise<LinearTeamOption[]> {
   const client = await getLinearClientForConnection(connection);
-  const teams: LinearTeamOption[] = [];
-  let teamCursor: string | null = null;
+  const teamMap = new Map<string, LinearTeamOption>();
 
+  let teamCursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page++) {
     const res: { data?: TeamsPageData } = await client.client.rawRequest<
       TeamsPageData,
       { first: number; after?: string }
-    >(TEAMS_PAGE_QUERY, teamCursor ? { first: PAGE_SIZE, after: teamCursor } : { first: PAGE_SIZE });
+    >(
+      TEAMS_PAGE_QUERY,
+      teamCursor ? { first: TEAMS_PAGE_SIZE, after: teamCursor } : { first: TEAMS_PAGE_SIZE },
+    );
 
     const teamConn = res.data?.teams;
-    const nodes = teamConn?.nodes ?? [];
-
-    for (const team of nodes) {
-      const allProjects: LinearProjectOption[] = [...(team.projects?.nodes ?? [])];
-      if (team.projects?.pageInfo?.hasNextPage && team.projects.pageInfo.endCursor) {
-        const moreProjects = await fetchRemainingTeamProjects(
-          client,
-          team.id,
-          team.projects.pageInfo.endCursor,
-        );
-        allProjects.push(...moreProjects);
-      }
-
-      teams.push({
+    for (const team of teamConn?.nodes ?? []) {
+      teamMap.set(team.id, {
         id: team.id,
         key: team.key,
         name: team.name,
-        projects: allProjects
-          .filter((project) => project.state !== "canceled")
-          .sort((a, b) => a.name.localeCompare(b.name)),
+        projects: [],
       });
     }
 
@@ -302,5 +264,39 @@ export async function fetchLinearTeamsAndProjects(
     teamCursor = teamConn.pageInfo.endCursor;
   }
 
-  return teams.sort((a, b) => a.name.localeCompare(b.name));
+  let projectCursor: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const res: { data?: ProjectsPageData } = await client.client.rawRequest<
+      ProjectsPageData,
+      { first: number; after?: string; teamsFirst: number }
+    >(
+      PROJECTS_PAGE_QUERY,
+      projectCursor
+        ? { first: PROJECTS_PAGE_SIZE, after: projectCursor, teamsFirst: PROJECT_TEAMS_LIMIT }
+        : { first: PROJECTS_PAGE_SIZE, teamsFirst: PROJECT_TEAMS_LIMIT },
+    );
+
+    const projConn = res.data?.projects;
+    for (const project of projConn?.nodes ?? []) {
+      if (project.state === "canceled") continue;
+      for (const teamRef of project.teams?.nodes ?? []) {
+        const team = teamMap.get(teamRef.id);
+        if (team) {
+          team.projects.push({ id: project.id, name: project.name, state: project.state });
+        }
+      }
+    }
+
+    if (!projConn?.pageInfo?.hasNextPage || !projConn.pageInfo.endCursor) {
+      break;
+    }
+    projectCursor = projConn.pageInfo.endCursor;
+  }
+
+  return [...teamMap.values()]
+    .map((team) => ({
+      ...team,
+      projects: team.projects.sort((a, b) => a.name.localeCompare(b.name)),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

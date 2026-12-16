@@ -57,53 +57,43 @@ describe("lib/linear/client", () => {
     expect(buildLinearScopeKey("team_1", "proj_9")).toBe("team:team_1:project:proj_9");
   });
 
-  it("paginates across multiple team pages and per-team project pages while filtering canceled projects", async () => {
+  it("paginates flat teams and projects queries and groups non-canceled projects under their teams", async () => {
     mockRawRequest
+      // Page 1 of teams
       .mockResolvedValueOnce({
         data: {
           teams: {
-            nodes: [
-              {
-                id: "team_a",
-                key: "ENG",
-                name: "Engineering",
-                projects: {
-                  nodes: [
-                    { id: "p1", name: "Beta", state: "started" },
-                    { id: "p_canceled", name: "Dropped", state: "canceled" },
-                  ],
-                  pageInfo: { hasNextPage: true, endCursor: "proj_cursor_1" },
-                },
-              },
-            ],
+            nodes: [{ id: "team_a", key: "ENG", name: "Engineering" }],
             pageInfo: { hasNextPage: true, endCursor: "team_cursor_1" },
           },
         },
       })
-      .mockResolvedValueOnce({
-        data: {
-          team: {
-            projects: {
-              nodes: [{ id: "p2", name: "Alpha", state: "planned" }],
-              pageInfo: { hasNextPage: false, endCursor: null },
-            },
-          },
-        },
-      })
+      // Page 2 of teams
       .mockResolvedValueOnce({
         data: {
           teams: {
+            nodes: [{ id: "team_b", key: "DES", name: "Design" }],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      })
+      // Page 1 of projects
+      .mockResolvedValueOnce({
+        data: {
+          projects: {
             nodes: [
-              {
-                id: "team_b",
-                key: "DES",
-                name: "Design",
-                projects: {
-                  nodes: [],
-                  pageInfo: { hasNextPage: false, endCursor: null },
-                },
-              },
+              { id: "p1", name: "Beta", state: "started", teams: { nodes: [{ id: "team_a" }] } },
+              { id: "p_canceled", name: "Dropped", state: "canceled", teams: { nodes: [{ id: "team_a" }] } },
             ],
+            pageInfo: { hasNextPage: true, endCursor: "proj_cursor_1" },
+          },
+        },
+      })
+      // Page 2 of projects
+      .mockResolvedValueOnce({
+        data: {
+          projects: {
+            nodes: [{ id: "p2", name: "Alpha", state: "planned", teams: { nodes: [{ id: "team_a" }] } }],
             pageInfo: { hasNextPage: false, endCursor: null },
           },
         },
@@ -118,7 +108,7 @@ describe("lib/linear/client", () => {
       tokenExpiresAt: null,
     });
 
-    expect(mockRawRequest).toHaveBeenCalledTimes(3);
+    expect(mockRawRequest).toHaveBeenCalledTimes(4);
     expect(teams).toEqual([
       { id: "team_b", key: "DES", name: "Design", projects: [] },
       {
