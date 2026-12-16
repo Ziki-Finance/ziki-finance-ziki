@@ -896,6 +896,7 @@ model Organisation {
   createdAt                      DateTime                @default(now())
   updatedAt                      DateTime                @updatedAt
   projects                       Project[]
+  noteSections                   OrganisationNoteSection[]
   issueTypes                     IssueType[]
   marketingAssets                MarketingAsset[]
   memberships                    Membership[]
@@ -979,6 +980,7 @@ model Project {
   workflow                ProjectWorkflow?
   mistakes                AgentMistake[]
   notes                   ProjectNotes?
+  noteSections            ProjectNoteSection[]
   brief                   ProjectBrief?
   noteRevisions           ProjectNoteRevision[]
   noteComments            ProjectNoteComment[]
@@ -2407,6 +2409,38 @@ model ProjectNotes {
   editorName    String
   updatedAt     DateTime @updatedAt
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+/// A shared, editable section of organisation context inherited by its projects.
+model OrganisationNoteSection {
+  id             String       @id @default(cuid())
+  organisationId String
+  section        String       @db.VarChar(80)
+  name           String       @db.VarChar(120)
+  body           String       @db.Text
+  editorUserId   String
+  editorName     String
+  updatedAt      DateTime     @updatedAt
+  organisation  Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@unique([organisationId, section])
+  @@index([organisationId, updatedAt])
+}
+
+/// A project-specific section replaces only the matching organisation section.
+model ProjectNoteSection {
+  id            String   @id @default(cuid())
+  projectId     String
+  section       String   @db.VarChar(80)
+  name          String   @db.VarChar(120)
+  body          String   @db.Text
+  editorUserId  String
+  editorName    String
+  updatedAt     DateTime @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, section])
+  @@index([projectId, updatedAt])
 }
 
 /// Immutable snapshots retain attribution even if an editor is later removed.

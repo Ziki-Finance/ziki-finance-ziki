@@ -3,6 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { IssueApiError } from "@/lib/agent-api/errors";
 import { audit } from "@/lib/agents/audit";
 import type { NotesActor } from "@/lib/project-notes";
+import { BUILT_IN_NOTE_SECTIONS, noteSection, noteSectionKey, type NoteSectionInfo } from "@/lib/note-section-catalog";
+export { BUILT_IN_NOTE_SECTIONS, noteSection, noteSectionKey } from "@/lib/note-section-catalog";
+export type { NoteSectionInfo } from "@/lib/note-section-catalog";
 
 /**
  * Note sections (#note-sections): the project notes, by topic. A section (Website Structure first) is a list of
@@ -15,42 +18,9 @@ import type { NotesActor } from "@/lib/project-notes";
  * find the site's structure and add it to Website Structure.
  */
 
-export type NoteSectionInfo = { key: string; name: string; description: string | null };
-
-/** The sections every project has, shown in the sidebar even while empty. */
-export const BUILT_IN_NOTE_SECTIONS: readonly NoteSectionInfo[] = [
-  {
-    key: "website-structure",
-    name: "Website Structure",
-    description:
-      "How the website is built: its kinds of page, their addresses (for example /<make>/<model>/<year>/pricing), the menus and links between them, and which pages exist and which are missing.",
-  },
-];
-
 export const ENTRY_MAX = 20_000;
 export const entryInput = z.object({ body: z.string().trim().min(1).max(ENTRY_MAX) }).strict();
 export const entryCommentInput = z.object({ body: z.string().trim().min(1).max(5_000) }).strict();
-
-/** A section's key from its name or key: "Website Structure" → "website-structure". Null when nothing is left. */
-export function noteSectionKey(input: string): string | null {
-  const key = input
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80)
-    .replace(/-+$/g, "");
-  return key.length >= 2 ? key : null;
-}
-
-/** A section's name: a built-in one's, else its key's words in title case. */
-export function noteSection(key: string): NoteSectionInfo {
-  const builtIn = BUILT_IN_NOTE_SECTIONS.find((section) => section.key === key);
-  if (builtIn) return builtIn;
-  const name = key.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
-  return { key, name, description: null };
-}
 
 function requireSectionKey(input: string): string {
   const key = noteSectionKey(decodeURIComponent(input));
@@ -74,24 +44,31 @@ const author = (actor: NotesActor) => ({ agentId: actor.agent?.agentId ?? null, 
 
 /** Every section of the project: the built-in ones, then any other that has entries, each with its entry count. */
 export async function listNoteSections(actor: NotesActor) {
-  const counts = await prisma.projectNoteEntry.groupBy({ by: ["section"], where: { projectId: actor.projectId }, _count: { _all: true } });
+  const [counts, organisationSections, projectSections] = await Promise.all([
+    prisma.projectNoteEntry.groupBy({ by: ["section"], where: { projectId: actor.projectId }, _count: { _all: true } }),
+    prisma.organisationNoteSection.findMany({ where: { organisationId: actor.organisationId }, select: { section: true } }),
+    prisma.projectNoteSection.findMany({ where: { projectId: actor.projectId }, select: { section: true } }),
+  ]);
   const count = new Map(counts.map((row) => [row.section, row._count._all]));
-  const others = counts.map((row) => row.section).filter((key) => !BUILT_IN_NOTE_SECTIONS.some((section) => section.key === key)).sort();
+  const keys = new Set([...counts.map((row) => row.section), ...organisationSections.map((row) => row.section), ...projectSections.map((row) => row.section)]);
+  const others = [...keys].filter((key) => !BUILT_IN_NOTE_SECTIONS.some((section) => section.key === key)).sort();
   return {
     sections: [...BUILT_IN_NOTE_SECTIONS.map((section) => section.key), ...others].map((key) => ({ ...noteSection(key), entries: count.get(key) ?? 0 })),
   };
 }
 
-/** A section's entries, oldest first, each with its comments and whether the actor may change it. */
+/** Effective section document followed by its existing project entries and comments. */
 export async function readNoteSection(actor: NotesActor, sectionParam: string) {
   const key = requireSectionKey(sectionParam);
-  const rows = await prisma.projectNoteEntry.findMany({
+  const [rows, organisation, project] = await Promise.all([prisma.projectNoteEntry.findMany({
     where: { projectId: actor.projectId, section: key },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: { comments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
-  });
+  }), prisma.organisationNoteSection.findUnique({ where: { organisationId_section: { organisationId: actor.organisationId, section: key } } }),
+  prisma.projectNoteSection.findUnique({ where: { projectId_section: { projectId: actor.projectId, section: key } } })]);
   return {
     section: noteSection(key),
+    document: project ? { ...project, source: "project" as const } : organisation ? { ...organisation, source: "organisation" as const } : null,
     entries: rows.map((row) => ({
       id: row.id,
       body: row.body,

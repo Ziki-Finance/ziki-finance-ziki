@@ -4,14 +4,14 @@ import { requireProject } from "@/lib/project-route";
 import { settingsPath } from "@/lib/project-paths";
 import { ProjectGuidanceForm } from "../_parts/settings-form";
 import { SETTINGS_CARD, settingsAccess } from "../_parts/settings-project";
-import { humanNotesActor, readProjectNotes, listNoteComments, listNoteRevisions } from "@/lib/project-notes";
-import { NotesDocument } from "./notes-document";
-import { AddNoteButton, NoteCommentsList, type NoteCommentItemData } from "./note-comments";
+import { humanNotesActor, listNoteComments } from "@/lib/project-notes";
+import { effectiveProjectNoteSections } from "@/lib/layered-notes";
+import { LayeredSections } from "./layered-sections";
+import { NoteCommentsList, type NoteCommentItemData } from "./note-comments";
 
 export const metadata = { title: "Project notes" };
 /**
- * Settings › Project notes (#project-settings): the brief and approval policy agents work from (admins edit them), the
- * project's shared notes, and the notes agents and people add.
+ * Project notes inherit organisation sections and allow per-section project overrides.
  */
 export default async function NotesPage({
   params: routeParams,
@@ -28,14 +28,13 @@ export default async function NotesPage({
   const params = await searchParams;
   const { admin } = await settingsAccess(org, slugParam);
   const actor = await humanNotesActor(user, organisationId, projectId);
-  const [project, result, comments, revisions] = await Promise.all([
+  const [project, sections, comments] = await Promise.all([
     prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true, slug: true, goal: true } }),
-    readProjectNotes(actor),
+    effectiveProjectNoteSections(projectId, organisationId),
     listNoteComments(actor, new URLSearchParams(params.cursor ? { cursor: params.cursor } : {})),
-    listNoteRevisions(actor, new URLSearchParams({ limit: "10", ...(params.history ? { cursor: params.history } : {}) })),
   ]);
-  const pageHref = (key: "cursor" | "history", cursor: string) => {
-    const next = new URLSearchParams({ ...(params.cursor ? { cursor: params.cursor } : {}), ...(params.history ? { history: params.history } : {}), [key]: cursor });
+  const pageHref = (cursor: string) => {
+    const next = new URLSearchParams({ cursor });
     return `${settingsPath(slug, "notes")}?${next}`;
   };
 
@@ -71,22 +70,13 @@ export default async function NotesPage({
           <ProjectGuidanceForm project={project} />
         </section>
       ) : null}
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <AddNoteButton />
-      </div>
-      <NotesDocument
-        key={projectId}
-        projectId={projectId}
-        canEdit={result.canEdit}
-        notes={result.notes ? { ...result.notes, updatedAt: result.notes.updatedAt.toISOString() } : null}
-        revisions={revisions.items.map((revision) => ({ ...revision, createdAt: revision.createdAt.toISOString() }))}
-        historyLink={revisions.nextCursor ? pageHref("history", revisions.nextCursor) : undefined}
-      />
+      {admin && project.goal?.trim() ? <section className={SETTINGS_CARD}><h2 className="m-0 text-base font-bold text-zk-text">Project brief</h2><p className="m-0 mt-1 text-sm text-zk-text2">{project.goal}</p><p className="m-0 mt-2 text-xs text-zk-muted">The brief remains project-specific and is shown to agents alongside these notes.</p></section> : null}
+      <LayeredSections projectId={projectId} sections={sections} canEdit={actor.canEdit} />
       <NoteCommentsList
         projectId={projectId}
         comments={formattedComments}
-        nextCursorHref={comments.nextCursor ? pageHref("cursor", comments.nextCursor) : undefined}
-        resetCursorHref={params.cursor || params.history ? settingsPath(slug, "notes") : undefined}
+        nextCursorHref={comments.nextCursor ? pageHref(comments.nextCursor) : undefined}
+        resetCursorHref={params.cursor ? settingsPath(slug, "notes") : undefined}
       />
     </div>
   );

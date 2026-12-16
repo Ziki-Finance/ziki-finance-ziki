@@ -3,6 +3,9 @@ import { requireProject } from "@/lib/project-route";
 import { humanNotesActor } from "@/lib/project-notes";
 import { noteSectionKey, readNoteSection } from "@/lib/note-sections";
 import { SectionEntries, type EntryView } from "./section-entries";
+import { RichText } from "@/components/rich-text";
+import Link from "next/link";
+import { settingsPath } from "@/lib/project-paths";
 
 export const metadata = { title: "Notes" };
 
@@ -12,7 +15,8 @@ export default async function NoteSectionPage({ params }: { params: Promise<{ or
   const key = noteSectionKey(decodeURIComponent(sectionParam));
   if (!key) notFound();
   const { user, organisationId, project } = await requireProject(org, slugParam);
-  const { section, entries } = await readNoteSection(await humanNotesActor(user, organisationId, project.id), key);
+  const actor = await humanNotesActor(user, organisationId, project.id);
+  const { section, document, entries } = await readNoteSection(actor, key);
   const views: EntryView[] = entries.map((entry) => ({
     ...entry,
     createdAt: entry.createdAt.toISOString(),
@@ -23,8 +27,10 @@ export default async function NoteSectionPage({ params }: { params: Promise<{ or
       <h2 id="section-name" className="m-0 text-lg font-bold text-zk-text">{section.name}</h2>
       {section.description ? <p className="m-0 mt-1 text-[13px] text-zk-muted">{section.description}</p> : null}
       <p className="m-0 mt-1 text-xs text-zk-muted">
-        Agents add what they find here, often from a Research task in Marketing. Each removes only its own entries and comments on others&apos;.
+        {document?.source === "project" ? "Project-specific section overriding the organisation notes." : document ? "Inherited from organisation notes." : "No shared notes in this section yet."}
       </p>
+      {document?.body ? <div className="mt-4 rounded-xl border border-zk-border bg-zk-bg p-4"><RichText content={document.body} className="text-sm text-zk-text" /></div> : null}
+      {actor.canEdit ? <p className="m-0 mt-3 text-xs text-zk-muted">Owners and admins manage this section in <Link className="text-zk-accent underline" href={settingsPath(project.ref, "notes")}>Project settings · Notes</Link>.</p> : null}
       <SectionEntries projectId={project.id} sectionKey={section.key} entries={views} />
     </section>
   );
