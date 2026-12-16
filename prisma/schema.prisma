@@ -2322,6 +2322,26 @@ model LlmUsage {
   @@index([bugId])
 }
 
+/// One row per day (Europe/Berlin): the platform's totals as they stood when the day's admin stats were recorded,
+/// at 17:00 Berlin time, and whether that day's email went out (#admin-stats). `emailClaimedAt` is the claim that
+/// lets exactly one container send it; `emailedAt` is set once it was sent.
+model AdminDailyStats {
+  day                 DateTime  @id @db.Date
+  /// User rows (signups) in total.
+  users               Int
+  /// Tickets (Bug rows not deleted) in total.
+  tickets             Int
+  /// Settled AI usage (`LlmUsage`) counted against this day.
+  aiCostMicroUsdDay   BigInt
+  aiTokensDay         BigInt
+  /// Settled AI usage ever.
+  aiCostMicroUsdTotal BigInt
+  aiTokensTotal       BigInt
+  recordedAt          DateTime  @default(now())
+  emailClaimedAt      DateTime?
+  emailedAt           DateTime?
+}
+
 /// A shared knowledge base / anti-pattern entry recorded by Merger agents (#SDLC).
 model AgentMistake {
   id              String          @id @default(cuid())

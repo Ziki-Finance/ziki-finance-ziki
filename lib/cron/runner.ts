@@ -16,6 +16,7 @@ import { sweepSecurityChecks } from "@/lib/security-checks/engine";
 import { syncAllMembers } from "@/lib/billing";
 import { sweepWorkAlerts, type WorkAlertSweepResult } from "@/lib/agents/work-alerts-sweep";
 import { sweepFinance } from "@/lib/finance/sweep";
+import { runAdminDailyStats, type AdminStatsResult } from "@/lib/admin-stats";
 
 export const FAILURE_ALERT_THRESHOLD = 3;
 const consecutiveFailures = new Map<string, number>();
@@ -74,6 +75,7 @@ export type PlatformSweepsResult = {
       error?: string;
     };
     searchIndex: { status: "ok" | "error"; processed?: number; failed?: number; cleaned?: number; error?: string };
+    adminStats: { status: "ok" | "error"; result?: AdminStatsResult["status"]; error?: string };
   };
 };
 
@@ -114,6 +116,7 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
         deliveries: { status: "ok" },
         retention: { status: "ok" },
         searchIndex: { status: "ok" },
+        adminStats: { status: "ok" },
       },
     };
 
@@ -262,6 +265,16 @@ export async function runPlatformSweeps(): Promise<PlatformSweepsResult | { skip
     } catch (err) {
       recordSweepFailure("finance", err);
       result.sweeps.finance = { status: "error", error: err instanceof Error ? err.message : String(err) };
+    }
+
+    // 7. Admin stats (#admin-stats): from 17:00 Berlin time, record the day's totals and email them once. Counts only, no AI.
+    try {
+      const res = await runAdminDailyStats();
+      recordSweepSuccess("adminStats");
+      result.sweeps.adminStats = { status: "ok", result: res.status };
+    } catch (err) {
+      recordSweepFailure("adminStats", err);
+      result.sweeps.adminStats = { status: "error", error: err instanceof Error ? err.message : String(err) };
     }
 
     logger.info("[cron] Platform sweeps finished", {
