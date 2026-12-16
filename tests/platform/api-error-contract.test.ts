@@ -27,6 +27,7 @@ import { pullRequestReportSchema } from "@/lib/validations/pull-request-report";
 import { bulkDeploymentSchema, deploymentSchema } from "@/lib/agent-api/deployment";
 import { createMarketingTaskTypeSchema, updateMarketingTaskTypeSchema } from "@/lib/marketing/task-types";
 import { createMarketingAssetSchema, updateMarketingAssetSchema } from "@/lib/marketing/assets";
+import { agentMarketingRequestSchema } from "@/lib/marketing/agent-requests";
 import { agentProfileUpdateSchema, agentSkillsReplaceSchema, agentSkillUpsertSchema } from "@/lib/validations/agent-profile";
 import { agentPreferenceCreateSchema, agentPreferenceUpdateSchema } from "@/lib/validations/agent-preferences";
 import { workAlertAnswerSchema } from "@/lib/validations/work-alert";
@@ -123,6 +124,7 @@ const ROUTE_SCHEMAS: Record<string, z.ZodType> = {
   ziki_update_marketing_task_type: updateMarketingTaskTypeSchema,
   ziki_create_marketing_asset: createMarketingAssetSchema,
   ziki_update_marketing_asset: updateMarketingAssetSchema,
+  ziki_send_marketing_request: agentMarketingRequestSchema,
   ziki_post_forum: createForumMessageSchema,
   ziki_reply_forum: createForumReplySchema,
   ziki_vote_forum: createForumVoteSchema,

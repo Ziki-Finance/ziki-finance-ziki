@@ -197,11 +197,12 @@ export const HELD_KEY_STALE_MS = 5 * 60_000;
 async function replayFor(db: Db, agentId: string, key: string, cutoff: Date, now: Date = new Date()) {
   const existing = await db.idempotencyKey.findUnique({
     where: { agentId_key: { agentId, key } },
-    select: { id: true, bugId: true, createdAt: true, requestHash: true },
+    select: { id: true, bugId: true, createdAt: true, requestHash: true, response: true },
   });
   if (!existing || existing.createdAt <= cutoff) return null;
-  if (!existing.bugId && existing.createdAt.getTime() <= now.getTime() - HELD_KEY_STALE_MS) {
-    await db.idempotencyKey.deleteMany({ where: { id: existing.id, bugId: null } });
+  // A key with a saved answer (a marketing request, #marketing-request-split) is done, not held.
+  if (!existing.bugId && existing.response === null && existing.createdAt.getTime() <= now.getTime() - HELD_KEY_STALE_MS) {
+    await db.idempotencyKey.deleteMany({ where: { id: existing.id, bugId: null, response: { equals: Prisma.DbNull } } });
     return null;
   }
   return existing;

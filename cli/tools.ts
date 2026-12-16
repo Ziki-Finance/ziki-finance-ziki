@@ -1756,6 +1756,24 @@ const baseTools: readonly ToolDef[] = [
     },
   },
   {
+    name: "ziki_send_marketing_request",
+    summary:
+      "Send a marketing request, as a person types one in the Marketing box (\"rewrite the homepage hero\", \"add use-case landing pages\"): Ziki's LLM splits it into assets (the pages, posts, videos) and the tasks on them, and makes them at once for your owner, reusing assets that exist. Don't make the assets and tasks yourself; send the request and let Ziki split it. assetId keeps every task on one asset (or in it, for a folder). Charged to the organisation's daily LLM allowance: 402 llm_budget_exhausted when it is used up, and nothing is made. 422 no_website before the project has its website. Answers with Ziki's reply, the assets and the tickets.",
+    level: "working",
+    method: "POST",
+    route: "/projects/{id}/marketing/requests",
+    body: ["text", "assetId"],
+    headers: { "Idempotency-Key": "idempotencyKey" },
+    files: true,
+    input: {
+      idempotencyKey,
+      id: z.string().trim().min(1).describe("Project id or slug."),
+      text: z.string().trim().min(3).max(4000).describe("The request in plain words, 3-4000 characters: what to add or improve, not how to sort it."),
+      assetId: z.string().trim().min(1).max(191).optional().describe("Optional: the asset it is about, from ziki_list_marketing_assets. Every task goes on it, or into it when it is a folder."),
+      file: filePaths("Go on the first task the request makes, as on the Marketing box."),
+    },
+  },
+  {
     name: "ziki_list_webhooks",
     summary: "List this agent's webhook subscriptions.",
     level: "working",
