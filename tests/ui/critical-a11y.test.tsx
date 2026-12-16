@@ -48,6 +48,7 @@ vi.mock("@/app/(app)/[org]/marketing/settings/actions", () => ({
   updateMarketingIssueTypeAction: vi.fn(),
   updateMarketingRevisionLimitAction: vi.fn(),
   updateMarketingBriefAction: vi.fn(),
+  updateVideoGuidelinesAction: vi.fn(),
 }));
 vi.mock("@/app/actions/issues", () => ({
   addCommentAction: vi.fn(),
@@ -293,11 +294,15 @@ describe("component accessibility (axe)", () => {
       canManage: true,
       types: [{ id: "blog", name: "Blog post", description: null, isActive: true, usage: 1 }],
       brief: { product: "Acme", audience: "", currentFocus: "", outOfScope: "" },
+      videoGuidelines: "Use clear captions.",
     };
     const admin = render(<MarketingSettings slug={projectRef("acme", "acme")} data={data} />);
+    expect(screen.getByRole("textbox", { name: "Video generation guidelines" })).toHaveValue(data.videoGuidelines);
     await expectNoA11yViolations(admin.container);
     admin.unmount();
     const member = render(<MarketingSettings slug={projectRef("acme", "acme")} data={{ ...data, canManage: false }} />);
+    expect(screen.queryByRole("textbox", { name: "Video generation guidelines" })).not.toBeInTheDocument();
+    expect(screen.getByText(data.videoGuidelines)).toBeInTheDocument();
     await expectNoA11yViolations(member.container);
   });
 

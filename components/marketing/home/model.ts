@@ -29,7 +29,7 @@ export type MarketingAssetRow = {
 };
 
 /** The assets menu's contents: the active marketing task types, and every asset of theirs by name. */
-export type MarketingAssets = { types: { id: string; name: string }[]; assets: MarketingAssetRow[] };
+export type MarketingAssets = { types: { id: string; name: string }[]; assets: MarketingAssetRow[]; videoGuidelines?: { value: string; canManage: boolean } };
 
 /** Where work is, top to bottom: what needs a person first. Ideas sit between work that's open and work that's finished. */
 export const HOME_GROUPS: readonly { key: Status | "ideas"; heading: string }[] = [

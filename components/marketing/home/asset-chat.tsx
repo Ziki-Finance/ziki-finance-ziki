@@ -28,6 +28,7 @@ export function AssetChat({ slug, assetId, assetName, isFolder, quota }: { slug:
   const [error, setError] = useState<string | null>(null);
   const [quotaRanOut, setQuotaRanOut] = useState(false);
   const [pending, startTransition] = useTransition();
+  const videoRequest = useRef<{ text: string; id: string } | null>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const boxId = useId();
   const files = useChatAttachments({ disabled: pending });
@@ -39,11 +40,14 @@ export function AssetChat({ slug, assetId, assetName, isFolder, quota }: { slug:
     setError(null);
     // The conversation so far, so an answer to Ziki's question is read with the question.
     const history: MarketingTurn[] = [...turns, { role: "user", text: body }];
+    if (videoRequest.current?.text !== body) videoRequest.current = { text: body, id: crypto.randomUUID() };
+    const requestId = videoRequest.current.id;
     const sentFiles = files.list;
     startTransition(async () => {
       try {
-        const result = await sendMarketingRequestAction(slug, history, sentFiles, assetId);
+        const result = await sendMarketingRequestAction(slug, history, sentFiles, assetId, requestId);
         if (result.ok) {
+          videoRequest.current = null;
           setText("");
           files.clear();
           const made = result.tickets.length > 0;

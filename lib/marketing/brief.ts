@@ -8,6 +8,8 @@ export type AgentBrief = {
   website: string | null;
   current_focus: string | null;
   out_of_scope: string | null;
+  /** Present when custom video guidelines have been configured for the project. */
+  video_guidelines?: string;
 };
 
 /** The project's brief for agents, or `null` when nobody has filled any of it in. */
@@ -23,6 +25,7 @@ export async function readProjectBrief(projectId: string): Promise<AgentBrief | 
     website: project?.marketingUrl ?? project?.siteUrl ?? null,
     current_focus: row?.currentFocus ?? null,
     out_of_scope: row?.outOfScope ?? null,
+    ...(row?.videoGuidelines ? { video_guidelines: row.videoGuidelines } : {}),
   };
   return Object.values(brief).some(Boolean) ? brief : null;
 }

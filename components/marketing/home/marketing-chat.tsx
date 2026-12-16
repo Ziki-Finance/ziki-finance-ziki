@@ -102,6 +102,7 @@ function PromptStep({ slug, siteUrl, quota }: { slug: ProjectRef; siteUrl: strin
   // Today's allowance ran out on a request made here, after the page loaded.
   const [quotaRanOut, setQuotaRanOut] = useState(false);
   const [pending, startTransition] = useTransition();
+  const videoRequest = useRef<{ text: string; id: string } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const inputId = useId();
@@ -139,6 +140,8 @@ function PromptStep({ slug, siteUrl, quota }: { slug: ProjectRef; siteUrl: strin
       });
       return;
     }
+    if (videoRequest.current?.text !== text) videoRequest.current = { text, id: crypto.randomUUID() };
+    const requestId = videoRequest.current.id;
     const sentFiles = files.list;
     const shown: ChatTurn[] = [...turns, { role: "user", text, fileCount: sentFiles.length }];
     setTurns(shown);
@@ -148,11 +151,12 @@ function PromptStep({ slug, siteUrl, quota }: { slug: ProjectRef; siteUrl: strin
     startTransition(async () => {
       let answer: MarketingRequestAnswer;
       try {
-        answer = await sendMarketingRequestAction(slug, shown.map((turn) => ({ role: turn.role, text: historyText(turn) })), sentFiles);
+        answer = await sendMarketingRequestAction(slug, shown.map((turn) => ({ role: turn.role, text: historyText(turn) })), sentFiles, null, requestId);
       } catch {
         answer = { ok: false, error: "The request couldn't be sent. Check your connection and try again." };
       }
       if (answer.ok) {
+        videoRequest.current = null;
         setTurns([...shown, { role: "assistant", text: answer.reply || "Done.", assets: answer.assets, tickets: answer.tickets }]);
         // The new assets and tickets show in the lists below.
         if (answer.assets.length || answer.tickets.length) router.refresh();
@@ -171,6 +175,7 @@ function PromptStep({ slug, siteUrl, quota }: { slug: ProjectRef; siteUrl: strin
   }
 
   function startOver() {
+    videoRequest.current = null;
     setTurns([]);
     setPrompt("");
     setError(null);

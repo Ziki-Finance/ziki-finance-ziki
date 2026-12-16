@@ -21,6 +21,7 @@ export type MarketingSettingsData = {
   canManage: boolean;
   types: MarketingTaskType[];
   brief: MarketingBrief;
+  videoGuidelines: string;
 };
 
 /**

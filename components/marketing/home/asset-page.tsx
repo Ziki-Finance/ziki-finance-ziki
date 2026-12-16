@@ -3,6 +3,7 @@ import { RowAge } from "@/components/issue-row-meta";
 import { PILL_TONES } from "@/lib/pill-tones";
 import { marketingAssetPath, marketingPath, type ProjectRef } from "@/lib/project-paths";
 import type { MarketingAssetPage, MarketingSubAsset } from "@/app/(app)/[org]/marketing/data";
+import { isVideoType } from "@/lib/marketing/video";
 import { VideoStudio } from "@/components/marketing/video/video-studio";
 import { AssetAsTask } from "./asset-as-task";
 import { AssetChat } from "./asset-chat";
@@ -15,16 +16,13 @@ import { PANEL, SECTION_TITLE } from "@/lib/ui-style";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
 
-/** A Videos asset's page holds the video studio, where the video is made. */
-const VIDEO_TYPE = /video/i;
-
 /**
  * One marketing asset's page (#marketing-assets): where it sits (Marketing › Pages › Car Pages › Honda Civic Page),
  * its address, how complete it is (#asset-completion) and how good, the box that asks Ziki for work on it
  * (#marketing-request-split), a folder's sub-assets (#asset-folders), and every piece of work on it as a grid, newest
  * first, each opening its ticket. A video's page also holds the video studio.
  */
-export function AssetPage({ slug, data, project, quota }: { slug: ProjectRef; data: MarketingAssetPage; project: { id: string; name: string }; quota: MarketingQuota }) {
+export function AssetPage({ slug, data, quota }: { slug: ProjectRef; data: MarketingAssetPage; quota: MarketingQuota }) {
   const { asset, children, items } = data;
   const assetHref = (assetSlug: string) => marketingAssetPath(slug, assetSlug);
   const typeHref = `${marketingPath(slug)}?type=${encodeURIComponent(asset.typeId)}`;
@@ -65,9 +63,9 @@ export function AssetPage({ slug, data, project, quota }: { slug: ProjectRef; da
       <div className="mt-2">
         <AssetScore slug={slug} assetId={asset.id} score={asset.score} note={asset.scoreNote} scoredAt={asset.scoredAt} />
       </div>
-      {VIDEO_TYPE.test(asset.typeName) ? (
+      {!asset.isFolder && isVideoType(asset.typeName) ? (
         <div className="mt-4">
-          <VideoStudio projectName={project.name} />
+          <VideoStudio slug={slug} assetId={asset.id} assetName={asset.name} outputs={data.videoOutputs} latestTask={items[0] ? { title: items[0].title, href: items[0].href, status: items[0].label || items[0].groupHeading, awaiting: ["open", "in_progress"].includes(items[0].groupKey) } : null} />
         </div>
       ) : null}
       {/* Ask Ziki for work: it writes the tasks and files each as a ticket on this asset (or, on a folder, adds to it). */}

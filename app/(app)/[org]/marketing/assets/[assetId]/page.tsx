@@ -32,7 +32,6 @@ export default async function MarketingAssetRoute({ params }: { params: Promise<
     <AssetPage
       slug={projectRef(org, project)}
       data={data}
-      project={{ id: context.project.id, name: context.project.name }}
       quota={{ ...quota, upgradeHref: planHref(org) }}
     />
   );

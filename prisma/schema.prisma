@@ -409,6 +409,8 @@ model Bug {
   /// Up to three plain lines saying what the report is about (lib/validations/report-summary.ts).
   summary                   String?
   description               String
+  /// Stable request fingerprint for replaying a person's video request without filing it twice.
+  videoRequestKey           String?
   status                    Status                  @default(open)
   substatus                 Substatus               @default(open)
   /// When it was filed already vetted (#vetted-start-now): approved at once, skipping review.
@@ -584,6 +586,7 @@ model Bug {
 
   /// #517: issue numbers are per organisation, so two organisations can both have a #1.
   @@unique([organisationId, number])
+  @@index([videoRequestKey])
   @@index([organisationId, projectId])
   @@index([parentId])
   @@index([organisationId, projectId, substatus])
@@ -2387,6 +2390,8 @@ model ProjectBrief {
   website      String?
   currentFocus String?
   outOfScope   String?
+  /// General instructions for agents generating this project's marketing videos.
+  videoGuidelines String?
   updatedAt    DateTime @updatedAt
   project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 }

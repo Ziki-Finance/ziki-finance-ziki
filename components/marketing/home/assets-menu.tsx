@@ -15,6 +15,8 @@ import {
 import { RowAge } from "@/components/issue-row-meta";
 import { marketingAssetPath, type ProjectRef } from "@/lib/project-paths";
 import { AddAsset } from "./add-asset";
+import { VideoGuidelinesForm } from "@/components/marketing/settings/video-guidelines-form";
+import { isVideoType } from "@/lib/marketing/video";
 import { averageCompletion, averageQuality, outOfTen, type MarketingAssetRow, type MarketingAssets } from "./model";
 
 const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-electric-blue";
@@ -311,6 +313,10 @@ export function AssetsGrid({ slug, data }: { slug: ProjectRef; data: MarketingAs
           </ListBoxItem>
         ))}
       </ListBox>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+      {picked && isVideoType(picked.name) && data.videoGuidelines && (
+        <VideoGuidelinesForm slug={slug} initial={data.videoGuidelines.value} readOnly={!data.videoGuidelines.canManage} />
+      )}
       {/* The table. */}
       <div role="table" aria-label={picked ? `${picked.name} assets` : "Every asset"} className="min-w-0 flex-1 overflow-hidden overflow-x-auto rounded-panel border border-zk-border bg-zk-surface">
         {/* The column names in a thin grey band, as the other tables' headers; each sorts the rows. */}
@@ -338,6 +344,7 @@ export function AssetsGrid({ slug, data }: { slug: ProjectRef; data: MarketingAs
         ) : (
           table.getRowModel().rows.map((row) => <AssetGridRow key={row.id} slug={slug} row={row.original} />)
         )}
+      </div>
       </div>
     </section>
   );

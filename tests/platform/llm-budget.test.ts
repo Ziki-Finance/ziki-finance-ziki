@@ -878,6 +878,21 @@ describe("the Marketing box's request split (#marketing-request-split)", () => {
     expect((await llmBudgetFor("org-a")).remainingMicroUsd).toBe(usd(0.1) - USAGE_COST);
   });
 
+  it("routes a launch-video request into a new Videos asset and a task for the actual video", async () => {
+    const videoContext = { ...context, types: [...types, { id: "t-video", name: "Videos" }] };
+    const answer: SplitAnswer = {
+      reply: "I filed the launch video.",
+      assets: [asset({ name: "Launch Video", typeId: "t-video" })],
+      tasks: [task({ title: "Generate the launch video", description: "Generate and deliver the playable launch video using the supplied brand material." })],
+    };
+    claude.parse.mockResolvedValueOnce({ stop_reason: "end_turn", parsed_output: answer, usage: USAGE });
+    const outcome = await splitMarketingRequest([{ role: "user", content: "Make a launch video" }], videoContext, actorA, { where: "test", requestedAt: new Date() });
+    expect(outcome.status).toBe("planned");
+    if (outcome.status !== "planned") throw new Error("Expected a video plan");
+    expect(outcome.plan.assets).toEqual([expect.objectContaining({ name: "Launch Video", typeId: "t-video", existingId: null, isFolder: false })]);
+    expect(outcome.plan.tasks).toEqual([expect.objectContaining({ assetKey: outcome.plan.assets[0].key, title: "Generate the launch video", description: expect.stringContaining("playable launch video") })]);
+  });
+
   it("makes nothing and asks no model once the day's allowance is used up, and the page says so before anyone types", async () => {
     usages().push({
       id: "spent", organisationId: "org-a", day: new Date(Date.UTC(2026, 11, 5)), purpose: "idea_structuring", model: ZIKI_LLM_MODEL, userId: "ada", agentId: null,

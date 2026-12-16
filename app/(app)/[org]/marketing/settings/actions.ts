@@ -13,6 +13,9 @@ import {
   toggleMarketingTaskTypeActive,
   updateMarketingTaskType,
 } from "@/lib/marketing/task-types";
+import { checkPostForSecrets } from "@/lib/security/secret-guard";
+import { VIDEO_GUIDELINES_MAX } from "@/lib/marketing/video";
+import { prisma } from "@/lib/prisma";
 import { marketingPath, type ProjectRef } from "@/lib/project-paths";
 import { requireProject } from "@/lib/project-route";
 import { revisionLimitSchema } from "@/lib/workflow-config";
@@ -91,6 +94,26 @@ export async function updateMarketingBriefAction(
   }
 
   revalidateMarketing(slug);
+  return { ok: true };
+}
+
+/** Project-wide video generation instructions, snapshotted on newly filed video tasks. */
+export async function updateVideoGuidelinesAction(slug: ProjectRef, raw: unknown): Promise<MarketingSettingsActionResult> {
+  const admin = await requireSettingsAdmin(slug);
+  if ("error" in admin) return admin;
+  const parsed = z.string().trim().max(VIDEO_GUIDELINES_MAX).safeParse(raw);
+  if (!parsed.success) return { error: `Keep the video guidelines within ${VIDEO_GUIDELINES_MAX} characters.` };
+  const videoGuidelines = parsed.data || null;
+  const secrets = await checkPostForSecrets({ organisationId: admin.organisationId, projectId: admin.projectId, actor: { kind: "user", userId: admin.userId }, source: "marketing.video-guidelines", fields: { videoGuidelines }, noun: "these guidelines" });
+  if (!secrets.ok) return { error: secrets.message };
+  await prisma.$transaction(async (tx) => {
+    const current = await tx.projectBrief.findUnique({ where: { projectId: admin.projectId }, select: { videoGuidelines: true } });
+    if ((current?.videoGuidelines ?? null) === videoGuidelines) return;
+    await tx.projectBrief.upsert({ where: { projectId: admin.projectId }, update: { videoGuidelines }, create: { projectId: admin.projectId, videoGuidelines } });
+    await tx.projectAuditEvent.create({ data: { organisationId: admin.organisationId, projectId: admin.projectId, actorUserId: admin.userId, action: "marketing.brief.updated", changes: { fields: ["videoGuidelines"] } } });
+  });
+  revalidateMarketing(slug);
+  revalidatePath(marketingPath(slug, "assets"));
   return { ok: true };
 }
 

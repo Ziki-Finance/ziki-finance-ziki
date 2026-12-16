@@ -4,6 +4,7 @@ import { renderPrompt } from "@/lib/prompts";
 import { askClaude, ZIKI_LLM_MODEL, type ClaudeMessage } from "@/lib/ai";
 import { costMicroUsd, llmBudgetFor, type LlmActor, type LlmBudget } from "@/lib/llm-budget";
 import { MARKETING_TRACK } from "@/lib/marketing/track";
+import { isVideoType } from "@/lib/marketing/video";
 import { fileMarketingTicket } from "@/lib/marketing/tickets";
 import { FILE_TRANSACTION, type CallFile } from "@/lib/call-files";
 import { uniqueAssetSlug } from "@/lib/marketing/asset-slug";
@@ -377,6 +378,24 @@ function existingWithWork(plan: SplitPlan, context: SplitContext, knownName: Map
     });
 }
 
+/** A retry of a video request returns the existing work, without making new assets or tickets. */
+export async function readVideoRequest(db: Pick<Tx, "bug">, context: Pick<SplitContext, "organisationId" | "projectId">, key: string): Promise<MadeWork | null> {
+  const rows = await db.bug.findMany({
+    where: { organisationId: context.organisationId, projectId: context.projectId, videoRequestKey: key, isDeleted: false, assetId: { not: null } },
+    select: { number: true, title: true, asset: { select: { id: true, slug: true, name: true, isFolder: true, type: { select: { name: true } }, parent: { select: { name: true } } } } },
+    orderBy: { number: "asc" },
+  });
+  const assets = new Map<string, MadeAsset>();
+  const tickets: MadeTicket[] = [];
+  for (const row of rows) {
+    const asset = row.asset;
+    if (!asset) continue;
+    assets.set(asset.id, { id: asset.id, slug: asset.slug, name: asset.name, typeName: asset.type.name, isFolder: asset.isFolder, folderName: asset.parent?.name ?? null, created: false });
+    tickets.push({ number: row.number, title: row.title, assetId: asset.id, assetName: asset.name });
+  }
+  return tickets.length ? { assets: [...assets.values()], tickets } : null;
+}
+
 /**
  * Create what a plan says, in one transaction: the new assets, then a ticket per task, on its asset.
  */
@@ -386,12 +405,25 @@ export async function applySplitPlan(
   user: { id: string; name: string | null },
   /** Files sent with the request: they go on its first ticket. */
   files: readonly CallFile[] = [],
+  videoRequestKey?: string,
 ): Promise<MadeWork> {
   const knownName = new Map(context.assets.map((asset) => [asset.id, asset.name]));
+  const videoTypes = new Set(context.types.filter((type) => isVideoType(type.name)).map((type) => type.id));
+  const planned = new Map(plan.assets.map((asset) => [asset.key, asset]));
+  const videoWork = plan.tasks.some((task) => {
+    const asset = planned.get(task.assetKey);
+    return asset && !asset.isFolder && videoTypes.has(asset.typeId);
+  });
+  const requestKey = videoWork ? videoRequestKey : undefined;
   return prisma.$transaction(async (tx) => {
+    if (requestKey) {
+      // Serialize retries of the same request, including requests arriving while the first is being filed.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${requestKey}, 0))::text`;
+      const replay = await readVideoRequest(tx, context, requestKey);
+      if (replay) return replay;
+    }
     const { idOf, made } = await makePlannedAssets(tx, plan.assets, context, knownName);
     const tickets: MadeTicket[] = [];
-    const planned = new Map(plan.assets.map((asset) => [asset.key, asset]));
     for (const task of plan.tasks) {
       const asset = planned.get(task.assetKey);
       const assetId = idOf.get(task.assetKey);
@@ -406,6 +438,7 @@ export async function applySplitPlan(
         description: task.description,
         rationale: task.rationale,
         files: tickets.length === 0 ? files : [],
+        videoRequestKey: requestKey,
       });
       tickets.push({ number: ticket.issueNumber, title: task.title, assetId, assetName: asset.name });
     }
